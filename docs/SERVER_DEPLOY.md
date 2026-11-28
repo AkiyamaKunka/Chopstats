@@ -69,6 +69,9 @@ fields in a reply, and endpoints an older app never calls.
 - Importing `telegram_bot` opens `~/CalorieTracker/meals.db`. Every
   preflight/smoke import below sets `HOME` to a throwaway folder so the live
   database is never touched by the new code before the restart.
+- The CLI on the VM must know `--no-session-persistence`, which every
+  analysis run passes (see
+  [No session files of analysis runs](#no-session-files-of-analysis-runs)).
 
 ## On the Mac
 
@@ -551,6 +554,54 @@ The recommended order for a server that is already live:
 To switch it off again, remove `CLAUDE_LOOKUP_ENABLED` (or set `0`) and
 restart. The restart drops the queued jobs and the 24 h cache with them:
 both live in memory.
+
+## No session files of analysis runs
+
+The server passes `--no-session-persistence` on every analysis run:
+photos, leftover photos and text requests, on the Claude, GLM and Doubao
+plans, whether they come from the app, Telegram or `/upload`. The
+restaurant lookup always did. Without the flag, `claude -p` saves each
+run as a session file (`.jsonl`) under `~/.claude/projects/` of the user
+the service runs as: the prompt, the photo as base64 and the model's
+reply, kept until someone deletes them or the CLI's own cleanup does
+(its `cleanupPeriodDays` setting, 30 days by default). Server code from
+before this change passed the flag to the analysis runs only when
+`.env` put it in `CLAUDE_ANALYZER_EXTRA_FLAGS`.
+
+- A server whose `.env` has the flag in `CLAUDE_ANALYZER_EXTRA_FLAGS`
+  changes nothing: the server drops that copy and passes the flag once.
+  The copy can stay in `.env` or go. The VM of the first rollout is such
+  a server: its `.env` has the flag, and its user's `~/.claude/projects`
+  held no session file (checked on 2026-11-28).
+- A server without it stops saving session files once this code runs.
+  The files it saved before stay where they are, in folders named after
+  the directory each run started in: the service's working directory
+  for most runs (`-home-ubuntu-CalorieTracker` with the example unit),
+  `-tmp` for the Read-file path, and a new `-tmp-ct-glm-run-…` folder
+  for each GLM photo or leftover.
+- The CLI must know the flag, and `claude --help` lists it if it does.
+  2.1.210 and 2.1.233 know it: the restaurant lookup has always passed
+  it. A CLI that does not know it refuses every analysis run, and the
+  journal says
+  `Claude CLI exited 1: error: unknown option '--no-session-persistence'`:
+  Telegram and `/upload` photos then go to Gemini, and the app gets
+  `503` with `retry: false`. Update the CLI.
+
+To check, count the session files of the service's user before and
+after one photo; the number must not grow. The line reads only file
+names:
+
+```bash
+sudo -u ubuntu find /home/ubuntu/.claude/projects -name '*.jsonl' 2>/dev/null | wc -l
+```
+
+The GLM route and the Read-file path still write the photo to a file for
+the length of the run, because the CLI reads it from one: a mode-600
+file, deleted when the run ends however it ended. For a GLM run it is in
+a new folder of its own (mode 700) that goes with everything in it. Only
+a server process killed in the middle of a run leaves such a file, until
+the system clears its temporary directory. SERVER.md,
+[Runtime Data](SERVER.md#runtime-data), has the details.
 
 ## Rollback
 

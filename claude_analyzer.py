@@ -475,20 +475,47 @@ def _build_prompt(image_path: str, prompt: Optional[str] = None) -> str:
     )
 
 
+# Every analysis run passes this flag: photo, leftover and text, on all
+# three backends, whichever dispatch (_append_model_and_extra_flags adds
+# it). Without it `claude -p` saves each session as a .jsonl transcript
+# under ~/.claude/projects/ of the user the server runs as, in a folder
+# named after the run's working directory: the prompt, the photo as
+# base64 and the reply. The CLI deletes a transcript only after its
+# cleanupPeriodDays, 30 days by default; its own settings help says to
+# use this flag "to disable transcript writes entirely".
+#
+# Checked offline on 2026-11-28 against the installed claude 2.1.233
+# (fake token, API base on a closed localhost port, throwaway HOME, so
+# no run reached a model): without the flag, each run still left a
+# transcript holding the prompt, and for a stream-json image message the
+# image's base64; with the flag, once or twice in a row, no file under
+# HOME held either, and the repeated flag was accepted without a word.
+# The repeat is avoided all the same (_extra_flags).
+#
+# The restaurant lookup always passed it (build_lookup_argv, which keeps
+# its own literal argv). The other runs did only where .env put it in
+# CLAUDE_ANALYZER_EXTRA_FLAGS, as the production VM's did.
+NO_SESSION_FLAG = "--no-session-persistence"
+
+
 def _extra_flags() -> list:
-    """CLAUDE_ANALYZER_EXTRA_FLAGS, shlex-split into argv elements.
+    """CLAUDE_ANALYZER_EXTRA_FLAGS, shlex-split into argv elements, less
+    any NO_SESSION_FLAG: every analysis run passes that one already, and a
+    copy from .env would only repeat it.
 
     A malformed value (unbalanced quote) degrades to no extra flags — the
     analyzer must keep working rather than fail every photo on a typo.
+    NO_SESSION_FLAG does not depend on this value, so it stays.
     """
     raw = (os.environ.get("CLAUDE_ANALYZER_EXTRA_FLAGS") or "").strip()
     if not raw:
         return []
     try:
-        return shlex.split(raw)
+        flags = shlex.split(raw)
     except ValueError as e:
         log.warning(f"Ignoring malformed CLAUDE_ANALYZER_EXTRA_FLAGS: {e}")
         return []
+    return [flag for flag in flags if flag != NO_SESSION_FLAG]
 
 
 # The app-facing per-request choices (2026-08-05). CLAUDE-ONLY, closed
@@ -502,7 +529,14 @@ def _append_model_and_extra_flags(
     cmd: list, backend: str = "claude",
     model: Optional[str] = None, effort: Optional[str] = None,
 ) -> None:
-    """Shared argv tail: optional --model/--effort, then extra flags last.
+    """Shared argv tail: NO_SESSION_FLAG, optional --model/--effort, then
+    extra flags last.
+
+    Every argv an analysis run starts the CLI with ends in this tail: the
+    stream dispatch, the Read-file path, the GLM vision path and the text
+    turn (tests/test_no_session_transcripts.py finds each place that
+    builds one). So NO_SESSION_FLAG is added here, before anything that
+    depends on a request or on .env.
 
     The overrides are CLAUDE-ONLY: the vendor plans map Anthropic model
     names to their own models server-side (GLM: sonnet→glm-5.2; Doubao:
@@ -511,6 +545,8 @@ def _append_model_and_extra_flags(
     the API endpoints PRE-VALIDATED against the whitelists above; the env
     knob remains the owner's default when no request override arrives.
     """
+    cmd.append(NO_SESSION_FLAG)
+
     if backend == "claude":
         chosen = (model or "").strip() if model in CLAUDE_PLAN_MODELS else ""
         if not chosen:
@@ -937,6 +973,12 @@ def _attempt_glm_vision(
         log.warning(f"GLM analyzer failed unexpectedly: {type(e).__name__}: {e}")
         return None
     finally:
+        # Whatever happened, the photo's copy and the config (it holds the
+        # plan key) go. Both were made by tempfile, so mode 0600, and the
+        # photo's folder by mkdtemp, so mode 0700. The folder goes as a
+        # whole: it is the run's working directory, where the CLI or the
+        # vision server could leave a file of its own, and os.rmdir used
+        # to leave the folder and such a file behind.
         for p in (tmp_path, cfg_path):
             if p:
                 try:
@@ -944,10 +986,7 @@ def _attempt_glm_vision(
                 except OSError:
                     pass
         if work_dir:
-            try:
-                os.rmdir(work_dir)
-            except OSError:
-                pass
+            shutil.rmtree(work_dir, ignore_errors=True)
 
 
 def _attempt_file(
