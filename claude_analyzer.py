@@ -1055,11 +1055,13 @@ def _attempt_file(
 # away, and a phone that sent the same photo again soon paid for a second
 # full run on the owner's plan: the open app's scan when its user came
 # back, the app's own retry seconds later, a copy that waited behind its
-# first. One background scan to the next is not soon: the app asks iOS
-# for the next one no sooner than 30 minutes after one begins
-# (AppDelegate.swift's frequency, which workmanager_apple re-submits at
-# the start of each run), past the default window, so that send is a run
-# of its own.
+# first. One background scan to the next is usually not soon: as each
+# background run starts, workmanager_apple asks iOS for the next one no
+# sooner than AppDelegate.swift's 30 minutes later, past the default
+# window, so that send is a run of its own. Each start of the app asks
+# iOS again with no wait, though (enableBackgroundScan registers the task
+# again with no initialDelay), so a background scan soon after the app
+# was opened can be answered from memory too.
 #
 # What. The answer of each app photo or leftover analysis that succeeded
 # is kept in memory for answer_memo_seconds() (default 600), at most

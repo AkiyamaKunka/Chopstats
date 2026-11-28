@@ -315,10 +315,14 @@ was one more run of your plan for the same photo. Server code of
 - A copy of a photo that arrives while its first copy is still being
   analyzed waits for the CLI as before (the busy wait), and then gets
   the first copy's answer instead of a second run.
-- It does not serve one background scan to the next. The app asks iOS
-  for the next background scan no sooner than 30 minutes after one
-  begins, so a photo cut off in one background scan and sent again by
-  the next is past the default 10 minutes, and it is analyzed again.
+- It usually does not serve one background scan to the next. After a
+  background scan, the app asks iOS for the next one no sooner than 30
+  minutes after that scan began, so a photo cut off in one background
+  scan and sent again by the next is past the default 10 minutes, and it
+  is analyzed again. Each start of the app asks iOS again with no wait:
+  when you open the app and leave it before its scan sends the photo
+  again, the next background scan can come within minutes, and then it
+  gets the answer from memory.
 - Only an answer that succeeded is kept. After a busy, refused,
   timed-out or empty answer the same photo is analyzed again.
 - The memo holds only the answer and a hash of the request, never the

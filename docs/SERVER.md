@@ -445,13 +445,16 @@ Response contract worth knowing:
   no wait, also while another analysis runs. That serves a photo sent
   again within that time: by the app when you open it again, by the
   app's own retry, or as a copy that waited behind its first copy. It
-  does not serve the next background scan: the app asks iOS for the next
-  one no sooner than 30 minutes after one begins, so that send is
-  analyzed again. The memo holds only the answer and a hash of the
-  request, never the photo, and only in memory; a restart or **Connect
-  Claude** in the app empties it. A busy, refused, timed-out or empty
-  answer is not kept, and text requests, Telegram and `/upload` never use
-  it. The knob and the journal's line are in
+  usually does not serve the next background scan: after a background
+  scan the app asks iOS for the next one no sooner than 30 minutes after
+  that scan began, so that send is analyzed again. Each start of the app
+  asks iOS again with no wait, though, so a background scan soon after
+  the app was opened can be answered from memory. The memo holds only
+  the answer and a hash of the request, never the photo, and only in
+  memory; a restart or **Connect Claude** in the app empties it. A
+  busy, refused, timed-out or empty answer is not kept, and text
+  requests, Telegram and `/upload` never use it. The knob and the
+  journal's line are in
   [SERVER_DEPLOY.md](SERVER_DEPLOY.md#the-same-photo-again-the-answer-memo).
 
 ## Restaurant lookup (WebSearch, off by default)

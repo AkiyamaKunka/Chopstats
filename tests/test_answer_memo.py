@@ -8,7 +8,9 @@ app's scan stops when its user leaves it. The server then finished the
 analysis and threw the answer away, and a phone that sent the same photo
 again soon (the open app, the app's retry, a copy behind its first) paid
 for a second full run on the owner's plan. One iPhone background scan to
-the next is 30 minutes or more: past the window, a run of its own.
+the next is usually 30 minutes or more: past the window, a run of its
+own. Each start of the app asks iOS again with no wait, so a background
+scan soon after the app was opened can be a hit too.
 
 The contract these tests hold (claude_analyzer, the section above
 analyze_text_prompt):

@@ -396,30 +396,72 @@ def _ios_background_gap_seconds():
     return int(found[0]) * 60
 
 
-def test_the_guides_say_the_memo_does_not_reach_the_next_background_scan():
+def _assert_an_app_start_asks_ios_with_no_wait():
+    """Each start of the app asks iOS for the next background scan with no
+    wait: di.dart's start calls syncBackgroundScan, whose iOS branch of
+    enableBackgroundScan cancels the task and registers it again, and that
+    registration passes no initialDelay, which workmanager_apple (0.9.1+2,
+    registerPeriodicTask) submits as an earliest begin of now
+    (initialDelaySeconds ?? 0). A delay there would change what the guides
+    say about a background scan soon after the app was opened."""
+    background = _read("app", "lib", "services", "photo", "background.dart")
+    assert "Workmanager().registerPeriodicTask(" in background
+    assert "initialDelay" not in background, (
+        "app/lib/services/photo/background.dart now registers the "
+        "background scan with an initialDelay. The guides say each start "
+        "of the app asks iOS again with no wait, so a background scan soon "
+        "after the app was opened can be answered from memory: say what "
+        "is true now, in .env.example, docs/SERVER.md and "
+        "docs/SERVER_DEPLOY.md.")
+
+
+def test_the_guides_say_when_the_memo_reaches_the_next_background_scan():
     """The memo serves a photo sent again within its window: the open app,
-    the app's retry, a copy behind its first. It does not serve one iPhone
-    background scan to the next, which comes no sooner than the app's gap
-    after one begins: past the default window. The guides said "the phone
-    sends the same photo again at its next scan" and "That answer is not
-    lost" (review 2026-11-28). Now they give the gap, from the app; and
-    while the default window is not shorter than it, the sentence is not
-    true, so this pin fails before the guides can say it."""
+    the app's retry, a copy behind its first. One iPhone background scan
+    to the next is usually past it: as each background run starts, the
+    next one is asked for no sooner than the app's gap after it began,
+    past the default window.
+
+    The guides first said "the phone sends the same photo again at its
+    next scan" and "That answer is not lost" (review 2026-11-28), and
+    then that the memo does not serve one background scan to the next at
+    all. That was not true either (second review, 2026-11-28): each start
+    of the app asks iOS again with no wait, so a background scan soon
+    after the app was opened can come within minutes and be answered from
+    memory. Now the guides say both, with the gap read from the app. The
+    pin fails before they are wrong: when the default window is not
+    shorter than the gap, or when a start of the app asks with a delay."""
     gap = _ios_background_gap_seconds()
     assert gap % 60 == 0, gap
     assert claude_analyzer.ANSWER_MEMO_SECONDS_DEFAULT < gap
-    sentence = ("no sooner than %d minutes after one begins" % (gap // 60))
+    _assert_an_app_start_asks_ios_with_no_wait()
+    sentence = ("the next one no sooner than %d minutes after that scan "
+                "began" % (gap // 60))
     deploy = _flat(_read("docs", "SERVER_DEPLOY.md"))
-    assert ("It does not serve one background scan to the next. The app "
-            "asks iOS for the next background scan " + sentence) in deploy
+    assert ("It usually does not serve one background scan to the next. "
+            "After a background scan, the app asks iOS for " + sentence
+            ) in deploy
     assert ("is past the default %d minutes, and it is analyzed again"
             % (claude_analyzer.ANSWER_MEMO_SECONDS_DEFAULT // 60)) in deploy
+    assert ("Each start of the app asks iOS again with no wait: when you "
+            "open the app and leave it before its scan sends the photo "
+            "again, the next background scan can come within minutes, and "
+            "then it gets the answer from memory.") in deploy
+    assert "It does not serve one background scan to the next" not in deploy
     assert "sends the same photo again at its next scan" not in deploy
     server = _flat(_read("docs", "SERVER.md"))
-    assert ("It does not serve the next background scan: the app asks iOS "
-            "for the next one " + sentence) in server
+    assert ("It usually does not serve the next background scan: after a "
+            "background scan the app asks iOS for " + sentence) in server
+    assert ("Each start of the app asks iOS again with no wait, though, so "
+            "a background scan soon after the app was opened can be "
+            "answered from memory.") in server
+    assert "does not serve the next background scan: the app" not in server
     assert "That answer is not lost" not in server
-    assert sentence in _flat(_read(".env.example"))
+    env = _flat(_read(".env.example"))
+    assert sentence in env
+    assert ("each start of the app asks iOS again with no wait, so a "
+            "background scan soon after it can get the answer from memory"
+            ) in env
 
 
 def _app_string(key):
@@ -462,10 +504,12 @@ def test_the_guides_promise_no_meal_row_not_nothing_on_disk(monkeypatch):
     said of the answer memo alone (review 2026-11-28). The two reasons, as
     the code has them:
 
-      * the photo, leftover and text runs start the CLI without
-        --no-session-persistence, which only the lookup passes; without it
-        the CLI saves each session to disk (claude --help), and a photo
-        run's session holds the prompt and the photo;
+      * by default the photo, leftover and text runs start the CLI
+        without --no-session-persistence, which of the analyzer's own
+        argvs only the lookup's has (a server can add it to the others
+        through CLAUDE_ANALYZER_EXTRA_FLAGS); without it the CLI saves
+        each session to disk (claude --help), and a photo run's session
+        holds the prompt and the photo;
       * the GLM path writes the photo to a temp file for its run.
 
     When neither holds any more, this pin changes with the guides."""
