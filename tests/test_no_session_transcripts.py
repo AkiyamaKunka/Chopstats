@@ -8,12 +8,17 @@ it only where .env put it in CLAUDE_ANALYZER_EXTRA_FLAGS (the production
 VM's did; claude_analyzer.NO_SESSION_FLAG has what the installed CLI did
 with and without it). Pinned here:
 
-  * every place in the server's code that builds the argv of a `claude -p`
-    run is one of five known places, and each gets the flag: a new place
-    fails here until it is looked at;
+  * every place in the server's code and scripts that builds the argv of
+    a `claude -p` run is one of five known places, and each gets the
+    flag: a new place fails here until it is looked at. A place is a list
+    that starts with the CLI by a name with "cli" or "claude" in it (cli,
+    claude_bin, claude_path, ...), with -p or --print in the list, in what
+    +, +=, extend, append or insert add to it, or in a module-level list
+    it names (_print_run_argvs);
   * each analysis run passes it exactly once: every plan, every dispatch,
-    and every caller (Telegram and /upload, the app's three routes), also
-    as a real child process sees it;
+    and every caller (Telegram and /upload, the app's three routes, an
+    app request the answer memo of #119 covers), also as a real child
+    process sees it;
   * a copy in CLAUDE_ANALYZER_EXTRA_FLAGS is not passed a second time, and
     a malformed value cannot take the flag away;
   * the copy of the photo that the GLM route and the Read-file path need:
@@ -30,6 +35,7 @@ import re
 import shlex
 import stat
 import subprocess
+import textwrap
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -115,6 +121,8 @@ def _assert_flag_once(argv):
 # ─── Every place that builds a `claude -p` argv ─────────────────────────
 
 SERVER_SOURCES = sorted(ROOT.glob("*.py")) + sorted(ROOT.glob("scripts/*.py"))
+PRINT_FLAGS = ("-p", "--print")
+TAIL = "_append_model_and_extra_flags"
 
 # The four analysis argv end in the shared tail
 # (_append_model_and_extra_flags), which adds the flag before anything
@@ -128,46 +136,176 @@ CLI_ARGV_SITES = {
 }
 
 
-def _starts_a_print_run(node):
-    """A list literal that holds "-p" or "--print" and starts with the CLI:
-    a name, attribute or call with "cli" as a word of its own (cli,
-    cli_path, _cli_path(), self.cli; not client), or a string ending in
-    "claude". (The adb argv in scripts/ hold "-p" too, after "adb".)"""
-    if not isinstance(node, ast.List) or not node.elts:
+def _names_the_cli(node):
+    """Whether [node], the first element of a list, is the CLI: a name,
+    attribute, call or string with "cli" or "claude" as a word of its own,
+    in snake_case, camelCase or a path (cli, cli_path, _cli_path(),
+    self.cli, claude_bin, claude_path, CLAUDE_BIN, claudePath,
+    shutil.which("claude"), "/usr/local/bin/claude"; not client, not
+    claudette). The adb argv in scripts/ hold "-p" too, after "adb"."""
+    if isinstance(node, ast.Starred):
         return False
-    if not any(isinstance(e, ast.Constant) and e.value in ("-p", "--print")
-               for e in node.elts):
-        return False
-    first = ast.unparse(node.elts[0])
-    words = {part.lower() for name in re.findall(r"[A-Za-z_]+", first)
-             for part in name.split("_")}
-    return "cli" in words or first.strip("'\"").endswith("claude")
+    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", ast.unparse(node))
+    return bool({word.lower() for word in words} & {"cli", "claude"})
 
 
-def _print_run_argv_lists():
-    """(file, name of the function the list is in, that function, the
-    list) for every such list in the server's code and scripts."""
+def _module_lists(tree):
+    """NAME -> the list or tuple, for each module-level NAME = [...]."""
+    lists = {}
+    for node in tree.body:
+        targets, value = [], None
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets, value = [node.target], node.value
+        if isinstance(value, (ast.List, ast.Tuple)):
+            lists.update((target.id, value) for target in targets
+                         if isinstance(target, ast.Name))
+    return lists
+
+
+def _holds(node, values, lists):
+    """Whether a constant in [node] is one of [values]. A module-level
+    list or tuple that [node] names ([cli, *BASE], [cli] + BASE) counts as
+    written there: [lists] are those of the module (_module_lists)."""
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Constant) and sub.value in values:
+            return True
+        if isinstance(sub, ast.Name) and sub.id in lists \
+                and _holds(lists[sub.id], values, {}):
+            return True
+    return False
+
+
+def _scopes(tree):
+    """(name, node) of the module and of each function in it."""
+    yield "<module>", tree
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield node.name, node
+
+
+def _scope_nodes(scope):
+    """The nodes of [scope], less those of a function defined in it: that
+    one is a scope of its own."""
+    todo = list(ast.iter_child_nodes(scope))
+    while todo:
+        node = todo.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            todo.extend(ast.iter_child_nodes(node))
+
+
+def _sum_operands(node):
+    """The operands of a + b + c, left to right; [node] alone when it is
+    no such sum."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _sum_operands(node.left) + _sum_operands(node.right)
+    return [node]
+
+
+def _assigned_name(node, parents):
+    """NAME when [node] is the whole value of `NAME = ...` or
+    `NAME: T = ...`, else None."""
+    parent = parents.get(id(node))
+    if isinstance(parent, ast.Assign) and parent.value is node \
+            and len(parent.targets) == 1 \
+            and isinstance(parent.targets[0], ast.Name):
+        return parent.targets[0].id
+    if isinstance(parent, ast.AnnAssign) and parent.value is node \
+            and isinstance(parent.target, ast.Name):
+        return parent.target.id
+    return None
+
+
+def _called(node, name):
+    """Whether [node] is a call of the function [name], plain or as an
+    attribute (claude_analyzer.name)."""
+    return isinstance(node, ast.Call) and (
+        isinstance(node.func, ast.Name) and node.func.id == name
+        or isinstance(node.func, ast.Attribute) and node.func.attr == name)
+
+
+def _added_to(name, nodes):
+    """What [nodes], one scope's, add to the list NAME: NAME += x,
+    NAME = NAME + x, NAME.extend(x), NAME.append(x), NAME.insert(i, x)."""
+    for node in nodes:
+        if isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add) \
+                and isinstance(node.target, ast.Name) \
+                and node.target.id == name:
+            yield node.value
+        elif isinstance(node, ast.Assign) \
+                and [ast.unparse(t) for t in node.targets] == [name]:
+            first, *rest = _sum_operands(node.value)
+            if isinstance(first, ast.Name) and first.id == name:
+                yield from rest
+        elif isinstance(node, ast.Call) \
+                and isinstance(node.func, ast.Attribute) \
+                and node.func.attr in ("append", "extend", "insert") \
+                and isinstance(node.func.value, ast.Name) \
+                and node.func.value.id == name:
+            yield from node.args
+
+
+def _print_run_argvs(tree, rel):
+    """Each argv in the module [tree] that starts a `claude -p` run: a list
+    whose first element _names_the_cli, with -p or --print in what it is
+    built from. That is the list, what + adds to it in the same expression
+    and, when the whole is assigned to a NAME, what the same function adds
+    to NAME (_added_to). Each comes with the file, the function and its
+    node, the NAME (or None), those pieces and the module's lists."""
+    lists = _module_lists(tree)
     found = []
-
-    def visit(node, rel, func):
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                visit(child, rel, child)
+    for place, scope in _scopes(tree):
+        nodes = list(_scope_nodes(scope))
+        parents = {id(child): node for node in [scope] + nodes
+                   for child in ast.iter_child_nodes(node)}
+        for node in nodes:
+            if not (isinstance(node, ast.List) and node.elts
+                    and _names_the_cli(node.elts[0])):
                 continue
-            if _starts_a_print_run(child):
-                found.append((rel, func.name if func else "<module>", func,
-                              child))
-            visit(child, rel, func)
-
-    for path in SERVER_SOURCES:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        visit(tree, path.relative_to(ROOT).as_posix(), None)
+            whole = node
+            while isinstance(parents.get(id(whole)), ast.BinOp) \
+                    and isinstance(parents[id(whole)].op, ast.Add):
+                whole = parents[id(whole)]
+            pieces = _sum_operands(whole)
+            if pieces[0] is not node:
+                continue  # something else comes before the CLI
+            name = _assigned_name(whole, parents)
+            if name:
+                pieces += list(_added_to(name, nodes))
+            if any(_holds(piece, PRINT_FLAGS, lists) for piece in pieces):
+                found.append(SimpleNamespace(
+                    file=rel, place=place, scope=scope, name=name,
+                    pieces=pieces, lists=lists))
     return found
 
 
+def _server_print_run_argvs():
+    """_print_run_argvs of the server's code and scripts."""
+    found = []
+    for path in SERVER_SOURCES:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        found += _print_run_argvs(tree, path.relative_to(ROOT).as_posix())
+    return found
+
+
+def _how_it_gets_the_flag(argv):
+    """How [argv] gets the flag: "written out" when the flag is in what it
+    is built from; "shared tail" when its function passes its NAME to
+    _append_model_and_extra_flags, once; else None."""
+    if any(_holds(piece, (FLAG,), argv.lists) for piece in argv.pieces):
+        return "written out"
+    tails = [node for node in _scope_nodes(argv.scope)
+             if _called(node, TAIL) and node.args
+             and isinstance(node.args[0], ast.Name)
+             and node.args[0].id == argv.name]
+    return "shared tail" if argv.name and len(tails) == 1 else None
+
+
 def test_every_place_that_builds_a_claude_print_argv_is_known():
-    found = _print_run_argv_lists()
-    places = sorted((rel, name) for rel, name, _, _ in found)
+    places = sorted((argv.file, argv.place)
+                    for argv in _server_print_run_argvs())
     assert set(places) == CLI_ARGV_SITES, (
         "The places that build a `claude -p` argv changed: %s. A new one "
         "must end in _append_model_and_extra_flags (or write the flag out, "
@@ -177,19 +315,87 @@ def test_every_place_that_builds_a_claude_print_argv_is_known():
 
 
 def test_each_of_them_gets_the_flag():
-    for rel, name, func, argv in _print_run_argv_lists():
-        if any(isinstance(e, ast.Constant) and e.value == FLAG
-               for e in argv.elts):
-            assert name == "build_lookup_argv", (rel, name)
+    for argv in _server_print_run_argvs():
+        how = _how_it_gets_the_flag(argv)
+        if argv.place == "build_lookup_argv":
+            assert how == "written out", (argv.file, argv.place, how)
             continue
-        tails = [node for node in ast.walk(func)
-                 if isinstance(node, ast.Call)
-                 and isinstance(node.func, ast.Name)
-                 and node.func.id == "_append_model_and_extra_flags"]
-        assert len(tails) == 1, (
-            f"{rel}: {name} builds a `claude -p` argv that does not end in "
-            "_append_model_and_extra_flags, so it would run without "
-            f"{FLAG}")
+        assert how == "shared tail", (
+            f"{argv.file}: {argv.place} builds a `claude -p` argv that does "
+            f"not end in {TAIL} ({how}), so it would run without {FLAG}")
+
+
+def _found_in(source):
+    """(function, _how_it_gets_the_flag) of each `claude -p` argv that the
+    tripwire finds in [source]."""
+    tree = ast.parse(textwrap.dedent(source))
+    return [(argv.place, _how_it_gets_the_flag(argv))
+            for argv in _print_run_argvs(tree, "example.py")]
+
+
+@pytest.mark.parametrize("source", [
+    # The CLI by any of its names, -p or --print in the list.
+    'def build(cli): return [cli, "-p", "x"]',
+    'def build(claude_bin): return [claude_bin, "-p", "x"]',
+    'def build(claude_path): return [claude_path, "--print", "x"]',
+    'def build(self): return [self.claude_path, "-p"]',
+    'def build(): return [CLAUDE_BIN, "-p"]',
+    'def build(claudePath): return [claudePath, "-p"]',
+    'def build(): return [shutil.which("claude"), "-p"]',
+    'def build(): return ["/usr/local/bin/claude", "-p"]',
+    # An argv built up.
+    'def build(cli):\n    cmd = [cli]\n    cmd += ["-p", "x"]',
+    'def build(claude_bin):\n    cmd: list = [claude_bin, "--verbose"]\n'
+    '    cmd += ["--print"]',
+    'def build(cli):\n    cmd = [cli]\n    cmd = cmd + ["-p"]',
+    'def build(cli):\n    cmd = [cli]\n    cmd.extend(["-p", "x"])',
+    'def build(cli):\n    cmd = [cli]\n    cmd.append("-p")',
+    'def build(cli):\n    cmd = [cli]\n    cmd.insert(1, "-p")',
+    'def build(cli): return [cli] + ["-p", "x"]',
+    'BASE = ["-p", "x"]\ndef build(cli): return [cli, *BASE]',
+    'BASE = ("-p", "x")\ndef build(cli): return [cli] + list(BASE)',
+])
+def test_the_tripwire_finds_each_way_of_writing_one(source):
+    """None of these calls the shared tail, so each would fail the test
+    above."""
+    assert _found_in(source) == [("build", None)]
+
+
+@pytest.mark.parametrize("source", [
+    'def build(cli): return [cli, "--version"]',
+    'def build(cli): return [cli, "setup-token"]',
+    'def build(client): return [client, "-p"]',
+    'def build(claudette): return [claudette, "-p"]',
+    'def build(serial): return ["adb", "-s", serial, "shell", "-p"]',
+    'def build(cli):\n    cmd = [cli, "--version"]\n    other = []\n'
+    '    other += ["-p"]',
+])
+def test_the_tripwire_leaves_out_what_starts_no_claude_print_run(source):
+    assert _found_in(source) == []
+
+
+def test_the_tripwire_takes_the_shared_tail_only_on_the_argv_itself():
+    assert _found_in("""
+        def build(cli):
+            cmd = [cli, "-p"]
+            _append_model_and_extra_flags(cmd, "glm")
+    """) == [("build", "shared tail")]
+    assert _found_in("""
+        def build(cli):
+            cmd = [cli]
+            cmd += ["-p"]
+            claude_analyzer._append_model_and_extra_flags(cmd)
+    """) == [("build", "shared tail")]
+    assert _found_in("""
+        def build(cli):
+            cmd = [cli, "-p"]
+            other = []
+            _append_model_and_extra_flags(other)
+    """) == [("build", None)]
+    assert _found_in("""
+        def build(cli):
+            return [cli, "-p", "--no-session-persistence"]
+    """) == [("build", "written out")]
 
 
 def test_the_shared_tail_and_the_lookup_builder_hold_the_flag(monkeypatch):
@@ -292,6 +498,37 @@ def test_each_app_route_runs_the_cli_with_the_flag(client, runs, monkeypatch,
     assert resp.status_code == 200, resp.get_json()
     assert resp.get_json()["analyzed_by"] == backend
     (argv, _), = runs
+    _assert_flag_once(argv)
+
+
+@pytest.mark.parametrize("backend", claude_analyzer.SUBSCRIPTION_BACKENDS)
+@pytest.mark.parametrize("kind", ["photo", "leftover"])
+def test_a_request_with_a_memo_scope_runs_once_with_the_flag(
+        runs, monkeypatch, tmp_path, kind, backend):
+    """The app's photo and leftover requests carry a memo scope since #119
+    (the answer memo). The first one runs the CLI through the argv
+    builders above (analyze_food_photo by way of _food_photo_run); the
+    same request sent again gets the answer kept from that run and starts
+    no CLI at all."""
+    monkeypatch.setattr(claude_analyzer.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_API_ANSWER_MEMO_SECONDS", raising=False)
+
+    def send():
+        if kind == "photo":
+            return claude_analyzer.analyze_food_photo(
+                JPEG, prompt="composed by the server",
+                allow_file_fallback=False, backend=backend,
+                raise_on_busy=True, memo_scope=("analyze_photo", "current"))
+        return claude_analyzer.analyze_leftover_photo(
+            JPEG, "leftover prompt", backend=backend, raise_on_busy=True,
+            memo_scope=("analyze_leftover", "current"))
+
+    first = send()
+    again = send()
+
+    assert first == again == GOOD
+    (argv, _), = runs
+    assert _shape(argv) == ("glm-vision" if backend == "glm" else "stream")
     _assert_flag_once(argv)
 
 
