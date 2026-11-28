@@ -23,11 +23,11 @@ import workmanager_apple
     // start from here.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       AppDelegate.stampBackgroundLaunch()
-      GeneratedPluginRegistrant.register(with: registry)
-      // App-local plugins are not in the generated registrant. The headless
-      // engine needs this one most: its GPU is off for the whole run, so
-      // HEIC can only be decoded through ImageIO there (2026-10-18).
-      AppDelegate.registerAppPlugins(with: registry)
+      // A refresh engine exists from now on: the Check new photos action
+      // waits for its run, or says one is going (HeadlessScanRunner.swift).
+      // On the main thread, where workmanager creates its engines.
+      MainActor.assumeIsolated { HeadlessScanRunner.noteRefreshEngine() }
+      AppDelegate.registerEnginePlugins(with: registry)
     }
     // BGAppRefreshTask: the OS grants ~30 s a few times a day at moments
     // it picks from usage; the plugin re-submits the next request with
@@ -39,8 +39,19 @@ import workmanager_apple
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    AppDelegate.registerAppPlugins(with: engineBridge.pluginRegistry)
+    AppDelegate.registerEnginePlugins(with: engineBridge.pluginRegistry)
+  }
+
+  /// Every plugin an engine of this app gets: the generated registrant's,
+  /// then the app's own. The app's engine, workmanager's background
+  /// engine and the Check new photos action's (HeadlessScanRunner.swift)
+  /// all register exactly these. App-local plugins are not in the generated
+  /// registrant. A headless engine needs ImageIOPlugin most: its GPU is off
+  /// for the whole run, so HEIC can only be decoded through ImageIO there
+  /// (2026-10-18).
+  static func registerEnginePlugins(with registry: FlutterPluginRegistry) {
+    GeneratedPluginRegistrant.register(with: registry)
+    registerAppPlugins(with: registry)
   }
 
   /// shared_preferences' name for Dart's 'background.native_launch_iso'

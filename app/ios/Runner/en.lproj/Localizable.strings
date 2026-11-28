@@ -1,0 +1,17 @@
+/* The Check new photos action (CheckNewPhotosIntent.swift): its name and
+   description in Shortcuts (the name is also the App Shortcut's short
+   title), then the lines iOS's side of the app says itself, before or
+   without Dart. Those lines are copies of app_en.arb's under the same keys;
+   app/test/manifest_gate_test.dart keeps them equal. Keep
+   zh-Hans.lproj/Localizable.strings in step. */
+
+"Check new photos" = "Check new photos";
+"Checks new photos for meals and logs them, as Chopstats does when it opens. Needs Watch Camera Roll on in Chopstats." = "Checks new photos for meals and logs them, as Chopstats does when it opens. Needs Watch Camera Roll on in Chopstats.";
+
+"checkPhotosAppOpen" = "Chopstats is open, so nothing was checked here. This works while Chopstats is in the background.";
+"checkPhotosLocked" = "Unlock your iPhone once after it restarts, then try again.";
+"checkPhotosOpenOnce" = "Open Chopstats once to set it up, then try again.";
+"checkPhotosNotStarted" = "The check could not start. Open Chopstats, then try again.";
+"checkPhotosBusy" = "Another photo check is running. Try again in a minute.";
+"checkPhotosOutOfTime" = "The check ran out of time. Open Chopstats to check new photos.";
+"checkPhotosError" = "The check stopped on an error. See Recent background scans in Chopstats.";

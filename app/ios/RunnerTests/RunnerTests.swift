@@ -2799,3 +2799,555 @@ class CloudQueryPlanTests: XCTestCase {
     XCTAssertEqual(plan.fetched(found: true), .start)
   }
 }
+
+// MARK: - Check new photos (2026-11-28)
+
+/// A headless engine that runs no Dart: it records what the runner asks of
+/// it, and Dart's side of the channel is the test's.
+@MainActor
+private final class FakeScanEngine: HeadlessScanEngine {
+  var startArguments: (entrypoint: String, libraryURI: String, args: [String], channel: String)?
+  var startSucceeds = true
+  var onCall: ((String, Any?, @escaping (Any?) -> Void) -> Void)?
+  var sent: [String] = []
+  var destroyed = 0
+
+  func start(
+    entrypoint: String, libraryURI: String, args: [String], channel: String,
+    onCall: @escaping (String, Any?, @escaping (Any?) -> Void) -> Void
+  ) -> Bool {
+    startArguments = (entrypoint, libraryURI, args, channel)
+    self.onCall = onCall
+    return startSucceeds
+  }
+
+  func send(_ method: String) { sent.append(method) }
+  func destroy() { destroyed += 1 }
+
+  /// Dart calls [method] on the channel; returns iOS's reply.
+  @discardableResult
+  func dart(_ method: String, _ arguments: Any? = nil) -> Any? {
+    var replied: Any?
+    onCall?(method, arguments) { replied = $0 }
+    return replied
+  }
+}
+
+/// The runner's world, faked: a clock that moves only when told (or when
+/// the runner sleeps), timers the test fires, a private notification
+/// centre, and a preferences suite of its own.
+@MainActor
+private final class RunnerRig {
+  var now = Date(timeIntervalSince1970: 1_800_000_000)
+  var engines: [FakeScanEngine] = []
+  var timers: [(at: Date, work: @MainActor () -> Void)] = []
+  var onScreen = false
+  var refresh = false
+  var mostAlive = 0
+  var sleeps = 0
+  let notifications = NotificationCenter()
+  let suite = "RunnerRig.\(UUID().uuidString)"
+  let defaults: UserDefaults
+  var makeFails = false
+
+  init() { defaults = UserDefaults(suiteName: suite)! }
+  deinit { UserDefaults().removePersistentDomain(forName: suite) }
+
+  var alive: Int { engines.filter { $0.destroyed == 0 && $0.startArguments != nil }.count }
+
+  var env: HeadlessScanRunner.Environment {
+    HeadlessScanRunner.Environment(
+      makeEngine: {
+        let engine = FakeScanEngine()
+        engine.startSucceeds = !self.makeFails
+        self.engines.append(engine)
+        return engine
+      },
+      now: { MainActor.assumeIsolated { self.now } },
+      sleep: { seconds in
+        await MainActor.run {
+          self.sleeps += 1
+          self.now = self.now.addingTimeInterval(seconds)
+        }
+        await Task.yield()
+        return !Task.isCancelled
+      },
+      after: { delay, work in
+        MainActor.assumeIsolated {
+          self.timers.append((self.now.addingTimeInterval(max(0, delay)), work))
+        }
+      },
+      appOnScreen: { self.onScreen },
+      defaults: defaults,
+      refreshGoing: { self.refresh },
+      notifications: notifications)
+  }
+
+  /// Runs every timer due by now, in order, including any they add.
+  func fireDue() {
+    while let i = timers.firstIndex(where: { $0.at <= now }) {
+      let t = timers.remove(at: i)
+      t.work()
+      mostAlive = max(mostAlive, alive)
+    }
+  }
+
+  /// Lets the tasks the test started run until [done] holds.
+  func settle(_ done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+    for _ in 0..<200 {
+      mostAlive = max(mostAlive, alive)
+      if done() { return }
+      fireDue()
+      await Task.yield()
+    }
+    XCTFail("did not settle", file: file, line: line)
+  }
+}
+
+private let doneMap: [String: Any] = [
+  "meals": 1, "leftovers": 0, "waiting": 2, "stop": "done", "overlapped": false,
+  "line": "Logged 1 meal. 2 more photos are not checked yet.",
+]
+
+/// The Check new photos action's engine (Runner/HeadlessScanRunner.swift):
+/// one run at a time, a follow-up for a request that comes while one goes,
+/// and the engine destroyed on every way a run ends, before the request is
+/// answered.
+@MainActor
+final class HeadlessScanRunnerTests: XCTestCase {
+
+  func testTheNamesAreDartsAndTheEngineStartsAtTheEntryPointWithTheStamp() async {
+    XCTAssertEqual(HeadlessScanRunner.channelName, "dev.calorietracker/intentscan")
+    XCTAssertEqual(HeadlessScanRunner.entrypoint, "checkNewPhotosMain")
+    XCTAssertEqual(HeadlessScanRunner.libraryURI, "package:calorie_tracker/ui/intent_scan.dart")
+    XCTAssertEqual(HeadlessScanRunner.intentRunDefaultsKey, "flutter.background.intent_run_iso")
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    let stamp = CheckNewPhotos.launchStamp(rig.now)
+    let task = Task { await runner.request(started: rig.now, stamp: stamp) }
+    await rig.settle { rig.engines.count == 1 }
+    let engine = rig.engines[0]
+    XCTAssertEqual(engine.startArguments?.entrypoint, "checkNewPhotosMain")
+    XCTAssertEqual(engine.startArguments?.libraryURI, "package:calorie_tracker/ui/intent_scan.dart")
+    XCTAssertEqual(engine.startArguments?.args, [stamp])
+    XCTAssertEqual(engine.startArguments?.channel, "dev.calorietracker/intentscan")
+    // The flag a refresh run reads, and the launch stamp, before Dart runs.
+    XCTAssertEqual(rig.defaults.string(forKey: HeadlessScanRunner.intentRunDefaultsKey), stamp)
+    XCTAssertEqual(rig.defaults.string(forKey: AppDelegate.backgroundLaunchDefaultsKey), stamp)
+    engine.dart("done", doneMap)
+    XCTAssertEqual(engine.destroyed, 0, "never from inside its own handler")
+    await rig.settle { engine.destroyed == 1 }
+    let result = await task.value
+    XCTAssertEqual(
+      result,
+      .answered(
+        .init(
+          meals: 1, waiting: 2, stop: "done",
+          line: "Logged 1 meal. 2 more photos are not checked yet.")))
+    XCTAssertNil(rig.defaults.string(forKey: HeadlessScanRunner.intentRunDefaultsKey))
+    XCTAssertFalse(runner.busy)
+  }
+
+  /// The Camera closed twice: the second request waits for the first run
+  /// and then runs once itself (a photo taken after the first run listed
+  /// the library gets a run); a third gets "busy" at once. Never two
+  /// engines alive.
+  func testOneRunAtATimeOneFollowUpAndTheRestBusy() async {
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    let first = Task { await runner.request(started: rig.now, stamp: "a") }
+    await rig.settle { rig.engines.count == 1 }
+    rig.now = rig.now.addingTimeInterval(3)
+    let second = Task { await runner.request(started: rig.now, stamp: "b") }
+    await rig.settle { rig.sleeps > 0 }
+    XCTAssertEqual(rig.engines.count, 1, "the second request starts no engine while one runs")
+    let third = await runner.request(started: rig.now, stamp: "c")
+    XCTAssertEqual(third, .busy, "only one follow-up waits")
+    rig.engines[0].dart("done", doneMap)
+    await rig.settle { rig.engines.count == 2 }
+    XCTAssertEqual(rig.engines[0].destroyed, 1)
+    XCTAssertEqual(rig.engines[1].startArguments?.args, ["b"])
+    rig.engines[1].dart("done", ["line": "No new photos to check.", "stop": "done"])
+    await rig.settle { rig.engines[1].destroyed == 1 }
+    if case .answered(let a) = await first.value {
+      XCTAssertEqual(a.meals, 1)
+    } else {
+      XCTFail("the first request has its own answer")
+    }
+    let got1 = await second.value
+    XCTAssertEqual(got1, .answered(.init(stop: "done", line: "No new photos to check.")))
+    XCTAssertEqual(rig.mostAlive, 1)
+    XCTAssertFalse(runner.busy)
+  }
+
+  /// A follow-up whose own request is too old to offer a photo when the
+  /// run ahead ends says "busy" instead of starting.
+  func testAFollowUpThatCannotStartInTimeIsBusy() async {
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    _ = Task { await runner.request(started: rig.now, stamp: "a") }
+    await rig.settle { rig.engines.count == 1 }
+    let second = await runner.request(started: rig.now, stamp: "b")
+    XCTAssertEqual(second, .busy)
+    XCTAssertEqual(rig.engines.count, 1)
+    XCTAssertGreaterThanOrEqual(rig.sleeps, Int(HeadlessScanRunner.followUpLatestStart / 0.25) - 1)
+    // The first run's backstop ends it.
+    rig.now = rig.now.addingTimeInterval(HeadlessScanRunner.backstop)
+    await rig.settle { rig.engines[0].destroyed == 1 }
+  }
+
+  /// iOS's own refresh is running (workmanager's engine): the request
+  /// waits for it, then starts; past the follow-up's limit, "busy".
+  func testARefreshRunIsWaitedFor() async {
+    let rig = RunnerRig()
+    rig.refresh = true
+    let runner = HeadlessScanRunner(rig.env)
+    let task = Task { await runner.request(started: rig.now, stamp: "a") }
+    await rig.settle { rig.sleeps >= 4 }
+    XCTAssertTrue(rig.engines.isEmpty)
+    rig.refresh = false
+    await rig.settle { rig.engines.count == 1 }
+    rig.engines[0].dart("done", doneMap)
+    await rig.settle { rig.engines[0].destroyed == 1 }
+    _ = await task.value
+    rig.refresh = true
+    let got2 = await runner.request(started: rig.now, stamp: "b")
+    XCTAssertEqual(got2, .busy)
+  }
+
+  func testTheBackstopDestroysTheEngineAndAnswersOutOfTime() async {
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    let started = rig.now
+    let task = Task { await runner.request(started: started, stamp: "a") }
+    await rig.settle { rig.engines.count == 1 }
+    rig.now = started.addingTimeInterval(HeadlessScanRunner.backstop - 0.5)
+    rig.fireDue()
+    XCTAssertEqual(rig.engines[0].destroyed, 0, "not before the backstop")
+    rig.now = started.addingTimeInterval(HeadlessScanRunner.backstop)
+    rig.fireDue()
+    XCTAssertEqual(rig.engines[0].destroyed, 1)
+    let got3 = await task.value
+    XCTAssertEqual(got3, .timedOut)
+    // A late answer changes nothing and destroys nothing twice.
+    rig.engines[0].dart("done", doneMap)
+    rig.fireDue()
+    XCTAssertEqual(rig.engines[0].destroyed, 1)
+    XCTAssertNil(rig.defaults.string(forKey: HeadlessScanRunner.intentRunDefaultsKey))
+    XCTAssertFalse(runner.busy)
+    XCTAssertEqual(HeadlessScanRunner.backstop, 25)
+  }
+
+  func testACancelledActionDestroysTheEngine() async {
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    let task = Task { await runner.request(started: rig.now, stamp: "a") }
+    await rig.settle { rig.engines.count == 1 }
+    task.cancel()
+    await rig.settle { rig.engines[0].destroyed == 1 }
+    let got4 = await task.value
+    XCTAssertEqual(got4, .cancelled)
+    XCTAssertFalse(runner.busy)
+  }
+
+  func testAnEngineThatWillNotStartIsDestroyed() async {
+    let rig = RunnerRig()
+    rig.makeFails = true
+    let runner = HeadlessScanRunner(rig.env)
+    let got5 = await runner.request(started: rig.now, stamp: "a")
+    XCTAssertEqual(got5, .notStarted)
+    XCTAssertEqual(rig.engines[0].destroyed, 1)
+    XCTAssertNil(rig.defaults.string(forKey: HeadlessScanRunner.intentRunDefaultsKey))
+    XCTAssertFalse(runner.busy)
+  }
+
+  func testAnAnswerWithoutALineIsAFailure() async {
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    let task = Task { await runner.request(started: rig.now, stamp: "a") }
+    await rig.settle { rig.engines.count == 1 }
+    rig.engines[0].dart("done", ["meals": 1])
+    await rig.settle { rig.engines[0].destroyed == 1 }
+    let got6 = await task.value
+    XCTAssertEqual(got6, .failed)
+  }
+
+  /// Dart asks whether Chopstats is on screen; and hears it when Chopstats
+  /// comes to the screen during the run, so it starts no further photo.
+  func testTheAppStateGoesToDart() async {
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    let task = Task { await runner.request(started: rig.now, stamp: "a") }
+    await rig.settle { rig.engines.count == 1 }
+    let engine = rig.engines[0]
+    XCTAssertEqual(engine.dart("onScreen") as? Bool, false)
+    rig.onScreen = true
+    XCTAssertEqual(engine.dart("onScreen") as? Bool, true)
+    XCTAssertTrue(engine.sent.isEmpty)
+    rig.notifications.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    await rig.settle { !engine.sent.isEmpty }
+    XCTAssertEqual(engine.sent, ["appOnScreen"])
+    rig.notifications.post(name: UIScene.didActivateNotification, object: nil)
+    await rig.settle { engine.sent.count == 2 }
+    XCTAssertEqual(engine.sent, ["appOnScreen", "appOnScreen"], "the scene's activation too")
+    engine.dart("done", doneMap)
+    await rig.settle { engine.destroyed == 1 }
+    _ = await task.value
+    rig.notifications.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    rig.notifications.post(name: UIScene.didActivateNotification, object: nil)
+    XCTAssertEqual(engine.sent.count, 2, "nothing is sent to a destroyed engine")
+  }
+
+  func testAnswersAreReadFromDartsMap() {
+    XCTAssertNil(HeadlessScanRunner.Answer(nil))
+    XCTAssertNil(HeadlessScanRunner.Answer(["meals": 2]))
+    XCTAssertNil(HeadlessScanRunner.Answer(["line": ""]))
+    XCTAssertEqual(
+      HeadlessScanRunner.Answer(["line": "x", "meals": -3, "overlapped": true]),
+      .init(overlapped: true, line: "x"))
+    XCTAssertEqual(
+      HeadlessScanRunner.Answer(doneMap),
+      .init(
+        meals: 1, waiting: 2, stop: "done",
+        line: "Logged 1 meal. 2 more photos are not checked yet."))
+  }
+
+  private func runs(_ entries: [[String: Any]]) -> UserDefaults {
+    let defaults = UserDefaults(suiteName: "refreshGoing.\(UUID().uuidString)")!
+    let data = try! JSONSerialization.data(withJSONObject: entries)
+    defaults.set(String(data: data, encoding: .utf8)!, forKey: HeadlessScanRunner.runsDefaultsKey)
+    return defaults
+  }
+
+  /// A refresh engine counts as running until its run's entry is finished,
+  /// or for 30 s; Dart's microsecond instants are read.
+  func testARefreshRunIsGoingUntilItsEntryIsFinished() {
+    let at = Date(timeIntervalSince1970: 1_800_000_000)
+    XCTAssertEqual(HeadlessScanRunner.runsDefaultsKey, "flutter.background.runs_v1")
+    XCTAssertFalse(HeadlessScanRunner.refreshGoing(startedAt: nil, now: at, defaults: runs([])))
+    let open = runs([["start": "2027-01-15T08:00:00.123456Z", "platform": "ios"]])
+    let start = HeadlessScanRunner.parseInstant("2027-01-15T08:00:00.123456Z")!
+    XCTAssertEqual(start.timeIntervalSince1970, 1_800_000_000.123, accuracy: 0.001)
+    XCTAssertTrue(
+      HeadlessScanRunner.refreshGoing(startedAt: at, now: at.addingTimeInterval(5), defaults: open))
+    let finished = runs([
+      ["start": "2027-01-15T08:00:00.123456Z", "end": "2027-01-15T08:00:04.000Z", "platform": "ios"]
+    ])
+    XCTAssertFalse(
+      HeadlessScanRunner.refreshGoing(
+        startedAt: at, now: at.addingTimeInterval(5), defaults: finished))
+    // An older run's finished entry says nothing about this one.
+    let older = runs([["start": "2027-01-15T07:30:00Z", "end": "2027-01-15T07:30:09Z"]])
+    XCTAssertTrue(
+      HeadlessScanRunner.refreshGoing(startedAt: at, now: at.addingTimeInterval(5), defaults: older))
+    XCTAssertFalse(
+      HeadlessScanRunner.refreshGoing(
+        startedAt: at, now: at.addingTimeInterval(HeadlessScanRunner.refreshEngineMaxAge),
+        defaults: open))
+    XCTAssertTrue(
+      HeadlessScanRunner.refreshGoing(
+        startedAt: at, now: at.addingTimeInterval(1), defaults: runs([["garbage": 1]])),
+      "unreadable: the age decides")
+  }
+}
+
+/// The action's own steps (Runner/CheckNewPhotosIntent.swift): every state
+/// it can meet ends in an answer with its own line, never a throw; nothing
+/// starts while Chopstats is on screen, before the first unlock after a
+/// restart, or before Chopstats was ever opened.
+@MainActor
+final class CheckNewPhotosTests: XCTestCase {
+  private var runs = 0
+  private var runResult: HeadlessScanRunner.Result = .answered(.init(meals: 2, line: "Logged 2 meals."))
+
+  private func env(
+    state: UIApplication.State = .background, data: CheckNewPhotos.DataState = .readable,
+    opened: Bool = true
+  ) -> CheckNewPhotos.Environment {
+    CheckNewPhotos.Environment(
+      appState: { state },
+      dataState: { data },
+      appWasOpened: { opened },
+      now: { Date(timeIntervalSince1970: 1_800_000_000) },
+      run: { _, _ in
+        self.runs += 1
+        return self.runResult
+      },
+      line: { "line:\($0.rawValue)" })
+  }
+
+  func testOnScreenEvenMidSwitchStartsNothing() async {
+    for state in [UIApplication.State.active, .inactive] {
+      let answer = await CheckNewPhotos.check(env(state: state))
+      XCTAssertEqual(answer, .init(meals: 0, line: "line:checkPhotosAppOpen", outcome: "app_open"))
+    }
+    XCTAssertEqual(runs, 0)
+  }
+
+  func testBeforeTheFirstUnlockAndBeforeTheFirstOpenNothingStarts() async {
+    let locked = await CheckNewPhotos.check(env(data: .lockedSinceRestart))
+    XCTAssertEqual(locked.line, "line:checkPhotosLocked")
+    let never = await CheckNewPhotos.check(env(data: .neverWritten))
+    XCTAssertEqual(never.line, "line:checkPhotosOpenOnce")
+    let notOpened = await CheckNewPhotos.check(env(opened: false))
+    XCTAssertEqual(notOpened.line, "line:checkPhotosOpenOnce")
+    XCTAssertEqual(runs, 0)
+  }
+
+  func testEveryWayARunEndsHasALine() async {
+    let cases: [(HeadlessScanRunner.Result, Int, String)] = [
+      (.answered(.init(meals: 2, line: "Logged 2 meals.")), 2, "Logged 2 meals."),
+      (.answered(.init(overlapped: true, line: "Another photo check is running.")), 0,
+        "Another photo check is running."),
+      (.busy, 0, "line:checkPhotosBusy"),
+      (.notStarted, 0, "line:checkPhotosNotStarted"),
+      (.timedOut, 0, "line:checkPhotosOutOfTime"),
+      (.cancelled, 0, "line:checkPhotosOutOfTime"),
+      (.failed, 0, "line:checkPhotosError"),
+    ]
+    for (result, meals, line) in cases {
+      runResult = result
+      let answer = await CheckNewPhotos.check(env())
+      XCTAssertEqual(answer.meals, meals, "\(result)")
+      XCTAssertEqual(answer.line, line, "\(result)")
+    }
+    XCTAssertEqual(runs, cases.count)
+  }
+
+  /// The lines iOS says itself, in the app's language setting, else the
+  /// phone's as Dart picks it; English for a language without them.
+  func testNativeLinesInTheAppsLanguage() {
+    let en = CheckNewPhotos.nativeLine(.appOpen, language: "en")
+    XCTAssertEqual(
+      en,
+      "Chopstats is open, so nothing was checked here. This works while Chopstats is in the background."
+    )
+    XCTAssertEqual(
+      CheckNewPhotos.nativeLine(.appOpen, language: "zh"), "筷拍正在前台，这里没有检查照片。筷拍在后台时才能用。")
+    XCTAssertEqual(
+      CheckNewPhotos.nativeLine(.locked, language: "system", preferred: ["zh-Hant-TW"]),
+      "iPhone 重新启动后请先解锁一次，然后再试。")
+    XCTAssertEqual(
+      CheckNewPhotos.nativeLine(.locked, language: "system", preferred: ["fr-FR"]),
+      "Unlock your iPhone once after it restarts, then try again.")
+    for line in CheckNewPhotos.NativeLine.allCases {
+      for language in ["en", "zh"] {
+        let text = CheckNewPhotos.nativeLine(line, language: language)
+        XCTAssertNotEqual(text, line.rawValue, "\(line) has no \(language) text in the bundle")
+        XCTAssertFalse(text.isEmpty)
+      }
+    }
+  }
+
+  /// Before the first unlock after a restart the preferences file cannot
+  /// be opened (data protection); an unreadable file stands in for it here,
+  /// where the simulator has no data protection.
+  func testDataStateFromThePreferencesFile() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "CheckNewPhotosTests.\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("prefs.plist")
+    XCTAssertEqual(CheckNewPhotos.dataState(preferences: file), .neverWritten)
+    try Data("<plist/>".utf8).write(to: file)
+    XCTAssertEqual(CheckNewPhotos.dataState(preferences: file), .readable)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+    XCTAssertEqual(CheckNewPhotos.dataState(preferences: file), .lockedSinceRestart)
+    XCTAssertEqual(CheckNewPhotos.dataState(preferences: nil), .readable)
+    // The real one, in the app this test runs in: written and readable.
+    XCTAssertEqual(
+      CheckNewPhotos.dataState(preferences: CheckNewPhotos.preferencesFile()), .readable)
+  }
+
+  func testOpenedMeansAFlutterPreferenceExists() {
+    let suite = "CheckNewPhotosTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    XCTAssertFalse(CheckNewPhotos.appWasOpened(defaults))
+    defaults.set(1, forKey: "other")
+    XCTAssertFalse(CheckNewPhotos.appWasOpened(defaults))
+    defaults.set("zh", forKey: CheckNewPhotos.appLanguageDefaultsKey)
+    XCTAssertTrue(CheckNewPhotos.appWasOpened(defaults))
+    XCTAssertEqual(CheckNewPhotos.appLanguage(defaults), "zh")
+    XCTAssertEqual(CheckNewPhotos.appLanguageDefaultsKey, "flutter.settings.app_language")
+  }
+
+  func testTheStampIsTheLaunchStampsFormat() {
+    let now = Date(timeIntervalSince1970: 1_792_400_000.25)
+    let suite = "CheckNewPhotosTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    AppDelegate.stampBackgroundLaunch(defaults, now: now)
+    XCTAssertEqual(
+      CheckNewPhotos.launchStamp(now),
+      defaults.string(forKey: AppDelegate.backgroundLaunchDefaultsKey))
+  }
+
+  @available(iOS 16.0, *)
+  func testTheActionRunsLockedNeverOpensTheAppAndHasItsSymbol() {
+    XCTAssertEqual(CheckNewPhotosIntent.authenticationPolicy, .alwaysAllowed)
+    XCTAssertFalse(CheckNewPhotosIntent.openAppWhenRun)
+    XCTAssertNotNil(UIImage(systemName: "photo.badge.checkmark"))
+  }
+}
+
+/// The real action on this simulator, end to end through a real headless
+/// engine and Dart, in a state that reads and sends nothing: Watch Camera
+/// Roll off. The test host is on screen, so the app state is the one thing
+/// faked. The run leaves its entry, started by Shortcuts, and the answer is
+/// Dart's line.
+@MainActor
+final class CheckNewPhotosHostedTests: XCTestCase {
+  func testTheRealActionRunsDartInAGuardStateAndLeavesItsEntry() async throws {
+    let defaults = UserDefaults.standard
+    // Watch Camera Roll off: the guard. The daily summary off too: its
+    // re-arm after the run waits for the notification permission, which
+    // nobody answers in a test simulator, until the run's deadline.
+    let settings: [String: Any] = [
+      "flutter.settings.watcher_enabled": false, "flutter.settings.summary_enabled": false,
+    ]
+    let kept = settings.keys.map { ($0, defaults.object(forKey: $0)) }
+    for (key, value) in settings { defaults.set(value, forKey: key) }
+    defer {
+      for (key, value) in kept {
+        if let value = value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+      }
+    }
+    // The host app wrote its preferences at launch; their file is on disk
+    // once the system has written it out.
+    let file = try XCTUnwrap(CheckNewPhotos.preferencesFile())
+    for _ in 0..<100 where !FileManager.default.fileExists(atPath: file.path) {
+      try await Task.sleep(nanoseconds: 100_000_000)
+    }
+    let runner = HeadlessScanRunner(.live)
+    var env = CheckNewPhotos.Environment.live
+    env.appState = { .background }
+    env.run = { started, stamp in await runner.request(started: started, stamp: stamp) }
+    let began = Date()
+    let answer = await CheckNewPhotos.check(env)
+    let took = Date().timeIntervalSince(began)
+    XCTAssertEqual(answer.meals, 0)
+    XCTAssertTrue(
+      [
+        "Watch Camera Roll is off in Chopstats, so no photo was checked.",
+        "筷拍的「监控相册」已关闭，没有检查照片。",
+      ].contains(answer.line), answer.line)
+    XCTAssertTrue(answer.outcome.hasPrefix("run watcher_off"), answer.outcome)
+    XCTAssertLessThan(took, HeadlessScanRunner.backstop)
+    let raw = try XCTUnwrap(defaults.string(forKey: "flutter.background.runs_v1"))
+    let list = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]])
+    let newest = try XCTUnwrap(list.first)
+    XCTAssertEqual(newest["trigger"] as? String, "shortcuts")
+    XCTAssertEqual(newest["stop"] as? String, "watcher_off")
+    XCTAssertEqual(newest["platform"] as? String, "ios")
+    XCTAssertEqual(newest["enumerated"] as? Int, 0)
+    XCTAssertEqual(newest["offered"] as? Int, 0)
+    let start = try XCTUnwrap(HeadlessScanRunner.parseInstant(newest["start"] as? String ?? ""))
+    XCTAssertGreaterThanOrEqual(start.timeIntervalSince(began), -1)
+    XCTAssertNil(defaults.object(forKey: HeadlessScanRunner.intentRunDefaultsKey))
+    XCTAssertFalse(runner.busy)
+    print("CheckNewPhotosHostedTests: answered in \(String(format: "%.2f", took)) s: \(answer.line)")
+  }
+}
