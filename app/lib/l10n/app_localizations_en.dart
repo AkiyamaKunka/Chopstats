@@ -4456,6 +4456,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutsTitle => 'Shortcuts automation';
 
   @override
+  String shortcutsRowLastRun(String when) {
+    return 'Last run: $when';
+  }
+
+  @override
   String get shortcutsIntroWhy =>
       'iPhone does not let Chopstats start when you take a photo, so a new photo waits until you open Chopstats or iOS gives it a short background turn, which can be hours later.';
 

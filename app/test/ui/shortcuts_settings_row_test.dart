@@ -79,7 +79,9 @@ void main() {
     expect(_row, findsOneWidget);
     expect(find.descendant(of: _row, matching: find.text('Shortcuts automation')),
         findsOneWidget);
-    // Never run: no value, just the way in (the page says it is optional).
+    // Never run: nothing under the name, just the way in (the page says
+    // it is optional).
+    expect(find.byKey(const Key('shortcutsRowLastRun')), findsNothing);
     expect(find.descendant(of: _row, matching: find.text('Not run yet')),
         findsNothing);
     expect(find.textContaining(_hintWith), findsOneWidget);
@@ -104,7 +106,11 @@ void main() {
         status: () async =>
             ShortcutsStatus(note: ShortcutsRunNote(at: today.toUtc()))));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: _row, matching: find.text('Today 12:07 PM')),
+    // Under the name, not beside it: beside it the time cut the name to
+    // "Shortcuts automat…" on a 390 pt iPhone (row_fit_layout_test).
+    expect(
+        find.descendant(
+            of: _row, matching: find.text('Last run: Today 12:07 PM')),
         findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 

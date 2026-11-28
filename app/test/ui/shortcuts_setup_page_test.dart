@@ -285,6 +285,28 @@ void main() {
     handle.dispose();
   });
 
+  // SF's own figures differ in width: "1." left its step's text 6 pt left
+  // of step 2's on the simulator (2026-11-28). Tabular figures line every
+  // step's text up. Only the iPhone's fonts show it: the test font's
+  // glyphs are all one width.
+  testWidgets('the steps\' text starts at one edge, whatever the number',
+      (tester) async {
+    for (final action in [_ios26, _ios27]) {
+      await pumpApp(tester, _page(action), size: const Size(390, 3000));
+      final edges = {
+        for (var i = 1; i <= (action == _ios26 ? 7 : 4); i++)
+          tester
+              .getTopLeft(find
+                  .descendant(
+                      of: find.byKey(Key('shortcutsStep$i')),
+                      matching: find.byType(Text))
+                  .last)
+              .dx,
+      };
+      expect(edges, hasLength(1), reason: '$edges');
+    }
+  }, skip: !haveIphoneFonts);
+
   testWidgets('dark: the cells, the text and the step numbers use the dark '
       'tokens', (tester) async {
     await pumpApp(tester, _page(_ios26),

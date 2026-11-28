@@ -951,12 +951,17 @@ class _SettingsScreenState extends State<SettingsScreen>
       (_checkPhotosAction?.available ?? false) &&
       _shortcutsStatus != null;
 
-  /// The row's value: when Shortcuts last ran the action. None before the
-  /// first run: the row names what the page is about, and the page says
-  /// the rest (it is optional).
-  String? _shortcutsValue() {
+  /// The line under the row's name: when Shortcuts last ran the action.
+  /// None before the first run: the row names what the page is about, and
+  /// the page says the rest (it is optional). Under the name, not beside
+  /// it as a value: beside it, "Today 2:13 PM" cut the English name to
+  /// "Shortcuts automat…" on a 390 pt iPhone (simulator, 2026-11-28).
+  Widget? _shortcutsLastRun() {
     final last = _shortcutsStatus?.lastAt;
-    return last == null ? null : _dayTime(last.toLocal());
+    return last == null
+        ? null
+        : Text(context.l10n.shortcutsRowLastRun(_dayTime(last.toLocal())),
+            key: const Key('shortcutsRowLastRun'));
   }
 
   Future<void> _openShortcutsPage() async {
@@ -1109,7 +1114,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 icon: Icons.auto_mode,
                 iconColor: theme.colorScheme.tertiary,
                 title: context.l10n.shortcutsTitle,
-                value: _shortcutsValue(),
+                subtitle: _shortcutsLastRun(),
                 onTap: _openShortcutsPage,
               ),
             if (widget.coverage != null && widget.processPhoto != null)

@@ -3916,6 +3916,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shortcutsTitle => '「快捷指令」自动化';
 
   @override
+  String shortcutsRowLastRun(String when) {
+    return '上次运行：$when';
+  }
+
+  @override
   String get shortcutsIntroWhy =>
       'iPhone 不允许筷拍在你拍照时启动，所以新照片要等你打开筷拍，或者等 iOS 给筷拍一小段后台时间才会检查，可能要过几个小时。';
 

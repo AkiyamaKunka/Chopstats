@@ -231,7 +231,10 @@ class _TextCell extends StatelessWidget {
 }
 
 /// One numbered step: its number in the accent colour, then the text.
-/// Merged into one screen-reader stop that reads the number first.
+/// Merged into one screen-reader stop that reads the number first. The
+/// numbers use the font's tabular figures: SF's own figures differ in
+/// width, and "1." left its step's text 6 pt left of step 2's (simulator,
+/// 2026-11-28).
 class _StepCell extends StatelessWidget {
   const _StepCell({super.key, required this.number, required this.text});
   final int number;
@@ -251,7 +254,9 @@ class _StepCell extends StatelessWidget {
           children: [
             Text('$number.',
                 style: style?.copyWith(
-                    color: colors.accent, fontWeight: FontWeight.w600)),
+                    color: colors.accent,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()])),
             const SizedBox(width: AppSpace.s8),
             Expanded(child: Text(text, style: style)),
           ],

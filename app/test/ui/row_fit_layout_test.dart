@@ -37,6 +37,8 @@ import 'package:calorie_tracker/services/assist/clients/lookup_client.dart'
     show LookupRecipient, LookupSupport;
 import 'package:calorie_tracker/services/photo/background_schedule.dart'
     show BackgroundRefusal, BackgroundSchedule;
+import 'package:calorie_tracker/services/photo/shortcuts_runs.dart'
+    show CheckPhotosAction, ShortcutsRunNote, ShortcutsStatus;
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
@@ -440,6 +442,47 @@ void main() {
           expect(_ellipsised(tester, row), isEmpty,
               reason: 'the background scan row must read in full');
           expect(tester.takeException(), isNull);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+        // 2026-11-28: the Shortcuts automation row (Check new photos). Its
+        // last run sat beside the name as a value, and "Today 2:13 PM" cut
+        // the English name to "Shortcuts automat…" on a 390 pt iPhone
+        // (simulator). It now sits under the name; both read in full, a
+        // date older than yesterday included.
+        testWidgets('Shortcuts automation row with its last run, $lang at '
+            '$width pt', (tester) async {
+          _phone(tester, width);
+          final now = DateTime.now();
+          for (final last in [
+            DateTime(now.year, now.month, now.day, 14, 13),
+            DateTime(now.year, now.month, now.day - 9, 12, 7),
+          ]) {
+            await tester.pumpWidget(_app(
+                Locale(lang),
+                SettingsScreen(
+                  key: UniqueKey(),
+                  settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
+                  analyzer: FakeAnalyzer(),
+                  dao: FakeDao(),
+                  requestPhotoPermission: () async => true,
+                  lastBackgroundScan: () async => now,
+                  backgroundRefreshEnabled: () async => true,
+                  checkPhotosAction: () async =>
+                      const CheckPhotosAction(available: true, iosMajor: 26),
+                  shortcutsStatus: () async => ShortcutsStatus(
+                      note: ShortcutsRunNote(at: last.toUtc())),
+                ),
+                theme: iphoneTheme));
+            await tester.pumpAndSettle();
+            final row = find.byKey(const Key('shortcutsRow'));
+            await tester.ensureVisible(row);
+            await tester.pumpAndSettle();
+            expect(find.byKey(const Key('shortcutsRowLastRun')),
+                findsOneWidget);
+            expect(_ellipsised(tester, row), isEmpty,
+                reason: 'the Shortcuts automation row must read in full');
+            expect(tester.takeException(), isNull);
+          }
         }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
         // Round 4b (2026-10-08): a NEW meal's empty macro fields show

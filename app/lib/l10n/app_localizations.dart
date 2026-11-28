@@ -6460,6 +6460,12 @@ abstract class AppLocalizations {
   /// **'Shortcuts automation'**
   String get shortcutsTitle;
 
+  /// Settings › Photos › Shortcuts automation (iPhone): the line under the row's name once Shortcuts has run Check new photos: when it last did. Under the name, not beside it: beside it, 'Today 2:13 PM' cut the English name to 'Shortcuts automat…' on a 390 pt iPhone (simulator, 2026-11-28).
+  ///
+  /// In en, this message translates to:
+  /// **'Last run: {when}'**
+  String shortcutsRowLastRun(String when);
+
   /// Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its first paragraph: why a photo can wait for hours.
   ///
   /// In en, this message translates to:

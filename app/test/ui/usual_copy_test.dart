@@ -220,15 +220,16 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// checkPhotosNotStarted), Recent background scans' two lines on what
 /// started a scan (diagBgRunByShortcuts, diagBgRunByIos) and its line for
 /// a scan stopped because sharing is (diagBgStopNoConsent); and the Check
-/// new photos set-up page's 26 (2026-11-28): the action's name
+/// new photos set-up page's 27 (2026-11-28): the action's name
 /// (checkPhotosActionName), Settings' Shortcuts automation row and page
 /// title (shortcutsTitle), the page's three intro paragraphs, its status
 /// header and three status lines, the steps header, iOS 26's seven steps
 /// and the older-iOS note, iOS 27's four steps, the times-of-day header
 /// and text, and its footer (shortcutsIntroWhy … shortcutsMoreFooter); and
 /// the Photos footer's hint for an iPhone without the action
-/// (backgroundScanIosHintNoAction).
-const _keyCount = 1079;
+/// (backgroundScanIosHintNoAction); and the row's last run under its name
+/// (shortcutsRowLastRun).
+const _keyCount = 1080;
 
 Directory _appRoot() {
   var dir = Directory.current;
