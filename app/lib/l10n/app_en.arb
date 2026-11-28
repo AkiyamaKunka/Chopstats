@@ -4477,5 +4477,145 @@
   "checkPhotosNotStarted": "The check could not start. Open Chopstats, then try again.",
   "@checkPhotosNotStarted": {
     "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The check's engine would not start. Said by iOS's side of the app: ios/Runner/<lang>.lproj/Localizable.strings holds the same text under this key, and a test keeps the two equal."
+  },
+  "checkPhotosActionName": "Check new photos",
+  "@checkPhotosActionName": {
+    "description": "The name of the Check new photos action as the Shortcuts app, Siri and Spotlight show it. MUST equal the \"Check new photos\" entry of ios/Runner/<lang>.lproj/Localizable.strings (a test keeps them equal)."
+  },
+  "shortcutsTitle": "Shortcuts automation",
+  "@shortcutsTitle": {
+    "description": "Settings › Photos: the row that opens the set-up page for a Shortcuts automation, and that page's title (iPhone, iOS 16 and later). Shortcuts is Apple's app; in Chinese 「快捷指令」."
+  },
+  "shortcutsIntroWhy": "iPhone does not let Chopstats start when you take a photo, so a new photo waits until you open Chopstats or iOS gives it a short background turn, which can be hours later.",
+  "@shortcutsIntroWhy": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its first paragraph: why a photo can wait for hours."
+  },
+  "shortcutsIntroWhat": "{action} is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, so new photos are checked right after you take them. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.",
+  "@shortcutsIntroWhat": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its second paragraph: what the action and the automation do, and that they send nothing new.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Check new photos"
+      }
+    }
+  },
+  "shortcutsIntroOptional": "It is optional. Chopstats works the same without it.",
+  "@shortcutsIntroOptional": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its third paragraph."
+  },
+  "shortcutsStatusHeader": "Status",
+  "@shortcutsStatusHeader": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Header of the section that says when Shortcuts last ran the action."
+  },
+  "shortcutsStatusNever": "Not run from Shortcuts yet.",
+  "@shortcutsStatusNever": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Status: no run of the action from Shortcuts (an automation, Siri, Spotlight or the Action button) is known."
+  },
+  "shortcutsStatusLast": "Last run from Shortcuts: {when}. {result}",
+  "@shortcutsStatusLast": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Status: when Shortcuts last ran the action, and the line it ended with (one of the checkPhotos* lines, a full sentence).",
+    "placeholders": {
+      "when": {
+        "type": "String",
+        "example": "Today 12:07"
+      },
+      "result": {
+        "type": "String",
+        "example": "Logged 1 meal."
+      }
+    }
+  },
+  "shortcutsStatusQuiet": "No run from Shortcuts since {when}. If you added the automation, check in Shortcuts that it is still on.",
+  "@shortcutsStatusQuiet": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Status: the last run from Shortcuts was more than three days ago.",
+    "placeholders": {
+      "when": {
+        "type": "String",
+        "example": "11-20 12:07"
+      }
+    }
+  },
+  "shortcutsStepsHeader": "Add the automation",
+  "@shortcutsStepsHeader": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Header of the numbered steps."
+  },
+  "shortcutsStepOpen": "Open the Shortcuts app and tap Automation.",
+  "@shortcutsStepOpen": {
+    "description": "One numbered step for iOS 26 and earlier (Shortcuts app labels read on an iOS 26.2 simulator in English and Simplified Chinese; Camera is 「相机」). Quote each Shortcuts label exactly as iOS shows it in the language. Step 1."
+  },
+  "shortcutsStepNew": "Tap New Automation, or + if you already have automations.",
+  "@shortcutsStepNew": {
+    "description": "One numbered step for iOS 26 and earlier (Shortcuts app labels read on an iOS 26.2 simulator in English and Simplified Chinese; Camera is 「相机」). Quote each Shortcuts label exactly as iOS shows it in the language. Step 2."
+  },
+  "shortcutsStepApp": "Tap App.",
+  "@shortcutsStepApp": {
+    "description": "One numbered step for iOS 26 and earlier (Shortcuts app labels read on an iOS 26.2 simulator in English and Simplified Chinese; Camera is 「相机」). Quote each Shortcuts label exactly as iOS shows it in the language. Step 3: the App trigger."
+  },
+  "shortcutsStepCamera": "Tap Choose, select Camera, then tap the checkmark.",
+  "@shortcutsStepCamera": {
+    "description": "One numbered step for iOS 26 and earlier (Shortcuts app labels read on an iOS 26.2 simulator in English and Simplified Chinese; Camera is 「相机」). Quote each Shortcuts label exactly as iOS shows it in the language. Step 4. The button that confirms the choice shows only a checkmark."
+  },
+  "shortcutsStepClosed": "Select Is Closed, and clear Is Opened.",
+  "@shortcutsStepClosed": {
+    "description": "One numbered step for iOS 26 and earlier (Shortcuts app labels read on an iOS 26.2 simulator in English and Simplified Chinese; Camera is 「相机」). Quote each Shortcuts label exactly as iOS shows it in the language. Step 5. Is Opened is selected at first; with both, the automation would also run when the Camera opens."
+  },
+  "shortcutsStepRun": "Select Run Immediately, then tap Next.",
+  "@shortcutsStepRun": {
+    "description": "One numbered step for iOS 26 and earlier (Shortcuts app labels read on an iOS 26.2 simulator in English and Simplified Chinese; Camera is 「相机」). Quote each Shortcuts label exactly as iOS shows it in the language. Step 6. Run After Confirmation is selected at first and would ask each time."
+  },
+  "shortcutsStepAction": "Tap Chopstats in the list (or search for it), then tap {action}. The automation is saved.",
+  "@shortcutsStepAction": {
+    "description": "One numbered step for iOS 26 and earlier (Shortcuts app labels read on an iOS 26.2 simulator in English and Simplified Chinese; Camera is 「相机」). Quote each Shortcuts label exactly as iOS shows it in the language. Step 7. Tapping the action saves the automation.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Check new photos"
+      }
+    }
+  },
+  "shortcutsStepsOlderIos": "On iOS 18 and earlier, a few of these names differ.",
+  "@shortcutsStepsOlderIos": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Under the iOS 26 steps, on iOS 16 to 18, whose Shortcuts app was not read."
+  },
+  "shortcutsStep27Action": "Open the Shortcuts app, tap +, then Add Action, and add {action} from Chopstats.",
+  "@shortcutsStep27Action": {
+    "description": "One numbered step for iOS 27 and later, where automations are added inside a shortcut. The English labels are from Apple's Shortcuts User Guide for iOS 27; where the Chinese label could not be read, the step describes the control instead of quoting it. Step 1: a new shortcut with the action.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Check new photos"
+      }
+    }
+  },
+  "shortcutsStep27Trigger": "Tap Edit, then Automation, and choose App: Camera, Is Closed.",
+  "@shortcutsStep27Trigger": {
+    "description": "One numbered step for iOS 27 and later, where automations are added inside a shortcut. The English labels are from Apple's Shortcuts User Guide for iOS 27; where the Chinese label could not be read, the step describes the control instead of quoting it. Step 2: the App trigger, when the Camera is closed."
+  },
+  "shortcutsStep27Ask": "To let it run without asking, tap Edit, then the Info button, then Privacy, and turn on Allow Running When Locked.",
+  "@shortcutsStep27Ask": {
+    "description": "One numbered step for iOS 27 and later, where automations are added inside a shortcut. The English labels are from Apple's Shortcuts User Guide for iOS 27; where the Chinese label could not be read, the step describes the control instead of quoting it. Step 3: run without asking (Apple's guide: Edit › Info › Privacy › Allow Running When Locked)."
+  },
+  "shortcutsStep27Done": "Tap Done.",
+  "@shortcutsStep27Done": {
+    "description": "One numbered step for iOS 27 and later, where automations are added inside a shortcut. The English labels are from Apple's Shortcuts User Guide for iOS 27; where the Chinese label could not be read, the step describes the control instead of quoting it. Step 4."
+  },
+  "shortcutsTimesHeader": "Optional: at set times",
+  "@shortcutsTimesHeader": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Header of the optional second automation, at times of day."
+  },
+  "shortcutsTimesBody": "The Camera automation may not run for a photo taken from the Lock Screen, and photos imported from glasses are not taken with the Camera. To check those too, add another automation the same way, but choose Time of Day instead of App, and set it to repeat daily: one after lunch and one after dinner, for example.",
+  "@shortcutsTimesBody": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). The optional second automation. Time of Day is the Shortcuts trigger (Chinese 「特定时间」). Whether the Camera automation runs after the Lock Screen camera is not known."
+  },
+  "shortcutsMoreFooter": "You can also run {action} yourself: ask Siri, \"Check new photos in Chopstats\", search for it in Spotlight, or set it as the Action button's shortcut. It runs while Chopstats is in the background; while Chopstats is open, it checks photos itself. Each run has about 30 seconds, as a background turn does: usually one photo on your own server.",
+  "@shortcutsMoreFooter": {
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Footer at the end. The Siri phrase is the App Shortcut's first phrase (ios/Runner/<lang>.lproj/AppShortcuts.strings) with the app's name; a test keeps them equal.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Check new photos"
+      }
+    }
   }
 }

@@ -4443,4 +4443,99 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get checkPhotosNotStarted =>
       'The check could not start. Open Chopstats, then try again.';
+
+  @override
+  String get checkPhotosActionName => 'Check new photos';
+
+  @override
+  String get shortcutsTitle => 'Shortcuts automation';
+
+  @override
+  String get shortcutsIntroWhy =>
+      'iPhone does not let Chopstats start when you take a photo, so a new photo waits until you open Chopstats or iOS gives it a short background turn, which can be hours later.';
+
+  @override
+  String shortcutsIntroWhat(String action) {
+    return '$action is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, so new photos are checked right after you take them. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.';
+  }
+
+  @override
+  String get shortcutsIntroOptional =>
+      'It is optional. Chopstats works the same without it.';
+
+  @override
+  String get shortcutsStatusHeader => 'Status';
+
+  @override
+  String get shortcutsStatusNever => 'Not run from Shortcuts yet.';
+
+  @override
+  String shortcutsStatusLast(String when, String result) {
+    return 'Last run from Shortcuts: $when. $result';
+  }
+
+  @override
+  String shortcutsStatusQuiet(String when) {
+    return 'No run from Shortcuts since $when. If you added the automation, check in Shortcuts that it is still on.';
+  }
+
+  @override
+  String get shortcutsStepsHeader => 'Add the automation';
+
+  @override
+  String get shortcutsStepOpen => 'Open the Shortcuts app and tap Automation.';
+
+  @override
+  String get shortcutsStepNew =>
+      'Tap New Automation, or + if you already have automations.';
+
+  @override
+  String get shortcutsStepApp => 'Tap App.';
+
+  @override
+  String get shortcutsStepCamera =>
+      'Tap Choose, select Camera, then tap the checkmark.';
+
+  @override
+  String get shortcutsStepClosed => 'Select Is Closed, and clear Is Opened.';
+
+  @override
+  String get shortcutsStepRun => 'Select Run Immediately, then tap Next.';
+
+  @override
+  String shortcutsStepAction(String action) {
+    return 'Tap Chopstats in the list (or search for it), then tap $action. The automation is saved.';
+  }
+
+  @override
+  String get shortcutsStepsOlderIos =>
+      'On iOS 18 and earlier, a few of these names differ.';
+
+  @override
+  String shortcutsStep27Action(String action) {
+    return 'Open the Shortcuts app, tap +, then Add Action, and add $action from Chopstats.';
+  }
+
+  @override
+  String get shortcutsStep27Trigger =>
+      'Tap Edit, then Automation, and choose App: Camera, Is Closed.';
+
+  @override
+  String get shortcutsStep27Ask =>
+      'To let it run without asking, tap Edit, then the Info button, then Privacy, and turn on Allow Running When Locked.';
+
+  @override
+  String get shortcutsStep27Done => 'Tap Done.';
+
+  @override
+  String get shortcutsTimesHeader => 'Optional: at set times';
+
+  @override
+  String get shortcutsTimesBody =>
+      'The Camera automation may not run for a photo taken from the Lock Screen, and photos imported from glasses are not taken with the Camera. To check those too, add another automation the same way, but choose Time of Day instead of App, and set it to repeat daily: one after lunch and one after dinner, for example.';
+
+  @override
+  String shortcutsMoreFooter(String action) {
+    return 'You can also run $action yourself: ask Siri, \"Check new photos in Chopstats\", search for it in Spotlight, or set it as the Action button\'s shortcut. It runs while Chopstats is in the background; while Chopstats is open, it checks photos itself. Each run has about 30 seconds, as a background turn does: usually one photo on your own server.';
+  }
 }

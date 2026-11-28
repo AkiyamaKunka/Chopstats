@@ -3903,5 +3903,36 @@ void main() {
       expect(register, contains('registrar(forPlugin: "CheckNewPhotosPlugin")'));
       expect(register, contains('CheckNewPhotosPlugin.register(with: registrar)'));
     });
+
+    // The set-up page and the Photos footer name the action and the Siri
+    // phrase as the ARB files say them; Shortcuts shows the names iOS
+    // reads from Runner. One string on each side, kept equal here.
+    test("the app's name for the action and its Siri phrase are the ones "
+        'Shortcuts and Siri use, in both languages', () {
+      Map<String, String> table(String lproj, String name) => {
+            for (final m in RegExp(
+                    r'^"((?:[^"\\]|\\.)*)" = "((?:[^"\\]|\\.)*)";$',
+                    multiLine: true)
+                .allMatches(read('Runner/$lproj.lproj/$name')))
+              m.group(1)!: m.group(2)!,
+          };
+      for (final (lproj, arb, app) in [
+        ('en', 'app_en.arb', 'Chopstats'),
+        ('zh-Hans', 'app_zh.arb', '筷拍'),
+      ]) {
+        final dart = jsonDecode(
+                File('${_appRoot().path}/lib/l10n/$arb').readAsStringSync())
+            as Map<String, dynamic>;
+        expect(dart['checkPhotosActionName'],
+            table(lproj, 'Localizable.strings')['Check new photos'],
+            reason: lproj);
+        final phrase = table(lproj, 'AppShortcuts.strings')[
+                r'Check new photos in ${applicationName}']!
+            .replaceAll(r'${applicationName}', app);
+        final footer = dart['shortcutsMoreFooter'] as String;
+        expect(footer, contains(lproj == 'en' ? '"$phrase"' : '「$phrase」'),
+            reason: lproj);
+      }
+    });
   });
 }

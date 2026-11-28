@@ -246,6 +246,29 @@ void main() {
       );
     });
 
+    // 2026-11-28: Settings' Shortcuts automation row and its set-up page
+    // (the Check new photos action). iOS only: the action is iOS's, and
+    // handed the probes Android's Settings would ask a channel that does
+    // not exist there. Unwired, the row never shows, and the iPhone footer
+    // never names the action, with the whole suite green.
+    test('iOS: Settings asks whether the phone has Check new photos and '
+        'reads the runs Shortcuts started; Android gets neither', () {
+      expect(
+        init(),
+        _wired(
+          r'checkPhotosAction: Platform\.isIOS \? checkPhotosActionStatus : '
+          r'null,',
+        ),
+      );
+      expect(
+        init(),
+        _wired(r'shortcutsStatus: Platform\.isIOS \? readShortcutsStatus : null,'),
+      );
+      final shell = _source('lib/ui/app.dart');
+      expect(shell, _wired(r'checkPhotosAction: s\.checkPhotosAction,'));
+      expect(shell, _wired(r'shortcutsStatus: s\.shortcutsStatus,'));
+    });
+
     // G2b: without it every glasses preview copy is analyzed at once.
     test('a glasses preview copy waits once for its full-size one', () {
       expect(init(), _wired(r'previewHold: holdGlassesPreview,'));
