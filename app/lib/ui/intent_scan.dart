@@ -26,6 +26,11 @@
 /// after a restart, the engine would not start, no answer in time) are in
 /// the same files, and ios/Runner/*.lproj/Localizable.strings holds copies
 /// a test keeps equal (manifest_gate_test.dart).
+///
+/// Each answer is also kept as the action's last one
+/// (services/photo/shortcuts_runs.dart): Settings' set-up page says when
+/// Shortcuts last ran it and what it did, long after the run records have
+/// moved on.
 library;
 
 import 'dart:async';
@@ -37,6 +42,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_localizations.dart';
 import '../services/photo/background_runs.dart';
+import '../services/photo/shortcuts_runs.dart';
 import '../services/settings/app_settings.dart';
 import 'background_glue.dart';
 import 'coach_strings.dart' show localizationsFor;
@@ -66,16 +72,22 @@ Future<void> checkNewPhotosMain(List<String> args) async {
 }
 
 /// Runs the scan for the action and gives iOS its answer on [channel].
-/// Returns the answer too (tests). [scan] and [loadPrefs]: seams for tests.
-/// Never throws: whatever happens, iOS gets an answer, because without
-/// one it can only wait out its 25 s and say the check ran out of time.
+/// Returns the answer too (tests). [scan], [loadPrefs] and [clock]: seams
+/// for tests. Never throws: whatever happens, iOS gets an answer, because
+/// without one it can only wait out its 25 s and say the check ran out of
+/// time.
 @visibleForTesting
 Future<Map<String, Object?>> answerIntentScan(MethodChannel channel,
     {String? nativeLaunch,
     Future<BackgroundRunSummary> Function(
             {String? nativeLaunch, bool Function()? stopOffering})?
         scan,
-    Future<SharedPreferences> Function()? loadPrefs}) async {
+    Future<SharedPreferences> Function()? loadPrefs,
+    DateTime Function() clock = DateTime.now}) async {
+  // When the action began: the stamp from the top of perform(), else now.
+  final began = (nativeLaunch == null ? null : DateTime.tryParse(nativeLaunch))
+          ?.toUtc() ??
+      clock().toUtc();
   var cameForward = false;
   channel.setMethodCallHandler((call) async {
     if (call.method == 'appOnScreen') cameForward = true;
@@ -105,13 +117,27 @@ Future<Map<String, Object?>> answerIntentScan(MethodChannel channel,
     }
   }
   AppLocalizations l;
+  SharedPreferences? prefs;
   try {
-    final prefs = await (loadPrefs ?? SharedPreferences.getInstance)();
+    prefs = await (loadPrefs ?? SharedPreferences.getInstance)();
     l = localizationsFor(AppSettings.storedAppLanguage(prefs));
   } catch (_) {
     l = localizationsFor('system');
   }
   final reply = intentScanReply(summary, l, onScreen: onScreen);
+  // Kept for Settings' set-up page, before iOS hears the answer and
+  // destroys this engine. Its own key, not the run records: a run that
+  // found another one going wrote no entry, and this still says Shortcuts
+  // ran it. A second at most, out of the time iOS waits for the answer.
+  if (prefs != null) {
+    await writeShortcutsRunNote(
+            prefs,
+            shortcutsRunNote(summary,
+                began: began,
+                onScreen: onScreen,
+                stop: reply['stop'] as String?))
+        .timeout(const Duration(seconds: 1), onTimeout: () {});
+  }
   try {
     await channel.invokeMethod<void>('done', reply);
   } catch (_) {
@@ -127,6 +153,67 @@ Future<BackgroundRunSummary> _scan(
         trigger: BackgroundTrigger.shortcuts,
         nativeLaunch: nativeLaunch,
         stopOffering: stopOffering);
+
+/// The action's answer as Settings keeps it ([ShortcutsRunNote]): when it
+/// began ([began]) and what its line is built from, so the set-up page can
+/// build the same line again ([checkNewPhotosLine]) in the app's language
+/// of the day. [stop] is the reply's, which names an error the summary
+/// carries only as an object.
+@visibleForTesting
+ShortcutsRunNote shortcutsRunNote(BackgroundRunSummary s,
+        {required DateTime began, bool onScreen = false, String? stop}) =>
+    ShortcutsRunNote(
+      at: began.toUtc(),
+      meals: s.meals,
+      leftovers: s.leftovers,
+      waiting: s.waiting,
+      listed: s.listed,
+      checkedNoMeal: s.checkedNoMeal,
+      stop: stop ?? s.stop,
+      overlapped: s.overlapped,
+      onScreen: onScreen,
+    );
+
+/// [note] as the summary its line was built from: the set-up page's
+/// "Last run from Shortcuts" says the line Shortcuts showed.
+BackgroundRunSummary summaryOfShortcutsNote(ShortcutsRunNote note) =>
+    BackgroundRunSummary(
+      ok: true,
+      stop: note.stop,
+      trigger: BackgroundTrigger.shortcuts,
+      meals: note.meals,
+      leftovers: note.leftovers,
+      waiting: note.waiting,
+      checkedNoMeal: note.checkedNoMeal,
+      listed: note.listed,
+      overlapped: note.overlapped,
+    );
+
+/// A run record Shortcuts started, as a summary to build its line from:
+/// the set-up page's fallback for a run that wrote no note (iOS ended it
+/// before it answered; the trial build of 2026-11-28). A record keeps
+/// fewer counts than a note: leftovers count as photos checked, and a run
+/// that never finished says it ran out of time unless it had logged a
+/// meal by then.
+BackgroundRunSummary summaryOfShortcutsRecord(BackgroundRunRecord r) {
+  if (!r.finished) {
+    return BackgroundRunSummary(
+        ok: true,
+        stop: BackgroundStop.budget,
+        trigger: BackgroundTrigger.shortcuts,
+        meals: r.saved);
+  }
+  final checked = r.analyzed - r.saved - r.released;
+  return BackgroundRunSummary(
+    ok: true,
+    stop: r.stopReason ?? BackgroundStop.done,
+    trigger: BackgroundTrigger.shortcuts,
+    meals: r.saved,
+    waiting: r.released,
+    listed: r.enumerated,
+    checkedNoMeal: checked > 0 ? checked : 0,
+  );
+}
 
 /// What the action hands back to iOS: the meals for its value, the line
 /// for Shortcuts and Siri, and the rest for the system log.
@@ -149,8 +236,8 @@ Map<String, Object?> intentScanReply(
 /// an error; then photos still waiting; then new photos checked with no
 /// meal; and only when every photo it listed had been checked before, "no
 /// new photos". [onScreen]: Chopstats is on screen now, or came to it
-/// during the run.
-@visibleForTesting
+/// during the run. Settings' set-up page says the same line again for the
+/// last run (shortcuts_setup_page.dart).
 String checkNewPhotosLine(AppLocalizations l, BackgroundRunSummary s,
     {bool onScreen = false}) {
   if (s.overlapped) return l.checkPhotosBusy;

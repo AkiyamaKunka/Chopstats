@@ -8,6 +8,7 @@ import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
+import 'package:calorie_tracker/services/photo/shortcuts_runs.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
 import 'package:calorie_tracker/ui/intent_scan.dart';
 import 'package:flutter/services.dart';
@@ -174,5 +175,106 @@ void main() {
       expect(calls.map((c) => c.method), ['onScreen', 'done']);
       expect(calls.last.arguments, reply);
     });
+
+    // Settings' set-up page says when Shortcuts last ran the action and
+    // what it did (2026-11-28). The run records keep 20 runs of either
+    // kind, and a run that found another one going writes none, so the
+    // answer is kept on its own, before iOS hears it and ends the engine.
+    test('keeps its answer for Settings, from when the action began',
+        () async {
+      final store = await prefs('en');
+      await answerIntentScan(channel,
+          nativeLaunch: '2026-11-28T18:07:01.250Z',
+          loadPrefs: () async => store,
+          clock: () => DateTime.utc(2030),
+          scan: ({nativeLaunch, stopOffering}) async =>
+              s(meals: 1, waiting: 2, listed: 4, stop: BackgroundStop.budget));
+      final note =
+          decodeShortcutsRunNote(store.getString(shortcutsLastRunPrefsKey))!;
+      expect(note.at, DateTime.utc(2026, 11, 28, 18, 7, 1, 250));
+      expect(note.meals, 1);
+      expect(note.waiting, 2);
+      expect(note.listed, 4);
+      expect(note.stop, BackgroundStop.budget);
+      expect(calls.map((c) => c.method), ['onScreen', 'done']);
+      // The same line again, from the note.
+      expect(
+          checkNewPhotosLine(en, summaryOfShortcutsNote(note),
+              onScreen: note.onScreen),
+          'Logged 1 meal. 2 more photos are not checked yet.');
+    });
+
+    test('a run that found another one going is kept too, and an error by '
+        'its name', () async {
+      final store = await prefs('en');
+      await answerIntentScan(channel,
+          loadPrefs: () async => store,
+          clock: () => DateTime.utc(2026, 11, 28, 9),
+          scan: ({nativeLaunch, stopOffering}) async =>
+              s(overlapped: true, stop: null));
+      var note =
+          decodeShortcutsRunNote(store.getString(shortcutsLastRunPrefsKey))!;
+      expect(note.at, DateTime.utc(2026, 11, 28, 9));
+      expect(note.overlapped, isTrue);
+      expect(checkNewPhotosLine(en, summaryOfShortcutsNote(note)),
+          'Another photo check is running. Try again in a minute.');
+
+      await answerIntentScan(channel,
+          loadPrefs: () async => store,
+          scan: ({nativeLaunch, stopOffering}) async =>
+              throw StateError('boom'));
+      note = decodeShortcutsRunNote(store.getString(shortcutsLastRunPrefsKey))!;
+      expect(note.stop, 'error:StateError');
+      expect(checkNewPhotosLine(en, summaryOfShortcutsNote(note)),
+          'The check stopped on an error. See Recent background scans in '
+          'Chopstats.');
+    });
+
+    test('a store that cannot be read still answers iOS', () async {
+      final reply = await answerIntentScan(channel,
+          loadPrefs: () async => throw StateError('locked'),
+          scan: ({nativeLaunch, stopOffering}) async => s(meals: 1));
+      expect(reply['meals'], 1);
+      expect(calls.map((c) => c.method), ['onScreen', 'done']);
+    });
+  });
+
+  // The page's fallback for a run that wrote no note (iOS ended it before
+  // it answered; the trial build): its record, said with the same lines.
+  test('a run record Shortcuts started says one of the same lines', () {
+    final start = DateTime.utc(2026, 11, 28, 18);
+    BackgroundRunRecord r(
+            {bool finished = true,
+            String stop = BackgroundStop.done,
+            int listed = 0,
+            int analyzed = 0,
+            int saved = 0,
+            int released = 0}) =>
+        BackgroundRunRecord(
+            start: start,
+            end: finished ? start.add(const Duration(seconds: 20)) : null,
+            platform: 'ios',
+            enumerated: listed,
+            analyzed: analyzed,
+            saved: saved,
+            released: released,
+            stopReason: finished ? stop : null,
+            trigger: BackgroundTrigger.shortcuts);
+    String line(BackgroundRunRecord record) =>
+        checkNewPhotosLine(en, summaryOfShortcutsRecord(record));
+    expect(line(r(listed: 2, analyzed: 1, saved: 1, released: 1)),
+        'Logged 1 meal. 1 more photo is not checked yet.');
+    expect(line(r(listed: 3, analyzed: 2, released: 0)),
+        'Checked 2 new photos. No meal was logged.');
+    expect(line(r(listed: 3, released: 3, stop: BackgroundStop.budget)),
+        'No meal logged. 3 photos are not checked yet.');
+    expect(line(r(stop: BackgroundStop.noConsent)),
+        'Sharing with your AI service is stopped in Chopstats, so no photo '
+        'was checked.');
+    expect(line(r(listed: 4)), 'No new photos to check.');
+    expect(line(r(finished: false, listed: 3, analyzed: 1)),
+        'The check ran out of time. Open Chopstats to check new photos.');
+    expect(line(r(finished: false, listed: 3, analyzed: 1, saved: 1)),
+        'Logged 1 meal.');
   });
 }

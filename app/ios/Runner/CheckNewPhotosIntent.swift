@@ -1,4 +1,5 @@
 import AppIntents
+import Flutter
 import Foundation
 import UIKit
 import os
@@ -285,5 +286,60 @@ enum CheckNewPhotos {
     case .background: return "background"
     @unknown default: return "unknown"
     }
+  }
+}
+
+/// Whether this phone has the action, for Settings (2026-11-28): the
+/// "Shortcuts automation" row and its set-up page show only where Shortcuts
+/// can run Check new photos, and the page's steps follow the iOS version
+/// (iOS 27 builds automations into shortcuts; iOS 26 has its own Automation
+/// list).
+///
+/// Channel `dev.calorietracker/checkphotos` (Dart side:
+/// lib/services/photo/shortcuts_runs.dart):
+///   status → {available: Bool, iosMajor: Int}
+///     available: iOS 16 or later, where the action exists (App Intents;
+///     the app still runs on iOS 15, AppIntents weak-linked), and not an
+///     iPhone app running on a Mac, which has no Camera to automate.
+///     iosMajor: the system's major version.
+///
+/// Registered for every engine (AppDelegate.registerAppPlugins); only the
+/// app's own engine calls it. It reads nothing of the user's and writes
+/// nothing, and it answers in a simulator too.
+final class CheckNewPhotosPlugin: NSObject, FlutterPlugin {
+  static let channelName = "dev.calorietracker/checkphotos"
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(
+      name: channelName, binaryMessenger: registrar.messenger())
+    registrar.addMethodCallDelegate(CheckNewPhotosPlugin(), channel: channel)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "status":
+      result(CheckNewPhotos.status())
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+}
+
+extension CheckNewPhotos {
+  /// What CheckNewPhotosPlugin answers to `status`.
+  static func status(
+    onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac,
+    iosMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+  ) -> [String: Any] {
+    ["available": actionAvailable(onMac: onMac), "iosMajor": iosMajor]
+  }
+
+  /// CheckNewPhotosIntent and its App Shortcut are iOS 16 and later; an
+  /// iPhone app on a Mac has them in no Shortcuts automation worth setting
+  /// up (no Camera app), so Settings offers none there.
+  static func actionAvailable(onMac: Bool) -> Bool {
+    if onMac { return false }
+    if #available(iOS 16.0, *) { return true }
+    return false
   }
 }

@@ -32,6 +32,8 @@ import 'package:calorie_tracker/services/photo/background_runs.dart'
 import 'package:calorie_tracker/ui/background_glue.dart'
     show backgroundNativeLaunchPrefsKey, intentRunPrefsKey;
 import 'package:calorie_tracker/ui/intent_scan.dart';
+import 'package:calorie_tracker/services/photo/shortcuts_runs.dart'
+    show checkPhotosChannelName;
 import 'package:flutter_test/flutter_test.dart';
 
 Directory _appRoot() {
@@ -3868,6 +3870,38 @@ void main() {
           .firstMatch(delegate)
           ?.group(1);
       expect(callback, contains('HeadlessScanRunner.noteRefreshEngine()'));
+    });
+
+    // Settings' Shortcuts automation row asks this plugin whether the
+    // phone has the action (2026-11-28). Not registered, the channel
+    // answers MissingPluginException, which the Dart side reads as "cannot
+    // say": no row, on every iPhone, with the whole suite green. It lives
+    // in CheckNewPhotosIntent.swift, so the project file is unchanged.
+    test('the check-photos status plugin is registered for every engine, '
+        'on the channel Dart asks', () {
+      final intent = code(read('Runner/CheckNewPhotosIntent.swift'));
+      expect(intent,
+          contains('static let channelName = "$checkPhotosChannelName"'));
+      expect(intent,
+          contains('final class CheckNewPhotosPlugin: NSObject, FlutterPlugin {'));
+      expect(intent, contains('case "status":'));
+      // Only the iOS 16 check and the Mac decide; nothing of the user's
+      // is read.
+      final available = RegExp(
+              r'static func actionAvailable\(onMac: Bool\) -> Bool \{(.*?)\n  \}',
+              dotAll: true)
+          .firstMatch(intent)
+          ?.group(1);
+      expect(available, isNotNull);
+      expect(available!.replaceAll(RegExp(r'\s+'), ' ').trim(),
+          'if onMac { return false } '
+          'if #available(iOS 16.0, *) { return true } return false');
+      final register = RegExp(r'static func registerAppPlugins\(.*?\n  \}',
+              dotAll: true)
+          .firstMatch(read('Runner/AppDelegate.swift'))
+          ?.group(0);
+      expect(register, contains('registrar(forPlugin: "CheckNewPhotosPlugin")'));
+      expect(register, contains('CheckNewPhotosPlugin.register(with: registrar)'));
     });
   });
 }

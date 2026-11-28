@@ -3290,6 +3290,35 @@ final class CheckNewPhotosTests: XCTestCase {
     XCTAssertFalse(CheckNewPhotosIntent.openAppWhenRun)
     XCTAssertNotNil(UIImage(systemName: "photo.badge.checkmark"))
   }
+
+  /// Settings' row and set-up page show only where the action exists
+  /// (2026-11-28): this simulator is iOS 16 or later, so it does, except
+  /// for an iPhone app on a Mac; the steps follow the major version.
+  func testSettingsHearsWhetherTheActionExistsAndTheIosVersion() {
+    XCTAssertTrue(CheckNewPhotos.actionAvailable(onMac: false))
+    XCTAssertFalse(CheckNewPhotos.actionAvailable(onMac: true))
+    let status = CheckNewPhotos.status(onMac: false, iosMajor: 27)
+    XCTAssertEqual(status["available"] as? Bool, true)
+    XCTAssertEqual(status["iosMajor"] as? Int, 27)
+    XCTAssertEqual(CheckNewPhotos.status(onMac: true, iosMajor: 26)["available"] as? Bool, false)
+    let live = CheckNewPhotos.status()
+    XCTAssertEqual(live["available"] as? Bool, true)
+    XCTAssertEqual(
+      live["iosMajor"] as? Int, ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+  }
+
+  func testThePluginAnswersStatusAndNothingElse() {
+    let plugin = CheckNewPhotosPlugin()
+    var reply: Any?
+    plugin.handle(FlutterMethodCall(methodName: "status", arguments: nil)) { reply = $0 }
+    let map = reply as? [String: Any]
+    XCTAssertEqual(map?["available"] as? Bool, true)
+    XCTAssertEqual(
+      map?["iosMajor"] as? Int, ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+    plugin.handle(FlutterMethodCall(methodName: "nope", arguments: nil)) { reply = $0 }
+    XCTAssertTrue((reply as AnyObject?) === FlutterMethodNotImplemented)
+    XCTAssertEqual(CheckNewPhotosPlugin.channelName, "dev.calorietracker/checkphotos")
+  }
 }
 
 /// The real action on this simulator, end to end through a real headless
