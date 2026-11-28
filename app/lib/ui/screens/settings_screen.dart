@@ -884,9 +884,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     final explainIos = _showBackgroundScanRow &&
         !_backgroundRefreshOff &&
         defaultTargetPlatform == TargetPlatform.iOS;
+    // When photos are checked (2026-11-28): the open app, a background
+    // turn, or Check new photos run by Shortcuts where the phone has it.
+    final hint = _checkPhotosAction?.available ?? false
+        ? l10n.backgroundScanIosHint(l10n.checkPhotosActionName)
+        : l10n.backgroundScanIosHintNoAction;
     final footer = explainIos
-        ? '${l10n.settingsPhotosFooter(_lookbackDays)}\n'
-            '${l10n.backgroundScanIosHint}'
+        ? '${l10n.settingsPhotosFooter(_lookbackDays)}\n$hint'
         : l10n.settingsPhotosFooter(_lookbackDays);
     // A rejected key / blocked region latched the automatic scan (perhaps
     // in a background run, which has no snackbar): without this line the

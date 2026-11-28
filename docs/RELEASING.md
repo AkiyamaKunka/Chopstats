@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1078 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1079 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -377,10 +377,11 @@ When merging #22 after this PR:
   `todayScan*` lines 7 (photos still being checked, checked, or not
   checked yet), the Check new photos action's 24 (the 21 `checkPhotos*`
   lines it ends with; `diagBgRunByShortcuts` and `diagBgRunByIos`, what
-  started a scan; `diagBgStopNoConsent`), its set-up page's 25
+  started a scan; `diagBgStopNoConsent`), its set-up page's 26
   (`checkPhotosActionName`, the action's name as Shortcuts shows it;
   the 24 `shortcuts*` strings of Settings' Shortcuts automation row and
-  page), none shared;
+  page; `backgroundScanIosHintNoAction`, the Photos footer's hint on an
+  iPhone without the action), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`). If either
   side adds keys before both merge, change the number in that test to the

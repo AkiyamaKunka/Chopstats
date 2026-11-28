@@ -109,8 +109,10 @@ void main() {
         findsOneWidget,
       );
       // Still under it: when iOS runs a scan it does hold a request for.
+      // (2026-11-28: the hint now says when new photos are checked, iOS's
+      // short background turn among them; settings_validation_test.)
       expect(
-        find.textContaining('iOS decides when the background scan runs'),
+        find.textContaining('when iOS gives it a short background turn'),
         findsOneWidget,
       );
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));

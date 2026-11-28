@@ -1239,6 +1239,12 @@ void planTuningTests() {
     // advancing looked exactly like a bug. The Photos footer now says so:
     // on iOS only (Android's WorkManager survives a swipe-away), only
     // while the row is there, and not over the Off remedy.
+    // 2026-11-28: the hint was rewritten after a noon meal waited until
+    // 23:05 (no background turn came all day): it now says the three times
+    // new photos are checked, that iOS's turn can be hours apart and lasts
+    // about 30 seconds, and keeps the swipe-away sentence. "usually a few
+    // times a day" promised more than iOS gave. Its Check new photos
+    // clause is shortcuts_settings_row_test's.
     testWidgets('iOS: the Photos footer explains the OS cadence and force-quit',
         (tester) async {
       Widget bg({
@@ -1260,8 +1266,9 @@ void planTuningTests() {
       await tester.pumpWidget(bg(last: () async => yesterday));
       await tester.pumpAndSettle();
       expect(find.textContaining('Yesterday 2:02 PM'), findsOneWidget);
-      expect(find.textContaining('iOS decides when the background scan runs'),
+      expect(find.textContaining('when iOS gives it a short background turn'),
           findsOneWidget);
+      expect(find.textContaining('it can be hours'), findsOneWidget);
       expect(find.textContaining('app switcher'), findsOneWidget);
       // The generic watcher sentence is still there, in the same footer.
       expect(find.textContaining('lookback window'), findsOneWidget);
@@ -1295,7 +1302,7 @@ void planTuningTests() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Yesterday 2:02 PM'), findsOneWidget);
       expect(find.textContaining('app switcher'), findsNothing);
-      expect(find.textContaining('iOS decides'), findsNothing);
+      expect(find.textContaining('background turn'), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     // U21 (run 7): the background job records its launches whatever the

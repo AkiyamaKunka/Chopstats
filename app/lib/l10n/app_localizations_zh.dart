@@ -441,8 +441,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundScanRestricted => '电池受限';
 
   @override
-  String get backgroundScanIosHint =>
-      '后台扫描由 iOS 决定何时运行（通常一天几次）。在多任务界面上滑关闭筷拍后，后台扫描会停止，直到下次打开筷拍；期间拍的照片会在打开时补扫。';
+  String backgroundScanIosHint(String action) {
+    return 'iPhone 不允许筷拍在你拍照时启动。新照片会在这些时候检查：你打开筷拍时；iOS 给筷拍一小段后台时间时（时间由 iOS 决定，可能相隔几个小时）；「快捷指令」运行「$action」时。每段后台时间大约 30 秒，用你自己的服务器时通常只够检查一张照片。在多任务界面上滑关闭筷拍后，就不会再有后台时间，直到你再次打开筷拍。';
+  }
+
+  @override
+  String get backgroundScanIosHintNoAction =>
+      'iPhone 不允许筷拍在你拍照时启动。新照片会在你打开筷拍时，或 iOS 给筷拍一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，用你自己的服务器时通常只够检查一张照片。在多任务界面上滑关闭筷拍后，就不会再有后台时间，直到你再次打开筷拍。';
 
   @override
   String get backgroundScanStuck => '后台扫描卡住了 —— 打开筷拍一次即可补上。';

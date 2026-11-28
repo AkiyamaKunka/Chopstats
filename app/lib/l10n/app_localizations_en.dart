@@ -470,8 +470,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundScanRestricted => 'Restricted';
 
   @override
-  String get backgroundScanIosHint =>
-      'iOS decides when the background scan runs (usually a few times a day). Swiping the app away in the app switcher stops it until the app is opened again; photos taken meanwhile are caught up then.';
+  String backgroundScanIosHint(String action) {
+    return 'iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, when iOS gives it a short background turn (iOS picks the time; it can be hours), or when Shortcuts runs $action. A background turn lasts about 30 seconds: usually one photo on your own server. Swiping Chopstats away in the app switcher stops background turns until you open it again.';
+  }
+
+  @override
+  String get backgroundScanIosHintNoAction =>
+      'iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, or when iOS gives it a short background turn (iOS picks the time; it can be hours). A background turn lasts about 30 seconds: usually one photo on your own server. Swiping Chopstats away in the app switcher stops background turns until you open it again.';
 
   @override
   String get backgroundScanStuck =>

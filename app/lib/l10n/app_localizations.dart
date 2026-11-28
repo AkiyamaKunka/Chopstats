@@ -762,11 +762,17 @@ abstract class AppLocalizations {
   /// **'Restricted'**
   String get backgroundScanRestricted;
 
-  /// No description provided for @backgroundScanIosHint.
+  /// Settings › Photos footer, iPhone, under the Background scan row: when new photos are checked. A background turn is iOS's Background App Refresh: about 30 seconds at a time iOS picks. {action} is the Check new photos action (checkPhotosActionName). Shown where the action exists (iOS 16 and later); backgroundScanIosHintNoAction elsewhere.
   ///
   /// In en, this message translates to:
-  /// **'iOS decides when the background scan runs (usually a few times a day). Swiping the app away in the app switcher stops it until the app is opened again; photos taken meanwhile are caught up then.'**
-  String get backgroundScanIosHint;
+  /// **'iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, when iOS gives it a short background turn (iOS picks the time; it can be hours), or when Shortcuts runs {action}. A background turn lasts about 30 seconds: usually one photo on your own server. Swiping Chopstats away in the app switcher stops background turns until you open it again.'**
+  String backgroundScanIosHint(String action);
+
+  /// backgroundScanIosHint on an iPhone without the Check new photos action (iOS 15, or an iPhone app on a Mac): the same text without Shortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, or when iOS gives it a short background turn (iOS picks the time; it can be hours). A background turn lasts about 30 seconds: usually one photo on your own server. Swiping Chopstats away in the app switcher stops background turns until you open it again.'**
+  String get backgroundScanIosHintNoAction;
 
   /// Photos footer line in Settings when the recorded background runs keep starting but log nothing.
   ///

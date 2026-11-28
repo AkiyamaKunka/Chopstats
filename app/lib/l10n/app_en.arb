@@ -442,7 +442,20 @@
   "backgroundScanNever": "Not run yet",
   "backgroundScanDisabled": "Off",
   "backgroundScanRestricted": "Restricted",
-  "backgroundScanIosHint": "iOS decides when the background scan runs (usually a few times a day). Swiping the app away in the app switcher stops it until the app is opened again; photos taken meanwhile are caught up then.",
+  "backgroundScanIosHint": "iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, when iOS gives it a short background turn (iOS picks the time; it can be hours), or when Shortcuts runs {action}. A background turn lasts about 30 seconds: usually one photo on your own server. Swiping Chopstats away in the app switcher stops background turns until you open it again.",
+  "@backgroundScanIosHint": {
+    "description": "Settings › Photos footer, iPhone, under the Background scan row: when new photos are checked. A background turn is iOS's Background App Refresh: about 30 seconds at a time iOS picks. {action} is the Check new photos action (checkPhotosActionName). Shown where the action exists (iOS 16 and later); backgroundScanIosHintNoAction elsewhere.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Check new photos"
+      }
+    }
+  },
+  "backgroundScanIosHintNoAction": "iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, or when iOS gives it a short background turn (iOS picks the time; it can be hours). A background turn lasts about 30 seconds: usually one photo on your own server. Swiping Chopstats away in the app switcher stops background turns until you open it again.",
+  "@backgroundScanIosHintNoAction": {
+    "description": "backgroundScanIosHint on an iPhone without the Check new photos action (iOS 15, or an iPhone app on a Mac): the same text without Shortcuts."
+  },
   "backgroundScanStuck": "Background scan is stuck — opening Chopstats once catches up.",
   "@backgroundScanStuck": {
     "description": "Photos footer line in Settings when the recorded background runs keep starting but log nothing."
