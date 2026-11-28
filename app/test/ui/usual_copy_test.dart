@@ -215,8 +215,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// diagBgLeft* reasons); and the seven of Today's photo-scan row
 /// (todayScanChecking, todayScanKeepOpen, todayScanCheckingLabel,
 /// todayScanCheckingValue, todayScanDone, todayScanWaiting,
-/// todayScanWaitingReason).
-const _keyCount = 1029;
+/// todayScanWaitingReason); and the Check new photos action's 24
+/// (2026-11-28): the 21 lines it ends with (checkPhotosLogged …
+/// checkPhotosNotStarted), Recent background scans' two lines on what
+/// started a scan (diagBgRunByShortcuts, diagBgRunByIos) and its line for
+/// a scan stopped because sharing is (diagBgStopNoConsent).
+const _keyCount = 1053;
 
 Directory _appRoot() {
   var dir = Directory.current;

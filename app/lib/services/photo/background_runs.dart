@@ -57,6 +57,12 @@ abstract final class BackgroundStop {
   static const watcherOff = 'watcher_off';
   static const noPermission = 'no_permission';
 
+  /// Sharing with the AI service the settings name is stopped (Settings ›
+  /// Stop Sharing, or never allowed): the photo pipeline would refuse
+  /// every send, so the iOS run reads no photo at all (2026-11-28). It
+  /// used to read and hash each one only for the send to refuse it.
+  static const noConsent = 'no_consent';
+
   /// Written by the NEXT run on an entry that never finished: the OS
   /// stopped it (iOS's grant expired, Android's 10-minute limit or job
   /// quota) and told Dart nothing. Its end stays unknown (null).
@@ -109,6 +115,19 @@ abstract final class BackgroundLeft {
   ];
 }
 
+/// What started a run ([BackgroundRunRecord.trigger], 2026-11-28).
+abstract final class BackgroundTrigger {
+  /// The system's own turn: iOS's background app refresh, Android's
+  /// WorkManager job. Never written: an entry without a trigger is one of
+  /// these, as every entry before 2026-11-28 was.
+  static const refresh = 'refresh';
+
+  /// The Check new photos action (ios/Runner/CheckNewPhotosIntent.swift),
+  /// run from Shortcuts, Siri, Spotlight or the Action button. iPhone
+  /// only. The trial build of 2026-11-28 wrote the same value.
+  static const shortcuts = 'shortcuts';
+}
+
 class BackgroundRunRecord {
   const BackgroundRunRecord({
     required this.start,
@@ -126,6 +145,7 @@ class BackgroundRunRecord {
     this.watermarkBefore,
     this.watermarkAfter,
     this.bootMs,
+    this.trigger = BackgroundTrigger.refresh,
   });
 
   /// UTC instants.
@@ -180,6 +200,12 @@ class BackgroundRunRecord {
   /// Null without a stamp for this run.
   final int? bootMs;
 
+  /// What started the run ([BackgroundTrigger]). Written only when it was
+  /// not the system's own turn, so an entry of such a run is exactly what
+  /// earlier versions wrote, and their reader ignores the key it does not
+  /// know. A value this version does not know (a later one's) is kept.
+  final String trigger;
+
   bool get finished => end != null;
 
   /// [left] with [count] more photos left for [reason].
@@ -225,6 +251,7 @@ class BackgroundRunRecord {
         watermarkBefore: watermarkBefore,
         watermarkAfter: watermarkAfter ?? this.watermarkAfter,
         bootMs: bootMs,
+        trigger: trigger,
       );
 
   Map<String, Object?> toJson() => {
@@ -245,6 +272,7 @@ class BackgroundRunRecord {
         // exactly what every earlier version wrote, and reads back as 0.
         if (alreadyLogged > 0) 'known': alreadyLogged,
         if (left.isNotEmpty) 'left': left,
+        if (trigger != BackgroundTrigger.refresh) 'trigger': trigger,
       };
 
   /// Null for an entry that cannot be read (a newer or damaged shape):
@@ -260,6 +288,7 @@ class BackgroundRunRecord {
         .firstOrNull;
     final platform = json['platform'];
     final stop = json['stop'];
+    final trigger = json['trigger'];
     return BackgroundRunRecord(
       start: start,
       end: instant(json['end']),
@@ -276,6 +305,9 @@ class BackgroundRunRecord {
       watermarkBefore: instant(json['wm_before']),
       watermarkAfter: instant(json['wm_after']),
       bootMs: json['boot_ms'] is int ? count(json['boot_ms']) : null,
+      trigger: trigger is String && trigger.isNotEmpty && trigger.length <= 24
+          ? trigger
+          : BackgroundTrigger.refresh,
     );
   }
 }
@@ -372,6 +404,7 @@ const _guardStops = {
   BackgroundStop.needsHttps,
   BackgroundStop.paused,
   BackgroundStop.noPermission,
+  BackgroundStop.noConsent,
 };
 
 bool _madeProgress(BackgroundRunRecord r) {
@@ -390,16 +423,25 @@ bool _madeProgress(BackgroundRunRecord r) {
 /// Never throws — a diagnostics write must not take the scan down — and
 /// does nothing before [begin].
 ///
-/// Only the background engine writes the key, and the OS never overlaps
-/// two background runs, so the list is read once in [begin] and rewritten
-/// from memory.
+/// Only the background engine writes the key, and two background runs
+/// never overlap, so the list is read once in [begin] and rewritten from
+/// memory. Since the Check new photos action (2026-11-28) a run can start
+/// while the system's own one goes: the run that comes second does nothing
+/// and writes no entry (ui/background_glue.dart otherBackgroundRunGoing,
+/// and the action's own one-at-a-time rule, HeadlessScanRunner.swift).
 class BackgroundRunRecorder {
   BackgroundRunRecorder(this._prefs,
-      {required this.platform, DateTime Function()? clock})
+      {required this.platform,
+      DateTime Function()? clock,
+      this.trigger = BackgroundTrigger.refresh})
       : _clock = clock ?? DateTime.now;
 
   final SharedPreferences _prefs;
   final String platform;
+
+  /// What started this run ([BackgroundTrigger]): in its entry from
+  /// [begin] on.
+  final String trigger;
   final DateTime Function() _clock;
   List<BackgroundRunRecord> _older = const [];
   BackgroundRunRecord? _current;
@@ -440,7 +482,8 @@ class BackgroundRunRecorder {
         watermarkAfter: watermarkBefore?.toUtc(),
         bootMs: bootLead == null || bootLead <= Duration.zero
             ? null
-            : bootLead.inMilliseconds);
+            : bootLead.inMilliseconds,
+        trigger: trigger);
     await _write();
   }
 

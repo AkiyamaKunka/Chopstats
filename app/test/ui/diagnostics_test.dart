@@ -800,6 +800,43 @@ void main() {
       expect(backgroundRunVerdict(l, open), isNot(contains('Ended')));
     });
 
+    // 2026-11-28: what started each scan, on iPhone: iOS's own turn, or
+    // the Check new photos action; Android's cards are as they were.
+    testWidgets('an iPhone scan says what started it; an Android one does '
+        'not', (tester) async {
+      final action = BackgroundRunRecord(
+          start: t0.add(const Duration(minutes: 40)),
+          end: t0.add(const Duration(minutes: 40, seconds: 3)),
+          platform: 'ios',
+          stopReason: BackgroundStop.noConsent,
+          trigger: BackgroundTrigger.shortcuts);
+      final refresh = BackgroundRunRecord(
+          start: t0.add(const Duration(minutes: 20)),
+          end: t0.add(const Duration(minutes: 20, seconds: 9)),
+          platform: 'ios',
+          stopReason: BackgroundStop.done);
+      final android = BackgroundRunRecord(
+          start: t0, end: t0, platform: 'android', stopReason: BackgroundStop.done);
+      await pump(tester, [action, refresh, android]);
+      expect(find.text('Started by Shortcuts'), findsOneWidget);
+      expect(find.text('Started by iOS'), findsOneWidget);
+      expect(find.byKey(const Key('diagBgRunTrigger')), findsNWidgets(2));
+      expect(find.text('Not run: sharing with the AI service is stopped.'),
+          findsOneWidget);
+      final zh = AppLocalizationsZh();
+      expect(backgroundRunTriggerLine(zh, action), '由「快捷指令」启动');
+      expect(backgroundRunTriggerLine(zh, refresh), '由 iOS 启动');
+      expect(backgroundRunTriggerLine(zh, android), isNull);
+      expect(
+          backgroundRunTriggerLine(
+              zh,
+              BackgroundRunRecord(
+                  start: t0, platform: 'ios', trigger: 'widget')),
+          isNull,
+          reason: "a later version's trigger: no words for it here");
+      expect(backgroundRunVerdict(zh, action), '没有运行：已停止向 AI 服务发送内容。');
+    });
+
     testWidgets('in Chinese', (tester) async {
       await pump(tester, [killed], locale: const Locale('zh'));
       expect(find.text('最近的后台扫描'), findsOneWidget);

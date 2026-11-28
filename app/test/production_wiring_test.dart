@@ -1208,7 +1208,12 @@ void main() {
 
   group('lib/ui/background_glue.dart (the headless run)', () {
     String glue() => _source('lib/ui/background_glue.dart');
-    String launch() => _body(glue(), 'Future<bool> runHeadlessBackfill({');
+    // 2026-11-28: the run's body moved into runBackgroundScan, which also
+    // returns what the run did (the Check new photos action words it);
+    // runHeadlessBackfill, workmanager's, returns its ok as before (the
+    // test below pins that).
+    String launch() =>
+        _body(glue(), 'Future<BackgroundRunSummary> runBackgroundScan({');
     String after() => _body(glue(), 'Future<bool> _runAfterLaunch({');
 
     // Review of PR 78, UXC-2: only the app engine moves keys (between
@@ -1337,26 +1342,32 @@ void main() {
           after(), _wired(r'includeGlasses: \(\) => settings\.watchGlasses, '));
       expect(after(), _wired(r'foodCheck: ios \? foodScoreViaImageIO : null, '));
       expect(after(), _wired(r'glassesCheckLog: recordGlassesCheckLocally, '));
-      // Android's offer budget too (review 171, Play push).
+      // Android's offer budget too (review 171, Play push). 2026-11-28:
+      // the budgets are the run's parameters, with these as the defaults.
+      expect(after(), _wired(r'\n\s*budget: offerBudget,'));
       expect(
-        after(),
-        _wired(r'budget: ios \? iosBackgroundBudget : androidBackgroundBudget,'),
+        launch(),
+        _wired(r'offerBudget: offerBudget \?\? '
+            r'\(ios \? iosBackgroundBudget : androidBackgroundBudget\),'),
       );
       expect(
         after(),
         _wired(r'pipeline: \(\) async => inFlight\.pipeline = PhotoPipeline\('),
       );
-      // Both platforms go through the wrapper, each with its deadline.
+      // Both platforms go through the wrapper, each with its deadline
+      // (a parameter since 2026-11-28, with these as the defaults).
       expect(
         launch(),
         _wired(
-          r'final runDeadline = ios \? iosRunDeadline : androidRunDeadline;',
+          r'final deadline = runDeadline \?\? '
+          r'\(ios \? iosRunDeadline : androidRunDeadline\);',
         ),
       );
       expect(
         launch(),
         _wired(
-          r'return finishWithinGrant\(run, left: startedAt\.add\(runDeadline\)'
+          r'final ok = await finishWithinGrant\(run, '
+          r'left: startedAt\.add\(deadline\)'
           r'\.difference\(clock\(\)\), recorder: recorder, '
           r'abandon: ios \? inFlight\.abandon : inFlight\.endAtDeadline, '
           r'abandonLimit: ios \? iosAbandonLimit : androidDeadlineWrapUp\);',
@@ -1406,9 +1417,9 @@ void main() {
         launch(),
         _wired(
           r'final inFlight = RunInFlight\( deadline: '
-          r'startedAt\.add\(runDeadline\), '
+          r'startedAt\.add\(deadline\), '
           r'window: ios \? slowPhotoWindow : androidSlowPhotoWindow, '
-          r'clock: clock\);',
+          r'clock: clock, client: client\);',
         ),
       );
       expect(after(), _wired(r'\n\s*finishBy: inFlight\.deadline,'));
@@ -1519,6 +1530,55 @@ void main() {
       );
     });
 
+    // 2026-11-28 (the Check new photos action): workmanager's dispatcher
+    // sees exactly what it saw before, a bool from runHeadlessBackfill,
+    // which runs the refresh run (no trigger: the default) and throws what
+    // the run threw, as before. The summary is runBackgroundScan's, for
+    // the action alone.
+    test("workmanager's dispatcher still gets the run's ok, and a throw as "
+        'before', () {
+      expect(
+        _body(glue(), 'void appBackgroundDispatcher() {'),
+        _wired(r'headlessBackfill = \(_\) => runHeadlessBackfill\(\);'),
+      );
+      final wrapper = _body(glue(), 'Future<bool> runHeadlessBackfill({');
+      expect(
+        wrapper,
+        _wired(
+          r'final summary = await runBackgroundScan\( isIOS: isIOS, '
+          r'loadSettings: loadSettings, loadPrefs: loadPrefs, clock: clock\);',
+        ),
+      );
+      expect(wrapper, isNot(contains('trigger:')));
+      expect(
+        wrapper,
+        _wired(
+          r'if \(error != null\) \{ Error\.throwWithStackTrace\(error, '
+          r'summary\.stackTrace \?\? StackTrace\.empty\); \} '
+          r'return summary\.ok;',
+        ),
+      );
+    });
+
+    // 2026-11-28: on iOS a run that finds another going does nothing and
+    // writes nothing, so it is asked before the launch stamp and the
+    // entry, which would cover the other run's. Android asks nothing.
+    test('iOS: a second run is told before it writes anything', () {
+      final flat = launch().replaceAll(RegExp(r'\s+'), ' ');
+      final ask = flat.indexOf('if (ios && await otherBackgroundRunGoing(prefs, '
+          'now: clock(), trigger: trigger)) { return BackgroundRunSummary('
+          'ok: true, trigger: trigger, overlapped: true); }');
+      expect(ask, isNot(-1));
+      for (final later in [
+        'await recordBackgroundLaunch(prefs, clock);',
+        'await recorder.begin(',
+      ]) {
+        expect(flat.indexOf(later), greaterThan(ask), reason: later);
+      }
+      expect('otherBackgroundRunGoing('.allMatches(glue()), hasLength(2),
+          reason: 'its definition and this one call');
+    });
+
     // 2026-11-28: the photos just taken first in every iOS run; Android's
     // run keeps its strict oldest-first order.
     test('iOS runs only: the recent pass', () {
@@ -1542,6 +1602,29 @@ void main() {
           r'recentFirst: recentFirst\);',
         ),
       );
+    });
+
+    // 2026-11-28: no photo read while sharing with the AI service is
+    // stopped, in every iOS run; Android's run reads as it did, and its
+    // send gate refuses each photo.
+    test('iOS runs only: no photo read while sharing is stopped', () {
+      expect(after(), _wired(r'stopWithoutConsent: ios,'));
+      final headless = _body(glue(), 'Future<bool> headlessBackfillWith({');
+      expect(
+        headless,
+        _wired(
+          r'if \(stopWithoutConsent && !aiSendGateFor\(settings\)\.allowed\(\)\) '
+          r'\{ await recorder\?\.finish\(BackgroundStop\.noConsent\); '
+          r'return true; \}',
+        ),
+      );
+      // Before the scan, and after the guards that say why sooner.
+      final flat = headless.replaceAll(RegExp(r'\s+'), ' ');
+      final consent = flat.indexOf('if (stopWithoutConsent');
+      expect(flat.indexOf('if (!settings.canAutoAnalyze)'),
+          lessThan(consent));
+      expect(flat.indexOf('final drain = await drainBackfill('),
+          greaterThan(consent));
     });
 
     // 2026-11-28: a run's entry said how many photos it left for later,

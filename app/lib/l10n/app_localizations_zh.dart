@@ -1366,6 +1366,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagBgStopNoPermission => '没有照片访问权限。';
 
   @override
+  String get diagBgRunByShortcuts => '由「快捷指令」启动';
+
+  @override
+  String get diagBgRunByIos => '由 iOS 启动';
+
+  @override
+  String get diagBgStopNoConsent => '没有运行：已停止向 AI 服务发送内容。';
+
+  @override
   String diagBgStopError(String kind) {
     return '因错误停止（$kind）。';
   }
@@ -3821,4 +3830,77 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get aiConsentUpdateLeadMealNote =>
       '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
+
+  @override
+  String checkPhotosLogged(int count) {
+    return '已记录 $count 餐。';
+  }
+
+  @override
+  String checkPhotosLeftovers(int count) {
+    return '已从 $count 餐中扣除剩菜。';
+  }
+
+  @override
+  String checkPhotosMoreWaiting(int count) {
+    return '还有 $count 张照片没有检查。';
+  }
+
+  @override
+  String get checkPhotosJoin => '';
+
+  @override
+  String checkPhotosNoneYet(int count) {
+    return '没有记录餐食，$count 张照片还没有检查。';
+  }
+
+  @override
+  String checkPhotosCheckedNoMeal(int count) {
+    return '检查了 $count 张新照片，没有记录餐食。';
+  }
+
+  @override
+  String get checkPhotosNothingNew => '没有需要检查的新照片。';
+
+  @override
+  String get checkPhotosAppOpenNow => '筷拍已经打开，会自己检查新照片。';
+
+  @override
+  String get checkPhotosWatcherOff => '筷拍的「监控相册」已关闭，没有检查照片。';
+
+  @override
+  String get checkPhotosNoAi => '筷拍还没有设置 AI 服务，没有检查照片。';
+
+  @override
+  String get checkPhotosNeedsHttps => '筷拍里你的服务器地址不是以 https:// 开头的，没有检查照片。';
+
+  @override
+  String get checkPhotosPaused => '筷拍的自动分析已暂停，没有检查照片。打开筷拍查看原因。';
+
+  @override
+  String get checkPhotosNoConsent => '筷拍已停止向你的 AI 服务发送内容，没有检查照片。';
+
+  @override
+  String get checkPhotosNoAccess => '筷拍没有照片访问权限，没有检查照片。请在 iPhone 的「设置」中允许访问。';
+
+  @override
+  String get checkPhotosBusy => '另一次照片检查正在进行，请过一分钟再试。';
+
+  @override
+  String get checkPhotosOutOfTime => '这次检查的时间用完了。打开筷拍检查新照片。';
+
+  @override
+  String get checkPhotosError => '这次检查因错误停止了，详见筷拍的「最近的后台扫描」。';
+
+  @override
+  String get checkPhotosAppOpen => '筷拍正在前台，这里没有检查照片。筷拍在后台时才能用。';
+
+  @override
+  String get checkPhotosLocked => 'iPhone 重新启动后请先解锁一次，然后再试。';
+
+  @override
+  String get checkPhotosOpenOnce => '请先打开一次筷拍完成设置，然后再试。';
+
+  @override
+  String get checkPhotosNotStarted => '这次检查没能开始。请打开筷拍，然后再试。';
 }

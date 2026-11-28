@@ -2376,6 +2376,24 @@ abstract class AppLocalizations {
   /// **'No access to photos.'**
   String get diagBgStopNoPermission;
 
+  /// Diagnostics › Recent background scans, under a scan's time: the Check new photos action started this scan (from the Shortcuts app, an automation, Siri, Spotlight or the Action button), not iOS. iPhone only. Shortcuts is Apple's app; in Chinese 「快捷指令」.
+  ///
+  /// In en, this message translates to:
+  /// **'Started by Shortcuts'**
+  String get diagBgRunByShortcuts;
+
+  /// Diagnostics › Recent background scans, under a scan's time: iOS started this scan on its own (its background app refresh). iPhone only; Android's scans have no such line.
+  ///
+  /// In en, this message translates to:
+  /// **'Started by iOS'**
+  String get diagBgRunByIos;
+
+  /// Test AI provider › Recent background scans: how a run ended when sending to the AI service the settings name is stopped (Stop Sharing) or was never allowed; nothing was read or sent. iPhone only.
+  ///
+  /// In en, this message translates to:
+  /// **'Not run: sharing with the AI service is stopped.'**
+  String get diagBgStopNoConsent;
+
   /// No description provided for @diagBgStopError.
   ///
   /// In en, this message translates to:
@@ -6297,6 +6315,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The check logged new meals. checkPhotosLeftovers and checkPhotosMoreWaiting may follow it, joined by checkPhotosJoin.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Logged 1 meal.} other{Logged {count} meals.}}'**
+  String checkPhotosLogged(int count);
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Leftovers photos were matched to meals already logged and their calories were taken off those meals (no new meal each). After checkPhotosLogged when the check did both.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Deducted leftovers from 1 meal.} other{Deducted leftovers from {count} meals.}}'**
+  String checkPhotosLeftovers(int count);
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. After checkPhotosLogged or checkPhotosLeftovers: photos the check listed and gave no answer (out of time, the AI service busy or out of reach, held by the open app). A later check, or opening Chopstats, checks them.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 more photo is not checked yet.} other{{count} more photos are not checked yet.}}'**
+  String checkPhotosMoreWaiting(int count);
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. What goes between the sentences of one line (checkPhotosLogged, checkPhotosLeftovers, checkPhotosMoreWaiting). A space in English; nothing in Chinese.
+  ///
+  /// In en, this message translates to:
+  /// **' '**
+  String get checkPhotosJoin;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Nothing was logged, and photos the check listed got no answer yet (out of time, the AI service busy or out of reach, held by another check).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{No meal logged. 1 photo is not checked yet.} other{No meal logged. {count} photos are not checked yet.}}'**
+  String checkPhotosNoneYet(int count);
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. New photos were checked and none became a meal (not food, or the analysis failed for good).
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Checked 1 new photo. No meal was logged.} other{Checked {count} new photos. No meal was logged.}}'**
+  String checkPhotosCheckedNoMeal(int count);
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Every photo the check listed had been checked before (or is already a meal's photo). Only then.
+  ///
+  /// In en, this message translates to:
+  /// **'No new photos to check.'**
+  String get checkPhotosNothingNew;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Chopstats came to the screen while the check ran (the user opened it), and the check logged nothing itself: the open app checks the photos. Only said when Watch Camera Roll is on and an AI service is set up.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats is open now and checks new photos itself.'**
+  String get checkPhotosAppOpenNow;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Watch Camera Roll is the Settings switch (settingsWatchCameraRoll); nothing was read or sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is off in Chopstats, so no photo was checked.'**
+  String get checkPhotosWatcherOff;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. No provider key or own-server key is saved; nothing was read or sent.
+  ///
+  /// In en, this message translates to:
+  /// **'No AI service is set up in Chopstats, so no photo was checked.'**
+  String get checkPhotosNoAi;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The own server's saved address is not https://, and the app sends it nothing; nothing was read or sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server address in Chopstats does not start with https://, so no photo was checked.'**
+  String get checkPhotosNeedsHttps;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The automatic scan is paused (a rejected key, a region block, an empty balance, or a restore from iCloud Backup waiting for an answer); nothing was read or sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic analysis is paused in Chopstats, so no photo was checked. Open Chopstats to see why.'**
+  String get checkPhotosPaused;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The user stopped sending to the AI service the settings name (Stop Sharing), or never allowed it; nothing was read or sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Sharing with your AI service is stopped in Chopstats, so no photo was checked.'**
+  String get checkPhotosNoConsent;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. No photo library access. iPhone Settings is Apple's Settings app; in Chinese 「设置」.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats may not read your photos, so no photo was checked. Allow access in iPhone Settings.'**
+  String get checkPhotosNoAccess;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Another check (this action, or the background scan iOS starts) was already running, and this one did nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Another photo check is running. Try again in a minute.'**
+  String get checkPhotosBusy;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The check's time (about 25 seconds) ended before it had an answer to give.
+  ///
+  /// In en, this message translates to:
+  /// **'The check ran out of time. Open Chopstats to check new photos.'**
+  String get checkPhotosOutOfTime;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The check stopped on an error. Recent background scans is the diagnostics card (diagBgRunsTitle), which names the error.
+  ///
+  /// In en, this message translates to:
+  /// **'The check stopped on an error. See Recent background scans in Chopstats.'**
+  String get checkPhotosError;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Chopstats was on the screen when the action ran, so it did nothing. Said by iOS's side of the app before any Dart runs: ios/Runner/<lang>.lproj/Localizable.strings holds the same text under this key, and a test keeps the two equal.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats is open, so nothing was checked here. This works while Chopstats is in the background.'**
+  String get checkPhotosAppOpen;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The phone has restarted and has not been unlocked since, so the app's data cannot be read yet. Said by iOS's side of the app: ios/Runner/<lang>.lproj/Localizable.strings holds the same text under this key, and a test keeps the two equal.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock your iPhone once after it restarts, then try again.'**
+  String get checkPhotosLocked;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Chopstats has never been opened since it was installed. Said by iOS's side of the app: ios/Runner/<lang>.lproj/Localizable.strings holds the same text under this key, and a test keeps the two equal.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Chopstats once to set it up, then try again.'**
+  String get checkPhotosOpenOnce;
+
+  /// The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The check's engine would not start. Said by iOS's side of the app: ios/Runner/<lang>.lproj/Localizable.strings holds the same text under this key, and a test keeps the two equal.
+  ///
+  /// In en, this message translates to:
+  /// **'The check could not start. Open Chopstats, then try again.'**
+  String get checkPhotosNotStarted;
 }
 
 class _AppLocalizationsDelegate

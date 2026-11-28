@@ -1100,6 +1100,18 @@
   "diagBgStopNoKey": "No API key is set.",
   "diagBgStopWatcherOff": "Watch Camera Roll is off.",
   "diagBgStopNoPermission": "No access to photos.",
+  "diagBgRunByShortcuts": "Started by Shortcuts",
+  "@diagBgRunByShortcuts": {
+    "description": "Diagnostics › Recent background scans, under a scan's time: the Check new photos action started this scan (from the Shortcuts app, an automation, Siri, Spotlight or the Action button), not iOS. iPhone only. Shortcuts is Apple's app; in Chinese 「快捷指令」."
+  },
+  "diagBgRunByIos": "Started by iOS",
+  "@diagBgRunByIos": {
+    "description": "Diagnostics › Recent background scans, under a scan's time: iOS started this scan on its own (its background app refresh). iPhone only; Android's scans have no such line."
+  },
+  "diagBgStopNoConsent": "Not run: sharing with the AI service is stopped.",
+  "@diagBgStopNoConsent": {
+    "description": "Test AI provider › Recent background scans: how a run ended when sending to the AI service the settings name is stopped (Stop Sharing) or was never allowed; nothing was read or sent. iPhone only."
+  },
   "diagBgStopError": "Stopped by an error ({kind}).",
   "@diagBgStopError": {
     "placeholders": {
@@ -4356,5 +4368,114 @@
   "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.",
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
+  },
+  "checkPhotosLogged": "{count, plural, =1{Logged 1 meal.} other{Logged {count} meals.}}",
+  "@checkPhotosLogged": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The check logged new meals. checkPhotosLeftovers and checkPhotosMoreWaiting may follow it, joined by checkPhotosJoin.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkPhotosLeftovers": "{count, plural, =1{Deducted leftovers from 1 meal.} other{Deducted leftovers from {count} meals.}}",
+  "@checkPhotosLeftovers": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Leftovers photos were matched to meals already logged and their calories were taken off those meals (no new meal each). After checkPhotosLogged when the check did both.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkPhotosMoreWaiting": "{count, plural, =1{1 more photo is not checked yet.} other{{count} more photos are not checked yet.}}",
+  "@checkPhotosMoreWaiting": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. After checkPhotosLogged or checkPhotosLeftovers: photos the check listed and gave no answer (out of time, the AI service busy or out of reach, held by the open app). A later check, or opening Chopstats, checks them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkPhotosJoin": " ",
+  "@checkPhotosJoin": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. What goes between the sentences of one line (checkPhotosLogged, checkPhotosLeftovers, checkPhotosMoreWaiting). A space in English; nothing in Chinese."
+  },
+  "checkPhotosNoneYet": "{count, plural, =1{No meal logged. 1 photo is not checked yet.} other{No meal logged. {count} photos are not checked yet.}}",
+  "@checkPhotosNoneYet": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Nothing was logged, and photos the check listed got no answer yet (out of time, the AI service busy or out of reach, held by another check).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkPhotosCheckedNoMeal": "{count, plural, =1{Checked 1 new photo. No meal was logged.} other{Checked {count} new photos. No meal was logged.}}",
+  "@checkPhotosCheckedNoMeal": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. New photos were checked and none became a meal (not food, or the analysis failed for good).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "checkPhotosNothingNew": "No new photos to check.",
+  "@checkPhotosNothingNew": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Every photo the check listed had been checked before (or is already a meal's photo). Only then."
+  },
+  "checkPhotosAppOpenNow": "Chopstats is open now and checks new photos itself.",
+  "@checkPhotosAppOpenNow": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Chopstats came to the screen while the check ran (the user opened it), and the check logged nothing itself: the open app checks the photos. Only said when Watch Camera Roll is on and an AI service is set up."
+  },
+  "checkPhotosWatcherOff": "Watch Camera Roll is off in Chopstats, so no photo was checked.",
+  "@checkPhotosWatcherOff": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Watch Camera Roll is the Settings switch (settingsWatchCameraRoll); nothing was read or sent."
+  },
+  "checkPhotosNoAi": "No AI service is set up in Chopstats, so no photo was checked.",
+  "@checkPhotosNoAi": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. No provider key or own-server key is saved; nothing was read or sent."
+  },
+  "checkPhotosNeedsHttps": "Your server address in Chopstats does not start with https://, so no photo was checked.",
+  "@checkPhotosNeedsHttps": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The own server's saved address is not https://, and the app sends it nothing; nothing was read or sent."
+  },
+  "checkPhotosPaused": "Automatic analysis is paused in Chopstats, so no photo was checked. Open Chopstats to see why.",
+  "@checkPhotosPaused": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The automatic scan is paused (a rejected key, a region block, an empty balance, or a restore from iCloud Backup waiting for an answer); nothing was read or sent."
+  },
+  "checkPhotosNoConsent": "Sharing with your AI service is stopped in Chopstats, so no photo was checked.",
+  "@checkPhotosNoConsent": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The user stopped sending to the AI service the settings name (Stop Sharing), or never allowed it; nothing was read or sent."
+  },
+  "checkPhotosNoAccess": "Chopstats may not read your photos, so no photo was checked. Allow access in iPhone Settings.",
+  "@checkPhotosNoAccess": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. No photo library access. iPhone Settings is Apple's Settings app; in Chinese 「设置」."
+  },
+  "checkPhotosBusy": "Another photo check is running. Try again in a minute.",
+  "@checkPhotosBusy": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Another check (this action, or the background scan iOS starts) was already running, and this one did nothing."
+  },
+  "checkPhotosOutOfTime": "The check ran out of time. Open Chopstats to check new photos.",
+  "@checkPhotosOutOfTime": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The check's time (about 25 seconds) ended before it had an answer to give."
+  },
+  "checkPhotosError": "The check stopped on an error. See Recent background scans in Chopstats.",
+  "@checkPhotosError": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The check stopped on an error. Recent background scans is the diagnostics card (diagBgRunsTitle), which names the error."
+  },
+  "checkPhotosAppOpen": "Chopstats is open, so nothing was checked here. This works while Chopstats is in the background.",
+  "@checkPhotosAppOpen": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Chopstats was on the screen when the action ran, so it did nothing. Said by iOS's side of the app before any Dart runs: ios/Runner/<lang>.lproj/Localizable.strings holds the same text under this key, and a test keeps the two equal."
+  },
+  "checkPhotosLocked": "Unlock your iPhone once after it restarts, then try again.",
+  "@checkPhotosLocked": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The phone has restarted and has not been unlocked since, so the app's data cannot be read yet. Said by iOS's side of the app: ios/Runner/<lang>.lproj/Localizable.strings holds the same text under this key, and a test keeps the two equal."
+  },
+  "checkPhotosOpenOnce": "Open Chopstats once to set it up, then try again.",
+  "@checkPhotosOpenOnce": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. Chopstats has never been opened since it was installed. Said by iOS's side of the app: ios/Runner/<lang>.lproj/Localizable.strings holds the same text under this key, and a test keeps the two equal."
+  },
+  "checkPhotosNotStarted": "The check could not start. Open Chopstats, then try again.",
+  "@checkPhotosNotStarted": {
+    "description": "The Check new photos action (Shortcuts, Siri, Spotlight, the Action button; iPhone only): the one line Shortcuts shows and Siri says when it ends. The check's engine would not start. Said by iOS's side of the app: ios/Runner/<lang>.lproj/Localizable.strings holds the same text under this key, and a test keeps the two equal."
   }
 }

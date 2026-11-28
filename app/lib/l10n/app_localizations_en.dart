@@ -1466,6 +1466,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diagBgStopNoPermission => 'No access to photos.';
 
   @override
+  String get diagBgRunByShortcuts => 'Started by Shortcuts';
+
+  @override
+  String get diagBgRunByIos => 'Started by iOS';
+
+  @override
+  String get diagBgStopNoConsent =>
+      'Not run: sharing with the AI service is stopped.';
+
+  @override
   String diagBgStopError(String kind) {
     return 'Stopped by an error ($kind).';
   }
@@ -4316,4 +4326,121 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get aiConsentUpdateLeadMealNote =>
       'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.';
+
+  @override
+  String checkPhotosLogged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Logged $count meals.',
+      one: 'Logged 1 meal.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String checkPhotosLeftovers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Deducted leftovers from $count meals.',
+      one: 'Deducted leftovers from 1 meal.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String checkPhotosMoreWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count more photos are not checked yet.',
+      one: '1 more photo is not checked yet.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get checkPhotosJoin => ' ';
+
+  @override
+  String checkPhotosNoneYet(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'No meal logged. $count photos are not checked yet.',
+      one: 'No meal logged. 1 photo is not checked yet.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String checkPhotosCheckedNoMeal(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Checked $count new photos. No meal was logged.',
+      one: 'Checked 1 new photo. No meal was logged.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get checkPhotosNothingNew => 'No new photos to check.';
+
+  @override
+  String get checkPhotosAppOpenNow =>
+      'Chopstats is open now and checks new photos itself.';
+
+  @override
+  String get checkPhotosWatcherOff =>
+      'Watch Camera Roll is off in Chopstats, so no photo was checked.';
+
+  @override
+  String get checkPhotosNoAi =>
+      'No AI service is set up in Chopstats, so no photo was checked.';
+
+  @override
+  String get checkPhotosNeedsHttps =>
+      'Your server address in Chopstats does not start with https://, so no photo was checked.';
+
+  @override
+  String get checkPhotosPaused =>
+      'Automatic analysis is paused in Chopstats, so no photo was checked. Open Chopstats to see why.';
+
+  @override
+  String get checkPhotosNoConsent =>
+      'Sharing with your AI service is stopped in Chopstats, so no photo was checked.';
+
+  @override
+  String get checkPhotosNoAccess =>
+      'Chopstats may not read your photos, so no photo was checked. Allow access in iPhone Settings.';
+
+  @override
+  String get checkPhotosBusy =>
+      'Another photo check is running. Try again in a minute.';
+
+  @override
+  String get checkPhotosOutOfTime =>
+      'The check ran out of time. Open Chopstats to check new photos.';
+
+  @override
+  String get checkPhotosError =>
+      'The check stopped on an error. See Recent background scans in Chopstats.';
+
+  @override
+  String get checkPhotosAppOpen =>
+      'Chopstats is open, so nothing was checked here. This works while Chopstats is in the background.';
+
+  @override
+  String get checkPhotosLocked =>
+      'Unlock your iPhone once after it restarts, then try again.';
+
+  @override
+  String get checkPhotosOpenOnce =>
+      'Open Chopstats once to set it up, then try again.';
+
+  @override
+  String get checkPhotosNotStarted =>
+      'The check could not start. Open Chopstats, then try again.';
 }
