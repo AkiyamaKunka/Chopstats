@@ -1586,10 +1586,16 @@ void main() {
     // 2026-11-28: on iOS a run that finds another going does nothing and
     // writes nothing, so it is asked before the launch stamp and the
     // entry, which would cover the other run's. Android asks nothing.
+    // Review, 2026-11-28: only a refresh run asks (the action's runner
+    // starts its runs one at a time, and an action run it ended early left
+    // an open entry that stopped the next one), and one that skips leaves
+    // its own note for that runner, which would otherwise wait 30 s.
     test('iOS: a second run is told before it writes anything', () {
       final flat = launch().replaceAll(RegExp(r'\s+'), ' ');
-      final ask = flat.indexOf('if (ios && await otherBackgroundRunGoing(prefs, '
-          'now: clock(), trigger: trigger)) { return BackgroundRunSummary('
+      final ask = flat.indexOf('if (ios && trigger == BackgroundTrigger.refresh '
+          '&& await otherBackgroundRunGoing(prefs, now: clock())) { '
+          'await noteRefreshSkipped(prefs, clock()); '
+          'return BackgroundRunSummary('
           'ok: true, trigger: trigger, overlapped: true); }');
       expect(ask, isNot(-1));
       for (final later in [

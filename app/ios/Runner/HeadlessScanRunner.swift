@@ -58,13 +58,16 @@ import os
 ///     photo: the open app checks photos itself.
 ///  3. iOS's own refresh (workmanager) is running, or starts during this
 ///     run. Before this engine starts: a refresh engine created less than
-///     [refreshEngineMaxAge] ago whose run has not finished counts as a
-///     run going ([refreshGoing]), so the request waits, as a follow-up,
-///     or answers [Result.busy]. During this run: workmanager creates its
-///     engine anyway (nothing here can stop it), but its Dart finds
-///     `flutter.background.intent_run_iso`, which this file writes before
-///     this engine starts and removes once it is gone, and does nothing
-///     and writes nothing (background_glue.dart otherBackgroundRunGoing).
+///     [refreshEngineMaxAge] ago whose run has not finished, and has not
+///     said it skipped, counts as a run going ([refreshGoing]), so the
+///     request waits, as a follow-up, or answers [Result.busy]. During
+///     this run: workmanager creates its engine anyway (nothing here can
+///     stop it), but its Dart finds `flutter.background.intent_run_iso`,
+///     which this file writes before this engine starts and removes once
+///     it is gone, does nothing, and writes only that it skipped
+///     (background_glue.dart otherBackgroundRunGoing, refreshSkippedPrefsKey).
+///     The action's own Dart asks nothing of the kind: this runner is
+///     what keeps its runs one at a time.
 ///  4. iOS cancels perform() (its time, or the user stops the shortcut).
 ///     The task's cancellation ends the run at once: the engine is
 ///     destroyed on the main thread and the action answers. Dart's
@@ -123,6 +126,9 @@ final class HeadlessScanRunner {
     case answered(Answer)
     /// Another run was going, and no follow-up could run in time.
     case busy
+    /// Chopstats came to the screen while the request waited: no engine
+    /// was started, the open app checks photos itself.
+    case appOnScreen
     /// The engine would not start.
     case notStarted
     /// No answer by [backstop].
@@ -224,6 +230,15 @@ final class HeadlessScanRunner {
   /// One request, from the top of perform() ([started]), with the stamp
   /// Dart's budgets count from ([stamp], AppDelegate.stampBackgroundLaunch's
   /// format). Never throws.
+  ///
+  /// A request that had to wait asks again whether Chopstats is on screen
+  /// before it starts an engine (review, 2026-11-28): CheckNewPhotos.check
+  /// asked at the top of perform(), up to [followUpLatestStart] earlier,
+  /// and this run's activation observers do not exist yet, so a user who
+  /// opened Chopstats meanwhile got a run beside the open app's own
+  /// catch-up, and a line saying the open app checks photos itself.
+  /// Between this check and the observers nothing can run: both are on
+  /// the main actor with no suspension between them.
   func request(started: Date, stamp: String) async -> Result {
     if current != nil || env.refreshGoing() {
       guard !followUpWaiting else { return .busy }
@@ -240,6 +255,7 @@ final class HeadlessScanRunner {
       followUpWaiting = false
       if cancelled { return .cancelled }
       if current != nil || env.refreshGoing() { return .busy }
+      if env.appOnScreen() { return .appOnScreen }
     }
     return await start(started: started, stamp: stamp)
   }
@@ -357,16 +373,30 @@ final class HeadlessScanRunner {
   }
 
   /// Whether iOS's own refresh run, whose engine workmanager created at
-  /// [startedAt], is still going: less than [refreshEngineMaxAge] ago, and
-  /// the newest run entry (Dart's 'background.runs_v1', newest first) is
-  /// not that run's finished one. An entry that cannot be read says
-  /// nothing either way, and the age decides.
+  /// [startedAt], is still going: less than [refreshEngineMaxAge] ago, it
+  /// has not said it skipped ([refreshSkippedDefaultsKey], at or after
+  /// [startedAt] less 2 s), and the newest run entry (Dart's
+  /// 'background.runs_v1', newest first) is not that run's finished one.
+  /// An entry that cannot be read says nothing either way, and the age
+  /// decides.
+  ///
+  /// A refresh run that found this runner's flag, or another run going,
+  /// does nothing and writes no entry (background_glue.dart
+  /// runBackgroundScan): before its note (review, 2026-11-28) it counted
+  /// as running for all of [refreshEngineMaxAge], and a follow-up that came
+  /// meanwhile waited out [followUpLatestStart], then answered busy with
+  /// nothing running.
   nonisolated static func refreshGoing(startedAt: Date?, now: Date, defaults: UserDefaults)
     -> Bool
   {
     guard let at = startedAt else { return false }
     let age = now.timeIntervalSince(at)
     guard age >= -1, age < refreshEngineMaxAge else { return false }
+    if let text = defaults.string(forKey: refreshSkippedDefaultsKey),
+      let skipped = parseInstant(text), skipped.timeIntervalSince(at) >= -2
+    {
+      return false
+    }
     guard let raw = defaults.string(forKey: runsDefaultsKey),
       let data = raw.data(using: .utf8),
       let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]],
@@ -382,6 +412,11 @@ final class HeadlessScanRunner {
   /// shared_preferences' name for Dart's 'background.runs_v1'
   /// (background_runs.dart backgroundRunsPrefsKey).
   nonisolated static let runsDefaultsKey = "flutter.background.runs_v1"
+
+  /// shared_preferences' name for Dart's 'background.refresh_skipped_iso'
+  /// (background_glue.dart refreshSkippedPrefsKey): when a refresh run
+  /// last did nothing because another run was going.
+  nonisolated static let refreshSkippedDefaultsKey = "flutter.background.refresh_skipped_iso"
 
   /// Reads Dart's toIso8601String (microseconds when it has them) and
   /// AppDelegate.stampBackgroundLaunch's stamps (milliseconds).

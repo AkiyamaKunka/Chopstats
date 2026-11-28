@@ -169,11 +169,11 @@ DateTime backgroundRunStart(String? nativeStamp, DateTime enteredDart) {
 /// go to, not the oldest one waiting.
 const Duration iosRecentFirstWindow = Duration(minutes: 15);
 
-/// A run that finds another background run begun less than this before
-/// it, and not finished, does nothing (iOS, 2026-11-28): the Camera-closed
-/// automation can fire twice, and iOS may start its own refresh at the
-/// same moment as the action. Every run is over 22 s after it began
-/// ([iosRunDeadline]) and the action's engine is gone by 25 s
+/// An iOS refresh run that finds another background run begun less than
+/// this before it, and not finished, does nothing (2026-11-28): iOS may
+/// start its own refresh at the same moment as the Check new photos
+/// action, or while one of its own runs goes. Every run is over 22 s after
+/// it began ([iosRunDeadline]) and the action's engine is gone by 25 s
 /// (HeadlessScanRunner.swift), so a stamp older than this is a run that
 /// has ended, finished or not.
 const Duration backgroundRunOverlapWindow = Duration(seconds: 25);
@@ -190,21 +190,51 @@ const String intentRunPrefsKey = 'background.intent_run_iso';
 /// process that ended mid-run.
 const Duration intentRunFlagMaxAge = Duration(seconds: 30);
 
-/// Whether another background run is going, so that this one, started at
-/// [now] by [trigger], must do nothing (iOS, 2026-11-28). Reads the store
+/// shared_preferences key an iOS refresh run writes (a UTC ISO instant;
+/// `flutter.background.refresh_skipped_iso` to HeadlessScanRunner.swift)
+/// when it found another background run going and so did nothing
+/// (2026-11-28, review): the one trace such a run leaves. The action's
+/// runner counts a refresh engine as running until that run's entry is
+/// finished, or for the engine's first 30 s; a refresh that wrote no entry
+/// used to count for all 30, and an action that came meanwhile waited,
+/// then said another check was running when none was. Its own key: it
+/// covers neither the launch stamp nor the entry list, which the run
+/// still going rewrites from memory.
+const String refreshSkippedPrefsKey = 'background.refresh_skipped_iso';
+
+/// Leaves [refreshSkippedPrefsKey] for the action's runner, as of [now].
+/// Never throws: without it the runner waits out the engine's age instead.
+@visibleForTesting
+Future<void> noteRefreshSkipped(SharedPreferences prefs, DateTime now) async {
+  try {
+    await prefs.setString(
+        refreshSkippedPrefsKey, now.toUtc().toIso8601String());
+  } catch (_) {}
+}
+
+/// Whether another background run is going, so that this iOS refresh
+/// run, started at [now], must do nothing (2026-11-28). Reads the store
 /// fresh ([SharedPreferences.reload], the other run is another engine):
+///  * the Check new photos action's engine is starting or running in this
+///    process ([intentRunPrefsKey]);
 ///  * the launch stamp [recordBackgroundLaunch] writes is less than
 ///    [backgroundRunOverlapWindow] old, and the run that wrote it has not
 ///    finished: its entry ([BackgroundRunRecorder.begin], written right
-///    after the stamp) is open, or not written yet;
-///  * for a refresh run, the Check new photos action's engine is starting
-///    or running in this process ([intentRunPrefsKey]).
-/// The second run writes nothing at all, no stamp and no entry: either
-/// would cover the first run's, whose entry is rewritten from memory. A
-/// store that cannot be read says no.
+///    after the stamp) is open, or not written yet.
+/// The second run writes nothing of the first's, no stamp and no entry:
+/// either would cover the first run's, whose entry is rewritten from
+/// memory. It leaves [refreshSkippedPrefsKey] alone. A store that cannot
+/// be read says no.
+///
+/// Not asked by the action's own runs: HeadlessScanRunner.swift starts
+/// one at a time and waits for a refresh engine before it starts one. An
+/// action run whose engine it destroyed (cancelled, or past its backstop)
+/// leaves its entry open and its stamp fresh, which this check would take
+/// for a run still going: the action said another check was running for
+/// up to 25 s after one it had ended (review, 2026-11-28).
 @visibleForTesting
 Future<bool> otherBackgroundRunGoing(SharedPreferences prefs,
-    {required DateTime now, required String trigger}) async {
+    {required DateTime now}) async {
   try {
     await prefs.reload();
   } catch (_) {
@@ -217,9 +247,8 @@ Future<bool> otherBackgroundRunGoing(SharedPreferences prefs,
       return !age.isNegative && age < window;
     }
 
-    if (trigger != BackgroundTrigger.shortcuts &&
-        fresh(readStoredInstant(prefs.getString(intentRunPrefsKey)),
-            intentRunFlagMaxAge)) {
+    if (fresh(readStoredInstant(prefs.getString(intentRunPrefsKey)),
+        intentRunFlagMaxAge)) {
       return true;
     }
     final launched =
@@ -292,8 +321,9 @@ class BackgroundRunSummary {
   /// Photos the scan listed.
   final int listed;
 
-  /// Another background run was going ([otherBackgroundRunGoing]): this one
-  /// did nothing and wrote nothing.
+  /// Another background run was going ([otherBackgroundRunGoing]): this
+  /// refresh run did nothing, and wrote nothing but
+  /// [refreshSkippedPrefsKey]. Never for a run the action started.
   final bool overlapped;
 
   /// What the run threw, which [runHeadlessBackfill] throws again for
@@ -1034,10 +1064,11 @@ Future<bool> runHeadlessBackfill({
 ///    have always read it.
 ///  * [stopOffering]: once it says yes, no further photo is started
 ///    ([drainBackfill]).
-///  * iOS only: the run does nothing when another background run is going
-///    ([otherBackgroundRunGoing]); it offers the photos just taken first
-///    ([iosRecentFirstWindow]); and it reads no photo while sharing with
-///    the AI service is stopped. Android's run is as it was.
+///  * iOS only: a refresh run does nothing when another background run is
+///    going ([otherBackgroundRunGoing]), and says so
+///    ([refreshSkippedPrefsKey]); every run offers the photos just taken
+///    first ([iosRecentFirstWindow]); and it reads no photo while sharing
+///    with the AI service is stopped. Android's run is as it was.
 Future<BackgroundRunSummary> runBackgroundScan({
   bool? isIOS,
   Future<AppSettings> Function()? loadSettings,
@@ -1074,10 +1105,15 @@ Future<BackgroundRunSummary> runBackgroundScan({
           nativeLaunch ?? prefs.getString(backgroundNativeLaunchPrefsKey),
           enteredDart)
       : enteredDart;
-  // The second of two runs does nothing, and writes nothing: no launch
-  // stamp, no entry (iOS, 2026-11-28).
+  // An iOS refresh run that comes second does nothing, and writes nothing
+  // of the other run's: no launch stamp, no entry (2026-11-28). It says it
+  // is over, for the action's runner. The action's runs are one at a time
+  // already (HeadlessScanRunner.swift; otherBackgroundRunGoing says why
+  // they do not ask).
   if (ios &&
-      await otherBackgroundRunGoing(prefs, now: clock(), trigger: trigger)) {
+      trigger == BackgroundTrigger.refresh &&
+      await otherBackgroundRunGoing(prefs, now: clock())) {
+    await noteRefreshSkipped(prefs, clock());
     return BackgroundRunSummary(ok: true, trigger: trigger, overlapped: true);
   }
   await recordBackgroundLaunch(prefs, clock);

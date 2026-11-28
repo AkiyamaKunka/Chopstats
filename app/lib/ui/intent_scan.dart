@@ -126,9 +126,10 @@ Future<Map<String, Object?>> answerIntentScan(MethodChannel channel,
   }
   final reply = intentScanReply(summary, l, onScreen: onScreen);
   // Kept for Settings' set-up page, before iOS hears the answer and
-  // destroys this engine. Its own key, not the run records: a run that
-  // found another one going wrote no entry, and this still says Shortcuts
-  // ran it. A second at most, out of the time iOS waits for the answer.
+  // destroys this engine. Its own key, not the run records: those keep
+  // the newest 20 runs of either kind, and iOS's own runs push the
+  // action's out. A second at most, out of the time iOS waits for the
+  // answer.
   if (prefs != null) {
     await writeShortcutsRunNote(
             prefs,

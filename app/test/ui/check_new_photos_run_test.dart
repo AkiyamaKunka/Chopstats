@@ -308,8 +308,8 @@ void main() {
       }
     });
 
-    test('a second run while another goes does nothing and writes nothing',
-        () async {
+    test('a refresh run while another goes does nothing and writes nothing '
+        'of the other\'s', () async {
       final (settings, prefs) = await settingsFor(watcher: false);
       final other = t0.subtract(const Duration(seconds: 6));
       // The other run's stamp and its open entry, as it wrote them.
@@ -321,15 +321,12 @@ void main() {
       final before = prefs.getString(backgroundRunsPrefsKey);
       final s = await runBackgroundScan(
           isIOS: true,
-          trigger: BackgroundTrigger.shortcuts,
           loadPrefs: () async => prefs,
           loadSettings: () async => settings,
           clock: () => t0);
       expect((s.ok, s.overlapped, s.stop), (true, true, null));
       expect(prefs.getString(backgroundRunsPrefsKey), before);
       expect(prefs.getString(backgroundLastRunPrefsKey), other.toIso8601String());
-      expect(checkNewPhotosLine(AppLocalizationsEn(), s),
-          'Another photo check is running. Try again in a minute.');
       // That run finished: the next one runs.
       await recorder.finish(BackgroundStop.done);
       final next = await runBackgroundScan(
@@ -346,6 +343,76 @@ void main() {
           loadSettings: () async => settings,
           clock: () => t0.add(const Duration(seconds: 1)));
       expect(android.overlapped, isFalse);
+    });
+
+    // Review, 2026-11-28: the refresh run that skipped wrote nothing at
+    // all, so the action's runner counted its engine as running for 30 s;
+    // an action that came meanwhile waited 12 s and said another check was
+    // running when none was. It now leaves one key of its own for the
+    // runner (HeadlessScanRunner.refreshGoing reads it), and nothing else.
+    test('a refresh run that skips leaves only its own note that it is over',
+        () async {
+      final (settings, prefs) = await settingsFor(watcher: false);
+      // The action's engine is running: its flag, its stamp, its entry.
+      final action = t0.subtract(const Duration(seconds: 5));
+      await prefs.setString(intentRunPrefsKey, action.toIso8601String());
+      await prefs.setString(
+          backgroundLastRunPrefsKey, action.toIso8601String());
+      await BackgroundRunRecorder(prefs,
+              platform: 'ios',
+              clock: () => action,
+              trigger: BackgroundTrigger.shortcuts)
+          .begin();
+      Map<String, Object?> store() =>
+          {for (final k in prefs.getKeys()) k: prefs.get(k)};
+      final before = store();
+      final s = await runBackgroundScan(
+          isIOS: true,
+          loadPrefs: () async => prefs,
+          loadSettings: () async => settings,
+          clock: () => t0);
+      expect(s.overlapped, isTrue);
+      expect(store(), {
+        ...before,
+        refreshSkippedPrefsKey: t0.toUtc().toIso8601String(),
+      });
+      expect(refreshSkippedPrefsKey, 'background.refresh_skipped_iso');
+    });
+
+    // Review, 2026-11-28: an action run whose engine the runner destroyed
+    // (the user stopped it, or its backstop) leaves its entry open and its
+    // stamp fresh. Taken for a run still going, the next action said
+    // another check was running for up to 25 s. The runner already starts
+    // one action run at a time and waits for a refresh engine, so the
+    // action's runs do not ask.
+    test("the action's runs are not stopped by an entry left open, or by "
+        'their own engine flag', () async {
+      final (settings, prefs) = await settingsFor(watcher: false);
+      final cut = t0.subtract(const Duration(seconds: 8));
+      await prefs.setString(intentRunPrefsKey, t0.toIso8601String());
+      await prefs.setString(backgroundLastRunPrefsKey, cut.toIso8601String());
+      await BackgroundRunRecorder(prefs,
+              platform: 'ios',
+              clock: () => cut,
+              trigger: BackgroundTrigger.shortcuts)
+          .begin();
+      final s = await runBackgroundScan(
+          isIOS: true,
+          trigger: BackgroundTrigger.shortcuts,
+          loadPrefs: () async => prefs,
+          loadSettings: () async => settings,
+          clock: () => t0);
+      expect((s.overlapped, s.stop), (false, BackgroundStop.watcherOff));
+      expect(checkNewPhotosLine(AppLocalizationsEn(), s),
+          'Watch Camera Roll is off in Chopstats, so no photo was checked.');
+      expect(prefs.getString(refreshSkippedPrefsKey), isNull);
+      // A refresh run in the same state skips.
+      final refresh = await runBackgroundScan(
+          isIOS: true,
+          loadPrefs: () async => prefs,
+          loadSettings: () async => settings,
+          clock: () => t0.add(const Duration(seconds: 1)));
+      expect(refresh.overlapped, isTrue);
     });
 
     test('its limits are parameters: a run ends at the deadline it is given',
@@ -420,13 +487,12 @@ void main() {
           end: launched.subtract(const Duration(minutes: 29)),
           platform: 'ios',
           stopReason: BackgroundStop.done);
-      Future<bool> going(DateTime? stamp, BackgroundRunRecord? newest,
-          {String trigger = BackgroundTrigger.refresh}) async {
+      Future<bool> going(DateTime? stamp, BackgroundRunRecord? newest) async {
         final prefs = await store({
           if (stamp != null) backgroundLastRunPrefsKey: stamp.toIso8601String(),
           if (newest != null) backgroundRunsPrefsKey: entries([newest]),
         });
-        return otherBackgroundRunGoing(prefs, now: t0, trigger: trigger);
+        return otherBackgroundRunGoing(prefs, now: t0);
       }
 
       expect(await going(launched, open), isTrue);
@@ -440,21 +506,16 @@ void main() {
       expect(backgroundRunOverlapWindow, const Duration(seconds: 25));
     });
 
-    test('the action\'s own engine flag stops a refresh run, never the '
-        'action itself, and goes stale after 30 s', () async {
-      Future<bool> going(DateTime flag, String trigger) async {
+    test('the action\'s own engine flag stops a refresh run, and goes stale '
+        'after 30 s', () async {
+      Future<bool> going(DateTime flag) async {
         final prefs =
             await store({intentRunPrefsKey: flag.toIso8601String()});
-        return otherBackgroundRunGoing(prefs, now: t0, trigger: trigger);
+        return otherBackgroundRunGoing(prefs, now: t0);
       }
 
-      final fresh = t0.subtract(const Duration(seconds: 2));
-      expect(await going(fresh, BackgroundTrigger.refresh), isTrue);
-      expect(await going(fresh, BackgroundTrigger.shortcuts), isFalse);
-      expect(
-          await going(
-              t0.subtract(intentRunFlagMaxAge), BackgroundTrigger.refresh),
-          isFalse);
+      expect(await going(t0.subtract(const Duration(seconds: 2))), isTrue);
+      expect(await going(t0.subtract(intentRunFlagMaxAge)), isFalse);
     });
   });
 

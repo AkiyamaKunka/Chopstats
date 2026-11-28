@@ -93,7 +93,9 @@ enum CheckNewPhotos {
     /// .completeUntilFirstUserAuthentication), and UserDefaults reads as
     /// empty.
     case lockedSinceRestart
-    /// The app has never written its preferences: never opened.
+    /// There is no preferences file: never opened, or opened so recently
+    /// that the system has not written the file out yet. [check] asks
+    /// appWasOpened either way.
     case neverWritten
   }
 
@@ -154,9 +156,12 @@ enum CheckNewPhotos {
       switch env.dataState() {
       case .lockedSinceRestart:
         answer = Answer(meals: 0, line: env.line(.locked), outcome: "locked_since_restart")
-      case .neverWritten:
-        answer = Answer(meals: 0, line: env.line(.openOnce), outcome: "never_opened")
-      case .readable:
+      case .readable, .neverWritten:
+        // No file is no proof the app was never opened (review,
+        // 2026-11-28): the system writes the preferences file out some
+        // time after the app set them, and until then they are only in
+        // memory, where appWasOpened finds them. Right after the first
+        // open, the action said to open Chopstats once.
         if !env.appWasOpened() {
           answer = Answer(meals: 0, line: env.line(.openOnce), outcome: "never_opened")
         } else {
@@ -180,6 +185,8 @@ enum CheckNewPhotos {
       return Answer(meals: a.meals, line: a.line, outcome: outcome)
     case .busy:
       return Answer(meals: 0, line: env.line(.busy), outcome: "busy")
+    case .appOnScreen:
+      return Answer(meals: 0, line: env.line(.appOpen), outcome: "app_open_after_wait")
     case .notStarted:
       return Answer(meals: 0, line: env.line(.notStarted), outcome: "not_started")
     case .timedOut:

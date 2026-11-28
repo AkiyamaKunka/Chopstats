@@ -30,7 +30,10 @@ import 'package:calorie_tracker/ui/app.dart' show systemBarsChannelName;
 import 'package:calorie_tracker/services/photo/background_runs.dart'
     show backgroundRunsPrefsKey;
 import 'package:calorie_tracker/ui/background_glue.dart'
-    show backgroundNativeLaunchPrefsKey, intentRunPrefsKey;
+    show
+        backgroundNativeLaunchPrefsKey,
+        intentRunPrefsKey,
+        refreshSkippedPrefsKey;
 import 'package:calorie_tracker/ui/intent_scan.dart';
 import 'package:calorie_tracker/services/photo/shortcuts_runs.dart'
     show checkPhotosChannelName;
@@ -3749,6 +3752,11 @@ void main() {
       expect(runner,
           contains('static let intentRunDefaultsKey = "flutter.$intentRunPrefsKey"'));
       expect(runner, contains('"flutter.$backgroundRunsPrefsKey"'));
+      // A refresh run that skipped says so (review, 2026-11-28).
+      expect(
+          runner,
+          contains('static let refreshSkippedDefaultsKey = '
+              '"flutter.$refreshSkippedPrefsKey"'));
       final intent = read('Runner/CheckNewPhotosIntent.swift');
       expect(intent,
           contains('static let appLanguageDefaultsKey = "flutter.settings.app_language"'));

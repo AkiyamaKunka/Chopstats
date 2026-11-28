@@ -2843,6 +2843,9 @@ private final class RunnerRig {
   var timers: [(at: Date, work: @MainActor () -> Void)] = []
   var onScreen = false
   var refresh = false
+  /// When workmanager created a refresh engine, for a test that uses the
+  /// real HeadlessScanRunner.refreshGoing.
+  var refreshAt: Date?
   var mostAlive = 0
   var sleeps = 0
   let notifications = NotificationCenter()
@@ -3015,6 +3018,76 @@ final class HeadlessScanRunnerTests: XCTestCase {
     XCTAssertEqual(got2, .busy)
   }
 
+  /// Review, 2026-11-28: the Camera closed again, and the user opened
+  /// Chopstats while that request waited for the run ahead. It starts no
+  /// engine beside the open app's own catch-up, and says the open app
+  /// checks photos itself.
+  func testAFollowUpStartsNothingOnceChopstatsIsOnScreen() async {
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    let first = Task { await runner.request(started: rig.now, stamp: "a") }
+    await rig.settle { rig.engines.count == 1 }
+    let second = Task { await runner.request(started: rig.now, stamp: "b") }
+    await rig.settle { rig.sleeps > 0 }
+    rig.onScreen = true
+    rig.engines[0].dart("done", doneMap)
+    await rig.settle { rig.engines[0].destroyed == 1 }
+    await rig.settle { rig.engines.count == 2 || !runner.busy }
+    XCTAssertEqual(rig.engines.count, 1, "no engine beside the open app")
+    if rig.engines.count == 2 {
+      rig.engines[1].dart("done", doneMap)
+      await rig.settle { rig.engines[1].destroyed == 1 }
+    }
+    let got = await second.value
+    XCTAssertEqual(got, .appOnScreen)
+    _ = await first.value
+    XCTAssertFalse(runner.busy)
+  }
+
+  /// Review, 2026-11-28, on the real refreshGoing: iOS started its refresh
+  /// while the action's run went; the refresh found the action's flag, did
+  /// nothing and wrote no entry. Its engine then counted as running for
+  /// 30 s, and the next Camera close waited out its 12 s and answered busy
+  /// with nothing running. The refresh's note that it skipped ends that.
+  func testARefreshThatSkippedDoesNotHoldTheNextRequest() async {
+    let rig = RunnerRig()
+    var env = rig.env
+    env.refreshGoing = {
+      HeadlessScanRunner.refreshGoing(
+        startedAt: rig.refreshAt, now: rig.now, defaults: rig.defaults)
+    }
+    let runner = HeadlessScanRunner(env)
+    let t0 = rig.now
+    let first = Task { await runner.request(started: t0, stamp: "a") }
+    await rig.settle { rig.engines.count == 1 }
+    // The action's Dart has written its entry, begun at the top of perform().
+    let entry = #"[{"start":"\#(CheckNewPhotos.launchStamp(t0))","platform":"ios"}]"#
+    rig.defaults.set(entry, forKey: HeadlessScanRunner.runsDefaultsKey)
+    // t0 + 5 s: iOS starts its refresh, whose Dart finds the flag and skips.
+    rig.now = t0.addingTimeInterval(5)
+    rig.refreshAt = rig.now
+    rig.defaults.set(
+      CheckNewPhotos.launchStamp(rig.now.addingTimeInterval(0.4)),
+      forKey: HeadlessScanRunner.refreshSkippedDefaultsKey)
+    // t0 + 8 s: the Camera closes again.
+    rig.now = t0.addingTimeInterval(8)
+    let second = Task { await runner.request(started: rig.now, stamp: "b") }
+    await rig.settle { rig.sleeps > 0 }
+    rig.engines[0].dart("done", doneMap)
+    await rig.settle { rig.engines.count == 2 || !runner.busy }
+    XCTAssertEqual(rig.engines.count, 2, "the follow-up runs once the first run is gone")
+    XCTAssertLessThan(
+      rig.now.timeIntervalSince(t0), 12, "it started at once, not after waiting out its 12 s")
+    if rig.engines.count == 2 {
+      rig.engines[1].dart("done", doneMap)
+      await rig.settle { rig.engines[1].destroyed == 1 }
+    }
+    let got = await second.value
+    XCTAssertNotEqual(got, .busy)
+    _ = await first.value
+    XCTAssertEqual(rig.mostAlive, 1)
+  }
+
   func testTheBackstopDestroysTheEngineAndAnswersOutOfTime() async {
     let rig = RunnerRig()
     let runner = HeadlessScanRunner(rig.env)
@@ -3148,6 +3221,18 @@ final class HeadlessScanRunnerTests: XCTestCase {
       HeadlessScanRunner.refreshGoing(
         startedAt: at, now: at.addingTimeInterval(1), defaults: runs([["garbage": 1]])),
       "unreadable: the age decides")
+    // Review, 2026-11-28: a refresh run that found another run going wrote
+    // no entry, only its note that it skipped; that note ends it.
+    XCTAssertEqual(
+      HeadlessScanRunner.refreshSkippedDefaultsKey, "flutter.background.refresh_skipped_iso")
+    let skipped = runs([["start": "2027-01-15T07:30:00Z", "end": "2027-01-15T07:30:09Z"]])
+    skipped.set("2027-01-15T08:00:00.412345Z", forKey: HeadlessScanRunner.refreshSkippedDefaultsKey)
+    XCTAssertFalse(
+      HeadlessScanRunner.refreshGoing(startedAt: at, now: at.addingTimeInterval(5), defaults: skipped))
+    // An earlier refresh's note says nothing about this one.
+    skipped.set("2027-01-15T07:59:57Z", forKey: HeadlessScanRunner.refreshSkippedDefaultsKey)
+    XCTAssertTrue(
+      HeadlessScanRunner.refreshGoing(startedAt: at, now: at.addingTimeInterval(5), defaults: skipped))
   }
 }
 
@@ -3187,11 +3272,21 @@ final class CheckNewPhotosTests: XCTestCase {
   func testBeforeTheFirstUnlockAndBeforeTheFirstOpenNothingStarts() async {
     let locked = await CheckNewPhotos.check(env(data: .lockedSinceRestart))
     XCTAssertEqual(locked.line, "line:checkPhotosLocked")
-    let never = await CheckNewPhotos.check(env(data: .neverWritten))
+    let never = await CheckNewPhotos.check(env(data: .neverWritten, opened: false))
     XCTAssertEqual(never.line, "line:checkPhotosOpenOnce")
     let notOpened = await CheckNewPhotos.check(env(opened: false))
     XCTAssertEqual(notOpened.line, "line:checkPhotosOpenOnce")
     XCTAssertEqual(runs, 0)
+  }
+
+  /// Review, 2026-11-28: the system writes the preferences file out some
+  /// time after the first open set them; until then the file is missing
+  /// and the values are in memory. The action said "open Chopstats once"
+  /// right after the user had.
+  func testRightAfterTheFirstOpenAMissingFileIsNoProofOfNeverOpened() async {
+    let answer = await CheckNewPhotos.check(env(data: .neverWritten, opened: true))
+    XCTAssertEqual(answer.line, "Logged 2 meals.")
+    XCTAssertEqual(runs, 1)
   }
 
   func testEveryWayARunEndsHasALine() async {
@@ -3200,6 +3295,7 @@ final class CheckNewPhotosTests: XCTestCase {
       (.answered(.init(overlapped: true, line: "Another photo check is running.")), 0,
         "Another photo check is running."),
       (.busy, 0, "line:checkPhotosBusy"),
+      (.appOnScreen, 0, "line:checkPhotosAppOpen"),
       (.notStarted, 0, "line:checkPhotosNotStarted"),
       (.timedOut, 0, "line:checkPhotosOutOfTime"),
       (.cancelled, 0, "line:checkPhotosOutOfTime"),
