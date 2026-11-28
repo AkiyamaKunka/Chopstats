@@ -26,8 +26,9 @@ analyze_text_prompt):
     says how old the answer is and nothing else;
   * any text a caller can send gives a key, a lone surrogate included;
   * the memo reads its clock with its lock held;
-  * a sign-in from the phone empties it, and an analysis that was running
-    through the sign-in is not kept.
+  * a sign-in from the phone empties it; an analysis that began before
+    the sign-in is not kept, and no request after it gets that answer;
+    a request that waited across the sign-in and ran after it is kept.
 
 Through the real endpoints and the real analyzer: only the CLI process
 (subprocess.run), the memo's clock and, where a test needs it, the wait
@@ -165,6 +166,14 @@ def _memo_lines(caplog):
     return [r.getMessage() for r in caplog.records
             if r.name == "claude_analyzer"
             and r.getMessage().startswith("Answered from memory")]
+
+
+def _store(key, answer):
+    """_remember_answer for a run that read the epoch just now. The epoch
+    is read here without the memo's lock, so that a stand-in lock below
+    sees only the store take it."""
+    claude_analyzer._remember_answer(key, answer,
+                                     claude_analyzer._ANSWER_MEMO_EPOCH)
 
 
 # ─── A hit, and the limit ─────────────────────────────────────────────
@@ -517,28 +526,28 @@ def test_at_most_64_answers_are_kept_the_oldest_dropped_first(monkeypatch):
     assert claude_analyzer.ANSWER_MEMO_MAX_ENTRIES == 64
     keys = [hashlib.sha256(b"request %d" % i).digest() for i in range(66)]
     for i in range(65):
-        claude_analyzer._remember_answer(keys[i], {"n": i})
+        _store(keys[i], {"n": i})
         clock.advance(1)
     memo = claude_analyzer._ANSWER_MEMO
     assert len(memo) == 64
     assert claude_analyzer._remembered_answer(keys[0], "photo") is None
     assert claude_analyzer._remembered_answer(keys[1], "photo") == {"n": 1}
-    claude_analyzer._remember_answer(keys[65], {"n": 65})
+    _store(keys[65], {"n": 65})
     assert len(memo) == 64
     assert claude_analyzer._remembered_answer(keys[1], "photo") is None
     assert claude_analyzer._remembered_answer(keys[2], "photo") == {"n": 2}
 
     claude_analyzer.clear_answer_memo()
-    claude_analyzer._remember_answer(keys[0], {"n": 0})
+    _store(keys[0], {"n": 0})
     clock.advance(500)
-    claude_analyzer._remember_answer(keys[1], {"n": 1})
+    _store(keys[1], {"n": 1})
     clock.advance(150)  # the first is now 650 s old, the second 150 s
-    claude_analyzer._remember_answer(keys[2], {"n": 2})
+    _store(keys[2], {"n": 2})
     assert list(memo) == [keys[1], keys[2]]
 
     for answer in (None, {}, [ANSWER], "text"):
-        claude_analyzer._remember_answer(keys[3], answer)
-    claude_analyzer._remember_answer(None, {"n": 4})
+        _store(keys[3], answer)
+    _store(None, {"n": 4})
     assert list(memo) == [keys[1], keys[2]]
 
 
@@ -577,7 +586,7 @@ def test_a_lookup_that_meets_a_store_at_the_lock_gets_the_answer(
 
     def a_stores():
         clock.advance(1)
-        claude_analyzer._remember_answer(key, {"n": 1})
+        _store(key, {"n": 1})
 
     monkeypatch.setattr(claude_analyzer, "_ANSWER_MEMO_LOCK",
                         _LockThatLetsAStoreInFirst(a_stores))
@@ -596,11 +605,11 @@ def test_answers_are_kept_in_the_order_of_their_clock(monkeypatch):
 
     def a_stores():
         clock.advance(1)
-        claude_analyzer._remember_answer(a, {"n": "a"})
+        _store(a, {"n": "a"})
 
     monkeypatch.setattr(claude_analyzer, "_ANSWER_MEMO_LOCK",
                         _LockThatLetsAStoreInFirst(a_stores))
-    claude_analyzer._remember_answer(b, {"n": "b"})
+    _store(b, {"n": "b"})
     memo = claude_analyzer._ANSWER_MEMO
     assert list(memo) == [a, b]
     times = [stored_at for stored_at, _ in memo.values()]
@@ -967,22 +976,56 @@ def test_a_phone_that_hung_up_mid_run_still_leaves_its_answer(client,
 # /api/claude_auth/complete gives the CLI a new token while the server
 # runs (claude_auth.apply_token_to_env sets it in the environment). It may
 # be another account, whose default model is another one when the request
-# names none (review 2026-11-28).
+# names none (review 2026-11-28). A run's answer is kept only when no
+# sign-in came between the run's read of the memo's epoch, with the CLI's
+# lock held and just before it reads the token, and the run's end.
+
+OLD_TOKEN = "token-before-sign-in"
+NEW_TOKEN = "token-after-sign-in"
+
 
 def _sign_in(monkeypatch, tmp_path):
     """The step a sign-in from the phone ends with, writing the token to a
     .env of the test's own. The process's own token is put back after the
     test (monkeypatch remembers it)."""
     import claude_auth
-    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "token-before-sign-in")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", OLD_TOKEN)
     env = tmp_path / ".env"
-    env.write_text("CLAUDE_CODE_OAUTH_TOKEN=token-before-sign-in\n")
+    env.write_text("CLAUDE_CODE_OAUTH_TOKEN=%s\n" % OLD_TOKEN)
 
     def sign_in():
-        claude_auth.apply_token_to_env("token-after-sign-in", env_path=env)
-        assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == "token-after-sign-in"
+        claude_auth.apply_token_to_env(NEW_TOKEN, env_path=env)
+        assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == NEW_TOKEN
 
     return sign_in
+
+
+def _answer_with_its_token(cmd, kwargs):
+    """A CLI behaviour: the answer says which token its run was given."""
+    token = (kwargs.get("env") or {}).get("CLAUDE_CODE_OAUTH_TOKEN")
+    return _stream_reply(json.dumps(
+        dict(ANSWER, meal_description="made with %s" % token)))
+
+
+def _made_with(reply, field):
+    """The token the answer in [reply] was worked out with."""
+    assert reply.status_code == 200, reply.get_data(as_text=True)[:200]
+    description = reply.get_json()[field]["meal_description"]
+    assert description.startswith("made with "), description
+    return description[len("made with "):]
+
+
+def _waits_for_the_cli(monkeypatch):
+    """An Event that is set when a request starts to wait for the CLI."""
+    waiting = threading.Event()
+    real_wait = claude_analyzer._wait_for_cli
+
+    def wait(seconds):
+        waiting.set()
+        return real_wait(seconds)
+
+    monkeypatch.setattr(claude_analyzer, "_wait_for_cli", wait)
+    return waiting
 
 
 @pytest.mark.parametrize("path,body,field,word", ENDPOINTS, ids=ENDPOINT_IDS)
@@ -1004,21 +1047,23 @@ def test_a_sign_in_from_the_phone_forgets_every_answer(
     assert len(cli.starts) == 2, "an answer from before the sign-in was used"
 
 
+@pytest.mark.parametrize("path,body,field,word", ENDPOINTS, ids=ENDPOINT_IDS)
 def test_an_analysis_that_ran_through_a_sign_in_is_not_kept(
-        client, monkeypatch, tmp_path):
+        client, monkeypatch, tmp_path, path, body, field, word):
     """The sign-in comes while a photo is being analyzed with the old
     token. That request still gets its answer, but the answer is not kept:
-    its key was made before the sign-in, and no request made after it has
-    that key."""
+    the run read the memo's epoch before the sign-in moved it on. The same
+    request after the sign-in is a run, with the new token."""
     cli = _fake_cli(monkeypatch)
+    cli.behaviours = [_answer_with_its_token] * 2
     cli.go = threading.Event()
     sign_in = _sign_in(monkeypatch, tmp_path)
     app = client.http.application
     replies = {}
 
     def send():
-        replies["first"] = app.test_client().post(
-            "/api/analyze_photo", headers=KEY, json=_photo_body())
+        replies["first"] = app.test_client().post(path, headers=KEY,
+                                                  json=body())
 
     first = threading.Thread(target=send)
     first.start()
@@ -1028,12 +1073,152 @@ def test_an_analysis_that_ran_through_a_sign_in_is_not_kept(
     finally:
         cli.go.set()
         first.join(10)
-    assert replies["first"].status_code == 200
-    assert replies["first"].get_json()["analysis"] == ANSWER
-    again = client.http.post("/api/analyze_photo", headers=KEY,
-                             json=_photo_body())
-    assert again.status_code == 200
+    assert _made_with(replies["first"], field) == OLD_TOKEN
+    assert len(claude_analyzer._ANSWER_MEMO) == 0, (
+        "the old token's answer was kept")
+    again = client.http.post(path, headers=KEY, json=body())
+    assert _made_with(again, field) == NEW_TOKEN
     assert len(cli.starts) == 2, "an answer from before the sign-in was used"
+
+
+@pytest.mark.parametrize("path,body,field,word", ENDPOINTS, ids=ENDPOINT_IDS)
+def test_a_copy_that_waited_across_a_sign_in_gets_no_old_token_answer(
+        client, monkeypatch, tmp_path, path, body, field, word):
+    """A is analyzed with the old token; its copy B waits for the CLI; the
+    sign-in comes; then A ends. B runs with the new token and gets that
+    answer, not A's, and B's answer is the one kept. B used to make its
+    key, epoch and all, when it arrived: A stored its answer under that
+    key after the sign-in had emptied the memo, and B (and every copy for
+    10 minutes) got the old token's answer (review 2026-11-28)."""
+    cli = _fake_cli(monkeypatch)
+    cli.behaviours = [_answer_with_its_token] * 2
+    cli.go = threading.Event()
+    sign_in = _sign_in(monkeypatch, tmp_path)
+    waiting = _waits_for_the_cli(monkeypatch)
+    app = client.http.application
+    replies = {}
+
+    def send(name):
+        replies[name] = app.test_client().post(path, headers=KEY,
+                                               json=body())
+
+    a = threading.Thread(target=send, args=("a",))
+    b = threading.Thread(target=send, args=("b",))
+    a.start()
+    try:
+        assert cli.entered.wait(5), "A's analysis did not start"
+        b.start()
+        assert waiting.wait(5), "B did not wait for the CLI"
+        sign_in()
+    finally:
+        cli.go.set()
+        a.join(10)
+        b.join(10)
+    assert _made_with(replies["a"], field) == OLD_TOKEN
+    assert _made_with(replies["b"], field) == NEW_TOKEN, (
+        "B, run after the sign-in, got the old token's answer")
+    assert len(cli.starts) == 2
+    later = client.http.post(path, headers=KEY, json=body())
+    assert _made_with(later, field) == NEW_TOKEN
+    assert len(cli.starts) == 2, "B's answer was not kept"
+
+
+@pytest.mark.parametrize("path,body,field,word", ENDPOINTS, ids=ENDPOINT_IDS)
+def test_a_request_that_waited_across_a_sign_in_and_ran_after_it_is_kept(
+        client, monkeypatch, tmp_path, path, body, field, word):
+    """A (one photo) is analyzed with the old token; C (another photo)
+    waits for the CLI; the sign-in comes; A ends, and C runs with the new
+    token. C's answer is kept: its copy D, sent afterwards, gets it with no
+    run. A's is not: A sent again is a run, with the new token. C's run
+    used to be kept under the key C made when it arrived, before the
+    sign-in, which no later request made (review 2026-11-28)."""
+    cli = _fake_cli(monkeypatch)
+    cli.behaviours = [_answer_with_its_token] * 3
+    cli.go = threading.Event()
+    sign_in = _sign_in(monkeypatch, tmp_path)
+    waiting = _waits_for_the_cli(monkeypatch)
+    app = client.http.application
+    replies = {}
+    other = body(image_b64=_b64(OTHER_JPEG))
+
+    def send(name, payload):
+        replies[name] = app.test_client().post(path, headers=KEY,
+                                               json=payload)
+
+    a = threading.Thread(target=send, args=("a", body()))
+    c = threading.Thread(target=send, args=("c", other))
+    a.start()
+    try:
+        assert cli.entered.wait(5), "A's analysis did not start"
+        c.start()
+        assert waiting.wait(5), "C did not wait for the CLI"
+        sign_in()
+    finally:
+        cli.go.set()
+        a.join(10)
+        c.join(10)
+    assert _made_with(replies["a"], field) == OLD_TOKEN
+    assert _made_with(replies["c"], field) == NEW_TOKEN
+    assert len(cli.starts) == 2
+    d = client.http.post(path, headers=KEY, json=other)
+    assert _made_with(d, field) == NEW_TOKEN
+    assert len(cli.starts) == 2, "C's run after the sign-in was not kept"
+    a_again = client.http.post(path, headers=KEY, json=body())
+    assert _made_with(a_again, field) == NEW_TOKEN
+    assert len(cli.starts) == 3, "A's old-token answer was kept"
+
+
+@pytest.mark.parametrize("path,body,field,word", ENDPOINTS, ids=ENDPOINT_IDS)
+def test_a_sign_in_just_after_a_run_read_the_old_token_keeps_nothing(
+        client, monkeypatch, tmp_path, path, body, field, word):
+    """The sign-in comes the moment after the run read the old token
+    (_cli_env), before the run ends. The run read the memo's epoch just
+    before the token, so it holds the epoch from before the sign-in, and
+    its answer is not kept. Read after the token, the epoch would be the
+    new one, and the old token's answer would be handed out after the
+    sign-in."""
+    cli = _fake_cli(monkeypatch)
+    cli.behaviours = [_answer_with_its_token] * 2
+    sign_in = _sign_in(monkeypatch, tmp_path)
+    real_env = claude_analyzer._cli_env
+    signed_in = []
+
+    def env_then_sign_in(*args, **kwargs):
+        env = real_env(*args, **kwargs)
+        if not signed_in:
+            signed_in.append(True)
+            sign_in()
+        return env
+
+    monkeypatch.setattr(claude_analyzer, "_cli_env", env_then_sign_in)
+    first = client.http.post(path, headers=KEY, json=body())
+    assert signed_in
+    assert _made_with(first, field) == OLD_TOKEN
+    assert len(claude_analyzer._ANSWER_MEMO) == 0, (
+        "the old token's answer was kept")
+    again = client.http.post(path, headers=KEY, json=body())
+    assert _made_with(again, field) == NEW_TOKEN
+    assert len(cli.starts) == 2
+
+
+def test_the_sign_in_sets_the_token_before_it_empties_the_memo(
+        monkeypatch, tmp_path):
+    """apply_token_to_env sets the new token first and empties the memo
+    after. A run reads the memo's epoch and then the token, so a run that
+    reads the epoch the clear moved on reads the new token too. The other
+    way round, a run between the two would read the new epoch and the old
+    token, and its answer would be kept."""
+    sign_in = _sign_in(monkeypatch, tmp_path)
+    real_clear = claude_analyzer.clear_answer_memo
+    seen = []
+
+    def clear():
+        seen.append(os.environ["CLAUDE_CODE_OAUTH_TOKEN"])
+        real_clear()
+
+    monkeypatch.setattr(claude_analyzer, "clear_answer_memo", clear)
+    sign_in()
+    assert seen == [NEW_TOKEN]
 
 
 # ─── Telegram, /upload and text requests never use it ────────────────

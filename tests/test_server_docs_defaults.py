@@ -362,7 +362,8 @@ def test_the_deploy_guide_quotes_the_memo_line_the_code_writes(monkeypatch,
     monkeypatch.setattr(claude_analyzer, "_memo_clock", lambda: now[0])
     key = b"k" * 32
     claude_analyzer.clear_answer_memo()
-    claude_analyzer._remember_answer(key, {"is_food": True})
+    claude_analyzer._remember_answer(key, {"is_food": True},
+                                     claude_analyzer._ANSWER_MEMO_EPOCH)
     now[0] += 42
     with caplog.at_level(logging.INFO, logger="claude_analyzer"):
         assert claude_analyzer._remembered_answer(key, "photo") == {

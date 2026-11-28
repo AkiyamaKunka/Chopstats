@@ -1078,13 +1078,27 @@ def _attempt_file(
 # reply language are all in it) and the image bytes as the analyzer gets
 # them. What a caller sends and the server ignores (an unknown field, a
 # blank profile, the client header) is not in it. The server's own
-# settings are not in it. They change with a restart, which empties the
-# memo; the plan's token also with a sign-in from the phone
-# (claude_auth.apply_token_to_env), which empties it too
-# (clear_answer_memo), since the new token may be another account with
-# another default model. A key also holds _ANSWER_MEMO_EPOCH, which
-# clear_answer_memo moves on: an analysis still running with the old
-# token stores its answer under a key that no later request makes.
+# settings are not in it. Those in its .env change with a restart, which
+# empties the memo. Two things can change while it runs and leave the
+# memo as it is: the CLI binary, looked up again for each run
+# (_cli_path), and the CLI's own stored login (used when no token is in
+# the environment), which can be signed in again on the server. An
+# answer kept from before either is handed out until its time is up, as
+# it would have been a moment before the change.
+#
+# The plan's token can change while the server runs too, with a sign-in
+# from the phone (claude_auth.apply_token_to_env), and that empties the
+# memo (clear_answer_memo), since the new token may be another account
+# with another default model. A run that began before the sign-in keeps
+# no answer: it reads _ANSWER_MEMO_EPOCH with the CLI's lock held, just
+# before it reads the token (_cli_env), and _remember_answer keeps
+# nothing once a clear has moved the epoch on since. The epoch is not in
+# the key, so a request that waited across the sign-in and ran after it
+# is kept for the copies that come after it. (Review 2026-11-28: the
+# epoch used to be read when a request arrived and be part of its key. A
+# copy that waited across a sign-in then got its first copy's old-token
+# answer, and a request that waited across one and then ran was kept
+# under a key that no later request made.)
 #
 # The memo keeps only the hash and the answer: never the photo, never on
 # disk, never in a log. The journal's line for a hit says how old the
@@ -1102,7 +1116,8 @@ _ANSWER_MEMO_KEY_VERSION = "chopstats answer memo 1"
 # key (SHA-256 digest) -> (_memo_clock() when stored, the answer)
 _ANSWER_MEMO: "OrderedDict[bytes, Tuple[float, Dict]]" = OrderedDict()
 _ANSWER_MEMO_LOCK = threading.Lock()
-# A part of every key; clear_answer_memo moves it on.
+# clear_answer_memo moves it on; a run's answer is kept only under the
+# epoch the run began in (_remember_answer).
 _ANSWER_MEMO_EPOCH = 0
 
 
@@ -1156,7 +1171,6 @@ def _answer_memo_key(kind: str, scope: Optional[Tuple[str, ...]],
         digest.update(data)
 
     part(_ANSWER_MEMO_KEY_VERSION)
-    part(_ANSWER_MEMO_EPOCH)
     part(kind)
     part(len(scope))
     for item in scope:
@@ -1203,13 +1217,18 @@ def _remembered_answer(key: Optional[bytes], kind: str) -> Optional[Dict]:
     return answer
 
 
-def _remember_answer(key: Optional[bytes], answer) -> None:
+def _remember_answer(key: Optional[bytes], answer, epoch: int) -> None:
     """Keep a copy of [answer] under [key]: a successful analysis only, a
     non-empty dict (a busy, refused or timed-out request raised before
     this, and an empty one is None). Called as the run returns, before the
     endpoint answers, so it happens also when the phone has gone. The
     oldest entries go first: those past the limit, then any past
-    ANSWER_MEMO_MAX_ENTRIES."""
+    ANSWER_MEMO_MAX_ENTRIES.
+
+    [epoch] is _ANSWER_MEMO_EPOCH as the run read it, before it read the
+    plan's token. When a clear has moved the epoch on since (a sign-in
+    from the phone), the run may have had the old token, and nothing is
+    kept."""
     if key is None or not isinstance(answer, dict) or not answer:
         return
     limit = answer_memo_seconds()
@@ -1223,6 +1242,11 @@ def _remember_answer(key: Optional[bytes], answer) -> None:
                     f"({type(e).__name__}).")
         return
     with _ANSWER_MEMO_LOCK:
+        # Checked with the lock held, which clear_answer_memo takes to
+        # move the epoch on: a clear is either before this check, and
+        # nothing is kept, or after the store, and empties it.
+        if epoch != _ANSWER_MEMO_EPOCH:
+            return
         # With the lock held, as in _remembered_answer: the memo is then
         # oldest first in time as well as in order, and the pruning below
         # can stop at the first answer still in time.
@@ -1239,10 +1263,11 @@ def _remember_answer(key: Optional[bytes], answer) -> None:
 
 
 def clear_answer_memo() -> None:
-    """Forget every kept answer, and every answer still being worked out:
-    the epoch moves on, so a run that ends after this stores its answer
-    under a key that no later request makes. A sign-in from the phone
-    calls this (claude_auth.apply_token_to_env), and so do the tests; a
+    """Forget every kept answer, and keep none from a run that began
+    before this: the epoch moves on, and _remember_answer keeps nothing
+    for a run that read the one before. A run that begins after this is
+    kept as usual. A sign-in from the phone calls this once the new token
+    is set (claude_auth.apply_token_to_env), and so do the tests; a
     restart does the same."""
     global _ANSWER_MEMO_EPOCH
     with _ANSWER_MEMO_LOCK:
@@ -1380,6 +1405,10 @@ def analyze_leftover_photo(
         remembered = _remembered_answer(memo_key, "leftover")
         if remembered is not None:
             return remembered
+        # Before _cli_env reads the plan's token, never after: a sign-in
+        # sets the token and then moves the epoch, so a run that reads the
+        # new epoch here reads the new token below.
+        epoch = _ANSWER_MEMO_EPOCH
         start = time.time()
         env = _cli_env(backend)
         if backend == "glm":
@@ -1394,7 +1423,7 @@ def analyze_leftover_photo(
                 if raise_on_busy:
                     raise
                 return None
-        _remember_answer(memo_key, analysis)
+        _remember_answer(memo_key, analysis, epoch)
         return analysis
     except AnalyzerTimeout:
         # Same opt-in as PlanRefused: only the API endpoints want the
@@ -1534,10 +1563,13 @@ def analyze_food_photo(
         remembered = _remembered_answer(memo_key, "photo")
         if remembered is not None:
             return remembered
+        # Before _food_photo_run reads the plan's token (_cli_env), never
+        # after: as in analyze_leftover_photo.
+        epoch = _ANSWER_MEMO_EPOCH
         analysis = _food_photo_run(cli, image_bytes, prompt,
                                    allow_file_fallback, backend,
                                    raise_on_busy, model, effort)
-        _remember_answer(memo_key, analysis)
+        _remember_answer(memo_key, analysis, epoch)
         return analysis
     except AnalyzerTimeout:
         # Every dispatch (stream, file, GLM vision) raises this on the

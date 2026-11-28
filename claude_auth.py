@@ -295,10 +295,16 @@ def apply_token_to_env(token: str, env_path: Optional[Path] = None) -> None:
     and persist it to .env for the next boot. Never logs the value.
 
     The analyzer's answer memo is emptied too: the new token may be
-    another account, whose default model is another one, so no answer
-    worked out with the old token is handed out after this (review
+    another account, whose default model is another one. No request that
+    looks in the memo after this gets an answer worked out with the old
+    token: the answers kept are dropped, and an analysis that began
+    before this keeps none (claude_analyzer.clear_answer_memo) (review
     2026-11-28)."""
     os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = token
+    # After the token, never before it: a run reads the memo's epoch and
+    # then the token, so a run that sees the epoch this moves on sees the
+    # new token too. The other way round, a run could read the new epoch
+    # and the old token, and its answer would be kept.
     claude_analyzer.clear_answer_memo()
     path = env_path or Path(__file__).resolve().parent / ".env"
     try:
