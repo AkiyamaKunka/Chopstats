@@ -162,6 +162,12 @@ DateTime backgroundRunStart(String? nativeStamp, DateTime enteredDart) {
   return native;
 }
 
+/// How far before an iOS background scan the photos it offers first were
+/// taken ([RecentFirst], 2026-11-28): the Check new photos action runs as
+/// the Camera closes, and the photo just taken should be the one its 15 s
+/// go to, not the oldest one waiting.
+const Duration iosRecentFirstWindow = Duration(minutes: 15);
+
 /// Result of one drained backfill: what happened to each photo, whether
 /// the SCAN itself completed (a scan abort means unseen photos remain),
 /// and the intake's coverage frontier (never advance a watermark past it).
@@ -212,6 +218,8 @@ class BackfillDrain {
 /// ([PhotoIntake.lateImportScan]) goes through the same sink under the
 /// same budget. Its photos carry no safeFrontier, so the frontier and every
 /// checkpoint stay the scan's alone.
+///
+/// [recentFirst]: the scan's first pass ([PhotoIntake.backfillScan]).
 Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     {int lookbackDays = 0,
     DateTime? since,
@@ -219,6 +227,7 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     DateTime? finishBy,
     DateTime Function() clock = DateTime.now,
     bool lateImports = false,
+    RecentFirst? recentFirst,
     Future<void> Function(IntakePhoto photo)? onOffer,
     Future<void> Function(
             IntakePhoto photo, PhotoOutcome outcome, DateTime? safeFrontier)?
@@ -267,7 +276,8 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     frontier = await intake.backfillScan(
         lookbackDays: lookbackDays,
         since: since,
-        shouldContinue: timed ? budgetLeft : null);
+        shouldContinue: timed ? budgetLeft : null,
+        recentFirst: recentFirst);
     scanCompleted = true;
     // Asked without counting: a pass that cannot start turns no photo
     // away (they wait in its carry, or in the library's history).
@@ -490,6 +500,10 @@ Future<void> recordBackgroundLaunch(
 /// [showMealCard] posts a Logged meals card; a meal's card carries its
 /// meal ([payload], MealReveal.payload), so a tap on it goes to that meal
 /// (Android: meal_reveal.dart). A notice carries none.
+///
+/// iOS (2026-11-28): [recentFirstWindow] gives the scan its recent pass
+/// ([RecentFirst], from this scan's start and the watermark it reads).
+/// Android passes none: its order is as it was.
 @visibleForTesting
 Future<bool> headlessBackfillWith({
   required AppSettings settings,
@@ -507,6 +521,7 @@ Future<bool> headlessBackfillWith({
   bool launchRecorded = false,
   BackgroundRunRecorder? recorder,
   Future<bool?> Function()? photoAccess,
+  Duration? recentFirstWindow,
 }) async {
   // First, unconditionally: "the OS ran us" is what Settings reports,
   // whatever the guards below decide. Skipped when [runHeadlessBackfill]
@@ -566,6 +581,11 @@ Future<bool> headlessBackfillWith({
     clock: clock,
     // Photos imported late, with whatever budget the scan left (G1b).
     lateImports: true,
+    recentFirst: recentFirstWindow == null
+        ? null
+        : RecentFirst(
+            since: scanStart.subtract(recentFirstWindow),
+            checkedThrough: since),
     onOffer: (_) async {
       photoOffered?.call();
       await recorder?.offered();
@@ -1101,6 +1121,8 @@ Future<bool> _runAfterLaunch({
       launchRecorded: true,
       recorder: recorder,
       photoAccess: photoLibraryAccess,
+      // iOS (2026-11-28): the photos just taken first. Android: as it was.
+      recentFirstWindow: ios ? iosRecentFirstWindow : null,
     );
   } catch (e) {
     // A throw the scan did not contain (the database would not open, say):

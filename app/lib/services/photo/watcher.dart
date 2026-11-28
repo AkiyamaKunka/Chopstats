@@ -164,6 +164,11 @@ const Duration addedDateLookupTimeout = Duration(seconds: 2);
 /// other engine is holding.
 const Duration loggedLookupTimeout = Duration(seconds: 2);
 
+/// The hour before which a photo's leftover check also looks at the day
+/// before's meals (PhotoPipeline, B14), so a [RecentFirst] pass over a
+/// photo taken earlier than this begins with the day before's photos.
+const int recentFirstPreviousDayHour = 4;
+
 /// What one [LibraryPhotoIntake._emit] call left undone, for a scan that
 /// wants to know whether it read its whole window.
 class _EmitTally {
@@ -624,7 +629,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       DateTime? since,
       bool Function()? shouldContinue,
       Future<void> Function(DateTime safeFrontier)? onCovered,
-      bool newestDayFirst = false}) async {
+      bool newestDayFirst = false,
+      RecentFirst? recentFirst}) async {
     // 0 (unset) → the configured §8 default from settings.
     final days = lookbackDays > 0 ? lookbackDays : _lookbackDays();
     final scanStart = _clock();
@@ -683,7 +689,16 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // Only where the library says which photos are screenshots
     // (photo_library.dart isScreenshotAsset: iOS's own mark, Android's
     // Screenshots folder); elsewhere one pass, as before. The background
-    // run never asks for the newest day first, and keeps strict order.
+    // run never asks for the newest day first.
+    //
+    // The iOS background run's recent pass instead (RecentFirst,
+    // 2026-11-28): the photos just taken first, behind the same day's
+    // photos not checked yet, so a meal photo still goes before its
+    // leftovers photo; then the recent screenshots. One more pass of the
+    // kind above: no frontier, what it handled is "seen" by the last
+    // pass, what it released halts the frontier there, and what it left
+    // unread is left unread there too, without asking the budget again.
+    // Android's run passes none, and keeps strict oldest-first order.
     final released = <String>{};
     final tally = _EmitTally();
     // One allowance of glasses photos for every pass (design G3).
@@ -709,8 +724,22 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
             expected: expected,
             wholeWindow: lookbackDays <= 0 && !narrowed && !truncated);
     final DateTime? frontier;
+    // Photos a first pass left unread: the last pass does not ask the
+    // budget about them again (RecentFirst).
+    final unreadOnce = recentFirst == null ? null : <String>{};
     try {
-      if (newestDayFirst) {
+      if (recentFirst != null) {
+        for (final pass in _recentPasses(assets, recentFirst)) {
+          await _emit(pass,
+              reportFrontier: false,
+              shouldContinue: shouldContinue,
+              released: released,
+              tally: tally,
+              glassesQuota: quota,
+              generation: generation,
+              unreadOnce: unreadOnce);
+        }
+      } else if (newestDayFirst) {
         final day = _newestDay(assets);
         final screenshots = [
           for (final a in day)
@@ -742,7 +771,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
           released: released,
           tally: tally,
           glassesQuota: quota,
-          generation: generation);
+          generation: generation,
+          unreadOnce: unreadOnce);
     } finally {
       scan?.end();
     }
@@ -836,6 +866,45 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     }
   }
 
+  /// [recentFirst]'s pass over [assets], as the groups it offers in turn:
+  /// the photos that are not screenshots, then the recent screenshots
+  /// ([RecentFirst] says which). Empty: no recent photo, so no such pass.
+  /// [_emit] puts each group in shooting order.
+  List<List<LibraryAsset>> _recentPasses(
+      List<LibraryAsset> assets, RecentFirst recentFirst) {
+    final through = recentFirst.checkedThrough;
+    bool unchecked(LibraryAsset a) =>
+        !_seenAssetIds.contains(a.id) &&
+        (through == null || a.createDateTime.isAfter(through));
+    final recent = [
+      for (final a in assets)
+        if (unchecked(a) && !a.createDateTime.isBefore(recentFirst.since)) a,
+    ];
+    if (recent.isEmpty) return const [];
+    final oldest = recent
+        .map((a) => a.createDateTime)
+        .reduce((a, b) => b.isBefore(a) ? b : a);
+    // The leftover check's days (PhotoPipeline: the photo's own day, and
+    // before 04:00 the day before too).
+    final from = DateTime(oldest.year, oldest.month,
+        oldest.day - (oldest.hour < recentFirstPreviousDayHour ? 1 : 0));
+    final photos = [
+      for (final a in assets)
+        if (unchecked(a) &&
+            !isScreenshotAsset(a) &&
+            !a.createDateTime.isBefore(from))
+          a,
+    ];
+    final screenshots = [
+      for (final a in recent)
+        if (isScreenshotAsset(a)) a,
+    ];
+    return [
+      if (photos.isNotEmpty) photos,
+      if (screenshots.isNotEmpty) screenshots,
+    ];
+  }
+
   /// The photos not yet handled this session that were taken on the same
   /// local day as the newest of them.
   List<LibraryAsset> _newestDay(List<LibraryAsset> assets) {
@@ -882,6 +951,10 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// A [backfillScan]'s passes (the ones that hand in a [tally]) count a
   /// photo a meal already names covered without reading it, where
   /// [scanSkipsLogged] says so.
+  /// [unreadOnce]: a [RecentFirst] scan's photos left unread by its budget,
+  /// shared by its passes: a photo one pass left unread is left unread by
+  /// the next without asking [shouldContinue] again, and this pass adds
+  /// its own.
   Future<DateTime?> _emit(List<LibraryAsset> assets,
       {bool reportFrontier = true,
       bool Function()? shouldContinue,
@@ -892,7 +965,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       _EmitTally? tally,
       DateTime? importPassAt,
       GlassesQuota? glassesQuota,
-      int? generation}) async {
+      int? generation,
+      Set<String>? unreadOnce}) async {
     // §6: newest-LAST emission — oldest first, so downstream meal rows land
     // in chronological order.
     final ordered = [...assets]
@@ -1007,12 +1081,18 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       // iOS's grant. Unread means not seen and not covered, so the frontier
       // halts here and the next scan offers it. A photo this session
       // already handled costs nothing and still counts below.
-      if (shouldContinue != null &&
-          !_seenAssetIds.contains(asset.id) &&
-          !shouldContinue()) {
-        frontierOpen = false;
-        tally?.unread++;
-        continue;
+      if (shouldContinue != null && !_seenAssetIds.contains(asset.id)) {
+        if (unreadOnce != null && unreadOnce.contains(asset.id)) {
+          frontierOpen = false; // left unread by an earlier pass
+          tally?.unread++;
+          continue;
+        }
+        if (!shouldContinue()) {
+          unreadOnce?.add(asset.id);
+          frontierOpen = false;
+          tally?.unread++;
+          continue;
+        }
       }
       if (!_seenAssetIds.add(asset.id)) {
         if (_inFlightIds.contains(asset.id)) {

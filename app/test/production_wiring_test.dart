@@ -1519,6 +1519,31 @@ void main() {
       );
     });
 
+    // 2026-11-28: the photos just taken first in every iOS run; Android's
+    // run keeps its strict oldest-first order.
+    test('iOS runs only: the recent pass', () {
+      expect(
+        after(),
+        _wired(r'recentFirstWindow: ios \? iosRecentFirstWindow : null,'),
+      );
+      expect(
+        _body(glue(), 'Future<bool> headlessBackfillWith({'),
+        _wired(
+          r'recentFirst: recentFirstWindow == null \? null : RecentFirst\( '
+          r'since: scanStart\.subtract\(recentFirstWindow\), '
+          r'checkedThrough: since\),',
+        ),
+      );
+      expect(
+        _body(glue(), 'Future<BackfillDrain> drainBackfill('),
+        _wired(
+          r'frontier = await intake\.backfillScan\( lookbackDays: lookbackDays, '
+          r'since: since, shouldContinue: timed \? budgetLeft : null, '
+          r'recentFirst: recentFirst\);',
+        ),
+      );
+    });
+
     // 2026-11-28: a run's entry said how many photos it left for later,
     // never why. The reasons are behaviour-tested through the seams
     // (background_glue_test); these lines hand the seams to the run.

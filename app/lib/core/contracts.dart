@@ -1010,6 +1010,42 @@ class CaptureMeta {
           importPassAt: importPassAt ?? this.importPassAt);
 }
 
+/// The iOS background run's first pass ([PhotoIntake.backfillScan]
+/// recentFirst, 2026-11-28). On 2026-11-27 a noon photo waited behind the
+/// rest of the window, oldest first, while each background turn had time
+/// for about one photo. A run started by the Check new photos action
+/// right after the Camera closes (and every other iOS run) now offers the
+/// photo just taken first.
+///
+/// The recent photos are those taken at or after [since] and after
+/// [checkedThrough], that this session has not handled. Without any, there
+/// is no such pass. With some, the pass offers, in shooting order:
+///  1. every photo that is not a screenshot, taken after [checkedThrough]
+///     and no earlier than the start of the oldest recent photo's day (the
+///     day before, for one taken before 04:00): the automatic leftover
+///     check compares a photo with the meals eaten before it on its own
+///     day (and, before 04:00, the day before), so a meal photo the scan
+///     has not checked yet must go before its leftovers photo, however
+///     much older it is. In the run after each Camera close that is the
+///     recent photos alone: the earlier ones were checked by the runs
+///     before, and the watermark is past them;
+///  2. then the recent screenshots (2026-11-28, #116's rule: a day's
+///     other photos before its screenshots).
+/// Everything else in the window, and anything the pass left, comes in
+/// the usual oldest-first pass, which alone reports frontiers.
+class RecentFirst {
+  const RecentFirst({required this.since, this.checkedThrough});
+
+  /// The scan's start, less the window (ui/background_glue.dart
+  /// iosRecentFirstWindow).
+  final DateTime since;
+
+  /// The run's watermark: every photo taken at or before it has a verdict
+  /// (the frontier rule), so none of those goes first. Null: no watermark
+  /// yet.
+  final DateTime? checkedThrough;
+}
+
 abstract class PhotoIntake {
   Stream<IntakePhoto> get photos;
 
@@ -1062,12 +1098,21 @@ abstract class PhotoIntake {
   /// only the last pass reports frontiers, so coverage is exactly as
   /// without it. A whole day, in order, because the automatic leftover
   /// check compares a photo with the meals already logged on its own day.
+  ///
+  /// [recentFirst] (every iOS background run, 2026-11-28): the photos taken
+  /// just before the scan go first, in shooting order, then the usual
+  /// oldest-first pass; see [RecentFirst] for which photos and why. Like
+  /// the newest-day pass it reports no frontier, each photo is offered at
+  /// most once per scan, and a photo that pass left unread is not asked
+  /// about again, so a caller's count of what its budget turned away counts
+  /// each photo once. Null (Android, the app's own catch-up): no such pass.
   Future<DateTime?> backfillScan(
       {int lookbackDays,
       DateTime? since,
       bool Function()? shouldContinue,
       Future<void> Function(DateTime safeFrontier)? onCovered,
-      bool newestDayFirst});
+      bool newestDayFirst,
+      RecentFirst? recentFirst});
 
   /// Photos other apps added to the library LATE — keeping a capture date
   /// older than the scans' cutoffs, so neither the live watcher nor a

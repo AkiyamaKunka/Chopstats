@@ -567,7 +567,8 @@ class FakeIntake implements PhotoIntake {
       DateTime? since,
       bool Function()? shouldContinue,
       Future<void> Function(DateTime safeFrontier)? onCovered,
-      bool newestDayFirst = false}) async {
+      bool newestDayFirst = false,
+      RecentFirst? recentFirst}) async {
     backfillScans++;
     newestDayFirstArgs.add(newestDayFirst);
     checkpointed.add(onCovered != null);

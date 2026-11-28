@@ -63,6 +63,7 @@ class EmittingIntake implements PhotoIntake {
   List<DateTime?> safeFrontiers = const []; // parallel to batch; pads null
   final List<DateTime?> sinceArgs = [];
   final List<bool> newestDayFirstArgs = [];
+  final List<RecentFirst?> recentFirstArgs = [];
   int scans = 0;
   bool throwAfterEmit = false; // scan-abort simulation (library query died)
   DateTime? frontier; // returned from a completed scan
@@ -93,11 +94,13 @@ class EmittingIntake implements PhotoIntake {
       DateTime? since,
       bool Function()? shouldContinue,
       Future<void> Function(DateTime safeFrontier)? onCovered,
-      bool newestDayFirst = false}) async {
+      bool newestDayFirst = false,
+      RecentFirst? recentFirst}) async {
     calls.add('scan');
     scans++;
     sinceArgs.add(since);
     newestDayFirstArgs.add(newestDayFirst);
+    recentFirstArgs.add(recentFirst);
     for (var i = 0; i < batch.length; i++) {
       if (passOver?.call(batch[i].assetId) ?? false) continue;
       // Asked before the (here notional) byte read, like the real intake.
@@ -211,7 +214,8 @@ class _LateIntake implements PhotoIntake {
       DateTime? since,
       bool Function()? shouldContinue,
       Future<void> Function(DateTime safeFrontier)? onCovered,
-      bool newestDayFirst = false}) async {
+      bool newestDayFirst = false,
+      RecentFirst? recentFirst}) async {
     await Future<void>.delayed(before);
     await _sink?.call(photo, null);
     return null;
@@ -287,13 +291,15 @@ class _OpenEndedIntake extends EmittingIntake {
       DateTime? since,
       bool Function()? shouldContinue,
       Future<void> Function(DateTime safeFrontier)? onCovered,
-      bool newestDayFirst = false}) async {
+      bool newestDayFirst = false,
+      RecentFirst? recentFirst}) async {
     final frontier = await super.backfillScan(
         lookbackDays: lookbackDays,
         since: since,
         shouldContinue: shouldContinue,
         onCovered: onCovered,
-        newestDayFirst: newestDayFirst);
+        newestDayFirst: newestDayFirst,
+        recentFirst: recentFirst);
     delivered.complete();
     await end.future;
     return frontier;

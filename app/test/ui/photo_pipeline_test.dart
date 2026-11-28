@@ -2254,7 +2254,8 @@ class _SinkCapturingIntake implements PhotoIntake {
           DateTime? since,
           bool Function()? shouldContinue,
           Future<void> Function(DateTime safeFrontier)? onCovered,
-          bool newestDayFirst = false}) async =>
+          bool newestDayFirst = false,
+      RecentFirst? recentFirst}) async =>
       null;
   @override
   Future<void> lateImportScan({bool Function()? shouldContinue}) async {}
