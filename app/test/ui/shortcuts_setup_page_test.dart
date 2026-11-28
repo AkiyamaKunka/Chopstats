@@ -7,7 +7,6 @@
 // and Chinese, at the largest text size, with VoiceOver, light and dark.
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
-import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/photo/shortcuts_runs.dart';
 import 'package:calorie_tracker/ui/screens/settings/shortcuts_setup_page.dart';
@@ -59,7 +58,7 @@ String _status(WidgetTester tester) => tester
     .data!;
 
 void main() {
-  final AppLocalizations en = AppLocalizationsEn(), zh = AppLocalizationsZh();
+  final AppLocalizations en = AppLocalizationsEn();
 
   setUpAll(loadIphoneFonts);
 
