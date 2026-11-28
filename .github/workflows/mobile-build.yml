@@ -102,6 +102,72 @@ jobs:
             plutil -lint "$bundle/PrivacyInfo.xcprivacy"
           done
 
+      # The Check new photos action (CheckNewPhotosIntent.swift) exists
+      # only through the metadata Xcode's App Intents step writes into the
+      # app. Without it Shortcuts, Siri and Spotlight show no action, and
+      # nothing else fails, so a release could ship without it. Also: its
+      # App Shortcut phrases in both languages, AppIntents weak-linked (the
+      # app still launches on iOS 15, where the action does not exist), and
+      # the Dart entry point the action's engine starts at kept by the AOT
+      # compiler (lib/ui/intent_scan.dart checkNewPhotosMain).
+      - name: The Check new photos action is in the bundle
+        working-directory: app
+        run: |
+          set -euo pipefail
+          app=build/ios/iphoneos/Runner.app
+          python3 - "$app" <<'PY'
+          import json, sys
+          app = sys.argv[1]
+          def fail(msg):
+              print(f"::error::Check new photos: {msg}")
+              sys.exit(1)
+          try:
+              data = json.load(open(f"{app}/Metadata.appintents/extract.actionsdata"))
+          except Exception as e:
+              fail(f"no readable Metadata.appintents/extract.actionsdata ({e})")
+          action = data.get("actions", {}).get("CheckNewPhotosIntent")
+          if not action:
+              fail("the action is not in the app's intent metadata")
+          if action.get("openAppWhenRun") is not False:
+              fail(f"openAppWhenRun is {action.get('openAppWhenRun')!r}, not false")
+          if action.get("authenticationPolicy") != 0 or not action.get("isAuthPolExplicit"):
+              fail("the action is not marked as allowed on a locked phone (alwaysAllowed)")
+          shortcuts = [s for s in data.get("autoShortcuts", [])
+                       if s.get("actionIdentifier") == "CheckNewPhotosIntent"]
+          if not shortcuts:
+              fail("no App Shortcut for the action")
+          phrases = [p.get("key", "") for p in shortcuts[0].get("phraseTemplates", [])]
+          if len(phrases) < 2 or not all("${applicationName}" in p for p in phrases):
+              fail(f"the App Shortcut's phrases are {phrases!r}")
+          if not shortcuts[0].get("systemImageName") or not shortcuts[0].get("shortTitle"):
+              fail("the App Shortcut has no short title or symbol")
+          ssu = open(f"{app}/Metadata.appintents/root.ssu.yaml", encoding="utf-8").read()
+          for phrase in ["用${+applicationName}检查新照片", "Check new photos in ${+applicationName}"]:
+              if phrase not in ssu:
+                  fail(f"the phrase {phrase!r} is not in root.ssu.yaml")
+          for name in ["筷拍", "Chopstats"]:
+              if name not in ssu:
+                  fail(f"the app name {name!r} is not in root.ssu.yaml")
+          print("Check new photos: the action, its App Shortcut and both languages' phrases are in the bundle.")
+          PY
+          for lproj in en zh-Hans; do
+            for table in Localizable AppShortcuts; do
+              test -f "$app/$lproj.lproj/$table.strings" || { echo "::error::$lproj.lproj/$table.strings is not in the bundle"; exit 1; }
+            done
+          done
+          # Read whole into variables first: grep -q ends a pipe early, and
+          # pipefail would then read the writer's SIGPIPE as a failure.
+          weak=$(otool -l "$app/Runner" | grep -A2 LC_LOAD_WEAK_DYLIB || true)
+          if ! grep -F -- 'AppIntents.framework' <<<"$weak" >/dev/null; then
+            echo "::error::AppIntents is not weak-linked: the app would not launch on iOS 15"
+            exit 1
+          fi
+          aot=$(strings "$app/Frameworks/App.framework/App")
+          for kept in checkNewPhotosMain 'package:calorie_tracker/ui/intent_scan.dart'; do
+            grep -F -x -- "$kept" <<<"$aot" >/dev/null || { echo "::error::$kept is not in the AOT build: the action's engine would find no Dart to start"; exit 1; }
+          done
+          echo "Check new photos: AppIntents is weak-linked, and the AOT build keeps the action's entry point."
+
   android-build:
     name: Android (app bundle)
     runs-on: ubuntu-latest
