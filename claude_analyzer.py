@@ -67,6 +67,7 @@ Subscription backends (the [backend] parameter):
 """
 
 import base64
+import contextlib
 import copy
 import hashlib
 import json
@@ -77,6 +78,7 @@ import selectors
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -557,12 +559,121 @@ def _append_model_and_extra_flags(
     cmd += _extra_flags()
 
 
+# ─── Where a CLI run works (2026-11-28) ────────────────────────────────
+#
+# Every CLI process this server starts works in a folder of its own: the
+# photo dispatches (stream, Read-file, GLM vision), the text turn, the
+# restaurant lookup and Connect Claude's `claude setup-token`. The folder
+# is new for each run (mkdtemp: a random name, mode 0700), it lies under
+# CLI_RUNS_DIR, and it goes with everything in it when the run ends,
+# whichever way it ends. The copy of the photo that the Read-file and GLM
+# paths need is made inside it.
+#
+# Why. `claude -p` skips the workspace trust dialog (claude --help), and
+# the CLI reads files from where it starts. Checked offline on 2026-11-28
+# against the installed claude 2.1.233 (fake token, API base on a closed
+# localhost port, throwaway HOME, so no run reached a model):
+#   * from its working directory: .claude/settings.json and
+#     .claude/settings.local.json. Their hooks run (a SessionStart hook
+#     ran) and their env applies. setup-token reads both too.
+#   * from its working directory AND every folder above it: CLAUDE.md,
+#     CLAUDE.local.md, .claude/CLAUDE.md and .claude/rules/*.md go into
+#     the model's context; .claude/skills, .claude/commands and
+#     .claude/agents are loaded; the servers of a .mcp.json are started,
+#     also with no settings file that asks for them.
+# The Read-file path used to run in the system's temporary directory,
+# which on Linux is /tmp, writable by every local user: a planted
+# /tmp/.claude/settings.json ran code as the service's user (who can read
+# .env), and a planted /tmp/CLAUDE.md gave instructions to a run that has
+# the Read tool. A fresh folder under /tmp would not be enough: the CLI
+# reads /tmp/CLAUDE.md and starts /tmp/.mcp.json from below it, and npx,
+# which starts the GLM path's vision server in the run's folder, runs a
+# package planted in /tmp/node_modules. So the folders lie under
+# CLI_RUNS_DIR, in the server's own data folder: only the service's user
+# and root can write it or any folder above it.
+#
+# The CLI makes ~/.claude/projects/<the working directory's name>/memory
+# for its auto memory, so with a new folder for each run it left one
+# empty folder per run behind; _cli_env turns auto memory off. (The
+# lookup's --safe-mode already does.)
+CLI_RUNS_DIR = Path.home() / "CalorieTracker" / "logs" / "cli_runs"
+# A folder in CLI_RUNS_DIR older than this was left by a run whose
+# server was killed during it, so its finally never ran (in /tmp the
+# system cleared such leftovers at boot; here nothing else would). No
+# run lasts nearly this long: the analysis limit is at most 600 s, a
+# lookup's 300 s and a sign-in session's 600 s.
+CLI_RUN_STALE_SECONDS = 3600
+
+
+def _sweep_stale_cli_work_dirs(base: str) -> None:
+    """Remove the ct_* folders in [base] older than CLI_RUN_STALE_SECONDS.
+    Best effort: a folder that cannot be looked at or removed stays."""
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return
+    now = time.time()
+    for name in names:
+        if not name.startswith("ct_"):
+            continue
+        path = os.path.join(base, name)
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if stat.S_ISDIR(st.st_mode) and \
+                now - st.st_mtime > CLI_RUN_STALE_SECONDS:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def make_cli_work_dir(prefix: str) -> str:
+    """A new private folder for one CLI run: made by mkdtemp (mode 0700)
+    in CLI_RUNS_DIR, which is made (0700) when it is missing. Folders an
+    earlier, killed server left there go first.
+
+    Raises OSError when either cannot be made, or when CLI_RUNS_DIR is
+    not a folder of this user (a symlink, another owner): the run must
+    not happen somewhere else. The caller removes the folder with
+    remove_cli_work_dir once the run has ended."""
+    base = str(CLI_RUNS_DIR)
+    os.makedirs(base, mode=0o700, exist_ok=True)
+    st = os.lstat(base)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+        raise OSError(f"{base} is not a folder of this user")
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        os.chmod(base, 0o700)
+    _sweep_stale_cli_work_dirs(base)
+    return tempfile.mkdtemp(prefix=prefix, dir=base)
+
+
+def remove_cli_work_dir(path: Optional[str]) -> None:
+    """Remove a folder from make_cli_work_dir with everything in it (the
+    CLI, an MCP server or npx may leave files there). None is a no-op."""
+    if path:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def _cli_work_dir(prefix: str):
+    """make_cli_work_dir for the length of a with block."""
+    work_dir = make_cli_work_dir(prefix)
+    try:
+        yield work_dir
+    finally:
+        remove_cli_work_dir(work_dir)
+
+
 def _cli_env(backend: str = "claude") -> Dict[str, str]:
     # The CLI phones home for updates/telemetry on every run; both knobs
     # shave that off (and are harmless no-ops on CLIs that predate them).
+    # Auto memory goes off too: each run works in a new folder (see
+    # CLI_RUNS_DIR), and with it on, each run left an empty
+    # ~/.claude/projects/<that folder>/memory behind. Its memory folder
+    # is new and empty each time, so the model loses nothing.
     env = dict(os.environ)
     env["DISABLE_AUTOUPDATER"] = "1"
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     if backend in _BACKEND_BASE_URLS:
         env["ANTHROPIC_BASE_URL"] = _BACKEND_BASE_URLS[backend]
         env["ANTHROPIC_AUTH_TOKEN"] = _backend_key(backend) or ""
@@ -806,14 +917,18 @@ def _attempt_stream(
     ]
     _append_model_and_extra_flags(cmd, backend, model=model, effort=effort)
     try:
-        proc = subprocess.run(
-            cmd,
-            input=_stream_stdin(image_bytes, prompt),
-            capture_output=True,
-            text=True,
-            timeout=_timeout_seconds(),
-            env=env,
-        )
+        # A folder of its own, even with no file to put there: the run
+        # used to inherit the service's working directory (CLI_RUNS_DIR).
+        with _cli_work_dir("ct_stream_") as work_dir:
+            proc = subprocess.run(
+                cmd,
+                input=_stream_stdin(image_bytes, prompt),
+                capture_output=True,
+                text=True,
+                timeout=_timeout_seconds(),
+                cwd=work_dir,
+                env=env,
+            )
         if proc.returncode != 0:
             # A PLAN refusal exits nonzero too, but it is not a CLI-shape
             # failure: the file fallback would reproduce it verbatim and
@@ -895,9 +1010,13 @@ def _attempt_glm_vision(
     cfg_path = None
     work_dir = None
     try:
-        # A dedicated EMPTY working directory: the image and the config
-        # used to share /tmp, so the run's cwd contained the plan-key file.
-        work_dir = tempfile.mkdtemp(prefix="ct_glm_run_")
+        # A dedicated working directory that holds the image only: the
+        # image and the config used to share /tmp, so the run's cwd
+        # contained the plan-key file. It lies under CLI_RUNS_DIR, not in
+        # /tmp: npx starts the vision server there and would run a
+        # package planted in /tmp/node_modules, with the plan key in its
+        # environment (2026-11-28).
+        work_dir = make_cli_work_dir("ct_glm_run_")
         with tempfile.NamedTemporaryFile(
             prefix="ct_glm_", suffix=".jpg", delete=False, dir=work_dir
         ) as tmp:
@@ -972,17 +1091,15 @@ def _attempt_glm_vision(
         log.warning(f"GLM analyzer failed unexpectedly: {type(e).__name__}: {e}")
         return None
     finally:
-        for p in (tmp_path, cfg_path):
-            if p:
-                try:
-                    os.unlink(p)
-                except OSError:
-                    pass
-        if work_dir:
+        if cfg_path:
             try:
-                os.rmdir(work_dir)
+                os.unlink(cfg_path)
             except OSError:
                 pass
+        # The folder goes as a whole, the photo with it: the CLI or the
+        # vision server may leave a file of its own there, which
+        # os.rmdir used to leave behind with the folder.
+        remove_cli_work_dir(work_dir)
 
 
 def _attempt_file(
@@ -992,14 +1109,21 @@ def _attempt_file(
 ) -> Optional[Dict]:
     """Two-turn dispatch: temp image file + a Read-tool prompt. The
     compatibility fallback for CLIs without stream-json support, and the
-    forced path under CLAUDE_ANALYZER_DISPATCH=file."""
-    tmp_path = None
+    forced path under CLAUDE_ANALYZER_DISPATCH=file.
+
+    The run works in a private folder of its own, which holds the image
+    and goes with it in the finally (CLI_RUNS_DIR). Until 2026-11-28 it
+    worked in the system's temporary directory, beside the image: /tmp
+    on Linux, where any local user could plant a .claude/settings.json
+    or a CLAUDE.md for this run, the one that has the Read tool."""
+    work_dir = None
     try:
+        work_dir = make_cli_work_dir("ct_file_")
         with tempfile.NamedTemporaryFile(
-            prefix="ct_claude_", suffix=".jpg", delete=False
+            prefix="ct_claude_", suffix=".jpg", delete=False, dir=work_dir
         ) as tmp:
-            # Record the path before writing so a failed write (e.g. ENOSPC)
-            # still gets the file cleaned up by the finally block.
+            # A failed write (e.g. ENOSPC) still leaves the file inside
+            # work_dir, which the finally block removes as a whole.
             tmp_path = tmp.name
             tmp.write(image_bytes)
 
@@ -1014,7 +1138,7 @@ def _attempt_file(
             capture_output=True,
             text=True,
             timeout=_timeout_seconds(),
-            cwd=str(Path(tmp_path).parent),
+            cwd=work_dir,
             env=env,
         )
         if proc.returncode != 0:
@@ -1038,11 +1162,7 @@ def _attempt_file(
         log.warning(f"Claude analyzer failed unexpectedly: {type(e).__name__}: {e}")
         return None
     finally:
-        if tmp_path:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
+        remove_cli_work_dir(work_dir)
 
 
 # ─── The answer memo: an app photo sent again (2026-11-28) ────────────
@@ -1307,14 +1427,18 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         cmd = [cli, "-p", "--output-format", "json", "--tools", ""]
         _append_model_and_extra_flags(cmd, backend, model=model,
                                       effort=effort)
-        proc = subprocess.run(
-            cmd,
-            input=prompt,
-            capture_output=True,
-            text=True,
-            timeout=_timeout_seconds(),
-            env=_cli_env(backend),
-        )
+        # Its own folder, as every CLI run (CLI_RUNS_DIR): it used to
+        # inherit the service's working directory.
+        with _cli_work_dir("ct_text_") as work_dir:
+            proc = subprocess.run(
+                cmd,
+                input=prompt,
+                capture_output=True,
+                text=True,
+                timeout=_timeout_seconds(),
+                cwd=work_dir,
+                env=_cli_env(backend),
+            )
         if proc.returncode != 0:
             # The plan's own refusal (a closed usage window, or a model
             # that needs credits) is said once, in the CLI's words, like
@@ -2152,10 +2276,16 @@ def lookup_restaurant(
         run.status = run.verdict = "preempted"
         _log_lookup(run)
         return run
-    work_dir = tempfile.mkdtemp(prefix="ct_lookup_")
+    work_dir = None
     proc = None
     try:
         try:
+            # Under CLI_RUNS_DIR like every CLI run; it was a fresh folder
+            # in the system's temporary directory, safe under --safe-mode
+            # (which loads nothing from the folders above it) but not
+            # needed there. A folder that cannot be made is a CLI that
+            # cannot start.
+            work_dir = make_cli_work_dir("ct_lookup_")
             proc = subprocess.Popen(
                 build_lookup_argv(cli, schema_json, model or lookup_model()),
                 stdin=subprocess.PIPE,
@@ -2195,7 +2325,7 @@ def lookup_restaurant(
                     pipe.close()
                 except (OSError, AttributeError):
                     pass
-        shutil.rmtree(work_dir, ignore_errors=True)
+        remove_cli_work_dir(work_dir)
         run.duration_s = round(time.monotonic() - start, 2)
         if run.status != "unavailable":
             _log_lookup(run)
