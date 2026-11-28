@@ -1020,6 +1020,16 @@ class CaptureMeta {
 /// The recent photos are those taken at or after [since] and after
 /// [checkedThrough], that this session has not handled. Without any, there
 /// is no such pass. With some, the pass offers, in shooting order:
+///  0. for at most [recheckFor], the listed photos taken at or before
+///     [checkedThrough] that no meal names: the window starts an hour
+///     behind the watermark, and the runs before checked these photos
+///     (all but one that reached the library late), so the ledger answers
+///     each one with no model call. They go first so that the last pass
+///     finds them handled and carries the frontier past them: offered
+///     after the photo just taken, they met a budget that one model call
+///     had used up, were left unread, and held the watermark where it was
+///     for the rest of the day, while every later run read the day's
+///     photos again (review, 2026-11-28);
 ///  1. every photo that is not a screenshot, taken after [checkedThrough]
 ///     and no earlier than the start of the oldest recent photo's day (the
 ///     day before, for one taken before 04:00): the automatic leftover
@@ -1034,17 +1044,32 @@ class CaptureMeta {
 /// Everything else in the window, and anything the pass left, comes in
 /// the usual oldest-first pass, which alone reports frontiers.
 class RecentFirst {
-  const RecentFirst({required this.since, this.checkedThrough});
+  const RecentFirst(
+      {required this.since,
+      this.checkedThrough,
+      this.recheckFor = recentFirstRecheckFor});
 
   /// The scan's start, less the window (ui/background_glue.dart
   /// iosRecentFirstWindow).
   final DateTime since;
 
-  /// The run's watermark: every photo taken at or before it has a verdict
-  /// (the frontier rule), so none of those goes first. Null: no watermark
-  /// yet.
+  /// The run's watermark. Every photo taken at or before it has a verdict
+  /// (the frontier rule) but one the library got late, so none of those
+  /// is a recent photo; they are offered again only in step 0. Null: no
+  /// watermark yet, and no step 0.
   final DateTime? checkedThrough;
+
+  /// How long step 0 may take, from its first photo. One of these photos
+  /// is a read, a hash and a ledger lookup, under a second; a dense hour
+  /// of them (a burst of screenshots, originals in iCloud) would hold the
+  /// photo just taken past the time a model call needs before the run's
+  /// deadline. What step 0 has no time for waits for the last pass, as
+  /// before: that run's watermark stays put, and the next run tries again.
+  final Duration recheckFor;
 }
+
+/// [RecentFirst.recheckFor] in the background run.
+const Duration recentFirstRecheckFor = Duration(seconds: 3);
 
 abstract class PhotoIntake {
   Stream<IntakePhoto> get photos;
@@ -1100,7 +1125,8 @@ abstract class PhotoIntake {
   /// check compares a photo with the meals already logged on its own day.
   ///
   /// [recentFirst] (every iOS background run, 2026-11-28): the photos taken
-  /// just before the scan go first, in shooting order, then the usual
+  /// just before the scan go first, in shooting order, behind a short
+  /// re-check of the photos at or before the watermark, then the usual
   /// oldest-first pass; see [RecentFirst] for which photos and why. Like
   /// the newest-day pass it reports no frontier, each photo is offered at
   /// most once per scan, and a photo that pass left unread is not asked

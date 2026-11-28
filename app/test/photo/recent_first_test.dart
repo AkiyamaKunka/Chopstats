@@ -20,10 +20,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
+import 'package:calorie_tracker/ui/intent_scan.dart' show checkNewPhotosLine;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -60,13 +62,75 @@ class RecentRun {
   final List<String> offered = [];
   late BackgroundRunRecorder recorder;
 
+  /// A [timedRun]'s clock: it moves only when a photo is read
+  /// ([readTakes]) or sent to the model ([modelTakes]).
+  DateTime? now;
+  Duration readTakes = Duration.zero;
+  Duration modelTakes = Duration.zero;
+
+  void _read(String id) {
+    reads.add(id);
+    final t = now;
+    if (t != null) now = t.add(readTakes);
+  }
+
   FakeAsset photo(String id, int n, DateTime when) => FakeAsset(
       id, 'IMG_$id.HEIC', when, Uint8List.fromList([n, 0, 0]),
-      onRead: () => reads.add(id));
+      onRead: () => _read(id));
 
   ScreenshotAsset shot(String id, int n, DateTime when) => ScreenshotAsset(
       id, 'IMG_$id.PNG', when, Uint8List.fromList([n, 0, 0]),
-      onRead: () => reads.add(id));
+      onRead: () => _read(id));
+
+  /// One iOS background run as the phone makes it, begun at [at]: the
+  /// clock moves as photos are read and analyzed, the offer budget and the
+  /// run's deadline count from [at], and the scan reports the photos it
+  /// leaves waiting. What the action would say.
+  Future<BackgroundRunSummary> timedRun(DateTime at) async {
+    now = at;
+    reads.clear();
+    offered.clear();
+    final settings = await AppSettings.load(
+        prefs: prefs, keyStore: _Keys()..data['gemini_api_key'] = 'k');
+    recorder = BackgroundRunRecorder(prefs,
+        platform: 'ios',
+        clock: () => now!,
+        trigger: BackgroundTrigger.shortcuts);
+    await recorder.begin(watermarkBefore: watermark);
+    final tally = RunTally();
+    final intake = LibraryPhotoIntake(
+        lookbackDays: () => 2,
+        library: library,
+        clock: () => now!,
+        onBackfillListed: recorder.listed,
+        loggedAssetIds: dao.loggedAssetIds,
+        scanSkipsLogged: true,
+        onScanSkippedLogged: recorder.alreadyLogged,
+        onScanWaiting: tally.waitingNow);
+    await headlessBackfillWith(
+      settings: settings,
+      prefs: prefs,
+      intake: intake,
+      pipeline: () async => PhotoPipeline(
+          dao: dao,
+          analyzer: analyzer,
+          hasher: (bytes) async => 'hash-${bytes.first}',
+          thumbnailer: (_) async => null),
+      showMealCard: (_, _, {payload}) async {},
+      clock: () => now!,
+      budget: iosBackgroundBudget,
+      startedAt: at,
+      finishBy: at.add(iosRunDeadline),
+      launchRecorded: true,
+      recorder: recorder,
+      recentFirstWindow: iosRecentFirstWindow,
+      tally: tally,
+    );
+    return tally.summary(
+        ok: true,
+        record: recorder.current,
+        trigger: BackgroundTrigger.shortcuts);
+  }
 
   DateTime? get watermark =>
       readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
@@ -125,7 +189,11 @@ Future<RecentRun> rig({DateTime? watermark}) async {
   final prefs = await SharedPreferences.getInstance();
   final analyzer = ScriptedAnalyzer();
   final r = RecentRun(prefs, FakePhotoLibrary(), FakeDao(), analyzer);
-  analyzer.onSend = (n) async => r.offered.add('$n');
+  analyzer.onSend = (n) async {
+    r.offered.add('$n');
+    final t = r.now;
+    if (t != null) r.now = t.add(r.modelTakes);
+  };
   return r;
 }
 
@@ -246,8 +314,12 @@ void main() {
     expect(r.watermark, at(12, 10));
   });
 
+  // Review, 2026-11-28: the photo at or before the watermark used to be
+  // read after lunch, in the last pass; one slow model call later the
+  // budget had no room for it, and the watermark stayed in front of it all
+  // day. It is re-read first now, and the ledger answers it.
   test('a recent photo a meal already names is skipped unread and counted '
-      'once; one at or before the watermark does not go first', () async {
+      'once; one at or before the watermark is re-read first', () async {
     final r = await rig(watermark: at(12, 5));
     r.library.assets = [
       r.photo('logged', 1, at(12, 2)),
@@ -266,9 +338,9 @@ void main() {
         fileId: 'logged',
         analysis: {'meal_description': 'Toast', 'total_calories': 200}));
     await r.run();
-    expect(r.reads, ['lunch', 'checked'],
+    expect(r.reads, ['checked', 'lunch'],
         reason: 'the logged photo is not read, and the one checked before '
-            'is read after lunch, in the overlap hour');
+            'is re-read ahead of lunch, in the overlap hour');
     expect(r.offered, ['2'], reason: 'the ledger answers the checked one');
     expect(r.recorder.current!.alreadyLogged, 1);
   });
@@ -340,6 +412,168 @@ void main() {
       }
     }
     expect(iosRecentFirstWindow, const Duration(minutes: 15));
+  });
+
+  // Review, 2026-11-28 (data and privacy): the tests above never let a
+  // photo take time. With one model call of 13.5 s (the own server), the
+  // overlap hour's photos at or before the watermark met an empty budget
+  // in the last pass, were left unread, and held the watermark in front
+  // of them for the rest of the day; every later run read the day's
+  // photos again, and every line said a photo was "not checked yet" that
+  // an earlier run had checked.
+  group('a slow model call (13.5 s)', () {
+    final en = AppLocalizationsEn();
+
+    test('the overlap hour is re-checked first, the watermark moves past '
+        'the photo just taken, and the line says only what is new',
+        () async {
+      for (final food in [true, false]) {
+        final r = await rig(watermark: at(12, 5));
+        r.modelTakes = const Duration(milliseconds: 13500);
+        r.readTakes = const Duration(milliseconds: 100);
+        // Not food, checked by the run before.
+        r.dao.ledger['hash-5'] = IngestionStatus.skipped;
+        if (food) r.analyzer.script[2] = (_) => foodReply('Pho', 650);
+        r.library.assets = [
+          r.photo('checked', 5, at(12, 3)),
+          r.photo('lunch', 2, at(12, 10)),
+        ];
+        final s = await r.timedRun(at(12, 11));
+        expect(r.reads, ['checked', 'lunch'], reason: '$food');
+        expect(r.offered, ['2'], reason: 'the ledger answers the checked one');
+        expect(r.watermark, at(12, 10), reason: 'past the photo just taken');
+        expect(s.waiting, 0);
+        expect(
+            checkNewPhotosLine(en, s),
+            food
+                ? 'Logged 1 meal.'
+                : 'Checked 1 new photo. No meal was logged.');
+      }
+    });
+
+    test('a day of Camera closes: each run re-reads only the hour behind '
+        'its watermark, the watermark follows, and every line is right',
+        () async {
+      final r = await rig(watermark: at(7, 50));
+      r.modelTakes = const Duration(milliseconds: 13500);
+      r.readTakes = const Duration(milliseconds: 100);
+      r.dao.ledger['hash-1'] = IngestionStatus.skipped;
+      r.library.assets = [r.photo('p7', 1, at(7, 45))];
+      // Lunch at 12 and dinner at 19; the rest is not food.
+      final reads = {
+        8: ['p7', 'p8'],
+        9: ['p7', 'p8', 'p9'],
+        10: ['p8', 'p9', 'p10'],
+        11: ['p9', 'p10', 'p11'],
+        12: ['p10', 'p11', 'p12'],
+        15: ['p11', 'p15'],
+        19: ['p15', 'p19'],
+      };
+      var n = 10;
+      for (final MapEntry(key: h, value: expected) in reads.entries) {
+        n++;
+        final meal = h == 12 || h == 19;
+        if (meal) r.analyzer.script[n] = (_) => foodReply('Meal $h', 600);
+        r.library.assets.add(r.photo('p$h', n, at(h)));
+        final s = await r.timedRun(at(h, 1));
+        expect(r.reads, expected,
+            reason: '$h:00: the logged ones are skipped unread');
+        expect(r.offered, ['$n'], reason: '$h:00: one model call');
+        expect(r.watermark, at(h), reason: '$h:00');
+        expect(s.waiting, 0, reason: '$h:00');
+        expect(
+            checkNewPhotosLine(en, s),
+            meal
+                ? 'Logged 1 meal.'
+                : 'Checked 1 new photo. No meal was logged.',
+            reason: '$h:00');
+      }
+    });
+
+    test('what the run leaves after its watermark is waiting; what it left '
+        'before the watermark is not', () async {
+      final r = await rig(watermark: at(12, 5));
+      r.modelTakes = const Duration(milliseconds: 13500);
+      r.dao.ledger['hash-5'] = IngestionStatus.skipped;
+      r.analyzer.script[2] = (_) => foodReply('Pho', 650);
+      r.library.assets = [
+        r.photo('checked', 5, at(12, 3)),
+        r.photo('lunch', 2, at(12, 10)),
+        r.photo('dessert', 3, at(12, 12)),
+      ];
+      final s = await r.timedRun(at(12, 13));
+      expect(r.offered, ['2'], reason: 'no time for a second model call');
+      expect(s.waiting, 1, reason: 'dessert');
+      expect(checkNewPhotosLine(en, s),
+          'Logged 1 meal. 1 more photo is not checked yet.');
+      expect(r.watermark, at(12, 10));
+    });
+
+    test("a dense overlap hour gets step 0's few seconds, and the photo just "
+        'taken still has time for its model call', () async {
+      final r = await rig(watermark: at(12));
+      r.modelTakes = const Duration(milliseconds: 13500);
+      // Originals in iCloud, say.
+      r.readTakes = const Duration(milliseconds: 500);
+      for (var i = 0; i < 20; i++) {
+        r.dao.ledger['hash-${100 + i}'] = IngestionStatus.skipped;
+        r.library.assets.add(r.shot('s$i', 100 + i, at(11, 10 + i * 2)));
+      }
+      r.analyzer.script[2] = (_) => foodReply('Ramen', 700);
+      r.library.assets.add(r.photo('lunch', 2, at(12, 10)));
+      final s = await r.timedRun(at(12, 11));
+      expect(recentFirstRecheckFor, const Duration(seconds: 3));
+      expect(r.reads.indexOf('lunch'), 6,
+          reason: '3 s of re-reads at 0.5 s each, then lunch');
+      expect(r.offered, ['2']);
+      expect((s.meals, s.waiting), (1, 0),
+          reason: 'the overlap photos left unread were checked before');
+      expect(checkNewPhotosLine(en, s), 'Logged 1 meal.');
+      expect(r.watermark, at(12),
+          reason: 'no time for the rest of the hour: that run leaves the '
+              'watermark, and the next one tries again');
+    });
+  });
+
+  // Review, 2026-11-28: the action's line counts the photos still waiting
+  // from what the scan itself left after its watermark. Told from the
+  // listing on, so a run the deadline ends mid-scan still has the count,
+  // and the logged ones are asked about first, so they are never in it.
+  test('the photos waiting are told from the listing, without the logged '
+      'ones or those at or before the watermark, and drop with each '
+      'verdict', () async {
+    final library = FakePhotoLibrary();
+    final dao = FakeDao()
+      ..meals.add(const Meal(
+          id: 3,
+          date: '2026-11-20',
+          time: '12:07 PM',
+          timestamp: '2026-11-20T12:07:00',
+          source: 'photo',
+          imageHash: 'hash-9',
+          fileId: 'logged',
+          analysis: {'meal_description': 'Rice', 'total_calories': 300}));
+    library.assets = [
+      FakeAsset('old', 'IMG_old.HEIC', at(11, 30), Uint8List.fromList([1])),
+      FakeAsset('logged', 'IMG_logged.HEIC', at(12, 7), Uint8List.fromList([9])),
+      FakeAsset('a', 'IMG_a.HEIC', at(12, 9), Uint8List.fromList([2])),
+      FakeAsset('b', 'IMG_b.HEIC', at(12, 12), Uint8List.fromList([3])),
+    ];
+    final counts = <int>[];
+    final intake = LibraryPhotoIntake(
+        lookbackDays: () => 2,
+        library: library,
+        clock: () => runStart,
+        loggedAssetIds: dao.loggedAssetIds,
+        scanSkipsLogged: true,
+        onScanWaiting: counts.add);
+    intake.attachSink((p, _) async => true);
+    await intake.backfillScan(
+        since: at(11),
+        recentFirst: RecentFirst(
+            since: runStart.subtract(iosRecentFirstWindow),
+            checkedThrough: at(12, 5)));
+    expect(counts, [2, 1, 0]);
   });
 
   test('the leftover check\'s 04:00 rule and the recent pass agree', () {

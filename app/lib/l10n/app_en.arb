@@ -1125,6 +1125,10 @@
   "@diagBgStopNoConsent": {
     "description": "Test AI provider › Recent background scans: how a run ended when sending to the AI service the settings name is stopped (Stop Sharing) or was never allowed; nothing was read or sent. iPhone only."
   },
+  "diagBgStopAppOpened": "Stopped when Chopstats was opened; the open app checks the rest.",
+  "@diagBgStopAppOpened": {
+    "description": "Test AI provider › Recent background scans: how a run the Check new photos action started ended when Chopstats came to the screen during it: it started no further photo, and the open app checks the rest itself. iPhone only."
+  },
   "diagBgStopError": "Stopped by an error ({kind}).",
   "@diagBgStopError": {
     "placeholders": {

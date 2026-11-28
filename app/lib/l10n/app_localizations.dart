@@ -2400,6 +2400,12 @@ abstract class AppLocalizations {
   /// **'Not run: sharing with the AI service is stopped.'**
   String get diagBgStopNoConsent;
 
+  /// Test AI provider › Recent background scans: how a run the Check new photos action started ended when Chopstats came to the screen during it: it started no further photo, and the open app checks the rest itself. iPhone only.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped when Chopstats was opened; the open app checks the rest.'**
+  String get diagBgStopAppOpened;
+
   /// No description provided for @diagBgStopError.
   ///
   /// In en, this message translates to:

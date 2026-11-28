@@ -1481,6 +1481,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Not run: sharing with the AI service is stopped.';
 
   @override
+  String get diagBgStopAppOpened =>
+      'Stopped when Chopstats was opened; the open app checks the rest.';
+
+  @override
   String diagBgStopError(String kind) {
     return 'Stopped by an error ($kind).';
   }

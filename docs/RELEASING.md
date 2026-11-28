@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1080 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1081 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -375,9 +375,11 @@ When merging #22 after this PR:
   `diagBgRunLeftWhy`, `diagBgLeftJoin` and the six `diagBgLeft*` reasons
   8, why photos were left for later), Today's photo-scan row's seven
   `todayScan*` lines 7 (photos still being checked, checked, or not
-  checked yet), the Check new photos action's 24 (the 21 `checkPhotos*`
+  checked yet), the Check new photos action's 25 (the 21 `checkPhotos*`
   lines it ends with; `diagBgRunByShortcuts` and `diagBgRunByIos`, what
-  started a scan; `diagBgStopNoConsent`), its set-up page's 27
+  started a scan; `diagBgStopNoConsent` and `diagBgStopAppOpened`, a
+  scan not run while sharing is stopped, and one stopped because
+  Chopstats came to the screen), its set-up page's 27
   (`checkPhotosActionName`, the action's name as Shortcuts shows it;
   the 25 `shortcuts*` strings of Settings' Shortcuts automation row and
   page; `backgroundScanIosHintNoAction`, the Photos footer's hint on an

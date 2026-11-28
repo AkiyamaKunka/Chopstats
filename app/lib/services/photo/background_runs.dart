@@ -63,6 +63,11 @@ abstract final class BackgroundStop {
   /// used to read and hash each one only for the send to refuse it.
   static const noConsent = 'no_consent';
 
+  /// A run the Check new photos action started stopped starting photos
+  /// because Chopstats came to the screen (review, 2026-11-28): the open
+  /// app checks the rest. It used to be recorded as [budget].
+  static const appOpened = 'app_opened';
+
   /// Written by the NEXT run on an entry that never finished: the OS
   /// stopped it (iOS's grant expired, Android's 10-minute limit or job
   /// quota) and told Dart nothing. Its end stays unknown (null).

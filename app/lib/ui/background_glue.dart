@@ -18,7 +18,6 @@ library;
 
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:math' as math;
 import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -279,7 +278,6 @@ class BackgroundRunSummary {
       this.meals = 0,
       this.leftovers = 0,
       this.waiting = 0,
-      this.heldElsewhere = 0,
       this.checkedNoMeal = 0,
       this.listed = 0,
       this.overlapped = false,
@@ -303,16 +301,9 @@ class BackgroundRunSummary {
   /// Meals this run deducted leftovers from: no new meal each.
   final int leftovers;
 
-  /// Photos the scan listed that this run gave no verdict, so a later
-  /// check gives them one: the AI service busy or out of reach, the
-  /// deadline, not started in time, not readable now, held by another
-  /// engine, or passed over after too many cut-offs. Plus any photo the
-  /// late-import pass left for later.
+  /// New photos this run gave no verdict, so a later check gives them one
+  /// ([RunTally.waiting] says which).
   final int waiting;
-
-  /// Of [waiting]: photos another engine was checking (the open app, most
-  /// likely).
-  final int heldElsewhere;
 
   /// New photos given a verdict that logs no meal: not food, or failed for
   /// good.
@@ -334,13 +325,29 @@ class BackgroundRunSummary {
 
 /// The counts behind a [BackgroundRunSummary], kept as the run goes, so a
 /// run its deadline ends still has them ([RunInFlight.tally]).
+///
+/// Only what is news counts (review, 2026-11-28). The window starts an
+/// hour behind the run's watermark, and the runs before checked the photos
+/// there: one left unread, or re-read and given the same verdict again (a
+/// glasses photo while those are off is never ledgered), is not "not
+/// checked yet", nor "checked, no meal". The action's line said both, run
+/// after run, of photos it had checked before. Taken after the watermark,
+/// or imported late (the late-import pass after the scan), a photo is new.
 @visibleForTesting
 class RunTally {
-  int meals = 0, leftovers = 0, checkedNoMeal = 0, held = 0;
+  int meals = 0, leftovers = 0, checkedNoMeal = 0;
 
-  /// Photos of the scan's own listing given a verdict that keeps them
-  /// (anything but a retry).
-  int settledInScan = 0;
+  /// The run's watermark as the scan read it ([RecentFirst.checkedThrough]):
+  /// a photo taken at or before it was checked by an earlier run. Null: no
+  /// watermark, every photo is new.
+  DateTime? checkedThrough;
+
+  /// Photos of the scan's listing still waiting, as the intake last told
+  /// it ([waitingNow], LibraryPhotoIntake.onScanWaiting). Null when it
+  /// tells nothing (a test's intake, Android's run): the scan's photos
+  /// left for a retry are counted instead ([_scanRetries]).
+  int? _scanWaiting;
+  int _scanRetries = 0;
 
   /// Photos the late-import pass, after the scan, left for later: they are
   /// in no listing.
@@ -349,23 +356,40 @@ class RunTally {
   /// The scan has returned: what comes after is the late-import pass.
   bool scanEnded = false;
 
-  void outcome(PhotoOutcome o) {
+  /// The intake's count of the scan's photos waiting.
+  void waitingNow(int count) => _scanWaiting = count;
+
+  /// Photos this run left that a later check gives a verdict: the AI
+  /// service busy or out of reach, the deadline, not started in time, not
+  /// readable now, held by another engine, or passed over after too many
+  /// cut-offs; plus any photo the late-import pass left for later. Only
+  /// new ones (see the class).
+  int get waiting => (_scanWaiting ?? _scanRetries) + lateLeft;
+
+  /// [o] for the photo taken at [takenAt] (its creation date, the
+  /// watermark's timebase; null: not known, and new).
+  void outcome(PhotoOutcome o, {DateTime? takenAt}) {
+    final through = checkedThrough;
+    final isNew = scanEnded ||
+        through == null ||
+        takenAt == null ||
+        takenAt.isAfter(through);
     switch (o.kind) {
       case PhotoOutcomeKind.saved:
         meals++;
       case PhotoOutcomeKind.leftoverApplied:
         leftovers++;
-      case PhotoOutcomeKind.inFlight:
-        held++;
       case PhotoOutcomeKind.skipped || PhotoOutcomeKind.failed
-          when !o.retryable:
+          when !o.retryable && isNew:
         checkedNoMeal++;
       default:
     }
     if (o.retryable) {
-      if (scanEnded) lateLeft++;
-    } else if (!scanEnded) {
-      settledInScan++;
+      if (scanEnded) {
+        lateLeft++;
+      } else if (isNew) {
+        _scanRetries++;
+      }
     }
   }
 
@@ -381,13 +405,7 @@ class RunTally {
           trigger: trigger,
           meals: meals,
           leftovers: leftovers,
-          waiting: math.max(
-                  0,
-                  (record?.enumerated ?? 0) -
-                      (record?.alreadyLogged ?? 0) -
-                      settledInScan) +
-              lateLeft,
-          heldElsewhere: held,
+          waiting: waiting,
           checkedNoMeal: checkedNoMeal,
           listed: record?.enumerated ?? 0,
           error: error,
@@ -410,6 +428,11 @@ class BackfillDrain {
   /// How many photos the deadline released unprocessed.
   final int deadlineReleases;
 
+  /// The drain's stopOffering said yes before its time ran out: the Check
+  /// new photos action heard that Chopstats came to the screen, and the
+  /// open app checks the rest ([cutShort] is true as well).
+  final bool stoppedOffering;
+
   /// What aborted the scan when [scanCompleted] is false (its class is all
   /// the diagnostics record keeps).
   final Object? scanError;
@@ -418,6 +441,7 @@ class BackfillDrain {
       this.frontier,
       this.cutShort = false,
       this.deadlineReleases = 0,
+      this.stoppedOffering = false,
       this.scanError});
 }
 
@@ -466,6 +490,7 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
         onOutcome}) async {
   final outcomes = <PhotoOutcome>[];
   var cutShort = false;
+  var stoppedOffering = false;
   var deadlineReleases = 0;
   final timed = deadline != null || finishBy != null || stopOffering != null;
   // The longest one photo has taken in this drain.
@@ -476,7 +501,10 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     if (!timed) return true;
     if (cutShort) return false;
     try {
-      if (stopOffering?.call() ?? false) return false;
+      if (stopOffering?.call() ?? false) {
+        stoppedOffering = true;
+        return false;
+      }
     } catch (_) {
       // A probe that throws stops nothing.
     }
@@ -540,6 +568,7 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
       frontier: frontier,
       cutShort: cutShort,
       deadlineReleases: deadlineReleases,
+      stoppedOffering: stoppedOffering,
       scanError: scanError);
 }
 
@@ -815,6 +844,8 @@ Future<bool> headlessBackfillWith({
 
   final scanStart = clock();
   final since = readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
+  // What counts as news in the run's summary (RunTally).
+  tally?.checkedThrough = since;
   await recorder?.stage(BackgroundRunStage.scan);
 
   Future<void> checkpoint(DateTime mark) async {
@@ -847,7 +878,7 @@ Future<bool> headlessBackfillWith({
       await recorder?.offered();
     },
     onOutcome: (photo, o, safeFrontier) async {
-      tally?.outcome(o);
+      tally?.outcome(o, takenAt: photo.capture?.createDate);
       await recorder?.processed(
           saved: o.kind == PhotoOutcomeKind.saved ||
               o.kind == PhotoOutcomeKind.leftoverApplied,
@@ -988,12 +1019,18 @@ String mealCardBody(AppLocalizations l, PhotoOutcome o) {
 /// How a scan that ran to the end of [headlessBackfillWith] stopped, for
 /// the diagnostics record. The budget first (photos are waiting), then a
 /// pause this run armed (the rest were released), then a scan that died or
-/// listed nothing because the app may not read the library.
+/// listed nothing because the app may not read the library. A run whose
+/// photos stopped because Chopstats came to the screen says so (review,
+/// 2026-11-28): it used to read "Used its time".
 Future<String> _stopReason(BackfillDrain drain,
     {required bool pausedNow,
     required bool listedNothing,
     Future<bool?> Function()? photoAccess}) async {
-  if (drain.cutShort) return BackgroundStop.budget;
+  if (drain.cutShort) {
+    return drain.stoppedOffering
+        ? BackgroundStop.appOpened
+        : BackgroundStop.budget;
+  }
   if (pausedNow) return BackgroundStop.paused;
   if (!drain.scanCompleted || listedNothing) {
     bool? access;
@@ -1431,7 +1468,11 @@ Future<bool> _runAfterLaunch({
           // run reads them as it always did (LibraryPhotoIntake
           // .scanSkipsLogged says why).
           scanSkipsLogged: ios,
-          onScanSkippedLogged: recorder.alreadyLogged),
+          onScanSkippedLogged: recorder.alreadyLogged,
+          // The summary's photos still waiting: those taken after the
+          // watermark that have no verdict yet (iOS's recent pass reports
+          // them; RunTally says why only those).
+          onScanWaiting: inFlight.tally.waitingNow),
       pipeline: () async => inFlight.pipeline = PhotoPipeline(
           dao: await createMealsDao(),
           // A meal saved, or cut for leftovers: the open app, if there is

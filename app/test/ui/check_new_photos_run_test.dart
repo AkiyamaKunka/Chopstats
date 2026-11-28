@@ -186,13 +186,22 @@ void main() {
   });
 
   group('the summary', () {
-    /// A run over the real watcher and pipeline: [assets] listed, the
-    /// analyzer answering by first byte.
+    /// A run over the real watcher and pipeline as the iPhone's run builds
+    /// them (the recent pass, logged photos skipped, the photos waiting
+    /// told): [assets] listed, the analyzer answering by first byte.
     Future<(BackgroundRunSummary, BackgroundRunRecorder)> scan(
         List<FakeAsset> assets, ScriptedAnalyzer analyzer,
-        {FakeDao? dao}) async {
-      final (settings, prefs) = await settingsFor();
+        {FakeDao? dao,
+        DateTime? watermark,
+        bool Function(String assetId)? passOver,
+        bool glassesOn = true,
+        bool Function()? stopOffering}) async {
+      final (settings, prefs) = await settingsFor(extra: {
+        if (watermark != null)
+          backgroundWatermarkPrefsKey: watermark.toUtc().toIso8601String(),
+      });
       final library = FakePhotoLibrary()..assets = assets;
+      final ledger = dao ?? FakeDao();
       final recorder = BackgroundRunRecorder(prefs,
           platform: 'ios', clock: () => t0, trigger: BackgroundTrigger.shortcuts);
       await recorder.begin();
@@ -204,16 +213,24 @@ void main() {
             lookbackDays: () => 2,
             library: library,
             clock: () => t0,
-            onBackfillListed: recorder.listed),
+            onBackfillListed: recorder.listed,
+            passOver: passOver,
+            loggedAssetIds: ledger.loggedAssetIds,
+            scanSkipsLogged: true,
+            onScanSkippedLogged: recorder.alreadyLogged,
+            onScanWaiting: tally.waitingNow),
         pipeline: () async => PhotoPipeline(
-            dao: dao ?? FakeDao(),
+            dao: ledger,
             analyzer: analyzer,
             hasher: (b) async => 'hash-${b.first}',
-            thumbnailer: (_) async => null),
+            thumbnailer: (_) async => null,
+            includeGlasses: () => glassesOn),
         showMealCard: (_, _, {payload}) async {},
         clock: () => t0,
         launchRecorded: true,
         recorder: recorder,
+        recentFirstWindow: iosRecentFirstWindow,
+        stopOffering: stopOffering,
         tally: tally,
       );
       return (
@@ -266,6 +283,106 @@ void main() {
           'No meal logged. 1 photo is not checked yet.');
     });
 
+    // Review, 2026-11-28: the count of photos waiting subtracted the
+    // logged ones, and no test listed one.
+    test('a photo a meal already names is neither waiting nor checked again',
+        () async {
+      final dao = FakeDao()
+        ..meals.add(Meal(
+            id: 7,
+            date: '2026-11-20',
+            time: '11:55 AM',
+            timestamp: t0.toLocal().toIso8601String(),
+            source: 'photo',
+            imageHash: 'hash-1',
+            fileId: 'logged',
+            analysis: const {'meal_description': 'Toast', 'total_calories': 200}));
+      final analyzer = ScriptedAnalyzer();
+      analyzer.script[2] = (_) => foodReply('Soup', 300);
+      final (s, recorder) = await scan(
+          [asset('logged', 1, 20), asset('soup', 2, 10)], analyzer,
+          dao: dao);
+      expect(recorder.current!.alreadyLogged, 1);
+      expect(analyzer.sent, [2]);
+      expect((s.listed, s.meals, s.waiting, s.checkedNoMeal), (2, 1, 0, 0));
+      expect(checkNewPhotosLine(AppLocalizationsEn(), s), 'Logged 1 meal.');
+      final (alone, _) = await scan([asset('logged', 1, 20)], ScriptedAnalyzer(),
+          dao: dao);
+      expect(checkNewPhotosLine(AppLocalizationsEn(), alone),
+          'No new photos to check.');
+    });
+
+    // Review, 2026-11-28: a photo later runs pass over (cut off too often)
+    // is not checked; it waits for the open app. It counts in the run that
+    // finds it after its watermark, and the frontier passes it, so the
+    // next run does not count it again.
+    test('a photo passed over waits for the open app, and is counted once',
+        () async {
+      final analyzer = ScriptedAnalyzer();
+      final (s, _) = await scan([asset('stuck', 3, 10)], analyzer,
+          watermark: t0.toLocal().subtract(const Duration(minutes: 30)),
+          passOver: (id) => id == 'stuck');
+      expect(analyzer.sent, isEmpty);
+      expect(s.waiting, 1);
+      expect(checkNewPhotosLine(AppLocalizationsEn(), s),
+          'No meal logged. 1 photo is not checked yet.');
+      final (next, _) = await scan([asset('stuck', 3, 10)], ScriptedAnalyzer(),
+          watermark: t0.toLocal().subtract(const Duration(minutes: 10)),
+          passOver: (id) => id == 'stuck');
+      expect(next.waiting, 0, reason: 'at or before the watermark now');
+    });
+
+    // Review, 2026-11-28: a Meta glasses photo while those are off is
+    // never ledgered; every run that re-read it in its overlap hour said
+    // "Checked 1 new photo" of it.
+    test('a photo re-read behind the watermark is not a new photo checked',
+        () async {
+      final analyzer = ScriptedAnalyzer();
+      final specs = FakeAsset(
+          'specs',
+          'photo-1_singular_display_fullPicture.HEIC',
+          t0.toLocal().subtract(const Duration(minutes: 40)),
+          Uint8List.fromList([6, 0, 0]));
+      final (s, _) = await scan([specs, asset('tea', 4, 10)], analyzer,
+          watermark: t0.toLocal().subtract(const Duration(minutes: 30)),
+          glassesOn: false);
+      expect(analyzer.sent, [4], reason: 'the glasses photo is not sent');
+      expect((s.checkedNoMeal, s.waiting), (1, 0));
+      expect(checkNewPhotosLine(AppLocalizationsEn(), s),
+          'Checked 1 new photo. No meal was logged.');
+    });
+
+    // Review, 2026-11-28: the only test of the stop checked a closure on a
+    // fake scan. Here the real scan stops: Chopstats came to the screen
+    // during the first photo, and the open app checks the second. The
+    // entry says so; it used to read "Used its time".
+    test('Chopstats coming to the screen mid-run starts no further photo',
+        () async {
+      var onScreen = false;
+      final analyzer = ScriptedAnalyzer();
+      analyzer.script[1] = (_) => foodReply('Toast', 250);
+      analyzer.onSend = (_) async => onScreen = true;
+      final (s, recorder) = await scan(
+          [asset('first', 1, 12), asset('second', 2, 8)], analyzer,
+          stopOffering: () => onScreen);
+      expect(analyzer.sent, [1], reason: 'the second photo is never sent');
+      expect((s.meals, s.waiting), (1, 1));
+      expect(recorder.current!.stopReason, BackgroundStop.appOpened);
+      expect(s.stop, BackgroundStop.appOpened);
+      expect(checkNewPhotosLine(AppLocalizationsEn(), s, onScreen: true),
+          'Logged 1 meal. 1 more photo is not checked yet.');
+      // Nothing logged: the line names the open app, from the entry too
+      // (the set-up page's fallback for a run that kept no note).
+      onScreen = false;
+      final idle = ScriptedAnalyzer()..onSend = (_) async => onScreen = true;
+      final (none, _) = await scan(
+          [asset('first', 1, 12), asset('second', 2, 8)], idle,
+          stopOffering: () => onScreen);
+      expect(idle.sent, [1]);
+      expect(checkNewPhotosLine(AppLocalizationsEn(), none),
+          'Chopstats is open now and checks new photos itself.');
+    });
+
     test('only photos checked before make "no new photos"', () async {
       final dao = FakeDao()..ledger['hash-1'] = IngestionStatus.skipped;
       final (s, _) = await scan([asset('seen', 1, 10)], ScriptedAnalyzer(),
@@ -278,6 +395,36 @@ void main() {
       expect(checkNewPhotosLine(AppLocalizationsEn(), fresh),
           'Checked 1 new photo. No meal was logged.');
     });
+  });
+
+  // Review, 2026-11-28: only what is news counts. A photo at or before the
+  // run's watermark was checked by an earlier run; a glasses photo while
+  // those are off is never ledgered, so every re-read gave "skipped" again
+  // and the line said "Checked 1 new photo" of it, run after run.
+  test('the tally counts only new photos: after the watermark, or imported '
+      'late', () {
+    final through = t0.subtract(const Duration(minutes: 30));
+    const excluded = PhotoOutcome(PhotoOutcomeKind.skipped, 'off');
+    const busy = PhotoOutcome(PhotoOutcomeKind.failed, 'busy', retryable: true);
+    final tally = RunTally()..checkedThrough = through;
+    tally.outcome(excluded,
+        takenAt: through.subtract(const Duration(minutes: 5)));
+    tally.outcome(busy, takenAt: through);
+    expect((tally.checkedNoMeal, tally.waiting), (0, 0));
+    tally.outcome(excluded, takenAt: through.add(const Duration(minutes: 5)));
+    tally.outcome(busy, takenAt: through.add(const Duration(minutes: 6)));
+    expect((tally.checkedNoMeal, tally.waiting), (1, 1));
+    // What the intake tells wins over the retries it counted itself.
+    tally.waitingNow(3);
+    expect(tally.waiting, 3);
+    // The late-import pass's photos are behind every watermark, and new.
+    tally.scanEnded = true;
+    tally.outcome(excluded, takenAt: through.subtract(const Duration(days: 2)));
+    tally.outcome(busy, takenAt: through.subtract(const Duration(days: 2)));
+    expect((tally.checkedNoMeal, tally.waiting), (2, 4));
+    // Without a watermark, every photo is new.
+    final fresh = RunTally()..outcome(excluded, takenAt: t0);
+    expect(fresh.checkedNoMeal, 1);
   });
 
   group('runBackgroundScan', () {
@@ -413,6 +560,37 @@ void main() {
           loadSettings: () async => settings,
           clock: () => t0.add(const Duration(seconds: 1)));
       expect(refresh.overlapped, isTrue);
+    });
+
+    // Review, 2026-11-28: the action's budgets count from the top of
+    // perform(), the stamp its runner hands the engine; a stamp another
+    // run left in the store since must never move them. No test passed
+    // one.
+    test("the action's own launch stamp starts the run, not the store's",
+        () async {
+      final (settings, prefs) = await settingsFor(watcher: false);
+      final perform = t0.subtract(const Duration(milliseconds: 900));
+      await prefs.setString(
+          backgroundNativeLaunchPrefsKey, t0.toIso8601String());
+      await runBackgroundScan(
+          isIOS: true,
+          trigger: BackgroundTrigger.shortcuts,
+          nativeLaunch: perform.toIso8601String(),
+          loadPrefs: () async => prefs,
+          loadSettings: () async => settings,
+          clock: () => t0);
+      expect(runsIn(prefs).first.bootMs, 900,
+          reason: 'counted from the top of perform()');
+      // workmanager's runs read the store, as they always have.
+      await prefs.setString(backgroundNativeLaunchPrefsKey,
+          t0.subtract(const Duration(milliseconds: 400)).toIso8601String());
+      await runBackgroundScan(
+          isIOS: true,
+          loadPrefs: () async => prefs,
+          loadSettings: () async => settings,
+          clock: () => t0.add(const Duration(minutes: 1)));
+      expect(runsIn(prefs).first.bootMs, isNull,
+          reason: 'a stamp a minute old is not this run\'s');
     });
 
     test('its limits are parameters: a run ends at the deadline it is given',

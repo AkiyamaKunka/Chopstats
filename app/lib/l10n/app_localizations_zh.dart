@@ -1380,6 +1380,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagBgStopNoConsent => '没有运行：已停止向 AI 服务发送内容。';
 
   @override
+  String get diagBgStopAppOpened => '筷拍被打开后停止，剩下的照片由筷拍自己检查。';
+
+  @override
   String diagBgStopError(String kind) {
     return '因错误停止（$kind）。';
   }

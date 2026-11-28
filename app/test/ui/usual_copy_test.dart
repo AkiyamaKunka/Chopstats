@@ -228,8 +228,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// and text, and its footer (shortcutsIntroWhy … shortcutsMoreFooter); and
 /// the Photos footer's hint for an iPhone without the action
 /// (backgroundScanIosHintNoAction); and the row's last run under its name
-/// (shortcutsRowLastRun).
-const _keyCount = 1080;
+/// (shortcutsRowLastRun); and Recent background scans' line for a scan
+/// the action started that stopped because Chopstats came to the screen
+/// (diagBgStopAppOpened; review, 2026-11-28: it read "Used its time").
+const _keyCount = 1081;
 
 Directory _appRoot() {
   var dir = Directory.current;

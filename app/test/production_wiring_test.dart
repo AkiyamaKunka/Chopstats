@@ -1333,7 +1333,11 @@ void main() {
           r'loggedAssetIds: inFlight\.loggedAssetIds, '
           r'(//[^\n]*\n\s*)*'
           r'scanSkipsLogged: ios, '
-          r'onScanSkippedLogged: recorder\.alreadyLogged\)',
+          r'onScanSkippedLogged: recorder\.alreadyLogged, '
+          // Review, 2026-11-28: and the photos still waiting, for the
+          // action's line (the summary test below pins it too).
+          r'(//[^\n]*\n\s*)*'
+          r'onScanWaiting: inFlight\.tally\.waitingNow\)',
         ),
       );
       // The app's own engine does not: its scans are as they were.
@@ -1654,6 +1658,41 @@ void main() {
           lessThan(consent));
       expect(flat.indexOf('final drain = await drainBackfill('),
           greaterThan(consent));
+    });
+
+    // Review, 2026-11-28: three pass-throughs no test held. Without them
+    // a Check new photos run went on starting photos after Chopstats came
+    // to the screen, beside the open app's catch-up; the behaviour itself
+    // is tested on drainBackfill and headlessBackfillWith
+    // (check_new_photos_run_test), and these hand it to the real run.
+    test("the action's stop reaches the scan: Chopstats came to the screen",
+        () {
+      expect(
+        _body(_source('lib/ui/intent_scan.dart'),
+            'Future<BackgroundRunSummary> _scan('),
+        _wired(r'runBackgroundScan\( isIOS: true, '
+            r'trigger: BackgroundTrigger\.shortcuts, '
+            r'nativeLaunch: nativeLaunch, stopOffering: stopOffering\)'),
+      );
+      expect(launch(), _wired(r'\n\s*stopOffering: stopOffering\);'));
+      expect(after(), _wired(r'\n\s*stopOffering: stopOffering,'));
+      expect(
+        _body(glue(), 'Future<bool> headlessBackfillWith({'),
+        _wired(r'\n\s*stopOffering: stopOffering,'),
+      );
+    });
+
+    // Review, 2026-11-28: the action's line counts only what is new: the
+    // photos still waiting as the scan tells them, and a verdict by the
+    // photo's date against the run's watermark (RunTally). Behaviour-tested
+    // in recent_first_test and check_new_photos_run_test.
+    test("the run's summary hears the photos waiting, the watermark, and "
+        "each photo's date", () {
+      expect(after(), _wired(r'onScanWaiting: inFlight\.tally\.waitingNow\)'));
+      final headless = _body(glue(), 'Future<bool> headlessBackfillWith({');
+      expect(headless, _wired(r'tally\?\.checkedThrough = since;'));
+      expect(headless,
+          _wired(r'tally\?\.outcome\(o, takenAt: photo\.capture\?\.createDate\);'));
     });
 
     // 2026-11-28: a run's entry said how many photos it left for later,

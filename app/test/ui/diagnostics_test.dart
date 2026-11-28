@@ -835,6 +835,18 @@ void main() {
           isNull,
           reason: "a later version's trigger: no words for it here");
       expect(backgroundRunVerdict(zh, action), '没有运行：已停止向 AI 服务发送内容。');
+      // Review, 2026-11-28: a scan the action started that stopped because
+      // Chopstats came to the screen read "Used its time".
+      final opened = BackgroundRunRecord(
+          start: t0,
+          end: t0.add(const Duration(seconds: 6)),
+          platform: 'ios',
+          stopReason: BackgroundStop.appOpened,
+          trigger: BackgroundTrigger.shortcuts);
+      expect(backgroundRunVerdict(AppLocalizationsEn(), opened),
+          'Stopped when Chopstats was opened; the open app checks the rest.');
+      expect(backgroundRunVerdict(zh, opened), '筷拍被打开后停止，剩下的照片由筷拍自己检查。');
+      expect(BackgroundStop.appOpened, 'app_opened');
     });
 
     testWidgets('in Chinese', (tester) async {

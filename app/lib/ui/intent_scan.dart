@@ -263,7 +263,9 @@ String checkNewPhotosLine(AppLocalizations l, BackgroundRunSummary s,
     case BackgroundStop.noPermission:
       return l.checkPhotosNoAccess;
   }
-  if (onScreen) return l.checkPhotosAppOpenNow;
+  if (onScreen || s.stop == BackgroundStop.appOpened) {
+    return l.checkPhotosAppOpenNow;
+  }
   if (s.error != null || (s.stop?.startsWith('error:') ?? false)) {
     return l.checkPhotosError;
   }

@@ -700,6 +700,7 @@ String backgroundRunVerdict(AppLocalizations l, BackgroundRunRecord r) {
     BackgroundStop.watcherOff => l.diagBgStopWatcherOff,
     BackgroundStop.noPermission => l.diagBgStopNoPermission,
     BackgroundStop.noConsent => l.diagBgStopNoConsent,
+    BackgroundStop.appOpened => l.diagBgStopAppOpened,
     _ => l.diagBgStopError(
         stop.startsWith('error:') ? stop.substring('error:'.length) : stop),
   };

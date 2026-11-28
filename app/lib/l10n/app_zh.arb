@@ -403,6 +403,7 @@
   "diagBgRunByShortcuts": "由「快捷指令」启动",
   "diagBgRunByIos": "由 iOS 启动",
   "diagBgStopNoConsent": "没有运行：已停止向 AI 服务发送内容。",
+  "diagBgStopAppOpened": "筷拍被打开后停止，剩下的照片由筷拍自己检查。",
   "diagBgStopError": "因错误停止（{kind}）。",
   "diagBgRunWatermark": "扫描进度：{before} → {after}",
   "diagBgRunWatermarkNone": "无",
