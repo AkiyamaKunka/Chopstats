@@ -726,6 +726,19 @@ def test_the_guides_say_the_server_always_passes_the_flag():
             "--no-session-persistence") not in env
 
 
+def test_the_env_example_says_the_flag_takes_no_value(monkeypatch):
+    """Only the bare flag is a copy that _extra_flags drops. With a value
+    it is passed on as written, and the CLI refuses it: claude 2.1.233
+    exits 1 with `error: unknown option '--no-session-persistence=true'`
+    (checked offline on 2026-11-28, as in NO_SESSION_FLAG's comment).
+    .env.example says so."""
+    monkeypatch.setenv("CLAUDE_ANALYZER_EXTRA_FLAGS", f"{FLAG}=true")
+    assert claude_analyzer._extra_flags() == [f"{FLAG}=true"]
+    assert ('The flag takes no value: %s=true is not a form the CLI accepts '
+            '("unknown option"), so such a copy is not dropped and fails '
+            'every run.' % FLAG) in _env_example()
+
+
 def test_the_deploy_guide_quotes_the_line_a_cli_without_the_flag_leaves(
         client, runs, caplog):
     """The deploy guide tells the owner what an older CLI that does not

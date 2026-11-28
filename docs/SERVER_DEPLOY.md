@@ -75,15 +75,22 @@ the file must stay writable by the service's user (`ubuntu`, mode
 `600`; step 0 of the VM script prints both). Otherwise the new token
 works only until the next restart, and the journal says so.
 
-Waiting: nothing. The VM runs the server code that `main` has. A server
-commit merged after #114 waits until the next deploy; one in an open
-pull request is not waiting yet.
-
 No new pip packages, no new required env vars, no database migration.
 For app builds that are already installed nothing is taken away: the
 busy reply keeps its body, and the other changes fix replies that were
 wrong (a `500`, a cut sign-in link, a text request that hid the reset
 time).
+
+Waiting for the next deploy: the server code merged into `main` after
+#114. A server commit in an open pull request is not waiting yet.
+
+| Commit | What changes |
+|---|---|
+| #119 | An app photo or leftover photo sent again within 10 minutes, the same in everything that goes into the analysis, gets the answer already worked out: the same `200` reply, and no second run of the plan. One new knob, `CLAUDE_API_ANSWER_MEMO_SECONDS` (unset: 600 s). See [The same photo again](#the-same-photo-again-the-answer-memo). |
+| #121 | Every analysis run passes `--no-session-persistence` itself, so the CLI saves no session file of it. Nothing changes on this page's VM: its `.env` passes the flag in `CLAUDE_ANALYZER_EXTRA_FLAGS` already, and the server drops that copy and passes the flag once. See [No session files of analysis runs](#no-session-files-of-analysis-runs). |
+
+Neither needs a new pip package, a new required env var or a database
+migration.
 
 ## Before you start
 
@@ -887,9 +894,9 @@ before this change passed the flag to the analysis runs only when
 
 - A server whose `.env` has the flag in `CLAUDE_ANALYZER_EXTRA_FLAGS`
   changes nothing: the server drops that copy and passes the flag once.
-  The copy can stay in `.env` or go. The VM of the first rollout is such
-  a server: its `.env` has the flag, and its user's `~/.claude/projects`
-  held no session file (checked on 2026-11-28).
+  The copy can stay in `.env` or go. This page's VM is such a server:
+  its `.env` has the flag, and its user's `~/.claude/projects` held no
+  session file (checked on 2026-11-28).
 - A server without it stops saving session files once this code runs.
   The files it saved before stay where they are, in folders named after
   the directory each run started in: the service's working directory
@@ -905,8 +912,10 @@ before this change passed the flag to the analysis runs only when
   `503` with `retry: false`. Update the CLI.
 
 To check, count the session files of the service's user before and
-after one photo; the number must not grow. The line reads only file
-names:
+after one photo; the number must not grow, though the CLI still makes a
+folder in `~/.claude/projects` for each new working directory (one for
+each GLM photo or leftover), which holds an empty `memory` folder and no
+session file. The line reads only file names:
 
 ```bash
 sudo -u ubuntu find /home/ubuntu/.claude/projects -name '*.jsonl' 2>/dev/null | wc -l
