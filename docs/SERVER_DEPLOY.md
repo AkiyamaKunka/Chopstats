@@ -101,6 +101,28 @@ time).
 - Importing `telegram_bot` opens `~/CalorieTracker/meals.db`. Every
   preflight/smoke import below sets `HOME` to a throwaway folder so the live
   database is never touched by the new code before the restart.
+- Every CLI run works in a new private folder under
+  `~/CalorieTracker/logs/cli_runs/`, which the service makes (mode 700)
+  at its first CLI run, and which is empty again after each run. A
+  folder that a run left because the service was killed during it goes
+  with a later run once it is an hour old. The CLI reads settings from
+  its working folder, and instructions, skills and MCP servers from
+  that folder and from every folder above it
+  ([SERVER.md](SERVER.md#how-the-app-uses-this-server)), so no folder
+  from `/` down to that one may be writable by another user. This
+  prints the owner and permissions of each (it opens no file): every
+  line must name `root` or `ubuntu`, with no `w` in the last six
+  characters of its permissions (`drwxr-xr-x` or `drwxr-x---` are
+  fine).
+
+  ```bash
+  sudo stat -c '%U %A %n' / /home /home/ubuntu /home/ubuntu/CalorieTracker /home/ubuntu/CalorieTracker/logs
+  ```
+
+  The service also turns the CLI's auto memory off for its runs
+  (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`). With it on, the CLI made an
+  empty folder under `~/.claude/projects/` of the service's user for
+  each run, because each run has a new folder.
 
 ## On the Mac
 

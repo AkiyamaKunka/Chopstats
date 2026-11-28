@@ -497,3 +497,33 @@ def test_runs_have_auto_memory_off():
     for backend in ("claude", "glm", "doubao"):
         assert claude_analyzer._cli_env(backend)[
             "CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+
+
+# ─── What the guides say ──────────────────────────────────────────────
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _flat(*parts):
+    return " ".join(ROOT.joinpath(*parts).read_text(encoding="utf-8").split())
+
+
+def test_the_guides_state_the_folder_and_the_numbers_the_code_uses():
+    """An owner checks the folder's parents from the deploy guide, not from
+    the code: the folder, the hour after which a leftover goes and the
+    auto-memory knob must be the code's. (conftest moves CLI_RUNS_DIR for
+    every test, so the code's own value is read from its source.)"""
+    source = ROOT.joinpath("claude_analyzer.py").read_text(encoding="utf-8")
+    assert ('CLI_RUNS_DIR = Path.home() / "CalorieTracker" / "logs" / '
+            '"cli_runs"\n') in source
+    server, deploy = _flat("docs", "SERVER.md"), _flat("docs", "SERVER_DEPLOY.md")
+    for text in (server, deploy):
+        assert "`~/CalorieTracker/logs/cli_runs/`" in text
+        assert "(mode 700)" in text
+    assert claude_analyzer.CLI_RUN_STALE_SECONDS == 3600
+    assert "once it is an hour old" in deploy
+    assert "`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`" in deploy
+    # The check prints the folders from / down to the one the runs go in.
+    assert ("sudo stat -c '%U %A %n' / /home /home/ubuntu "
+            "/home/ubuntu/CalorieTracker /home/ubuntu/CalorieTracker/logs"
+            ) in deploy
