@@ -545,12 +545,20 @@ def test_documented_enabled_spellings_enable(monkeypatch, value):
 # (CLI 2.1.210): --input-format stream-json ERRORS unless the output format
 # matches, --verbose is required for stream output with -p, and --tools ""
 # forbids tool turns so the answer must land in turn one.
+#
+# --no-session-persistence joined it on 2026-11-28: without it the CLI
+# saves every run, prompt and photo, as a transcript on the server's disk
+# (claude_analyzer.NO_SESSION_FLAG; tests/test_no_session_transcripts.py).
+# The production VM had passed it through CLAUDE_ANALYZER_EXTRA_FLAGS
+# already. claude 2.1.233 reads it after --tools "" as a flag of its own:
+# the init event still lists no tools, and no transcript is written.
 STREAM_BASE_CMD = [
     "/usr/local/bin/claude", "-p",
     "--input-format", "stream-json",
     "--output-format", "stream-json",
     "--verbose",
     "--tools", "",
+    "--no-session-persistence",
 ]
 
 
@@ -1813,8 +1821,12 @@ def test_extra_flags_env_appended_shlex_split(monkeypatch):
 
     assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
     cmd = calls[0]
-    assert cmd[-4:] == ["--strict-mcp-config", "--no-session-persistence",
-                        "--note", "two words"]          # shlex: quoted arg stays one element
+    # shlex: the quoted arg stays one element. The operator's
+    # --no-session-persistence is not among the extra flags any more: since
+    # 2026-11-28 the server passes it on every run itself, and drops the
+    # copy instead of passing it twice (tests/test_no_session_transcripts.py).
+    assert cmd[-3:] == ["--strict-mcp-config", "--note", "two words"]
+    assert cmd.count("--no-session-persistence") == 1
 
 
 def test_extra_flags_absent_or_malformed_add_nothing(monkeypatch):
@@ -1823,12 +1835,14 @@ def test_extra_flags_absent_or_malformed_add_nothing(monkeypatch):
     monkeypatch.delenv("CLAUDE_ANALYZER_MODEL", raising=False)
     calls = _fake_run(monkeypatch, stdout=_envelope(json.dumps(GOOD_ANALYSIS)))
     assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
-    assert calls[0][-2:] == ["--tools", ""]   # stream base argv unchanged
+    # The stream base argv, then only the flag every analysis run passes
+    # since 2026-11-28 (it depends on no knob): no extra flag.
+    assert calls[0][-3:] == ["--tools", "", "--no-session-persistence"]
 
     # Unbalanced quote: degrade to no extra flags, never fail the photo.
     monkeypatch.setenv("CLAUDE_ANALYZER_EXTRA_FLAGS", '--broken "unclosed')
     assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
-    assert calls[1][-2:] == ["--tools", ""]
+    assert calls[1][-3:] == ["--tools", "", "--no-session-persistence"]
 
 
 def test_success_log_includes_wall_and_envelope_durations(monkeypatch, caplog):

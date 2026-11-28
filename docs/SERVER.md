@@ -360,6 +360,10 @@ Ignored local data:
 
 Keep backups of `meals.db`, `logs/failed_uploads/`, and reports separately if you care about the data. The app exports its own database to a JSON file (Settings → Export) and can merge one back (Settings → Import), which is how you move to a new phone.
 
+No analysis run leaves a session file of the Claude Code CLI behind. The server passes `--no-session-persistence` on every analysis run (photos, leftover photos and text, on all three plans), as the restaurant lookup always did. Without it, `claude -p` saves each run as a session file under `~/.claude/projects/` of the user the server runs as: the prompt, the photo and the reply, kept until someone deletes them or the CLI's own cleanup does (its `cleanupPeriodDays` setting, 30 days by default). A copy of the flag in `CLAUDE_ANALYZER_EXTRA_FLAGS` is dropped, so the CLI gets it once. The CLI must know the flag ([SERVER_DEPLOY.md](SERVER_DEPLOY.md#no-session-files-of-analysis-runs)).
+
+Two kinds of run need the photo in a file, because the CLI reads it from one: a GLM photo or leftover (Zhipu's vision server reads a local file) and the Read-file path (Telegram and `/upload` photos only, never an app request). Python's `tempfile` makes each such file with mode 600, readable by the server's user only, and the run deletes it in a `finally`, whether it worked or not. A GLM run also works in a new folder of its own in the system's temporary directory, mode 700, which goes with everything in it; its MCP config, which holds the plan key, is a mode-600 file outside that folder and goes at the same time. Only when the server process itself is killed during a run does such a file stay behind, until the system clears its temporary directory.
+
 
 ## How the app uses this server
 
@@ -393,6 +397,7 @@ The security shape is deliberate:
 - Every CLI run works in a new folder of its own under `~/CalorieTracker/logs/cli_runs/`, which only the server's user can open (mode 700), and the folder goes with everything in it when the run ends: photo, leftover and text runs, restaurant lookups and the Connect Claude sign-in. A photo copy that a run needs as a file is made in that folder. This matters because the CLI reads files from where it starts and, run headless, asks no one first: the settings in `.claude/` of its working folder (their hooks run commands), and `CLAUDE.md`, `.claude/` skills, commands and agents and `.mcp.json` servers from that folder and from every folder above it. So `~/CalorieTracker` and the folders above it must be writable only by the server's user and root ([check](SERVER_DEPLOY.md#before-you-start)). Until 2026-11-28 a Telegram or `/upload` photo that took the Read-file path, the one run with the CLI's Read tool, ran in the system's temporary directory (`/tmp` on Linux), where any local user could plant such a file.
 - Replies carry an `analyzed_by` receipt and the app refuses a mismatch, so the wrong plan can never silently pay.
 - When the subscription token expires, the app drives the server's official OAuth re-connect from the phone. The secret never travels.
+- The CLI saves no transcript of an analysis: the server passes `--no-session-persistence` on every analysis run, so no photo or request stays in the CLI's session files ([Runtime Data](#runtime-data)).
 
 For the Claude route you can pick the analysis model (fable, opus, sonnet or haiku) and the thinking effort (low, medium or high) per request, from the phone.
 

@@ -499,29 +499,32 @@ def _api_view_docstring(name):
 
 
 def test_the_guides_promise_no_meal_row_not_nothing_on_disk(monkeypatch):
-    """An app analysis does leave files on the server, so the endpoints'
-    contract is "no meal row, no ledger entry", and "nothing on disk" is
-    said of the answer memo alone (review 2026-11-28). The two reasons, as
-    the code has them:
+    """An app analysis still writes to the server's disk, so the
+    endpoints' contract is "no meal row, no ledger entry", and "nothing on
+    disk" is said of the answer memo alone (review 2026-11-28). Pinned
+    here, as the code has it: the GLM path writes the photo to a temp file
+    for its run. (The CLI also makes an empty folder under
+    ~/.claude/projects for each new working directory, a GLM run's among
+    them, which holds no session file: claude 2.1.233, checked offline on
+    2026-11-28.)
 
-      * by default the photo, leftover and text runs start the CLI
-        without --no-session-persistence, which of the analyzer's own
-        argvs only the lookup's has (a server can add it to the others
-        through CLAUDE_ANALYZER_EXTRA_FLAGS); without it the CLI saves
-        each session to disk (claude --help), and a photo run's session
-        holds the prompt and the photo;
-      * the GLM path writes the photo to a temp file for its run.
+    Until #121 (2026-11-28) there was a second reason: the photo, leftover
+    and text runs started the CLI without --no-session-persistence unless
+    .env added it, and without the flag the CLI saves each session, the
+    prompt and the photo, to disk. Every analysis run passes it since, so
+    the pin of a stream argv without it went
+    (tests/test_no_session_transcripts.py pins every analysis argv with
+    it).
 
-    When neither holds any more, this pin changes with the guides."""
+    When the temp file goes too, this pin changes with the guides."""
     seen = []
 
     def run(cmd, **kwargs):
         seen.append(cmd)
-        if "--mcp-config" in cmd:
-            path = re.search(r"image file at (\S+), then answer",
-                             cmd[2]).group(1)
-            with open(path, "rb") as f:
-                seen.append(f.read())
+        path = re.search(r"image file at (\S+), then answer",
+                         cmd[2]).group(1)
+        with open(path, "rb") as f:
+            seen.append(f.read())
         return type("Proc", (), {"returncode": 1, "stdout": "",
                                  "stderr": ""})()
 
@@ -532,15 +535,9 @@ def test_the_guides_promise_no_meal_row_not_nothing_on_disk(monkeypatch):
                         lambda: "/usr/local/bin/npx")
     monkeypatch.setattr(claude_analyzer.subprocess, "run", run)
     photo = b"\xff\xd8\xff" + b"a photo"
-    claude_analyzer._attempt_stream("/usr/local/bin/claude", photo, {}, 0.0,
-                                    "the prompt")
     claude_analyzer._attempt_glm_vision("/usr/local/bin/claude", photo, {},
                                         0.0, "the prompt")
-    stream, glm, glm_file = seen
-    assert "--input-format" in stream
-    assert "--no-session-persistence" not in stream
-    assert "--no-session-persistence" in claude_analyzer.build_lookup_argv(
-        "claude", "{}", "sonnet")
+    glm, glm_file = seen
     assert "--mcp-config" in glm and glm_file == photo
 
     server = _flat(_read("docs", "SERVER.md"))
