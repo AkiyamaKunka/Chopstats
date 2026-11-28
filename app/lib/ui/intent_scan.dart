@@ -193,9 +193,12 @@ BackgroundRunSummary summaryOfShortcutsNote(ShortcutsRunNote note) =>
 /// A run record Shortcuts started, as a summary to build its line from:
 /// the set-up page's fallback for a run that wrote no note (iOS ended it
 /// before it answered; the trial build of 2026-11-28). A record keeps
-/// fewer counts than a note: leftovers count as photos checked, and a run
-/// that never finished says it ran out of time unless it had logged a
-/// meal by then.
+/// fewer counts than a note: its saved count does not tell a new meal
+/// from leftovers deducted from one, so both count as meals logged; every
+/// photo it left for later counts as waiting, one an earlier run had
+/// checked among them; and a run that never finished says it ran out of
+/// time unless it had logged a meal by then. (Review, 2026-11-28: this
+/// said leftovers counted as photos checked.)
 BackgroundRunSummary summaryOfShortcutsRecord(BackgroundRunRecord r) {
   if (!r.finished) {
     return BackgroundRunSummary(

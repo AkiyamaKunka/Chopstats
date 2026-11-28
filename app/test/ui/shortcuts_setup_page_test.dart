@@ -73,10 +73,13 @@ void main() {
             'photo, so a new photo waits until you open Chopstats or iOS '
             'gives it a short background turn, which can be hours later.'),
         findsOneWidget);
+    // Review, 2026-11-28: it said "new photos are checked right after you
+    // take them", more than a 30-second run of one photo can promise.
     expect(
         find.text('Check new photos is an action Chopstats adds to the '
             'Shortcuts app. An automation can run it each time you close the '
-            'Camera, so new photos are checked right after you take them. It '
+            'Camera, and each run checks the photo you just took first, '
+            'without waiting for iOS to give Chopstats a background turn. It '
             'sends the same photos Watch Camera Roll already sends, to the '
             'same AI service, only sooner.'),
         findsOneWidget);
@@ -124,7 +127,10 @@ void main() {
       '选择「立即运行」，然后轻点「下一步」。',
       '在列表里轻点「筷拍」（也可以搜索），再轻点「检查新照片」。自动化就保存好了。',
     ]);
-    expect(find.textContaining('「检查新照片」是筷拍添加到「快捷指令」App 里的一个操作'),
+    expect(
+        find.text('「检查新照片」是筷拍添加到「快捷指令」App 里的一个操作。用一个自动化在你每次'
+            '关闭「相机」时运行它，每次运行都会先检查刚拍的照片，不用等 iOS 给筷拍后台时间。'
+            '它发送的照片和「监控相册」本来就会发送的一样，发给同一个 AI 服务，只是更早。'),
         findsOneWidget);
     expect(find.text('这是可选的，不设置的话筷拍照常工作。'), findsOneWidget);
     expect(find.text('可选：在固定时间检查'), findsOneWidget);
@@ -140,8 +146,11 @@ void main() {
       'Open the Shortcuts app, tap +, then Add Action, and add Check new '
           'photos from Chopstats.',
       'Tap Edit, then Automation, and choose App: Camera, Is Closed.',
+      // Review, 2026-11-28: and the note Apple's guide gives with it.
       'To let it run without asking, tap Edit, then the Info button, then '
-          'Privacy, and turn on Allow Running When Locked.',
+          'Privacy, and turn on Allow Running When Locked. Apple\'s guide '
+          'adds that some actions may also need to be set to run '
+          'automatically.',
       'Tap Done.',
     ]);
     expect(find.text('Tap App.'), findsNothing);
@@ -152,20 +161,34 @@ void main() {
     expect(_steps(tester), [
       '打开「快捷指令」App，轻点「+」，再轻点「添加操作」，添加筷拍的「检查新照片」。',
       '轻点「编辑」，然后轻点「自动化」，选择「App」：「相机」，「已关闭」。',
-      '要让它不经询问就运行：轻点「编辑」，再轻点信息按钮，进入隐私设置，打开锁定时也允许运行的开关。',
+      '要让它不经询问就运行：轻点「编辑」，再轻点信息按钮，进入隐私设置，打开锁定时也允许运行的开关。'
+          'Apple 的使用手册还提到，有些操作可能也要单独设为自动运行。',
       '轻点「完成」。',
     ]);
   });
 
-  testWidgets('iOS 16 to 18: the iOS 26 steps, and that a few names differ',
+  // Review, 2026-11-28: "a few of these names differ" understated iOS 16
+  // to 18, whose flow Apple's guide gives differently (Create Personal
+  // Automation, Add Action, Next, Done; Ask Before Running). Its labels in
+  // both languages are Apple's (the iOS 16 guide, English and Chinese).
+  testWidgets('iOS 16 to 18: the iOS 26 steps, and how those versions differ',
       (tester) async {
     await pumpApp(tester, _page(_ios17), size: const Size(390, 3000));
     expect(_steps(tester), hasLength(7));
-    expect(find.text('On iOS 18 and earlier, a few of these names differ.'),
+    expect(
+        find.text('These steps are from iOS 26. On iOS 16 to 18 some screens '
+            "and names differ. Apple's guide for those versions: tap Create "
+            'Personal Automation, add the action with Add Action, then tap '
+            'Next and Done; to let it run without asking, open the automation '
+            'and turn off Ask Before Running.'),
         findsOneWidget);
     await pumpApp(tester, _page(_ios17),
         size: const Size(390, 3000), locale: const Locale('zh'));
-    expect(find.text(zh.shortcutsStepsOlderIos), findsOneWidget);
+    expect(
+        find.text('这些步骤来自 iOS 26。iOS 16 到 18 上有些界面和名称不同。Apple 使用手册对这些版本的'
+            '说明是：轻点「创建个人自动化」，用「添加操作」添加这个操作，再轻点「下一步」和「完成」；'
+            '要让它不经询问就运行，打开这个自动化并关闭「运行前询问」。'),
+        findsOneWidget);
   });
 
   group('the status', () {

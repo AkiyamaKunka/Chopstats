@@ -145,7 +145,10 @@ other photos, so a short visit reaches a photographed meal sooner. And an
 iPhone background run first takes the photos of the last 15 minutes: with
 them, that day's camera photos not checked yet, in the order they were taken,
 then the recent screenshots, so a meal photo still goes before its leftovers
-photo. A meal that exists only as a screenshot (an order confirmation) is
+photo. Ahead of them, for at most 3 seconds, it re-reads the photos of the
+hour behind its watermark that no meal names; earlier runs checked them, so
+the ledger answers each with no model call, and the run's watermark can then
+move past the photos it checked. A meal that exists only as a screenshot (an order confirmation) is
 therefore logged after that day's photos, and leftovers photographed after it
 and checked in the same visit are logged as a meal of their own.
 
@@ -195,7 +198,8 @@ The action's path:
    entry point, with the plugins every engine of the app gets. It destroys
    the engine before the intent answers: after Dart's answer, at a 25 s
    backstop, or when iOS cancels the action. A request during a run waits for
-   one follow-up run; any more answer "busy".
+   one follow-up run, which starts nothing if Chopstats came to the screen
+   meanwhile; any more answer "busy".
 3. **The entry point**, `checkNewPhotosMain` in `app/lib/ui/intent_scan.dart`.
    It runs the scan with the Shortcuts trigger and answers on
    `dev.calorietracker/intentscan` with the meals logged and one line in the
@@ -209,9 +213,14 @@ The action's path:
 
 Its limits are those of a background turn. Photos are offered only in the
 first 15 s, and the run ends 22 s after the top of `perform()`, so a run
-usually sends one photo to a self-hosted server (10 to 15 s per analysis). A
-run that finds another background run begun under 25 s ago, or the action's
-engine running, does nothing and writes nothing. Apple does not document
+usually sends one photo to a self-hosted server (10 to 15 s per analysis).
+The runner keeps the action's runs one at a time and waits for a refresh run
+that is still going. A refresh run that finds the action's engine running, or
+another background run begun under 25 s ago and not finished, does nothing;
+it writes only a note that it skipped (`background.refresh_skipped_iso`),
+which tells the runner that it is over. A run the action started that stops
+because Chopstats came to the screen says so in its entry, and the open app
+checks the rest. Apple does not document
 whether the Camera-closed trigger fires after the Lock Screen camera on a
 locked phone, nor whether iOS relaunches a swiped-away app for the action:
 `docs/RELEASING.md` lists the real-phone checks. The action adds no background

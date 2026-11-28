@@ -6478,10 +6478,10 @@ abstract class AppLocalizations {
   /// **'iPhone does not let Chopstats start when you take a photo, so a new photo waits until you open Chopstats or iOS gives it a short background turn, which can be hours later.'**
   String get shortcutsIntroWhy;
 
-  /// Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its second paragraph: what the action and the automation do, and that they send nothing new.
+  /// Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its second paragraph: what the action and the automation do, and that they send nothing new. It promises no time: each run has about 30 seconds, often one photo on the user's own server (review, 2026-11-28: it said new photos are checked right after you take them).
   ///
   /// In en, this message translates to:
-  /// **'{action} is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, so new photos are checked right after you take them. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.'**
+  /// **'{action} is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, and each run checks the photo you just took first, without waiting for iOS to give Chopstats a background turn. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.'**
   String shortcutsIntroWhat(String action);
 
   /// Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its third paragraph.
@@ -6562,10 +6562,10 @@ abstract class AppLocalizations {
   /// **'Tap Chopstats in the list (or search for it), then tap {action}. The automation is saved.'**
   String shortcutsStepAction(String action);
 
-  /// Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Under the iOS 26 steps, on iOS 16 to 18, whose Shortcuts app was not read.
+  /// Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Under the iOS 26 steps, on iOS 16 to 18, whose Shortcuts app was not read: the flow Apple's Shortcuts User Guide gives for iOS 16, 17 and 18 (Create Personal Automation, Add Action, Next, Done; Ask Before Running), with Apple's labels (review, 2026-11-28: it said only that a few names differ).
   ///
   /// In en, this message translates to:
-  /// **'On iOS 18 and earlier, a few of these names differ.'**
+  /// **'These steps are from iOS 26. On iOS 16 to 18 some screens and names differ. Apple\'s guide for those versions: tap Create Personal Automation, add the action with Add Action, then tap Next and Done; to let it run without asking, open the automation and turn off Ask Before Running.'**
   String get shortcutsStepsOlderIos;
 
   /// One numbered step for iOS 27 and later, where automations are added inside a shortcut. The English labels are from Apple's Shortcuts User Guide for iOS 27; where the Chinese label could not be read, the step describes the control instead of quoting it. Step 1: a new shortcut with the action.
@@ -6580,10 +6580,10 @@ abstract class AppLocalizations {
   /// **'Tap Edit, then Automation, and choose App: Camera, Is Closed.'**
   String get shortcutsStep27Trigger;
 
-  /// One numbered step for iOS 27 and later, where automations are added inside a shortcut. The English labels are from Apple's Shortcuts User Guide for iOS 27; where the Chinese label could not be read, the step describes the control instead of quoting it. Step 3: run without asking (Apple's guide: Edit › Info › Privacy › Allow Running When Locked).
+  /// One numbered step for iOS 27 and later, where automations are added inside a shortcut. The English labels are from Apple's Shortcuts User Guide for iOS 27; where the Chinese label could not be read, the step describes the control instead of quoting it. Step 3: run without asking (Apple's guide: Edit › Info › Privacy › Allow Running When Locked), and that guide's note that individual actions may also need to be set to run automatically (review, 2026-11-28).
   ///
   /// In en, this message translates to:
-  /// **'To let it run without asking, tap Edit, then the Info button, then Privacy, and turn on Allow Running When Locked.'**
+  /// **'To let it run without asking, tap Edit, then the Info button, then Privacy, and turn on Allow Running When Locked. Apple\'s guide adds that some actions may also need to be set to run automatically.'**
   String get shortcutsStep27Ask;
 
   /// One numbered step for iOS 27 and later, where automations are added inside a shortcut. The English labels are from Apple's Shortcuts User Guide for iOS 27; where the Chinese label could not be read, the step describes the control instead of quoting it. Step 4.

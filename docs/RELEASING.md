@@ -2612,7 +2612,11 @@ iPhone (the owner's runs iOS 27.2) answers these, in order:
    sent first.
 7. **Two engines.** Close the Camera and open Chopstats at the same moment:
    no duplicate meal, no two uploads at once in the server's journal, and
-   the meal shows in the open app within seconds.
+   the meal shows in the open app within seconds. Close the Camera twice
+   within a few seconds, then open Chopstats: the run going starts no
+   further photo (its entry says *Stopped when Chopstats was opened* if
+   photos were left), and the second request, which waited for it, starts
+   nothing and says the open app checks photos itself.
 8. **Guards.** Stop Sharing, Watch Camera Roll off, no key, an `http://`
    server address: nothing reaches the server, and each state has its own
    line in Shortcuts.

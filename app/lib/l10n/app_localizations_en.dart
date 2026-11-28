@@ -4470,7 +4470,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String shortcutsIntroWhat(String action) {
-    return '$action is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, so new photos are checked right after you take them. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.';
+    return '$action is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, and each run checks the photo you just took first, without waiting for iOS to give Chopstats a background turn. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.';
   }
 
   @override
@@ -4523,7 +4523,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shortcutsStepsOlderIos =>
-      'On iOS 18 and earlier, a few of these names differ.';
+      'These steps are from iOS 26. On iOS 16 to 18 some screens and names differ. Apple\'s guide for those versions: tap Create Personal Automation, add the action with Add Action, then tap Next and Done; to let it run without asking, open the automation and turn off Ask Before Running.';
 
   @override
   String shortcutsStep27Action(String action) {
@@ -4536,7 +4536,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shortcutsStep27Ask =>
-      'To let it run without asking, tap Edit, then the Info button, then Privacy, and turn on Allow Running When Locked.';
+      'To let it run without asking, tap Edit, then the Info button, then Privacy, and turn on Allow Running When Locked. Apple\'s guide adds that some actions may also need to be set to run automatically.';
 
   @override
   String get shortcutsStep27Done => 'Tap Done.';

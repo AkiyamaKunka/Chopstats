@@ -264,6 +264,15 @@ void main() {
         checkNewPhotosLine(en, summaryOfShortcutsRecord(record));
     expect(line(r(listed: 2, analyzed: 1, saved: 1, released: 1)),
         'Logged 1 meal. 1 more photo is not checked yet.');
+    // A record's saved count is meals and leftover deductions together:
+    // one deduction reads as a meal logged (review, 2026-11-28: the doc
+    // said leftovers counted as photos checked).
+    expect(summaryOfShortcutsRecord(r(listed: 1, analyzed: 1, saved: 1)).meals,
+        1);
+    // A run the action started that stopped because Chopstats came to the
+    // screen names the open app, from the record too.
+    expect(line(r(listed: 3, analyzed: 1, stop: BackgroundStop.appOpened)),
+        'Chopstats is open now and checks new photos itself.');
     expect(line(r(listed: 3, analyzed: 2, released: 0)),
         'Checked 2 new photos. No meal was logged.');
     expect(line(r(listed: 3, released: 3, stop: BackgroundStop.budget)),

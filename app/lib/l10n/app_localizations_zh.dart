@@ -3929,7 +3929,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String shortcutsIntroWhat(String action) {
-    return '「$action」是筷拍添加到「快捷指令」App 里的一个操作。用一个自动化在你每次关闭「相机」时运行它，照片拍完不久就会检查。它发送的照片和「监控相册」本来就会发送的一样，发给同一个 AI 服务，只是更早。';
+    return '「$action」是筷拍添加到「快捷指令」App 里的一个操作。用一个自动化在你每次关闭「相机」时运行它，每次运行都会先检查刚拍的照片，不用等 iOS 给筷拍后台时间。它发送的照片和「监控相册」本来就会发送的一样，发给同一个 AI 服务，只是更早。';
   }
 
   @override
@@ -3978,7 +3978,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get shortcutsStepsOlderIos => '在 iOS 18 及更早版本上，个别名称有所不同。';
+  String get shortcutsStepsOlderIos =>
+      '这些步骤来自 iOS 26。iOS 16 到 18 上有些界面和名称不同。Apple 使用手册对这些版本的说明是：轻点「创建个人自动化」，用「添加操作」添加这个操作，再轻点「下一步」和「完成」；要让它不经询问就运行，打开这个自动化并关闭「运行前询问」。';
 
   @override
   String shortcutsStep27Action(String action) {
@@ -3990,7 +3991,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get shortcutsStep27Ask =>
-      '要让它不经询问就运行：轻点「编辑」，再轻点信息按钮，进入隐私设置，打开锁定时也允许运行的开关。';
+      '要让它不经询问就运行：轻点「编辑」，再轻点信息按钮，进入隐私设置，打开锁定时也允许运行的开关。Apple 的使用手册还提到，有些操作可能也要单独设为自动运行。';
 
   @override
   String get shortcutsStep27Done => '轻点「完成」。';
