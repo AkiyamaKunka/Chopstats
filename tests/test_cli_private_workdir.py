@@ -439,10 +439,14 @@ def test_the_runs_folder_is_made_private_and_kept_private():
     assert stat.S_IMODE(os.stat(work).st_mode) == 0o700
     claude_analyzer.remove_cli_work_dir(work)
     assert not os.path.exists(work)
-    base.chmod(0o755)  # opened up by hand: closed again by the next run
-    claude_analyzer.remove_cli_work_dir(
-        claude_analyzer.make_cli_work_dir("ct_test_"))
-    assert stat.S_IMODE(base.stat().st_mode) == 0o700
+    # Changed by hand, opened up or closed too far: the next run puts
+    # mode 0700 back, and works.
+    for mode in (0o755, 0o500):
+        base.chmod(mode)
+        work = claude_analyzer.make_cli_work_dir("ct_test_")
+        assert stat.S_IMODE(base.stat().st_mode) == 0o700
+        claude_analyzer.remove_cli_work_dir(work)
+    assert list(base.iterdir()) == []
 
 
 @pytest.mark.parametrize("case", ["a link to a shared folder",

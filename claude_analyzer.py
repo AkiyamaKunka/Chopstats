@@ -628,8 +628,8 @@ def _sweep_stale_cli_work_dirs(base: str) -> None:
 
 def make_cli_work_dir(prefix: str) -> str:
     """A new private folder for one CLI run: made by mkdtemp (mode 0700)
-    in CLI_RUNS_DIR, which is made (0700) when it is missing. Folders an
-    earlier, killed server left there go first.
+    in CLI_RUNS_DIR, which is made when it is missing and kept at mode
+    0700. Folders an earlier, killed server left there go first.
 
     Raises OSError when either cannot be made, or when CLI_RUNS_DIR is
     not a folder of this user (a symlink, another owner): the run must
@@ -640,7 +640,7 @@ def make_cli_work_dir(prefix: str) -> str:
     st = os.lstat(base)
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
         raise OSError(f"{base} is not a folder of this user")
-    if stat.S_IMODE(st.st_mode) & 0o077:
+    if stat.S_IMODE(st.st_mode) != 0o700:
         os.chmod(base, 0o700)
     _sweep_stale_cli_work_dirs(base)
     return tempfile.mkdtemp(prefix=prefix, dir=base)
@@ -918,7 +918,8 @@ def _attempt_stream(
     _append_model_and_extra_flags(cmd, backend, model=model, effort=effort)
     try:
         # A folder of its own, even with no file to put there: the run
-        # used to inherit the service's working directory (CLI_RUNS_DIR).
+        # used to inherit the service's working directory (see
+        # CLI_RUNS_DIR).
         with _cli_work_dir("ct_stream_") as work_dir:
             proc = subprocess.run(
                 cmd,
@@ -1427,8 +1428,8 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         cmd = [cli, "-p", "--output-format", "json", "--tools", ""]
         _append_model_and_extra_flags(cmd, backend, model=model,
                                       effort=effort)
-        # Its own folder, as every CLI run (CLI_RUNS_DIR): it used to
-        # inherit the service's working directory.
+        # A folder of its own, as every CLI run (see CLI_RUNS_DIR): it
+        # used to inherit the service's working directory.
         with _cli_work_dir("ct_text_") as work_dir:
             proc = subprocess.run(
                 cmd,
@@ -2280,11 +2281,11 @@ def lookup_restaurant(
     proc = None
     try:
         try:
-            # Under CLI_RUNS_DIR like every CLI run; it was a fresh folder
-            # in the system's temporary directory, safe under --safe-mode
-            # (which loads nothing from the folders above it) but not
-            # needed there. A folder that cannot be made is a CLI that
-            # cannot start.
+            # Under CLI_RUNS_DIR like every CLI run. Its fresh folder in
+            # the system's temporary directory was safe already, since
+            # --safe-mode loads nothing from the folders above it; one
+            # place for every run is simpler to check. A folder that
+            # cannot be made is a CLI that cannot start.
             work_dir = make_cli_work_dir("ct_lookup_")
             proc = subprocess.Popen(
                 build_lookup_argv(cli, schema_json, model or lookup_model()),
