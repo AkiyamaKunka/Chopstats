@@ -1,6 +1,6 @@
 # Chopstats · 筷拍 — Privacy Policy
 
-Effective date: 2026-11-24
+Effective date: 2026-11-28
 
 [English](#english) · [中文](#中文)
 
@@ -137,6 +137,18 @@ HTTPS connection.
   are still sent. From version 1.7.1, on Android, which has no such check,
   that switch is off until you turn it on. (Earlier versions on Android
   had it on until you turned it off.)
+
+**Shortcuts and Siri (iPhone).** On iOS 16 and later, Chopstats offers a
+**Check new photos** action that the Shortcuts app, Siri, Spotlight and
+the Action button can run, for example from an automation you add
+yourself that runs it each time you close the Camera (Settings › Photos ›
+Shortcuts automation says how; it is optional). It sends the same photos
+Watch Camera Roll sends, to the same AI recipient, under the same consent
+and the same rules, only sooner and without the app on screen. It sends
+nothing while Watch Camera Roll is off or sharing with that recipient is
+stopped. Shortcuts (and Siri, when it speaks the answer) receives only
+the number of meals logged and one line of text saying what the check
+did, never a photo or a food name. Nothing goes to the developer.
 
 **What is sent with a photo:**
 
@@ -458,6 +470,8 @@ date. Questions: see *Who we are* above, or open an issue at
 - 你手动选择或分享到应用里的照片。
 - 仅当你打开「**监控相册**」时：相册里的每一张新照片，以及开启那一刻回溯窗口内（默认最近 2 天，可在设置里调整）已经拍下的照片，包括不是食物的照片——由 AI 判断照片是否为食物，非食物照片不会被记录。
 - Meta AI App 导入相册的 **Meta 眼镜**照片，与相机照片同等对待，遵循同样的「监控相册」规则。应用在手机上根据文件名、Meta AI App 存放它们的相簿，或照片里记录的相机型号识别这些照片。在 iPhone 上，只要苹果系统自带的图像分类器能够运行，每一张都会先由它在手机上检查一遍，它认为不含食物的照片不会被发送；如果检查无法进行（分类器不可用、出错或耗时过长），这张照片就和普通相机照片一样处理，会发送给 AI。「**包括 Meta 眼镜拍的照片**」（设置 › 照片）可以关闭对这类照片的自动记录；你手动选择或分享的照片仍会发送。从 1.7.1 版本起，由于 Android 上没有这项检查，这个开关在 Android 上默认关闭，需要时可以自己打开。（更早的版本在 Android 上默认打开。）
+
+**「快捷指令」与 Siri（iPhone）**：在 iOS 16 及更高版本上，筷拍提供一个「**检查新照片**」操作，「快捷指令」App、Siri、聚焦搜索和操作按钮都可以运行它，例如你自己添加的、在每次关闭「相机」时运行它的自动化（设置 › 照片 › 「快捷指令」自动化 里说明了怎样添加；这是可选的）。它发送的照片和「监控相册」发送的一样，发给同一个 AI 接收方，遵循同样的同意和规则，只是更早，而且不需要打开应用。「监控相册」关闭时，或已停止向该接收方发送时，它什么都不发送。「快捷指令」（以及朗读结果的 Siri）只会收到记录了几餐，以及一行说明检查结果的文字，绝不会收到照片或食物名称。不会有任何内容发给开发者。
 
 **随照片一起发送的内容：**
 

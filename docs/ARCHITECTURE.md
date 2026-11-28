@@ -139,12 +139,15 @@ fallback and the repair path.
 
 The automatic path can only match a meal that is already logged when the
 leftovers photo is checked. Scans check photos in the order they were taken,
-with one exception: the app's catch-up (at launch and on a return to the app)
+with two exceptions. The app's catch-up (at launch and on a return to the app)
 starts with the newest day, and within that day checks screenshots after the
-other photos, so a short visit reaches a photographed meal sooner. A meal that
-exists only as a screenshot (an order confirmation) is therefore logged after
-that day's photos, and leftovers photographed after it and checked in the same
-visit are logged as a meal of their own.
+other photos, so a short visit reaches a photographed meal sooner. And an
+iPhone background run first takes the photos of the last 15 minutes: with
+them, that day's camera photos not checked yet, in the order they were taken,
+then the recent screenshots, so a meal photo still goes before its leftovers
+photo. A meal that exists only as a screenshot (an order confirmation) is
+therefore logged after that day's photos, and leftovers photographed after it
+and checked in the same visit are logged as a meal of their own.
 
 ### Today and History
 
@@ -164,6 +167,55 @@ server unreachable or busy, a rate limit), the row says how many are not
 checked yet and why, with Retry, which starts the catch-up again. A photo that
 is not food is a photo checked and says nothing. The row is fed by
 `app/lib/services/photo/scan_status.dart`.
+
+### On iPhone: background turns and Check new photos
+
+iOS has no public way to wake an app when a photo is taken. On iPhone the
+automatic scan reads new photos in three cases:
+
+- while the app is open: the catch-up at launch and on each return, and the
+  live watcher;
+- in a background turn iOS gives the app (Background App Refresh, one
+  `BGAppRefreshTask` through workmanager): about 30 seconds, at a time iOS
+  picks, which can be hours apart;
+- when Shortcuts runs the **Check new photos** action (iOS 16 and later).
+
+The action's path:
+
+1. **The intent**, `CheckNewPhotosIntent` in
+   `app/ios/Runner/CheckNewPhotosIntent.swift`. It is allowed on a locked phone
+   and never opens the app. Shortcuts, Siri, Spotlight and the Action button
+   can run it with no set-up (an App Shortcut), and an automation the user adds
+   in the Shortcuts app can run it when the Camera closes. Settings › Photos ›
+   Shortcuts automation says how, and when Shortcuts last ran it. The intent
+   answers at once with its own line when Chopstats is on screen, before the
+   first unlock after a restart, and before the app was ever opened.
+2. **The runner**, `HeadlessScanRunner.swift`. One run at a time per process.
+   It creates a Flutter engine with no UI on the main thread, at a named Dart
+   entry point, with the plugins every engine of the app gets. It destroys
+   the engine before the intent answers: after Dart's answer, at a 25 s
+   backstop, or when iOS cancels the action. A request during a run waits for
+   one follow-up run; any more answer "busy".
+3. **The entry point**, `checkNewPhotosMain` in `app/lib/ui/intent_scan.dart`.
+   It runs the scan with the Shortcuts trigger and answers on
+   `dev.calorietracker/intentscan` with the meals logged and one line in the
+   app's language. It keeps that answer for Settings too
+   (`background.shortcuts_last_v1`, `services/photo/shortcuts_runs.dart`).
+4. **The run**, `runBackgroundScan` in `app/lib/ui/background_glue.dart`: the
+   same scan iOS's own turns run, with the same guards (Watch Camera Roll, an
+   AI service set up, an `https://` own-server address, a pause, the consent
+   to send, photo access) and the same consent check before each send. Its
+   entry in Recent background scans says "Started by Shortcuts".
+
+Its limits are those of a background turn. Photos are offered only in the
+first 15 s, and the run ends 22 s after the top of `perform()`, so a run
+usually sends one photo to a self-hosted server (10 to 15 s per analysis). A
+run that finds another background run begun under 25 s ago, or the action's
+engine running, does nothing and writes nothing. Apple does not document
+whether the Camera-closed trigger fires after the Lock Screen camera on a
+locked phone, nor whether iOS relaunches a swiped-away app for the action:
+`docs/RELEASING.md` lists the real-phone checks. The action adds no background
+mode, no entitlement and no target.
 
 ### Tests and CI
 

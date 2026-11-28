@@ -757,3 +757,47 @@ def test_deleting_your_data_says_how_a_key_saved_without_its_server_goes():
     # Said with the Server upload key, where the policy says to clear it.
     assert en_del.index("Server upload key") < en_del.index("Remove this key")
     assert zh_del.index("服务器上传密钥") < zh_del.index("删除此密钥")
+
+
+def test_check_new_photos_sends_what_watch_camera_roll_sends_only_sooner():
+    """The Check new photos action (iPhone, 2026-11-28) runs the background
+    photo scan when Shortcuts runs it, for example from an automation the
+    user adds that runs it when the Camera closes. The policy says, in both
+    halves: the same photos Watch Camera Roll sends, to the same recipient,
+    under the same consent, only sooner and without the app on screen;
+    nothing while Watch Camera Roll is off or sharing is stopped; Shortcuts
+    gets a count and one line, never a photo or a food name; nothing goes
+    to the developer. The action and the Settings row are named as the app
+    names them."""
+    en, zh = map(_flat, _policy_halves())
+    ena, zha = _arb("en"), _arb("zh")
+    assert ena["checkPhotosActionName"] == "Check new photos"
+    assert zha["checkPhotosActionName"] == "检查新照片"
+    assert ("**Shortcuts and Siri (iPhone).** On iOS 16 and later, Chopstats "
+            "offers a **%s** action" % ena["checkPhotosActionName"]) in en
+    assert "Settings › Photos › %s" % ena["shortcutsTitle"] in en
+    for needle in (
+            "It sends the same photos Watch Camera Roll sends, to the same AI "
+            "recipient, under the same consent and the same rules, only "
+            "sooner and without the app on screen.",
+            "It sends nothing while Watch Camera Roll is off or sharing with "
+            "that recipient is stopped.",
+            "never a photo or a food name",
+            "Nothing goes to the developer."):
+        assert needle in en, needle
+    assert ("**「快捷指令」与 Siri（iPhone）**：在 iOS 16 及更高版本上，筷拍提供一个"
+            "「**%s**」操作" % zha["checkPhotosActionName"]) in zh
+    assert "设置 › 照片 › %s" % zha["shortcutsTitle"] in zh
+    for needle in (
+            "它发送的照片和「监控相册」发送的一样，发给同一个 AI 接收方，"
+            "遵循同样的同意和规则，只是更早，而且不需要打开应用。",
+            "「监控相册」关闭时，或已停止向该接收方发送时，它什么都不发送。",
+            "绝不会收到照片或食物名称",
+            "不会有任何内容发给开发者。"):
+        assert needle in zh, needle
+    # Said where the policy says which photos are sent, in both halves.
+    assert en.index("**Which photos are sent:**") < en.index(
+        "**Shortcuts and Siri (iPhone).**") < en.index(
+        "**What is sent with a photo:**")
+    assert zh.index("**哪些照片会被发送：**") < zh.index(
+        "**「快捷指令」与 Siri（iPhone）**") < zh.index("**随照片一起发送的内容：**")
