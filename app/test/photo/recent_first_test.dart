@@ -16,6 +16,8 @@
 //     that hour is, and a late photo there is sent once, by a later pass;
 //     without the change history, the last pass reads them if the run has
 //     time, and one it has no time for holds the watermark;
+//   - such a run, having read none of those photos, never settles a rescan
+//     by date the late-import cursor owes, and the rescan finds them;
 //   - a watermark never stands on a second one of whose photos was left;
 //   - each image is sent at most once per run, and read once;
 //   - a photo a meal already names is skipped unread, and counted once;
@@ -1041,6 +1043,47 @@ void main() {
       // No photo of its last 15 minutes: the tea photo, oldest first.
       await r.timedRun(at(12, 51));
       expect(r.offered, ['3']);
+      expect(r.watermark, at(12, 30));
+    });
+
+    // Fourth review, 2026-11-28: a run that leaves out the photos at or
+    // before its watermark reads none of them. With that watermark in the
+    // window's first hour the scan was not narrowed, and it was taken for a
+    // read of the whole window: it settled the rescan by date the
+    // late-import cursor owed (its history expired, a full carry, a capped
+    // read), and no background run found the late photo it was owed for.
+    test('a run that leaves out the photos at or before its watermark, that '
+        "watermark in the window's first hour, does not settle a rescan by "
+        'date the late-import cursor owes: the rescan finds the late photo',
+        () async {
+      // The window starts 11-19 00:00 (two days), the watermark 30 minutes
+      // later, so the scan is not narrowed by it.
+      final r = await rig(watermark: at(0, 30, 19));
+      r.modelTakes = const Duration(seconds: 2);
+      r.dao.ledger['hash-3'] = IngestionStatus.skipped;
+      r.analyzer.script[7] = (_) => foodReply('Toast', 250);
+      // Checked at the watermark; and a meal photo taken before it that the
+      // library got late, and that a full carry let go.
+      r.library.assets = [
+        r.photo('checked', 3, at(0, 30, 19)),
+        r.photo('late', 7, at(0, 10, 19)),
+      ];
+      final cursor = await r.startHistory();
+      final owed = at(7);
+      await cursor.store.write(
+          photoChangeCursorDocument,
+          (await cursor.read())!
+              .withRescan(before: owed, requested: owed, at: owed)
+              .toJson(),
+          version: photoChangeCursorVersion);
+      // A Camera close, with time left after the photo just taken.
+      r.add(r.photo('breakfast', 9, at(12, 30)));
+      await r.timedRun(at(12, 31));
+      expect(r.reads.first, 'breakfast', reason: 'the photo just taken first');
+      expect(r.offered, ['9', '7'],
+          reason: 'then the late-import pass, the rescan finding the late '
+              'photo');
+      expect(r.dao.meals.map((m) => m.analysis['meal_description']), ['Toast']);
       expect(r.watermark, at(12, 30));
     });
 

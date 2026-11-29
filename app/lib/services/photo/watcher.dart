@@ -438,8 +438,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   // no late-import pass may offer a photo until it is switched back on.
   bool _everStarted = false;
   // When the latest scan that read the WHOLE lookback window — nothing
-  // left unread or released — started. A rescan the late-import cursor
-  // asked for before then is covered by it.
+  // left out of its listing, left unread or released — started. A rescan
+  // the late-import cursor asked for before then is covered by it.
   DateTime? _windowCoveredFrom;
   // Read this session and released for a retry, not settled since: the
   // late-import pass leaves these to the scans' own retries (and to the
@@ -754,18 +754,22 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     //
     // Such a scan does not list the photos at or before its watermark
     // when the library's change history has started (third review,
-    // 2026-11-28). Each of them had its verdict when the watermark passed
-    // it, or reached the library since, and then the change history
-    // hands it to the late-import pass, whatever its date. Listed, they
-    // came after the photo just taken, met a budget its model call had
-    // used up, and held the watermark where it was; with a new photo at
-    // every Camera close it stayed there all day, and each run read more
-    // of the day's photos again ahead of the photo just taken. So a meal
-    // photo that reached the library late, dated at or before the
-    // watermark (a glasses import), is checked after the photo just
-    // taken: leftovers photographed after it and checked first are logged
+    // 2026-11-28). Each of them was done with when the watermark passed
+    // it (a verdict, or set aside without one: passed over, or a glasses
+    // photo while those are off), or reached the library since, and then
+    // the change history hands it to the late-import pass, whatever its
+    // date. Listed, they came after the photo just taken, met a budget its
+    // model call had used up, and held the watermark where it was; with a
+    // new photo at every Camera close it stayed there all day, and each
+    // run read more of the day's photos again ahead of the photo just
+    // taken. So a meal photo that reached the library late, dated at or
+    // before the watermark (a glasses import), is checked after the photo
+    // just taken, by the late-import pass behind any older photo its carry
+    // holds: leftovers photographed after it and checked first are logged
     // as a meal of their own, as after a meal that exists only as a
-    // screenshot (above), and the Leftovers flow repairs that.
+    // screenshot (above), and the Leftovers flow repairs that. Having read
+    // none of them, such a scan never counts as one of the whole window
+    // (below).
     //
     // With no recent photo, the scan lists and reads its whole window
     // oldest first, as before, so a late meal photo there still goes
@@ -875,7 +879,16 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     if (truncated) throw const BackfillWindowTruncated();
     // The whole configured window, every photo in it read and settled:
     // nothing imported before this scan started can be missing from it.
-    if (lookbackDays <= 0 && !narrowed && tally.complete) {
+    // Not a scan that left out the photos at or before its watermark
+    // (RecentFirst): it read none of them, though with that watermark in
+    // the window's first hour it was not narrowed. Taken for the whole
+    // window, it settled a rescan by date the late-import cursor owed, and
+    // no background run found the late photo the rescan was for (fourth
+    // review, 2026-11-28).
+    if (lookbackDays <= 0 &&
+        !narrowed &&
+        tally.complete &&
+        assets.length == listed.length) {
       final covered = _windowCoveredFrom;
       if (covered == null || scanStart.isAfter(covered)) {
         _windowCoveredFrom = scanStart;

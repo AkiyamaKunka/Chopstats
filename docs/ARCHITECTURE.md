@@ -156,11 +156,15 @@ leftovers are the photo just taken.
 An iPhone background run with a photo of its last 15 minutes does not list
 the photos taken at or before its watermark once the app reads iOS's change
 history (iOS 16 and later). Each of them was checked when the watermark passed
-it, or reached the library later, and the change history hands such a photo
-to the pass for photos that reached the library late, whatever its date. So
-the run reads nothing for the hour behind its watermark, and the watermark
-follows each run however many photos that hour holds. The watermark counts a
-second only once every photo taken in that second was checked. Without the
+it (or set aside unchecked: a photo passed over after too many cut-offs, or a
+glasses photo while those are off), or reached the library later, and the
+change history hands such a photo to the pass for photos that reached the
+library late, whatever its date. So the run reads nothing for the hour behind
+its watermark, and the watermark follows each run however many photos that
+hour holds. The watermark counts a second only once every photo taken in that
+second was checked or set aside. The pass for late photos checks the photos it
+holds oldest first, with the time a run has left after its scan, or in the
+open app, so a late photo waits behind the older ones it holds. Without the
 change history (iOS 15), the run reads the hour behind its watermark after the
 recent photos if it still has time, and a photo it has no time for holds the
 watermark until a later run or the app checks it. A run with no photo of its

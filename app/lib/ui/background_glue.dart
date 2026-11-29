@@ -341,8 +341,8 @@ class RunTally {
   int meals = 0, leftovers = 0, checkedNoMeal = 0;
 
   /// The run's watermark as the scan read it ([RecentFirst.checkedThrough]):
-  /// a photo taken at or before it was checked by an earlier run. Null: no
-  /// watermark, every photo is new.
+  /// an earlier run was done with each photo taken at or before it. Null:
+  /// no watermark, every photo is new.
   DateTime? checkedThrough;
 
   /// Photos of the scan's listing still waiting, as the intake last told
@@ -352,8 +352,10 @@ class RunTally {
   int? _scanWaiting;
   int _scanRetries = 0;
 
-  /// Photos the late-import pass, after the scan, left for later: they are
-  /// in no listing.
+  /// Photos the late-import pass, after the scan, offered and left for a
+  /// retry: they are in no listing. Not the carried photos it never
+  /// offered (no time left, or behind the pass's limit): the pass reports
+  /// no count of those, so the action's line does not count them either.
   int lateLeft = 0;
 
   /// The scan has returned: what comes after is the late-import pass.
@@ -365,8 +367,8 @@ class RunTally {
   /// Photos this run left that a later check gives a verdict: the AI
   /// service busy or out of reach, the deadline, not started in time, not
   /// readable now, held by another engine, or passed over after too many
-  /// cut-offs; plus any photo the late-import pass left for later. Only
-  /// new ones (see the class).
+  /// cut-offs; plus any photo the late-import pass offered and left for a
+  /// retry ([lateLeft]). Only new ones (see the class).
   int get waiting => (_scanWaiting ?? _scanRetries) + lateLeft;
 
   /// [o] for the photo taken at [takenAt] (its creation date, the

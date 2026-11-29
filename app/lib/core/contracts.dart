@@ -1039,32 +1039,36 @@ class CaptureMeta {
 /// With a recent photo, and the library's change history started (the
 /// late-import cursor's document is there), the scan does not list the
 /// photos taken at or before [checkedThrough] (third review, 2026-11-28).
-/// Each of them had its verdict when the watermark passed it (the frontier
-/// rule, which counts a second only once every photo taken in it has one),
-/// or reached the library since: a Meta glasses import, iCloud from
-/// another device, AirDrop. The change history hands that one to the
-/// late-import pass, whatever its date, as it hands over a late photo
-/// dated more than an hour back, which no watermark scan lists. Listed,
-/// the photos of the hour behind the watermark came after the photo just
-/// taken and met a budget its model call (13.5 s on the own server) had
-/// used up. Left unread, they held the watermark where it was: with a new
-/// photo at every Camera close it stayed there all day, and each run read
-/// more of the day's photos again ahead of the photo just taken, until
-/// that photo's model call no longer fitted in the run. (Re-reading that
-/// hour first, for at most 3 s, needed a rule for each way it went wrong.)
+/// Each of them was done with when the watermark passed it, or reached the
+/// library since: a Meta glasses import, iCloud from another device,
+/// AirDrop. (Done with: the frontier rule counts a second only once every
+/// photo taken in it has a verdict, or was set aside without one: passed
+/// over after too many cut-offs, or a glasses photo while those are off.)
+/// The change history hands a late one to the late-import pass, whatever
+/// its date, as it hands over a late photo dated more than an hour back,
+/// which no watermark scan lists. Listed, the photos of the hour behind
+/// the watermark came after the photo just taken and met a budget its
+/// model call (13.5 s on the own server) had used up. Left unread, they
+/// held the watermark where it was: with a new photo at every Camera
+/// close it stayed there all day, and each run read more of the day's
+/// photos again ahead of the photo just taken, until that photo's model
+/// call no longer fitted in the run. (Re-reading that hour first, for at
+/// most 3 s, needed a rule for each way it went wrong.)
 ///
 /// So a meal photo that reached the library late, dated at or before the
 /// watermark, is not in 1: it is checked after the photo just taken, by
-/// the late-import pass, or by a later run with no recent photo while it
-/// is still in that run's window. Leftovers photographed after such a
-/// meal and checked first, as the photo just taken, are logged as a meal
-/// of their own, as after a meal that exists only as a screenshot; the
-/// Leftovers flow repairs that. A photo edited in Photos, or re-dated there
-/// to a time at or before the watermark, is not an insert, so the change
-/// history does not hand it over: a run with a recent photo leaves it to a
-/// later run with none, while it is in that run's window, or to the app's
-/// catch-up over the whole window, which alone reads one dated more than
-/// an hour back.
+/// the late-import pass, behind any older photo the carry still holds
+/// (oldest first, with the time a run has left after its scan, or in the
+/// open app), or by a later run with no recent photo while it is still in
+/// that run's window (fourth review, 2026-11-28). Leftovers photographed
+/// after such a meal and checked first, as the photo just taken, are
+/// logged as a meal of their own, as after a meal that exists only as a
+/// screenshot; the Leftovers flow repairs that. A photo edited in Photos,
+/// or re-dated there to a time at or before the watermark, is not an
+/// insert, so the change history does not hand it over: a run with a
+/// recent photo leaves it to a later run with none, while it is in that
+/// run's window, or to the app's catch-up over the whole window, which
+/// alone reads one dated more than an hour back.
 ///
 /// Without the change history (iOS 15 has none; a cursor not started
 /// yet), the scan lists the hour behind the watermark as before: the last
@@ -1077,9 +1081,10 @@ class RecentFirst {
   /// iosRecentFirstWindow).
   final DateTime since;
 
-  /// The run's watermark: every photo taken at or before it has a verdict
-  /// (the frontier rule) but one the library got late, so none of those
-  /// is a recent photo. Null: no watermark yet.
+  /// The run's watermark: every photo taken at or before it was done with
+  /// (a verdict, or set aside without one: the frontier rule, above) but
+  /// one the library got late, so none of those is a recent photo. Null:
+  /// no watermark yet.
   final DateTime? checkedThrough;
 }
 
