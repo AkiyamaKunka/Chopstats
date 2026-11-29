@@ -663,12 +663,30 @@ def test_folders_a_killed_server_left_go_with_the_next_run():
 
 
 def test_runs_have_auto_memory_off():
-    """With a new folder for each run, the CLI's auto memory made an empty
-    ~/.claude/projects/<folder>/memory for each one (2.1.233, checked
-    offline); the variable turns it off, on every backend."""
+    """The variable turns the CLI's auto memory off, on every backend.
+    With it on, every run's system prompt carried about 13 KB of
+    instructions for memory files that no analysis run can write, and the
+    CLI made ~/.claude/projects/<folder>/memory for each working folder
+    (2.1.233, checked offline)."""
     for backend in ("claude", "glm", "doubao"):
         assert claude_analyzer._cli_env(backend)[
             "CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+
+
+def test_the_code_and_the_guide_say_auto_memory_off_changes_the_input():
+    """Turning auto memory off is not only about folders on disk: it takes
+    the memory instructions out of what every run sends the model. The
+    code's comment and the deploy guide say so, with the sizes measured
+    offline (claude 2.1.233), and no longer that the model loses nothing.
+    """
+    source = ROOT.joinpath("claude_analyzer.py").read_text(encoding="utf-8")
+    deploy = _flat("docs", "SERVER_DEPLOY.md")
+    for text in (" ".join(source.split()), deploy):
+        assert "28,684" in text and "15,462" in text
+        assert "about 13 KB" in text
+    assert "the model loses nothing" not in source
+    assert ("That changes what every photo, leftover, text and GLM run "
+            "sends the model") in deploy
 
 
 # ─── What the guides say ──────────────────────────────────────────────

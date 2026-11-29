@@ -813,10 +813,25 @@ def _cli_run_dir(prefix: str):
 def _cli_env(backend: str = "claude") -> Dict[str, str]:
     # The CLI phones home for updates/telemetry on every run; both knobs
     # shave that off (and are harmless no-ops on CLIs that predate them).
-    # Auto memory goes off too: each run works in a new folder (see
-    # CLI_RUNS_DIR), and with it on, each run left an empty
-    # ~/.claude/projects/<that folder>/memory behind. Its memory folder
-    # is new and empty each time, so the model loses nothing.
+    #
+    # Auto memory goes off too (CLAUDE_CODE_DISABLE_AUTO_MEMORY), and that
+    # changes what every run sends the model, not only what it leaves on
+    # disk. With auto memory on, as in the server code before 2026-11-28,
+    # the CLI puts about 13 KB of instructions for its memory files (they
+    # name MEMORY.md) into the system prompt of every -p run, also with
+    # --tools "" and --no-session-persistence. Checked offline on
+    # 2026-11-28 with claude 2.1.233 (fake token, API base on a closed
+    # localhost port, throwaway HOME): the request body was 28,684
+    # characters with it on and 15,462 with it off, and the system block
+    # the CLI caches about 27,000 and 14,000, so each run sends roughly
+    # 3,000 tokens fewer. It stays off because no analysis run can write
+    # a memory file (no tools, or only Read or the vision tool): those
+    # instructions only ever came with an empty memory. The answers may
+    # still differ slightly from before. With it on, the CLI would also
+    # make ~/.claude/projects/<working folder>/memory for each working
+    # folder: one for CLI_RUNS_DIR/run, and one more for each folder that
+    # _cli_run_dir gives a run of its own. The lookup's --safe-mode turns
+    # auto memory off by itself.
     env = dict(os.environ)
     env["DISABLE_AUTOUPDATER"] = "1"
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"

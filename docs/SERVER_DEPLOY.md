@@ -154,9 +154,18 @@ migration.
   to these runs once this code runs.
 
   The service also turns the CLI's auto memory off for its runs
-  (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`). With it on, the CLI made an
-  empty folder under `~/.claude/projects/` of the service's user for
-  each run, because each run has a new folder.
+  (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`). That changes what every photo,
+  leftover, text and GLM run sends the model, not only the files: with
+  auto memory on, as with the server code from before this change, the
+  CLI puts about 13 KB of instructions for its memory files into every
+  run's system prompt. Checked offline with claude 2.1.233, the request
+  was 28,684 characters with it on and 15,462 with it off: roughly 3,000
+  tokens fewer for each run. No analysis run can write a memory file
+  (they run with no tools, or with only Read or the vision tool), so
+  those instructions only ever came with an empty memory; the answers
+  may still differ slightly from before. With it on, the CLI also made a
+  folder under `~/.claude/projects/` of the service's user for each
+  working folder.
 
 ## On the Mac
 
