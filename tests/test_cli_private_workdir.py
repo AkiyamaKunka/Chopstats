@@ -506,6 +506,30 @@ def test_a_clean_up_that_fails_keeps_the_answer(
     _check_nothing_left(shared)
 
 
+def test_a_cli_path_relative_to_the_service_folder_still_starts_the_cli(
+        standin, shared, tmp_path, monkeypatch):
+    """.env.example calls CLAUDE_ANALYZER_BIN a name or a path, and a path
+    such as bin/claude is relative to the service's working directory. The
+    runs no longer start there, and subprocess resolves such a path from
+    the run's folder, so every run failed to start (FileNotFoundError).
+    The server makes it absolute first; a bare name is still looked up on
+    PATH."""
+    cli = Path(standin("answers"))
+    (shared / "bin").mkdir()
+    os.replace(cli, shared / "bin" / "claude")
+    monkeypatch.setenv("CLAUDE_ANALYZER_BIN", "bin/claude")
+
+    found = claude_analyzer._cli_path()
+
+    assert found == str(shared / "bin" / "claude") and os.path.isabs(found)
+    assert claude_analyzer.analyze_text_prompt(
+        "Describe a meal: a latte") == {"result": GOOD}
+    assert claude_analyzer.analyze_food_photo(JPEG) == GOOD
+    for record in _records(tmp_path):
+        _check_run(record, shared)
+    _check_nothing_left(shared)
+
+
 # ─── The restaurant lookup ────────────────────────────────────────────
 
 @pytest.mark.parametrize("outcome", ["answers", "fails", "hangs", "raises"])
@@ -575,6 +599,29 @@ def test_setup_token_works_in_a_private_folder_for_its_whole_session(
         monkeypatch.setattr(claude_auth, "SESSION_TTL_SECONDS", 0)
         time.sleep(0.01)
         assert claude_auth.reap_expired_session() is True
+    _check_nothing_left(shared)
+
+
+def test_a_setup_token_start_that_a_newer_one_replaced_leaves_nothing(
+        standin, shared, tmp_path, monkeypatch, no_session, caplog):
+    """A cancel (or a newer start) that comes in while a start still reads
+    its CLI's output for the link makes that start stop its own CLI
+    instead of publishing it. Its folder goes with that CLI."""
+    cli = standin("answers")
+    real_read = claude_auth._read_available
+
+    def a_cancel_comes_in(fd, timeout):
+        claude_auth.cancel_session()
+        return real_read(fd, timeout)
+
+    monkeypatch.setattr(claude_auth, "_read_available", a_cancel_comes_in)
+
+    started = claude_auth.start_session(cli, dict(os.environ))
+
+    assert "a newer sign-in" in started["error"] and "url" not in started
+    assert "its CLI was stopped" in caplog.text
+    (record,) = _records(tmp_path)
+    _check_run(record, shared)
     _check_nothing_left(shared)
 
 
@@ -743,3 +790,22 @@ def test_the_deploy_guide_says_what_no_longer_applies_to_the_runs():
                  "`~/.claude.json`"):
         assert name in deploy, name
     assert "sudo ls -la /home/ubuntu/CalorieTracker/.claude" in deploy
+
+
+def test_the_deploy_guide_lists_this_change_as_waiting():
+    """What changes on the VM with the next deploy: the deploy guide's
+    "Waiting for the next deploy" table has a row for it, which names the
+    new folder, auto memory off and what it does to each run's input, the
+    stream and text runs leaving the app folder, and the prompt cache."""
+    text = ROOT.joinpath("docs", "SERVER_DEPLOY.md").read_text(
+        encoding="utf-8")
+    waiting = text[text.index("Waiting for the next deploy:"):
+                   text.index("## Before you start")]
+    (row,) = [line for line in waiting.splitlines()
+              if line.startswith("| #122 |")]
+    for part in ("`~/CalorieTracker/logs/cli_runs/`", "`run/`",
+                 "auto memory", "about 13 KB", "no longer start in the app "
+                 "folder", "prompt cache", "Nothing in `.env` changes"):
+        assert part in row, part
+    assert "None of them needs a new pip package" in waiting
+

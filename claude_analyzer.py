@@ -383,7 +383,16 @@ def _timeout_seconds() -> int:
 
 
 def _cli_path() -> Optional[str]:
-    return shutil.which(os.environ.get("CLAUDE_ANALYZER_BIN", "claude") or "claude")
+    """CLAUDE_ANALYZER_BIN (a name on PATH, or a path) as an absolute path,
+    or None when it is no executable file.
+
+    Absolute because no CLI run starts in the service's working directory
+    any more (CLI_RUNS_DIR), and subprocess resolves a relative path such
+    as bin/claude from the run's own folder, where it is not: every run
+    would fail to start (2026-11-28)."""
+    found = shutil.which(os.environ.get("CLAUDE_ANALYZER_BIN", "claude")
+                         or "claude")
+    return os.path.abspath(found) if found else None
 
 
 def is_enabled() -> bool:

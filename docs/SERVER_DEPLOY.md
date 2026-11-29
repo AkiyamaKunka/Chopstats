@@ -88,9 +88,10 @@ Waiting for the next deploy: the server code merged into `main` after
 |---|---|
 | #119 | An app photo or leftover photo sent again within 10 minutes, the same in everything that goes into the analysis, gets the answer already worked out: the same `200` reply, and no second run of the plan. One new knob, `CLAUDE_API_ANSWER_MEMO_SECONDS` (unset: 600 s). See [The same photo again](#the-same-photo-again-the-answer-memo). |
 | #121 | Every analysis run passes `--no-session-persistence` itself, so the CLI saves no session file of it. Nothing changes on this page's VM: its `.env` passes the flag in `CLAUDE_ANALYZER_EXTRA_FLAGS` already, and the server drops that copy and passes the flag once. See [No session files of analysis runs](#no-session-files-of-analysis-runs). |
+| #122 | Every CLI run works in a private folder under `~/CalorieTracker/logs/cli_runs/` (mode 700), which the service makes at its first run. Photo, leftover and text runs all work in one folder there, `run/`, made anew for each run, so the CLI's prompt cache still serves a run soon after another; a lookup and a sign-in get a new folder of their own. The stream, text and sign-in runs no longer start in the app folder, and the Read-file path no longer works in `/tmp`. The CLI's auto memory is off for these runs, which takes about 13 KB of memory instructions out of what each run sends the model. Nothing in `.env` changes; check the folders above the new one first ([Before you start](#before-you-start)). |
 
-Neither needs a new pip package, a new required env var or a database
-migration.
+None of them needs a new pip package, a new required env var or a
+database migration.
 
 ## Before you start
 
