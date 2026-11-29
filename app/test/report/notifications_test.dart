@@ -416,8 +416,8 @@ void main() {
         isNot(contains(ReportNotifier.dailyReportNotificationId)));
   });
 
-  // Android, view-after-share lane: a Logged meals card names its meal, so
-  // a tap on it goes to that meal (ui/meal_reveal.dart).
+  // View-after-share lane: a Logged meals card names its meal, so a tap on
+  // it goes to that meal on both phones (ui/meal_reveal.dart).
   group('a tap on a card', () {
     NotificationResponse response(String? payload,
             {NotificationResponseType type =
@@ -513,7 +513,8 @@ void main() {
   // that comes while the app is open shows, from the card's own options.
   // Up to 1.8.0 iOS dropped such a card: the summary at its time with the
   // app open was neither shown nor kept in Notification Center. Every
-  // card asks to show as it would with the app closed, as on Android.
+  // card asks to show as it would with the app closed (Android shows no
+  // banner: its channels are at default importance).
   group('iPhone: a card that comes while the app is open', () {
     void expectShownWhileOpen(NotificationDetails? d, String card) {
       final ios = d!.iOS!;

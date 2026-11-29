@@ -1568,12 +1568,21 @@ void main() {
         _wired(r'\n\s*final cardTaps = MealCardTaps\(mealReveals\);'),
       );
       expect(source, _wired(r'\n\s*onTap: cardTaps\.onTap,'));
+      // The read of the card that started the app is a statement of init
+      // itself, under no condition: only comments stand between it and the
+      // end of the statement before it. Wrapped in an Android-only check
+      // (`if (Platform.isAndroid) {`, or the same without braces), a `{` or
+      // a `)` stands there instead, and this fails.
       expect(
         source,
         _wired(
+          r'[;}] (//[^\n]*\n\s*)*'
+          r'unawaited\(\(\) async \{ try \{ '
           r'await notifier\.init\(\); '
-          r'await cardTaps\.launch\(notifier\.launchPayload\);',
+          r'await cardTaps\.launch\(notifier\.launchPayload\); '
+          r'\} catch \(_\) \{',
         ),
+        reason: 'the card that started the app is read on both phones',
       );
     });
 

@@ -52,9 +52,9 @@ class MealReveal {
   static const String _prefix = 'meal:';
 
   /// The payload of a Logged meals card for this meal
-  /// (ReportNotifier.showMealCard): handed back by Android when the card
-  /// is tapped. For [MealReveal.dayOf], the group summary's, as the
-  /// notifier posts it after the card of [mealId].
+  /// (ReportNotifier.showMealCard): handed back by the plugin, on both
+  /// phones, when the card is tapped. For [MealReveal.dayOf], the group
+  /// summary's, as the notifier posts it after the card of [mealId].
   String get payload {
     final card = '$_prefix$mealId';
     return ring ? card : ReportNotifier.mealGroupPayloadFor(card);

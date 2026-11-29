@@ -1,9 +1,9 @@
-/// "Show me that meal" (Android, view-after-share lane): the request a
-/// shared photo's View and a tap on a Logged meals card make, the card
-/// payload that names the meal (and the cards' group summary's, which asks
-/// for the day of the group's newest meal), and the one-request channel to
-/// the shell (ui/meal_reveal.dart). The shell's side is in
-/// view_after_share_test.
+/// "Show me that meal" (view-after-share lane): the request a shared
+/// photo's View (Android) and a tap on a Logged meals card (both phones)
+/// make, the card payload that names the meal (and, on Android, the cards'
+/// group summary's, which asks for the day of the group's newest meal),
+/// and the one-request channel to the shell (ui/meal_reveal.dart). The
+/// shell's side is in view_after_share_test.
 library;
 
 import 'package:calorie_tracker/core/contracts.dart'

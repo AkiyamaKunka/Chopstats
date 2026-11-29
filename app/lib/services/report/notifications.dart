@@ -298,10 +298,12 @@ class ReportNotifier {
   }
 
   /// iPhone: every card (the summary, a Logged meals card, a notice) also
-  /// shows while the app is open, as on Android: a banner with its sound,
-  /// kept in Notification Center. The plugin decides that for a card that
-  /// comes while the app is open, from these (its own defaults, said
-  /// here), now that the app delegate hands it such a card
+  /// shows while the app is open, as the same card does with the app
+  /// closed: a banner with its sound, kept in Notification Center. (Android
+  /// differs: its channels are at default importance, so a card there
+  /// sounds and stays in the shade, with no banner.) The plugin decides
+  /// that for a card that comes while the app is open, from these (its own
+  /// defaults, said here), now that the app delegate hands it such a card
   /// (AppDelegate.swift). Up to 1.8.0 iOS dropped it: the summary that came
   /// at its time with the app open was not shown and not kept (simulator,
   /// 2026-11-28). The badge is left as the plugin has it (the app sets no
