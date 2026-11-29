@@ -1,14 +1,15 @@
-/// Android, view-after-share lane: a shared photo's View and a tap on a
-/// Logged meals card ask the app shell for the meal (ui/meal_reveal.dart).
-/// The shell goes to Today, scrolls the meal's card on screen and rings it
-/// (History with the meal's day open, for a meal dated another day), and a
-/// screen reader is told which meal it is. The screens open over the tabs
-/// that Back would close without asking are closed for it. An editor with
-/// unsaved changes is never closed or covered for it, nor is a dialog or
-/// sheet, and nothing moves while a text field has the focus: the request
-/// waits until that ends, for a minute at most. A tap on the cards' group
-/// summary asks for the day of the group's newest meal, with nothing
-/// ringed, under the same rules.
+/// View-after-share lane: a shared photo's View (Android) and a tap on a
+/// Logged meals card (both phones) ask the app shell for the meal
+/// (ui/meal_reveal.dart). The shell goes to Today, scrolls the meal's card
+/// on screen and rings it (History with the meal's day open, for a meal
+/// dated another day), and a screen reader is told which meal it is. The
+/// screens open over the tabs that Back would close without asking are
+/// closed for it. An editor with unsaved changes is never closed or
+/// covered for it, nor is a dialog or sheet, and nothing moves while a
+/// text field has the focus: the request waits until that ends, for a
+/// minute at most. A tap on the cards' group summary (Android) asks for
+/// the day of the group's newest meal, with nothing ringed, under the same
+/// rules.
 library;
 
 import 'dart:async' show unawaited;

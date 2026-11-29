@@ -360,6 +360,10 @@ Ignored local data:
 
 Keep backups of `meals.db`, `logs/failed_uploads/`, and reports separately if you care about the data. The app exports its own database to a JSON file (Settings → Export) and can merge one back (Settings → Import), which is how you move to a new phone.
 
+No analysis run leaves a session file of the Claude Code CLI behind. The server passes `--no-session-persistence` on every analysis run (photos, leftover photos and text, on all three plans), as the restaurant lookup always did. Without it, `claude -p` saves each run as a session file under `~/.claude/projects/` of the user the server runs as: the prompt, the photo and the reply, kept until someone deletes them or the CLI's own cleanup does (its `cleanupPeriodDays` setting, 30 days by default). A copy of the flag in `CLAUDE_ANALYZER_EXTRA_FLAGS` is dropped, so the CLI gets it once. The CLI must know the flag ([SERVER_DEPLOY.md](SERVER_DEPLOY.md#no-session-files-of-analysis-runs)).
+
+Two kinds of run need the photo in a file, because the CLI reads it from one: a GLM photo or leftover (Zhipu's vision server reads a local file) and the Read-file path (Telegram and `/upload` photos only, never an app request). Python's `tempfile` makes each such file with mode 600, readable by the server's user only, in the run's working folder, `~/CalorieTracker/logs/cli_runs/run/` (mode 700), and that folder goes with everything in it when the run ends, whether it worked or not. A GLM run's MCP config, which holds the plan key, is a mode-600 file in the system's temporary directory, outside that folder, and goes at the same time. Only when the server process itself is killed during a run do such files stay behind: the photo until the next photo, leftover or text run makes that folder anew, the config until the system clears its temporary directory.
+
 
 ## How the app uses this server
 
@@ -390,8 +394,10 @@ The security shape is deliberate:
 - Plan credentials live only in the server's `.env`. The phone holds one upload key and nothing else. An app build is a shipping container, and nothing subscription-shaped is ever baked into it.
 - For a photo, the phone cannot supply the analysis prompt. The server composes its own. The phone supplies only data for it: a bounded dietary-profile appendix, that day's meal summaries, plus the day before's for a photo taken before 4 a.m., and the choice of plan, model, effort and reply language. A caller-authored prompt would be an instruction channel into a CLI.
 - A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) does carry its prompt from the phone. That endpoint runs the CLI with tools off.
+- Every CLI run works in a private folder under `~/CalorieTracker/logs/cli_runs/`, which only the server's user can open (mode 700), and that folder goes with everything in it when the run ends. Photo, leftover and text runs all work in one folder there, `~/CalorieTracker/logs/cli_runs/run/`, made anew for each run, and a photo copy that a run needs as a file is made in it. A restaurant lookup and the Connect Claude sign-in get a new folder of their own each time. One folder, because the CLI names its working folder in the instructions it keeps in the API's prompt cache for an hour: with a new name for each run, no run could read what the run before it had cached. A private folder, because the CLI reads files from where it starts and, run headless, asks no one first: the settings in `.claude/` of its working folder (their hooks run commands), and `CLAUDE.md`, `.claude/` skills, commands and agents and `.mcp.json` servers from that folder and from every folder above it. So every folder from `/` down to `~/CalorieTracker/logs` must be writable only by the server's user and root ([check](SERVER_DEPLOY.md#before-you-start)). Until 2026-11-28 a Telegram or `/upload` photo that took the Read-file path, the one run with the CLI's Read tool, ran in the system's temporary directory (`/tmp` on Linux), where any local user could plant such a file. A GLM photo or leftover ran in a new folder of its own inside `/tmp`: from there the CLI still read `/tmp/CLAUDE.md` and started the servers of `/tmp/.mcp.json`, and npx would have run a package planted in `/tmp/node_modules`, with the GLM plan key in its environment.
 - Replies carry an `analyzed_by` receipt and the app refuses a mismatch, so the wrong plan can never silently pay.
 - When the subscription token expires, the app drives the server's official OAuth re-connect from the phone. The secret never travels.
+- The CLI saves no transcript of an analysis: the server passes `--no-session-persistence` on every analysis run, so no photo or request stays in the CLI's session files ([Runtime Data](#runtime-data)).
 
 For the Claude route you can pick the analysis model (fable, opus, sonnet or haiku) and the thinking effort (low, medium or high) per request, from the phone.
 
@@ -399,13 +405,16 @@ For the Claude route you can pick the analysis model (fable, opus, sonnet or hai
 
 Everything the Flutter app's "your own server" provider uses. All routes
 require the `X-API-Key` header (the server's `ANDROID_API_KEY`); analysis
-routes are *pure* — they return the analysis and write no meal row, the
-phone owns its own database.
+routes are *pure* — they return the analysis and write no meal row and no
+ledger entry; the phone owns its own database. The photo and leftover
+routes keep each answer in memory for 10 minutes, for the same request
+sent again (below).
 
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /api/auth_check` | Free readiness probe: validates the key and reports which analysis backends are available, plus a `features` map of the newer contracts this server speaks (`estimate_confidence`, `restaurant_lookup`, `lookup_jobs`; an older server omits it and the app treats every feature as off). Never spends a CLI run. |
 | `POST /api/analyze_photo` | Analyze one photo. The server composes the prompt from its own `shared/` copy — the phone may contribute only a bounded dietary-profile appendix, never the prompt itself. |
+| `POST /api/analyze_leftover` | Estimate how much of a logged meal is left, from a photo of the rest. The server composes the prompt from its own `shared/` template and a re-sanitized copy of that meal's analysis; the phone sends no prompt. |
 | `POST /api/text_intent` | Natural-language intent parsing for corrections and text-described meals, and per-meal note corrections from Edit meal (the phone composes the prompt; nothing changes on the server). |
 | `POST /api/restaurant_lookup` | Queue a published-nutrition lookup for chain-restaurant items (off unless `CLAUDE_LOOKUP_ENABLED=1`). Structured fields only; `202 {job_id}` or `200` from the 24 h cache. |
 | `POST /api/restaurant_lookup/status` | `{job_id}` → `queued` / `running` / `done` (with the result) / `failed` / `unknown`. |
@@ -434,6 +443,25 @@ Response contract worth knowing:
   `/upload` photos never wait for another analysis: they go to Gemini at
   once. The knob and the reason for 20 s are in
   [SERVER_DEPLOY.md](SERVER_DEPLOY.md#two-app-requests-at-once-the-busy-wait).
+- The server keeps that answer for a while. It keeps the answer of each
+  photo and leftover analysis that succeeded in memory for
+  `CLAUDE_API_ANSWER_MEMO_SECONDS` (the default is 600 s, at most 64
+  answers), and a request that is the same in everything that goes into
+  the analysis gets it at once: the same `200` reply, with no CLI run and
+  no wait, also while another analysis runs. That serves a photo sent
+  again within that time: by the app when you open it again, by the
+  app's own retry, or as a copy that waited behind its first copy. It
+  usually does not serve the next background scan: after a background
+  scan the app asks iOS for the next one no sooner than 30 minutes after
+  that scan began, so that send is analyzed again. Each start of the app
+  asks iOS again with no wait, though, so a background scan soon after
+  the app was opened can be answered from memory. The memo holds only
+  the answer and a hash of the request, never the photo, and only in
+  memory; a restart or **Connect Claude** in the app empties it. A
+  busy, refused, timed-out or empty answer is not kept, and text
+  requests, Telegram and `/upload` never use it. The knob and the
+  journal's line are in
+  [SERVER_DEPLOY.md](SERVER_DEPLOY.md#the-same-photo-again-the-answer-memo).
 
 ## Restaurant lookup (WebSearch, off by default)
 

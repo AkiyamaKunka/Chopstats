@@ -27,6 +27,19 @@ def _isolate_service_health_ledger(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_cli_run_folders(tmp_path, monkeypatch):
+    """Every CLI run works in a private folder under
+    claude_analyzer.CLI_RUNS_DIR, which is ~/CalorieTracker/logs/cli_runs
+    on a server (2026-11-28). Keep every test out of the developer's real
+    one: a per-test folder by default, which a test can look into after
+    its run (tmp_path / "cli_runs"); tests that patch CLI_RUNS_DIR
+    themselves override this."""
+    import claude_analyzer
+    monkeypatch.setattr(claude_analyzer, "CLI_RUNS_DIR",
+                        tmp_path / "cli_runs")
+
+
+@pytest.fixture(autouse=True)
 def _clear_android_timezone_cache():
     """database.get_android_timezone carries a 30s in-process TTL cache.
 
@@ -76,6 +89,20 @@ def _empty_parked_photo_queue():
     tb = sys.modules.get("telegram_bot")
     if tb is not None:
         tb._parked_photo_paths.clear()
+
+
+@pytest.fixture(autouse=True)
+def _empty_answer_memo():
+    """claude_analyzer keeps the answers of app photo and leftover
+    analyses in a module-level memo (2026-11-28). A test that analyzed a
+    request through the real analyzer left its answer there, and the next
+    test that sent the same request got it back without a CLI run: one of
+    the busy-wait tests then saw a 200 where it holds the lock to get a
+    503. Empty on both sides, as the parked-photo queue is."""
+    import claude_analyzer
+    claude_analyzer.clear_answer_memo()
+    yield
+    claude_analyzer.clear_answer_memo()
 
 
 # ─── Shared app-API test harness (moved from test_api_analyze_endpoints.py:

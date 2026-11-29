@@ -2964,8 +2964,8 @@ void main() {
       });
     }
 
-    // Android, view-after-share lane: a tap on a Logged meals card goes to
-    // its meal (ui/meal_reveal.dart), which the card names.
+    // View-after-share lane: a tap on a Logged meals card goes to its meal
+    // on both phones (ui/meal_reveal.dart), which the card names.
     test('each meal card names its meal, a leftover card the meal it cut',
         () async {
       final settings = await settingsWith(key: 'k');

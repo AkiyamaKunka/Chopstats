@@ -2832,7 +2832,7 @@ abstract class AppLocalizations {
   /// **'Leftovers deducted: {summary}'**
   String outcomeLeftoverMsg(String summary);
 
-  /// The {summary} of outcomeSavedMsg: the meal and its calories. Android: also what a screen reader is told when View (mealViewAction) or a tap on a Logged meals card brings that meal on screen.
+  /// The {summary} of outcomeSavedMsg: the meal and its calories. Also what a screen reader is told when a tap on a Logged meals card (both phones) or View (mealViewAction, Android) brings that meal on screen.
   ///
   /// In en, this message translates to:
   /// **'{name} — ~{kcal} kcal'**

@@ -191,11 +191,13 @@ class AppServices {
         scanStatus: scanStatus,
         checkedThrough: () => cachedBackgroundWatermark(prefs));
     final shareIntake = createShareIntake(settings);
-    // Android: "show me that meal" (meal_reveal.dart), from the View on a
-    // shared photo's snackbar and a tap on a Logged meals card; the shell
-    // goes to it, only over itself. iOS keeps both as they were.
-    final mealReveals = Platform.isAndroid ? MealReveals() : null;
-    final cardTaps = mealReveals == null ? null : MealCardTaps(mealReveals);
+    // "Show me that meal" (meal_reveal.dart): a tap on a Logged meals card
+    // goes to its meal on both phones (iPhone since its app delegate hands
+    // the plugin the taps, AppDelegate.swift), and on Android the View on
+    // a shared photo's snackbar too (iPhone keeps the plain line). The
+    // shell goes there, only over itself.
+    final mealReveals = MealReveals();
+    final cardTaps = MealCardTaps(mealReveals);
 
     // Notification surface (spec §5.5/§6): init() also performs the runtime
     // permission request (Android 13+ / iOS) — without it every meal card
@@ -233,11 +235,11 @@ class AppServices {
       mealGroupStrings: () => mealGroupSummaryFor(settings.appLanguage),
       // The Play build posts no meal cards: no channel for them.
       mealCards: photoLibraryInBuild,
-      // Android: a tap on a Logged meals card while the app runs goes to
-      // its meal (the background run names it in the card's payload), and
-      // one on the cards' group summary to the day of their newest meal
-      // (PR80-B2).
-      onTap: cardTaps?.onTap,
+      // A tap on a Logged meals card while the app runs goes to its meal
+      // (the background run names it in the card's payload), and on
+      // Android one on the cards' group summary to the day of their newest
+      // meal (PR80-B2).
+      onTap: cardTaps.onTap,
       dailyBody: (slotDate) async {
         await postSummary();
         // NULL, not '': postSummary has ALREADY presented the coach summary
@@ -275,19 +277,17 @@ class AppServices {
     // the catch-up) and in `finally`, so a denial or a junk hh:mm resolves
     // the probe instead of leaving it pending.
     final summaryArmed = Completer<void>();
-    // Android: a tap on a Logged meals card that started the app goes to
-    // its meal too, and one on their group summary to the day of their
+    // A tap on a Logged meals card that started the app goes to its meal
+    // too, and on Android one on their group summary to the day of their
     // newest meal (the shell takes the request once it is up).
-    if (cardTaps != null) {
-      unawaited(() async {
-        try {
-          await notifier.init();
-          await cardTaps.launch(notifier.launchPayload);
-        } catch (_) {
-          // The app opens as it did before: on its first tab.
-        }
-      }());
-    }
+    unawaited(() async {
+      try {
+        await notifier.init();
+        await cardTaps.launch(notifier.launchPayload);
+      } catch (_) {
+        // The app opens as it did before: on its first tab.
+      }
+    }());
     unawaited(() async {
       try {
         await notifier.init();
@@ -329,13 +329,13 @@ class AppServices {
     // plain String sink. The add flow gets the same sink for a verdict
     // that lands after the user backed out.
     // Android: a shared photo's save or leftover deduction offers View
-    // (outcomeAnnouncer).
+    // (outcomeAnnouncer). iPhone keeps the plain line.
     final void Function(PhotoOutcome)? announce = notify == null
         ? null
         : outcomeAnnouncer(
             l10n: () => localizationsFor(settings.appLanguage),
             notify: notify,
-            reveals: mealReveals,
+            reveals: Platform.isAndroid ? mealReveals : null,
             notifyView: notifyView);
     final pipeline = PhotoPipeline(
         dao: dao,

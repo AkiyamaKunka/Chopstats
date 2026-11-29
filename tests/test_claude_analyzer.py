@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -173,7 +174,24 @@ def _redirect_tempdir(monkeypatch, tmp_path):
 
 
 def _leftover_temp_files(tmp_path):
-    return sorted(p.name for p in tmp_path.glob("ct_claude_*"))
+    """Photo copies left in the temporary directory, and anything left in
+    the run folders' own folder: since 2026-11-28 each run works in a
+    private folder there, which holds its photo copy (conftest points
+    CLI_RUNS_DIR at tmp_path / "cli_runs")."""
+    left = sorted(p.name for p in tmp_path.glob("ct_*"))
+    runs = tmp_path / "cli_runs"
+    if runs.exists():
+        left += sorted(str(p.relative_to(tmp_path)) for p in runs.rglob("*"))
+    return left
+
+
+def _private_run_folder(path):
+    """True for the folder a photo, leftover or text run works in:
+    CLI_RUNS_DIR/run, one fixed folder made anew for each run (it is gone
+    once the run has ended). Until a review of 2026-11-28 it was a new
+    ct_* folder for each run, which made the CLI's cached instructions
+    (they name the working folder) new for each run too."""
+    return Path(path) == Path(claude_analyzer.CLI_RUNS_DIR) / "run"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -317,7 +335,12 @@ def test_subprocess_gets_clamped_timeout_list_args_and_temp_cwd(monkeypatch, tmp
     assert kwargs.get("shell") is not True            # and never shell=True
     assert kwargs["timeout"] == 120                   # default wall clock
     assert kwargs.get("text") is True
-    assert kwargs["cwd"] == str(tmp_path)             # CLI runs beside the image
+    # CLI runs beside the image, in a private folder of its own. Until
+    # 2026-11-28 that was the temporary directory itself, /tmp on Linux,
+    # where another local user could plant a .claude/settings.json or a
+    # CLAUDE.md for this Read-tool run (tests/test_cli_private_workdir.py).
+    assert _private_run_folder(kwargs["cwd"])
+    assert os.path.dirname(_prompt_image_path(cmd)) == kwargs["cwd"]
 
 
 def test_timeout_env_lower_bound_and_float_strings(monkeypatch):
@@ -523,12 +546,20 @@ def test_documented_enabled_spellings_enable(monkeypatch, value):
 # (CLI 2.1.210): --input-format stream-json ERRORS unless the output format
 # matches, --verbose is required for stream output with -p, and --tools ""
 # forbids tool turns so the answer must land in turn one.
+#
+# --no-session-persistence joined it on 2026-11-28: without it the CLI
+# saves every run, prompt and photo, as a transcript on the server's disk
+# (claude_analyzer.NO_SESSION_FLAG; tests/test_no_session_transcripts.py).
+# The production VM had passed it through CLAUDE_ANALYZER_EXTRA_FLAGS
+# already. claude 2.1.233 reads it after --tools "" as a flag of its own:
+# the init event still lists no tools, and no transcript is written.
 STREAM_BASE_CMD = [
     "/usr/local/bin/claude", "-p",
     "--input-format", "stream-json",
     "--output-format", "stream-json",
     "--verbose",
     "--tools", "",
+    "--no-session-persistence",
 ]
 
 
@@ -594,7 +625,8 @@ def test_stream_stdin_carries_prompt_and_image_base64(monkeypatch):
     assert base64.b64decode(image_block["source"]["data"]) == image
 
 
-def test_stream_path_creates_no_temp_file_and_no_cwd(monkeypatch):
+def test_stream_path_creates_no_temp_file_and_runs_in_an_empty_private_folder(
+        monkeypatch):
     _configure(monkeypatch)
     monkeypatch.delenv("CLAUDE_ANALYZER_TIMEOUT_SECONDS", raising=False)
 
@@ -602,11 +634,22 @@ def test_stream_path_creates_no_temp_file_and_no_cwd(monkeypatch):
         raise AssertionError("stream dispatch must not create a temp file")
 
     monkeypatch.setattr(claude_analyzer.tempfile, "NamedTemporaryFile", no_temp)
-    captured = _fake_run_capture(monkeypatch, stdout=_envelope(json.dumps(GOOD_ANALYSIS)))
+    seen = {}
+
+    def run(cmd, **kwargs):
+        seen.update(kwargs, entries=os.listdir(kwargs["cwd"]))
+        return SimpleNamespace(returncode=0, stderr="",
+                               stdout=_envelope(json.dumps(GOOD_ANALYSIS)))
+
+    monkeypatch.setattr(claude_analyzer.subprocess, "run", run)
 
     assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
-    (_, kwargs), = captured
-    assert "cwd" not in kwargs                 # no temp dir to sit beside
+    kwargs = seen
+    # No file to sit beside, but a folder of its own all the same: until
+    # 2026-11-28 the run inherited the service's working directory and
+    # whatever .claude/ or CLAUDE.md lay there or above it.
+    assert _private_run_folder(kwargs["cwd"]) and kwargs["entries"] == []
+    assert not os.path.exists(kwargs["cwd"])  # gone after the run
     assert kwargs["timeout"] == 120            # same clamped wall clock
     assert kwargs.get("text") is True
     assert kwargs["env"]["DISABLE_AUTOUPDATER"] == "1"   # same env knobs
@@ -665,7 +708,15 @@ def test_cli_shape_failure_falls_back_once_to_file_path(monkeypatch, tmp_path,
     assert "input" in stream_kwargs                      # image went via stdin
     file_cmd, file_kwargs = records[1]
     _assert_file_cmd_shape(file_cmd)
-    assert file_kwargs["cwd"] == str(tmp_path)           # CLI beside the image
+    # CLI beside the image, in the private folder the stream attempt had
+    # too (2026-11-28: it was the temp dir), made anew for the retry:
+    # tests/test_cli_private_workdir.py checks that nothing of the stream
+    # attempt is left in it. Until a review of 2026-11-28 the two had
+    # folders of their own, and so different cached instructions.
+    assert _private_run_folder(file_kwargs["cwd"])
+    assert os.path.dirname(_prompt_image_path(file_cmd)) == file_kwargs["cwd"]
+    assert _private_run_folder(stream_kwargs["cwd"])
+    assert stream_kwargs["cwd"] == file_kwargs["cwd"]
     assert "retrying once" in caplog.text                # logged exactly the switch
     assert claude_analyzer._CLI_LOCK.locked() is False   # released on the way out
     assert _leftover_temp_files(tmp_path) == []
@@ -1757,6 +1808,9 @@ def test_subprocess_env_inherits_and_adds_safety_knobs(monkeypatch):
     env = kwargs["env"]
     assert env["DISABLE_AUTOUPDATER"] == "1"
     assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
+    # Each run works in a new folder; auto memory would make a memory
+    # folder under ~/.claude/projects for each one (2026-11-28).
+    assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
     # The current process env rides along (the CLI needs PATH, HOME, token…).
     assert env["CT_TEST_MARKER_ENV"] == "carried-through"
 
@@ -1771,8 +1825,12 @@ def test_extra_flags_env_appended_shlex_split(monkeypatch):
 
     assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
     cmd = calls[0]
-    assert cmd[-4:] == ["--strict-mcp-config", "--no-session-persistence",
-                        "--note", "two words"]          # shlex: quoted arg stays one element
+    # shlex: the quoted arg stays one element. The operator's
+    # --no-session-persistence is not among the extra flags any more: since
+    # 2026-11-28 the server passes it on every run itself, and drops the
+    # copy instead of passing it twice (tests/test_no_session_transcripts.py).
+    assert cmd[-3:] == ["--strict-mcp-config", "--note", "two words"]
+    assert cmd.count("--no-session-persistence") == 1
 
 
 def test_extra_flags_absent_or_malformed_add_nothing(monkeypatch):
@@ -1781,12 +1839,14 @@ def test_extra_flags_absent_or_malformed_add_nothing(monkeypatch):
     monkeypatch.delenv("CLAUDE_ANALYZER_MODEL", raising=False)
     calls = _fake_run(monkeypatch, stdout=_envelope(json.dumps(GOOD_ANALYSIS)))
     assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
-    assert calls[0][-2:] == ["--tools", ""]   # stream base argv unchanged
+    # The stream base argv, then only the flag every analysis run passes
+    # since 2026-11-28 (it depends on no knob): no extra flag.
+    assert calls[0][-3:] == ["--tools", "", "--no-session-persistence"]
 
     # Unbalanced quote: degrade to no extra flags, never fail the photo.
     monkeypatch.setenv("CLAUDE_ANALYZER_EXTRA_FLAGS", '--broken "unclosed')
     assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
-    assert calls[1][-2:] == ["--tools", ""]
+    assert calls[1][-3:] == ["--tools", "", "--no-session-persistence"]
 
 
 def test_success_log_includes_wall_and_envelope_durations(monkeypatch, caplog):
