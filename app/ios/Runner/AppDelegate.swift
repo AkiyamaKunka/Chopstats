@@ -48,8 +48,8 @@ import workmanager_apple
     // start from here.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       let stamp = AppDelegate.stampBackgroundLaunch()
-      // SPIKE BUILD: whether the phone is locked as this refresh run
-      // starts, beside its stamp (background_glue.dart
+      // SPIKE BUILD: whether protected data is off (the phone locked) as
+      // this refresh run starts, beside its stamp (background_glue.dart
       // lockedFromNativeStamp).
       MainActor.assumeIsolated {
         MealtimeSpike.stampRefreshLock(

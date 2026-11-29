@@ -220,19 +220,71 @@ void main() {
     expect(swift, contains('static let channelName = "$mealtimeChannelName"'));
   });
 
-  test("the button's name is the ARB files' own, in both languages", () {
+  test("the button's name, and the card's line after a meal and no time "
+      "left, are the ARB files' own, in both languages", () {
     for (final (lproj, arb) in [('en', 'app_en.arb'), ('zh-Hans', 'app_zh.arb')]) {
       final strings =
           File('ios/Runner/$lproj.lproj/Localizable.strings').readAsStringSync();
-      final m = RegExp(r'^"mealtimeCheckPhotos" = "([^"]*)";$', multiLine: true)
-          .firstMatch(strings);
+      String? native(String key) =>
+          RegExp('^"$key" = "([^"]*)";\$', multiLine: true)
+              .firstMatch(strings)
+              ?.group(1);
       final dart = jsonDecode(File('lib/l10n/$arb').readAsStringSync())
           as Map<String, dynamic>;
-      expect(m?.group(1), dart['reminderActionCheckPhotos'], reason: lproj);
+      expect(native('mealtimeCheckPhotos'), dart['reminderActionCheckPhotos'],
+          reason: lproj);
+      // Data review, 2026-11-29: an expiry after a meal was saved said only
+      // that the check ran out of time.
+      expect(native('reminderOutOfTimeAfterMeal'),
+          dart['reminderOutOfTimeAfterMeal'],
+          reason: lproj);
+      expect(native('reminderOutOfTimeAfterMeal'), isNotNull, reason: lproj);
     }
     expect(
         (jsonDecode(File('lib/l10n/app_zh.arb').readAsStringSync())
             as Map)['reminderActionCheckPhotos'],
         '检查照片');
+  });
+
+  // Data review, 2026-11-29: the hosted test builds its own runner, so
+  // nothing held the reminder's taps and the action to the one engine that
+  // keeps their runs one at a time.
+  test("the reminder's live run and cancel are the shared runner's", () {
+    final swift = File('ios/Runner/MealtimeSpike.swift')
+        .readAsStringSync()
+        .replaceAll(RegExp(r'\s+'), ' ');
+    expect(
+        swift,
+        contains('run: { started, stamp, step in await '
+            'HeadlessScanRunner.shared.request( started: started, stamp: '
+            'stamp, trigger: "reminder", onSpike: step) },'));
+    expect(
+        swift,
+        contains('cancelRun: { stamp in MainActor.assumeIsolated { '
+            'HeadlessScanRunner.shared.cancel(stamp: stamp) } },'));
+    final intent = File('ios/Runner/CheckNewPhotosIntent.swift')
+        .readAsStringSync()
+        .replaceAll(RegExp(r'\s+'), ' ');
+    expect(intent,
+        contains('await HeadlessScanRunner.shared.request(started: started, stamp: stamp)'));
+  });
+
+  // iOS review, 2026-11-29: the app delegate hands a forwarded response, or
+  // a card shown while the app is open, to every plugin instance, one per
+  // engine, and each completes it: twice while a background run's engine
+  // is alive. The proxy completes each once (RunnerTests test once()).
+  test('the proxy forwards completion handlers that complete once', () {
+    final swift = File('ios/Runner/MealtimeSpike.swift')
+        .readAsStringSync()
+        .replaceAll(RegExp(r'\s+'), ' ');
+    expect(
+        swift,
+        contains('next.userNotificationCenter?( center, willPresent: '
+            'notification, withCompletionHandler: '
+            'MealtimeSpike.once(completionHandler))'));
+    expect(
+        swift,
+        contains('next.userNotificationCenter?( center, didReceive: response, '
+            'withCompletionHandler: MealtimeSpike.once(completionHandler))'));
   });
 }

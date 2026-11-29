@@ -1211,6 +1211,23 @@ class NotificationCenterDelegateTests: XCTestCase {
       to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(
         _:willPresent:withCompletionHandler:))))
   }
+
+  /// SPIKE BUILD (iOS review, 2026-11-29): the proxy is what the center
+  /// calls. Should its methods stop matching the protocol's (a Sendable
+  /// change, say), cards shown while the app is open and every tap would
+  /// be dropped with no error.
+  func testTheProxyAnswersEveryNotificationCenterCall() {
+    let proxy = AppDelegate.notificationProxy
+    XCTAssertTrue(proxy.responds(
+      to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(
+        _:didReceive:withCompletionHandler:))))
+    XCTAssertTrue(proxy.responds(
+      to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(
+        _:willPresent:withCompletionHandler:))))
+    XCTAssertTrue(proxy.responds(
+      to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(
+        _:openSettingsFor:))))
+  }
 }
 
 /// The background-time channel (Runner/BackgroundTimePlugin.swift): one
@@ -3523,6 +3540,9 @@ private final class ReminderRig {
   var state: UIApplication.State = .background
   var protected = false
   var refuseTask = false
+  /// iOS calls the expiration before beginBackgroundTask returns (a task
+  /// it cannot grant).
+  var expireDuringBegin = false
   var begun = 0
   var ended: [UIBackgroundTaskIdentifier] = []
   var expiration: (() -> Void)?
@@ -3552,6 +3572,7 @@ private final class ReminderRig {
         MainActor.assumeIsolated {
           self.begun += 1
           self.expiration = expiration
+          if self.expireDuringBegin { expiration() }
           return self.refuseTask ? .invalid : UIBackgroundTaskIdentifier(rawValue: 42)
         }
       },
@@ -3590,6 +3611,7 @@ private final class ReminderRig {
         default: return line.rawValue
         }
       },
+      text: { key in "text:\(key)" },
       save: { entry in MainActor.assumeIsolated { self.saved.append(entry) } },
       after: { delay, work in
         MainActor.assumeIsolated { self.timers.append((self.now.addingTimeInterval(max(0, delay)), work)) }
@@ -3689,13 +3711,15 @@ final class MealtimeActionTests: XCTestCase {
     XCTAssertEqual(rig.last["state"] as? String, "active")
   }
 
-  /// The run answers: the card under the reminder's identifier with Dart's
-  /// card line, one completion, and the task ended once, after the hold.
-  func testAnAnsweredRunReplacesTheCardCompletesOnceAndEndsTheTaskAfterTheHold() async {
+  /// A Settings test reminder's tap whose run left nothing waiting: the
+  /// card in the reminder's place with Dart's card line, one completion,
+  /// and the task held until iOS ends it (or the hold), to see when iOS
+  /// would.
+  func testATestReminderTapWithNothingWaitingHoldsItsTaskToSeeWhenIOSEndsIt() async {
     let rig = ReminderRig()
     let action = MealtimeAction(rig.env)
     var completions = 0
-    action.handle(response(id: "920123")) { completions += 1 }
+    action.handle(response(id: "930123")) { completions += 1 }
     await rig.settle { rig.step != nil }
     XCTAssertEqual(rig.begun, 1)
     XCTAssertEqual(rig.runs.count, 1)
@@ -3705,8 +3729,8 @@ final class MealtimeActionTests: XCTestCase {
     await rig.settle { completions == 1 }
     // In the reminder's place, under an identifier of its own: iOS
     // removes the reminder's as it dismisses the card.
-    XCTAssertEqual(rig.posts.map(\.replacing), ["920123"])
-    XCTAssertEqual(rig.posts.map(\.id), ["920123.r1800000000"])
+    XCTAssertEqual(rig.posts.map(\.replacing), ["930123"])
+    XCTAssertEqual(rig.posts.map(\.id), ["930123.r1800000000"])
     XCTAssertEqual(rig.posts.map(\.body), ["Lunch logged: 650 kcal"])
     XCTAssertTrue(rig.ended.isEmpty, "held to see when iOS would end it")
     rig.now = rig.now.addingTimeInterval(61)
@@ -3716,6 +3740,8 @@ final class MealtimeActionTests: XCTestCase {
     XCTAssertEqual(rig.ended.count, 1)
     XCTAssertEqual(completions, 1)
     let e = rig.last
+    XCTAssertEqual(e["card"] as? String, "test")
+    XCTAssertEqual(e["held"] as? Bool, true)
     XCTAssertEqual(e["locked"] as? Bool, true)
     XCTAssertEqual(e["bg_task"] as? Bool, true)
     XCTAssertEqual(e["run"] as? String, "answered")
@@ -3726,6 +3752,29 @@ final class MealtimeActionTests: XCTestCase {
     XCTAssertNotNil(e["posted"])
     XCTAssertNotNil(e["completed"])
     XCTAssertNotNil(e["ended"])
+  }
+
+  /// iOS review, 2026-11-29: every tap's task was held for 2 minutes, so
+  /// a second tap ("1 photo waiting. Tap Check photos again.") shared the
+  /// first's background time, and iOS's end of it destroyed the second
+  /// run's engine mid-analysis, its photo stuck for 20 to 30 minutes. A
+  /// reminder's tap, a result card's, and a test tap that left photos
+  /// waiting end their task as soon as the card is posted.
+  func testEveryOtherTapEndsItsTaskOnceTheCardIsPosted() async {
+    for (id, waiting) in [("920123", 1), ("920123", 0), ("930123", 1), ("920123.r1799999000", 0)] {
+      let rig = ReminderRig()
+      rig.answer = .answered(
+        .init(meals: 1, waiting: waiting, stop: "done", line: "Logged 1 meal.",
+              card: "Lunch logged: 650 kcal"))
+      let action = MealtimeAction(rig.env)
+      var completions = 0
+      action.handle(response(id: id, result: id.contains(".r"))) { completions += 1 }
+      await rig.settle { completions == 1 }
+      XCTAssertEqual(rig.ended, [UIBackgroundTaskIdentifier(rawValue: 42)], "\(id) waiting \(waiting)")
+      XCTAssertNil(rig.last["held"], id)
+      XCTAssertTrue(rig.timers.allSatisfy { $0.at <= rig.now.addingTimeInterval(3) }, "no hold timer")
+      XCTAssertTrue(action.going.isEmpty)
+    }
   }
 
   /// iOS ends the task while the run goes: the run is stopped at once, a
@@ -3754,19 +3803,139 @@ final class MealtimeActionTests: XCTestCase {
   }
 
   /// Before the first unlock after a restart (or in an app never opened)
-  /// nothing runs, as the action decides; the card says why, once.
-  func testARefusedStateRunsNothingAndSaysWhy() async {
+  /// nothing runs, as the action decides; the card says why, once, and the
+  /// tap completes once iOS has the card. Nothing is written (iOS and data
+  /// reviews, 2026-11-29: the spike log's write was a preferences write
+  /// while they could not be read, or an app's first 'flutter.' key).
+  func testARefusedStateRunsNothingWritesNothingAndSaysWhy() async {
+    for refusal in [CheckNewPhotos.NativeLine.locked, .openOnce] {
+      let rig = ReminderRig()
+      rig.refusal = refusal
+      rig.postAnswers = false
+      let action = MealtimeAction(rig.env)
+      var completions = 0
+      action.handle(response(id: "920200")) { completions += 1 }
+      for _ in 0..<5 { await Task.yield() }
+      XCTAssertEqual(rig.posts.map(\.replacing), ["920200"])
+      XCTAssertEqual(rig.posts.map(\.body), [refusal.rawValue])
+      XCTAssertEqual(completions, 0, "completed once the card is posted")
+      rig.now = rig.now.addingTimeInterval(3)
+      rig.fireDue()
+      XCTAssertEqual(completions, 1)
+      XCTAssertTrue(rig.runs.isEmpty)
+      XCTAssertEqual(rig.begun, 0)
+      XCTAssertTrue(rig.saved.isEmpty, "\(refusal): nothing may be written")
+    }
+    // A post iOS answers completes it at once.
     let rig = ReminderRig()
     rig.refusal = .locked
     let action = MealtimeAction(rig.env)
     var completions = 0
-    action.handle(response(id: "920200")) { completions += 1 }
+    action.handle(response(id: "920201")) { completions += 1 }
+    XCTAssertEqual(completions, 1)
+    XCTAssertTrue(rig.saved.isEmpty)
+  }
+
+  /// iOS review, 2026-11-29: iOS asks for the task asynchronously and
+  /// calls the expiration when it cannot grant it, maybe before
+  /// beginBackgroundTask returns. The identifier it hands back is ended,
+  /// once; no run starts; the card says the check ran out of time.
+  func testAnExpirationBeforeTheTaskIdComesBackEndsThatIdAndRunsNothing() async {
+    let rig = ReminderRig()
+    rig.expireDuringBegin = true
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response()) { completions += 1 }
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(rig.ended, [UIBackgroundTaskIdentifier(rawValue: 42)])
+    XCTAssertTrue(rig.runs.isEmpty, "no run after the expiration")
+    XCTAssertEqual(rig.posts.map(\.body), ["The check ran out of time. Open Chopstats to check new photos."])
+    XCTAssertTrue(action.going.isEmpty)
+  }
+
+  /// An expiration that comes after the task was granted but before the
+  /// run started: no run starts (it used to make an engine anyway).
+  func testAnExpirationBeforeTheRunStartsRunsNothing() async {
+    let rig = ReminderRig()
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response()) { completions += 1 }
+    rig.expiration?()
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertTrue(rig.runs.isEmpty)
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(rig.ended.count, 1)
+  }
+
+  /// Data review, 2026-11-29: one main-thread turn lies between the tap's
+  /// state check and the run. Chopstats on screen by then: no run, and
+  /// the card says the open app checks photos itself.
+  func testChopstatsOnScreenBeforeTheRunStartsRunsNothing() async {
+    let rig = ReminderRig()
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response()) { completions += 1 }
+    rig.state = .active
     await rig.settle { completions == 1 }
     XCTAssertTrue(rig.runs.isEmpty)
-    XCTAssertEqual(rig.begun, 0)
-    XCTAssertEqual(rig.posts.map(\.replacing), ["920200"])
-    XCTAssertEqual(rig.posts.map(\.body), ["checkPhotosLocked"])
-    XCTAssertEqual(rig.last["run"] as? String, "refused_checkPhotosLocked")
+    XCTAssertEqual(rig.posts.map(\.body), ["checkPhotosAppOpen"])
+    XCTAssertEqual(rig.last["run"] as? String, "app_on_screen")
+    XCTAssertEqual(rig.ended.count, 1)
+  }
+
+  /// Data review, 2026-11-29: an expiration while the run's own card was
+  /// being posted posted "ran out of time" over "Lunch logged …".
+  func testAnExpirationWhileTheRunsCardIsPostedKeepsThatCard() async {
+    let rig = ReminderRig()
+    rig.postAnswers = false
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response()) { completions += 1 }
+    await rig.settle { rig.posts.count == 1 }
+    XCTAssertEqual(completions, 0)
+    rig.expiration?()
+    XCTAssertEqual(rig.posts.map(\.body), ["Lunch logged: 650 kcal"])
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(rig.ended.count, 1)
+    XCTAssertEqual(rig.last["line"] as? String, "Lunch logged: 650 kcal")
+    rig.now = rig.now.addingTimeInterval(3)
+    rig.fireDue()
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(rig.ended.count, 1)
+  }
+
+  /// Data review, 2026-11-29: iOS's end after the run had saved a meal
+  /// said only that the check ran out of time.
+  func testAnExpirationAfterAMealWasSavedSaysAMealWasLogged() async {
+    let rig = ReminderRig()
+    rig.holdRun = true
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response()) { completions += 1 }
+    await rig.settle { rig.gate != nil }
+    rig.step?(["event": "photo_end", "verdict": "saved", "ms": 11000])
+    rig.step?(["event": "photo_end", "verdict": "skipped", "ms": 9000])
+    rig.expiration?()
+    XCTAssertEqual(rig.posts.map(\.body), ["text:reminderOutOfTimeAfterMeal"])
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(action.cardLine(.timedOut, saved: 1), "text:reminderOutOfTimeAfterMeal")
+    XCTAssertEqual(action.cardLine(.cancelled, saved: 0), action.cardLine(.timedOut))
+  }
+
+  /// iOS review, 2026-11-29: a completion handler a second plugin instance
+  /// calls again is not called twice.
+  func testOnceCallsThroughOnlyTheFirstTime() {
+    var calls = 0
+    let done = MealtimeSpike.once { calls += 1 }
+    done()
+    done()
+    XCTAssertEqual(calls, 1)
+    var options: [UNNotificationPresentationOptions] = []
+    let present = MealtimeSpike.once { (o: UNNotificationPresentationOptions) in options.append(o) }
+    present([.list])
+    present([.banner])
+    XCTAssertEqual(options, [[.list]])
   }
 
   /// A post iOS never answers: completed at the timeout anyway, once.
@@ -3867,6 +4036,44 @@ final class HeadlessScanRunnerSpikeTests: XCTestCase {
     } else {
       XCTFail("answered")
     }
+  }
+
+  /// iOS review, 2026-11-29: a request whose task was cancelled before
+  /// the engine started (a mealtime tap's expiration came first) made an
+  /// engine anyway.
+  func testARequestCancelledBeforeItStartsMakesNoEngine() async {
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    let task = Task { await runner.request(started: rig.now, stamp: "s", trigger: "reminder") }
+    task.cancel()
+    let result = await task.value
+    XCTAssertEqual(result, .cancelled)
+    XCTAssertTrue(rig.engines.isEmpty)
+    XCTAssertNil(rig.defaults.string(forKey: HeadlessScanRunner.intentRunDefaultsKey))
+    XCTAssertFalse(runner.busy)
+  }
+
+  /// iOS review, 2026-11-29: a follow-up waits up to 12 s; the lock state
+  /// it hands Dart is the one as its engine starts, not as it came.
+  func testAFollowUpTellsDartTheLockAsItsEngineStarts() async {
+    let rig = RunnerRig()
+    var protected = true
+    var env = rig.env
+    env.protectedDataAvailable = { protected }
+    let runner = HeadlessScanRunner(env)
+    _ = Task { await runner.request(started: rig.now, stamp: "a", trigger: "reminder") }
+    await rig.settle { rig.engines.count == 1 }
+    XCTAssertEqual(rig.engines[0].startArguments?.args, ["a", "trigger=reminder", "locked=0"])
+    let second = Task { await runner.request(started: rig.now, stamp: "b", trigger: "reminder") }
+    await rig.settle { rig.sleeps > 0 }
+    protected = false  // the phone locked while it waited
+    rig.engines[0].dart("done", doneMap)
+    await rig.settle { rig.engines.count == 2 }
+    XCTAssertEqual(rig.engines[1].startArguments?.args, ["b", "trigger=reminder", "locked=1"])
+    rig.engines[1].dart("done", doneMap)
+    // Destroyed once the handler has returned (the rig's timer).
+    await rig.settle { rig.engines[1].destroyed == 1 }
+    if case .answered = await second.value {} else { XCTFail("the follow-up answered") }
   }
 
   func testCancelEndsItsOwnRunAtOnceAndNoOtherOne() async {

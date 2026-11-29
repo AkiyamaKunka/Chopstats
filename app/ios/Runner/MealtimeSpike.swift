@@ -30,7 +30,10 @@ import os
 /// identifier, which iOS clears as it dismisses the card the button was
 /// on, taking a replacement posted meanwhile with it; simulator,
 /// 2026-11-29). Every tap is written to the spike log ([logDefaultsKey],
-/// read by the diagnostics page) and to the system log.
+/// read by the diagnostics page) and to the system log; a tap refused
+/// before the first unlock after a restart, or in an app never opened, to
+/// the system log only (nothing is written in those states, as the action
+/// writes nothing there).
 enum MealtimeSpike {
   /// MUST equal mealtimeCategoryId (mealtime_reminders.dart).
   static let categoryId = "MEALTIME"
@@ -108,8 +111,8 @@ enum MealtimeSpike {
   }
 
   /// Written beside the refresh run's launch stamp (AppDelegate's
-  /// workmanager registrant callback): '<stamp>|1' when the phone was
-  /// locked then, '<stamp>|0' when not.
+  /// workmanager registrant callback): '<stamp>|1' when protected data was
+  /// off then (the phone locked), '<stamp>|0' when not.
   static func stampRefreshLock(stamp: String, locked: Bool, defaults: UserDefaults = .standard) {
     defaults.set("\(stamp)|\(locked ? 1 : 0)", forKey: refreshLockDefaultsKey)
   }
@@ -178,6 +181,30 @@ enum MealtimeSpike {
   }
 
   static func iso(_ date: Date) -> String { CheckNewPhotos.launchStamp(date) }
+
+  /// [handler], called through the first time only. The app delegate hands
+  /// a forwarded response, or a card that came while the app is open, to
+  /// every live flutter_local_notifications instance, one per engine
+  /// (FlutterEngineManager.m 22.0.1), and each calls the completion
+  /// handler: twice while a background run's engine is alive (iOS review,
+  /// 2026-11-29).
+  static func once(_ handler: @escaping () -> Void) -> () -> Void {
+    var called = false
+    return {
+      guard !called else { return }
+      called = true
+      handler()
+    }
+  }
+
+  static func once<T>(_ handler: @escaping (T) -> Void) -> (T) -> Void {
+    var called = false
+    return { value in
+      guard !called else { return }
+      called = true
+      handler(value)
+    }
+  }
 }
 
 /// The notification center's delegate (spike build): Check photos and this
@@ -201,7 +228,9 @@ final class NotificationCenterProxy: NSObject, UNUserNotificationCenterDelegate 
         to: #selector(
           UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:)))
     {
-      next.userNotificationCenter?(center, willPresent: notification, withCompletionHandler: completionHandler)
+      next.userNotificationCenter?(
+        center, willPresent: notification,
+        withCompletionHandler: MealtimeSpike.once(completionHandler))
     } else {
       completionHandler([])
     }
@@ -221,7 +250,9 @@ final class NotificationCenterProxy: NSObject, UNUserNotificationCenterDelegate 
           to: #selector(
             UNUserNotificationCenterDelegate.userNotificationCenter(_:didReceive:withCompletionHandler:)))
       {
-        next.userNotificationCenter?(center, didReceive: response, withCompletionHandler: completionHandler)
+        next.userNotificationCenter?(
+          center, didReceive: response,
+          withCompletionHandler: MealtimeSpike.once(completionHandler))
       } else {
         completionHandler()
       }
@@ -303,11 +334,15 @@ final class MealtimeAction {
       (_ replacing: String, _ id: String, _ body: String, _ done: @escaping (String?) -> Void) ->
         Void
     var line: (CheckNewPhotos.NativeLine) -> String
+    /// This file's own lines (Localizable.strings, in the app's language).
+    var text: (String) -> String
     var save: ([String: Any]) -> Void
     var after: (_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> Void
-    /// How long after the tap the background task is held (unless iOS
-    /// ends it first), to see when iOS would: the spike's measure of the
-    /// time a tap gets. 0: ended as soon as the card is posted.
+    /// How long after a Settings test reminder's tap whose run left nothing
+    /// waiting its background task is held (unless iOS ends it first), to
+    /// see when iOS would: the spike's measure of the time a tap gets
+    /// ([holds]). Every other tap's task ends once its card is posted. 0:
+    /// none is held.
     var hold: TimeInterval
     /// How long the result card's post may take before the tap is
     /// completed anyway.
@@ -352,6 +387,7 @@ final class MealtimeAction {
           MealtimeSpike.postResult(replacing: replacing, id: id, body: body, done: done)
         },
         line: { CheckNewPhotos.nativeLine($0, language: CheckNewPhotos.appLanguage(.standard)) },
+        text: { MealtimeSpike.localized($0, language: CheckNewPhotos.appLanguage(.standard)) },
         save: { MealtimeSpike.save($0) },
         after: { delay, work in
           DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) {
@@ -382,6 +418,15 @@ final class MealtimeAction {
     var completion: (() -> Void)?
     var completed = false
     var ended = false
+    /// Whether the spike log may keep this tap: not where nothing may be
+    /// written (the refusals).
+    var persist = true
+    /// The new meals the run saved so far, from Dart's steps.
+    var savedSoFar: Int {
+      steps.filter {
+        ($0["event"] as? String) == "photo_end" && ($0["verdict"] as? String) == "saved"
+      }.count
+    }
     init(tap: Date, requestId: String, entry: [String: Any]) {
       self.tap = tap
       self.requestId = requestId
@@ -405,12 +450,14 @@ final class MealtimeAction {
       entry["process_ms"] = Int((max(0, tap.timeIntervalSince(start)) * 1000).rounded())
     }
     entry["app_engine"] = env.appEngineStarted()
+    // Protected data off: the phone is locked (about 10 s after a lock
+    // with a passcode). On does not prove it unlocked.
     let locked = !env.protectedDataAvailable()
     entry["locked"] = locked
     let t = Tap(tap: tap, requestId: r.requestId, entry: entry)
     t.completion = completion
     MealtimeSpike.log.notice(
-      "tap \(stamp, privacy: .public): \(CheckNewPhotos.stateName(state), privacy: .public), locked \(locked, privacy: .public), process \((entry["process_ms"] as? Int) ?? -1, privacy: .public) ms"
+      "tap \(stamp, privacy: .public): \(CheckNewPhotos.stateName(state), privacy: .public), protected data off \(locked, privacy: .public), process \((entry["process_ms"] as? Int) ?? -1, privacy: .public) ms"
     )
     guard state == .background else {
       // The open app checks photos itself.
@@ -419,27 +466,47 @@ final class MealtimeAction {
       return
     }
     // As the action: nothing read or written before the first unlock
-    // after a restart, or in an app never opened. The card says so.
+    // after a restart, or in an app never opened (CheckNewPhotos.check).
+    // No run, and no spike log entry either (iOS and data reviews,
+    // 2026-11-29): a preferences write while they cannot be read, or the
+    // first 'flutter.' key of an app never opened, which AppSettings.load
+    // would take for an earlier launch. The card says why, and the system
+    // log keeps the tap. Completed once iOS has the card.
     if let refusal = env.refusal() {
+      t.persist = false
       t.entry["run"] = "refused_\(refusal.rawValue)"
-      let line = env.line(refusal)
-      t.entry["line"] = line
-      t.entry["result_id"] = t.resultId
-      env.post(t.requestId, t.resultId, line) { _ in }
-      complete(t)
+      MealtimeSpike.log.notice(
+        "tap \(stamp, privacy: .public) refused: \(refusal.rawValue, privacy: .public)")
+      postResult(t, env.line(refusal)) { [weak self] in self?.complete(t) }
       return
     }
     going.append(t)
-    t.task = env.beginBackgroundTask { [weak self, weak t] in
+    let id = env.beginBackgroundTask { [weak self, weak t] in
       MainActor.assumeIsolated {
         guard let self = self, let t = t else { return }
         self.expired(t)
       }
     }
-    t.entry["bg_task"] = t.task != .invalid
-    env.save(t.entry)
+    t.task = id
+    // iOS asks for the task asynchronously and calls the expiration when it
+    // cannot grant it (beginBackgroundTask's page), maybe before this
+    // returned: the identifier it hands back is ended here, once (iOS
+    // review, 2026-11-29).
+    if t.ended, id != .invalid { env.endBackgroundTask(id) }
+    t.entry["bg_task"] = id != .invalid
+    save(t)
     t.runTask = Task { @MainActor [weak self] in
       guard let self = self else { return }
+      // Nothing once iOS's expiration came first: it completed the tap
+      // and ended the task (iOS review, 2026-11-29: the run still started
+      // an engine). Nor once Chopstats came to the screen in the main
+      // thread turn since the check above, before the runner's own
+      // observers exist (data review): the open app checks photos itself.
+      guard !t.completed, !Task.isCancelled else { return }
+      guard self.env.appState() == .background else {
+        self.answered(t, .appOnScreen)
+        return
+      }
       let result = await self.env.run(tap, stamp) { [weak self, weak t] step in
         MainActor.assumeIsolated {
           guard let self = self, let t = t else { return }
@@ -453,7 +520,7 @@ final class MealtimeAction {
   private func step(_ t: Tap, _ step: [String: Any]) {
     t.steps.append(step)
     t.entry["steps"] = t.steps
-    env.save(t.entry)
+    save(t)
     let event = step["event"] as? String ?? "?"
     let verdict = step["verdict"] as? String ?? ""
     let ms = (step["ms"] as? NSNumber)?.intValue ?? -1
@@ -467,7 +534,7 @@ final class MealtimeAction {
     guard !t.completed else {
       // iOS ended the task first: the card and the handler are done.
       t.entry["late_run"] = kind
-      env.save(t.entry)
+      save(t)
       return
     }
     t.entry["run"] = kind
@@ -476,31 +543,58 @@ final class MealtimeAction {
       t.entry["meals"] = a.meals
       t.entry["waiting"] = a.waiting
     }
-    let body = cardLine(result)
-    t.entry["line"] = body
-    t.entry["result_id"] = t.resultId
+    let hold = holds(t, result)
+    if hold { t.entry["held"] = true }
     MealtimeSpike.log.notice(
       "tap \(t.entry["id"] as? String ?? "", privacy: .public) run \(kind, privacy: .public)")
+    postResult(t, cardLine(result, saved: t.savedSoFar)) { [weak self] in
+      guard let self = self else { return }
+      self.complete(t)
+      if hold { self.endAfterHold(t) } else { self.end(t) }
+    }
+  }
+
+  /// Whether [t]'s task is held after its card, to see when iOS ends it:
+  /// only a tap on the Settings test reminder whose run answered with no
+  /// photo waiting. A held task's time is the next tap's too (the process
+  /// is never suspended in between: on the simulator a tap 31 s after one
+  /// ended with it), and a second tap whose photo was mid-analysis at that
+  /// end had its engine destroyed and its photo stuck for 20 to 30 minutes
+  /// (iOS review, 2026-11-29). A reminder's, a result card's, or one that
+  /// left photos waiting ("Tap Check photos again") ends with its card.
+  private func holds(_ t: Tap, _ result: HeadlessScanRunner.Result) -> Bool {
+    guard env.hold > 0, t.entry["card"] as? String == "test",
+      case .answered(let a) = result
+    else { return false }
+    return a.waiting == 0
+  }
+
+  /// Posts [body] as [t]'s result card in its card's place, then calls
+  /// [finish] once: when iOS has the card, or after [postTimeout], unless
+  /// the tap was completed first (iOS's expiration).
+  private func postResult(_ t: Tap, _ body: String, then finish: @escaping @MainActor () -> Void) {
+    t.entry["line"] = body
+    t.entry["result_id"] = t.resultId
     env.post(t.requestId, t.resultId, body) { [weak self] error in
       MainActor.assumeIsolated {
         guard let self = self, !t.completed else { return }
         t.entry["posted"] = MealtimeSpike.iso(self.env.now())
         if let error = error { t.entry["post_error"] = error }
-        self.complete(t)
-        self.endAfterHold(t)
+        finish()
       }
     }
-    env.after(env.postTimeout) { [weak self] in
-      guard let self = self, !t.completed else { return }
+    env.after(env.postTimeout) {
+      guard !t.completed else { return }
       t.entry["post_error"] = "timeout"
-      self.complete(t)
-      self.endAfterHold(t)
+      finish()
     }
   }
 
   /// iOS's expiration: the run is stopped at once, a card says the check
-  /// ran out of time, the handler is completed, and the task ended, all
-  /// before this returns.
+  /// ran out of time (after a meal it logged, if it did), the handler is
+  /// completed, and the task ended, all before this returns. A run that
+  /// had answered keeps its own card, which is on its way (data review,
+  /// 2026-11-29: "ran out of time" replaced "Lunch logged …").
   private func expired(_ t: Tap) {
     t.entry["expired"] = MealtimeSpike.iso(env.now())
     MealtimeSpike.log.notice("tap \(t.entry["id"] as? String ?? "", privacy: .public) EXPIRED")
@@ -510,13 +604,20 @@ final class MealtimeAction {
       // left alone.
       t.runTask?.cancel()
       env.cancelRun(t.entry["id"] as? String ?? "")
-      let line = env.line(.outOfTime)
-      t.entry["line"] = line
-      t.entry["result_id"] = t.resultId
-      env.post(t.requestId, t.resultId, line) { _ in }
+      if t.entry["line"] == nil {
+        let line = outOfTimeLine(saved: t.savedSoFar)
+        t.entry["line"] = line
+        t.entry["result_id"] = t.resultId
+        env.post(t.requestId, t.resultId, line) { _ in }
+      }
       complete(t)
     }
     end(t)
+  }
+
+  /// The spike log's entry for [t], where one may be written.
+  private func save(_ t: Tap) {
+    if t.persist { env.save(t.entry) }
   }
 
   /// The completion handler, once; the entry saved.
@@ -524,7 +625,7 @@ final class MealtimeAction {
     guard !t.completed else { return }
     t.completed = true
     t.entry["completed"] = MealtimeSpike.iso(env.now())
-    env.save(t.entry)
+    save(t)
     let done = t.completion
     t.completion = nil
     done?()
@@ -544,20 +645,27 @@ final class MealtimeAction {
     guard !t.ended else { return }
     t.ended = true
     t.entry["ended"] = MealtimeSpike.iso(env.now())
-    env.save(t.entry)
+    save(t)
     going.removeAll { $0 === t }
     if t.task != .invalid { env.endBackgroundTask(t.task) }
   }
 
+  /// "Ran out of time", or, when the run had saved [saved] new meals by
+  /// then, that a meal was logged before it did.
+  func outOfTimeLine(saved: Int) -> String {
+    saved > 0 ? env.text("reminderOutOfTimeAfterMeal") : env.line(.outOfTime)
+  }
+
   /// The result card's line: Dart's card line, else the action's own line
-  /// for how the runner ended.
-  func cardLine(_ result: HeadlessScanRunner.Result) -> String {
+  /// for how the runner ended ([saved]: the new meals Dart's steps said it
+  /// saved before the end).
+  func cardLine(_ result: HeadlessScanRunner.Result, saved: Int = 0) -> String {
     switch result {
     case .answered(let a): return a.card ?? a.line
     case .busy: return env.line(.busy)
     case .appOnScreen: return env.line(.appOpen)
     case .notStarted: return env.line(.notStarted)
-    case .timedOut, .cancelled: return env.line(.outOfTime)
+    case .timedOut, .cancelled: return outOfTimeLine(saved: saved)
     case .failed: return env.line(.error)
     }
   }

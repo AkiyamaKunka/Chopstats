@@ -19,3 +19,7 @@
 /* SPIKE BUILD ONLY: the mealtime reminder card's button (MealtimeSpike.swift),
    app_en.arb reminderActionCheckPhotos. */
 "mealtimeCheckPhotos" = "Check photos";
+
+/* SPIKE BUILD ONLY: the result card when iOS ended the check after it had
+   logged a meal (MealtimeSpike.swift), app_en.arb's under the same key. */
+"reminderOutOfTimeAfterMeal" = "A meal was logged, then the check ran out of time. Open Chopstats to check new photos.";

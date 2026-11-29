@@ -192,8 +192,9 @@ final class HeadlessScanRunner {
     /// Where UIApplication.didBecomeActiveNotification is heard.
     var notifications: NotificationCenter
     /// SPIKE BUILD: UIApplication.isProtectedDataAvailable, read as each
-    /// run starts: false while the phone is locked (with data protection
-    /// on). Not a guard: the run's entry keeps it (Dart's 'locked=' arg).
+    /// run starts (a follow-up's after its wait): false about 10 s after a
+    /// phone with a passcode locks, never on one without. Not a guard: the
+    /// run's entry keeps it (Dart's 'locked=' arg).
     var protectedDataAvailable: @MainActor () -> Bool = { true }
 
     static var live: Environment {
@@ -252,16 +253,13 @@ final class HeadlessScanRunner {
   /// SPIKE BUILD (2026-11-29): [trigger] is the run's (Dart's
   /// BackgroundTrigger: 'shortcuts', or 'reminder' for the mealtime
   /// reminder's button, MealtimeSpike.swift), handed to Dart with whether
-  /// the phone is locked now ('trigger=…', 'locked=1' or 'locked=0' after
-  /// the stamp); [onSpike] hears the steps Dart sends for the spike log.
+  /// protected data is off as the engine starts ('trigger=…', 'locked=1'
+  /// or 'locked=0' after the stamp); [onSpike] hears the steps Dart sends
+  /// for the spike log.
   func request(
     started: Date, stamp: String, trigger: String = "shortcuts",
     onSpike: (([String: Any]) -> Void)? = nil
   ) async -> Result {
-    let locked = !env.protectedDataAvailable()
-    var args = [stamp]
-    if trigger != "shortcuts" { args.append("trigger=\(trigger)") }
-    args.append("locked=\(locked ? 1 : 0)")
     if current != nil || env.refreshGoing() {
       guard !followUpWaiting else { return .busy }
       followUpWaiting = true
@@ -279,7 +277,7 @@ final class HeadlessScanRunner {
       if current != nil || env.refreshGoing() { return .busy }
       if env.appOnScreen() { return .appOnScreen }
     }
-    return await start(started: started, stamp: stamp, args: args, onSpike: onSpike)
+    return await start(started: started, stamp: stamp, trigger: trigger, onSpike: onSpike)
   }
 
   /// SPIKE BUILD: ends the run going now, at once, as iOS's cancellation
@@ -305,8 +303,19 @@ final class HeadlessScanRunner {
   }
 
   private func start(
-    started: Date, stamp: String, args: [String], onSpike: (([String: Any]) -> Void)?
+    started: Date, stamp: String, trigger: String, onSpike: (([String: Any]) -> Void)?
   ) async -> Result {
+    // A request whose task was cancelled before this starts no engine
+    // (iOS review, 2026-11-29: a mealtime tap whose background task iOS
+    // could not grant still made one).
+    if Task.isCancelled { return .cancelled }
+    // SPIKE BUILD: as the engine starts, not as the request came: a
+    // follow-up may have waited up to [followUpLatestStart] (iOS review,
+    // 2026-11-29).
+    let locked = !env.protectedDataAvailable()
+    var args = [stamp]
+    if trigger != "shortcuts" { args.append("trigger=\(trigger)") }
+    args.append("locked=\(locked ? 1 : 0)")
     let run = Run(started: started)
     run.onSpike = onSpike
     run.stamp = stamp
