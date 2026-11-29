@@ -406,8 +406,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // A photo shared into the app waits for the AI consent (5.1.2(i)); the
     // question needs this navigator, so the gate holds photos until now.
     widget.services.sharedPhotoConsent?.attach(_askShareConsent);
-    // Android: "show me that meal" (a shared photo's View, a tap on a
-    // Logged meals card): the shell goes to it when it can at once, and
+    // "Show me that meal" (a tap on a Logged meals card; on Android also a
+    // shared photo's View): the shell goes to it when it can at once, and
     // tries again each time a route, a held pop or the focus changes
     // (meal_reveal.dart).
     final reveals = widget.services.mealReveals;

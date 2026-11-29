@@ -457,7 +457,7 @@ Future<void> recordBackgroundLaunch(
 ///
 /// [showMealCard] posts a Logged meals card; a meal's card carries its
 /// meal ([payload], MealReveal.payload), so a tap on it goes to that meal
-/// (Android: meal_reveal.dart). A notice carries none.
+/// (meal_reveal.dart). A notice carries none.
 @visibleForTesting
 Future<bool> headlessBackfillWith({
   required AppSettings settings,

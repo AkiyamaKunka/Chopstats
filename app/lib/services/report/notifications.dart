@@ -252,8 +252,9 @@ class ReportNotifier {
 
   /// A card of this app tapped while the app runs: its payload (a Logged
   /// meals card names its meal, ui/meal_reveal.dart). Null: a tap only
-  /// opens the app, as it always did (iPhone, the background engines,
-  /// tests). A cold start from a tap is read by [launchPayload] instead.
+  /// opens the app (the background engines, tests). A cold start from a
+  /// tap is read by [launchPayload] instead. On iPhone both reach the
+  /// plugin only through the app delegate (AppDelegate.swift).
   final void Function(String? payload)? _onTap;
 
   /// Set when Android would not create the meal-card channel (or could not
@@ -291,10 +292,23 @@ class ReportNotifier {
         channelAction: AndroidNotificationChannelAction.createIfNotExists,
         groupKey: onMeals && group ? mealGroupKey : null,
       ),
-      iOS: const DarwinNotificationDetails(),
+      iOS: _iosDetails,
       macOS: const DarwinNotificationDetails(),
     );
   }
+
+  /// iPhone: every card (the summary, a Logged meals card, a notice) also
+  /// shows while the app is open, as on Android: a banner with its sound,
+  /// kept in Notification Center. The plugin decides that for a card that
+  /// comes while the app is open, from these (its own defaults, said
+  /// here), now that the app delegate hands it such a card
+  /// (AppDelegate.swift). Up to 1.8.0 iOS dropped it: the summary that came
+  /// at its time with the app open was not shown and not kept (simulator,
+  /// 2026-11-28). The badge is left as the plugin has it (the app sets no
+  /// number).
+  static const DarwinNotificationDetails _iosDetails =
+      DarwinNotificationDetails(
+          presentBanner: true, presentList: true, presentSound: true);
 
   /// The meal group's summary (Android only; never posted elsewhere). On
   /// the meal channel, where the cards of the group are, so blocking that

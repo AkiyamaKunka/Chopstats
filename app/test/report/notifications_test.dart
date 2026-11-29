@@ -449,8 +449,8 @@ void main() {
       expect(taps, ['meal:42', null]);
     });
 
-    test('with no onTap (iPhone, background runs) a tap only opens the '
-        'app, as before', () async {
+    test('with no onTap (background runs) a tap only opens the app, as '
+        'before', () async {
       final plugin = _RecordingPlugin();
       await ReportNotifier(plugin: plugin).init();
       expect(plugin.onTap, isNull);
@@ -505,6 +505,50 @@ void main() {
       plugin.launchDetails = NotificationAppLaunchDetails(true,
           notificationResponse: response(posted));
       expect(await notifier.launchPayload(), posted);
+    });
+  });
+
+  // iPhone (2026-11-28): with the app delegate as the notification
+  // center's delegate (AppDelegate.swift) the plugin decides how a card
+  // that comes while the app is open shows, from the card's own options.
+  // Up to 1.8.0 iOS dropped such a card: the summary at its time with the
+  // app open was neither shown nor kept in Notification Center. Every
+  // card asks to show as it would with the app closed, as on Android.
+  group('iPhone: a card that comes while the app is open', () {
+    void expectShownWhileOpen(NotificationDetails? d, String card) {
+      final ios = d!.iOS!;
+      expect(ios.presentBanner, isTrue, reason: '$card: a banner');
+      expect(ios.presentList, isTrue,
+          reason: '$card: kept in Notification Center');
+      expect(ios.presentSound, isTrue, reason: '$card: with its sound');
+      expect(ios.presentBadge, isNull,
+          reason: "$card: the badge as the plugin has it (the app sets no "
+              'number)');
+    }
+
+    test('a Logged meals card, a notice and the summary posted now',
+        () async {
+      final plugin = _RecordingPlugin();
+      final notifier = ReportNotifier(plugin: plugin);
+      await notifier.init();
+      await notifier.showMealCard('Meal logged', 'Ramen', payload: 'meal:42');
+      await notifier.showMealCard('Paused', 'Your key was rejected');
+      await notifier.showDailySummary('Today', '1800 kcal');
+      expect(plugin.shown, hasLength(3));
+      expectShownWhileOpen(plugin.shown[0], 'meal card');
+      expectShownWhileOpen(plugin.shown[1], 'notice');
+      expectShownWhileOpen(plugin.shown[2], 'summary');
+    });
+
+    test('the summary the OS delivers at its time', () async {
+      final plugin = _RecordingPlugin();
+      final notifier = ReportNotifier(plugin: plugin);
+      await notifier.scheduleDailyAt(
+          when: DateTime(2026, 11, 28, 21, 30),
+          title: 'Today: 1,800 kcal',
+          body: '200 under your goal');
+      expect(plugin.zonedDetails, hasLength(1));
+      expectShownWhileOpen(plugin.zonedDetails.single, 'scheduled summary');
     });
   });
 

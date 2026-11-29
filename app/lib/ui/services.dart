@@ -475,10 +475,10 @@ class UiServices {
   /// most tests.
   final Future<SaveFileStatus?> Function()? lateSaveResult;
 
-  /// Android: "show me that meal", from the View on a shared photo's
-  /// snackbar and a tap on a Logged meals card. The shell attaches and goes
-  /// to the meal, only over itself (meal_reveal.dart). Null on iPhone and
-  /// in most tests.
+  /// "Show me that meal", from a tap on a Logged meals card (both phones)
+  /// and, on Android, the View on a shared photo's snackbar. The shell
+  /// attaches and goes to the meal, only over itself (meal_reveal.dart).
+  /// Null in most tests.
   final MealReveals? mealReveals;
 
   const UiServices({
