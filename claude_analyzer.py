@@ -624,10 +624,10 @@ def _append_model_and_extra_flags(
 # into the instructions it sends first, which it marks for the API's
 # 1-hour prompt cache ("Primary working directory: ..." in that system
 # block; claude 2.1.233, checked offline). With a new folder for each
-# run, that block was new for each run: every run wrote it to the cache
-# and no run could read it back. With one name, the runs within an hour
-# of each other share it, as they did while the stream and text runs all
-# started in the service's own working directory.
+# run, that block would be new for each run: every run would write it to
+# the cache and no run could read it back. With one name, the runs within
+# an hour of each other share it, as they did while the stream and text
+# runs all started in the service's own working directory.
 #
 # Why made anew for each run. One run's files must never reach the next:
 # a Read-file run reads files from its folder, and the GLM path's vision

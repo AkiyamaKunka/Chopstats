@@ -1,4 +1,4 @@
-"""Every CLI run works in a private folder of its own (2026-11-28).
+"""Every CLI run works in a private folder (2026-11-28).
 
 A review found that the Read-file path started `claude -p`, which has the
 Read tool there, in the system's temporary directory: /tmp on Linux,
@@ -782,14 +782,20 @@ def test_the_guides_state_the_folder_and_the_numbers_the_code_uses():
 def test_the_deploy_guide_says_what_no_longer_applies_to_the_runs():
     """The stream, text and sign-in runs used to start in the service's
     working directory, the app folder in the example unit, so settings
-    tied to that folder applied to them. They no longer do: the deploy
-    guide says which, and how to look for them without opening them."""
+    tied to that folder applied to them. They no longer do, while what
+    the CLI reads from the folders above its own (the app folder is one
+    of them now) reaches the Read-file and GLM runs too, which ran in
+    /tmp. The deploy guide says which, and how to look for them without
+    opening them."""
     deploy = _flat("docs", "SERVER_DEPLOY.md")
     for name in ("`~/CalorieTracker/.claude/settings.json`",
                  "`~/CalorieTracker/.claude/settings.local.json`",
                  "`~/.claude.json`"):
         assert name in deploy, name
-    assert "sudo ls -la /home/ubuntu/CalorieTracker/.claude" in deploy
+    assert ("What it reads from every folder above its own now reaches "
+            "every run, the Read-file and GLM runs too") in deploy
+    assert ("sudo ls -a /home/ubuntu/CalorieTracker "
+            "/home/ubuntu/CalorieTracker/logs | grep") in deploy
 
 
 def test_the_deploy_guide_lists_this_change_as_waiting():

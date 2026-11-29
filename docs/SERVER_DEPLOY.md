@@ -136,23 +136,29 @@ database migration.
   sudo stat -c '%U %A %n' / /home /home/ubuntu /home/ubuntu/CalorieTracker /home/ubuntu/CalorieTracker/logs
   ```
 
-  Settings tied to the app folder stop applying to the stream, text and
-  sign-in runs, which used to start in the service's working directory
-  (the app folder with the example unit): the files
-  `~/CalorieTracker/.claude/settings.json` and
-  `~/CalorieTracker/.claude/settings.local.json`, and what
-  `~/.claude.json` keeps for the app folder under `projects` (MCP
-  servers added for that folder, for one). This server puts nothing
-  there. To see whether anything is there (both lines print names only):
+  The stream, text and sign-in runs used to start in the service's
+  working directory (the app folder with the example unit), and the
+  Read-file and GLM runs in `/tmp`. Two things change with that:
+
+  - What the CLI takes for its working folder alone no longer applies to
+    any run: `~/CalorieTracker/.claude/settings.json`,
+    `~/CalorieTracker/.claude/settings.local.json`, and what
+    `~/.claude.json` keeps for the app folder under `projects` (MCP
+    servers added for that folder, for one).
+  - What it reads from every folder above its own now reaches every run,
+    the Read-file and GLM runs too: a `CLAUDE.md`, `CLAUDE.local.md`,
+    `.claude/` folder or `.mcp.json` in `logs/` or in the app folder.
+
+  This server puts none of them there, and the repository has none. To
+  see whether there are any (both lines print names only):
 
   ```bash
-  sudo ls -la /home/ubuntu/CalorieTracker/.claude
+  sudo ls -a /home/ubuntu/CalorieTracker /home/ubuntu/CalorieTracker/logs | grep -E '^(CLAUDE(\.local)?\.md|\.claude|\.mcp\.json)$'
   sudo python3 -c 'import json; print(sorted(json.load(open("/home/ubuntu/.claude.json")).get("projects", {})))'
   ```
 
-  The first should find no such folder, and the second should not list
-  `/home/ubuntu/CalorieTracker`. Whatever they find no longer applies
-  to these runs once this code runs.
+  The first should print nothing, and the second should not list
+  `/home/ubuntu/CalorieTracker`.
 
   The service also turns the CLI's auto memory off for its runs
   (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`). That changes what every photo,
