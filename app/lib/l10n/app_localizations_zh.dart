@@ -3929,7 +3929,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String shortcutsIntroWhat(String action) {
-    return '「$action」是筷拍添加到「快捷指令」App 里的一个操作。用一个自动化在你每次关闭「相机」时运行它，每次运行都会先检查刚拍的照片，不用等 iOS 给筷拍后台时间。它发送的照片和「监控相册」本来就会发送的一样，发给同一个 AI 服务，只是更早。';
+    return '「$action」是筷拍添加到「快捷指令」App 里的一个操作。用一个自动化在你每次关闭「相机」时运行它，这样新照片不用等 iOS 给筷拍后台时间就会被检查。它发送的照片和「监控相册」本来就会发送的一样，发给同一个 AI 服务，只是更早。';
   }
 
   @override

@@ -4517,9 +4517,9 @@
   "@shortcutsIntroWhy": {
     "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its first paragraph: why a photo can wait for hours."
   },
-  "shortcutsIntroWhat": "{action} is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, and each run checks the photo you just took first, without waiting for iOS to give Chopstats a background turn. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.",
+  "shortcutsIntroWhat": "{action} is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, so new photos are checked without waiting for iOS to give Chopstats a background turn. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.",
   "@shortcutsIntroWhat": {
-    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its second paragraph: what the action and the automation do, and that they send nothing new. It promises no time: each run has about 30 seconds, often one photo on the user's own server (review, 2026-11-28: it said new photos are checked right after you take them).",
+    "description": "Settings › Photos › Shortcuts automation (iPhone, iOS 16 and later): the set-up page for a Shortcuts automation that runs the Check new photos action (checkPhotosActionName). Its second paragraph: what the action and the automation do, and that they send nothing new. It promises no time and no order: each run has about 30 seconds, often one photo on the user's own server, and the same day's photos not checked yet go before the photo just taken (review, 2026-11-28: it said new photos are checked right after you take them; recheck, 2026-11-28: then that each run checks the photo you just took first).",
     "placeholders": {
       "action": {
         "type": "String",

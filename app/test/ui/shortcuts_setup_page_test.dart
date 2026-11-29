@@ -74,13 +74,15 @@ void main() {
         findsOneWidget);
     // Review, 2026-11-28: it said "new photos are checked right after you
     // take them", more than a 30-second run of one photo can promise.
+    // Recheck, 2026-11-28: then "each run checks the photo you just took
+    // first", which a run does not keep: the same day's photos not checked
+    // yet go before it, in the order they were taken (RecentFirst).
     expect(
         find.text('Check new photos is an action Chopstats adds to the '
             'Shortcuts app. An automation can run it each time you close the '
-            'Camera, and each run checks the photo you just took first, '
-            'without waiting for iOS to give Chopstats a background turn. It '
-            'sends the same photos Watch Camera Roll already sends, to the '
-            'same AI service, only sooner.'),
+            'Camera, so new photos are checked without waiting for iOS to '
+            'give Chopstats a background turn. It sends the same photos Watch '
+            'Camera Roll already sends, to the same AI service, only sooner.'),
         findsOneWidget);
     expect(find.text('It is optional. Chopstats works the same without it.'),
         findsOneWidget);
@@ -126,9 +128,11 @@ void main() {
       '选择「立即运行」，然后轻点「下一步」。',
       '在列表里轻点「筷拍」（也可以搜索），再轻点「检查新照片」。自动化就保存好了。',
     ]);
+    // Recheck, 2026-11-28: no longer 每次运行都会先检查刚拍的照片 (the
+    // same day's photos not checked yet go first), as in English.
     expect(
         find.text('「检查新照片」是筷拍添加到「快捷指令」App 里的一个操作。用一个自动化在你每次'
-            '关闭「相机」时运行它，每次运行都会先检查刚拍的照片，不用等 iOS 给筷拍后台时间。'
+            '关闭「相机」时运行它，这样新照片不用等 iOS 给筷拍后台时间就会被检查。'
             '它发送的照片和「监控相册」本来就会发送的一样，发给同一个 AI 服务，只是更早。'),
         findsOneWidget);
     expect(find.text('这是可选的，不设置的话筷拍照常工作。'), findsOneWidget);

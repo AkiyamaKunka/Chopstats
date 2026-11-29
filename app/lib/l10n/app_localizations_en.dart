@@ -4470,7 +4470,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String shortcutsIntroWhat(String action) {
-    return '$action is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, and each run checks the photo you just took first, without waiting for iOS to give Chopstats a background turn. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.';
+    return '$action is an action Chopstats adds to the Shortcuts app. An automation can run it each time you close the Camera, so new photos are checked without waiting for iOS to give Chopstats a background turn. It sends the same photos Watch Camera Roll already sends, to the same AI service, only sooner.';
   }
 
   @override
