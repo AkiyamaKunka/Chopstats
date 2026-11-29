@@ -22,8 +22,8 @@ with and without it). Pinned here:
   * a copy in CLAUDE_ANALYZER_EXTRA_FLAGS is not passed a second time, and
     a malformed value cannot take the flag away;
   * the copy of the photo that the GLM route and the Read-file path need:
-    mode 0600, the GLM one in a 0700 folder of its own, gone after the run
-    however it ended;
+    mode 0600, in the run's private 0700 folder under CLI_RUNS_DIR (#122),
+    gone after the run however it ended;
   * what the guides say about all of it.
 """
 import ast
@@ -612,6 +612,13 @@ def test_a_malformed_extra_flags_value_cannot_take_the_flag_away(runs,
 
 # ─── The copy of the photo that a GLM run and the Read-file path need ───
 
+def _a_run_folder(folder):
+    """Whether [folder] is the folder a photo run works in: CLI_RUNS_DIR/run,
+    made anew for each run (#122; conftest moves CLI_RUNS_DIR into each
+    test's tmp_path)."""
+    return folder == Path(claude_analyzer.CLI_RUNS_DIR) / "run"
+
+
 def _looking_run(seen, outcome):
     """subprocess.run for a run that reads the photo from a file: it notes
     the files of the run while it runs, then ends as [outcome] says."""
@@ -650,7 +657,11 @@ def _looking_run(seen, outcome):
 @pytest.mark.parametrize("kind", ["photo", "leftover"])
 def test_the_glm_copy_of_the_photo_is_private_and_gone_after_the_run(
         runs, monkeypatch, tmp_path, kind, outcome):
-    monkeypatch.setattr(claude_analyzer.tempfile, "tempdir", str(tmp_path))
+    # The system's temporary directory, a folder of its own: conftest puts
+    # the runs folder (CLI_RUNS_DIR) in tmp_path too.
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(claude_analyzer.tempfile, "tempdir", str(temp))
     seen = {}
     monkeypatch.setattr(claude_analyzer.subprocess, "run",
                         _looking_run(seen, outcome))
@@ -662,20 +673,24 @@ def test_the_glm_copy_of_the_photo_is_private_and_gone_after_the_run(
             JPEG, "leftover prompt", backend="glm")
 
     assert (result == GOOD) == (outcome in ("answers", "leaves-a-file"))
-    # While the run ran: the photo in a folder of its own in the system's
-    # temporary directory, which was the run's working directory; only
-    # the server's user could open either.
+    # While the run ran: the photo in the run's own folder, which was the
+    # run's working directory; only the server's user could open either.
+    # #122 moved that folder from the system's temporary directory to the
+    # runs folder (CLI_RUNS_DIR): npx starts the vision server in it, and
+    # from a folder in /tmp it ran a package planted in /tmp/node_modules.
     folder = Path(seen["cwd"])
-    assert folder.parent == tmp_path and folder.name.startswith("ct_glm_run_")
+    assert _a_run_folder(folder)
     assert seen["cwd_mode"] == 0o700
     assert Path(seen["photo"]).parent == folder
     assert seen["photo_mode"] == 0o600
     assert seen["photo_bytes"] == JPEG
-    # The MCP config holds the plan key: also 0600, and not in that folder.
-    assert Path(seen["config"]).parent == tmp_path
+    # The MCP config holds the plan key: also 0600, and not in that
+    # folder: in the system's temporary directory, as before.
+    assert Path(seen["config"]).parent == temp
     assert seen["config_mode"] == 0o600
-    # After it, however it ended: nothing of it is left.
-    assert list(tmp_path.iterdir()) == []
+    # After it, however it ended: nothing of it is left, in either place.
+    assert list(temp.iterdir()) == []
+    assert list(Path(claude_analyzer.CLI_RUNS_DIR).iterdir()) == []
 
 
 @pytest.mark.parametrize("outcome", ["answers", "cli-error", "timeout",
@@ -683,9 +698,13 @@ def test_the_glm_copy_of_the_photo_is_private_and_gone_after_the_run(
 def test_the_read_file_copy_of_the_photo_is_private_and_gone_after_the_run(
         runs, monkeypatch, tmp_path, outcome):
     """Telegram and /upload photos only (an app request never takes this
-    path): the file sits in the temporary directory itself, which is the
-    run's working directory."""
-    monkeypatch.setattr(claude_analyzer.tempfile, "tempdir", str(tmp_path))
+    path): the file sits in the run's own folder, which is the run's
+    working directory. Until #122 both were the system's temporary
+    directory itself, where another local user could plant files for
+    this run, the one with the Read tool."""
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(claude_analyzer.tempfile, "tempdir", str(temp))
     monkeypatch.setenv("CLAUDE_ANALYZER_DISPATCH", "file")
     seen = {}
     monkeypatch.setattr(claude_analyzer.subprocess, "run",
@@ -694,11 +713,13 @@ def test_the_read_file_copy_of_the_photo_is_private_and_gone_after_the_run(
     result = claude_analyzer.analyze_food_photo(JPEG)
 
     assert (result == GOOD) == (outcome == "answers")
-    assert Path(seen["cwd"]) == tmp_path
-    assert Path(seen["photo"]).parent == tmp_path
+    assert _a_run_folder(Path(seen["cwd"]))
+    assert seen["cwd_mode"] == 0o700
+    assert Path(seen["photo"]).parent == Path(seen["cwd"])
     assert seen["photo_mode"] == 0o600
     assert seen["photo_bytes"] == JPEG
-    assert list(tmp_path.iterdir()) == []
+    assert list(temp.iterdir()) == []
+    assert list(Path(claude_analyzer.CLI_RUNS_DIR).iterdir()) == []
 
 
 # ─── What the guides say ────────────────────────────────────────────────
@@ -762,13 +783,17 @@ def test_the_deploy_guide_quotes_the_line_a_cli_without_the_flag_leaves(
 
 
 def test_the_guides_state_the_modes_of_the_photo_copy():
-    """The modes the two tests above find are the ones SERVER.md and the
-    deploy guide give."""
+    """The modes and the folder the two tests above find are the ones
+    SERVER.md and the deploy guide give. #122 moved the folder: the GLM
+    photo's was a new one in the system's temporary directory and the
+    Read-file photo sat in that directory itself; both now sit in the
+    photo, leftover and text runs' folder under CLI_RUNS_DIR."""
     server = _flat("docs", "SERVER.md")
     assert "Python's `tempfile` makes each such file with mode 600" in server
-    assert "a new folder of its own in the system's temporary directory, " \
-           "mode 700" in server
+    assert ("in the run's working folder, `~/CalorieTracker/logs/cli_runs/"
+            "run/` (mode 700)") in server
     deploy = _flat("docs", "SERVER_DEPLOY.md")
-    assert "a mode-600 file, deleted when the run ends however it ended" \
+    assert ("a mode-600 file in the run's working folder, "
+            "`~/CalorieTracker/logs/cli_runs/run/` (mode 700), which goes "
+            "with everything in it when the run ends however it ended") \
         in deploy
-    assert "a new folder of its own (mode 700)" in deploy

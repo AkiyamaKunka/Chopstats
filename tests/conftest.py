@@ -27,6 +27,19 @@ def _isolate_service_health_ledger(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_cli_run_folders(tmp_path, monkeypatch):
+    """Every CLI run works in a private folder under
+    claude_analyzer.CLI_RUNS_DIR, which is ~/CalorieTracker/logs/cli_runs
+    on a server (2026-11-28). Keep every test out of the developer's real
+    one: a per-test folder by default, which a test can look into after
+    its run (tmp_path / "cli_runs"); tests that patch CLI_RUNS_DIR
+    themselves override this."""
+    import claude_analyzer
+    monkeypatch.setattr(claude_analyzer, "CLI_RUNS_DIR",
+                        tmp_path / "cli_runs")
+
+
+@pytest.fixture(autouse=True)
 def _clear_android_timezone_cache():
     """database.get_android_timezone carries a 30s in-process TTL cache.
 

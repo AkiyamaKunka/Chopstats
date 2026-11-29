@@ -46,7 +46,7 @@ _TOKEN_RE = re.compile(r"sk-ant-oat[0-9A-Za-z_\-]+")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
 
 _lock = threading.Lock()
-_session: Optional[Dict] = None  # {proc, fd, url, started_at}
+_session: Optional[Dict] = None  # {proc, fd, url, started_at, work_dir}
 # Bumped by every start and every cancel. A start publishes only while it
 # still holds the newest number, so the newest tap's URL is the one that
 # can complete whichever CLI prints first, and a cancel also stops a start
@@ -92,6 +92,9 @@ def _kill_session(sess: Dict) -> None:
                 proc.kill()
             except Exception:
                 pass
+    # Every way a session ends comes through here: its private folder
+    # goes with it.
+    claude_analyzer.remove_cli_work_dir(sess.get("work_dir"))
 
 
 def _expired(sess: Dict) -> bool:
@@ -172,12 +175,26 @@ def start_session(cli_path: str, env: Dict[str, str]) -> Dict:
     # hard-wraps every line, which cut the ~350-character authorize URL
     # (and would cut the ~108-character token) at the first row break.
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 1000, 0, 0))
+    # A new private folder of its own for the whole session, in
+    # claude_analyzer.CLI_RUNS_DIR like every CLI run's: setup-token reads
+    # .claude/settings.json and .claude/settings.local.json from where it
+    # starts (2.1.233, checked offline), and it used to start in the
+    # service's working directory. Not the analysis runs' CLI_RUNS_DIR/run:
+    # a sign-in holds no _CLI_LOCK and makes no model call.
+    try:
+        work_dir = claude_analyzer.make_cli_work_dir("ct_auth_")
+    except OSError as e:
+        os.close(master)
+        os.close(slave)
+        log.warning("No private folder for setup-token: %s", e)
+        return {"error": "could not make a private folder for the CLI"}
     try:
         proc = subprocess.Popen(
             [cli_path, "setup-token"],
             stdin=slave,
             stdout=slave,
             stderr=slave,
+            cwd=work_dir,
             env=env,
             close_fds=True,
             start_new_session=True,  # its own group: SIGTERM cleans up node
@@ -185,6 +202,7 @@ def start_session(cli_path: str, env: Dict[str, str]) -> Dict:
     except OSError as e:
         os.close(master)
         os.close(slave)
+        claude_analyzer.remove_cli_work_dir(work_dir)
         return {"error": f"could not launch the CLI: {e}"}
     os.close(slave)
     # Non-blocking master so a wedged CLI cannot hang the Flask worker.
@@ -203,7 +221,7 @@ def start_session(cli_path: str, env: Dict[str, str]) -> Dict:
         if proc.poll() is not None:
             break
     if url is None:
-        _kill_session({"proc": proc, "fd": master})
+        _kill_session({"proc": proc, "fd": master, "work_dir": work_dir})
         # Output may embed escape sequences but never secrets at this stage.
         log.warning("setup-token produced no authorize URL (exit=%s)",
                     proc.poll())
@@ -223,9 +241,10 @@ def start_session(cli_path: str, env: Dict[str, str]) -> Dict:
                 "fd": master,
                 "url": url,
                 "started_at": time.monotonic(),
+                "work_dir": work_dir,
             }
     if superseded:
-        _kill_session({"proc": proc, "fd": master})
+        _kill_session({"proc": proc, "fd": master, "work_dir": work_dir})
         log.info("A newer sign-in start or a cancel came in while this "
                  "start harvested its URL; its CLI was stopped.")
         return {"error": "a newer sign-in (or a cancel) replaced this one "

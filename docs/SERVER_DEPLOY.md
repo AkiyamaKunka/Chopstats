@@ -88,9 +88,10 @@ Waiting for the next deploy: the server code merged into `main` after
 |---|---|
 | #119 | An app photo or leftover photo sent again within 10 minutes, the same in everything that goes into the analysis, gets the answer already worked out: the same `200` reply, and no second run of the plan. One new knob, `CLAUDE_API_ANSWER_MEMO_SECONDS` (unset: 600 s). See [The same photo again](#the-same-photo-again-the-answer-memo). |
 | #121 | Every analysis run passes `--no-session-persistence` itself, so the CLI saves no session file of it. Nothing changes on this page's VM: its `.env` passes the flag in `CLAUDE_ANALYZER_EXTRA_FLAGS` already, and the server drops that copy and passes the flag once. See [No session files of analysis runs](#no-session-files-of-analysis-runs). |
+| #122 | Every CLI run works in a private folder under `~/CalorieTracker/logs/cli_runs/` (mode 700), which the service makes at its first run. Photo, leftover and text runs all work in one folder there, `run/`, made anew for each run, so the CLI's prompt cache still serves a run soon after another; a lookup and a sign-in get a new folder of their own. The stream, text and sign-in runs no longer start in the app folder, and the Read-file path no longer works in `/tmp`. The CLI's auto memory is off for these runs, which takes about 13 KB of memory instructions out of what each run sends the model. Nothing in `.env` changes; check the folders above the new one first ([Before you start](#before-you-start)). |
 
-Neither needs a new pip package, a new required env var or a database
-migration.
+None of them needs a new pip package, a new required env var or a
+database migration.
 
 ## Before you start
 
@@ -111,6 +112,67 @@ migration.
 - The CLI on the VM must know `--no-session-persistence`, which every
   analysis run passes (see
   [No session files of analysis runs](#no-session-files-of-analysis-runs)).
+- Every CLI run works in a private folder under
+  `~/CalorieTracker/logs/cli_runs/`, which the service makes (mode 700)
+  at its first CLI run. Photo, leftover and text runs all work in one
+  folder there, `~/CalorieTracker/logs/cli_runs/run/`, made anew for
+  each run and removed after it. One folder, because the CLI names its
+  working folder in the instructions it keeps in the API's prompt cache
+  for an hour: with one name, a run soon after another reads them from
+  the cache. A restaurant lookup and the Connect Claude sign-in get a
+  new folder of their own each time. What a run left because the
+  service was killed during it goes with a later run: `run/` with the
+  next photo, leftover or text run, any other folder once it is an hour
+  old. The CLI reads settings from its working folder, and
+  instructions, skills and MCP servers from that folder and from every
+  folder above it ([SERVER.md](SERVER.md#how-the-app-uses-this-server)),
+  so no folder from `/` down to that one may be writable by another
+  user. This prints the owner and permissions of each (it opens no
+  file): every line must name `root` or `ubuntu`, with no `w` in the
+  last six characters of its permissions (`drwxr-xr-x` or `drwxr-x---`
+  are fine).
+
+  ```bash
+  sudo stat -c '%U %A %n' / /home /home/ubuntu /home/ubuntu/CalorieTracker /home/ubuntu/CalorieTracker/logs
+  ```
+
+  The stream, text and sign-in runs used to start in the service's
+  working directory (the app folder with the example unit), and the
+  Read-file and GLM runs in `/tmp`. Two things change with that:
+
+  - What the CLI takes for its working folder alone no longer applies to
+    any run: `~/CalorieTracker/.claude/settings.json`,
+    `~/CalorieTracker/.claude/settings.local.json`, and what
+    `~/.claude.json` keeps for the app folder under `projects` (MCP
+    servers added for that folder, for one).
+  - What it reads from every folder above its own now reaches every run,
+    the Read-file and GLM runs too: a `CLAUDE.md`, `CLAUDE.local.md`,
+    `.claude/` folder or `.mcp.json` in `logs/` or in the app folder.
+
+  This server puts none of them there, and the repository has none. To
+  see whether there are any (both lines print names only):
+
+  ```bash
+  sudo ls -a /home/ubuntu/CalorieTracker /home/ubuntu/CalorieTracker/logs | grep -E '^(CLAUDE(\.local)?\.md|\.claude|\.mcp\.json)$'
+  sudo python3 -c 'import json; print(sorted(json.load(open("/home/ubuntu/.claude.json")).get("projects", {})))'
+  ```
+
+  The first should print nothing, and the second should not list
+  `/home/ubuntu/CalorieTracker`.
+
+  The service also turns the CLI's auto memory off for its runs
+  (`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`). That changes what every photo,
+  leftover, text and GLM run sends the model, not only the files: with
+  auto memory on, as with the server code from before this change, the
+  CLI puts about 13 KB of instructions for its memory files into every
+  run's system prompt. Checked offline with claude 2.1.233, the request
+  was 28,684 characters with it on and 15,462 with it off: roughly 3,000
+  tokens fewer for each run. No analysis run can write a memory file
+  (they run with no tools, or with only Read or the vision tool), so
+  those instructions only ever came with an empty memory; the answers
+  may still differ slightly from before. With it on, the CLI also made a
+  folder under `~/.claude/projects/` of the service's user for each
+  working folder.
 
 ## On the Mac
 
@@ -912,10 +974,13 @@ before this change passed the flag to the analysis runs only when
   `503` with `retry: false`. Update the CLI.
 
 To check, count the session files of the service's user before and
-after one photo; the number must not grow, though the CLI still makes a
-folder in `~/.claude/projects` for each new working directory (one for
-each GLM photo or leftover), which holds an empty `memory` folder and no
-session file. The line reads only file names:
+after one photo; the number must not grow. Server code from before #122
+still made a folder in `~/.claude/projects` for each new working
+directory (one for each GLM photo or leftover), holding an empty
+`memory` folder and no session file: that was the CLI's auto memory,
+which the server now turns off. With it off, a stream, a text and a
+Read-file run made no folder there at all (claude 2.1.233, checked
+offline). The line reads only file names:
 
 ```bash
 sudo -u ubuntu find /home/ubuntu/.claude/projects -name '*.jsonl' 2>/dev/null | wc -l
@@ -923,11 +988,12 @@ sudo -u ubuntu find /home/ubuntu/.claude/projects -name '*.jsonl' 2>/dev/null | 
 
 The GLM route and the Read-file path still write the photo to a file for
 the length of the run, because the CLI reads it from one: a mode-600
-file, deleted when the run ends however it ended. For a GLM run it is in
-a new folder of its own (mode 700) that goes with everything in it. Only
-a server process killed in the middle of a run leaves such a file, until
-the system clears its temporary directory. SERVER.md,
-[Runtime Data](SERVER.md#runtime-data), has the details.
+file in the run's working folder, `~/CalorieTracker/logs/cli_runs/run/`
+(mode 700), which goes with everything in it when the run ends however
+it ended. Only a server process killed in the middle of a run leaves
+such a file, until the next photo, leftover or text run makes that
+folder anew. SERVER.md, [Runtime Data](SERVER.md#runtime-data), has the
+details.
 
 ## Rollback
 
