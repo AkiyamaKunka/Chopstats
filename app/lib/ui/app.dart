@@ -265,8 +265,9 @@ class _CalorieTrackerAppState extends State<CalorieTrackerApp> {
 
   /// Every route on the app's navigator, for the shell to go to a meal the
   /// user asked to see (meal_reveal.dart: a tap on a Logged meals card on
-  /// both phones; only the View on a shared photo's message is Android
-  /// only): it closes the screens over its tabs that Back would close
+  /// both phones; the View on a shared photo's message and a tap on the
+  /// cards' group summary are Android only): it closes the screens over its
+  /// tabs that Back would close
   /// without asking, and waits while one holds unsaved changes or a
   /// question is open. Kept across rebuilds with the navigator, like
   /// [_dialogs].
