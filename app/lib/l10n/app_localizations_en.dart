@@ -4676,7 +4676,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String diagSurveyCounts(int total, int meals, int notFood, int unknown) {
-    return '$total camera photos: $meals meals, $notFood not food, $unknown not known';
+    return '$total camera photos scored: $meals meals, $notFood not food, $unknown not known';
   }
 
   @override

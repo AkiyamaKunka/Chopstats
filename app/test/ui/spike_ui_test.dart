@@ -215,7 +215,7 @@ void main() {
               hash: 'b'),
         ]);
     final en = surveySummaryLines(AppLocalizationsEn(), r);
-    expect(en[0], '2 camera photos: 1 meals, 1 not food, 0 not known');
+    expect(en[0], '2 camera photos scored: 1 meals, 1 not food, 0 not known');
     expect(en[1], 'Left out: 4 screenshots, 0 glasses photos, 0 that could not be scored');
     expect(en[2],
         'Lowest meal score 0.400: skipping photos below it would skip 1 of 1 not-food photos and no meal.');

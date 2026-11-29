@@ -569,6 +569,104 @@ void main() {
           isFood: true,
           wall: Duration.zero);
 
+    // SPIKE BUILD (2026-11-29): whether a background run could read a
+    // photo's original (a locked phone is the question). Never on the
+    // photos' own time: after the scan, and only when the scan read none.
+    group('the newest photo read (spike)', () {
+      test('a scan that read a photo answers itself: no extra read',
+          () async {
+        final settings = await settingsWith(key: 'k');
+        final intake = EmittingIntake()..batch = [photo(1)];
+        final recorder = await begun();
+        var probes = 0;
+        final steps = <String>[];
+        await headlessBackfillWith(
+          settings: settings,
+          prefs: prefs,
+          intake: intake,
+          pipeline: () async => PhotoPipeline(dao: FakeDao(), analyzer: food()),
+          showMealCard: (_, _, {payload}) async {},
+          clock: () => t0,
+          recorder: recorder,
+          photoAccess: () async => true,
+          photoReadProbe: () async {
+            probes++;
+            return 'ok@1';
+          },
+          spike: (event, data) => steps.add(event),
+        );
+        expect(probes, 0);
+        expect(stored().photoRead, 'scan_ok');
+        expect(steps, ['photo_start', 'photo_end', 'photo_read']);
+      });
+
+      test('nothing read by the scan: the newest photo is read after it, '
+          'and an error is kept by its class', () async {
+        final settings = await settingsWith(key: 'k');
+        final recorder = await begun();
+        final order = <String>[];
+        final intake = EmittingIntake();
+        await headlessBackfillWith(
+          settings: settings,
+          prefs: prefs,
+          intake: intake,
+          pipeline: () async {
+            order.add('pipeline');
+            return PhotoPipeline(dao: FakeDao(), analyzer: food());
+          },
+          showMealCard: (_, _, {payload}) async {},
+          clock: () => t0,
+          recorder: recorder,
+          photoAccess: () async => true,
+          photoReadProbe: () async {
+            order.add('probe');
+            throw StateError('locked');
+          },
+        );
+        expect(order, ['pipeline', 'probe'], reason: 'after the scan');
+        expect(stored().photoRead, 'error:StateError');
+        expect(stored().stopReason, BackgroundStop.done);
+      });
+
+      test('a guard stops the run before any read; too little time left '
+          'skips it', () async {
+        var probes = 0;
+        Future<String> probe() async {
+          probes++;
+          return 'ok@1';
+        }
+
+        await headlessBackfillWith(
+          settings: await settingsWith(key: 'k', watcher: false),
+          prefs: prefs,
+          intake: EmittingIntake(),
+          pipeline: () async => PhotoPipeline(dao: FakeDao(), analyzer: food()),
+          showMealCard: (_, _, {payload}) async {},
+          clock: () => t0,
+          recorder: await begun(),
+          photoReadProbe: probe,
+        );
+        expect(probes, 0);
+        expect(stored().photoRead, isNull);
+        SharedPreferences.setMockInitialValues({});
+        prefs = await SharedPreferences.getInstance();
+        await headlessBackfillWith(
+          settings: await settingsWith(key: 'k'),
+          prefs: prefs,
+          intake: EmittingIntake(),
+          pipeline: () async => PhotoPipeline(dao: FakeDao(), analyzer: food()),
+          showMealCard: (_, _, {payload}) async {},
+          clock: () => t0,
+          finishBy: t0.add(const Duration(seconds: 3)),
+          recorder: await begun(),
+          photoAccess: () async => true,
+          photoReadProbe: probe,
+        );
+        expect(probes, 0);
+        expect(stored().photoRead, 'skipped');
+      });
+    });
+
     // Android 16's job quotas can stop a run early, and workmanager's
     // onStopped gives Dart no signal: the next run says what happened.
     test('a run that starts after one that never finished labels that one '

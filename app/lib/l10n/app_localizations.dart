@@ -6769,7 +6769,7 @@ abstract class AppLocalizations {
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey's first summary line. 'not known': photos the app never gave a verdict, failed, or whose meal was deleted.
   ///
   /// In en, this message translates to:
-  /// **'{total} camera photos: {meals} meals, {notFood} not food, {unknown} not known'**
+  /// **'{total} camera photos scored: {meals} meals, {notFood} not food, {unknown} not known'**
   String diagSurveyCounts(int total, int meals, int notFood, int unknown);
 
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey: photos not counted above.

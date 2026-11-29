@@ -795,6 +795,11 @@ Future<void> recordBackgroundLaunch(
     prefs.setString(
         backgroundLastRunPrefsKey, clock().toUtc().toIso8601String());
 
+/// SPIKE BUILD: the least time a run must have left before its end
+/// ([iosRunDeadline]) for the newest photo's read to be tried after its
+/// scan: the read is bounded at 3 s (probeNewestPhotoRead).
+const Duration photoReadProbeRoom = Duration(seconds: 4);
+
 /// The headless scan body, dependency-injected so tests can drive it with
 /// fakes. Returns WorkManager success (true) in every recoverable state —
 /// background.dart's no-retry-storm rule.
@@ -828,9 +833,10 @@ Future<void> recordBackgroundLaunch(
 /// [RunTally]. Android passes none of them: its run is as it was.
 ///
 /// SPIKE BUILD (2026-11-29), iOS only: [photoReadProbe] reads the newest
-/// photo's original once the guards above the scan have passed (so only
-/// where the scan itself would read photos), and the entry keeps how that
-/// went ([BackgroundRunRecord.photoRead]); nothing read is kept or sent.
+/// photo's original after the scan, when the scan read none itself (so
+/// only where the scan itself would read photos, and never on the photos'
+/// own time), and the entry keeps how that went
+/// ([BackgroundRunRecord.photoRead]); nothing read is kept or sent.
 /// [spike] hears each photo's start and end for the spike log
 /// (spike_log.dart): times, the verdict's kind, never its content.
 @visibleForTesting
@@ -901,20 +907,6 @@ Future<bool> headlessBackfillWith({
     await recorder?.finish(BackgroundStop.paused);
     return true;
   }
-  // SPIKE BUILD: can this run read a photo at all (a locked phone is the
-  // question)? Past every guard above, so only where the scan reads photos
-  // anyway; bounded, and never fatal.
-  if (photoReadProbe != null) {
-    String read;
-    try {
-      read = await photoReadProbe();
-    } catch (e) {
-      read = 'error:${e.runtimeType}';
-    }
-    await recorder?.photoRead(read);
-    spikeSend(spike, 'photo_read', {'result': read});
-  }
-
   final scanStart = clock();
   final since = readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
   // What counts as news in the run's summary (RunTally).
@@ -1009,6 +1001,29 @@ Future<bool> headlessBackfillWith({
       }
     },
   );
+  // SPIKE BUILD: could this run read a photo at all (a locked phone is the
+  // question)? After the scan, so the photos' own time is untouched, and
+  // past every guard above, so only where the scan reads photos anyway. A
+  // scan that read a photo's original has answered already ('scan_ok');
+  // with under [photoReadProbeRoom] left before [finishBy], none is tried
+  // ('skipped'). Bounded, and never fatal.
+  if (photoReadProbe != null) {
+    String read;
+    if ((recorder?.current?.offered ?? 0) > 0) {
+      read = 'scan_ok';
+    } else if (finishBy != null &&
+        finishBy.difference(clock()) < photoReadProbeRoom) {
+      read = 'skipped';
+    } else {
+      try {
+        read = await photoReadProbe();
+      } catch (e) {
+        read = 'error:${e.runtimeType}';
+      }
+    }
+    await recorder?.photoRead(read);
+    spikeSend(spike, 'photo_read', {'result': read});
+  }
   // Final watermark: ONLY the intake's frontier — no scanStart fast path.
   // Outcomes can't see photos whose byte read failed (they never reach the
   // sink), so "no retryable outcomes" does NOT mean full coverage; the

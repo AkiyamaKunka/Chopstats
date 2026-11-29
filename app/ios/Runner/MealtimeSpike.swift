@@ -25,8 +25,11 @@ import os
 /// (ios/notification-taps, #123). The run is the Check new photos action's
 /// own (HeadlessScanRunner.swift, trigger 'reminder'), inside a background
 /// task; its Dart answers with the card's line (intent_scan.dart
-/// reminderCardLine), and a card under the reminder's identifier replaces
-/// it, quietly. Every tap is written to the spike log ([logDefaultsKey],
+/// reminderCardLine), and a card that says what happened takes the
+/// reminder's place, quietly ([resultId]: not under the reminder's own
+/// identifier, which iOS clears as it dismisses the card the button was
+/// on, taking a replacement posted meanwhile with it; simulator,
+/// 2026-11-29). Every tap is written to the spike log ([logDefaultsKey],
 /// read by the diagnostics page) and to the system log.
 enum MealtimeSpike {
   /// MUST equal mealtimeCategoryId (mealtime_reminders.dart).
@@ -116,15 +119,28 @@ enum MealtimeSpike {
     userInfo[resultMarkerKey] as? Bool ?? false
   }
 
-  /// Posts the result card under [id] (the reminder's identifier, so it
-  /// replaces the reminder), quietly: no sound, passive (into the list,
-  /// with no banner and no screen lighting up), with the button again
-  /// (a second tap gets a fresh run). [done] hears the error's domain and
-  /// code, or nil.
+  /// The result card's identifier for a tap at [tap] on the card
+  /// [requestId] (a reminder's, or an earlier result card's): the
+  /// reminder's identifier and the tap's second. Not the reminder's own:
+  /// iOS removes the card a button was tapped on as it dismisses it, by
+  /// identifier, after the app has been told, and a replacement posted
+  /// under it meanwhile went with it (the simulator's log, 2026-11-29:
+  /// "removing notification request … on long look dismissal").
+  static func resultId(for requestId: String, tap: Date) -> String {
+    let base = requestId.components(separatedBy: ".r").first ?? requestId
+    return "\(base).r\(Int(tap.timeIntervalSince1970))"
+  }
+
+  /// Takes the card [replacing] away if iOS still shows it, and posts the
+  /// result card as [id], quietly: no sound, passive (into the list, with
+  /// no banner and no screen lighting up), with the button again (a second
+  /// tap gets a fresh run). [done] hears the error's domain and code, or
+  /// nil.
   static func postResult(
-    id: String, body: String, center: UNUserNotificationCenter = .current(),
-    done: @escaping (String?) -> Void
+    replacing: String, id: String, body: String,
+    center: UNUserNotificationCenter = .current(), done: @escaping (String?) -> Void
   ) {
+    center.removeDeliveredNotifications(withIdentifiers: [replacing])
     let content = UNMutableNotificationContent()
     content.body = body
     content.sound = nil
@@ -281,7 +297,11 @@ final class MealtimeAction {
     /// Ends this tap's run ([stamp]) at once, if it is the one going (the
     /// engine is destroyed); another one's is left alone.
     var cancelRun: (_ stamp: String) -> Void
-    var post: (_ id: String, _ body: String, _ done: @escaping (String?) -> Void) -> Void
+    /// Posts the result card [id] with [body] in place of the card
+    /// [replacing].
+    var post:
+      (_ replacing: String, _ id: String, _ body: String, _ done: @escaping (String?) -> Void) ->
+        Void
     var line: (CheckNewPhotos.NativeLine) -> String
     var save: ([String: Any]) -> Void
     var after: (_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> Void
@@ -328,7 +348,9 @@ final class MealtimeAction {
         cancelRun: { stamp in
           MainActor.assumeIsolated { HeadlessScanRunner.shared.cancel(stamp: stamp) }
         },
-        post: { id, body, done in MealtimeSpike.postResult(id: id, body: body, done: done) },
+        post: { replacing, id, body, done in
+          MealtimeSpike.postResult(replacing: replacing, id: id, body: body, done: done)
+        },
         line: { CheckNewPhotos.nativeLine($0, language: CheckNewPhotos.appLanguage(.standard)) },
         save: { MealtimeSpike.save($0) },
         after: { delay, work in
@@ -350,6 +372,8 @@ final class MealtimeAction {
   final class Tap {
     let tap: Date
     let requestId: String
+    /// The result card's identifier (MealtimeSpike.resultId).
+    var resultId: String { MealtimeSpike.resultId(for: requestId, tap: tap) }
     var entry: [String: Any]
     var steps: [[String: Any]] = []
     var task: UIBackgroundTaskIdentifier = .invalid
@@ -400,7 +424,8 @@ final class MealtimeAction {
       t.entry["run"] = "refused_\(refusal.rawValue)"
       let line = env.line(refusal)
       t.entry["line"] = line
-      env.post(r.requestId, line) { _ in }
+      t.entry["result_id"] = t.resultId
+      env.post(t.requestId, t.resultId, line) { _ in }
       complete(t)
       return
     }
@@ -453,9 +478,10 @@ final class MealtimeAction {
     }
     let body = cardLine(result)
     t.entry["line"] = body
+    t.entry["result_id"] = t.resultId
     MealtimeSpike.log.notice(
       "tap \(t.entry["id"] as? String ?? "", privacy: .public) run \(kind, privacy: .public)")
-    env.post(t.requestId, body) { [weak self] error in
+    env.post(t.requestId, t.resultId, body) { [weak self] error in
       MainActor.assumeIsolated {
         guard let self = self, !t.completed else { return }
         t.entry["posted"] = MealtimeSpike.iso(self.env.now())
@@ -486,7 +512,8 @@ final class MealtimeAction {
       env.cancelRun(t.entry["id"] as? String ?? "")
       let line = env.line(.outOfTime)
       t.entry["line"] = line
-      env.post(t.requestId, line) { _ in }
+      t.entry["result_id"] = t.resultId
+      env.post(t.requestId, t.resultId, line) { _ in }
       complete(t)
     }
     end(t)

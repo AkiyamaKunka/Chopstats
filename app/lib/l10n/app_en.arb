@@ -4809,7 +4809,7 @@
       }
     }
   },
-  "diagSurveyCounts": "{total} camera photos: {meals} meals, {notFood} not food, {unknown} not known",
+  "diagSurveyCounts": "{total} camera photos scored: {meals} meals, {notFood} not food, {unknown} not known",
   "@diagSurveyCounts": {
     "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey's first summary line. 'not known': photos the app never gave a verdict, failed, or whose meal was deleted.",
     "placeholders": {

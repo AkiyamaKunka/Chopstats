@@ -4117,7 +4117,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String diagSurveyCounts(int total, int meals, int notFood, int unknown) {
-    return '$total 张相机照片：$meals 张是餐食，$notFood 张不是食物，$unknown 张未知';
+    return '已为 $total 张相机照片打分：$meals 张是餐食，$notFood 张不是食物，$unknown 张未知';
   }
 
   @override

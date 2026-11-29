@@ -3533,7 +3533,7 @@ private final class ReminderRig {
   var holdRun = false
   var gate: CheckedContinuation<HeadlessScanRunner.Result, Never>?
   var cancels = 0
-  var posts: [(id: String, body: String)] = []
+  var posts: [(replacing: String, id: String, body: String)] = []
   var postAnswers = true
   var saved: [[String: Any]] = []
   var timers: [(at: Date, work: @MainActor () -> Void)] = []
@@ -3578,9 +3578,9 @@ private final class ReminderRig {
           }
         }
       },
-      post: { id, body, done in
+      post: { replacing, id, body, done in
         MainActor.assumeIsolated {
-          self.posts.append((id, body))
+          self.posts.append((replacing, id, body))
           if self.postAnswers { done(nil) }
         }
       },
@@ -3703,7 +3703,10 @@ final class MealtimeActionTests: XCTestCase {
     rig.step?(["event": "dart_start", "at": "x"])
     rig.step?(["event": "photo_end", "verdict": "saved", "ms": 11000])
     await rig.settle { completions == 1 }
-    XCTAssertEqual(rig.posts.map(\.id), ["920123"])
+    // In the reminder's place, under an identifier of its own: iOS
+    // removes the reminder's as it dismisses the card.
+    XCTAssertEqual(rig.posts.map(\.replacing), ["920123"])
+    XCTAssertEqual(rig.posts.map(\.id), ["920123.r1800000000"])
     XCTAssertEqual(rig.posts.map(\.body), ["Lunch logged: 650 kcal"])
     XCTAssertTrue(rig.ended.isEmpty, "held to see when iOS would end it")
     rig.now = rig.now.addingTimeInterval(61)
@@ -3761,7 +3764,7 @@ final class MealtimeActionTests: XCTestCase {
     await rig.settle { completions == 1 }
     XCTAssertTrue(rig.runs.isEmpty)
     XCTAssertEqual(rig.begun, 0)
-    XCTAssertEqual(rig.posts.map(\.id), ["920200"])
+    XCTAssertEqual(rig.posts.map(\.replacing), ["920200"])
     XCTAssertEqual(rig.posts.map(\.body), ["checkPhotosLocked"])
     XCTAssertEqual(rig.last["run"] as? String, "refused_checkPhotosLocked")
   }
@@ -3796,6 +3799,15 @@ final class MealtimeActionTests: XCTestCase {
     XCTAssertEqual(rig.runs.count, 1)
     XCTAssertTrue(rig.ended.isEmpty)
     XCTAssertEqual(rig.saved.first?["bg_task"] as? Bool, false)
+  }
+
+  /// A result card's identifier: the reminder's, and the tap's second; a
+  /// tap on a result card keeps the reminder's part.
+  func testTheResultCardHasAnIdentifierOfItsOwn() {
+    let tap = Date(timeIntervalSince1970: 1_800_000_000)
+    XCTAssertEqual(MealtimeSpike.resultId(for: "920123", tap: tap), "920123.r1800000000")
+    XCTAssertEqual(
+      MealtimeSpike.resultId(for: "920123.r1799999000", tap: tap), "920123.r1800000000")
   }
 
   /// Every way the runner ends has a card line.
@@ -3902,7 +3914,7 @@ final class MealtimeActionHostedTests: XCTestCase {
       await runner.request(started: started, stamp: stamp, trigger: "reminder", onSpike: step)
     }
     env.cancelRun = { stamp in MainActor.assumeIsolated { runner.cancel(stamp: stamp) } }
-    env.post = { id, body, done in
+    env.post = { _, id, body, done in
       posts.append((id, body))
       done(nil)
     }
@@ -3919,7 +3931,8 @@ final class MealtimeActionHostedTests: XCTestCase {
     }
     XCTAssertEqual(completions, 1)
     XCTAssertEqual(ended, 1)
-    XCTAssertEqual(posts.map(\.0), ["920777"])
+    XCTAssertEqual(posts.count, 1)
+    XCTAssertTrue(posts.first?.0.hasPrefix("920777.r") ?? false, posts.first?.0 ?? "")
     XCTAssertTrue(
       [
         "Watch Camera Roll is off in Chopstats, so no photo was checked.",

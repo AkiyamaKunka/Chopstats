@@ -233,11 +233,13 @@ class BackgroundRunRecord {
   /// (Android, a run before this build, a refresh run without a stamp).
   final bool? lockedAtStart;
 
-  /// SPIKE BUILD: how a read of the newest photo's original went, once the
-  /// run had passed its guards (spike_log.dart probeNewestPhotoRead): 'ok', 'empty' (the
-  /// library listed none), 'no_data' (no bytes came back), 'timeout', or
-  /// `error:<class>` (the error's class, and for a platform error its
-  /// code; never its message). Null: not tried.
+  /// SPIKE BUILD: whether the run could read a photo's original: 'scan_ok'
+  /// (its scan read one), else how a read of the newest photo went after
+  /// the scan (spike_log.dart probeNewestPhotoRead, with its milliseconds
+  /// after '@'): 'ok', 'empty' (the library listed none), 'no_data' (no
+  /// bytes came back), 'timeout', or `error:<class>` (the error's class,
+  /// and for a platform error its code; never its message); 'skipped' when
+  /// too little time was left. Null: not tried (a guard stopped the run).
   final String? photoRead;
 
   bool get finished => end != null;

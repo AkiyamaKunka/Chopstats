@@ -1225,7 +1225,7 @@
   "diagSurveyIntro": "测试版本：用这台手机上的食物检查给最近 7 天的每张相机照片打分，并和已记录的内容比较。不会发送任何内容。",
   "diagSurveyButton": "给最近 7 天的相机照片打分（不会发送任何内容）",
   "diagSurveyProgress": "正在打分：{done}/{total}…",
-  "diagSurveyCounts": "{total} 张相机照片：{meals} 张是餐食，{notFood} 张不是食物，{unknown} 张未知",
+  "diagSurveyCounts": "已为 {total} 张相机照片打分：{meals} 张是餐食，{notFood} 张不是食物，{unknown} 张未知",
   "diagSurveyLeftOut": "未计入：{screenshots} 张截图，{glasses} 张眼镜照片，{failed} 张无法打分",
   "diagSurveyThreshold": "餐食照片的最低分是 {score}：跳过低于这个分数的照片，会跳过 {notFood} 张非食物照片中的 {skipped} 张，不会跳过任何一餐。",
   "diagSurveyNoMeal": "其中没有餐食照片，暂时无法判断分数线。",
