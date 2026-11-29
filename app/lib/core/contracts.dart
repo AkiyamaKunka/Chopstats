@@ -1059,10 +1059,12 @@ class CaptureMeta {
 /// is still in that run's window. Leftovers photographed after such a
 /// meal and checked first, as the photo just taken, are logged as a meal
 /// of their own, as after a meal that exists only as a screenshot; the
-/// Leftovers flow repairs that. A photo edited or re-dated in Photos to a
-/// time at or before the watermark is no insert either: it is left to the
-/// app's catch-up over the whole window, as one dated more than an hour
-/// back already was.
+/// Leftovers flow repairs that. A photo edited in Photos, or re-dated there
+/// to a time at or before the watermark, is not an insert, so the change
+/// history does not hand it over: a run with a recent photo leaves it to a
+/// later run with none, while it is in that run's window, or to the app's
+/// catch-up over the whole window, which alone reads one dated more than
+/// an hour back.
 ///
 /// Without the change history (iOS 15 has none; a cursor not started
 /// yet), the scan lists the hour behind the watermark as before: the last
