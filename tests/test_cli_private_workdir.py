@@ -12,13 +12,21 @@ claude_analyzer.CLI_RUNS_DIR says what was checked against the installed
 claude 2.1.233. The stream and text runs and Connect Claude's setup-token
 started in the service's own working directory instead.
 
-Now each run gets a new folder (mkdtemp, mode 0700) under
-claude_analyzer.CLI_RUNS_DIR, which goes when the run ends. These tests
-never start the real CLI. A stand-in takes its place: it writes down
-where it runs, that folder's mode, owner and contents, and which of the
-files above it can see from there, then answers like the CLI, fails or
-hangs. A folder "shared" with those files planted in it stands in for
-/tmp: in each test it is the system's temporary directory
+Now every run works in a private folder (mode 0700) under
+claude_analyzer.CLI_RUNS_DIR, which goes when the run ends. A photo,
+leftover or text run (the runs that hold _CLI_LOCK) works in one fixed
+folder there, CLI_RUNS_DIR/run, made anew and empty for each run: the
+CLI's cached instructions name the working folder, so a new name for each
+run would never let one run read what the run before it cached. The
+restaurant lookup and Connect Claude's setup-token get a new folder of
+their own (mkdtemp) for each run.
+
+These tests never start the real CLI. A stand-in takes its place: it
+writes down where it runs, that folder's mode, owner and contents, and
+which of the files above it can see from there, then leaves files of its
+own in its folder (as the CLI, an MCP server or npx may) and answers like
+the CLI, fails or hangs. A folder "shared" with those files planted in it
+stands in for /tmp: in each test it is the system's temporary directory
 (tempfile.tempdir) and the server's own working directory (chdir), the
 places the runs used to start in.
 """
@@ -99,8 +107,18 @@ def write_record(argv):
     os.replace(tmp, os.path.join(RECORDS, "run-%d.json" % os.getpid()))
 
 
+def leave_files():
+    """What a CLI, an MCP server or npx may leave in its folder."""
+    with open("left-by-the-run.txt", "w") as f:
+        f.write("x")
+    os.makedirs(os.path.join("cache", "deep"), exist_ok=True)
+    with open(os.path.join("cache", "deep", "left.bin"), "w") as f:
+        f.write("y")
+
+
 def main(argv):
     write_record(argv)
+    leave_files()
     if "setup-token" in argv:
         if BEHAVIOR == "fails":
             sys.stdout.write("something went wrong before any url\r\n")
@@ -212,16 +230,37 @@ def _photo_prefix(argv):
     return None
 
 
-def _check_run(record, shared):
-    """Where one run worked: a new folder of its own in CLI_RUNS_DIR, mode
-    0700, this user's, holding nothing but the copy of the photo its run
-    needs, and with no planted file in it or above it."""
+def _run_dir():
+    """The one folder that every photo, leftover and text run works in."""
+    return Path(claude_analyzer.CLI_RUNS_DIR) / "run"
+
+
+def _the_run_dir():
+    """_run_dir as a run sees it (os.getcwd(): no link in its path)."""
+    return os.path.join(os.path.realpath(claude_analyzer.CLI_RUNS_DIR), "run")
+
+
+def _a_folder_of_its_own(record):
+    """A lookup and a sign-in each get a new folder of their own."""
+    argv = record["argv"]
+    return "setup-token" in argv or "--json-schema" in argv
+
+
+def _check_run(record, shared, fallback=False):
+    """Where one run worked: in CLI_RUNS_DIR, mode 0700, this user's,
+    holding nothing but the copy of the photo its run needs when the run
+    began, and with no planted file in it or above it. That folder is
+    CLI_RUNS_DIR/run for a photo, leftover or text run, else (and when
+    another process holds that one: [fallback]) a new ct_* folder."""
     cwd = record["cwd"]
     assert [p for p in record["would_load"] if _inside(p, shared)] == []
     assert not _inside(cwd, shared)
-    assert os.path.dirname(os.path.realpath(cwd)) == \
-        os.path.realpath(claude_analyzer.CLI_RUNS_DIR)
-    assert os.path.basename(cwd).startswith("ct_")
+    if _a_folder_of_its_own(record) or fallback:
+        assert os.path.dirname(os.path.realpath(cwd)) == \
+            os.path.realpath(claude_analyzer.CLI_RUNS_DIR)
+        assert os.path.basename(cwd).startswith("ct_")
+    else:
+        assert cwd == _the_run_dir()
     assert record["mode"] == 0o700
     assert record["uid"] == os.geteuid()
     prefix = _photo_prefix(record["argv"])
@@ -334,7 +373,136 @@ def test_each_run_works_in_a_private_folder_and_leaves_nothing(
                          else 1)
     for record in runs:
         _check_run(record, shared)
-    assert len({r["cwd"] for r in runs}) == len(runs)  # one folder each
+    # The Read-file retry of a failed stream run works in the same folder,
+    # made anew: the stream run's files are gone (_check_run).
+    assert {r["cwd"] for r in runs} == {_the_run_dir()}
+    _check_nothing_left(shared)
+
+
+# ─── One folder for the photo, leftover and text runs ─────────────────
+
+def _site_env(monkeypatch, site):
+    monkeypatch.setenv("CLAUDE_ANALYZER_DISPATCH",
+                       "file" if site == "Read-file photo" else "stream")
+    if site == "GLM photo":
+        monkeypatch.setenv("GLM_PLAN_KEY", "test-plan-key")
+        monkeypatch.setattr(claude_analyzer, "_npx_path",
+                            lambda: "/usr/local/bin/npx")
+
+
+def test_one_run_after_another_works_in_one_folder_made_anew(
+        standin, shared, tmp_path, monkeypatch):
+    """The CLI puts the working folder's name into the instructions it
+    caches for an hour (claude 2.1.233: "Primary working directory: ..."
+    in the system block it marks for the 1-hour cache, checked offline),
+    so every photo, leftover and text run starts the CLI in the same
+    folder: CLI_RUNS_DIR/run. It is made anew for each run: what one run
+    left there (here each stand-in leaves a file and a folder, as the CLI,
+    a vision server or npx may), and what a killed server left, is gone
+    when the next one begins, and nothing is left after the last."""
+    standin("answers")
+    left = _run_dir()
+    (left / "cache").mkdir(parents=True)
+    (left / "ct_claude_from_a_killed_server.jpg").write_bytes(JPEG)
+    (left / "cache" / "left.bin").write_bytes(b"z")
+    order = ["stream photo", "GLM photo", "text request", "leftover photo",
+             "Read-file photo", "GLM photo", "stream photo"]
+
+    for site in order:
+        _site_env(monkeypatch, site)
+        call, answer = SITES[site]
+        assert call() == answer, site
+
+    runs = _records(tmp_path)
+    assert len(runs) == len(order)
+    for record in runs:
+        _check_run(record, shared)  # holds only its own photo copy, if any
+    assert {r["cwd"] for r in runs} == {_the_run_dir()}
+    _check_nothing_left(shared)
+
+
+HOLD = """
+import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY)
+fcntl.flock(fd, fcntl.LOCK_EX)
+print("held", flush=True)
+sys.stdin.read()
+"""
+
+
+def test_a_run_folder_another_server_works_in_is_left_alone(
+        standin, shared, tmp_path, monkeypatch, caplog):
+    """_CLI_LOCK keeps this server's runs one at a time, but a second
+    server process with the same home (one started by hand) would share
+    the folder: the runs folder is locked (flock) for as long as a run
+    works in CLI_RUNS_DIR/run. While another process holds it, a run here
+    works in a new folder of its own and leaves the other's run as it is;
+    once it is free, the next run takes the folder again."""
+    standin("answers")
+    base = Path(claude_analyzer.CLI_RUNS_DIR)
+    theirs = base / "run"
+    theirs.mkdir(parents=True, mode=0o700)
+    (theirs / "ct_claude_theirs.jpg").write_bytes(JPEG)
+    holder = subprocess.Popen([sys.executable, "-c", HOLD, str(base)],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        assert claude_analyzer.analyze_text_prompt(
+            "Describe a meal: a latte") == {"result": GOOD}
+        (record,) = _records(tmp_path)
+        _check_run(record, shared, fallback=True)
+        assert record["cwd"] != str(theirs)
+        assert [p.name for p in theirs.iterdir()] == ["ct_claude_theirs.jpg"]
+        assert [p.name for p in base.iterdir()] == ["run"]
+        assert "this run works in a new folder of its own" in caplog.text
+    finally:
+        holder.stdin.close()
+        holder.wait(timeout=30)
+
+    assert claude_analyzer.analyze_text_prompt(
+        "Describe a meal: a latte") == {"result": GOOD}
+    _, again = _records(tmp_path)
+    _check_run(again, shared)
+    _check_nothing_left(shared)
+
+
+def test_a_link_in_place_of_the_run_folder_is_never_followed(
+        standin, shared, tmp_path):
+    """Only this user (or root) can write CLI_RUNS_DIR, but a link there
+    still must not take a run, or its clean-up, into the folder it names:
+    the link itself goes and the run works in a real folder."""
+    standin("answers")
+    _run_dir().parent.mkdir(mode=0o700)
+    _run_dir().symlink_to(shared, target_is_directory=True)
+
+    assert claude_analyzer.analyze_text_prompt(
+        "Describe a meal: a latte") == {"result": GOOD}
+
+    (record,) = _records(tmp_path)
+    _check_run(record, shared)
+    assert all((shared / rel).exists() for rel in PLANTED)
+    _check_nothing_left(shared)
+
+
+def test_a_clean_up_that_fails_keeps_the_answer(
+        standin, shared, tmp_path, monkeypatch):
+    """The folder is moved aside before it is removed, so that its name is
+    free for the next run even when something in it cannot be removed.
+    When even the move fails, the folder is removed where it is, and the
+    run's answer is not lost to the clean-up."""
+    standin("answers")
+
+    def refused(*args, **kwargs):
+        raise OSError("rename refused")
+
+    monkeypatch.setattr(claude_analyzer.os, "rename", refused)
+    for _ in range(2):
+        assert claude_analyzer.analyze_text_prompt(
+            "Describe a meal: a latte") == {"result": GOOD}
+
+    for record in _records(tmp_path):
+        _check_run(record, shared)
     _check_nothing_left(shared)
 
 
@@ -531,3 +699,29 @@ def test_the_guides_state_the_folder_and_the_numbers_the_code_uses():
     assert ("sudo stat -c '%U %A %n' / /home /home/ubuntu "
             "/home/ubuntu/CalorieTracker /home/ubuntu/CalorieTracker/logs"
             ) in deploy
+    # The one folder of the photo, leftover and text runs, and why there is
+    # one: the CLI's cached instructions name the working folder.
+    assert 'CLI_RUN_DIR_NAME = "run"\n' in source
+    for text in (server, deploy):
+        assert "`~/CalorieTracker/logs/cli_runs/run/`" in text
+    assert "prompt cache" in deploy
+    # SERVER.md names every folder the check covers, logs/ included
+    # (logs/CLAUDE.md or logs/.mcp.json would reach every run too), and
+    # the GLM run's old exposure under /tmp.
+    assert ("every folder from `/` down to `~/CalorieTracker/logs` must be "
+            "writable only by the server's user and root") in server
+    assert ("npx would have run a package planted in `/tmp/node_modules`, "
+            "with the GLM plan key in its environment") in server
+
+
+def test_the_deploy_guide_says_what_no_longer_applies_to_the_runs():
+    """The stream, text and sign-in runs used to start in the service's
+    working directory, the app folder in the example unit, so settings
+    tied to that folder applied to them. They no longer do: the deploy
+    guide says which, and how to look for them without opening them."""
+    deploy = _flat("docs", "SERVER_DEPLOY.md")
+    for name in ("`~/CalorieTracker/.claude/settings.json`",
+                 "`~/CalorieTracker/.claude/settings.local.json`",
+                 "`~/.claude.json`"):
+        assert name in deploy, name
+    assert "sudo ls -la /home/ubuntu/CalorieTracker/.claude" in deploy

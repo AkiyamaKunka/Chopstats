@@ -186,11 +186,12 @@ def _leftover_temp_files(tmp_path):
 
 
 def _private_run_folder(path):
-    """True for a folder a run worked in: a ct_* folder directly in
-    CLI_RUNS_DIR (it is gone once the run has ended)."""
-    path = Path(path)
-    return (path.parent == Path(claude_analyzer.CLI_RUNS_DIR)
-            and path.name.startswith("ct_"))
+    """True for the folder a photo, leftover or text run works in:
+    CLI_RUNS_DIR/run, one fixed folder made anew for each run (it is gone
+    once the run has ended). Until a review of 2026-11-28 it was a new
+    ct_* folder for each run, which made the CLI's cached instructions
+    (they name the working folder) new for each run too."""
+    return Path(path) == Path(claude_analyzer.CLI_RUNS_DIR) / "run"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -707,12 +708,15 @@ def test_cli_shape_failure_falls_back_once_to_file_path(monkeypatch, tmp_path,
     assert "input" in stream_kwargs                      # image went via stdin
     file_cmd, file_kwargs = records[1]
     _assert_file_cmd_shape(file_cmd)
-    # CLI beside the image, in a private folder of its own, and not the
-    # one the stream attempt had (2026-11-28: it was the temp dir).
+    # CLI beside the image, in the private folder the stream attempt had
+    # too (2026-11-28: it was the temp dir), made anew for the retry:
+    # tests/test_cli_private_workdir.py checks that nothing of the stream
+    # attempt is left in it. Until a review of 2026-11-28 the two had
+    # folders of their own, and so different cached instructions.
     assert _private_run_folder(file_kwargs["cwd"])
     assert os.path.dirname(_prompt_image_path(file_cmd)) == file_kwargs["cwd"]
     assert _private_run_folder(stream_kwargs["cwd"])
-    assert stream_kwargs["cwd"] != file_kwargs["cwd"]
+    assert stream_kwargs["cwd"] == file_kwargs["cwd"]
     assert "retrying once" in caplog.text                # logged exactly the switch
     assert claude_analyzer._CLI_LOCK.locked() is False   # released on the way out
     assert _leftover_temp_files(tmp_path) == []

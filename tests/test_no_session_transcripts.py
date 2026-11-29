@@ -22,7 +22,7 @@ with and without it). Pinned here:
   * a copy in CLAUDE_ANALYZER_EXTRA_FLAGS is not passed a second time, and
     a malformed value cannot take the flag away;
   * the copy of the photo that the GLM route and the Read-file path need:
-    mode 0600, in the run's own 0700 folder under CLI_RUNS_DIR (#122),
+    mode 0600, in the run's private 0700 folder under CLI_RUNS_DIR (#122),
     gone after the run however it ended;
   * what the guides say about all of it.
 """
@@ -613,11 +613,10 @@ def test_a_malformed_extra_flags_value_cannot_take_the_flag_away(runs,
 # ─── The copy of the photo that a GLM run and the Read-file path need ───
 
 def _a_run_folder(folder):
-    """Whether [folder] is a folder a photo run works in: a ct_* folder of
-    its own directly in CLI_RUNS_DIR (#122; conftest moves CLI_RUNS_DIR
-    into each test's tmp_path)."""
-    return (folder.parent == Path(claude_analyzer.CLI_RUNS_DIR)
-            and folder.name.startswith("ct_"))
+    """Whether [folder] is the folder a photo run works in: CLI_RUNS_DIR/run,
+    made anew for each run (#122; conftest moves CLI_RUNS_DIR into each
+    test's tmp_path)."""
+    return folder == Path(claude_analyzer.CLI_RUNS_DIR) / "run"
 
 
 def _looking_run(seen, outcome):
@@ -784,13 +783,17 @@ def test_the_deploy_guide_quotes_the_line_a_cli_without_the_flag_leaves(
 
 
 def test_the_guides_state_the_modes_of_the_photo_copy():
-    """The modes the two tests above find are the ones SERVER.md and the
-    deploy guide give."""
+    """The modes and the folder the two tests above find are the ones
+    SERVER.md and the deploy guide give. #122 moved the folder: the GLM
+    photo's was a new one in the system's temporary directory and the
+    Read-file photo sat in that directory itself; both now sit in the
+    photo, leftover and text runs' folder under CLI_RUNS_DIR."""
     server = _flat("docs", "SERVER.md")
     assert "Python's `tempfile` makes each such file with mode 600" in server
-    assert "a new folder of its own in the system's temporary directory, " \
-           "mode 700" in server
+    assert ("in the run's working folder, `~/CalorieTracker/logs/cli_runs/"
+            "run/` (mode 700)") in server
     deploy = _flat("docs", "SERVER_DEPLOY.md")
-    assert "a mode-600 file, deleted when the run ends however it ended" \
+    assert ("a mode-600 file in the run's working folder, "
+            "`~/CalorieTracker/logs/cli_runs/run/` (mode 700), which goes "
+            "with everything in it when the run ends however it ended") \
         in deploy
-    assert "a new folder of its own (mode 700)" in deploy
