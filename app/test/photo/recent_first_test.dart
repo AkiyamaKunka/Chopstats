@@ -17,6 +17,9 @@
 //     in the next run;
 //   - a photo a meal already names is skipped unread, and counted once;
 //   - what the budget turned away is counted once;
+//   - step 0 waits for no original past its time, and what the last pass
+//     leaves of a photo step 0 let go goes to the late-import carry, which
+//     the watermark then passes (where there is no carry, it holds it);
 //   - with no photo in the last 15 minutes, or on Android, the order is
 //     strict oldest first, as it was.
 import 'dart:io';
@@ -24,7 +27,11 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/services/local_store.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
+import 'package:calorie_tracker/services/photo/photo_changes.dart';
+import 'package:calorie_tracker/services/photo/photo_library.dart'
+    show LibraryAsset;
 import 'package:calorie_tracker/services/photo/scan_status.dart'
     show PhotoScanStatus;
 import 'package:calorie_tracker/services/photo/watcher.dart';
@@ -57,6 +64,79 @@ DateTime at(int h, [int m = 0, int day = 20]) => DateTime(2026, 11, day, h, m);
 
 final DateTime runStart = at(12, 15);
 
+/// The library's change history as the late-import cursor reads it: each
+/// image the library got, in the order it got them. A token is how many it
+/// had got then.
+class History {
+  History() {
+    source.onCurrentToken = () => PhotoChangeToken(PhotoChangeStatus.ok,
+        token: 'h${got.length}', deviceTag: source.deviceTag);
+    source.onInsertedImagesSince = (token, _, _, _) => InsertedImages(
+        PhotoChangeStatus.ok,
+        token: 'h${got.length}',
+        deviceTag: source.deviceTag,
+        ids: [
+          for (final a in got.sublist(int.parse(token!.substring(1))).reversed)
+            InsertedImage(a.id, created: a.createDateTime),
+        ]);
+  }
+
+  final FakePhotoChangeSource source = FakePhotoChangeSource();
+  final List<LibraryAsset> got = [];
+
+  /// A cursor over this history, its document in [root].
+  LateImportCursor cursor(Directory root, DateTime Function() clock) =>
+      LateImportCursor(
+          source: source,
+          store: LocalNoBackupStore(
+              root: () async => root, createMissingDirectory: true),
+          clock: clock);
+}
+
+/// The ids [cursor]'s carry holds; none without a cursor document.
+Future<List<String>> carriedBy(LateImportCursor cursor) async => [
+      for (final e in (await cursor.read())?.carry ?? const <LateImportEntry>[])
+        e.id,
+    ];
+
+/// A photo whose original comes from iCloud: the first read starts a
+/// download that takes [fetch] (real time); a read while it goes waits for
+/// it, and one after it has the original at once.
+class FetchedAsset extends FakeAsset {
+  FetchedAsset(String id, DateTime when, Uint8List bytes,
+      {required this.fetch, required this.events})
+      : super(id, 'IMG_$id.HEIC', when, bytes);
+  final Duration fetch;
+  final List<String> events;
+  Future<Uint8List?>? download;
+
+  @override
+  Future<Uint8List?> originBytes() {
+    events.add('read $id');
+    return download ??= Future<Uint8List?>.delayed(fetch, () {
+      events.add('fetched $id');
+      return bytes;
+    });
+  }
+}
+
+/// A photo whose first read gives its bytes, and every later one [later]:
+/// 'no bytes', photo_manager's error ('read fails'), or the bytes again.
+class ReadOnceAsset extends FakeAsset {
+  ReadOnceAsset(String id, DateTime when, Uint8List bytes, {this.later = ''})
+      : super(id, 'IMG_$id.HEIC', when, bytes);
+  final String later;
+  int reads = 0;
+
+  @override
+  Future<Uint8List?> originBytes() async {
+    if (++reads == 1) return bytes;
+    if (later == 'no bytes') return null;
+    if (later == 'read fails') throw StateError('202: get originBytes error');
+    return bytes;
+  }
+}
+
 class RecentRun {
   RecentRun(this.prefs, this.library, this.dao, this.analyzer);
   final SharedPreferences prefs;
@@ -66,6 +146,10 @@ class RecentRun {
   final List<String> reads = [];
   final List<String> offered = [];
   late BackgroundRunRecorder recorder;
+
+  /// The late-import cursor a [timedRun]'s intake reads; null: none, as on
+  /// a phone with no change history.
+  LateImportCursor? lateImports;
 
   /// A [timedRun]'s clock: it moves only when a photo is read
   /// ([readTakes]) or sent to the model ([modelTakes]).
@@ -111,7 +195,8 @@ class RecentRun {
         loggedAssetIds: dao.loggedAssetIds,
         scanSkipsLogged: true,
         onScanSkippedLogged: recorder.alreadyLogged,
-        onScanWaiting: tally.waitingNow);
+        onScanWaiting: tally.waitingNow,
+        lateImports: lateImports);
     await headlessBackfillWith(
       settings: settings,
       prefs: prefs,
@@ -702,6 +787,337 @@ void main() {
             since: runStart.subtract(iosRecentFirstWindow),
             checkedThrough: at(12, 5)));
     expect(counts, [2, 1, 0]);
+  });
+
+  // Second recheck, 2026-11-28. Step 0 let a late photo go unsent, and the
+  // last pass then left it unread (one model call had used the time) and
+  // halted its frontier there. Every Camera close after that had a new
+  // photo, so the watermark stayed where it was all day, each run read
+  // more of the day's photos again ahead of the photo just taken, and the
+  // run that checked the late photo at last said the day's photos were
+  // "not checked yet". The late-import carry keeps such a photo now, and
+  // the watermark passes it.
+  group('a photo step 0 let go, and the late-import carry', () {
+    final en = AppLocalizationsEn();
+
+    test('a late photo, then a Camera close an hour all afternoon, then a '
+        'run with no new photo: the watermark follows every run, the photo '
+        'just taken is the one sent, the late photo is sent once, by the '
+        'late-import pass, and every line is right', () async {
+      final r = await rig(watermark: at(12, 5));
+      r.modelTakes = const Duration(milliseconds: 13500);
+      r.readTakes = const Duration(milliseconds: 400);
+      final root = Directory.systemTemp.createTempSync('recent_first_late');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final history = History();
+      final cursor =
+          r.lateImports = history.cursor(root, () => r.now ?? runStart);
+      // Not food, checked by the 12:06 run, whose late-import pass started
+      // the cursor.
+      r.dao.ledger['hash-3'] = IngestionStatus.skipped;
+      r.library.assets = [r.photo('checked', 3, at(12, 3))];
+      history.got.addAll(r.library.assets);
+      await LibraryPhotoIntake(
+              lookbackDays: () => 2,
+              library: r.library,
+              clock: () => at(12, 6),
+              lateImports: cursor)
+          .lateImportScan();
+      // At 12:20, a photo taken at 12:00 reaches the library (glasses).
+      r.analyzer.script[7] = (_) => foodReply('Bagel', 300);
+      final late = r.photo('late', 7, at(12));
+      r.library.assets.add(late);
+      history.got.add(late);
+      r.analyzer.script[29] = (_) => foodReply('Dinner', 800);
+      final sent = <String>[];
+      for (final (n, taken) in [
+        (21, at(12, 30)),
+        (22, at(13)),
+        (23, at(14)),
+        (24, at(15)),
+        (25, at(16)),
+        (29, at(19)),
+      ]) {
+        final shot = r.photo('p$n', n, taken);
+        r.library.assets.add(shot);
+        history.got.add(shot);
+        final s = await r.timedRun(taken.add(const Duration(minutes: 1)));
+        sent.addAll(r.offered);
+        final when = '${taken.hour}:${taken.minute}';
+        expect(r.offered, ['$n'], reason: '$when: the photo just taken');
+        expect(r.reads.indexOf('p$n'), lessThanOrEqualTo(4),
+            reason: '$when: behind the overlap hour alone, ${r.reads}');
+        expect(r.watermark, taken, reason: '$when: past the late photo');
+        expect(s.waiting, 0, reason: when);
+        expect(
+            checkNewPhotosLine(en, s),
+            n == 29
+                ? 'Logged 1 meal.'
+                : 'Checked 1 new photo. No meal was logged.',
+            reason: when);
+      }
+      expect(await carriedBy(cursor), contains('late'));
+      // Nothing new: the late-import pass has room, and the late photo,
+      // long out of the scan's window, is the one it sends.
+      final s = await r.timedRun(at(19, 30));
+      sent.addAll(r.offered);
+      expect(r.offered, ['7']);
+      expect(checkNewPhotosLine(en, s), 'Logged 1 meal.');
+      expect(r.watermark, at(19));
+      expect(sent.where((n) => n == '7'), hasLength(1), reason: 'sent once');
+      expect(sent.toSet(), hasLength(sent.length),
+          reason: 'no photo sent twice: $sent');
+      expect(r.dao.meals.map((m) => m.analysis['meal_description']),
+          ['Dinner', 'Bagel']);
+      expect(await carriedBy(cursor), isNot(contains('late')),
+          reason: 'it left the carry with its verdict');
+    });
+
+    test('whatever the last pass leaves of a photo step 0 let go (no time '
+        'for it, released, over the glasses allowance, unreadable), the '
+        'carry keeps, and the frontier passes it; with no cursor yet, or '
+        'none, the frontier halts in front of it as before', () async {
+      for (final way in [
+        'no time',
+        'released',
+        'over the allowance',
+        'no bytes',
+        'read fails',
+      ]) {
+        for (final carry in ['started', 'not started', 'none']) {
+          final root = Directory.systemTemp.createTempSync('recent_first_ways');
+          addTearDown(() => root.deleteSync(recursive: true));
+          final cursor =
+              carry == 'none' ? null : History().cursor(root, () => runStart);
+          final library = FakePhotoLibrary()
+            ..assets = [
+              FakeAsset('early', 'IMG_early.HEIC', at(11, 50),
+                  Uint8List.fromList([1])),
+              // Step 0 reads it; the last pass's read is [way]'s.
+              ReadOnceAsset('late', at(12), Uint8List.fromList([2]),
+                  later: way),
+              FakeAsset('lunch', 'IMG_lunch.HEIC', at(12, 10),
+                  Uint8List.fromList([3])),
+            ];
+          final intake = LibraryPhotoIntake(
+              lookbackDays: () => 2,
+              library: library,
+              clock: () => runStart,
+              lateImports: cursor,
+              glassesPerScan: way == 'over the allowance' ? 0 : 15);
+          if (carry == 'started') await intake.lateImportScan();
+          final sent = <String>[];
+          intake.attachSink((p, _) async {
+            sent.add(p.assetId);
+            if (p.assetId != 'late') return true;
+            // As the pipeline does when the scan's allowance is used up.
+            if (way == 'over the allowance') p.glassesQuota!.take(p.assetId);
+            return false;
+          });
+          final label = '$way, carry $carry';
+          final frontier = await intake.backfillScan(
+              since: at(11, 5),
+              shouldContinue:
+                  way == 'no time' ? () => !sent.contains('lunch') : null,
+              recentFirst: RecentFirst(
+                  since: runStart.subtract(iosRecentFirstWindow),
+                  checkedThrough: at(12, 5),
+                  answersWithoutModel: (p) async => p.assetId != 'late'));
+          expect(sent.first, 'early', reason: label);
+          expect(sent.contains('late'),
+              way == 'released' || way == 'over the allowance',
+              reason: '$label: $sent');
+          if (carry == 'started') {
+            expect(frontier, at(12, 10), reason: '$label: past the late photo');
+            expect(await carriedBy(cursor!), ['late'], reason: label);
+          } else {
+            expect(frontier, at(11, 50), reason: '$label: in front of it');
+            if (cursor != null) expect(await cursor.read(), isNull);
+          }
+        }
+      }
+    });
+
+    test('only a photo step 0 let go goes to the carry: a photo taken after '
+        'the watermark that the last pass leaves (no time for it, or '
+        'released) halts the frontier as before, and the next run has it',
+        () async {
+      for (final way in ['no time', 'released']) {
+        final root = Directory.systemTemp.createTempSync('recent_first_new');
+        addTearDown(() => root.deleteSync(recursive: true));
+        final cursor = History().cursor(root, () => runStart);
+        // Checked through yesterday 20:00: yesterday's 21:00 photo is not
+        // in the recent pass, so the last pass alone meets it.
+        final library = FakePhotoLibrary()
+          ..assets = [
+            FakeAsset('yesterday', 'IMG_yesterday.HEIC', at(21, 0, 19),
+                Uint8List.fromList([1])),
+            FakeAsset('lunch', 'IMG_lunch.HEIC', at(12, 10),
+                Uint8List.fromList([2])),
+          ];
+        final intake = LibraryPhotoIntake(
+            lookbackDays: () => 2,
+            library: library,
+            clock: () => runStart,
+            lateImports: cursor);
+        await intake.lateImportScan();
+        final sent = <String>[];
+        intake.attachSink((p, _) async {
+          sent.add(p.assetId);
+          return p.assetId == 'lunch';
+        });
+        final frontier = await intake.backfillScan(
+            since: at(19, 0, 19),
+            shouldContinue:
+                way == 'no time' ? () => !sent.contains('lunch') : null,
+            recentFirst: RecentFirst(
+                since: runStart.subtract(iosRecentFirstWindow),
+                checkedThrough: at(20, 0, 19),
+                answersWithoutModel: (_) async => true));
+        expect(sent, way == 'no time' ? ['lunch'] : ['lunch', 'yesterday']);
+        expect(frontier, isNull, reason: '$way: in front of yesterday\'s');
+        expect(await carriedBy(cursor), isEmpty, reason: way);
+      }
+    });
+
+    test('behind a photo that already halted the frontier, one step 0 let go '
+        'is not handed to the carry', () async {
+      final root = Directory.systemTemp.createTempSync('recent_first_behind');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final cursor = History().cursor(root, () => runStart);
+      final library = FakePhotoLibrary()
+        ..assets = [
+          FakeAsset(
+              'early', 'IMG_early.HEIC', at(11, 50), Uint8List.fromList([1])),
+          FakeAsset('late', 'IMG_late.HEIC', at(12), Uint8List.fromList([2])),
+          FakeAsset(
+              'lunch', 'IMG_lunch.HEIC', at(12, 10), Uint8List.fromList([3])),
+        ];
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2,
+          library: library,
+          clock: () => runStart,
+          lateImports: cursor);
+      await intake.lateImportScan();
+      // The early photo is released (another engine is analyzing it).
+      intake.attachSink((p, _) async => p.assetId == 'lunch');
+      final frontier = await intake.backfillScan(
+          since: at(11, 5),
+          recentFirst: RecentFirst(
+              since: runStart.subtract(iosRecentFirstWindow),
+              checkedThrough: at(12, 5),
+              answersWithoutModel: (p) async => p.assetId != 'late'));
+      expect(frontier, isNull);
+      expect(await carriedBy(cursor), isEmpty,
+          reason: 'no watermark passes it in this run anyway');
+    });
+
+    // Second recheck, 2026-11-28: step 0's 3 s kept a photo from starting,
+    // but not a read already begun. A late photo whose original came from
+    // iCloud held the photo just taken for the whole download, and its
+    // model call was then cut off at the run's 22 s.
+    test("step 0 waits for no original past its time: that photo is let go "
+        'unread, the photo just taken is sent, and the last pass reads the '
+        'other once its download is done', () async {
+      final events = <String>[];
+      final library = FakePhotoLibrary()
+        ..assets = [
+          FetchedAsset('late', at(12), Uint8List.fromList([2]),
+              fetch: const Duration(milliseconds: 600), events: events),
+          FakeAsset(
+              'lunch', 'IMG_lunch.HEIC', at(12, 10), Uint8List.fromList([3]),
+              onRead: () => events.add('read lunch')),
+        ];
+      final status = PhotoScanStatus();
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2,
+          library: library,
+          clock: () => runStart,
+          scanStatus: status);
+      int? lunchTotal;
+      intake.attachSink((p, _) async {
+        events.add('sent ${p.assetId}');
+        if (p.assetId == 'lunch') lunchTotal = status.total;
+        return true;
+      });
+      final frontier = await intake.backfillScan(
+          since: at(11, 5),
+          recentFirst: RecentFirst(
+              since: runStart.subtract(iosRecentFirstWindow),
+              checkedThrough: at(12, 5),
+              recheckFor: const Duration(milliseconds: 50),
+              // The ledger would answer it: only its read's time counts.
+              answersWithoutModel: (_) async => true));
+      expect(events, [
+        'read late',
+        'read lunch',
+        'sent lunch',
+        'read late',
+        'fetched late',
+        'sent late',
+      ]);
+      expect(frontier, at(12, 10),
+          reason: 'nothing was marked or released for it in step 0');
+      expect(lunchTotal, 2,
+          reason: 'Today\'s row still counts the photo step 0 let go');
+    });
+
+    test('a photo whose original step 0 had no time for, and the last pass '
+        'had no time for either, goes to the carry, and the frontier passes '
+        'it', () async {
+      final root = Directory.systemTemp.createTempSync('recent_first_fetch');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final cursor = History().cursor(root, () => runStart);
+      final events = <String>[];
+      final late = FetchedAsset('late', at(12), Uint8List.fromList([2]),
+          fetch: const Duration(milliseconds: 300), events: events);
+      final library = FakePhotoLibrary()
+        ..assets = [
+          late,
+          FakeAsset(
+              'lunch', 'IMG_lunch.HEIC', at(12, 10), Uint8List.fromList([3])),
+        ];
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2,
+          library: library,
+          clock: () => runStart,
+          lateImports: cursor);
+      await intake.lateImportScan();
+      intake.attachSink((p, _) async {
+        events.add('sent ${p.assetId}');
+        return true;
+      });
+      final frontier = await intake.backfillScan(
+          since: at(11, 5),
+          // One model call uses the run's time.
+          shouldContinue: () => !events.contains('sent lunch'),
+          recentFirst: RecentFirst(
+              since: runStart.subtract(iosRecentFirstWindow),
+              checkedThrough: at(12, 5),
+              recheckFor: const Duration(milliseconds: 50),
+              answersWithoutModel: (_) async => true));
+      expect(events, ['read late', 'sent lunch']);
+      expect(frontier, at(12, 10));
+      expect(await carriedBy(cursor), ['late']);
+      await late.download; // the fetch goes on; let it end with the test
+      expect(events.last, 'fetched late');
+    });
+  });
+
+  // The drain hands its pass to the intake through answeredBy (nit,
+  // second recheck): a copy that lost recheckFor gave step 0 the default.
+  test('answeredBy keeps the pass as it was, and adds the question', () {
+    Future<bool> question(IntakePhoto _) async => true;
+    final gate = question;
+    final asked = RecentFirst(
+            since: at(12),
+            checkedThrough: at(11),
+            recheckFor: const Duration(seconds: 7))
+        .answeredBy(gate);
+    expect(asked.since, at(12));
+    expect(asked.checkedThrough, at(11));
+    expect(asked.recheckFor, const Duration(seconds: 7));
+    expect(asked.answersWithoutModel, same(gate));
   });
 
   test('the leftover check\'s 04:00 rule and the recent pass agree', () {

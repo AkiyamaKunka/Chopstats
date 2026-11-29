@@ -1035,7 +1035,17 @@ class CaptureMeta {
 ///     iCloud from another device, AirDrop) is let go unsent, as if step 0
 ///     had not listed it, and the last pass meets it as before: sent on
 ///     from step 0, it took the run's one model call, and the photo just
-///     taken waited for a later run (recheck, 2026-11-28);
+///     taken waited for a later run (recheck, 2026-11-28). So is one whose
+///     original has not come when step 0's time is up. A photo step 0 let
+///     go that the last pass leaves with no verdict (no time for it,
+///     released for a retry, over the glasses allowance) goes to the
+///     late-import carry, where there is one, and the frontier passes it,
+///     as a watermark passes a late photo dated more than an hour back:
+///     held there, one such photo kept the watermark where it was all day,
+///     and each run read more of the day's photos ahead of the photo just
+///     taken (second recheck, 2026-11-28). The carry keeps it until it has
+///     a verdict, and the next late-import pass with room offers it.
+///     Without a carry it halts the frontier, as before;
 ///  1. every photo that is not a screenshot, taken after [checkedThrough]
 ///     and no earlier than the start of the oldest recent photo's day (the
 ///     day before, for one taken before 04:00): the automatic leftover
@@ -1067,12 +1077,16 @@ class RecentFirst {
   final DateTime? checkedThrough;
 
   /// How long step 0 may take, from its first photo. One of these photos
-  /// is a read, a hash and a ledger lookup, under a second, and never a
-  /// model call ([answersWithoutModel]); a dense hour of them (a burst of
-  /// screenshots, originals in iCloud) would hold the photo just taken
-  /// past the time a model call needs before the run's deadline. What step
-  /// 0 has no time for waits for the last pass, as before: that run's
-  /// watermark stays put, and the next run tries again.
+  /// is a read, a hash and a ledger lookup, and never a model call
+  /// ([answersWithoutModel]): usually well under a second, but an original
+  /// fetched from iCloud can take many, and a dense hour of them (a burst
+  /// of screenshots) adds up. Either would hold the photo just taken past
+  /// the time a model call needs before the run's deadline. So step 0
+  /// starts no photo after this, and waits no longer for the original it
+  /// is reading (second recheck, 2026-11-28): that photo is let go, the
+  /// fetch carries on, and a later pass reads it. What step 0 never
+  /// reached waits for the last pass, as before: that run's watermark
+  /// stays put, and the next run tries again.
   final Duration recheckFor;
 
   /// Step 0's question about each photo it read, before the photo goes on
@@ -1156,7 +1170,10 @@ abstract class PhotoIntake {
   /// the newest-day pass it reports no frontier, each photo is offered at
   /// most once per scan, and a photo that pass left unread is not asked
   /// about again, so a caller's count of what its budget turned away counts
-  /// each photo once. Null (Android, the app's own catch-up): no such pass.
+  /// each photo once. The one exception to the frontier rule above: a photo
+  /// that re-check let go, and the last pass left with no verdict, does not
+  /// halt the frontier once the late-import carry keeps it. Null (Android,
+  /// the app's own catch-up): no such pass.
   Future<DateTime?> backfillScan(
       {int lookbackDays,
       DateTime? since,

@@ -598,6 +598,71 @@ void main() {
     });
   });
 
+  // Second recheck, 2026-11-28: the iOS background scan hands the carry a
+  // photo its re-check of the overlap hour let go (the ledger had no
+  // verdict for it, or its original did not come in time) and its last
+  // pass then left without one. Held behind it, the watermark stayed where
+  // it was all day; once the carry keeps the photo, the watermark passes it
+  // (LibraryPhotoIntake.backfillScan, recent_first_test).
+  group('keep: a photo the background scan let go behind its watermark', () {
+    test('joins the carry, newest first, and the next pass offers it though '
+        'the history has nothing new', () async {
+      watcher.add('b', hoursAgo(24));
+      watcher.add('late', hoursAgo(30));
+      await seed(carry: [LateImportEntry('b', created: hoursAgo(24))]);
+      expect(await cursor().keep(watcher.library['late']!), isTrue);
+      final s = await stored();
+      expect(carried(s), ['b', 'late']);
+      expect(s!.carry.last.created, hoursAgo(30),
+          reason: 'with its creation date, for the newest-first order');
+      expect(s.token, 'T1', reason: 'the history is read only by a pass');
+      expect(source.insertedImagesSinceTokens, isEmpty);
+      final r = await pass();
+      expect(watcher.offered, [
+        ['b', 'late'],
+      ]);
+      expect(r.caught, 2);
+      expect(carried(await stored()), isEmpty,
+          reason: 'each left the carry with its verdict');
+    });
+
+    test('one the carry holds already: yes, and nothing written', () async {
+      watcher.add('late', hoursAgo(30));
+      await seed(carry: [LateImportEntry('late', created: hoursAgo(30))]);
+      expect(await cursor().keep(watcher.library['late']!), isTrue);
+      final s = await stored();
+      expect(carried(s), ['late']);
+      expect(s!.at.isAtSameMomentAs(hoursAgo(1)), isTrue,
+          reason: 'the seeded document, untouched');
+    });
+
+    test('no cursor yet, a full carry, or a write that does not land: no, '
+        'and the carry as it was', () async {
+      final late = _Asset('late', hoursAgo(30));
+      expect(await cursor().keep(late), isFalse, reason: 'no cursor yet');
+      expect(await stored(), isNull, reason: 'none started by it');
+      final full = [
+        for (var i = 0; i < lateImportCarryLimit; i++)
+          LateImportEntry('c$i', created: hoursAgo(2 + i)),
+      ];
+      await seed(carry: full);
+      expect(await cursor().keep(late), isFalse, reason: 'a full carry');
+      expect(carried(await stored()), [for (final e in full) e.id]);
+      expect((await stored())!.rescanBefore, isNull,
+          reason: 'asks for no rescan by date either');
+      await seed();
+      final failing = LateImportCursor(
+          source: source,
+          store: LocalNoBackupStore(
+              root: () async => root,
+              createMissingDirectory: true,
+              beforeRename: (_) async => throw const FileSystemException('full')),
+          clock: () => now);
+      expect(await failing.keep(late), isFalse, reason: 'the write failed');
+      expect(carried(await stored()), isEmpty);
+    });
+  });
+
   group('the rescan by date', () {
     /// 120 photos inside the window, one an hour back from an hour ago.
     void window() {

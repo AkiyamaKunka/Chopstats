@@ -152,11 +152,18 @@ and checked in the same visit are logged as a meal of their own.
 Before those photos, for at most 3 seconds, an iPhone background run re-reads
 the photos of the hour behind its watermark that no meal names, and passes on
 only those the ledger already has a verdict for, so this re-check never calls
-the model; the run's watermark can then move past the photos it checked. A
-photo there that the ledger does not know (one that reached the library late:
-a glasses import, iCloud from another device, AirDrop) is not sent then. It
-waits for the usual oldest-first pass, so it cannot take the run's one model
-call from the photo just taken.
+the model; the run's watermark can then move past the photos it checked. The 3
+seconds cover a read already started: an original still downloading from
+iCloud is not waited for. That photo, like one the ledger does not know (it
+reached the library late: a glasses import, iCloud from another device,
+AirDrop), is not sent then, so it cannot take the run's one model call from the
+photo just taken. The usual oldest-first pass sends it if the run still has
+time. If not, the app's list of photos that reached the library late, kept from
+iOS's change history until each has a verdict, takes it, and the watermark
+moves past it, as it does past a late photo dated more than an hour back; the
+next run with time left after its scan, or the app when it opens, checks it. On
+iOS 15, which has no change history, the photo holds the watermark until a run
+or the app checks it.
 
 ### Today and History
 

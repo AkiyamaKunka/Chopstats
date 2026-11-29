@@ -1076,6 +1076,31 @@ class LateImportCursor {
     return caught;
   }
 
+  /// Takes [asset] into the carry, which keeps it until it has a verdict,
+  /// and says whether the carry holds it now (true too when it already
+  /// did). For a photo the iOS background scan let go behind its watermark
+  /// (LibraryPhotoIntake.backfillScan, RecentFirst step 0; second recheck,
+  /// 2026-11-28): the scan's watermark may pass it once the carry has it,
+  /// and the next pass with room offers it, whatever its date. False, and
+  /// nothing written: no cursor yet, a full carry (a pass that finds more
+  /// than it holds asks for a rescan by date; this asks for nothing), or a
+  /// write that did not land. Never throws.
+  Future<bool> keep(LibraryAsset asset) async {
+    try {
+      final state = await read();
+      if (state == null) return false;
+      if (state.carry.any((e) => e.id == asset.id)) return true;
+      if (state.carry.length >= lateImportCarryLimit) return false;
+      final carry = [
+        ...state.carry,
+        LateImportEntry(asset.id, created: asset.createDateTime),
+      ]..sort(_newestFirst);
+      return await _write(state.withCarry(carry, _clock()));
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Forgets [ids]: they reached a verdict, or are gone. Never throws.
   Future<void> settle(Iterable<String> ids) async {
     final drop = ids.toSet();
