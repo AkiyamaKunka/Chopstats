@@ -978,8 +978,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (rearm != null) {
       unawaited(rearm().then((_) {}, onError: (Object _) {}));
     }
-    // SPIKE BUILD (iPhone): the mealtime reminders keep a week armed, with
-    // the summary's hooks (mealtime_reminders.dart; arm never throws).
+    // SPIKE BUILD (iPhone): the mealtime reminders keep two days armed,
+    // with the summary's hooks (mealtime_reminders.dart; arm never throws).
     final reminders = s.mealtimeReminders;
     if (reminders != null) unawaited(reminders.arm());
     if (state == AppLifecycleState.hidden ||

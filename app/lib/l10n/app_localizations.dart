@@ -6658,6 +6658,12 @@ abstract class AppLocalizations {
   /// **' · '**
   String get reminderJoin;
 
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The result card when iOS ended the check after it had logged a meal (checkPhotosOutOfTime's words otherwise). iOS shows the copy in ios/Runner/<lang>.lproj/Localizable.strings under the same key; a test keeps them equal.
+  ///
+  /// In en, this message translates to:
+  /// **'A meal was logged, then the check ran out of time. Open Chopstats to check new photos.'**
+  String get reminderOutOfTimeAfterMeal;
+
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Settings, iPhone, test build only: the header of the mealtime reminders group, right after Photos.
   ///
   /// In en, this message translates to:
@@ -6694,10 +6700,10 @@ abstract class AppLocalizations {
   /// **'A test reminder comes at {time}. Leave Chopstats before then. On the card, touch and hold, then tap Check photos.'**
   String reminderTestSent(String time);
 
-  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The group's footer. The names are the app's own: settingsRowAiProvider, testProvider, diagSpikeLogTitle.
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The group's footer. The names are the app's own: diagSpikeLogTitle, diagBgRunsTitle, settingsRowAiProvider, testProvider. Mealtime reminders is reminderToggle: only this build withdraws the cards it armed.
   ///
   /// In en, this message translates to:
-  /// **'Test build only. At each time a card comes with a Check photos button. The button checks new photos without opening Chopstats, then the card says what happened. Each tap is recorded in Spike log, at the end of Settings › AI Provider › Test This Provider.'**
+  /// **'Test build only. At each time a card comes with a Check photos button. The button checks new photos without opening Chopstats, then the card says what happened. Each tap is recorded in Spike log, after Recent background scans in Settings › AI Provider › Test This Provider. Turn Mealtime reminders off before you install another build.'**
   String get reminderSectionFooter;
 
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans, under a scan's time: the Check photos button on a mealtime reminder started this scan.
@@ -6706,16 +6712,10 @@ abstract class AppLocalizations {
   /// **'Started by a mealtime reminder'**
   String get diagBgRunByReminder;
 
-  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: a timed background download woke the app and started this scan.
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: whether iOS's protected data was available when the scan started (UIApplication.isProtectedDataAvailable). It turns off about 10 s after a phone with a passcode locks, and never on a phone without one, so only 'off' proves the phone was locked.
   ///
   /// In en, this message translates to:
-  /// **'Started by a timed wake'**
-  String get diagBgRunByWake;
-
-  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: whether the phone was locked when the scan started (iOS: protected data not available).
-  ///
-  /// In en, this message translates to:
-  /// **'{locked, select, true{Phone locked at start} other{Phone unlocked at start}}'**
+  /// **'{locked, select, true{Phone locked at start (protected data off)} other{Protected data on at start: unlocked, locked under about 10 s, or no passcode}}'**
   String diagBgRunLocked(String locked);
 
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: how reading the newest photo went, in a technical form ('ok, 143 ms', 'error:…').
@@ -6751,13 +6751,13 @@ abstract class AppLocalizations {
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey's intro.
   ///
   /// In en, this message translates to:
-  /// **'Test build: scores each camera photo of the last 7 days with the food check on this phone, and compares the scores with what was logged. Nothing is sent.'**
+  /// **'Test build: scores each photo of the last 7 days, except screenshots and glasses photos, with the food check on this phone, and compares the scores with what was logged. Nothing is sent.'**
   String get diagSurveyIntro;
 
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The button that runs the survey.
   ///
   /// In en, this message translates to:
-  /// **'Score my last 7 days of camera photos (nothing is sent)'**
+  /// **'Score my last 7 days of photos (nothing is sent)'**
   String get diagSurveyButton;
 
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). While the survey runs.
@@ -6769,7 +6769,7 @@ abstract class AppLocalizations {
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey's first summary line. 'not known': photos the app never gave a verdict, failed, or whose meal was deleted.
   ///
   /// In en, this message translates to:
-  /// **'{total} camera photos scored: {meals} meals, {notFood} not food, {unknown} not known'**
+  /// **'{total} photos scored: {meals} meals, {notFood} not food, {unknown} not known'**
   String diagSurveyCounts(int total, int meals, int notFood, int unknown);
 
   /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey: photos not counted above.

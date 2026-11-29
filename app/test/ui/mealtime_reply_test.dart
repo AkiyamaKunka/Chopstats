@@ -99,6 +99,10 @@ void main() {
         (stamp: '2026-11-29T19:30:05.000Z', trigger: 'reminder', locked: true));
     expect(intentScanArgs(['x', 'trigger=bogus', 'locked=0']),
         (stamp: 'x', trigger: 'shortcuts', locked: false));
+    // Part (d), the timed wake, was left out of the spike: nothing starts a
+    // run with its trigger (iOS and data reviews, 2026-11-29).
+    expect(intentScanArgs(['x', 'trigger=wake']),
+        (stamp: 'x', trigger: 'shortcuts', locked: null));
     expect(intentScanArgs(const []),
         (stamp: null, trigger: 'shortcuts', locked: null));
   });

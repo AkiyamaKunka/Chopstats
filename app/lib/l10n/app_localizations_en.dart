@@ -4605,6 +4605,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reminderJoin => ' · ';
 
   @override
+  String get reminderOutOfTimeAfterMeal =>
+      'A meal was logged, then the check ran out of time. Open Chopstats to check new photos.';
+
+  @override
   String get reminderSectionTitle => 'Mealtime reminders (test)';
 
   @override
@@ -4626,19 +4630,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reminderSectionFooter =>
-      'Test build only. At each time a card comes with a Check photos button. The button checks new photos without opening Chopstats, then the card says what happened. Each tap is recorded in Spike log, at the end of Settings › AI Provider › Test This Provider.';
+      'Test build only. At each time a card comes with a Check photos button. The button checks new photos without opening Chopstats, then the card says what happened. Each tap is recorded in Spike log, after Recent background scans in Settings › AI Provider › Test This Provider. Turn Mealtime reminders off before you install another build.';
 
   @override
   String get diagBgRunByReminder => 'Started by a mealtime reminder';
 
   @override
-  String get diagBgRunByWake => 'Started by a timed wake';
-
-  @override
   String diagBgRunLocked(String locked) {
     String _temp0 = intl.Intl.selectLogic(locked, {
-      'true': 'Phone locked at start',
-      'other': 'Phone unlocked at start',
+      'true': 'Phone locked at start (protected data off)',
+      'other':
+          'Protected data on at start: unlocked, locked under about 10 s, or no passcode',
     });
     return '$_temp0';
   }
@@ -4663,11 +4665,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagSurveyIntro =>
-      'Test build: scores each camera photo of the last 7 days with the food check on this phone, and compares the scores with what was logged. Nothing is sent.';
+      'Test build: scores each photo of the last 7 days, except screenshots and glasses photos, with the food check on this phone, and compares the scores with what was logged. Nothing is sent.';
 
   @override
   String get diagSurveyButton =>
-      'Score my last 7 days of camera photos (nothing is sent)';
+      'Score my last 7 days of photos (nothing is sent)';
 
   @override
   String diagSurveyProgress(int done, int total) {
@@ -4676,7 +4678,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String diagSurveyCounts(int total, int meals, int notFood, int unknown) {
-    return '$total camera photos scored: $meals meals, $notFood not food, $unknown not known';
+    return '$total photos scored: $meals meals, $notFood not food, $unknown not known';
   }
 
   @override

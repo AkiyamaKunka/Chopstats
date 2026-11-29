@@ -1,23 +1,35 @@
 /// SPIKE BUILD ONLY (2026-11-29; an internal TestFlight build, never merged,
 /// never submitted): how well the on-phone food check would order a
 /// background run's photos (the options report's "likely food first"), on
-/// the owner's own camera photos.
+/// the owner's own photos.
 ///
 /// In the open app only (the diagnostics page), on the owner's tap: every
-/// camera photo of the last 7 days (no screenshots, no Meta glasses
-/// photos, which have their own check) is shown to the food check the
-/// glasses check uses (food_prefilter.dart foodScoreViaImageIO, Apple's
-/// on-device classifier through ios/Runner/ImageIOPlugin.swift), timed,
-/// and compared with what the app made of it: a meal (or leftovers of
-/// one), not food, or not known (never checked, failed, a meal since
-/// deleted). Nothing is sent anywhere, and nothing about a photo is kept
-/// but its date, score, time, label and a short hash of its library id
-/// ([SurveyPhoto]); the summary says how a threshold would have done
+/// photo of the last 7 days but screenshots and Meta glasses photos (which
+/// have their own check) is shown to the food check the glasses check uses
+/// (food_prefilter.dart foodScoreViaImageIO, Apple's on-device classifier
+/// through ios/Runner/ImageIOPlugin.swift), timed, and compared with what
+/// the app made of it: a meal (or leftovers of one), not food, or not
+/// known (never checked, failed, a meal since deleted). Saved, downloaded
+/// and AirDropped images are among them: the library does not say which
+/// photo a camera took (data review, 2026-11-29), so the page says
+/// "photos". The summary says how a threshold would have done
 /// ([summarizeSurvey]), and the scores can be shared as a CSV file
 /// ([surveyCsv]).
+///
+/// Nothing is sent anywhere. The survey keeps only each photo's date,
+/// score, time, label and a short hash of its library id ([SurveyPhoto]).
+/// Reading an original makes photo_manager write a full-size copy of it,
+/// EXIF and all, into the app's temporary folder (origin_cache.dart), so
+/// the survey deletes the copies its own reads made of photos taken before
+/// the automatic window starts, which no scan reads: the launch prune
+/// would keep those for days (data review, 2026-11-29). A copy that was
+/// there before the read is left, and so is every copy of a photo in the
+/// window: the scans read those anyway, maybe at this moment, and the
+/// launch prune removes them once they are past it.
 library;
 
 import 'dart:convert';
+import 'dart:io' show Directory, File;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show md5;
@@ -27,8 +39,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/contracts.dart';
 import 'food_prefilter.dart';
 import 'glasses.dart' show MetaGlassesStrings;
+import 'origin_cache.dart' show kOriginCacheDirName;
 import 'photo_hash.dart' show originalBytesMd5;
 import 'photo_library.dart';
+import 'watcher.dart' show lookbackCutoff;
 
 /// How many days back the survey looks.
 const int surveyDays = 7;
@@ -272,32 +286,61 @@ Future<SurveyLabel> surveyLabelFor(MealsDao dao,
   }
 }
 
+/// photo_manager's name stem for its copies of [assetId]'s files
+/// (PMManager.m makeAssetOutputPath 3.10.0: the localIdentifier with '/'
+/// as '_', then '_', the modification date, '_o_' and the file name).
+String originCachePrefix(String assetId) => '${assetId.replaceAll('/', '_')}_';
+
+/// The files directly in [dir] whose names start with [prefix]; none when
+/// [dir] is missing or cannot be listed. Never throws.
+Future<Set<String>> _filesStartingWith(Directory dir, String prefix) async {
+  final names = <String>{};
+  try {
+    if (!await dir.exists()) return names;
+    await for (final e in dir.list(followLinks: false)) {
+      if (e is! File) continue;
+      final name = e.uri.pathSegments.last;
+      if (name.startsWith(prefix)) names.add(name);
+    }
+  } catch (_) {}
+  return names;
+}
+
 /// Runs the survey. [keepGoing] is asked before each photo (the page stops
-/// it once the app leaves the screen). Never throws.
+/// it once the app leaves the screen). [lookbackDays]: the automatic
+/// window's length (the setting), [tempDir]: where photo_manager keeps its
+/// copies ([Directory.systemTemp] on iOS: origin_cache.dart). Never throws.
 class FoodScoreSurvey {
   FoodScoreSurvey({
     required this.dao,
+    required int Function() lookbackDays,
     PhotoLibrary? library,
     Future<FoodCheck> Function(Uint8List bytes)? check,
     Future<String> Function(Uint8List bytes)? hasher,
     Future<bool?> Function()? access,
     DateTime Function()? clock,
     Future<SharedPreferences> Function()? prefs,
+    Directory Function()? tempDir,
   })  : _library = library ?? PhotoManagerLibrary(),
+        // ignore: prefer_initializing_formals
+        _lookbackDays = lookbackDays,
         _check = check ?? ((b) => foodScoreViaImageIO(b, background: false)),
         // Off the UI isolate: a week of originals, a few MB each.
         _hasher = hasher ?? ((b) => compute(originalBytesMd5, b)),
         _access = access ?? photoLibraryAccess,
         _clock = clock ?? DateTime.now,
-        _prefs = prefs ?? SharedPreferences.getInstance;
+        _prefs = prefs ?? SharedPreferences.getInstance,
+        _tempDir = tempDir ?? (() => Directory.systemTemp);
 
   final MealsDao dao;
+  final int Function() _lookbackDays;
   final PhotoLibrary _library;
   final Future<FoodCheck> Function(Uint8List bytes) _check;
   final Future<String> Function(Uint8List bytes) _hasher;
   final Future<bool?> Function() _access;
   final DateTime Function() _clock;
   final Future<SharedPreferences> Function() _prefs;
+  final Directory Function() _tempDir;
 
   /// The last survey kept, if any.
   Future<SurveyResult?> last() async {
@@ -325,7 +368,7 @@ class FoodScoreSurvey {
       assets = const [];
     }
     var screenshots = 0, glasses = 0;
-    final camera = <LibraryAsset>[];
+    final candidates = <LibraryAsset>[];
     for (final a in assets) {
       if (isScreenshotAsset(a)) {
         screenshots++;
@@ -341,18 +384,39 @@ class FoodScoreSurvey {
         glasses++;
         continue;
       }
-      camera.add(a);
+      candidates.add(a);
     }
-    camera.sort((a, b) => a.createDateTime.compareTo(b.createDateTime));
+    candidates.sort((a, b) => a.createDateTime.compareTo(b.createDateTime));
+    // Taken before this, a photo is one no scan reads (see the library).
+    final windowStart = lookbackCutoff(now, _lookbackDays());
+    final cache = Directory('${_tempDir().path}/$kOriginCacheDirName');
     final photos = <SurveyPhoto>[];
-    for (final (i, a) in camera.indexed) {
+    for (final (i, a) in candidates.indexed) {
       if (!(keepGoing?.call() ?? true)) break;
-      progress?.call(i, camera.length);
+      progress?.call(i, candidates.length);
       double? score;
       var ms = 0;
       var label = SurveyLabel.unknown;
       try {
-        final bytes = await a.originBytes();
+        final ownCopy = a.createDateTime.isBefore(windowStart);
+        final prefix = originCachePrefix(a.id);
+        final before = ownCopy
+            ? await _filesStartingWith(cache, prefix)
+            : const <String>{};
+        Uint8List? bytes;
+        try {
+          bytes = await a.originBytes();
+        } finally {
+          // The copy this read made, at once, whether or not it gave bytes.
+          if (ownCopy) {
+            for (final name in await _filesStartingWith(cache, prefix)) {
+              if (before.contains(name)) continue;
+              try {
+                await File('${cache.path}/$name').delete();
+              } catch (_) {}
+            }
+          }
+        }
         if (bytes != null && bytes.isNotEmpty) {
           final watch = Stopwatch()..start();
           final c = await _check(bytes);
@@ -371,7 +435,7 @@ class FoodScoreSurvey {
           label: label,
           hash: surveyHash(a.id)));
     }
-    progress?.call(photos.length, camera.length);
+    progress?.call(photos.length, candidates.length);
     final result = SurveyResult(
         at: now, photos: photos, screenshots: screenshots, glasses: glasses);
     try {

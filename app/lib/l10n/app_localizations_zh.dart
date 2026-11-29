@@ -4047,6 +4047,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reminderJoin => ' · ';
 
   @override
+  String get reminderOutOfTimeAfterMeal => '已记录一餐，然后这次检查的时间用完了。打开筷拍检查新照片。';
+
+  @override
   String get reminderSectionTitle => '饭点提醒（测试）';
 
   @override
@@ -4068,19 +4071,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reminderSectionFooter =>
-      '仅用于测试版本。每到设定的时间会收到一张带「检查照片」按钮的卡片。这个按钮不打开筷拍就会检查新照片，然后卡片会显示结果。每次轻点都记录在「测试日志」里，位于「设置」›「AI 服务」›「测试当前服务」页面的末尾。';
+      '仅用于测试版本。每到设定的时间会收到一张带「检查照片」按钮的卡片。这个按钮不打开筷拍就会检查新照片，然后卡片会显示结果。每次轻点都记录在「设置」›「AI 服务」›「测试当前服务」页面的「测试日志」里，在「最近的后台扫描」之后。安装其他版本之前，请先关闭「饭点提醒」。';
 
   @override
   String get diagBgRunByReminder => '由饭点提醒启动';
 
   @override
-  String get diagBgRunByWake => '由定时唤醒启动';
-
-  @override
   String diagBgRunLocked(String locked) {
     String _temp0 = intl.Intl.selectLogic(locked, {
-      'true': '开始时手机已锁定',
-      'other': '开始时手机未锁定',
+      'true': '开始时手机已锁定（受保护的数据不可用）',
+      'other': '开始时受保护的数据可用：手机未锁定、锁定不到约 10 秒，或没有设置密码',
     });
     return '$_temp0';
   }
@@ -4105,10 +4105,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagSurveyIntro =>
-      '测试版本：用这台手机上的食物检查给最近 7 天的每张相机照片打分，并和已记录的内容比较。不会发送任何内容。';
+      '测试版本：用这台手机上的食物检查给最近 7 天的每张照片（截图和眼镜照片除外）打分，并和已记录的内容比较。不会发送任何内容。';
 
   @override
-  String get diagSurveyButton => '给最近 7 天的相机照片打分（不会发送任何内容）';
+  String get diagSurveyButton => '给最近 7 天的照片打分（不会发送任何内容）';
 
   @override
   String diagSurveyProgress(int done, int total) {
@@ -4117,7 +4117,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String diagSurveyCounts(int total, int meals, int notFood, int unknown) {
-    return '已为 $total 张相机照片打分：$meals 张是餐食，$notFood 张不是食物，$unknown 张未知';
+    return '已为 $total 张照片打分：$meals 张是餐食，$notFood 张不是食物，$unknown 张未知';
   }
 
   @override

@@ -87,7 +87,7 @@ Future<void> checkNewPhotosMain(List<String> args) async {
   for (final (i, a) in args.indexed) {
     if (a.startsWith('trigger=')) {
       final t = a.substring('trigger='.length);
-      if (t == BackgroundTrigger.reminder || t == BackgroundTrigger.wake) {
+      if (t == BackgroundTrigger.reminder) {
         trigger = t;
       }
     } else if (a.startsWith('locked=')) {

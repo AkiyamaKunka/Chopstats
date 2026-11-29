@@ -377,8 +377,12 @@ class RunTally {
   int meals = 0, leftovers = 0, checkedNoMeal = 0;
 
   /// SPIKE BUILD: the new meals' calories, summed, and when the first one's
-  /// photo was taken ([BackgroundRunSummary.kcal], .mealAt).
-  int? kcal;
+  /// photo was taken ([BackgroundRunSummary.kcal], .mealAt). The sum is
+  /// null once a meal said no calories (data review, 2026-11-29: "2 meals
+  /// logged: 650 kcal" left one meal out of the total).
+  int? get kcal => _kcalMissing ? null : _kcal;
+  int? _kcal;
+  bool _kcalMissing = false;
   DateTime? mealAt;
 
   /// The run's watermark as the scan read it ([RecentFirst.checkedThrough]):
@@ -424,7 +428,11 @@ class RunTally {
       case PhotoOutcomeKind.saved:
         meals++;
         final k = num.tryParse((o.kcal ?? '').replaceAll(',', ''));
-        if (k != null && k.isFinite) kcal = (kcal ?? 0) + k.round();
+        if (k != null && k.isFinite) {
+          _kcal = (_kcal ?? 0) + k.round();
+        } else {
+          _kcalMissing = true;
+        }
         mealAt ??= takenAt;
       case PhotoOutcomeKind.leftoverApplied:
         leftovers++;
@@ -797,8 +805,11 @@ Future<void> recordBackgroundLaunch(
 
 /// SPIKE BUILD: the least time a run must have left before its end
 /// ([iosRunDeadline]) for the newest photo's read to be tried after its
-/// scan: the read is bounded at 3 s (probeNewestPhotoRead).
-const Duration photoReadProbeRoom = Duration(seconds: 4);
+/// scan: the read's 3 s bound (probeNewestPhotoRead), a second to spare,
+/// and the 8 s iCloud Backup needs after the scan
+/// (BackupCoordinator.runHeadless): the spike's read never takes a
+/// backup's time (data review, 2026-11-29).
+const Duration photoReadProbeRoom = Duration(seconds: 12);
 
 /// The headless scan body, dependency-injected so tests can drive it with
 /// fakes. Returns WorkManager success (true) in every recoverable state —
@@ -832,11 +843,14 @@ const Duration photoReadProbeRoom = Duration(seconds: 4);
 /// refuse each one); [stopOffering] and [tally]: see [drainBackfill] and
 /// [RunTally]. Android passes none of them: its run is as it was.
 ///
-/// SPIKE BUILD (2026-11-29), iOS only: [photoReadProbe] reads the newest
-/// photo's original after the scan, when the scan read none itself (so
-/// only where the scan itself would read photos, and never on the photos'
-/// own time), and the entry keeps how that went
-/// ([BackgroundRunRecord.photoRead]); nothing read is kept or sent.
+/// SPIKE BUILD (2026-11-29), iOS only: [photoReadProbe] reads the original
+/// of the newest photo in the scan's own window (from the automatic
+/// window's start to an hour past the scan's) after the scan, when the scan
+/// read none itself: only where the scan itself would read photos, never
+/// on the photos' own time, never once Chopstats came to the screen
+/// ([stopOffering]) and never without photo access ([photoAccess]); the
+/// entry keeps how that went ([BackgroundRunRecord.photoRead]). Nothing
+/// read is sent (probeNewestPhotoRead says what stays on the phone).
 /// [spike] hears each photo's start and end for the spike log
 /// (spike_log.dart): times, the verdict's kind, never its content.
 @visibleForTesting
@@ -860,7 +874,7 @@ Future<bool> headlessBackfillWith({
   bool stopWithoutConsent = false,
   bool Function()? stopOffering,
   RunTally? tally,
-  Future<String> Function()? photoReadProbe,
+  PhotoReadProbe? photoReadProbe,
   SpikeEventSink? spike,
 }) async {
   // First, unconditionally: "the OS ran us" is what Settings reports,
@@ -1004,19 +1018,30 @@ Future<bool> headlessBackfillWith({
   // SPIKE BUILD: could this run read a photo at all (a locked phone is the
   // question)? After the scan, so the photos' own time is untouched, and
   // past every guard above, so only where the scan reads photos anyway. A
-  // scan that read a photo's original has answered already ('scan_ok');
-  // with under [photoReadProbeRoom] left before [finishBy], none is tried
-  // ('skipped'). Bounded, and never fatal.
+  // scan that read a photo's original has answered already ('scan_ok').
+  // None is tried once Chopstats came to the screen, where the scan stops
+  // offering photos too ('skipped_app_open'; iOS review, 2026-11-29), with
+  // under [photoReadProbeRoom] left before [finishBy] ('skipped'), or
+  // without photo access ('no_access'). Only a photo of the scan's own
+  // window: the newest taken from the automatic window's start to an hour
+  // past the scan's, as the library lists the scan's (data review,
+  // 2026-11-29). Bounded, and never fatal.
   if (photoReadProbe != null) {
     String read;
     if ((recorder?.current?.offered ?? 0) > 0) {
       read = 'scan_ok';
+    } else if (stopOffering?.call() ?? false) {
+      read = 'skipped_app_open';
     } else if (finishBy != null &&
         finishBy.difference(clock()) < photoReadProbeRoom) {
       read = 'skipped';
+    } else if (await _photoAccessNow(photoAccess) == false) {
+      read = 'no_access';
     } else {
       try {
-        read = await photoReadProbe();
+        read = await photoReadProbe(
+            lookbackCutoff(scanStart, settings.lookbackDays),
+            scanStart.add(const Duration(hours: 1)));
       } catch (e) {
         read = 'error:${e.runtimeType}';
       }
@@ -1147,6 +1172,16 @@ Future<String> _stopReason(BackfillDrain drain,
   return BackgroundStop.done;
 }
 
+/// [photoAccess]'s answer now (SPIKE BUILD: the newest photo's read asks
+/// it first); null when there is none or it throws.
+Future<bool?> _photoAccessNow(Future<bool?> Function()? photoAccess) async {
+  try {
+    return await photoAccess?.call();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Production assembly for one background run. Mirrors di.dart's startup
 /// EXCEPT reclaimStaleProcessing: that launch sweep assumes it owns the
 /// only pipeline, and the foreground app may be mid-analysis right now —
@@ -1230,7 +1265,7 @@ Future<BackgroundRunSummary> runBackgroundScan({
   bool Function()? stopOffering,
   bool? lockedAtStart,
   SpikeEventSink? spike,
-  @visibleForTesting Future<String> Function()? photoReadProbe,
+  @visibleForTesting PhotoReadProbe? photoReadProbe,
   @visibleForTesting http.Client? client,
 }) async {
   // FIRST, before anything can decode a photo: this isolate is the
@@ -1304,7 +1339,11 @@ Future<BackgroundRunSummary> runBackgroundScan({
           offerBudget ?? (ios ? iosBackgroundBudget : androidBackgroundBudget),
       runDeadline: deadline,
       stopOffering: stopOffering,
-      photoReadProbe: ios ? (photoReadProbe ?? probeNewestPhotoRead) : null,
+      photoReadProbe: ios
+          ? (photoReadProbe ??
+              (since, until) =>
+                  probeNewestPhotoRead(since: since, until: until))
+          : null,
       spike: spike);
   // The whole run ends in its time, whatever it is stuck on: inside iOS's
   // grant, and before WorkManager's 10-minute stop on Android.
@@ -1520,7 +1559,7 @@ Future<bool> _runAfterLaunch({
   required Duration runDeadline,
   Future<AppSettings> Function()? loadSettings,
   bool Function()? stopOffering,
-  Future<String> Function()? photoReadProbe,
+  PhotoReadProbe? photoReadProbe,
   SpikeEventSink? spike,
 }) async {
   final AppSettings settings;
@@ -1665,9 +1704,6 @@ Future<bool> _runAfterLaunch({
   // The scan's work is saved either way; a failed re-arm is refreshed at
   // the next open (rearmSummaryAfterRun never throws).
   await inFlight.rearm!();
-  // SPIKE BUILD: the mealtime reminders are re-armed with the summary's
-  // hooks, this one included (iPhone only; never throws).
-  if (ios) await rearmMealtimeRemindersAfterRun(prefs, settings.appLanguage);
   if (ios) {
     // iCloud Backup (1.7.0): only a backup this install already owns, only
     // if something changed, with at least 8 s left before the deadline;
@@ -1681,6 +1717,10 @@ Future<bool> _runAfterLaunch({
     } catch (_) {
       // The next run or the app's own triggers back up instead.
     }
+    // SPIKE BUILD: the mealtime reminders are re-armed with the summary's
+    // hooks, this one included (never throws). After iCloud Backup, whose
+    // time this must not take (data review, 2026-11-29).
+    await rearmMealtimeRemindersAfterRun(prefs, settings.appLanguage);
   }
   return ok;
 }
@@ -1797,8 +1837,12 @@ Future<void> rearmSummaryAfterRun({
 
 /// SPIKE BUILD (2026-11-29): the mealtime reminders' re-arm after a
 /// background run, as the summary's (mealtime_reminders.dart), in the
-/// run's language: a week of cards stays armed while iOS runs the scan,
-/// even on days the app is not opened. iPhone only; never throws.
+/// run's language: two days of cards stay armed while iOS runs the scan,
+/// even on days the app is not opened. The button's category is not
+/// registered again here (iOS review, 2026-11-29): the launch registers it
+/// in the app's language (AppDelegate.swift), and only the open app can
+/// change that language, which registers it again. iPhone only; never
+/// throws.
 Future<void> rearmMealtimeRemindersAfterRun(
     SharedPreferences prefs, String language) async {
   try {
@@ -1806,6 +1850,7 @@ Future<void> rearmMealtimeRemindersAfterRun(
       prefs: () async => prefs,
       body: () => localizationsFor(language).reminderBody,
       language: () => language,
+      ensureCategory: (_) async {},
     ).arm();
   } catch (_) {}
 }

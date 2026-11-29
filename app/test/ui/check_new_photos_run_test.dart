@@ -62,9 +62,19 @@ void main() {
 
     /// One iOS run (stopWithoutConsent, as _runAfterLaunch passes on iOS)
     /// over a 2-photo window; what it read and sent, and how it ended.
-    Future<({int scans, int sent, String? stop, BackgroundRunSummary s})> run(
-        AppSettings settings, SharedPreferences prefs,
+    /// SPIKE BUILD: with the newest photo's read the iOS runs try after the
+    /// scan ([probes]: how often it ran; [read]: what the entry says).
+    Future<
+        ({
+          int scans,
+          int sent,
+          String? stop,
+          BackgroundRunSummary s,
+          int probes,
+          String? read
+        })> run(AppSettings settings, SharedPreferences prefs,
         {Future<bool?> Function()? access, List<IntakePhoto>? batch}) async {
+      var probes = 0;
       final intake = EmittingIntake()..batch = batch ?? [photo(1), photo(2)];
       final analyzer = ScriptedAnalyzer();
       final recorder = BackgroundRunRecorder(prefs,
@@ -87,6 +97,10 @@ void main() {
         stopWithoutConsent: true,
         recentFirstWindow: iosRecentFirstWindow,
         tally: tally,
+        photoReadProbe: (_, _) async {
+          probes++;
+          return 'ok@1';
+        },
       );
       final summary = tally.summary(
           ok: true,
@@ -97,6 +111,8 @@ void main() {
         sent: analyzer.sent.length,
         stop: recorder.current?.stopReason,
         s: summary,
+        probes: probes,
+        read: recorder.current?.photoRead,
       );
     }
 
@@ -104,6 +120,7 @@ void main() {
       final (s, prefs) = await settingsFor(watcher: false);
       final r = await run(s, prefs);
       expect((r.scans, r.sent, r.stop), (0, 0, BackgroundStop.watcherOff));
+      expect((r.probes, r.read), (0, null));
       expect(checkNewPhotosLine(en, r.s),
           'Watch Camera Roll is off in Chopstats, so no photo was checked.');
       expect(checkNewPhotosLine(zh, r.s), '筷拍的「监控相册」已关闭，没有检查照片。');
@@ -113,6 +130,7 @@ void main() {
       final (s, prefs) = await settingsFor(key: null);
       final r = await run(s, prefs);
       expect((r.scans, r.sent, r.stop), (0, 0, BackgroundStop.noKey));
+      expect((r.probes, r.read), (0, null));
       expect(checkNewPhotosLine(en, r.s),
           'No AI service is set up in Chopstats, so no photo was checked.');
       expect(checkNewPhotosLine(zh, r.s), '筷拍还没有设置 AI 服务，没有检查照片。');
@@ -127,6 +145,7 @@ void main() {
       await s.setAiConsent(aiConsentRoute('server', 'claude'), granted: true);
       final r = await run(s, prefs);
       expect((r.scans, r.sent, r.stop), (0, 0, BackgroundStop.needsHttps));
+      expect((r.probes, r.read), (0, null));
       expect(checkNewPhotosLine(en, r.s),
           'Your server address in Chopstats does not start with https://, so '
           'no photo was checked.');
@@ -141,6 +160,7 @@ void main() {
       });
       final r = await run(s, prefs);
       expect((r.scans, r.sent, r.stop), (0, 0, BackgroundStop.paused));
+      expect((r.probes, r.read), (0, null));
       expect(checkNewPhotosLine(en, r.s),
           'Automatic analysis is paused in Chopstats, so no photo was '
           'checked. Open Chopstats to see why.');
@@ -152,6 +172,8 @@ void main() {
       await s.setAiConsent(s.activeAiConsentRoute, granted: false);
       final r = await run(s, prefs);
       expect((r.scans, r.sent, r.stop), (0, 0, BackgroundStop.noConsent));
+      // SPIKE BUILD: nor the newest photo's read (data review, 2026-11-29).
+      expect((r.probes, r.read), (0, null));
       expect(checkNewPhotosLine(en, r.s),
           'Sharing with your AI service is stopped in Chopstats, so no photo '
           'was checked.');
@@ -179,6 +201,7 @@ void main() {
       final (s, prefs) = await settingsFor();
       final r = await run(s, prefs, batch: const [], access: () async => false);
       expect((r.sent, r.stop), (0, BackgroundStop.noPermission));
+      expect((r.probes, r.read), (0, 'no_access'));
       expect(checkNewPhotosLine(en, r.s),
           'Chopstats may not read your photos, so no photo was checked. Allow '
           'access in iPhone Settings.');
@@ -397,6 +420,26 @@ void main() {
     });
   });
 
+  // SPIKE BUILD (data review, 2026-11-29): "2 meals logged: 650 kcal" left
+  // out a meal that said no calories.
+  test("the meals' calorie total is said only when every meal has one", () {
+    const withKcal = PhotoOutcome(PhotoOutcomeKind.saved, 'm', kcal: '650');
+    const noKcal = PhotoOutcome(PhotoOutcomeKind.saved, 'm');
+    final both = RunTally()
+      ..outcome(withKcal, takenAt: t0)
+      ..outcome(const PhotoOutcome(PhotoOutcomeKind.saved, 'm', kcal: '1,200'),
+          takenAt: t0);
+    expect((both.meals, both.kcal), (2, 1850));
+    final short = RunTally()
+      ..outcome(withKcal, takenAt: t0)
+      ..outcome(noKcal, takenAt: t0);
+    final s = short.summary(
+        ok: true, record: null, trigger: BackgroundTrigger.reminder);
+    expect((s.meals, s.kcal), (2, null));
+    expect(reminderCardLine(AppLocalizationsEn(), s), 'Logged 2 meals.');
+    expect((RunTally()..outcome(noKcal, takenAt: t0)).kcal, isNull);
+  });
+
   // Review, 2026-11-28: only what is news counts. A photo at or before the
   // run's watermark was checked by an earlier run; a glasses photo while
   // those are off is never ledgered, so every re-read gave "skipped" again
@@ -453,6 +496,29 @@ void main() {
         }
         expect(runsIn(prefs).first.trigger, trigger);
       }
+    });
+
+    // SPIKE BUILD (data review, 2026-11-29): nothing pinned what a step
+    // carries, so a food name could slip into the spike log unnoticed.
+    test("the run's own spike steps carry exactly their fields: times, the "
+        'stop and counts', () async {
+      final (settings, prefs) = await settingsFor(watcher: false);
+      final steps = <String>[];
+      await runBackgroundScan(
+          isIOS: true,
+          trigger: BackgroundTrigger.reminder,
+          lockedAtStart: true,
+          loadPrefs: () async => prefs,
+          loadSettings: () async => settings,
+          clock: () => t0,
+          photoReadProbe: (_, _) async => 'ok@1',
+          spike: (event, data) =>
+              steps.add('$event: ${(data.keys.toList()..sort()).join(' ')}'));
+      expect(steps, [
+        'dart_start: at',
+        'run_end: at meals stop waiting',
+      ]);
+      expect(runsIn(prefs).first.lockedAtStart, isTrue);
     });
 
     test('a refresh run while another goes does nothing and writes nothing '

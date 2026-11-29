@@ -15,7 +15,8 @@
 /// fields.
 ///
 /// Also here: the newest photo's read the background runs try once past
-/// their guards ([probeNewestPhotoRead]), whose answer their entry keeps.
+/// their guards, inside the scan's own window ([probeNewestPhotoRead]),
+/// whose answer their entry keeps.
 library;
 
 import 'dart:async';
@@ -36,6 +37,10 @@ const int spikeLogKept = 40;
 /// ('dart_start', 'photo_read', 'photo_start', 'photo_end', 'run_end') and
 /// its fields (ISO instants, kinds, counts, milliseconds).
 typedef SpikeEventSink = void Function(String event, Map<String, Object?> data);
+
+/// The newest photo's read a background run tries once past its guards:
+/// the newest photo taken from [since] to [until] ([probeNewestPhotoRead]).
+typedef PhotoReadProbe = Future<String> Function(DateTime since, DateTime until);
 
 /// Sends [event] to [sink], which may be null; never throws (a log must not
 /// take the run down).
@@ -68,8 +73,7 @@ class SpikeEntry {
   /// When the button was tapped (the response reached the app).
   DateTime? get tap => _t('tap');
 
-  /// 'reminder', 'test' or 'result' (the card the button was on), or
-  /// 'wake' for part (d)'s timed wake.
+  /// 'reminder', 'test' or 'result' (the card the button was on).
   String get card => _s('card') ?? 'reminder';
 
   /// The app's state when the tap arrived: 'background', 'active' or
@@ -84,7 +88,11 @@ class SpikeEntry {
   /// Whether the app's own engine (the UI) had started in this process.
   bool? get appEngine => _b('app_engine');
 
-  /// Whether the phone was locked (protected data unavailable) at the tap.
+  /// Whether iOS's protected data was off at the tap
+  /// (UIApplication.isProtectedDataAvailable false). Only true proves the
+  /// phone was locked: protected data goes off about 10 s after a phone
+  /// with a passcode locks, and never on one without (iOS review,
+  /// 2026-11-29).
   bool? get locked => _b('locked');
 
   /// Whether iOS granted the background task.
@@ -111,6 +119,11 @@ class SpikeEntry {
   /// task was ended.
   DateTime? get expired => _t('expired');
   DateTime? get ended => _t('ended');
+
+  /// Whether the task was held after the card, to see when iOS ends it: a
+  /// tap on the Settings test reminder whose run left nothing waiting
+  /// (MealtimeSpike.swift). Every other tap's task ends with its card.
+  bool get held => _b('held') ?? false;
 
   /// The run's own steps, in order.
   List<SpikeStep> get steps => [
@@ -191,8 +204,8 @@ List<String> spikeEntryLines(SpikeEntry e) {
       '${e.appState ?? '?'} · $process');
   lines.add([
     switch (e.locked) {
-      true => 'locked',
-      false => 'unlocked',
+      true => 'locked (protected data off)',
+      false => 'protected data on',
       null => 'lock ?',
     },
     if (e.appEngine != null) e.appEngine! ? 'UI engine up' : 'no UI engine',
@@ -232,9 +245,10 @@ List<String> spikeEntryLines(SpikeEntry e) {
   lines.add('card ${at(e.posted)}'
       '${e.postError == null ? '' : ' · post error ${e.postError}'}'
       ' · done ${at(e.completed)}');
+  final held = e.held ? ' (held to see when iOS ends it)' : '';
   lines.add(e.expired == null
-      ? 'no expiration · task ended ${at(e.ended)}'
-      : 'EXPIRED ${at(e.expired)} · task ended ${at(e.ended)}');
+      ? 'no expiration · task ended ${at(e.ended)}$held'
+      : 'EXPIRED ${at(e.expired)} · task ended ${at(e.ended)}$held');
   if (e.line case final line?) lines.add('“$line”');
   return lines;
 }
@@ -247,16 +261,27 @@ String photoReadLabel(String read) {
   return '${read.substring(0, at)}, ${read.substring(at + 1)} ms';
 }
 
-/// SPIKE BUILD: reads the newest photo's original, through the same
+/// SPIKE BUILD: reads the original of the newest photo taken from [since]
+/// to [until] (the scan's own window: headlessBackfillWith passes the
+/// automatic window's start and an hour past the scan's, as
+/// PhotoManagerLibrary.imagesCreatedAfter lists it), through the same
 /// library calls the scans use (photo_manager's originBytes), and says how
-/// it went, as 'result@ms': 'ok', 'empty' (the library listed no image),
+/// it went, as 'result@ms': 'ok', 'empty' (no image in the window),
 /// 'no_data' (no bytes came back), 'timeout' (no answer in [timeout]), or
-/// `error:<class>` (with a platform error's code; never its message). The
-/// bytes are dropped at once: nothing is kept, hashed or sent. Only the
-/// background runs call it, past their guards (headlessBackfillWith).
-/// Never throws.
+/// `error:<class>` (with a platform error's code; never its message).
+///
+/// The bytes are dropped at once: never hashed or sent. photo_manager's
+/// read leaves a full-size copy of the original in the app's temporary
+/// folder, as every scan's read of the same photo does (origin_cache.dart);
+/// a photo in the window is one the open app's scans read anyway, and the
+/// launch prune removes copies once they are past it (data review,
+/// 2026-11-29: an older newest photo got a copy of its own, and an iCloud
+/// one a download). Only the background runs call it, past their guards
+/// (headlessBackfillWith). Never throws.
 Future<String> probeNewestPhotoRead(
-    {Duration timeout = const Duration(seconds: 3)}) async {
+    {required DateTime since,
+    required DateTime until,
+    Duration timeout = const Duration(seconds: 3)}) async {
   final watch = Stopwatch()..start();
   String result;
   try {
@@ -264,9 +289,7 @@ Future<String> probeNewestPhotoRead(
       final paths = await PhotoManager.getAssetPathList(
           type: RequestType.image,
           onlyAll: true,
-          filterOption: FilterOptionGroup(orders: [
-            const OrderOption(type: OrderOptionType.createDate, asc: false)
-          ]));
+          filterOption: photoReadProbeFilter(since: since, until: until));
       if (paths.isEmpty) return 'empty';
       final newest = await paths.first.getAssetListRange(start: 0, end: 1);
       if (newest.isEmpty) return 'empty';
@@ -284,3 +307,12 @@ Future<String> probeNewestPhotoRead(
   }
   return '$result@${watch.elapsedMilliseconds}';
 }
+
+/// The probe's listing: images taken from [since] to [until], newest first
+/// (the scan's own window, [probeNewestPhotoRead]).
+FilterOptionGroup photoReadProbeFilter(
+        {required DateTime since, required DateTime until}) =>
+    FilterOptionGroup(
+      createTimeCond: DateTimeCond(min: since, max: until),
+      orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)],
+    );

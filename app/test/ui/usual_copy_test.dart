@@ -263,10 +263,15 @@ bool _spikeKey(String k) =>
     k.startsWith('diagSurvey') ||
     const {
       'diagBgRunByReminder',
-      'diagBgRunByWake',
       'diagBgRunLocked',
       'diagBgRunPhotoRead',
     }.contains(k);
+
+/// The names a message's ICU placeholders use, plural and select ones
+/// included ('{count, plural, …}'): the spike's check below.
+Set<String> _icuNames(String text) => {
+  for (final m in RegExp(r'\{(\w+)[},]').allMatches(text)) m.group(1)!,
+};
 
 Set<String> _placeholders(String text) => {
   for (final m in _placeholderRe.allMatches(text)) m.group(1)!,
@@ -287,6 +292,28 @@ void main() {
     expect(_messageKeys(en), hasLength(_keyCount));
     expect(_messageKeys(zh), hasLength(_keyCount));
     expect(_messageKeys(zh).toSet(), _messageKeys(en).toSet());
+  });
+
+  // SPIKE BUILD ONLY (data review, 2026-11-29): the count above leaves the
+  // spike's keys out, so nothing checked them in both languages.
+  test("the spike build's own keys are in both files, with the same "
+      'placeholders, and each says where it is shown', () {
+    final spikeEn = [for (final k in en.keys) if (!k.startsWith('@') && _spikeKey(k)) k];
+    final spikeZh = [for (final k in zh.keys) if (!k.startsWith('@') && _spikeKey(k)) k];
+    expect(spikeEn, isNotEmpty);
+    expect(spikeZh.toSet(), spikeEn.toSet());
+    for (final key in spikeEn) {
+      expect(_icuNames(zh[key] as String), _icuNames(en[key] as String),
+          reason: key);
+      expect((zh[key] as String).trim(), isNotEmpty, reason: key);
+      final meta = en['@$key'];
+      expect(meta, isA<Map>(), reason: key);
+      expect((meta as Map)['description'], startsWith('SPIKE BUILD ONLY'),
+          reason: key);
+    }
+    expect(_icuNames(en['reminderLoggedOne'] as String), {'slot', 'kcal'});
+    expect(en.containsKey('diagBgRunByWake'), isFalse,
+        reason: 'part (d) was left out');
   });
 
   // docs/RELEASING.md tells whoever merges which count to pin; a count

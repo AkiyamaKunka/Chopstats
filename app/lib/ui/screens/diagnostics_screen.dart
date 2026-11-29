@@ -4,7 +4,8 @@
 /// replaces took an hour of server-log archaeology.
 library;
 
-import 'dart:io' show File, Platform;
+import 'dart:async' show unawaited;
+import 'dart:io' show Directory, File, Platform;
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
@@ -91,12 +92,16 @@ class DiagnosticsScreen extends StatefulWidget {
 
   /// Shares the survey's CSV ([surveyCsv]); null: SharePlus.
   final Future<void> Function(String csv, String subject)? shareSurvey;
+
+  /// Removes the CSV an earlier share left; null: [removeSharedSurveyCsv].
+  final Future<void> Function()? removeSharedSurvey;
   const DiagnosticsScreen(
       {super.key,
       required this.diagnostics,
       this.loadSpikeLog,
       this.survey,
       this.shareSurvey,
+      this.removeSharedSurvey,
       this.loadBackgroundRuns,
       this.loadBackgroundSchedule,
       this.loadLateImports,
@@ -331,7 +336,10 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                 : _SpikeLog(snap.data!),
           ),
           if (widget.survey case final survey?)
-            _SurveyCard(survey: survey, share: widget.shareSurvey),
+            _SurveyCard(
+                survey: survey,
+                share: widget.shareSurvey,
+                removeShared: widget.removeSharedSurvey),
           FutureBuilder<RestaurantLookupsDiagnostics?>(
             future: _restaurant,
             builder: (context, snap) => snap.data == null
@@ -667,7 +675,6 @@ String? backgroundRunTriggerLine(AppLocalizations l, BackgroundRunRecord r) {
     BackgroundTrigger.shortcuts => l.diagBgRunByShortcuts,
     BackgroundTrigger.refresh => l.diagBgRunByIos,
     BackgroundTrigger.reminder => l.diagBgRunByReminder,
-    BackgroundTrigger.wake => l.diagBgRunByWake,
     _ => null,
   };
 }
@@ -785,9 +792,10 @@ class _SpikeLog extends StatelessWidget {
 /// button, its progress, the last survey's summary, and a share of the
 /// scores. Runs only while the app is on screen.
 class _SurveyCard extends StatefulWidget {
-  const _SurveyCard({required this.survey, this.share});
+  const _SurveyCard({required this.survey, this.share, this.removeShared});
   final FoodScoreSurvey survey;
   final Future<void> Function(String csv, String subject)? share;
+  final Future<void> Function()? removeShared;
 
   @override
   State<_SurveyCard> createState() => _SurveyCardState();
@@ -800,6 +808,10 @@ class _SurveyCardState extends State<_SurveyCard> {
   @override
   void initState() {
     super.initState();
+    // The CSV an earlier share left (shareSurveyCsv): its sheet is long
+    // closed by now.
+    unawaited((widget.removeShared ?? removeSharedSurveyCsv)()
+        .then((_) {}, onError: (Object _) {}));
     widget.survey.last().then((r) {
       if (mounted && r != null && _result == null) setState(() => _result = r);
     });
@@ -911,12 +923,38 @@ List<String> surveySummaryLines(AppLocalizations l, SurveyResult r) {
   ];
 }
 
+/// SPIKE BUILD: the survey's CSV file's name in the temporary folder.
+const String surveyCsvFileName = 'chopstats-food-scores.csv';
+
 /// SPIKE BUILD: the survey's scores as a CSV file, through the share sheet
-/// (as Export does, data_section.dart).
-Future<void> shareSurveyCsv(String csv, String subject) async {
-  final dir = await getTemporaryDirectory();
-  final file = File('${dir.path}/chopstats-food-scores.csv');
+/// (as Export does, data_section.dart). The file stays until the survey's
+/// card next opens ([removeSharedSurveyCsv]): iOS shares the file itself,
+/// and the app it went to may read it after the sheet closes (Export's
+/// _share says the same).
+Future<void> shareSurveyCsv(String csv, String subject,
+    {@visibleForTesting Future<Directory> Function()? tempDir,
+    @visibleForTesting Future<void> Function(ShareParams params)? share}) async {
+  final dir = await (tempDir ?? getTemporaryDirectory)();
+  final file = File('${dir.path}/$surveyCsvFileName');
   await file.writeAsString(csv, flush: true);
-  await SharePlus.instance.share(ShareParams(
-      files: [XFile(file.path, mimeType: 'text/csv')], subject: subject));
+  final params = ShareParams(
+      files: [XFile(file.path, mimeType: 'text/csv')], subject: subject);
+  if (share != null) {
+    await share(params);
+  } else {
+    await SharePlus.instance.share(params);
+  }
+}
+
+/// SPIKE BUILD: removes the CSV an earlier [shareSurveyCsv] left in the
+/// temporary folder (data review, 2026-11-29: it stayed there). Called as
+/// the survey's card opens, long after the share sheet closed. Never
+/// throws.
+Future<void> removeSharedSurveyCsv(
+    {@visibleForTesting Future<Directory> Function()? tempDir}) async {
+  try {
+    final dir = await (tempDir ?? getTemporaryDirectory)();
+    final file = File('${dir.path}/$surveyCsvFileName');
+    if (await file.exists()) await file.delete();
+  } catch (_) {}
 }

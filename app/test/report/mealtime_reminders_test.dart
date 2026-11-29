@@ -1,7 +1,8 @@
 // SPIKE BUILD ONLY (2026-11-29): the mealtime reminders' scheduling
-// (lib/services/report/mealtime_reminders.dart): a week of one-shot cards
+// (lib/services/report/mealtime_reminders.dart): two days of one-shot cards
 // at the two times, each day on its own id, the button's category on each
-// card, re-arms that withdraw only cards still pending, and the test card.
+// card, registered once per language, re-arms that withdraw only cards
+// still pending, and the test card.
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,19 +14,21 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('mealtimeSlots', () {
-    test('a week of both times from now, the past ones left out, earliest '
+    // Data review, 2026-11-29: a week of cards kept coming after another
+    // build was installed over this one, and only this one withdraws them.
+    test('two days of both times from now, the past ones left out, earliest '
         'first, each on its own day and time id', () {
+      expect(mealtimeDaysAhead, 2);
       final now = DateTime(2026, 11, 29, 14, 0);
       final slots = mealtimeSlots(mealtimeDefaultTimes, now);
-      // Today's 13:30 has passed: 20:00 today, then six more days of two,
-      // then the seventh day's 13:30... only 7 days are armed.
+      // Today's 13:30 has passed: 20:00 today, then tomorrow's two.
       expect(slots.first.when, DateTime(2026, 11, 29, 20, 0));
-      expect(slots.length, 13);
+      expect(slots.length, 3);
       expect(slots.map((s) => s.id).toSet().length, slots.length);
       expect(slots[1].when, DateTime(2026, 11, 30, 13, 30));
       expect(slots[1].slot, 0);
       expect(slots[2].slot, 1);
-      expect(slots.last.when, DateTime(2026, 12, 5, 20, 0));
+      expect(slots.last.when, DateTime(2026, 11, 30, 20, 0));
       for (final s in slots) {
         expect(isMealtimeId(s.id), isTrue);
         expect(s.id, lessThan(mealtimeTestIdBase));
@@ -107,12 +110,12 @@ void main() {
       expect(categories, ['zh']);
     });
 
-    test('on: the week, with the fixed text and a payload naming the slot',
+    test('on: two days, with the fixed text and a payload naming the slot',
         () async {
       SharedPreferences.setMockInitialValues({mealtimeOnPrefsKey: true});
       final now = DateTime(2026, 11, 29, 9);
       await make(now).arm();
-      expect(scheduled.length, 14);
+      expect(scheduled.length, 4);
       final first = mealtimeIdFor(DateTime(2026, 11, 29), 0);
       expect(scheduled[first]!.when, DateTime(2026, 11, 29, 13, 30));
       expect(scheduled[first]!.body,
@@ -152,6 +155,38 @@ void main() {
       expect(scheduled[id]!.when, when);
       expect(scheduled[id]!.payload, startsWith('${mealtimePayloadPrefix}test:'));
       expect(categories, ['zh']);
+    });
+
+    // iOS review, 2026-11-29: every lifecycle change and every background
+    // run registered the category again.
+    test('the category is registered again only when the language changes, '
+        'and a failed one is tried again', () async {
+      SharedPreferences.setMockInitialValues({mealtimeOnPrefsKey: true});
+      var lang = 'zh';
+      var fail = true;
+      final calls = <String>[];
+      final r = MealtimeReminders(
+        body: () => 'b',
+        language: () => lang,
+        clock: () => DateTime(2026, 11, 29, 9),
+        scheduler: (_, _, _, _) async {},
+        pendingIds: () async => const [],
+        canceller: (_) async {},
+        ensureCategory: (l) async {
+          calls.add(l);
+          if (fail) throw StateError('no channel');
+        },
+      );
+      await r.arm();
+      fail = false;
+      await r.arm();
+      await r.arm();
+      await r.sendTest();
+      expect(calls, ['zh', 'zh']);
+      lang = 'en';
+      await r.arm();
+      await r.arm();
+      expect(calls, ['zh', 'zh', 'en']);
     });
 
     test('every card carries the button\'s category and shows while the app '

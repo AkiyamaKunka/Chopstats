@@ -4709,6 +4709,10 @@
   "@reminderJoin": {
     "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). Between the parts of a result card line."
   },
+  "reminderOutOfTimeAfterMeal": "A meal was logged, then the check ran out of time. Open Chopstats to check new photos.",
+  "@reminderOutOfTimeAfterMeal": {
+    "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). The result card when iOS ended the check after it had logged a meal (checkPhotosOutOfTime's words otherwise). iOS shows the copy in ios/Runner/<lang>.lproj/Localizable.strings under the same key; a test keeps them equal."
+  },
   "reminderSectionTitle": "Mealtime reminders (test)",
   "@reminderSectionTitle": {
     "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). Settings, iPhone, test build only: the header of the mealtime reminders group, right after Photos."
@@ -4739,21 +4743,17 @@
       }
     }
   },
-  "reminderSectionFooter": "Test build only. At each time a card comes with a Check photos button. The button checks new photos without opening Chopstats, then the card says what happened. Each tap is recorded in Spike log, at the end of Settings › AI Provider › Test This Provider.",
+  "reminderSectionFooter": "Test build only. At each time a card comes with a Check photos button. The button checks new photos without opening Chopstats, then the card says what happened. Each tap is recorded in Spike log, after Recent background scans in Settings › AI Provider › Test This Provider. Turn Mealtime reminders off before you install another build.",
   "@reminderSectionFooter": {
-    "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). The group's footer. The names are the app's own: settingsRowAiProvider, testProvider, diagSpikeLogTitle."
+    "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). The group's footer. The names are the app's own: diagSpikeLogTitle, diagBgRunsTitle, settingsRowAiProvider, testProvider. Mealtime reminders is reminderToggle: only this build withdraws the cards it armed."
   },
   "diagBgRunByReminder": "Started by a mealtime reminder",
   "@diagBgRunByReminder": {
     "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans, under a scan's time: the Check photos button on a mealtime reminder started this scan."
   },
-  "diagBgRunByWake": "Started by a timed wake",
-  "@diagBgRunByWake": {
-    "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: a timed background download woke the app and started this scan."
-  },
-  "diagBgRunLocked": "{locked, select, true{Phone locked at start} other{Phone unlocked at start}}",
+  "diagBgRunLocked": "{locked, select, true{Phone locked at start (protected data off)} other{Protected data on at start: unlocked, locked under about 10 s, or no passcode}}",
   "@diagBgRunLocked": {
-    "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: whether the phone was locked when the scan started (iOS: protected data not available).",
+    "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: whether iOS's protected data was available when the scan started (UIApplication.isProtectedDataAvailable). It turns off about 10 s after a phone with a passcode locks, and never on a phone without one, so only 'off' proves the phone was locked.",
     "placeholders": {
       "locked": {
         "type": "String",
@@ -4787,11 +4787,11 @@
   "@diagSurveyTitle": {
     "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics, iPhone, test build only: the title of the on-phone food check survey."
   },
-  "diagSurveyIntro": "Test build: scores each camera photo of the last 7 days with the food check on this phone, and compares the scores with what was logged. Nothing is sent.",
+  "diagSurveyIntro": "Test build: scores each photo of the last 7 days, except screenshots and glasses photos, with the food check on this phone, and compares the scores with what was logged. Nothing is sent.",
   "@diagSurveyIntro": {
     "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey's intro."
   },
-  "diagSurveyButton": "Score my last 7 days of camera photos (nothing is sent)",
+  "diagSurveyButton": "Score my last 7 days of photos (nothing is sent)",
   "@diagSurveyButton": {
     "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). The button that runs the survey."
   },
@@ -4809,7 +4809,7 @@
       }
     }
   },
-  "diagSurveyCounts": "{total} camera photos scored: {meals} meals, {notFood} not food, {unknown} not known",
+  "diagSurveyCounts": "{total} photos scored: {meals} meals, {notFood} not food, {unknown} not known",
   "@diagSurveyCounts": {
     "description": "SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey's first summary line. 'not known': photos the app never gave a verdict, failed, or whose meal was deleted.",
     "placeholders": {

@@ -1660,6 +1660,29 @@ void main() {
           greaterThan(consent));
     });
 
+    // SPIKE BUILD (data review, 2026-11-29): the mealtime reminders'
+    // re-arm ran before iCloud Backup's 8-second check, in every iOS run;
+    // and it registered the button's category again (iOS review): the
+    // launch and the open app own that. After the scan, the newest photo's
+    // read comes after the scan and its guards.
+    test("the spike's work after a run takes no time iCloud Backup needs",
+        () {
+      final flat = after().replaceAll(RegExp(r'\s+'), ' ');
+      final backup = flat.indexOf('await BackupCoordinator.runHeadless(');
+      final rearm = flat.indexOf(
+          'await rearmMealtimeRemindersAfterRun(prefs, settings.appLanguage);');
+      expect(backup, isNonNegative);
+      expect(rearm, greaterThan(backup));
+      expect('rearmMealtimeRemindersAfterRun'.allMatches(flat), hasLength(1));
+      expect(
+          _body(glue(), 'Future<void> rearmMealtimeRemindersAfterRun('),
+          _wired(r'ensureCategory: \(_\) async \{\},'));
+      final headless = _body(glue(), 'Future<bool> headlessBackfillWith({')
+          .replaceAll(RegExp(r'\s+'), ' ');
+      expect(headless.indexOf('if (photoReadProbe != null) {'),
+          greaterThan(headless.indexOf('final drain = await drainBackfill(')));
+    });
+
     // Review, 2026-11-28: three pass-throughs no test held. Without them
     // a Check new photos run went on starting photos after Chopstats came
     // to the screen, beside the open app's catch-up; the behaviour itself

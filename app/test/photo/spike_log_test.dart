@@ -82,7 +82,10 @@ void main() {
     final lines = spikeEntryLines(decodeSpikeLog(jsonEncode([entry()])).single);
     final text = lines.join('\n');
     expect(lines.first, contains('reminder · background · launched for the tap (812 ms before)'));
-    expect(lines[1], 'locked · no UI engine · bg task granted');
+    // Protected data off proves a lock; on does not (iOS review,
+    // 2026-11-29: it stays on for about 10 s after a lock, and always
+    // without a passcode).
+    expect(lines[1], 'locked (protected data off) · no UI engine · bg task granted');
     expect(text, contains('Dart started '));
     expect(text, contains('(+1.2 s)'));
     expect(text, contains('newest photo read: ok, 143 ms'));
@@ -92,7 +95,16 @@ void main() {
     expect(text, contains('runner: answered · done · meals 1 · waiting 0'));
     expect(text, contains('EXPIRED '));
     expect(text, contains('(+30.9 s)'));
+    expect(text, isNot(contains('held')));
     expect(lines.last, '“Lunch logged: 650 kcal”');
+    final open = spikeEntryLines(decodeSpikeLog(jsonEncode([
+      {...entry(), 'locked': false, 'held': true, 'expired': null},
+    ])).single);
+    expect(open[1], startsWith('protected data on · '));
+    expect(open.join('\n'),
+        contains('(+31.0 s) (held to see when iOS ends it)'));
+    expect(open.join('\n'), contains('no expiration · task ended '));
+    expect(SpikeEntry(entry()).held, isFalse);
   });
 
   test('nothing stored, a broken store or another shape: no entries', () async {

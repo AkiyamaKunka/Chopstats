@@ -15,13 +15,20 @@
 ///
 /// Scheduled like the daily summary (os_summary.dart): one-shot cards at
 /// absolute instants, through flutter_local_notifications' zonedSchedule
-/// in UTC (no time-zone database, as there), a week ahead, re-armed with
-/// the summary's hooks (launch, every lifecycle change, a meal saved, each
-/// background run). Not a repeating trigger: with UTC its wall-clock time
-/// would move by an hour at a DST change. Each day's card has its own id
-/// ([mealtimeIdFor]), and a re-arm cancels only cards still pending, so a
-/// delivered reminder, or the result card that replaced it under the same
-/// id, stays in Notification Center.
+/// in UTC (no time-zone database, as there), two days ahead
+/// ([mealtimeDaysAhead]), re-armed with the summary's hooks (launch, every
+/// lifecycle change, each background run). Not a repeating trigger: with
+/// UTC its wall-clock time would move by an hour at a DST change. Each
+/// day's card has its own id ([mealtimeIdFor]), and a re-arm cancels only
+/// cards still pending, so a delivered reminder stays in Notification
+/// Center. The result card a tap posts has an identifier of its own
+/// (MealtimeSpike.resultId: iOS clears the reminder's as it dismisses the
+/// card the button was on), and takes the reminder away itself.
+///
+/// Only this build withdraws these cards: switched off, a re-arm cancels
+/// every pending one. Another build installed over it has no handler for
+/// the button, so the owner switches the reminders off first (the group's
+/// footer says so), and at most two days of cards are ever pending.
 library;
 
 import 'package:flutter/services.dart' show MethodChannel;
@@ -48,8 +55,12 @@ const String mealtimeTimesPrefsKey = 'spike.mealtime_times';
 /// After lunch and after dinner (the options report, section 3).
 const List<String> mealtimeDefaultTimes = ['13:30', '20:00'];
 
-/// How many days of cards one arm hands iOS (2 a day: 14 of iOS's 64).
-const int mealtimeDaysAhead = 7;
+/// How many days of cards one arm hands iOS, today included (2 a day). Two
+/// (data review, 2026-11-29; it was 7): every launch, lifecycle change and
+/// background run re-arms them, and a build installed over this one with
+/// the reminders still on gets at most two days of cards it cannot
+/// withdraw, whose button does nothing there.
+const int mealtimeDaysAhead = 2;
 
 /// The daily cards' ids: [mealtimeIdBase] + day of the year × 10 + the
 /// time's index. Clear of every other card's (the summary's 9001 up, the
@@ -195,6 +206,11 @@ class MealtimeReminders {
   final Future<void> Function(int id)? _canceller;
   final Future<void> Function(String language)? _ensureCategory;
 
+  /// The language this object last registered the category in: it is
+  /// registered again only when that changes (iOS review, 2026-11-29: every
+  /// lifecycle change and every background run registered it again).
+  String? _registered;
+
   static const MethodChannel _channel = MethodChannel(mealtimeChannelName);
 
   /// The card's look on iPhone: the button's category, a banner with its
@@ -221,7 +237,7 @@ class MealtimeReminders {
     await arm();
   }
 
-  /// Hands iOS the week's cards when the reminders are on, after
+  /// Hands iOS the next two days' cards when the reminders are on, after
   /// withdrawing the ones still pending that the new set does not have
   /// (the times moved, or the reminders were switched off). Delivered
   /// cards are never touched. Never throws.
@@ -257,8 +273,12 @@ class MealtimeReminders {
     return when;
   }
 
+  /// The button's category in the app's language now, when this object has
+  /// not registered it in that language yet. The launch registers it too,
+  /// in the language stored then (AppDelegate.swift).
   Future<void> _category() async {
     final lang = language?.call() ?? 'system';
+    if (_registered == lang) return;
     final ensure = _ensureCategory;
     try {
       if (ensure != null) {
@@ -266,8 +286,9 @@ class MealtimeReminders {
       } else {
         await _channel.invokeMethod<void>('ensureCategory', {'language': lang});
       }
+      _registered = lang;
     } catch (_) {
-      // Registered at launch anyway (AppDelegate.swift).
+      // Registered at launch anyway; the next arm tries again.
     }
   }
 

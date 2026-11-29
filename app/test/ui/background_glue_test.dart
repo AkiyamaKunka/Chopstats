@@ -30,6 +30,8 @@ import 'package:calorie_tracker/services/local_store.dart';
 import 'package:calorie_tracker/services/photo/photo_changes.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/run_traffic.dart';
+import 'package:calorie_tracker/services/photo/spike_log.dart'
+    show photoReadProbeFilter;
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/services/report/notifications.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
@@ -49,6 +51,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart' show MockClient;
+import 'package:photo_manager/photo_manager.dart' show OrderOptionType;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart' show ExistingPeriodicWorkPolicy;
 
@@ -589,7 +592,7 @@ void main() {
           clock: () => t0,
           recorder: recorder,
           photoAccess: () async => true,
-          photoReadProbe: () async {
+          photoReadProbe: (_, _) async {
             probes++;
             return 'ok@1';
           },
@@ -600,11 +603,16 @@ void main() {
         expect(steps, ['photo_start', 'photo_end', 'photo_read']);
       });
 
-      test('nothing read by the scan: the newest photo is read after it, '
-          'and an error is kept by its class', () async {
-        final settings = await settingsWith(key: 'k');
+      // Data review, 2026-11-29: the read took the library's newest image
+      // even when no scan reads it (an older one got a full-size copy of
+      // its own, an iCloud one a download).
+      test('nothing read by the scan: the newest photo of the scan\'s own '
+          'window is read after it, and an error is kept by its class',
+          () async {
+        final settings = await settingsWith(key: 'k', lookback: 3);
         final recorder = await begun();
         final order = <String>[];
+        final windows = <(DateTime, DateTime)>[];
         final intake = EmittingIntake();
         await headlessBackfillWith(
           settings: settings,
@@ -618,20 +626,81 @@ void main() {
           clock: () => t0,
           recorder: recorder,
           photoAccess: () async => true,
-          photoReadProbe: () async {
+          photoReadProbe: (since, until) async {
             order.add('probe');
+            windows.add((since, until));
             throw StateError('locked');
           },
         );
         expect(order, ['pipeline', 'probe'], reason: 'after the scan');
+        // The automatic window's start, and the library's hour of skew.
+        expect(windows, [
+          (lookbackCutoff(t0, 3), t0.add(const Duration(hours: 1))),
+        ]);
         expect(stored().photoRead, 'error:StateError');
         expect(stored().stopReason, BackgroundStop.done);
       });
 
-      test('a guard stops the run before any read; too little time left '
-          'skips it', () async {
+      test('the probe lists that window, newest first', () {
+        final since = DateTime(2026, 11, 28), until = DateTime(2026, 11, 29, 13);
+        final f = photoReadProbeFilter(since: since, until: until);
+        expect((f.createTimeCond.min, f.createTimeCond.max, f.createTimeCond.ignore),
+            (since, until, false));
+        expect(f.orders.single.type, OrderOptionType.createDate);
+        expect(f.orders.single.asc, isFalse);
+      });
+
+      // iOS review, 2026-11-29: once Chopstats came to the screen the scan
+      // stopped offering photos, and the read still listed the library and
+      // read the newest original.
+      test('Chopstats on screen: no read', () async {
         var probes = 0;
-        Future<String> probe() async {
+        await headlessBackfillWith(
+          settings: await settingsWith(key: 'k'),
+          prefs: prefs,
+          intake: EmittingIntake(),
+          pipeline: () async => PhotoPipeline(dao: FakeDao(), analyzer: food()),
+          showMealCard: (_, _, {payload}) async {},
+          clock: () => t0,
+          recorder: await begun(),
+          photoAccess: () async => true,
+          stopOffering: () => true,
+          photoReadProbe: (_, _) async {
+            probes++;
+            return 'ok@1';
+          },
+        );
+        expect(probes, 0);
+        expect(stored().photoRead, 'skipped_app_open');
+      });
+
+      test('no photo access: no read', () async {
+        var probes = 0;
+        await headlessBackfillWith(
+          settings: await settingsWith(key: 'k'),
+          prefs: prefs,
+          intake: EmittingIntake(),
+          pipeline: () async => PhotoPipeline(dao: FakeDao(), analyzer: food()),
+          showMealCard: (_, _, {payload}) async {},
+          clock: () => t0,
+          recorder: await begun(),
+          photoAccess: () async => false,
+          photoReadProbe: (_, _) async {
+            probes++;
+            return 'ok@1';
+          },
+        );
+        expect(probes, 0);
+        expect(stored().photoRead, 'no_access');
+        expect(stored().stopReason, BackgroundStop.noPermission);
+      });
+
+      // Data review, 2026-11-29: the read ran before iCloud Backup's
+      // 8-second check, in every iOS background run.
+      test('a guard stops the run before any read; less time left than the '
+          'read and iCloud Backup need skips it', () async {
+        var probes = 0;
+        Future<String> probe(DateTime since, DateTime until) async {
           probes++;
           return 'ok@1';
         }
@@ -648,22 +717,55 @@ void main() {
         );
         expect(probes, 0);
         expect(stored().photoRead, isNull);
-        SharedPreferences.setMockInitialValues({});
-        prefs = await SharedPreferences.getInstance();
+        expect(photoReadProbeRoom, const Duration(seconds: 12));
+        for (final (left, want) in [
+          (const Duration(seconds: 11), 'skipped'),
+          (const Duration(seconds: 12), 'ok@1'),
+        ]) {
+          SharedPreferences.setMockInitialValues({});
+          prefs = await SharedPreferences.getInstance();
+          await headlessBackfillWith(
+            settings: await settingsWith(key: 'k'),
+            prefs: prefs,
+            intake: EmittingIntake(),
+            pipeline: () async =>
+                PhotoPipeline(dao: FakeDao(), analyzer: food()),
+            showMealCard: (_, _, {payload}) async {},
+            clock: () => t0,
+            finishBy: t0.add(left),
+            recorder: await begun(),
+            photoAccess: () async => true,
+            photoReadProbe: probe,
+          );
+          expect(stored().photoRead, want, reason: '$left left');
+        }
+        expect(probes, 1);
+      });
+
+      // Data review, 2026-11-29: nothing pinned what a step carries, so a
+      // food name could slip into the log unnoticed.
+      test('each photo step carries exactly its fields: times, kinds, counts',
+          () async {
+        final settings = await settingsWith(key: 'k');
+        final steps = <String>[];
         await headlessBackfillWith(
-          settings: await settingsWith(key: 'k'),
+          settings: settings,
           prefs: prefs,
-          intake: EmittingIntake(),
+          intake: EmittingIntake()..batch = [photo(1)],
           pipeline: () async => PhotoPipeline(dao: FakeDao(), analyzer: food()),
           showMealCard: (_, _, {payload}) async {},
           clock: () => t0,
-          finishBy: t0.add(const Duration(seconds: 3)),
           recorder: await begun(),
           photoAccess: () async => true,
-          photoReadProbe: probe,
+          photoReadProbe: (_, _) async => 'ok@1',
+          spike: (event, data) =>
+              steps.add('$event: ${(data.keys.toList()..sort()).join(' ')}'),
         );
-        expect(probes, 0);
-        expect(stored().photoRead, 'skipped');
+        expect(steps, [
+          'photo_start: at taken',
+          'photo_end: at left ms verdict',
+          'photo_read: result',
+        ]);
       });
     });
 

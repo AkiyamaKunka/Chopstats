@@ -136,10 +136,6 @@ abstract final class BackgroundTrigger {
   /// mealtime reminder (ios/Runner/MealtimeSpike.swift), tapped while
   /// Chopstats was not on screen. iPhone only.
   static const reminder = 'reminder';
-
-  /// SPIKE BUILD: a timed background download woke the app
-  /// (MealtimeSpike.swift, part d). iPhone only.
-  static const wake = 'wake';
 }
 
 class BackgroundRunRecord {
@@ -227,19 +223,23 @@ class BackgroundRunRecord {
 
   /// SPIKE BUILD (2026-11-29): whether the phone was locked when the run
   /// started, as iOS said natively at that moment
-  /// (UIApplication.isProtectedDataAvailable false: locked with data
-  /// protection on; HeadlessScanRunner.swift for the action and the
-  /// reminder, AppDelegate.swift for iOS's own refresh). Null: not known
-  /// (Android, a run before this build, a refresh run without a stamp).
+  /// (UIApplication.isProtectedDataAvailable false; HeadlessScanRunner.swift
+  /// for the action and the reminder, AppDelegate.swift for iOS's own
+  /// refresh). Only true proves the phone was locked: protected data goes
+  /// off about 10 s after a phone with a passcode locks, and never on one
+  /// without (iOS review, 2026-11-29). Null: not known (Android, a run
+  /// before this build, a refresh run without a stamp).
   final bool? lockedAtStart;
 
   /// SPIKE BUILD: whether the run could read a photo's original: 'scan_ok'
-  /// (its scan read one), else how a read of the newest photo went after
-  /// the scan (spike_log.dart probeNewestPhotoRead, with its milliseconds
-  /// after '@'): 'ok', 'empty' (the library listed none), 'no_data' (no
-  /// bytes came back), 'timeout', or `error:<class>` (the error's class,
-  /// and for a platform error its code; never its message); 'skipped' when
-  /// too little time was left. Null: not tried (a guard stopped the run).
+  /// (its scan read one), else how a read of the newest photo in the scan's
+  /// own window went after the scan (spike_log.dart probeNewestPhotoRead,
+  /// with its milliseconds after '@'): 'ok', 'empty' (no image in that
+  /// window), 'no_data' (no bytes came back), 'timeout', or `error:<class>`
+  /// (the error's class, and for a platform error its code; never its
+  /// message). Not tried: 'skipped' (too little time left),
+  /// 'skipped_app_open' (Chopstats came to the screen), 'no_access' (no
+  /// photo access). Null: a guard stopped the run first.
   final String? photoRead;
 
   bool get finished => end != null;

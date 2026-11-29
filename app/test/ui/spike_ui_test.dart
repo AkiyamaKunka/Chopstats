@@ -3,6 +3,8 @@
 // and the diagnostics page's Spike log, food-score survey, and the run
 // records' lock and photo-read lines (screens/diagnostics_screen.dart).
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
@@ -21,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:share_plus/share_plus.dart' show ShareParams;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes.dart';
@@ -47,6 +50,34 @@ class _NoLibrary implements PhotoLibrary {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
+}
+
+class _Library implements PhotoLibrary {
+  _Library(this.assets);
+  final List<LibraryAsset> assets;
+  @override
+  Future<List<LibraryAsset>> imagesCreatedAfter(DateTime cutoff,
+          {int limit = 500}) async =>
+      assets;
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+class _Asset implements LibraryAsset {
+  _Asset(this.id, this.createDateTime, {required this.onRead});
+  @override
+  final String id;
+  @override
+  final DateTime createDateTime;
+  final void Function() onRead;
+  @override
+  Future<String> fileName() async => 'IMG_0001.HEIC';
+  @override
+  Future<Uint8List?> originBytes() async {
+    onRead();
+    return Uint8List.fromList([1, 2, 3]);
+  }
 }
 
 void main() {
@@ -100,7 +131,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('mealtimeToggle')));
       await tester.pumpAndSettle();
-      expect(scheduled.length, 14);
+      // Two days, today's two times included (data review, 2026-11-29).
+      expect(scheduled.length, 4);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool(mealtimeOnPrefsKey), isTrue);
       scheduled.clear();
@@ -115,7 +147,8 @@ void main() {
     Future<void> open(WidgetTester tester,
         {List<SpikeEntry>? spike,
         List<BackgroundRunRecord> runs = const [],
-        FoodScoreSurvey? survey}) async {
+        FoodScoreSurvey? survey,
+        Future<void> Function()? removeSharedSurvey}) async {
       tester.view.physicalSize = const Size(800, 3000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -129,7 +162,8 @@ void main() {
               loadLateImports: () async => null,
               loadGlassesChecks: () async => const [],
               loadSpikeLog: spike == null ? null : () async => spike,
-              survey: survey)));
+              survey: survey,
+              removeSharedSurvey: removeSharedSurvey ?? () async {})));
       await tester.pumpAndSettle();
     }
 
@@ -172,7 +206,8 @@ void main() {
             stopReason: BackgroundStop.done),
       ]);
       expect(find.text('Started by a mealtime reminder'), findsOneWidget);
-      expect(find.text('Phone locked at start'), findsOneWidget);
+      expect(find.text('Phone locked at start (protected data off)'),
+          findsOneWidget);
       expect(find.text('Newest photo read: ok, 143 ms'), findsOneWidget);
     });
 
@@ -181,6 +216,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final survey = FoodScoreSurvey(
           dao: BaseFakeDao(),
+          lookbackDays: () => 2,
           library: _NoLibrary(),
           access: () async => true,
           check: (_) async => const FoodCheck(FoodCheckStatus.ok, score: 0.5),
@@ -194,6 +230,96 @@ void main() {
           findsOneWidget);
       expect(find.text(AppLocalizationsEn().diagSurveyNoMeal), findsOneWidget);
     });
+
+    // Data review, 2026-11-29: the page's stop (the app no longer on
+    // screen) was untested.
+    testWidgets('the survey stops once Chopstats leaves the screen',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      addTearDown(() => tester.binding
+          .handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      var reads = 0;
+      // Taken today: inside the automatic window, so nothing is deleted.
+      final survey = FoodScoreSurvey(
+          dao: BaseFakeDao(),
+          lookbackDays: () => 2,
+          library: _Library([
+            for (var i = 0; i < 3; i++)
+              _Asset('P-$i/L0/001', DateTime(2026, 11, 29, 8 + i), onRead: () {
+                reads++;
+                // The owner switches apps while this photo is read.
+                tester.binding
+                    .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+              }),
+          ]),
+          access: () async => true,
+          hasher: (_) async => 'h',
+          check: (_) async => const FoodCheck(FoodCheckStatus.ok, score: 0.5),
+          clock: () => DateTime(2026, 11, 29, 12));
+      await open(tester, survey: survey);
+      await tester.tap(find.byKey(const Key('diagSurveyRun')));
+      await tester.pumpAndSettle();
+      expect(reads, 1);
+      expect(find.text(AppLocalizationsEn().diagSurveyCounts(1, 0, 0, 1)),
+          findsOneWidget);
+    });
+
+    // Data review, 2026-11-29: the shared CSV stayed in the temporary
+    // folder. iOS shares the file itself, so it goes when the card next
+    // opens, not at once.
+    testWidgets('opening the survey removes the CSV an earlier share left',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      var removed = 0;
+      await open(tester,
+          survey: FoodScoreSurvey(
+              dao: BaseFakeDao(),
+              lookbackDays: () => 2,
+              library: _NoLibrary(),
+              access: () async => true),
+          removeSharedSurvey: () async => removed++);
+      expect(removed, 1);
+    });
+  });
+
+  test('the shared CSV is a file in the temporary folder until it is '
+      'removed', () async {
+    final tmp = Directory.systemTemp.createTempSync('csv');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    ShareParams? shared;
+    await shareSurveyCsv('taken_local,photo_hash', 'Chopstats food scores',
+        tempDir: () async => tmp, share: (p) async => shared = p);
+    final file = File('${tmp.path}/$surveyCsvFileName');
+    expect(file.readAsStringSync(), 'taken_local,photo_hash');
+    expect(shared?.files?.single.path, file.path);
+    expect(shared?.subject, 'Chopstats food scores');
+    await removeSharedSurveyCsv(tempDir: () async => tmp);
+    expect(file.existsSync(), isFalse);
+    await removeSharedSurveyCsv(tempDir: () async => tmp); // none: no throw
+  });
+
+  // Data review, 2026-11-29: the footer said the Spike log is at the end of
+  // the page, and other sections follow it.
+  test("the reminders' footer names the page's own sections, and says to "
+      'switch them off before another build', () {
+    for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
+      final f = l.reminderSectionFooter;
+      for (final name in [
+        l.diagSpikeLogTitle,
+        l.diagBgRunsTitle,
+        l.settingsRowAiProvider,
+        l.testProvider,
+        l.reminderToggle,
+      ]) {
+        expect(f, contains(name), reason: '${l.localeName}: $name');
+      }
+    }
+    expect(AppLocalizationsEn().reminderSectionFooter,
+        isNot(contains('at the end')));
+    expect(AppLocalizationsZh().reminderSectionFooter, isNot(contains('末尾')));
+    expect(AppLocalizationsZh().reminderSectionFooter,
+        contains('安装其他版本之前，请先关闭「饭点提醒」。'));
   });
 
   test('the summary lines, in both languages', () {
@@ -215,7 +341,18 @@ void main() {
               hash: 'b'),
         ]);
     final en = surveySummaryLines(AppLocalizationsEn(), r);
-    expect(en[0], '2 camera photos scored: 1 meals, 1 not food, 0 not known');
+    // "photos": saved and downloaded images are among them (data review,
+    // 2026-11-29).
+    expect(en[0], '2 photos scored: 1 meals, 1 not food, 0 not known');
+    expect(AppLocalizationsEn().diagSurveyButton, isNot(contains('camera')));
+    expect(AppLocalizationsEn().diagSurveyIntro, isNot(contains('camera')));
+    for (final zhLine in [
+      AppLocalizationsZh().diagSurveyButton,
+      AppLocalizationsZh().diagSurveyIntro,
+      AppLocalizationsZh().diagSurveyCounts(2, 1, 1, 0),
+    ]) {
+      expect(zhLine, isNot(contains('相机')));
+    }
     expect(en[1], 'Left out: 4 screenshots, 0 glasses photos, 0 that could not be scored');
     expect(en[2],
         'Lowest meal score 0.400: skipping photos below it would skip 1 of 1 not-food photos and no meal.');

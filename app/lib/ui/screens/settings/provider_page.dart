@@ -343,8 +343,12 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
                     // SPIKE BUILD ONLY (iPhone): the mealtime reminder
                     // taps and the food-score survey.
                     loadSpikeLog: Platform.isIOS ? readSpikeLog : null,
+                    // The automatic window decides which copies of the
+                    // originals it reads the survey deletes.
                     survey: Platform.isIOS && widget.dao != null
-                        ? FoodScoreSurvey(dao: widget.dao!)
+                        ? FoodScoreSurvey(
+                            dao: widget.dao!,
+                            lookbackDays: () => widget.settings.lookbackDays)
                         : null,
                     loadConfidence: widget.dao == null
                         ? null

@@ -1,8 +1,10 @@
 // SPIKE BUILD ONLY (2026-11-29): the food-score survey
 // (lib/services/photo/food_score_survey.dart): which photos it scores, how
 // each is labelled from the meals and the ledger, the summary's numbers
-// (the threshold that would skip no meal among them), and a CSV that
-// carries no id, name or image.
+// (the threshold that would skip no meal among them), a CSV that carries
+// no id, name or image, the full-size copies its own reads leave, and its
+// stop when the app leaves the screen.
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -16,7 +18,7 @@ import '../support/fake_meals_dao.dart';
 
 class _Asset implements LibraryAsset, ScreenshotMarked {
   _Asset(this.id, this.createDateTime,
-      {this.name = 'IMG_0001.HEIC', this.isScreenshot = false});
+      {this.name = 'IMG_0001.HEIC', this.isScreenshot = false, this.onRead});
   @override
   final String id;
   @override
@@ -24,10 +26,17 @@ class _Asset implements LibraryAsset, ScreenshotMarked {
   final String name;
   @override
   final bool isScreenshot;
+
+  /// Runs as the original is read: as photo_manager's iOS read, which
+  /// writes a full-size copy into the temporary folder first.
+  final void Function(_Asset asset)? onRead;
   @override
   Future<String> fileName() async => name;
   @override
-  Future<Uint8List?> originBytes() async => Uint8List.fromList(id.codeUnits);
+  Future<Uint8List?> originBytes() async {
+    onRead?.call(this);
+    return Uint8List.fromList(id.codeUnits);
+  }
 }
 
 class _Library implements PhotoLibrary {
@@ -123,9 +132,13 @@ void main() {
     expect(surveyHash('ABC-123/L0/001'), isNot(contains('ABC')));
   });
 
-  test('a run: camera photos of the last 7 days only, each scored, timed '
-      'and labelled from the meals and the ledger; kept for the page',
-      () async {
+  late Directory tmp;
+  setUp(() => tmp = Directory.systemTemp.createTempSync('survey'));
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  test('a run: the photos of the last 7 days but screenshots and glasses '
+      'photos, each scored, timed and labelled from the meals and the '
+      'ledger; kept for the page', () async {
     SharedPreferences.setMockInitialValues({});
     final now = DateTime(2026, 11, 29, 12);
     final dao = BaseFakeDao();
@@ -144,6 +157,8 @@ void main() {
     final scored = <String>[];
     final survey = FoodScoreSurvey(
       dao: dao,
+      lookbackDays: () => 2,
+      tempDir: () => tmp,
       library: library,
       clock: () => now,
       access: () async => true,
@@ -193,10 +208,128 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final r = await FoodScoreSurvey(
             dao: BaseFakeDao(),
+            lookbackDays: () => 2,
+            tempDir: () => tmp,
             library: _Library(const []),
             access: () async => false)
         .run();
     expect(r.noAccess, isTrue);
     expect(r.photos, isEmpty);
   });
+
+  // Data review, 2026-11-29: photo_manager's iOS read writes each original
+  // it reads, EXIF and all, to <tmp>/.image/<id, / as _>_<date>_o_<name>,
+  // and the launch prune keeps a copy for the automatic window plus a day:
+  // a week of photos the scans never read stayed on the phone for days.
+  test('the copies its own reads made of photos older than the automatic '
+      'window are deleted at once; every other copy is left', () async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime(2026, 11, 29, 12);
+    final cache = Directory('${tmp.path}/.image')..createSync();
+    File cacheFile(String id, String rest) =>
+        File('${cache.path}/${originCachePrefix(id)}$rest');
+    // As photo_manager names them (PMManager.m makeAssetOutputPath).
+    void copy(_Asset a) => cacheFile(a.id, '1764400000.123456_o_IMG_0001.HEIC')
+        .writeAsBytesSync([1, 2, 3]);
+    // Taken 5 days ago (outside the 2-day window): one with a copy an
+    // earlier read left, one without; one taken today (inside it). While
+    // the first is read, a scan writes its copy of another photo whose id
+    // starts the same: that one is the scan's.
+    final kept = cacheFile('OLD-1/L0/001', '1700000000.000000_o_IMG_0001.HEIC')
+      ..writeAsBytesSync([9]);
+    final neighbour =
+        cacheFile('OLD-1/L0/0010', '1700000000.000000_o_IMG_0002.HEIC');
+    final library = _Library([
+      _Asset('OLD-1/L0/001', DateTime(2026, 11, 24, 9), onRead: (a) {
+        copy(a);
+        neighbour.writeAsBytesSync([9]);
+      }),
+      _Asset('OLD-2/L0/001', DateTime(2026, 11, 24, 10), onRead: copy),
+      _Asset('NEW-3/L0/001', DateTime(2026, 11, 29, 8), onRead: copy),
+    ]);
+    final r = await FoodScoreSurvey(
+      dao: BaseFakeDao(),
+      lookbackDays: () => 2,
+      tempDir: () => tmp,
+      library: library,
+      clock: () => now,
+      access: () async => true,
+      hasher: (b) async => 'h',
+      check: (_) async => const FoodCheck(FoodCheckStatus.ok, score: 0.5),
+    ).run();
+    expect(r.photos, hasLength(3), reason: 'every photo is still scored');
+    final left = {
+      for (final f in cache.listSync()) f.uri.pathSegments.last,
+    };
+    expect(left, {
+      kept.uri.pathSegments.last,
+      neighbour.uri.pathSegments.last,
+      '${originCachePrefix('NEW-3/L0/001')}1764400000.123456_o_IMG_0001.HEIC',
+    });
+    expect(originCachePrefix('ABC-1/L0/001'), 'ABC-1_L0_001_');
+  });
+
+  test('a read that fails still has its copy deleted, and is counted as '
+      'not scored', () async {
+    SharedPreferences.setMockInitialValues({});
+    final cache = Directory('${tmp.path}/.image')..createSync();
+    final asset = _ThrowingAsset('OLD-9/L0/001', DateTime(2026, 11, 23),
+        cache: cache);
+    final r = await FoodScoreSurvey(
+      dao: BaseFakeDao(),
+      lookbackDays: () => 2,
+      tempDir: () => tmp,
+      library: _Library([asset]),
+      clock: () => DateTime(2026, 11, 29, 12),
+      access: () async => true,
+    ).run();
+    expect(r.photos.single.score, isNull);
+    expect(cache.listSync(), isEmpty);
+  });
+
+  // Data review, 2026-11-29: the page stops the survey once the app leaves
+  // the screen, and no test passed keepGoing.
+  test('keepGoing turning false stops it before the next original is read',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    var reads = 0;
+    var going = true;
+    final library = _Library([
+      for (var i = 0; i < 3; i++)
+        _Asset('P-$i/L0/001', DateTime(2026, 11, 28, 9 + i), onRead: (_) {
+          reads++;
+          going = false; // the app left the screen during this read
+        }),
+    ]);
+    final r = await FoodScoreSurvey(
+      dao: BaseFakeDao(),
+      lookbackDays: () => 2,
+      tempDir: () => tmp,
+      library: library,
+      clock: () => DateTime(2026, 11, 29, 12),
+      access: () async => true,
+      hasher: (b) async => 'h',
+      check: (_) async => const FoodCheck(FoodCheckStatus.ok, score: 0.5),
+    ).run(keepGoing: () => going);
+    expect(reads, 1);
+    expect(r.photos, hasLength(1));
+  });
+}
+
+/// An asset whose read writes its copy, then fails.
+class _ThrowingAsset implements LibraryAsset {
+  _ThrowingAsset(this.id, this.createDateTime, {required this.cache});
+  @override
+  final String id;
+  @override
+  final DateTime createDateTime;
+  final Directory cache;
+  @override
+  Future<String> fileName() async => 'IMG_0009.HEIC';
+  @override
+  Future<Uint8List?> originBytes() async {
+    File('${cache.path}/${originCachePrefix(id)}1.0_o_IMG_0009.HEIC')
+        .writeAsBytesSync([1]);
+    throw const FileSystemException('read failed');
+  }
 }
