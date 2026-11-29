@@ -25,6 +25,7 @@
 		4C1A7E182F3D9A6E00C0FFEE /* BackgroundSchedulePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C1A7E172F3D9A6E00C0FFEE /* BackgroundSchedulePlugin.swift */; };
 		4C1A7E1A2F3D9A6E00C0FFEE /* CheckNewPhotosIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C1A7E192F3D9A6E00C0FFEE /* CheckNewPhotosIntent.swift */; };
 		4C1A7E242F3D9A6E00C0FFEE /* HeadlessScanRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C1A7E232F3D9A6E00C0FFEE /* HeadlessScanRunner.swift */; };
+		4C1A7E2B2F3D9A6E00C0FFEE /* MealtimeSpike.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C1A7E2A2F3D9A6E00C0FFEE /* MealtimeSpike.swift */; };
 		4C1A7E1E2F3D9A6E00C0FFEE /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4C1A7E1B2F3D9A6E00C0FFEE /* Localizable.strings */; };
 		4C1A7E222F3D9A6E00C0FFEE /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4C1A7E1F2F3D9A6E00C0FFEE /* AppShortcuts.strings */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
@@ -99,6 +100,7 @@
 		4C1A7E172F3D9A6E00C0FFEE /* BackgroundSchedulePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundSchedulePlugin.swift; sourceTree = "<group>"; };
 		4C1A7E192F3D9A6E00C0FFEE /* CheckNewPhotosIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckNewPhotosIntent.swift; sourceTree = "<group>"; };
 		4C1A7E232F3D9A6E00C0FFEE /* HeadlessScanRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeadlessScanRunner.swift; sourceTree = "<group>"; };
+		4C1A7E2A2F3D9A6E00C0FFEE /* MealtimeSpike.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealtimeSpike.swift; sourceTree = "<group>"; };
 		4C1A7E1C2F3D9A6E00C0FFEE /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		4C1A7E1D2F3D9A6E00C0FFEE /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		4C1A7E202F3D9A6E00C0FFEE /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
@@ -272,6 +274,7 @@
 				4C1A7E172F3D9A6E00C0FFEE /* BackgroundSchedulePlugin.swift */,
 				4C1A7E192F3D9A6E00C0FFEE /* CheckNewPhotosIntent.swift */,
 				4C1A7E232F3D9A6E00C0FFEE /* HeadlessScanRunner.swift */,
+				4C1A7E2A2F3D9A6E00C0FFEE /* MealtimeSpike.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				4377BC1A20341ED1CFBB3347 /* InfoPlist.strings */,
 				30F109BF9CA2B6004D7C6CC4 /* PrivacyInfo.xcprivacy */,
@@ -557,6 +560,7 @@
 				4C1A7E182F3D9A6E00C0FFEE /* BackgroundSchedulePlugin.swift in Sources */,
 				4C1A7E1A2F3D9A6E00C0FFEE /* CheckNewPhotosIntent.swift in Sources */,
 				4C1A7E242F3D9A6E00C0FFEE /* HeadlessScanRunner.swift in Sources */,
+				4C1A7E2B2F3D9A6E00C0FFEE /* MealtimeSpike.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -4,14 +4,18 @@
 /// replaces took an hour of server-log archaeology.
 library;
 
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/app_channel.dart' show AppChannel;
 import '../../services/android_backup_size.dart';
 import '../../services/photo/background_runs.dart';
 import '../../services/photo/background_schedule.dart';
+import '../../services/photo/food_score_survey.dart';
+import '../../services/photo/spike_log.dart';
 import '../../services/photo/glasses_check.dart'
     show GlassesCheckEntry, readGlassesChecks;
 import '../../services/photo/photo_changes.dart'
@@ -76,9 +80,23 @@ class DiagnosticsScreen extends StatefulWidget {
   /// intake, so their sections are left out there. Null: not said (the
   /// iPhone, most tests).
   final AppChannel? channel;
+
+  /// SPIKE BUILD ONLY (iPhone): the mealtime reminder taps
+  /// (spike_log.dart). Null: no section.
+  final Future<List<SpikeEntry>> Function()? loadSpikeLog;
+
+  /// SPIKE BUILD ONLY (iPhone): the food-score survey
+  /// (food_score_survey.dart). Null: no section.
+  final FoodScoreSurvey? survey;
+
+  /// Shares the survey's CSV ([surveyCsv]); null: SharePlus.
+  final Future<void> Function(String csv, String subject)? shareSurvey;
   const DiagnosticsScreen(
       {super.key,
       required this.diagnostics,
+      this.loadSpikeLog,
+      this.survey,
+      this.shareSurvey,
       this.loadBackgroundRuns,
       this.loadBackgroundSchedule,
       this.loadLateImports,
@@ -112,6 +130,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       _confidence = _quiet(widget.loadConfidence);
   late final Future<int?> _backupSize = _quiet<int?>(widget.loadBackupSize ??
       (Platform.isAndroid ? readAndroidBackupSetBytes : null));
+  late final Future<List<SpikeEntry>?> _spikeLog = _quiet(widget.loadSpikeLog);
 
   /// [load]'s answer, or null when there is no loader or it fails: a
   /// section that cannot be read is left out, never an error page.
@@ -303,6 +322,16 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                   : const SizedBox.shrink(),
             ),
           ],
+          // SPIKE BUILD ONLY (iPhone): the mealtime reminder taps and the
+          // food-score survey.
+          FutureBuilder<List<SpikeEntry>?>(
+            future: _spikeLog,
+            builder: (context, snap) => snap.data == null
+                ? const SizedBox.shrink()
+                : _SpikeLog(snap.data!),
+          ),
+          if (widget.survey case final survey?)
+            _SurveyCard(survey: survey, share: widget.shareSurvey),
           FutureBuilder<RestaurantLookupsDiagnostics?>(
             future: _restaurant,
             builder: (context, snap) => snap.data == null
@@ -579,6 +608,14 @@ class _BackgroundRuns extends StatelessWidget {
                   // Check new photos action (2026-11-28).
                   if (backgroundRunTriggerLine(l, r) case final by?)
                     Text(by, key: const Key('diagBgRunTrigger'), style: muted),
+                  // SPIKE BUILD: locked or not at the start, and the
+                  // newest photo's read.
+                  if (r.lockedAtStart case final locked?)
+                    Text(l.diagBgRunLocked('$locked'),
+                        key: const Key('diagBgRunLocked'), style: muted),
+                  if (r.photoRead case final read?)
+                    Text(l.diagBgRunPhotoRead(photoReadLabel(read)),
+                        key: const Key('diagBgRunPhotoRead'), style: muted),
                   const SizedBox(height: 4),
                   Text(backgroundRunVerdict(l, r),
                       style: theme.textTheme.bodyMedium),
@@ -629,6 +666,8 @@ String? backgroundRunTriggerLine(AppLocalizations l, BackgroundRunRecord r) {
   return switch (r.trigger) {
     BackgroundTrigger.shortcuts => l.diagBgRunByShortcuts,
     BackgroundTrigger.refresh => l.diagBgRunByIos,
+    BackgroundTrigger.reminder => l.diagBgRunByReminder,
+    BackgroundTrigger.wake => l.diagBgRunByWake,
     _ => null,
   };
 }
@@ -704,4 +743,180 @@ String backgroundRunVerdict(AppLocalizations l, BackgroundRunRecord r) {
     _ => l.diagBgStopError(
         stop.startsWith('error:') ? stop.substring('error:'.length) : stop),
   };
+}
+
+/// SPIKE BUILD ONLY: "Spike log", the mealtime reminder taps, newest first
+/// (spike_log.dart spikeEntryLines: a technical form, in English).
+class _SpikeLog extends StatelessWidget {
+  const _SpikeLog(this.entries);
+  final List<SpikeEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = context.l10n;
+    final muted = theme.textTheme.bodySmall
+        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    return Column(
+      key: const Key('diagSpikeLog'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        Text(l.diagSpikeLogTitle, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(entries.isEmpty ? l.diagSpikeLogNone : l.diagSpikeLogIntro,
+            style: muted),
+        for (final e in entries) ...[
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: SelectableText(spikeEntryLines(e).join('\n'),
+                  style: theme.textTheme.bodySmall),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// SPIKE BUILD ONLY: the food-score survey (food_score_survey.dart): its
+/// button, its progress, the last survey's summary, and a share of the
+/// scores. Runs only while the app is on screen.
+class _SurveyCard extends StatefulWidget {
+  const _SurveyCard({required this.survey, this.share});
+  final FoodScoreSurvey survey;
+  final Future<void> Function(String csv, String subject)? share;
+
+  @override
+  State<_SurveyCard> createState() => _SurveyCardState();
+}
+
+class _SurveyCardState extends State<_SurveyCard> {
+  SurveyResult? _result;
+  ({int done, int total})? _progress;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.survey.last().then((r) {
+      if (mounted && r != null && _result == null) setState(() => _result = r);
+    });
+  }
+
+  Future<void> _run() async {
+    setState(() => _progress = (done: 0, total: 0));
+    final r = await widget.survey.run(
+        progress: (done, total) {
+          if (mounted) setState(() => _progress = (done: done, total: total));
+        },
+        keepGoing: () =>
+            mounted &&
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
+    if (!mounted) return;
+    setState(() {
+      _result = r;
+      _progress = null;
+    });
+  }
+
+  Future<void> _share(SurveyResult r) async {
+    final l = context.l10n;
+    final share = widget.share ?? shareSurveyCsv;
+    try {
+      await share(surveyCsv(r.photos), l.diagSurveyShareSubject);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = context.l10n;
+    final muted = theme.textTheme.bodySmall
+        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final r = _result;
+    final progress = _progress;
+    final lines = r == null ? const <String>[] : surveySummaryLines(l, r);
+    return Column(
+      key: const Key('diagSurvey'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        Text(l.diagSurveyTitle, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(l.diagSurveyIntro, style: muted),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          key: const Key('diagSurveyRun'),
+          onPressed: progress == null ? _run : null,
+          child: Text(progress == null
+              ? l.diagSurveyButton
+              : l.diagSurveyProgress(progress.done, progress.total)),
+        ),
+        if (r != null) ...[
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(localStamp(r.at), style: theme.textTheme.titleSmall),
+                  for (final line in lines) ...[
+                    const SizedBox(height: 4),
+                    Text(line,
+                        key: line == lines.first
+                            ? const Key('diagSurveyFirstLine')
+                            : null,
+                        style: theme.textTheme.bodySmall),
+                  ],
+                  if (r.photos.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      key: const Key('diagSurveyShare'),
+                      onPressed: () => _share(r),
+                      icon: const Icon(Icons.ios_share, size: 18),
+                      label: Text(l.diagSurveyShare),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// [r] in the summary's lines (SPIKE BUILD): counts, what was left out,
+/// the threshold that would skip no meal, the check's time, and the
+/// score table.
+List<String> surveySummaryLines(AppLocalizations l, SurveyResult r) {
+  if (r.noAccess) return [l.diagSurveyNoAccess];
+  final s = summarizeSurvey(r.photos);
+  final lowest = s.lowestMealScore;
+  return [
+    l.diagSurveyCounts(s.total, s.meals, s.notFood, s.unknown),
+    l.diagSurveyLeftOut(r.screenshots, r.glasses, s.failed),
+    if (lowest == null)
+      l.diagSurveyNoMeal
+    else
+      l.diagSurveyThreshold(
+          lowest.toStringAsFixed(3), s.skippedNotFood, s.notFood),
+    l.diagSurveyTiming(s.meanMs, s.maxMs),
+    for (final b in s.buckets)
+      l.diagSurveyBucket(b.range, b.meals, b.notFood, b.unknown),
+  ];
+}
+
+/// SPIKE BUILD: the survey's scores as a CSV file, through the share sheet
+/// (as Export does, data_section.dart).
+Future<void> shareSurveyCsv(String csv, String subject) async {
+  final dir = await getTemporaryDirectory();
+  final file = File('${dir.path}/chopstats-food-scores.csv');
+  await file.writeAsString(csv, flush: true);
+  await SharePlus.instance.share(ShareParams(
+      files: [XFile(file.path, mimeType: 'text/csv')], subject: subject));
 }

@@ -13,3 +13,7 @@
 "checkPhotosBusy" = "另一次照片检查正在进行，请过一分钟再试。";
 "checkPhotosOutOfTime" = "这次检查的时间用完了。打开筷拍检查新照片。";
 "checkPhotosError" = "这次检查因错误停止了，详见筷拍的「最近的后台扫描」。";
+
+/* SPIKE BUILD ONLY: the mealtime reminder card's button (MealtimeSpike.swift),
+   app_zh.arb reminderActionCheckPhotos. */
+"mealtimeCheckPhotos" = "检查照片";

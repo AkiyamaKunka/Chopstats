@@ -147,10 +147,13 @@ final class HeadlessScanRunner {
     var stop: String?
     var overlapped: Bool
     var line: String
+    /// SPIKE BUILD: a mealtime reminder's run also answers the line its
+    /// result card says (intent_scan.dart reminderCardLine).
+    var card: String?
 
     init(
       meals: Int = 0, leftovers: Int = 0, waiting: Int = 0, stop: String? = nil,
-      overlapped: Bool = false, line: String
+      overlapped: Bool = false, line: String, card: String? = nil
     ) {
       self.meals = meals
       self.leftovers = leftovers
@@ -158,6 +161,7 @@ final class HeadlessScanRunner {
       self.stop = stop
       self.overlapped = overlapped
       self.line = line
+      self.card = card
     }
 
     /// Nil for anything that is not Dart's map with a line.
@@ -169,7 +173,7 @@ final class HeadlessScanRunner {
       self.init(
         meals: count("meals"), leftovers: count("leftovers"), waiting: count("waiting"),
         stop: map["stop"] as? String, overlapped: (map["overlapped"] as? Bool) ?? false,
-        line: line)
+        line: line, card: (map["card"] as? String).flatMap { $0.isEmpty ? nil : $0 })
     }
   }
 
@@ -187,6 +191,10 @@ final class HeadlessScanRunner {
     var refreshGoing: @MainActor () -> Bool
     /// Where UIApplication.didBecomeActiveNotification is heard.
     var notifications: NotificationCenter
+    /// SPIKE BUILD: UIApplication.isProtectedDataAvailable, read as each
+    /// run starts: false while the phone is locked (with data protection
+    /// on). Not a guard: the run's entry keeps it (Dart's 'locked=' arg).
+    var protectedDataAvailable: @MainActor () -> Bool = { true }
 
     static var live: Environment {
       Environment(
@@ -212,7 +220,8 @@ final class HeadlessScanRunner {
             startedAt: HeadlessScanRunner.refreshEngineStartedAt, now: Date(),
             defaults: .standard)
         },
-        notifications: .default)
+        notifications: .default,
+        protectedDataAvailable: { UIApplication.shared.isProtectedDataAvailable })
     }
   }
 
@@ -239,7 +248,20 @@ final class HeadlessScanRunner {
   /// catch-up, and a line saying the open app checks photos itself.
   /// Between this check and the observers nothing can run: both are on
   /// the main actor with no suspension between them.
-  func request(started: Date, stamp: String) async -> Result {
+  ///
+  /// SPIKE BUILD (2026-11-29): [trigger] is the run's (Dart's
+  /// BackgroundTrigger: 'shortcuts', or 'reminder' for the mealtime
+  /// reminder's button, MealtimeSpike.swift), handed to Dart with whether
+  /// the phone is locked now ('trigger=…', 'locked=1' or 'locked=0' after
+  /// the stamp); [onSpike] hears the steps Dart sends for the spike log.
+  func request(
+    started: Date, stamp: String, trigger: String = "shortcuts",
+    onSpike: (([String: Any]) -> Void)? = nil
+  ) async -> Result {
+    let locked = !env.protectedDataAvailable()
+    var args = [stamp]
+    if trigger != "shortcuts" { args.append("trigger=\(trigger)") }
+    args.append("locked=\(locked ? 1 : 0)")
     if current != nil || env.refreshGoing() {
       guard !followUpWaiting else { return .busy }
       followUpWaiting = true
@@ -257,7 +279,14 @@ final class HeadlessScanRunner {
       if current != nil || env.refreshGoing() { return .busy }
       if env.appOnScreen() { return .appOnScreen }
     }
-    return await start(started: started, stamp: stamp)
+    return await start(started: started, stamp: stamp, args: args, onSpike: onSpike)
+  }
+
+  /// SPIKE BUILD: ends the run going now, at once, as iOS's cancellation
+  /// does (the mealtime reminder's background task expired). Nothing when
+  /// none goes.
+  func cancelCurrent() {
+    if let run = current { finish(run, .cancelled) }
   }
 
   /// One run's state; only touched on the main thread.
@@ -268,11 +297,16 @@ final class HeadlessScanRunner {
     var continuation: CheckedContinuation<Result, Never>?
     var result: Result?
     var observers: [NSObjectProtocol] = []
+    /// SPIKE BUILD: hears Dart's 'spike' calls.
+    var onSpike: (([String: Any]) -> Void)?
     init(started: Date) { self.started = started }
   }
 
-  private func start(started: Date, stamp: String) async -> Result {
+  private func start(
+    started: Date, stamp: String, args: [String], onSpike: (([String: Any]) -> Void)?
+  ) async -> Result {
     let run = Run(started: started)
+    run.onSpike = onSpike
     current = run
     // Before the engine exists: a refresh engine iOS creates from here on
     // finds it before this run's Dart has written anything.
@@ -284,7 +318,7 @@ final class HeadlessScanRunner {
     let engine = env.makeEngine()
     run.engine = engine
     let began = engine.start(
-      entrypoint: Self.entrypoint, libraryURI: Self.libraryURI, args: [stamp],
+      entrypoint: Self.entrypoint, libraryURI: Self.libraryURI, args: args,
       channel: Self.channelName
     ) { [weak self, weak run] method, arguments, reply in
       MainActor.assumeIsolated {
@@ -335,6 +369,10 @@ final class HeadlessScanRunner {
     switch method {
     case "onScreen":
       reply(env.appOnScreen())
+    case "spike":
+      // SPIKE BUILD: a step of the run, for the spike log.
+      reply(nil)
+      run.onSpike?((arguments as? [String: Any]) ?? [:])
     case "done":
       reply(nil)
       // Answered, then destroyed once this handler has returned.

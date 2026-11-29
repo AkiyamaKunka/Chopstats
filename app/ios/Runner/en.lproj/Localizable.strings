@@ -15,3 +15,7 @@
 "checkPhotosBusy" = "Another photo check is running. Try again in a minute.";
 "checkPhotosOutOfTime" = "The check ran out of time. Open Chopstats to check new photos.";
 "checkPhotosError" = "The check stopped on an error. See Recent background scans in Chopstats.";
+
+/* SPIKE BUILD ONLY: the mealtime reminder card's button (MealtimeSpike.swift),
+   app_en.arb reminderActionCheckPhotos. */
+"mealtimeCheckPhotos" = "Check photos";

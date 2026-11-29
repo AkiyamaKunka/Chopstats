@@ -44,7 +44,9 @@ import '../services/photo/food_prefilter.dart' show foodScoreViaImageIO;
 import '../services/photo/glasses_check.dart' show recordGlassesCheckLocally;
 import '../services/photo/photo_library.dart' show photoLibraryAccess;
 import '../services/photo/run_traffic.dart';
+import '../services/photo/spike_log.dart';
 import '../services/photo/watcher.dart';
+import '../services/report/mealtime_reminders.dart';
 import '../services/report/notifications.dart';
 import '../l10n/app_localizations.dart';
 import 'coach_strings.dart';
@@ -140,6 +142,31 @@ const Duration androidBackgroundBudget = Duration(minutes: 7);
 /// since the process launch and the shell's creation, which the stamp
 /// misses — and Dart's own clock starts later still.
 const String backgroundNativeLaunchPrefsKey = 'background.native_launch_iso';
+
+/// SPIKE BUILD (2026-11-29): written natively beside
+/// [backgroundNativeLaunchPrefsKey] when workmanager starts a refresh
+/// engine (AppDelegate.swift): `<the same stamp>|1` when the phone was
+/// locked then (UIApplication.isProtectedDataAvailable false), `…|0` when
+/// not. Read only for the run whose stamp it carries
+/// ([lockedFromNativeStamp]).
+const String backgroundNativeLockedPrefsKey = 'background.native_locked';
+
+/// Whether the phone was locked at the start of the run that began at
+/// [launchStamp], from [stored] ([backgroundNativeLockedPrefsKey]); null
+/// when [stored] is another run's, or unreadable.
+@visibleForTesting
+bool? lockedFromNativeStamp(String? stored, String? launchStamp) {
+  if (stored == null || launchStamp == null || launchStamp.isEmpty) {
+    return null;
+  }
+  final bar = stored.lastIndexOf('|');
+  if (bar <= 0 || stored.substring(0, bar) != launchStamp) return null;
+  return switch (stored.substring(bar + 1)) {
+    '1' => true,
+    '0' => false,
+    _ => null,
+  };
+}
 
 /// The most a native launch stamp may lead the run's entry into Dart and
 /// still count as this run's. Every iOS run stamps before its Dart can read
@@ -284,8 +311,17 @@ class BackgroundRunSummary {
       this.checkedNoMeal = 0,
       this.listed = 0,
       this.overlapped = false,
+      this.kcal,
+      this.mealAt,
       this.error,
       this.stackTrace});
+
+  /// SPIKE BUILD: the calories of the new meals this run logged, summed
+  /// (null: none, or none said its calories), and when the first of their
+  /// photos was taken: the mealtime reminder's result card names the meal
+  /// by its time of day ("Lunch logged: 650 kcal", intent_scan.dart).
+  final int? kcal;
+  final DateTime? mealAt;
 
   /// The run's answer to workmanager: true in every state a retry would
   /// not help (background.dart's no-retry-storm rule).
@@ -340,6 +376,11 @@ class BackgroundRunSummary {
 class RunTally {
   int meals = 0, leftovers = 0, checkedNoMeal = 0;
 
+  /// SPIKE BUILD: the new meals' calories, summed, and when the first one's
+  /// photo was taken ([BackgroundRunSummary.kcal], .mealAt).
+  int? kcal;
+  DateTime? mealAt;
+
   /// The run's watermark as the scan read it ([RecentFirst.checkedThrough]):
   /// an earlier run was done with each photo taken at or before it. Null:
   /// no watermark, every photo is new.
@@ -382,6 +423,9 @@ class RunTally {
     switch (o.kind) {
       case PhotoOutcomeKind.saved:
         meals++;
+        final k = num.tryParse((o.kcal ?? '').replaceAll(',', ''));
+        if (k != null && k.isFinite) kcal = (kcal ?? 0) + k.round();
+        mealAt ??= takenAt;
       case PhotoOutcomeKind.leftoverApplied:
         leftovers++;
       case PhotoOutcomeKind.skipped || PhotoOutcomeKind.failed
@@ -413,6 +457,8 @@ class RunTally {
           waiting: waiting,
           checkedNoMeal: checkedNoMeal,
           listed: record?.enumerated ?? 0,
+          kcal: kcal,
+          mealAt: mealAt,
           error: error,
           stackTrace: stackTrace);
 }
@@ -780,6 +826,13 @@ Future<void> recordBackgroundLaunch(
 /// AI service the settings name may not be sent to (the send gate would
 /// refuse each one); [stopOffering] and [tally]: see [drainBackfill] and
 /// [RunTally]. Android passes none of them: its run is as it was.
+///
+/// SPIKE BUILD (2026-11-29), iOS only: [photoReadProbe] reads the newest
+/// photo's original once the guards above the scan have passed (so only
+/// where the scan itself would read photos), and the entry keeps how that
+/// went ([BackgroundRunRecord.photoRead]); nothing read is kept or sent.
+/// [spike] hears each photo's start and end for the spike log
+/// (spike_log.dart): times, the verdict's kind, never its content.
 @visibleForTesting
 Future<bool> headlessBackfillWith({
   required AppSettings settings,
@@ -801,6 +854,8 @@ Future<bool> headlessBackfillWith({
   bool stopWithoutConsent = false,
   bool Function()? stopOffering,
   RunTally? tally,
+  Future<String> Function()? photoReadProbe,
+  SpikeEventSink? spike,
 }) async {
   // First, unconditionally: "the OS ran us" is what Settings reports,
   // whatever the guards below decide. Skipped when [runHeadlessBackfill]
@@ -846,6 +901,19 @@ Future<bool> headlessBackfillWith({
     await recorder?.finish(BackgroundStop.paused);
     return true;
   }
+  // SPIKE BUILD: can this run read a photo at all (a locked phone is the
+  // question)? Past every guard above, so only where the scan reads photos
+  // anyway; bounded, and never fatal.
+  if (photoReadProbe != null) {
+    String read;
+    try {
+      read = await photoReadProbe();
+    } catch (e) {
+      read = 'error:${e.runtimeType}';
+    }
+    await recorder?.photoRead(read);
+    spikeSend(spike, 'photo_read', {'result': read});
+  }
 
   final scanStart = clock();
   final since = readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
@@ -859,6 +927,8 @@ Future<bool> headlessBackfillWith({
     if (moved != null) await recorder?.checkpoint(moved);
   }
 
+  // When the photo in flight was handed over (the spike log's ms).
+  DateTime? spikeOffered;
   // The pipeline (and its database handle) is built ONLY past the guards:
   // most runs guard out or find nothing, and every needless cross-isolate
   // open is a shot at the shared-handle transaction races.
@@ -878,12 +948,25 @@ Future<bool> headlessBackfillWith({
             checkedThrough: since),
     stopOffering: stopOffering,
     onScanEnded: tally == null ? null : () => tally.scanEnded = true,
-    onOffer: (_) async {
+    onOffer: (photo) async {
       photoOffered?.call();
+      spikeOffered = clock();
+      spikeSend(spike, 'photo_start', {
+        'at': spikeOffered!.toUtc().toIso8601String(),
+        'taken': photo.capture?.createDate?.toUtc().toIso8601String(),
+      });
       await recorder?.offered();
     },
     onOutcome: (photo, o, safeFrontier) async {
       tally?.outcome(o, takenAt: photo.capture?.createDate);
+      final ended = clock();
+      spikeSend(spike, 'photo_end', {
+        'at': ended.toUtc().toIso8601String(),
+        'verdict': o.kind.name,
+        'left': o.retryable,
+        if (spikeOffered case final began?)
+          'ms': ended.difference(began).inMilliseconds,
+      });
       await recorder?.processed(
           saved: o.kind == PhotoOutcomeKind.saved ||
               o.kind == PhotoOutcomeKind.leftoverApplied,
@@ -1111,6 +1194,15 @@ Future<bool> runHeadlessBackfill({
 ///    ([refreshSkippedPrefsKey]); every run offers the photos just taken
 ///    first ([iosRecentFirstWindow]); and it reads no photo while sharing
 ///    with the AI service is stopped. Android's run is as it was.
+///
+/// SPIKE BUILD (2026-11-29), iPhone only:
+///  * [lockedAtStart]: whether the phone was locked when the run began, as
+///    iOS said natively then (the action's and the reminder's runner pass
+///    it); null: a refresh run reads its own stamp
+///    ([backgroundNativeLockedPrefsKey]). Kept in the run's entry.
+///  * [spike]: hears the run's steps for the spike log (spike_log.dart).
+///  * [photoReadProbe]: the newest photo's read once the guards passed
+///    ([headlessBackfillWith]); null: [probeNewestPhotoRead] on iOS.
 Future<BackgroundRunSummary> runBackgroundScan({
   bool? isIOS,
   Future<AppSettings> Function()? loadSettings,
@@ -1121,6 +1213,9 @@ Future<BackgroundRunSummary> runBackgroundScan({
   Duration? runDeadline,
   String? nativeLaunch,
   bool Function()? stopOffering,
+  bool? lockedAtStart,
+  SpikeEventSink? spike,
+  @visibleForTesting Future<String> Function()? photoReadProbe,
   @visibleForTesting http.Client? client,
 }) async {
   // FIRST, before anything can decode a photo: this isolate is the
@@ -1133,6 +1228,7 @@ Future<BackgroundRunSummary> runBackgroundScan({
   // engine boot came out of the grant too).
   final enteredDart = clock();
   final ios = isIOS ?? Platform.isIOS;
+  spikeSend(spike, 'dart_start', {'at': enteredDart.toUtc().toIso8601String()});
   final SharedPreferences prefs;
   try {
     prefs = await (loadPrefs ?? SharedPreferences.getInstance)();
@@ -1142,11 +1238,17 @@ Future<BackgroundRunSummary> runBackgroundScan({
     return BackgroundRunSummary(
         ok: true, trigger: trigger, error: e, stackTrace: st);
   }
-  final startedAt = ios
-      ? backgroundRunStart(
-          nativeLaunch ?? prefs.getString(backgroundNativeLaunchPrefsKey),
-          enteredDart)
-      : enteredDart;
+  final launchStamp =
+      nativeLaunch ?? prefs.getString(backgroundNativeLaunchPrefsKey);
+  final startedAt =
+      ios ? backgroundRunStart(launchStamp, enteredDart) : enteredDart;
+  // SPIKE BUILD: a refresh run's lock state, from its own native stamp
+  // (only when that stamp is this run's start).
+  final locked = lockedAtStart ??
+      (ios && startedAt != enteredDart
+          ? lockedFromNativeStamp(
+              prefs.getString(backgroundNativeLockedPrefsKey), launchStamp)
+          : null);
   // An iOS refresh run that comes second does nothing, and writes nothing
   // of the other run's: no launch stamp, no entry (2026-11-28). It says it
   // is over, for the action's runner. The action's runs are one at a time
@@ -1166,7 +1268,8 @@ Future<BackgroundRunSummary> runBackgroundScan({
   await recorder.begin(
       watermarkBefore:
           readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey)),
-      bootLead: enteredDart.difference(startedAt));
+      bootLead: enteredDart.difference(startedAt),
+      lockedAtStart: locked);
   final deadline =
       runDeadline ?? (ios ? iosRunDeadline : androidRunDeadline);
   final inFlight = RunInFlight(
@@ -1185,25 +1288,35 @@ Future<BackgroundRunSummary> runBackgroundScan({
       offerBudget:
           offerBudget ?? (ios ? iosBackgroundBudget : androidBackgroundBudget),
       runDeadline: deadline,
-      stopOffering: stopOffering);
+      stopOffering: stopOffering,
+      photoReadProbe: ios ? (photoReadProbe ?? probeNewestPhotoRead) : null,
+      spike: spike);
   // The whole run ends in its time, whatever it is stuck on: inside iOS's
   // grant, and before WorkManager's 10-minute stop on Android.
+  BackgroundRunSummary summary;
   try {
     final ok = await finishWithinGrant(run,
         left: startedAt.add(deadline).difference(clock()),
         recorder: recorder,
         abandon: ios ? inFlight.abandon : inFlight.endAtDeadline,
         abandonLimit: ios ? iosAbandonLimit : androidDeadlineWrapUp);
-    return inFlight.tally
+    summary = inFlight.tally
         .summary(ok: ok, record: recorder.current, trigger: trigger);
   } catch (e, st) {
-    return inFlight.tally.summary(
+    summary = inFlight.tally.summary(
         ok: true,
         record: recorder.current,
         trigger: trigger,
         error: e,
         stackTrace: st);
   }
+  spikeSend(spike, 'run_end', {
+    'at': clock().toUtc().toIso8601String(),
+    'stop': summary.stop,
+    'meals': summary.meals,
+    'waiting': summary.waiting,
+  });
+  return summary;
 }
 
 /// How long iOS's deadline waits for the photo in flight to be released
@@ -1392,6 +1505,8 @@ Future<bool> _runAfterLaunch({
   required Duration runDeadline,
   Future<AppSettings> Function()? loadSettings,
   bool Function()? stopOffering,
+  Future<String> Function()? photoReadProbe,
+  SpikeEventSink? spike,
 }) async {
   final AppSettings settings;
   try {
@@ -1523,6 +1638,8 @@ Future<bool> _runAfterLaunch({
       stopWithoutConsent: ios,
       stopOffering: stopOffering,
       tally: inFlight.tally,
+      photoReadProbe: photoReadProbe,
+      spike: spike,
     );
   } catch (e) {
     // A throw the scan did not contain (the database would not open, say):
@@ -1533,6 +1650,9 @@ Future<bool> _runAfterLaunch({
   // The scan's work is saved either way; a failed re-arm is refreshed at
   // the next open (rearmSummaryAfterRun never throws).
   await inFlight.rearm!();
+  // SPIKE BUILD: the mealtime reminders are re-armed with the summary's
+  // hooks, this one included (iPhone only; never throws).
+  if (ios) await rearmMealtimeRemindersAfterRun(prefs, settings.appLanguage);
   if (ios) {
     // iCloud Backup (1.7.0): only a backup this install already owns, only
     // if something changed, with at least 8 s left before the deadline;
@@ -1657,6 +1777,21 @@ Future<void> rearmSummaryAfterRun({
         now: now,
         android: !ios,
         prefs: () async => prefs);
+  } catch (_) {}
+}
+
+/// SPIKE BUILD (2026-11-29): the mealtime reminders' re-arm after a
+/// background run, as the summary's (mealtime_reminders.dart), in the
+/// run's language: a week of cards stays armed while iOS runs the scan,
+/// even on days the app is not opened. iPhone only; never throws.
+Future<void> rearmMealtimeRemindersAfterRun(
+    SharedPreferences prefs, String language) async {
+  try {
+    await MealtimeReminders(
+      prefs: () async => prefs,
+      body: () => localizationsFor(language).reminderBody,
+      language: () => language,
+    ).arm();
   } catch (_) {}
 }
 

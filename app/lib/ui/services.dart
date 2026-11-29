@@ -22,6 +22,7 @@ import '../services/photo/shortcuts_runs.dart'
 import '../services/photo/coverage.dart';
 import '../services/photo/photo_library.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
+import '../services/report/mealtime_reminders.dart' show MealtimeReminders;
 import '../services/usual/usual_foods.dart' show UsualFoods;
 import 'ai_consent.dart' show SharedPhotoConsentGate;
 import 'meal_in_use.dart';
@@ -525,6 +526,11 @@ class UiServices {
   final PhotoScanStatus? photoScanStatus;
   final Future<void> Function()? retryPhotoScan;
 
+  /// SPIKE BUILD ONLY (iPhone): the mealtime reminders with a Check photos
+  /// button, for Settings' test group (mealtime_reminders.dart). Null on
+  /// Android and in tests.
+  final MealtimeReminders? mealtimeReminders;
+
   const UiServices({
     required this.dao,
     required this.analyzer,
@@ -569,5 +575,6 @@ class UiServices {
     this.mealReveals,
     this.photoScanStatus,
     this.retryPhotoScan,
+    this.mealtimeReminders,
   });
 }

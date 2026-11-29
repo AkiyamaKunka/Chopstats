@@ -4552,4 +4552,164 @@ class AppLocalizationsEn extends AppLocalizations {
   String shortcutsMoreFooter(String action) {
     return 'You can also run $action yourself: ask Siri, \"Check new photos in Chopstats\", search for it in Spotlight, or set it as the Action button\'s shortcut. It runs while Chopstats is in the background; while Chopstats is open, it checks photos itself. Each run has about 30 seconds, as a background turn does: usually one photo on your own server.';
   }
+
+  @override
+  String get reminderBody =>
+      'Took a photo of your meal? Tap Check photos to log it.';
+
+  @override
+  String get reminderActionCheckPhotos => 'Check photos';
+
+  @override
+  String reminderLoggedOne(String slot, String kcal) {
+    String _temp0 = intl.Intl.selectLogic(slot, {
+      'breakfast': 'Breakfast logged',
+      'lunch': 'Lunch logged',
+      'dinner': 'Dinner logged',
+      'other': 'Meal logged',
+    });
+    return '$_temp0: $kcal kcal';
+  }
+
+  @override
+  String reminderLoggedMany(int count, String kcal) {
+    return '$count meals logged: $kcal kcal';
+  }
+
+  @override
+  String reminderMoreWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count more photos waiting',
+      one: '1 more photo waiting',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String reminderStillWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos waiting. Tap Check photos again.',
+      one: '1 photo waiting. Tap Check photos again.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get reminderNothingNew => 'Nothing new to log';
+
+  @override
+  String get reminderJoin => ' · ';
+
+  @override
+  String get reminderSectionTitle => 'Mealtime reminders (test)';
+
+  @override
+  String get reminderToggle => 'Mealtime reminders';
+
+  @override
+  String get reminderTime1 => 'First reminder';
+
+  @override
+  String get reminderTime2 => 'Second reminder';
+
+  @override
+  String get reminderSendTest => 'Send a test reminder in 1 minute';
+
+  @override
+  String reminderTestSent(String time) {
+    return 'A test reminder comes at $time. Leave Chopstats before then. On the card, touch and hold, then tap Check photos.';
+  }
+
+  @override
+  String get reminderSectionFooter =>
+      'Test build only. At each time a card comes with a Check photos button. The button checks new photos without opening Chopstats, then the card says what happened. Each tap is recorded in Spike log, at the end of Settings › AI Provider › Test This Provider.';
+
+  @override
+  String get diagBgRunByReminder => 'Started by a mealtime reminder';
+
+  @override
+  String get diagBgRunByWake => 'Started by a timed wake';
+
+  @override
+  String diagBgRunLocked(String locked) {
+    String _temp0 = intl.Intl.selectLogic(locked, {
+      'true': 'Phone locked at start',
+      'other': 'Phone unlocked at start',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String diagBgRunPhotoRead(String result) {
+    return 'Newest photo read: $result';
+  }
+
+  @override
+  String get diagSpikeLogTitle => 'Spike log';
+
+  @override
+  String get diagSpikeLogIntro =>
+      'Test build: each tap of Check photos on a mealtime reminder, newest first, with the times this phone saw. The lines are in English.';
+
+  @override
+  String get diagSpikeLogNone => 'No taps yet.';
+
+  @override
+  String get diagSurveyTitle => 'Food-score survey';
+
+  @override
+  String get diagSurveyIntro =>
+      'Test build: scores each camera photo of the last 7 days with the food check on this phone, and compares the scores with what was logged. Nothing is sent.';
+
+  @override
+  String get diagSurveyButton =>
+      'Score my last 7 days of camera photos (nothing is sent)';
+
+  @override
+  String diagSurveyProgress(int done, int total) {
+    return 'Scoring $done of $total…';
+  }
+
+  @override
+  String diagSurveyCounts(int total, int meals, int notFood, int unknown) {
+    return '$total camera photos: $meals meals, $notFood not food, $unknown not known';
+  }
+
+  @override
+  String diagSurveyLeftOut(int screenshots, int glasses, int failed) {
+    return 'Left out: $screenshots screenshots, $glasses glasses photos, $failed that could not be scored';
+  }
+
+  @override
+  String diagSurveyThreshold(String score, int skipped, int notFood) {
+    return 'Lowest meal score $score: skipping photos below it would skip $skipped of $notFood not-food photos and no meal.';
+  }
+
+  @override
+  String get diagSurveyNoMeal =>
+      'No meal among them, so no threshold can be judged yet.';
+
+  @override
+  String diagSurveyTiming(int mean, int max) {
+    return 'Food check: $mean ms on average, $max ms at most';
+  }
+
+  @override
+  String diagSurveyBucket(String range, int meals, int notFood, int unknown) {
+    return '$range: $meals meals · $notFood not food · $unknown not known';
+  }
+
+  @override
+  String get diagSurveyShare => 'Share the scores';
+
+  @override
+  String get diagSurveyShareSubject => 'Chopstats food scores';
+
+  @override
+  String get diagSurveyNoAccess =>
+      'Chopstats may not read your photos, so nothing was scored.';
 }

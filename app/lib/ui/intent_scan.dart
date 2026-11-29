@@ -43,9 +43,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/app_localizations.dart';
 import '../services/photo/background_runs.dart';
 import '../services/photo/shortcuts_runs.dart';
+import '../services/photo/spike_log.dart' show SpikeEventSink;
 import '../services/settings/app_settings.dart';
 import 'background_glue.dart';
 import 'coach_strings.dart' show localizationsFor;
+import 'format.dart' show formatKcal;
 
 /// MUST equal HeadlessScanRunner.channelName
 /// (ios/Runner/HeadlessScanRunner.swift).
@@ -62,13 +64,43 @@ const String intentScanLibraryUri =
 /// The engine's entry point. Top-level and marked for the VM, or AOT
 /// tree-shaking removes it from a release build and the engine finds no
 /// Dart to run (as appBackgroundDispatcher, background_glue.dart). [args]:
-/// when the action began, the first and only one (HeadlessScanRunner
-/// passes it), in [backgroundNativeLaunchPrefsKey]'s format.
+/// when the action began, the first one (HeadlessScanRunner passes it), in
+/// [backgroundNativeLaunchPrefsKey]'s format; then, in the spike build
+/// (2026-11-29), `trigger=<BackgroundTrigger>` (the mealtime reminder's
+/// button says 'reminder'; none: the action) and 'locked=1' or 'locked=0'
+/// (whether the phone was locked as the run began: [intentScanArgs]).
 @pragma('vm:entry-point')
 Future<void> checkNewPhotosMain(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  final a = intentScanArgs(args);
   await answerIntentScan(const MethodChannel(intentScanChannelName),
-      nativeLaunch: args.isEmpty ? null : args.first);
+      nativeLaunch: a.stamp, trigger: a.trigger, lockedAtStart: a.locked);
+}
+
+/// [args] as [checkNewPhotosMain] reads them (SPIKE BUILD).
+@visibleForTesting
+({String? stamp, String trigger, bool? locked}) intentScanArgs(
+    List<String> args) {
+  String? stamp;
+  var trigger = BackgroundTrigger.shortcuts;
+  bool? locked;
+  for (final (i, a) in args.indexed) {
+    if (a.startsWith('trigger=')) {
+      final t = a.substring('trigger='.length);
+      if (t == BackgroundTrigger.reminder || t == BackgroundTrigger.wake) {
+        trigger = t;
+      }
+    } else if (a.startsWith('locked=')) {
+      locked = switch (a.substring('locked='.length)) {
+        '1' => true,
+        '0' => false,
+        _ => null,
+      };
+    } else if (i == 0) {
+      stamp = a;
+    }
+  }
+  return (stamp: stamp, trigger: trigger, locked: locked);
 }
 
 /// Runs the scan for the action and gives iOS its answer on [channel].
@@ -76,12 +108,26 @@ Future<void> checkNewPhotosMain(List<String> args) async {
 /// for tests. Never throws: whatever happens, iOS gets an answer, because
 /// without one it can only wait out its 25 s and say the check ran out of
 /// time.
+///
+/// SPIKE BUILD (2026-11-29): [trigger] is the run's ([BackgroundTrigger]):
+/// a run the mealtime reminder's button started tells iOS each step as it
+/// goes ('spike' calls on [channel], for the spike log, spike_log.dart),
+/// answers with the line its result card says as well ('card':
+/// [reminderCardLine]), and leaves no Shortcuts note. [lockedAtStart]: as
+/// iOS said natively when the run began, for the run's entry.
 @visibleForTesting
 Future<Map<String, Object?>> answerIntentScan(MethodChannel channel,
     {String? nativeLaunch,
+    String trigger = BackgroundTrigger.shortcuts,
+    bool? lockedAtStart,
     Future<BackgroundRunSummary> Function(
             {String? nativeLaunch, bool Function()? stopOffering})?
         scan,
+    Future<BackgroundRunSummary> Function(
+            {String? nativeLaunch,
+            bool Function()? stopOffering,
+            SpikeEventSink? spike})?
+        spikeScan,
     Future<SharedPreferences> Function()? loadPrefs,
     DateTime Function() clock = DateTime.now}) async {
   // When the action began: the stamp from the top of perform(), else now.
@@ -93,17 +139,36 @@ Future<Map<String, Object?>> answerIntentScan(MethodChannel channel,
     if (call.method == 'appOnScreen') cameForward = true;
     return null;
   });
+  final shortcuts = trigger == BackgroundTrigger.shortcuts;
+  // The spike log's steps, sent as they happen: a run iOS cuts off still
+  // leaves the ones it reached (MealtimeSpike.swift keeps them).
+  final SpikeEventSink? spike = shortcuts
+      ? null
+      : (event, data) {
+          channel
+              .invokeMethod<void>('spike', {'event': event, ...data})
+              .then((_) {}, onError: (Object _) {});
+        };
   BackgroundRunSummary summary;
   try {
-    summary = await (scan ?? _scan)(
-        nativeLaunch: nativeLaunch, stopOffering: () => cameForward);
+    summary = scan != null
+        ? await scan(
+            nativeLaunch: nativeLaunch, stopOffering: () => cameForward)
+        : spikeScan != null
+            ? await spikeScan(
+                nativeLaunch: nativeLaunch,
+                stopOffering: () => cameForward,
+                spike: spike)
+            : await _scan(
+                nativeLaunch: nativeLaunch,
+                stopOffering: () => cameForward,
+                trigger: trigger,
+                lockedAtStart: lockedAtStart,
+                spike: spike);
   } catch (e, st) {
     // runBackgroundScan never throws; a seam might.
     summary = BackgroundRunSummary(
-        ok: true,
-        trigger: BackgroundTrigger.shortcuts,
-        error: e,
-        stackTrace: st);
+        ok: true, trigger: trigger, error: e, stackTrace: st);
   }
   var onScreen = cameForward;
   if (!onScreen) {
@@ -124,13 +189,16 @@ Future<Map<String, Object?>> answerIntentScan(MethodChannel channel,
   } catch (_) {
     l = localizationsFor('system');
   }
-  final reply = intentScanReply(summary, l, onScreen: onScreen);
+  final reply = {
+    ...intentScanReply(summary, l, onScreen: onScreen),
+    if (!shortcuts) 'card': reminderCardLine(l, summary, onScreen: onScreen),
+  };
   // Kept for Settings' set-up page, before iOS hears the answer and
   // destroys this engine. Its own key, not the run records: those keep
   // the newest 20 runs of either kind, and iOS's own runs push the
   // action's out. A second at most, out of the time iOS waits for the
-  // answer.
-  if (prefs != null) {
+  // answer. Only for the action's own runs.
+  if (prefs != null && shortcuts) {
     await writeShortcutsRunNote(
             prefs,
             shortcutsRunNote(summary,
@@ -148,12 +216,18 @@ Future<Map<String, Object?>> answerIntentScan(MethodChannel channel,
 }
 
 Future<BackgroundRunSummary> _scan(
-        {String? nativeLaunch, bool Function()? stopOffering}) =>
+        {String? nativeLaunch,
+        bool Function()? stopOffering,
+        String trigger = BackgroundTrigger.shortcuts,
+        bool? lockedAtStart,
+        SpikeEventSink? spike}) =>
     runBackgroundScan(
         isIOS: true,
-        trigger: BackgroundTrigger.shortcuts,
+        trigger: trigger,
         nativeLaunch: nativeLaunch,
-        stopOffering: stopOffering);
+        stopOffering: stopOffering,
+        lockedAtStart: lockedAtStart,
+        spike: spike);
 
 /// The action's answer as Settings keeps it ([ShortcutsRunNote]): when it
 /// began ([began]) and what its line is built from, so the set-up page can
@@ -279,4 +353,65 @@ String checkNewPhotosLine(AppLocalizations l, BackgroundRunSummary s,
   }
   if (s.checkedNoMeal > 0) return l.checkPhotosCheckedNoMeal(s.checkedNoMeal);
   return l.checkPhotosNothingNew;
+}
+
+/// SPIKE BUILD (2026-11-29): the meal's time of day, as the reminder's
+/// result card names it: breakfast from 4:00, lunch from 11:00, dinner from
+/// 16:00 to 22:00, a meal otherwise (and when the time is not known).
+@visibleForTesting
+String mealSlotOf(DateTime? takenAt) {
+  if (takenAt == null) return 'other';
+  final h = takenAt.toLocal().hour;
+  if (h >= 4 && h < 11) return 'breakfast';
+  if (h >= 11 && h < 16) return 'lunch';
+  if (h >= 16 && h < 22) return 'dinner';
+  return 'other';
+}
+
+/// SPIKE BUILD (2026-11-29): what the card that replaces a mealtime
+/// reminder says after its Check photos button ran a check, in the app's
+/// words: "Lunch logged: 650 kcal", "Nothing new to log", "1 more photo
+/// waiting". A meal logged comes first, with its calories (and the time of
+/// day of its photo); then leftovers; then what still waits. A run that
+/// logged nothing and left nothing says "Nothing new to log", whether it
+/// checked new photos that were not meals or found none. Every other end
+/// (a guard, the open app, another check running, an error, out of time
+/// before anything was listed) is the action's own line
+/// ([checkNewPhotosLine]).
+String reminderCardLine(AppLocalizations l, BackgroundRunSummary s,
+    {bool onScreen = false}) {
+  if (s.overlapped) return checkNewPhotosLine(l, s, onScreen: onScreen);
+  if (s.meals > 0 || s.leftovers > 0) {
+    final kcal = s.kcal;
+    return [
+      if (s.meals == 1 && kcal != null)
+        l.reminderLoggedOne(mealSlotOf(s.mealAt), formatKcal(kcal))
+      else if (s.meals > 1 && kcal != null)
+        l.reminderLoggedMany(s.meals, formatKcal(kcal))
+      else if (s.meals > 0)
+        l.checkPhotosLogged(s.meals),
+      if (s.leftovers > 0) l.checkPhotosLeftovers(s.leftovers),
+      if (s.waiting > 0) l.reminderMoreWaiting(s.waiting),
+    ].join(l.reminderJoin);
+  }
+  const guards = {
+    BackgroundStop.watcherOff,
+    BackgroundStop.noKey,
+    BackgroundStop.needsHttps,
+    BackgroundStop.paused,
+    BackgroundStop.noConsent,
+    BackgroundStop.noPermission,
+  };
+  if (guards.contains(s.stop) ||
+      onScreen ||
+      s.stop == BackgroundStop.appOpened ||
+      s.error != null ||
+      (s.stop?.startsWith('error:') ?? false)) {
+    return checkNewPhotosLine(l, s, onScreen: onScreen);
+  }
+  if (s.waiting > 0) return l.reminderStillWaiting(s.waiting);
+  if (s.stop == BackgroundStop.budget && s.listed == 0) {
+    return checkNewPhotosLine(l, s, onScreen: onScreen);
+  }
+  return l.reminderNothingNew;
 }

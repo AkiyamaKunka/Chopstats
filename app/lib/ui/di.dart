@@ -58,6 +58,7 @@ import '../services/photo/shortcuts_runs.dart'
 import '../services/places/places.dart' show MapKitPlaces;
 import '../services/photo/watcher.dart';
 import '../services/report/notification_permission.dart';
+import '../services/report/mealtime_reminders.dart' show MealtimeReminders;
 import '../services/report/notifications.dart';
 import '../services/report/daily_summary.dart';
 import '../services/usual/usual_foods.dart';
@@ -264,6 +265,23 @@ class AppServices {
     // the user's battery 'Restricted' setting blocks it. On Android each
     // arm also holds the next week's nights, names the day in the title,
     // and posts a card still pending past its slot (os_summary.dart).
+    // SPIKE BUILD ONLY (iPhone, 2026-11-29): mealtime reminders with a
+    // Check photos button (mealtime_reminders.dart), off by default; armed
+    // at launch, on every lifecycle change (app.dart) and after each
+    // background run (background_glue.dart), as the summary is.
+    final mealtimeReminders = Platform.isIOS
+        ? MealtimeReminders(
+            body: () => localizationsFor(settings.appLanguage).reminderBody,
+            language: () => settings.appLanguage)
+        : null;
+    if (mealtimeReminders != null) {
+      unawaited(() async {
+        try {
+          await notifier.init();
+          await mealtimeReminders.arm();
+        } catch (_) {}
+      }());
+    }
     final osSchedulesSummary = Platform.isIOS || Platform.isAndroid;
     Future<void> armOsSummary() => armOsDailySummary(
         dao: dao,
@@ -691,6 +709,7 @@ class AppServices {
       // build, which scans nothing (core/app_channel.dart).
       photoScanStatus: photoLibraryInBuild ? scanStatus : null,
       retryPhotoScan: photoLibraryInBuild ? retryPhotoScan : null,
+      mealtimeReminders: mealtimeReminders,
     );
     pipeline.bind(photoIntake); // automated watch (deliberate=false)
     // Share sheet (deliberate), each photo held until its AI recipient is

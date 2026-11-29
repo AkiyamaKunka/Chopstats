@@ -1188,12 +1188,16 @@ class LocalStoreDirectoryTests: XCTestCase {
 /// came while it was open was dropped. The test host is the app itself,
 /// so its launch already ran the real call.
 class NotificationCenterDelegateTests: XCTestCase {
+  /// SPIKE BUILD: through the proxy that keeps the mealtime reminder's
+  /// button for itself (MealtimeSpike.swift) and hands everything else to
+  /// the app delegate.
   func testTheAppLaunchMadeTheAppDelegateTheNotificationCentersDelegate() throws {
     let app = try XCTUnwrap(UIApplication.shared.delegate as? AppDelegate)
     let center = try XCTUnwrap(
       UNUserNotificationCenter.current().delegate,
       "nobody hears taps or cards that come while the app is open")
-    XCTAssertTrue(center === app)
+    XCTAssertTrue(center === AppDelegate.notificationProxy)
+    XCTAssertTrue(AppDelegate.notificationProxy.next === app)
   }
 
   /// What the plugin needs from it: the FlutterAppDelegate's two
@@ -2962,7 +2966,8 @@ final class HeadlessScanRunnerTests: XCTestCase {
     let engine = rig.engines[0]
     XCTAssertEqual(engine.startArguments?.entrypoint, "checkNewPhotosMain")
     XCTAssertEqual(engine.startArguments?.libraryURI, "package:calorie_tracker/ui/intent_scan.dart")
-    XCTAssertEqual(engine.startArguments?.args, [stamp])
+    // SPIKE BUILD: whether the phone is locked as the run starts.
+    XCTAssertEqual(engine.startArguments?.args, [stamp, "locked=0"])
     XCTAssertEqual(engine.startArguments?.channel, "dev.calorietracker/intentscan")
     // The flag a refresh run reads, and the launch stamp, before Dart runs.
     XCTAssertEqual(rig.defaults.string(forKey: HeadlessScanRunner.intentRunDefaultsKey), stamp)
@@ -2999,7 +3004,7 @@ final class HeadlessScanRunnerTests: XCTestCase {
     rig.engines[0].dart("done", doneMap)
     await rig.settle { rig.engines.count == 2 }
     XCTAssertEqual(rig.engines[0].destroyed, 1)
-    XCTAssertEqual(rig.engines[1].startArguments?.args, ["b"])
+    XCTAssertEqual(rig.engines[1].startArguments?.args, ["b", "locked=0"])
     rig.engines[1].dart("done", ["line": "No new photos to check.", "stop": "done"])
     await rig.settle { rig.engines[1].destroyed == 1 }
     if case .answered(let a) = await first.value {
@@ -3504,5 +3509,413 @@ final class CheckNewPhotosHostedTests: XCTestCase {
     XCTAssertNil(defaults.object(forKey: HeadlessScanRunner.intentRunDefaultsKey))
     XCTAssertFalse(runner.busy)
     print("CheckNewPhotosHostedTests: answered in \(String(format: "%.2f", took)) s: \(answer.line)")
+  }
+}
+
+// MARK: - SPIKE BUILD ONLY: the mealtime reminder's Check photos button
+
+/// The mealtime action's world, faked (MealtimeSpike.swift): the app's
+/// state, the lock, a background task whose expiration the test fires, a
+/// run the test answers or holds, the card's post, the log, and timers.
+@MainActor
+private final class ReminderRig {
+  var now = Date(timeIntervalSince1970: 1_800_000_000)
+  var state: UIApplication.State = .background
+  var protected = false
+  var refuseTask = false
+  var begun = 0
+  var ended: [UIBackgroundTaskIdentifier] = []
+  var expiration: (() -> Void)?
+  var runs: [(started: Date, stamp: String)] = []
+  var step: (([String: Any]) -> Void)?
+  var answer: HeadlessScanRunner.Result = .answered(
+    .init(meals: 1, stop: "done", line: "Logged 1 meal.", card: "Lunch logged: 650 kcal"))
+  var holdRun = false
+  var gate: CheckedContinuation<HeadlessScanRunner.Result, Never>?
+  var cancels = 0
+  var posts: [(id: String, body: String)] = []
+  var postAnswers = true
+  var saved: [[String: Any]] = []
+  var timers: [(at: Date, work: @MainActor () -> Void)] = []
+  var hold: TimeInterval = 60
+
+  var env: MealtimeAction.Environment {
+    MealtimeAction.Environment(
+      appState: { MainActor.assumeIsolated { self.state } },
+      protectedDataAvailable: { MainActor.assumeIsolated { self.protected } },
+      now: { MainActor.assumeIsolated { self.now } },
+      processStart: { MainActor.assumeIsolated { self.now.addingTimeInterval(-0.8) } },
+      appEngineStarted: { false },
+      beginBackgroundTask: { expiration in
+        MainActor.assumeIsolated {
+          self.begun += 1
+          self.expiration = expiration
+          return self.refuseTask ? .invalid : UIBackgroundTaskIdentifier(rawValue: 42)
+        }
+      },
+      endBackgroundTask: { id in MainActor.assumeIsolated { self.ended.append(id) } },
+      run: { started, stamp, step in
+        await MainActor.run {
+          self.runs.append((started, stamp))
+          self.step = step
+        }
+        let hold = await MainActor.run { self.holdRun }
+        if hold {
+          return await withCheckedContinuation { c in
+            MainActor.assumeIsolated { self.gate = c }
+          }
+        }
+        return await MainActor.run { self.answer }
+      },
+      cancelRun: {
+        MainActor.assumeIsolated {
+          self.cancels += 1
+          if let g = self.gate {
+            self.gate = nil
+            g.resume(returning: .cancelled)
+          }
+        }
+      },
+      post: { id, body, done in
+        MainActor.assumeIsolated {
+          self.posts.append((id, body))
+          if self.postAnswers { done(nil) }
+        }
+      },
+      line: { line in
+        switch line {
+        case .outOfTime: return "The check ran out of time. Open Chopstats to check new photos."
+        default: return line.rawValue
+        }
+      },
+      save: { entry in MainActor.assumeIsolated { self.saved.append(entry) } },
+      after: { delay, work in
+        MainActor.assumeIsolated { self.timers.append((self.now.addingTimeInterval(max(0, delay)), work)) }
+      },
+      hold: hold,
+      postTimeout: 3)
+  }
+
+  var last: [String: Any] { saved.last ?? [:] }
+
+  func fireDue() {
+    while let i = timers.firstIndex(where: { $0.at <= now }) {
+      let t = timers.remove(at: i)
+      t.work()
+    }
+  }
+
+  func settle(_ done: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+    for _ in 0..<200 {
+      if done() { return }
+      fireDue()
+      await Task.yield()
+    }
+    XCTFail("did not settle", file: file, line: line)
+  }
+}
+
+@MainActor
+final class MealtimeActionTests: XCTestCase {
+  private func response(_ action: String = MealtimeSpike.actionId, id: String = "920123",
+                        result: Bool = false) -> MealtimeAction.Response {
+    .init(action: action, requestId: id, resultCard: result)
+  }
+
+  func testTheNamesAreDarts() {
+    XCTAssertEqual(MealtimeSpike.categoryId, "MEALTIME")
+    XCTAssertEqual(MealtimeSpike.actionId, "CHECK_PHOTOS")
+    XCTAssertEqual(MealtimeSpike.channelName, "dev.calorietracker/mealtime")
+    XCTAssertEqual(MealtimeSpike.logDefaultsKey, "flutter.spike.reminder_log_v1")
+    XCTAssertEqual(MealtimeSpike.refreshLockDefaultsKey, "flutter.background.native_locked")
+  }
+
+  /// One button, in the background, with no unlock first.
+  func testTheCategoryHasOneBackgroundActionWithNoUnlock() {
+    let c = MealtimeSpike.category(actionTitle: "Check photos")
+    XCTAssertEqual(c.identifier, "MEALTIME")
+    XCTAssertEqual(c.actions.map(\.identifier), ["CHECK_PHOTOS"])
+    XCTAssertEqual(c.actions.first?.title, "Check photos")
+    let options = c.actions.first?.options ?? []
+    XCTAssertFalse(options.contains(.foreground))
+    XCTAssertFalse(options.contains(.authenticationRequired))
+    XCTAssertFalse(options.contains(.destructive))
+    XCTAssertEqual(MealtimeSpike.localized("mealtimeCheckPhotos", language: "en"), "Check photos")
+    XCTAssertEqual(MealtimeSpike.localized("mealtimeCheckPhotos", language: "zh"), "检查照片")
+  }
+
+  /// The launch registered it, and Dart registered none over it.
+  func testTheLaunchRegisteredTheCategory() async {
+    let categories = await withCheckedContinuation { c in
+      UNUserNotificationCenter.current().getNotificationCategories { c.resume(returning: $0) }
+    }
+    XCTAssertEqual(categories.map(\.identifier), ["MEALTIME"])
+    XCTAssertEqual(categories.first?.actions.map(\.identifier), ["CHECK_PHOTOS"])
+  }
+
+  func testOnlyTheButtonRunsAndOnlyOurOwnCardsStayHere() {
+    XCTAssertEqual(MealtimeAction.decide(response()), .run)
+    XCTAssertEqual(MealtimeAction.decide(response(result: true)), .run, "Check photos again on a result card")
+    XCTAssertEqual(
+      MealtimeAction.decide(response(UNNotificationDefaultActionIdentifier)), .forward,
+      "a tap on the reminder itself is the plugin's")
+    XCTAssertEqual(
+      MealtimeAction.decide(response(UNNotificationDefaultActionIdentifier, result: true)),
+      .completeOnly, "the plugin knows only its own cards and would never complete it")
+    XCTAssertEqual(
+      MealtimeAction.decide(response(UNNotificationDismissActionIdentifier, result: true)),
+      .completeOnly)
+    XCTAssertEqual(MealtimeAction.decide(response("SOMETHING_ELSE")), .forward)
+    XCTAssertEqual(MealtimeAction.decide(response(UNNotificationDefaultActionIdentifier, id: "101")), .forward)
+  }
+
+  /// The open app checks photos itself: nothing runs, no task, one
+  /// completion, and the tap is still logged.
+  func testWithTheAppOnScreenNothingRunsAndItCompletesOnce() async {
+    let rig = ReminderRig()
+    rig.state = .active
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response()) { completions += 1 }
+    await rig.settle { completions == 1 }
+    for _ in 0..<5 { await Task.yield() }
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(rig.begun, 0)
+    XCTAssertTrue(rig.runs.isEmpty)
+    XCTAssertTrue(rig.posts.isEmpty)
+    XCTAssertEqual(rig.last["run"] as? String, "app_on_screen")
+    XCTAssertEqual(rig.last["state"] as? String, "active")
+  }
+
+  /// The run answers: the card under the reminder's identifier with Dart's
+  /// card line, one completion, and the task ended once, after the hold.
+  func testAnAnsweredRunReplacesTheCardCompletesOnceAndEndsTheTaskAfterTheHold() async {
+    let rig = ReminderRig()
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response(id: "920123")) { completions += 1 }
+    await rig.settle { rig.step != nil }
+    XCTAssertEqual(rig.begun, 1)
+    XCTAssertEqual(rig.runs.count, 1)
+    XCTAssertEqual(rig.runs[0].stamp, CheckNewPhotos.launchStamp(rig.now))
+    rig.step?(["event": "dart_start", "at": "x"])
+    rig.step?(["event": "photo_end", "verdict": "saved", "ms": 11000])
+    await rig.settle { completions == 1 }
+    XCTAssertEqual(rig.posts.map(\.id), ["920123"])
+    XCTAssertEqual(rig.posts.map(\.body), ["Lunch logged: 650 kcal"])
+    XCTAssertTrue(rig.ended.isEmpty, "held to see when iOS would end it")
+    rig.now = rig.now.addingTimeInterval(61)
+    rig.fireDue()
+    XCTAssertEqual(rig.ended, [UIBackgroundTaskIdentifier(rawValue: 42)])
+    rig.expiration?()  // too late: changes nothing
+    XCTAssertEqual(rig.ended.count, 1)
+    XCTAssertEqual(completions, 1)
+    let e = rig.last
+    XCTAssertEqual(e["locked"] as? Bool, true)
+    XCTAssertEqual(e["bg_task"] as? Bool, true)
+    XCTAssertEqual(e["run"] as? String, "answered")
+    XCTAssertEqual(e["meals"] as? Int, 1)
+    XCTAssertEqual(e["line"] as? String, "Lunch logged: 650 kcal")
+    XCTAssertEqual(e["process_ms"] as? Int, 800)
+    XCTAssertEqual((e["steps"] as? [[String: Any]])?.count, 2)
+    XCTAssertNotNil(e["posted"])
+    XCTAssertNotNil(e["completed"])
+    XCTAssertNotNil(e["ended"])
+  }
+
+  /// iOS ends the task while the run goes: the run is stopped at once, a
+  /// card says the check ran out of time, the handler is completed and the
+  /// task ended before the expiration handler returns; the run's late
+  /// answer changes nothing.
+  func testExpirationMidRunStopsItCompletesOnceAndEndsTheTaskAtOnce() async {
+    let rig = ReminderRig()
+    rig.holdRun = true
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response(id: "920124")) { completions += 1 }
+    await rig.settle { rig.gate != nil }
+    rig.now = rig.now.addingTimeInterval(29)
+    rig.expiration?()
+    XCTAssertEqual(rig.cancels, 1)
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(rig.ended, [UIBackgroundTaskIdentifier(rawValue: 42)])
+    XCTAssertEqual(rig.posts.map(\.body), ["The check ran out of time. Open Chopstats to check new photos."])
+    await rig.settle { rig.last["late_run"] != nil }
+    XCTAssertEqual(rig.last["late_run"] as? String, "cancelled")
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(rig.posts.count, 1)
+    XCTAssertEqual(rig.ended.count, 1)
+    XCTAssertNotNil(rig.last["expired"])
+  }
+
+  /// A post iOS never answers: completed at the timeout anyway, once.
+  func testACardPostThatNeverAnswersCompletesAtTheTimeout() async {
+    let rig = ReminderRig()
+    rig.postAnswers = false
+    rig.hold = 0
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response()) { completions += 1 }
+    await rig.settle { rig.posts.count == 1 }
+    XCTAssertEqual(completions, 0)
+    rig.now = rig.now.addingTimeInterval(3)
+    rig.fireDue()
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(rig.ended.count, 1)
+    XCTAssertEqual(rig.last["post_error"] as? String, "timeout")
+  }
+
+  /// No background task granted: the run still goes, it completes once,
+  /// and no task is ended that was never begun.
+  func testARefusedTaskStillRunsAndNeverEndsATask() async {
+    let rig = ReminderRig()
+    rig.refuseTask = true
+    rig.hold = 0
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response()) { completions += 1 }
+    await rig.settle { completions == 1 }
+    XCTAssertEqual(rig.runs.count, 1)
+    XCTAssertTrue(rig.ended.isEmpty)
+    XCTAssertEqual(rig.saved.first?["bg_task"] as? Bool, false)
+  }
+
+  /// Every way the runner ends has a card line.
+  func testEveryRunnerEndHasACardLine() {
+    let rig = ReminderRig()
+    let action = MealtimeAction(rig.env)
+    XCTAssertEqual(action.cardLine(.answered(.init(line: "L"))), "L")
+    XCTAssertEqual(action.cardLine(.answered(.init(line: "L", card: "C"))), "C")
+    XCTAssertEqual(action.cardLine(.busy), "checkPhotosBusy")
+    XCTAssertEqual(action.cardLine(.notStarted), "checkPhotosNotStarted")
+    XCTAssertEqual(action.cardLine(.failed), "checkPhotosError")
+    XCTAssertEqual(action.cardLine(.cancelled), action.cardLine(.timedOut))
+  }
+
+  /// The log keeps one entry per tap, newest first, replaced in place.
+  func testTheLogReplacesAnEntryInPlaceNewestFirst() throws {
+    let suite = "MealtimeLog.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    MealtimeSpike.save(["id": "a", "run": "x"], defaults: defaults)
+    MealtimeSpike.save(["id": "b"], defaults: defaults)
+    MealtimeSpike.save(["id": "a", "run": "answered", "steps": [["event": "dart_start"]]], defaults: defaults)
+    let raw = try XCTUnwrap(defaults.string(forKey: MealtimeSpike.logDefaultsKey))
+    let list = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]])
+    XCTAssertEqual(list.map { $0["id"] as? String }, ["a", "b"])
+    XCTAssertEqual(list.first?["run"] as? String, "answered")
+    MealtimeSpike.stampRefreshLock(stamp: "s", locked: true, defaults: defaults)
+    XCTAssertEqual(defaults.string(forKey: MealtimeSpike.refreshLockDefaultsKey), "s|1")
+  }
+}
+
+/// The runner hands Dart the trigger and the lock state, hears its spike
+/// steps, and can end the run going at once.
+@MainActor
+final class HeadlessScanRunnerSpikeTests: XCTestCase {
+  func testAReminderRunTellsDartItsTriggerAndTheLockAndHearsItsSteps() async {
+    let rig = RunnerRig()
+    var env = rig.env
+    env.protectedDataAvailable = { false }
+    let runner = HeadlessScanRunner(env)
+    var steps: [[String: Any]] = []
+    let task = Task {
+      await runner.request(started: rig.now, stamp: "s", trigger: "reminder") { steps.append($0) }
+    }
+    await rig.settle { rig.engines.count == 1 }
+    XCTAssertEqual(rig.engines[0].startArguments?.args, ["s", "trigger=reminder", "locked=1"])
+    XCTAssertNil(rig.engines[0].dart("spike", ["event": "dart_start"]))
+    XCTAssertEqual(steps.first?["event"] as? String, "dart_start")
+    var map = doneMap
+    map["card"] = "Lunch logged: 650 kcal"
+    rig.engines[0].dart("done", map)
+    let result = await task.value
+    if case .answered(let a) = result {
+      XCTAssertEqual(a.card, "Lunch logged: 650 kcal")
+    } else {
+      XCTFail("answered")
+    }
+  }
+
+  func testCancelCurrentEndsTheRunAtOnce() async {
+    let rig = RunnerRig()
+    let runner = HeadlessScanRunner(rig.env)
+    let task = Task { await runner.request(started: rig.now, stamp: "s", trigger: "reminder") }
+    await rig.settle { rig.engines.count == 1 }
+    runner.cancelCurrent()
+    XCTAssertEqual(rig.engines[0].destroyed, 1, "destroyed before cancelCurrent returns")
+    let result = await task.value
+    XCTAssertEqual(result, .cancelled)
+    XCTAssertFalse(runner.busy)
+    runner.cancelCurrent()  // nothing going: nothing happens
+  }
+}
+
+/// The real reminder path in the host app, in a guard state that sends
+/// nothing (Watch Camera Roll off): the real runner and Dart, with the
+/// background task, the card and the log faked.
+final class MealtimeActionHostedTests: XCTestCase {
+  @MainActor
+  func testTheRealRunAnswersTheCardLineAndLeavesAReminderEntry() async throws {
+    let defaults = UserDefaults.standard
+    let settings: [String: Any] = [
+      "flutter.settings.watcher_enabled": false, "flutter.settings.summary_enabled": false,
+    ]
+    let kept = settings.keys.map { ($0, defaults.object(forKey: $0)) }
+    for (key, value) in settings { defaults.set(value, forKey: key) }
+    defer {
+      for (key, value) in kept {
+        if let value = value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+      }
+    }
+    let runner = HeadlessScanRunner(.live)
+    var env = MealtimeAction.Environment.live
+    env.appState = { .background }
+    var posts: [(String, String)] = []
+    var saved: [[String: Any]] = []
+    var ended = 0
+    env.beginBackgroundTask = { _ in UIBackgroundTaskIdentifier(rawValue: 9) }
+    env.endBackgroundTask = { _ in ended += 1 }
+    env.run = { started, stamp, step in
+      await runner.request(started: started, stamp: stamp, trigger: "reminder", onSpike: step)
+    }
+    env.cancelRun = { runner.cancelCurrent() }
+    env.post = { id, body, done in
+      posts.append((id, body))
+      done(nil)
+    }
+    env.save = { saved.append($0) }
+    env.hold = 0
+    let action = MealtimeAction(env)
+    var completions = 0
+    let began = Date()
+    action.handle(.init(action: MealtimeSpike.actionId, requestId: "920777", resultCard: false)) {
+      completions += 1
+    }
+    for _ in 0..<300 where completions == 0 {
+      try await Task.sleep(nanoseconds: 100_000_000)
+    }
+    XCTAssertEqual(completions, 1)
+    XCTAssertEqual(ended, 1)
+    XCTAssertEqual(posts.map(\.0), ["920777"])
+    XCTAssertTrue(
+      [
+        "Watch Camera Roll is off in Chopstats, so no photo was checked.",
+        "筷拍的「监控相册」已关闭，没有检查照片。",
+      ].contains(posts.first?.1 ?? ""), posts.first?.1 ?? "")
+    let entry = try XCTUnwrap(saved.last)
+    XCTAssertEqual(entry["run"] as? String, "answered")
+    XCTAssertEqual(entry["stop"] as? String, "watcher_off")
+    let events = (entry["steps"] as? [[String: Any]])?.compactMap { $0["event"] as? String } ?? []
+    XCTAssertEqual(events.first, "dart_start")
+    XCTAssertEqual(events.last, "run_end")
+    let raw = try XCTUnwrap(defaults.string(forKey: "flutter.background.runs_v1"))
+    let list = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]])
+    let newest = try XCTUnwrap(list.first)
+    XCTAssertEqual(newest["trigger"] as? String, "reminder")
+    XCTAssertEqual(newest["stop"] as? String, "watcher_off")
+    XCTAssertNotNil(newest["locked"] as? Bool, "the lock state at the run's start")
+    print("MealtimeActionHostedTests: answered in \(String(format: "%.2f", Date().timeIntervalSince(began))) s: \(posts.first?.1 ?? "")")
   }
 }

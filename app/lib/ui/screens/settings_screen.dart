@@ -27,6 +27,7 @@ import '../../services/photo/coverage.dart';
 import '../../services/photo/shortcuts_runs.dart'
     show CheckPhotosAction, ShortcutsStatus;
 import '../../services/photo/photo_library.dart';
+import '../../services/report/mealtime_reminders.dart' show MealtimeReminders;
 import '../../services/report/notification_permission.dart';
 import '../ai_consent.dart';
 import '../photo_pipeline.dart';
@@ -50,6 +51,7 @@ import 'settings/settings_kit.dart' show showChoiceSheet;
 import 'coverage_screen.dart';
 import 'meal_editor_screen.dart';
 import 'settings/data_section.dart';
+import 'settings/mealtime_reminders_section.dart';
 import 'settings/profile_page.dart';
 import 'settings/provider_page.dart';
 import 'settings/restaurant_section.dart';
@@ -169,6 +171,10 @@ class SettingsScreen extends StatefulWidget {
   /// After an import added rows (the screens reload, thumbnails refetch).
   final VoidCallback? onImported;
 
+  /// SPIKE BUILD ONLY (iPhone): the "Mealtime reminders (test)" group,
+  /// right after Photos. Null hides it (Android, tests).
+  final MealtimeReminders? mealtimeReminders;
+
   const SettingsScreen({
     super.key,
     required this.settings,
@@ -198,6 +204,7 @@ class SettingsScreen extends StatefulWidget {
     this.cloudBackup,
     this.androidBackupNote = false,
     this.onImported,
+    this.mealtimeReminders,
   });
 
   @override
@@ -705,6 +712,11 @@ class _SettingsScreenState extends State<SettingsScreen>
           SliverList.list(children: [
             ..._aiSection(theme),
             ..._photoSection(theme),
+            if (widget.mealtimeReminders != null)
+              MealtimeRemindersSection(
+                key: const ValueKey('mealtimeRemindersSection'),
+                reminders: widget.mealtimeReminders!,
+              ),
             if (widget.restaurantAssist != null)
               RestaurantAssistSection(
                 // The list matches unkeyed rows by place: keyed, the group

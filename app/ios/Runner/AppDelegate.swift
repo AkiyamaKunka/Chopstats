@@ -10,6 +10,12 @@ import workmanager_apple
   /// launches identifiers registered before didFinishLaunching returns.
   static let photoBackfillIdentifier = "calorietracker.photo.backfill.periodic"
 
+  /// SPIKE BUILD: the notification center's delegate, which hands
+  /// everything but the mealtime reminder's button on to this app delegate
+  /// (MealtimeSpike.swift). Held here: the center holds its delegate
+  /// weakly.
+  static let notificationProxy = NotificationCenterProxy()
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -26,14 +32,29 @@ import workmanager_apple
     // came while the app was open was dropped: not shown, not kept in
     // Notification Center (simulator, 2026-11-28). Set before launching
     // finishes, or the tap that launched the app can reach no one.
-    UNUserNotificationCenter.current().delegate = self
+    // SPIKE BUILD (2026-11-29): through the proxy, which keeps the
+    // mealtime reminder's Check photos button for itself and hands every
+    // other response, and every card that comes while the app is open, to
+    // this app delegate as before (MealtimeSpike.swift). The button's
+    // category is registered here too, before launching finishes: a tap
+    // that launched the app needs it.
+    AppDelegate.notificationProxy.next = self
+    UNUserNotificationCenter.current().delegate = AppDelegate.notificationProxy
+    MealtimeSpike.registerCategory(language: CheckNewPhotos.appLanguage(.standard))
     // The background run gets its own Flutter engine; it needs the same
     // plugins (photo library, database, notifications, HTTP) registered.
     // workmanager calls this right after it creates and starts that engine,
     // before Dart's task runs: the earliest moment the run's clock can
     // start from here.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
-      AppDelegate.stampBackgroundLaunch()
+      let stamp = AppDelegate.stampBackgroundLaunch()
+      // SPIKE BUILD: whether the phone is locked as this refresh run
+      // starts, beside its stamp (background_glue.dart
+      // lockedFromNativeStamp).
+      MainActor.assumeIsolated {
+        MealtimeSpike.stampRefreshLock(
+          stamp: stamp, locked: !UIApplication.shared.isProtectedDataAvailable)
+      }
       // A refresh engine exists from now on: the Check new photos action
       // waits for its run, or says one is going (HeadlessScanRunner.swift).
       // On the main thread, where workmanager creates its engines.
@@ -50,6 +71,9 @@ import workmanager_apple
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    // SPIKE BUILD: the spike log says whether the UI's engine had started
+    // in the process a reminder's tap came to.
+    MealtimeSpike.appEngineStarted = true
     AppDelegate.registerEnginePlugins(with: engineBridge.pluginRegistry)
   }
 
@@ -79,12 +103,15 @@ import workmanager_apple
   /// from its entry into Dart. The stamp still lands before that run's
   /// Dart reads it: executeTask is sent after this callback. UTC ISO 8601
   /// with milliseconds, which Dart's DateTime.parse reads.
+  @discardableResult
   static func stampBackgroundLaunch(
     _ defaults: UserDefaults = .standard, now: Date = Date()
-  ) {
+  ) -> String {
     let format = ISO8601DateFormatter()
     format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    defaults.set(format.string(from: now), forKey: backgroundLaunchDefaultsKey)
+    let stamp = format.string(from: now)
+    defaults.set(stamp, forKey: backgroundLaunchDefaultsKey)
+    return stamp
   }
 
   /// MUST equal localStoreDirName (lib/services/local_store.dart).
@@ -152,6 +179,10 @@ import workmanager_apple
     }
     if let registrar = registry.registrar(forPlugin: "CheckNewPhotosPlugin") {
       CheckNewPhotosPlugin.register(with: registrar)
+    }
+    // SPIKE BUILD: the mealtime reminder's category (MealtimeSpike.swift).
+    if let registrar = registry.registrar(forPlugin: "MealtimeSpikePlugin") {
+      MealtimeSpikePlugin.register(with: registrar)
     }
   }
 }

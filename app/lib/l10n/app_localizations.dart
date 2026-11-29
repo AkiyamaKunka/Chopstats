@@ -6609,6 +6609,216 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You can also run {action} yourself: ask Siri, \"Check new photos in Chopstats\", search for it in Spotlight, or set it as the Action button\'s shortcut. It runs while Chopstats is in the background; while Chopstats is open, it checks photos itself. Each run has about 30 seconds, as a background turn does: usually one photo on your own server.'**
   String shortcutsMoreFooter(String action);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The mealtime reminder card's text (iPhone). Fixed when it is armed: iOS runs no app code when a scheduled card shows. 'Check photos' is the card's button (reminderActionCheckPhotos).
+  ///
+  /// In en, this message translates to:
+  /// **'Took a photo of your meal? Tap Check photos to log it.'**
+  String get reminderBody;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The mealtime reminder card's one button (iPhone): checks new photos without opening the app. iOS shows the copy in ios/Runner/<lang>.lproj/Localizable.strings (key mealtimeCheckPhotos); a test keeps them equal.
+  ///
+  /// In en, this message translates to:
+  /// **'Check photos'**
+  String get reminderActionCheckPhotos;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The card that replaces a mealtime reminder after its button logged one meal. slot is the meal photo's time of day.
+  ///
+  /// In en, this message translates to:
+  /// **'{slot, select, breakfast{Breakfast logged} lunch{Lunch logged} dinner{Dinner logged} other{Meal logged}}: {kcal} kcal'**
+  String reminderLoggedOne(String slot, String kcal);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The card that replaces a mealtime reminder after its button logged several meals; kcal is their total.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} meals logged: {kcal} kcal'**
+  String reminderLoggedMany(int count, String kcal);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). After a meal logged on the result card (joined with reminderJoin): new photos the check could not get to.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 more photo waiting} other{{count} more photos waiting}}'**
+  String reminderMoreWaiting(int count);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The result card when the check logged nothing and new photos still wait; the card has the button again.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo waiting. Tap Check photos again.} other{{count} photos waiting. Tap Check photos again.}}'**
+  String reminderStillWaiting(int count);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The result card when the check found no new meal and left no photo waiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing new to log'**
+  String get reminderNothingNew;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Between the parts of a result card line.
+  ///
+  /// In en, this message translates to:
+  /// **' · '**
+  String get reminderJoin;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Settings, iPhone, test build only: the header of the mealtime reminders group, right after Photos.
+  ///
+  /// In en, this message translates to:
+  /// **'Mealtime reminders (test)'**
+  String get reminderSectionTitle;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The group's on/off switch (off by default).
+  ///
+  /// In en, this message translates to:
+  /// **'Mealtime reminders'**
+  String get reminderToggle;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The first reminder's time row (13:30 by default).
+  ///
+  /// In en, this message translates to:
+  /// **'First reminder'**
+  String get reminderTime1;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The second reminder's time row (20:00 by default).
+  ///
+  /// In en, this message translates to:
+  /// **'Second reminder'**
+  String get reminderTime2;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). A row that arms one reminder card a minute from now.
+  ///
+  /// In en, this message translates to:
+  /// **'Send a test reminder in 1 minute'**
+  String get reminderSendTest;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Snackbar after the test row. time is the clock time.
+  ///
+  /// In en, this message translates to:
+  /// **'A test reminder comes at {time}. Leave Chopstats before then. On the card, touch and hold, then tap Check photos.'**
+  String reminderTestSent(String time);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The group's footer. The names are the app's own: settingsRowAiProvider, testProvider, diagSpikeLogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Test build only. At each time a card comes with a Check photos button. The button checks new photos without opening Chopstats, then the card says what happened. Each tap is recorded in Spike log, at the end of Settings › AI Provider › Test This Provider.'**
+  String get reminderSectionFooter;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans, under a scan's time: the Check photos button on a mealtime reminder started this scan.
+  ///
+  /// In en, this message translates to:
+  /// **'Started by a mealtime reminder'**
+  String get diagBgRunByReminder;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: a timed background download woke the app and started this scan.
+  ///
+  /// In en, this message translates to:
+  /// **'Started by a timed wake'**
+  String get diagBgRunByWake;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: whether the phone was locked when the scan started (iOS: protected data not available).
+  ///
+  /// In en, this message translates to:
+  /// **'{locked, select, true{Phone locked at start} other{Phone unlocked at start}}'**
+  String diagBgRunLocked(String locked);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics › Recent background scans: how reading the newest photo went, in a technical form ('ok, 143 ms', 'error:…').
+  ///
+  /// In en, this message translates to:
+  /// **'Newest photo read: {result}'**
+  String diagBgRunPhotoRead(String result);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics, iPhone, test build only: the title of the section that lists the taps of Check photos on mealtime reminders.
+  ///
+  /// In en, this message translates to:
+  /// **'Spike log'**
+  String get diagSpikeLogTitle;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The section's intro. The lines under it are a technical log, in English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'Test build: each tap of Check photos on a mealtime reminder, newest first, with the times this phone saw. The lines are in English.'**
+  String get diagSpikeLogIntro;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The section when nothing was tapped yet.
+  ///
+  /// In en, this message translates to:
+  /// **'No taps yet.'**
+  String get diagSpikeLogNone;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Diagnostics, iPhone, test build only: the title of the on-phone food check survey.
+  ///
+  /// In en, this message translates to:
+  /// **'Food-score survey'**
+  String get diagSurveyTitle;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey's intro.
+  ///
+  /// In en, this message translates to:
+  /// **'Test build: scores each camera photo of the last 7 days with the food check on this phone, and compares the scores with what was logged. Nothing is sent.'**
+  String get diagSurveyIntro;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The button that runs the survey.
+  ///
+  /// In en, this message translates to:
+  /// **'Score my last 7 days of camera photos (nothing is sent)'**
+  String get diagSurveyButton;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). While the survey runs.
+  ///
+  /// In en, this message translates to:
+  /// **'Scoring {done} of {total}…'**
+  String diagSurveyProgress(int done, int total);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey's first summary line. 'not known': photos the app never gave a verdict, failed, or whose meal was deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{total} camera photos: {meals} meals, {notFood} not food, {unknown} not known'**
+  String diagSurveyCounts(int total, int meals, int notFood, int unknown);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey: photos not counted above.
+  ///
+  /// In en, this message translates to:
+  /// **'Left out: {screenshots} screenshots, {glasses} glasses photos, {failed} that could not be scored'**
+  String diagSurveyLeftOut(int screenshots, int glasses, int failed);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey: the highest threshold that would skip no meal, and what it would save.
+  ///
+  /// In en, this message translates to:
+  /// **'Lowest meal score {score}: skipping photos below it would skip {skipped} of {notFood} not-food photos and no meal.'**
+  String diagSurveyThreshold(String score, int skipped, int notFood);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey when none of the photos was a meal.
+  ///
+  /// In en, this message translates to:
+  /// **'No meal among them, so no threshold can be judged yet.'**
+  String get diagSurveyNoMeal;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey: how long the on-phone food check took per photo.
+  ///
+  /// In en, this message translates to:
+  /// **'Food check: {mean} ms on average, {max} ms at most'**
+  String diagSurveyTiming(int mean, int max);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey's score table, one line per score range.
+  ///
+  /// In en, this message translates to:
+  /// **'{range}: {meals} meals · {notFood} not food · {unknown} not known'**
+  String diagSurveyBucket(String range, int meals, int notFood, int unknown);
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). Shares the survey's scores as a CSV file: dates, scores, times and a hash per photo, no photo and no name.
+  ///
+  /// In en, this message translates to:
+  /// **'Share the scores'**
+  String get diagSurveyShare;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The shared file's subject.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats food scores'**
+  String get diagSurveyShareSubject;
+
+  /// SPIKE BUILD ONLY (internal TestFlight test build, never merged). The survey without photo access.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats may not read your photos, so nothing was scored.'**
+  String get diagSurveyNoAccess;
 }
 
 class _AppLocalizationsDelegate

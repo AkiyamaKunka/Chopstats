@@ -4007,4 +4007,148 @@ class AppLocalizationsZh extends AppLocalizations {
   String shortcutsMoreFooter(String action) {
     return '你也可以自己运行「$action」：对 Siri 说「用筷拍检查新照片」，在聚焦搜索里搜索它，或把它设为操作按钮的快捷指令。筷拍在后台时它才会运行；筷拍打开时会自己检查照片。每次运行和后台时间一样只有大约 30 秒，用你自己的服务器时通常只够检查一张照片。';
   }
+
+  @override
+  String get reminderBody => '拍了餐食照片吗？轻点「检查照片」来记录。';
+
+  @override
+  String get reminderActionCheckPhotos => '检查照片';
+
+  @override
+  String reminderLoggedOne(String slot, String kcal) {
+    String _temp0 = intl.Intl.selectLogic(slot, {
+      'breakfast': '早餐已记录',
+      'lunch': '午餐已记录',
+      'dinner': '晚餐已记录',
+      'other': '一餐已记录',
+    });
+    return '$_temp0：$kcal 千卡';
+  }
+
+  @override
+  String reminderLoggedMany(int count, String kcal) {
+    return '已记录 $count 餐：$kcal 千卡';
+  }
+
+  @override
+  String reminderMoreWaiting(int count) {
+    return '还有 $count 张照片待检查';
+  }
+
+  @override
+  String reminderStillWaiting(int count) {
+    return '$count 张照片待检查，请再轻点一次「检查照片」。';
+  }
+
+  @override
+  String get reminderNothingNew => '没有需要记录的新内容';
+
+  @override
+  String get reminderJoin => ' · ';
+
+  @override
+  String get reminderSectionTitle => '饭点提醒（测试）';
+
+  @override
+  String get reminderToggle => '饭点提醒';
+
+  @override
+  String get reminderTime1 => '第一次提醒';
+
+  @override
+  String get reminderTime2 => '第二次提醒';
+
+  @override
+  String get reminderSendTest => '1 分钟后发送一条测试提醒';
+
+  @override
+  String reminderTestSent(String time) {
+    return '测试提醒会在 $time 到达。请在那之前离开筷拍。在卡片上长按，然后轻点「检查照片」。';
+  }
+
+  @override
+  String get reminderSectionFooter =>
+      '仅用于测试版本。每到设定的时间会收到一张带「检查照片」按钮的卡片。这个按钮不打开筷拍就会检查新照片，然后卡片会显示结果。每次轻点都记录在「测试日志」里，位于「设置」›「AI 服务」›「测试当前服务」页面的末尾。';
+
+  @override
+  String get diagBgRunByReminder => '由饭点提醒启动';
+
+  @override
+  String get diagBgRunByWake => '由定时唤醒启动';
+
+  @override
+  String diagBgRunLocked(String locked) {
+    String _temp0 = intl.Intl.selectLogic(locked, {
+      'true': '开始时手机已锁定',
+      'other': '开始时手机未锁定',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String diagBgRunPhotoRead(String result) {
+    return '读取最新照片：$result';
+  }
+
+  @override
+  String get diagSpikeLogTitle => '测试日志';
+
+  @override
+  String get diagSpikeLogIntro =>
+      '测试版本：饭点提醒上每一次轻点「检查照片」的记录，最新的在前，时间为这台手机记下的时间。记录内容为英文。';
+
+  @override
+  String get diagSpikeLogNone => '还没有记录。';
+
+  @override
+  String get diagSurveyTitle => '食物评分测试';
+
+  @override
+  String get diagSurveyIntro =>
+      '测试版本：用这台手机上的食物检查给最近 7 天的每张相机照片打分，并和已记录的内容比较。不会发送任何内容。';
+
+  @override
+  String get diagSurveyButton => '给最近 7 天的相机照片打分（不会发送任何内容）';
+
+  @override
+  String diagSurveyProgress(int done, int total) {
+    return '正在打分：$done/$total…';
+  }
+
+  @override
+  String diagSurveyCounts(int total, int meals, int notFood, int unknown) {
+    return '$total 张相机照片：$meals 张是餐食，$notFood 张不是食物，$unknown 张未知';
+  }
+
+  @override
+  String diagSurveyLeftOut(int screenshots, int glasses, int failed) {
+    return '未计入：$screenshots 张截图，$glasses 张眼镜照片，$failed 张无法打分';
+  }
+
+  @override
+  String diagSurveyThreshold(String score, int skipped, int notFood) {
+    return '餐食照片的最低分是 $score：跳过低于这个分数的照片，会跳过 $notFood 张非食物照片中的 $skipped 张，不会跳过任何一餐。';
+  }
+
+  @override
+  String get diagSurveyNoMeal => '其中没有餐食照片，暂时无法判断分数线。';
+
+  @override
+  String diagSurveyTiming(int mean, int max) {
+    return '食物检查：平均 $mean 毫秒，最长 $max 毫秒';
+  }
+
+  @override
+  String diagSurveyBucket(String range, int meals, int notFood, int unknown) {
+    return '$range：$meals 张餐食 · $notFood 张非食物 · $unknown 张未知';
+  }
+
+  @override
+  String get diagSurveyShare => '分享评分';
+
+  @override
+  String get diagSurveyShareSubject => '筷拍食物评分';
+
+  @override
+  String get diagSurveyNoAccess => '筷拍没有照片访问权限，没有为任何照片打分。';
 }

@@ -20,6 +20,8 @@ import 'package:flutter/material.dart';
 import '../../../core/app_channel.dart'
     show appChannel, photoLibraryInBuild;
 import '../../../core/contracts.dart';
+import '../../../services/photo/food_score_survey.dart' show FoodScoreSurvey;
+import '../../../services/photo/spike_log.dart' show readSpikeLog;
 import '../../ai_consent.dart';
 import '../../diagnostics.dart';
 import '../../format.dart' show isoDate;
@@ -338,6 +340,12 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
                     channel: Platform.isAndroid ? appChannel : null,
                     loadRestaurantLookups:
                         widget.restaurantAssist?.lookupsDiagnostics,
+                    // SPIKE BUILD ONLY (iPhone): the mealtime reminder
+                    // taps and the food-score survey.
+                    loadSpikeLog: Platform.isIOS ? readSpikeLog : null,
+                    survey: Platform.isIOS && widget.dao != null
+                        ? FoodScoreSurvey(dao: widget.dao!)
+                        : null,
                     loadConfidence: widget.dao == null
                         ? null
                         : () async {

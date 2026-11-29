@@ -1670,11 +1670,15 @@ void main() {
       expect(
         _body(_source('lib/ui/intent_scan.dart'),
             'Future<BackgroundRunSummary> _scan('),
+        // SPIKE BUILD: the trigger is the entry point's (the mealtime
+        // reminder's button passes 'reminder'), with the lock state and
+        // the spike log's sink.
         _wired(r'runBackgroundScan\( isIOS: true, '
-            r'trigger: BackgroundTrigger\.shortcuts, '
-            r'nativeLaunch: nativeLaunch, stopOffering: stopOffering\)'),
+            r'trigger: trigger, '
+            r'nativeLaunch: nativeLaunch, stopOffering: stopOffering, '
+            r'lockedAtStart: lockedAtStart, spike: spike\)'),
       );
-      expect(launch(), _wired(r'\n\s*stopOffering: stopOffering\);'));
+      expect(launch(), _wired(r'\n\s*stopOffering: stopOffering,'));
       expect(after(), _wired(r'\n\s*stopOffering: stopOffering,'));
       expect(
         _body(glue(), 'Future<bool> headlessBackfillWith({'),

@@ -131,6 +131,15 @@ abstract final class BackgroundTrigger {
   /// run from Shortcuts, Siri, Spotlight or the Action button. iPhone
   /// only. The trial build of 2026-11-28 wrote the same value.
   static const shortcuts = 'shortcuts';
+
+  /// SPIKE BUILD (2026-11-29, never merged): the Check photos button on a
+  /// mealtime reminder (ios/Runner/MealtimeSpike.swift), tapped while
+  /// Chopstats was not on screen. iPhone only.
+  static const reminder = 'reminder';
+
+  /// SPIKE BUILD: a timed background download woke the app
+  /// (MealtimeSpike.swift, part d). iPhone only.
+  static const wake = 'wake';
 }
 
 class BackgroundRunRecord {
@@ -151,6 +160,8 @@ class BackgroundRunRecord {
     this.watermarkAfter,
     this.bootMs,
     this.trigger = BackgroundTrigger.refresh,
+    this.lockedAtStart,
+    this.photoRead,
   });
 
   /// UTC instants.
@@ -214,6 +225,21 @@ class BackgroundRunRecord {
   /// know. A value this version does not know (a later one's) is kept.
   final String trigger;
 
+  /// SPIKE BUILD (2026-11-29): whether the phone was locked when the run
+  /// started, as iOS said natively at that moment
+  /// (UIApplication.isProtectedDataAvailable false: locked with data
+  /// protection on; HeadlessScanRunner.swift for the action and the
+  /// reminder, AppDelegate.swift for iOS's own refresh). Null: not known
+  /// (Android, a run before this build, a refresh run without a stamp).
+  final bool? lockedAtStart;
+
+  /// SPIKE BUILD: how a read of the newest photo's original went, once the
+  /// run had passed its guards (spike_log.dart probeNewestPhotoRead): 'ok', 'empty' (the
+  /// library listed none), 'no_data' (no bytes came back), 'timeout', or
+  /// `error:<class>` (the error's class, and for a platform error its
+  /// code; never its message). Null: not tried.
+  final String? photoRead;
+
   bool get finished => end != null;
 
   /// [left] with [count] more photos left for [reason].
@@ -242,6 +268,7 @@ class BackgroundRunRecord {
     Map<String, int>? left,
     String? stopReason,
     DateTime? watermarkAfter,
+    String? photoRead,
   }) =>
       BackgroundRunRecord(
         start: start,
@@ -260,6 +287,8 @@ class BackgroundRunRecord {
         watermarkAfter: watermarkAfter ?? this.watermarkAfter,
         bootMs: bootMs,
         trigger: trigger,
+        lockedAtStart: lockedAtStart,
+        photoRead: photoRead ?? this.photoRead,
       );
 
   Map<String, Object?> toJson() => {
@@ -281,6 +310,8 @@ class BackgroundRunRecord {
         if (alreadyLogged > 0) 'known': alreadyLogged,
         if (left.isNotEmpty) 'left': left,
         if (trigger != BackgroundTrigger.refresh) 'trigger': trigger,
+        if (lockedAtStart != null) 'locked': lockedAtStart,
+        if (photoRead != null) 'read': photoRead,
       };
 
   /// Null for an entry that cannot be read (a newer or damaged shape):
@@ -297,6 +328,8 @@ class BackgroundRunRecord {
     final platform = json['platform'];
     final stop = json['stop'];
     final trigger = json['trigger'];
+    final locked = json['locked'];
+    final read = json['read'];
     return BackgroundRunRecord(
       start: start,
       end: instant(json['end']),
@@ -316,6 +349,10 @@ class BackgroundRunRecord {
       trigger: trigger is String && trigger.isNotEmpty && trigger.length <= 24
           ? trigger
           : BackgroundTrigger.refresh,
+      lockedAtStart: locked is bool ? locked : null,
+      photoRead: read is String && read.isNotEmpty && read.length <= 80
+          ? read
+          : null,
     );
   }
 }
@@ -475,7 +512,10 @@ class BackgroundRunRecorder {
   /// the OS stopped (runs never overlap): it is labelled
   /// [BackgroundStop.stoppedBySystem], its step and counts kept, so the
   /// record tells it from a run still going.
-  Future<void> begin({DateTime? watermarkBefore, Duration? bootLead}) async {
+  Future<void> begin(
+      {DateTime? watermarkBefore,
+      Duration? bootLead,
+      bool? lockedAtStart}) async {
     final older =
         decodeBackgroundRuns(_prefs.getString(backgroundRunsPrefsKey));
     final last = older.firstOrNull;
@@ -491,9 +531,15 @@ class BackgroundRunRecorder {
         bootMs: bootLead == null || bootLead <= Duration.zero
             ? null
             : bootLead.inMilliseconds,
-        trigger: trigger);
+        trigger: trigger,
+        lockedAtStart: lockedAtStart);
     await _write();
   }
+
+  /// SPIKE BUILD: how the read of the newest photo went
+  /// ([BackgroundRunRecord.photoRead]).
+  Future<void> photoRead(String result) =>
+      _update((r) => r.copyWith(photoRead: result));
 
   Future<void> stage(BackgroundRunStage stage) => _update(
       (r) => r.stage == BackgroundRunStage.done ? r : r.copyWith(stage: stage));
