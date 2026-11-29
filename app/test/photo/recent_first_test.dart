@@ -10,8 +10,11 @@
 //     rest of the window oldest first;
 //   - the watermark never passes a photo that was not checked, also when
 //     the run is cut after the recent pass, and the next run checks it;
-//   - each image is read and sent at most once per run, and the ledger
-//     answers it in the next;
+//   - the overlap hour behind the watermark is re-read first (step 0), and
+//     only what the ledger answers goes on: never a model call there;
+//   - each image is sent at most once per run, and read once, but for one
+//     step 0 let go (the last pass reads it again); the ledger answers it
+//     in the next run;
 //   - a photo a meal already names is skipped unread, and counted once;
 //   - what the budget turned away is counted once;
 //   - with no photo in the last 15 minutes, or on Android, the order is
@@ -22,6 +25,8 @@ import 'dart:typed_data';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
+import 'package:calorie_tracker/services/photo/scan_status.dart'
+    show PhotoScanStatus;
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
@@ -533,6 +538,129 @@ void main() {
           reason: 'no time for the rest of the hour: that run leaves the '
               'watermark, and the next one tries again');
     });
+
+    // Recheck, 2026-11-28: step 0 sent on every photo at or before the
+    // watermark it met, and its 3 s only keeps a photo from starting, not a
+    // model call already begun. A photo the library got late (a Meta
+    // glasses import, iCloud from another device, AirDrop), dated before
+    // the watermark and unknown to the ledger, took the run's one model
+    // call, and the photo just taken waited for a later run.
+    test('a photo of the overlap hour the ledger does not know is let go '
+        'unsent: the photo just taken is the one sent, and the next run '
+        'checks the other', () async {
+      final r = await rig(watermark: at(12, 5));
+      r.modelTakes = const Duration(milliseconds: 13500);
+      r.readTakes = const Duration(milliseconds: 100);
+      r.analyzer.script[7] = (_) => foodReply('Bagel', 300);
+      r.analyzer.script[2] = (_) => foodReply('Pho', 650);
+      r.library.assets = [
+        r.photo('late', 7, at(12)),
+        r.photo('lunch', 2, at(12, 10)),
+      ];
+      final s = await r.timedRun(at(12, 11));
+      expect(r.offered, ['2'], reason: 'the photo just taken');
+      expect(r.reads, ['late', 'lunch'],
+          reason: 'read once by step 0, for the ledger; no time for it in '
+              'the last pass');
+      expect(r.dao.ledger.containsKey('hash-7'), isFalse,
+          reason: 'nothing reserved or written for it');
+      expect(r.recorder.current!.offered, 1, reason: 'lunch alone');
+      expect(r.recorder.current!.left, {BackgroundLeft.notOffered: 1},
+          reason: 'the last pass met it with no time left, once');
+      expect(r.watermark, at(12, 5),
+          reason: 'in front of the photo the run did not check');
+      expect(checkNewPhotosLine(en, s), 'Logged 1 meal.');
+      // The next run, with no photo of its last 15 minutes: no step 0, and
+      // the last pass checks the late photo first.
+      await r.timedRun(at(12, 30));
+      expect(r.offered, ['7']);
+      expect(r.dao.meals.map((m) => m.analysis['meal_description']),
+          ['Pho', 'Bagel']);
+      expect(r.watermark, at(12, 10));
+    });
+
+    test('with time for both, the last pass meets the photo step 0 let go '
+        'as before, and checks it in the same run', () async {
+      final r = await rig(watermark: at(12, 5));
+      r.modelTakes = const Duration(seconds: 2);
+      r.readTakes = const Duration(milliseconds: 100);
+      r.analyzer.script[2] = (_) => foodReply('Pho', 650);
+      r.library.assets = [
+        r.photo('late', 7, at(12)),
+        r.photo('lunch', 2, at(12, 10)),
+      ];
+      await r.timedRun(at(12, 11));
+      expect(r.offered, ['2', '7'],
+          reason: 'lunch first; the late photo is not held back for the run');
+      expect(r.reads, ['late', 'lunch', 'late']);
+      expect(r.recorder.current!.offered, 2);
+      expect(r.recorder.current!.released, 0);
+      expect(r.watermark, at(12, 10));
+    });
+  });
+
+  // Recheck, 2026-11-28: step 0 hands the sink only the photos its
+  // question says need no model call (the run's pipeline asks the ledger),
+  // and with no question there is no step 0: nothing would keep the model
+  // out of it.
+  test('step 0 hands on only what its question says yes for; a no, a '
+      'throw, or no question at all leaves the photo to the last pass',
+      () async {
+    final library = FakePhotoLibrary();
+    final reads = <String>[];
+    FakeAsset photo(String id, int n, DateTime when) => FakeAsset(
+        id, 'IMG_$id.HEIC', when, Uint8List.fromList([n]),
+        onRead: () => reads.add(id));
+    library.assets = [
+      photo('known', 1, at(11, 50)),
+      photo('late', 2, at(11, 55)),
+      photo('odd', 3, at(11, 58)),
+      photo('lunch', 4, at(12, 10)),
+    ];
+    // Today's row as lunch is sent: what it counts as still to check.
+    int? lunchTotal;
+    Future<List<String>> scan(
+        Future<bool> Function(IntakePhoto photo)? question) async {
+      reads.clear();
+      final status = PhotoScanStatus();
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2,
+          library: library,
+          clock: () => runStart,
+          scanStatus: status);
+      final order = <String>[];
+      intake.attachSink((p, _) async {
+        order.add(p.assetId);
+        if (p.assetId == 'lunch') lunchTotal = status.total;
+        return true;
+      });
+      await intake.backfillScan(
+          since: at(11),
+          recentFirst: RecentFirst(
+              since: runStart.subtract(iosRecentFirstWindow),
+              checkedThrough: at(12),
+              answersWithoutModel: question));
+      return order;
+    }
+
+    final asked = <String>[];
+    expect(
+        await scan((p) async {
+          asked.add(p.assetId);
+          if (p.assetId == 'odd') throw StateError('database is locked');
+          return p.assetId == 'known';
+        }),
+        ['known', 'lunch', 'late', 'odd']);
+    expect(asked, ['known', 'late', 'odd'],
+        reason: 'asked in step 0 only, once each');
+    expect(reads, ['known', 'late', 'odd', 'lunch', 'late', 'odd'],
+        reason: 'what step 0 let go, the last pass reads again');
+    expect(lunchTotal, 3,
+        reason: 'Today\'s row still counts the two step 0 let go, and lunch');
+    expect(await scan(null), ['lunch', 'known', 'late', 'odd'],
+        reason: 'no step 0: the overlap hour comes in the last pass');
+    expect(reads, ['lunch', 'known', 'late', 'odd']);
+    expect(lunchTotal, 4);
   });
 
   // Review, 2026-11-28: the action's line counts the photos still waiting

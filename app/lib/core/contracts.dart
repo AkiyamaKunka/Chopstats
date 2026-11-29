@@ -1015,21 +1015,27 @@ class CaptureMeta {
 /// rest of the window, oldest first, while each background turn had time
 /// for about one photo. A run started by the Check new photos action
 /// right after the Camera closes (and every other iOS run) now offers the
-/// photo just taken first.
+/// photo just taken ahead of the rest of the window, behind only the same
+/// day's photos not checked yet (1, below).
 ///
 /// The recent photos are those taken at or after [since] and after
 /// [checkedThrough], that this session has not handled. Without any, there
 /// is no such pass. With some, the pass offers, in shooting order:
 ///  0. for at most [recheckFor], the listed photos taken at or before
-///     [checkedThrough] that no meal names: the window starts an hour
-///     behind the watermark, and the runs before checked these photos
-///     (all but one that reached the library late), so the ledger answers
-///     each one with no model call. They go first so that the last pass
-///     finds them handled and carries the frontier past them: offered
-///     after the photo just taken, they met a budget that one model call
-///     had used up, were left unread, and held the watermark where it was
-///     for the rest of the day, while every later run read the day's
-///     photos again (review, 2026-11-28);
+///     [checkedThrough] that no meal names, and of those only the ones
+///     whose verdict needs no model call ([answersWithoutModel]): the
+///     window starts an hour behind the watermark, and the runs before
+///     checked these photos, so the ledger answers them. They go first so
+///     that the last pass finds them handled and carries the frontier past
+///     them: offered after the photo just taken, they met a budget that
+///     one model call had used up, were left unread, and held the
+///     watermark where it was for the rest of the day, while every later
+///     run read the day's photos again (review, 2026-11-28). One the ledger
+///     does not know (it reached the library late: a Meta glasses import,
+///     iCloud from another device, AirDrop) is let go unsent, as if step 0
+///     had not listed it, and the last pass meets it as before: sent on
+///     from step 0, it took the run's one model call, and the photo just
+///     taken waited for a later run (recheck, 2026-11-28);
 ///  1. every photo that is not a screenshot, taken after [checkedThrough]
 ///     and no earlier than the start of the oldest recent photo's day (the
 ///     day before, for one taken before 04:00): the automatic leftover
@@ -1047,7 +1053,8 @@ class RecentFirst {
   const RecentFirst(
       {required this.since,
       this.checkedThrough,
-      this.recheckFor = recentFirstRecheckFor});
+      this.recheckFor = recentFirstRecheckFor,
+      this.answersWithoutModel});
 
   /// The scan's start, less the window (ui/background_glue.dart
   /// iosRecentFirstWindow).
@@ -1060,12 +1067,29 @@ class RecentFirst {
   final DateTime? checkedThrough;
 
   /// How long step 0 may take, from its first photo. One of these photos
-  /// is a read, a hash and a ledger lookup, under a second; a dense hour
-  /// of them (a burst of screenshots, originals in iCloud) would hold the
-  /// photo just taken past the time a model call needs before the run's
-  /// deadline. What step 0 has no time for waits for the last pass, as
-  /// before: that run's watermark stays put, and the next run tries again.
+  /// is a read, a hash and a ledger lookup, under a second, and never a
+  /// model call ([answersWithoutModel]); a dense hour of them (a burst of
+  /// screenshots, originals in iCloud) would hold the photo just taken
+  /// past the time a model call needs before the run's deadline. What step
+  /// 0 has no time for waits for the last pass, as before: that run's
+  /// watermark stays put, and the next run tries again.
   final Duration recheckFor;
+
+  /// Step 0's question about each photo it read, before the photo goes on
+  /// to the sink: whether its verdict needs no model call (drainBackfill
+  /// asks its pipeline, PhotoPipeline.answersWithoutModel). No, or a
+  /// throw: the photo is let go unsent and unoffered, and the last pass
+  /// meets it as before. Null: no step 0, since nothing would keep the
+  /// model out of it.
+  final Future<bool> Function(IntakePhoto photo)? answersWithoutModel;
+
+  /// This pass, with step 0 asking [gate] ([answersWithoutModel]).
+  RecentFirst answeredBy(Future<bool> Function(IntakePhoto photo) gate) =>
+      RecentFirst(
+          since: since,
+          checkedThrough: checkedThrough,
+          recheckFor: recheckFor,
+          answersWithoutModel: gate);
 }
 
 /// [RecentFirst.recheckFor] in the background run.
@@ -1126,8 +1150,9 @@ abstract class PhotoIntake {
   ///
   /// [recentFirst] (every iOS background run, 2026-11-28): the photos taken
   /// just before the scan go first, in shooting order, behind a short
-  /// re-check of the photos at or before the watermark, then the usual
-  /// oldest-first pass; see [RecentFirst] for which photos and why. Like
+  /// re-check of the photos at or before the watermark that the ledger
+  /// answers with no model call, then the usual oldest-first pass; see
+  /// [RecentFirst] for which photos and why. Like
   /// the newest-day pass it reports no frontier, each photo is offered at
   /// most once per scan, and a photo that pass left unread is not asked
   /// about again, so a caller's count of what its budget turned away counts

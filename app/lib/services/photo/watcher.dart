@@ -737,8 +737,11 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // or before the watermark, which the ledger answers: the last pass
     // must find them handled to carry the frontier past them, and after
     // one model call the budget had no room left to read them (review,
-    // 2026-11-28). Android's run passes none, and keeps strict
-    // oldest-first order.
+    // 2026-11-28). Only those: one that would need the model (it reached
+    // the library late) goes no further than the question, and the last
+    // pass meets it as before; sent on, it took the run's one model call
+    // from the photo just taken (recheck, 2026-11-28). Android's run
+    // passes none, and keeps strict oldest-first order.
     final released = <String>{};
     final tally = _EmitTally();
     // One allowance of glasses photos for every pass (design G3).
@@ -790,8 +793,10 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       }
       if (recentFirst != null) {
         final first = _recentPasses(assets, recentFirst);
-        if (first.rechecks.isNotEmpty) {
-          // RecentFirst step 0, for at most its own time from here.
+        final noModel = recentFirst.answersWithoutModel;
+        if (first.rechecks.isNotEmpty && noModel != null) {
+          // RecentFirst step 0, for at most its own time from here, and
+          // never as far as a model call.
           final until = _clock().add(recentFirst.recheckFor);
           await _emit(first.rechecks,
               reportFrontier: false,
@@ -801,7 +806,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
               glassesQuota: quota,
               generation: generation,
               unreadOnce: unreadOnce,
-              passWhile: () => _clock().isBefore(until));
+              passWhile: () => _clock().isBefore(until),
+              onlyWithoutModel: noModel);
         }
         for (final pass in first.recent) {
           await _emit(pass,
@@ -942,11 +948,12 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
 
   /// [recentFirst]'s pass over [assets] ([RecentFirst] says which photos
   /// and why): its step 0, the listed photos at or before the watermark
-  /// this session has not handled ([rechecks]); then the groups it offers
-  /// in turn ([recent]), the photos that are not screenshots, then the
-  /// recent screenshots. Both empty: no recent photo, so no such pass, and
-  /// the last pass meets every photo in its own order. [_emit] puts each
-  /// group in shooting order.
+  /// this session has not handled ([rechecks]: which of them go on to the
+  /// sink, only their bytes tell, in [_emit]); then the groups it offers in
+  /// turn ([recent]), the photos that are not screenshots, then the recent
+  /// screenshots. Both empty: no recent photo, so no such pass, and the
+  /// last pass meets every photo in its own order. [_emit] puts each group
+  /// in shooting order.
   ({List<LibraryAsset> rechecks, List<List<LibraryAsset>> recent})
       _recentPasses(List<LibraryAsset> assets, RecentFirst recentFirst) {
     final through = recentFirst.checkedThrough;
@@ -977,7 +984,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
         if (isScreenshotAsset(a)) a,
     ];
     // Step 0: the overlap hour behind the watermark. The ones a meal names
-    // cost nothing ([scanSkipsLogged]); the ledger answers the rest.
+    // cost nothing ([scanSkipsLogged]); the ledger answers the rest, and
+    // one it cannot answer is let go unsent ([_emit] onlyWithoutModel).
     final rechecks = through == null
         ? const <LibraryAsset>[]
         : [
@@ -1047,6 +1055,11 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// it says no, the pass ends there, and the photos it did not reach are
   /// the later passes', as if it had never listed them (nothing is marked,
   /// released or counted for them).
+  /// [onlyWithoutModel]: a pass that may not lead to a model call
+  /// (RecentFirst step 0, [RecentFirst.answersWithoutModel]). It is asked
+  /// about each photo read, before the sink: a photo whose verdict would
+  /// need the model is let go there, unsent, and is a later pass's, as one
+  /// [passWhile] never reached. A throw counts as no.
   /// [tally]'s waiting photos ([LibraryPhotoIntake.onScanWaiting]) lose
   /// each photo that gets its verdict here.
   Future<DateTime?> _emit(List<LibraryAsset> assets,
@@ -1061,7 +1074,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       GlassesQuota? glassesQuota,
       int? generation,
       Set<String>? unreadOnce,
-      bool Function()? passWhile}) async {
+      bool Function()? passWhile,
+      Future<bool> Function(IntakePhoto photo)? onlyWithoutModel}) async {
     // §6: newest-LAST emission — oldest first, so downstream meal rows land
     // in chronological order.
     final ordered = [...assets]
@@ -1267,6 +1281,16 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
             deliberate: false,
             capture: capture,
             glassesQuota: glassesQuota);
+        if (onlyWithoutModel != null &&
+            !await _answersWithoutModel(onlyWithoutModel, photo)) {
+          // Step 0 met a photo the ledger cannot answer (recheck,
+          // 2026-11-28): unsent, unoffered, and nothing marked, released
+          // or counted for it. The last pass meets it as before, and reads
+          // it again then if the budget has room.
+          _seenAssetIds.remove(asset.id);
+          behind = null; // not done with it: a later pass is
+          continue;
+        }
         final sink = _sink;
         if (sink != null) {
           // Backpressured path: the next asset's bytes are read only after
@@ -1310,6 +1334,17 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     if (behind != null) status?.passed(behind);
     if (onSettled != null) await reportSettled(onSettled);
     return frontier;
+  }
+
+  /// [gate]'s answer for [photo] ([_emit] onlyWithoutModel): a throw is
+  /// no, so the photo goes no further.
+  static Future<bool> _answersWithoutModel(
+      Future<bool> Function(IntakePhoto photo) gate, IntakePhoto photo) async {
+    try {
+      return await gate(photo);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Those of [assets] a meal already names, for a [backfillScan] that

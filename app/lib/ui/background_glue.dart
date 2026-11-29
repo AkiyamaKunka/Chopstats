@@ -469,7 +469,8 @@ class BackfillDrain {
 /// same budget. Its photos carry no safeFrontier, so the frontier and every
 /// checkpoint stay the scan's alone.
 ///
-/// [recentFirst]: the scan's first pass ([PhotoIntake.backfillScan]).
+/// [recentFirst]: the scan's first pass ([PhotoIntake.backfillScan]), its
+/// step 0 answered by [pipeline] ([PhotoPipeline.answersWithoutModel]).
 /// [stopOffering] (the Check new photos action, 2026-11-28): once it says
 /// yes, no further photo is started, as past [deadline]; the photo in
 /// flight finishes. [onScanEnded] hears that the scan returned, before the
@@ -538,11 +539,13 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
   DateTime? frontier;
   Object? scanError;
   try {
+    // The recent pass's step 0 asks this pipeline, before a photo reaches
+    // the sink, whether the ledger answers it: never a model call there.
     frontier = await intake.backfillScan(
         lookbackDays: lookbackDays,
         since: since,
         shouldContinue: timed ? budgetLeft : null,
-        recentFirst: recentFirst);
+        recentFirst: recentFirst?.answeredBy(pipeline.answersWithoutModel));
     scanCompleted = true;
     onScanEnded?.call();
     // Asked without counting: a pass that cannot start turns no photo

@@ -145,12 +145,18 @@ other photos, so a short visit reaches a photographed meal sooner. And an
 iPhone background run first takes the photos of the last 15 minutes: with
 them, that day's camera photos not checked yet, in the order they were taken,
 then the recent screenshots, so a meal photo still goes before its leftovers
-photo. Ahead of them, for at most 3 seconds, it re-reads the photos of the
-hour behind its watermark that no meal names; earlier runs checked them, so
-the ledger answers each with no model call, and the run's watermark can then
-move past the photos it checked. A meal that exists only as a screenshot (an order confirmation) is
+photo. A meal that exists only as a screenshot (an order confirmation) is
 therefore logged after that day's photos, and leftovers photographed after it
 and checked in the same visit are logged as a meal of their own.
+
+Before those photos, for at most 3 seconds, an iPhone background run re-reads
+the photos of the hour behind its watermark that no meal names, and passes on
+only those the ledger already has a verdict for, so this re-check never calls
+the model; the run's watermark can then move past the photos it checked. A
+photo there that the ledger does not know (one that reached the library late:
+a glasses import, iCloud from another device, AirDrop) is not sent then. It
+waits for the usual oldest-first pass, so it cannot take the run's one model
+call from the photo just taken.
 
 ### Today and History
 
