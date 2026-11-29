@@ -117,13 +117,12 @@ MealReveal? revealForMeal(PhotoOutcome o) {
 }
 
 /// Taps on this app's cards (both phones), turned into [MealReveal]
-/// requests:
-/// [onTap] for one tapped while this engine runs (ReportNotifier's
-/// onTap), [launch] for the one that started it. A card's [MealReveal
-/// .payload] names its meal, and the cards' group summary asks for the
-/// day of the group's newest meal ([MealReveal.dayOf]); any other card
-/// (the daily summary, a notice) asks for nothing and opens the app as
-/// before.
+/// requests: [onTap] for one tapped while this engine runs
+/// (ReportNotifier's onTap), [launch] for the one that started it. A
+/// card's [MealReveal.payload] names its meal, and the cards' group
+/// summary (Android) asks for the day of the group's newest meal
+/// ([MealReveal.dayOf]); any other card (the daily summary, a notice)
+/// asks for nothing and opens the app as before.
 ///
 /// One tap, one request: when Android recreates the activity for a tap
 /// (its process had been stopped), the tap arrives as a new intent before
