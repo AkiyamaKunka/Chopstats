@@ -144,26 +144,28 @@ starts with the newest day, and within that day checks screenshots after the
 other photos, so a short visit reaches a photographed meal sooner. And an
 iPhone background run first takes the photos of the last 15 minutes: with
 them, that day's camera photos not checked yet, in the order they were taken,
-then the recent screenshots, so a meal photo still goes before its leftovers
-photo. A meal that exists only as a screenshot (an order confirmation) is
-therefore logged after that day's photos, and leftovers photographed after it
-and checked in the same visit are logged as a meal of their own.
+then the recent screenshots, so a meal photo taken earlier that day still goes
+before its leftovers photo. Two kinds of meal are therefore checked after
+leftovers photographed later, which are then logged as a meal of their own
+and repaired with the Leftovers flow: a meal that exists only as a screenshot
+(an order confirmation), when both are checked in the same visit, and a meal
+photo that reached the library late with a time at or before the run's
+watermark (a glasses import, iCloud from another device, AirDrop), when the
+leftovers are the photo just taken.
 
-Before those photos, for at most 3 seconds, an iPhone background run re-reads
-the photos of the hour behind its watermark that no meal names, and passes on
-only those the ledger already has a verdict for, so this re-check never calls
-the model; the run's watermark can then move past the photos it checked. The 3
-seconds cover a read already started: an original still downloading from
-iCloud is not waited for. That photo, like one the ledger does not know (it
-reached the library late: a glasses import, iCloud from another device,
-AirDrop), is not sent then, so it cannot take the run's one model call from the
-photo just taken. The usual oldest-first pass sends it if the run still has
-time. If not, the app's list of photos that reached the library late, kept from
-iOS's change history until each has a verdict, takes it, and the watermark
-moves past it, as it does past a late photo dated more than an hour back; the
-next run with time left after its scan, or the app when it opens, checks it. On
-iOS 15, which has no change history, the photo holds the watermark until a run
-or the app checks it.
+An iPhone background run with a photo of its last 15 minutes does not list
+the photos taken at or before its watermark once the app reads iOS's change
+history (iOS 16 and later). Each of them was checked when the watermark passed
+it, or reached the library later, and the change history hands such a photo
+to the pass for photos that reached the library late, whatever its date. So
+the run reads nothing for the hour behind its watermark, and the watermark
+follows each run however many photos that hour holds. The watermark counts a
+second only once every photo taken in that second was checked. Without the
+change history (iOS 15), the run reads the hour behind its watermark after the
+recent photos if it still has time, and a photo it has no time for holds the
+watermark until a later run or the app checks it. A run with no photo of its
+last 15 minutes checks its whole window in the order the photos were taken,
+as before.
 
 ### Today and History
 

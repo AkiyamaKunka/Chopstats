@@ -2632,7 +2632,13 @@ iPhone (the owner's runs iOS 27.2) answers these, in order:
     down what each changes.
 14. **The status.** After a run, the set-up page says *Last run from
     Shortcuts* with its time and line, and the row's value is that time.
-15. **Seven days of normal use.** Compare lunch delays with the 2026-11-27
+15. **A glasses photo imported after a Camera close.** Take a glasses food
+    photo and keep the glasses unfolded; take an iPhone food photo and
+    close the Camera (it is logged). Fold the glasses so Meta AI imports
+    the glasses photo, then take another iPhone photo and close the Camera:
+    that photo is logged first, and the glasses photo is logged once, by a
+    later run or by the app.
+16. **Seven days of normal use.** Compare lunch delays with the 2026-11-27
     baseline, and count runs per trigger in Recent background scans.
 
 Items 4, 5, 11 and 12 decide what the set-up page may promise; write the

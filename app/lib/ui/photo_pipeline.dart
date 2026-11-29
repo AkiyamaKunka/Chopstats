@@ -543,11 +543,6 @@ class PhotoPipeline {
   /// reached by looking at it. Read and reset by [process].
   bool _hashed = false;
 
-  /// The hash [answersWithoutModel] took of a photo, for [process] of that
-  /// same photo, which comes next: hashed once. Weak, so it holds no
-  /// photo's bytes.
-  final Expando<String> _hashOf = Expando('photo hash');
-
   final List<StreamSubscription<IntakePhoto>> _subs = [];
 
   /// The 'processing' reservation the photo in flight holds right now, and
@@ -941,28 +936,6 @@ class PhotoPipeline {
     }
   }
 
-  /// RecentFirst step 0 (core/contracts.dart, recheck 2026-11-28): whether
-  /// the automatic [photo]'s turn would end with no model call. Yes for a
-  /// Meta glasses photo the user switched off ([includeGlasses]: let go
-  /// before it is hashed), and for one the ledger holds a verdict for
-  /// ([_settled]), which the reservation answers "already logged". No for
-  /// any other, which the reservation would hand to the model, and for a
-  /// deliberate add, which reclaims a 'not food' or failed row. Read-only:
-  /// nothing is reserved, recorded, announced or sent. The hash it takes
-  /// is [process]'s for the same photo. A hasher that throws, or a ledger
-  /// that cannot answer: no.
-  Future<bool> answersWithoutModel(IntakePhoto photo) async {
-    if (photo.deliberate) return false;
-    if (_excludesGlasses(photo)) return true;
-    try {
-      final hash =
-          _hashOf[photo] = normalizeImageHash(await _hash(photo.bytes));
-      return await _settled(hash);
-    } catch (_) {
-      return false;
-    }
-  }
-
   /// Whether [photo] is an automatic Meta glasses photo the user has
   /// switched off ([includeGlasses]). A throwing switch includes it.
   bool _excludesGlasses(IntakePhoto photo) {
@@ -1198,7 +1171,7 @@ class PhotoPipeline {
       final shotClock = shotKey == null ? null : _mealClock(photo);
       final sameShot =
           shotKey != null && await _sameShotLogged(shotKey, shotClock!);
-      hash = _hashOf[photo] ?? normalizeImageHash(await _hash(photo.bytes));
+      hash = normalizeImageHash(await _hash(photo.bytes));
       _hashed = true;
       // A glasses preview copy (< 2 MP) waits once for its full-size
       // version: released with no ledger row and nothing sent. Only a

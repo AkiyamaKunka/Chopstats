@@ -164,7 +164,10 @@ class BackgroundRunRecord {
   final String platform;
   final BackgroundRunStage stage;
 
-  /// Photos the scan listed in its window.
+  /// Photos the scan listed in its window: on iPhone, with a photo of the
+  /// run's last 15 minutes and the library's change history started, the
+  /// photos taken after the watermark alone (core/contracts.dart
+  /// RecentFirst).
   final int enumerated;
 
   /// Photos whose bytes were read and handed to the pipeline.

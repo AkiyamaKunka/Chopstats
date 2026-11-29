@@ -506,6 +506,61 @@ void main() {
       expect(safes, everyElement(isNull));
     });
 
+    // Third review of the Check new photos PR, 2026-11-28: creation dates
+    // have whole seconds, so two photos taken in the same second share one.
+    // The frontier stood on that second once the first was covered, though
+    // the second was then left for a retry; an iOS background run with the
+    // change history started does not list photos at or before its
+    // watermark again (RecentFirst), so it never got its verdict there.
+    test('a second one of whose photos is left is not covered: the frontier '
+        'stays before it, and so does the safe frontier handed with the '
+        'first of them', () async {
+      final second = DateTime(2026, 7, 17, 9, 30, 12);
+      for (final way in [
+        'released',
+        'no time',
+        'unreadable',
+        'stopped',
+        'both sent',
+      ]) {
+        library.assets = [
+          FakeAsset('e', 'IMG_e.jpg', DateTime(2026, 7, 17, 8), bytesOf(1)),
+          FakeAsset('a', 'IMG_a.jpg', second, bytesOf(2)),
+          FakeAsset('b', 'IMG_b.jpg', second,
+              way == 'unreadable' ? null : bytesOf(3)),
+          FakeAsset('c', 'IMG_c.jpg', DateTime(2026, 7, 17, 10), bytesOf(4)),
+        ];
+        final scan = LibraryPhotoIntake(
+            lookbackDays: () => 2, library: library, clock: () => now);
+        final safes = <String, DateTime?>{};
+        scan.attachSink((p, safe) async {
+          safes[p.assetId] = safe;
+          // Watch Camera Roll switched off as a is analyzed: b is never
+          // considered.
+          if (way == 'stopped' && p.assetId == 'a') await scan.stop();
+          return way == 'both sent' || p.assetId != 'b';
+        });
+        final frontier = await scan.backfillScan(
+            lookbackDays: 2,
+            shouldContinue: () => way != 'no time' || !safes.containsKey('a'));
+        final eight = DateTime(2026, 7, 17, 8);
+        expect(safes['a'], eight,
+            reason: '$way: b, of the same second, comes next');
+        if (way == 'both sent') {
+          expect(safes['b'], second, reason: way);
+          expect(safes['c'], DateTime(2026, 7, 17, 10), reason: way);
+          expect(frontier, DateTime(2026, 7, 17, 10), reason: way);
+        } else {
+          expect(frontier, eight, reason: '$way: not the second b was left in');
+          if (way == 'stopped' || way == 'no time') {
+            expect(safes.keys, ['e', 'a'], reason: way);
+          } else {
+            expect(safes['c'], eight, reason: way);
+          }
+        }
+      }
+    });
+
     test('a THROWING asset (Android 11+ unreadable) skips, not aborts',
         () async {
       library.assets = [

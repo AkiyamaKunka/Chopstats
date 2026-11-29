@@ -1613,10 +1613,7 @@ void main() {
     });
 
     // 2026-11-28: the photos just taken first in every iOS run; Android's
-    // run keeps its strict oldest-first order. Recheck, 2026-11-28: the
-    // drain hands the recent pass its pipeline's question for step 0
-    // (answersWithoutModel), so step 0 never sends a photo to the model;
-    // without it there would be no step 0 at all.
+    // run keeps its strict oldest-first order.
     test('iOS runs only: the recent pass', () {
       expect(
         after(),
@@ -1635,8 +1632,7 @@ void main() {
         _wired(
           r'frontier = await intake\.backfillScan\( lookbackDays: lookbackDays, '
           r'since: since, shouldContinue: timed \? budgetLeft : null, '
-          r'recentFirst: '
-          r'recentFirst\?\.answeredBy\(pipeline\.answersWithoutModel\)\);',
+          r'recentFirst: recentFirst\);',
         ),
       );
     });
