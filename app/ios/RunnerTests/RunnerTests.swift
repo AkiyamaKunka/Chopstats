@@ -3538,6 +3538,7 @@ private final class ReminderRig {
   var saved: [[String: Any]] = []
   var timers: [(at: Date, work: @MainActor () -> Void)] = []
   var hold: TimeInterval = 60
+  var refusal: CheckNewPhotos.NativeLine?
 
   var env: MealtimeAction.Environment {
     MealtimeAction.Environment(
@@ -3546,6 +3547,7 @@ private final class ReminderRig {
       now: { MainActor.assumeIsolated { self.now } },
       processStart: { MainActor.assumeIsolated { self.now.addingTimeInterval(-0.8) } },
       appEngineStarted: { false },
+      refusal: { MainActor.assumeIsolated { self.refusal } },
       beginBackgroundTask: { expiration in
         MainActor.assumeIsolated {
           self.begun += 1
@@ -3567,7 +3569,7 @@ private final class ReminderRig {
         }
         return await MainActor.run { self.answer }
       },
-      cancelRun: {
+      cancelRun: { _ in
         MainActor.assumeIsolated {
           self.cancels += 1
           if let g = self.gate {
@@ -3748,6 +3750,22 @@ final class MealtimeActionTests: XCTestCase {
     XCTAssertNotNil(rig.last["expired"])
   }
 
+  /// Before the first unlock after a restart (or in an app never opened)
+  /// nothing runs, as the action decides; the card says why, once.
+  func testARefusedStateRunsNothingAndSaysWhy() async {
+    let rig = ReminderRig()
+    rig.refusal = .locked
+    let action = MealtimeAction(rig.env)
+    var completions = 0
+    action.handle(response(id: "920200")) { completions += 1 }
+    await rig.settle { completions == 1 }
+    XCTAssertTrue(rig.runs.isEmpty)
+    XCTAssertEqual(rig.begun, 0)
+    XCTAssertEqual(rig.posts.map(\.id), ["920200"])
+    XCTAssertEqual(rig.posts.map(\.body), ["checkPhotosLocked"])
+    XCTAssertEqual(rig.last["run"] as? String, "refused_checkPhotosLocked")
+  }
+
   /// A post iOS never answers: completed at the timeout anyway, once.
   func testACardPostThatNeverAnswersCompletesAtTheTimeout() async {
     let rig = ReminderRig()
@@ -3829,6 +3847,8 @@ final class HeadlessScanRunnerSpikeTests: XCTestCase {
     var map = doneMap
     map["card"] = "Lunch logged: 650 kcal"
     rig.engines[0].dart("done", map)
+    // Destroyed once the handler has returned (the rig's timer).
+    await rig.settle { rig.engines[0].destroyed == 1 }
     let result = await task.value
     if case .answered(let a) = result {
       XCTAssertEqual(a.card, "Lunch logged: 650 kcal")
@@ -3837,17 +3857,19 @@ final class HeadlessScanRunnerSpikeTests: XCTestCase {
     }
   }
 
-  func testCancelCurrentEndsTheRunAtOnce() async {
+  func testCancelEndsItsOwnRunAtOnceAndNoOtherOne() async {
     let rig = RunnerRig()
     let runner = HeadlessScanRunner(rig.env)
     let task = Task { await runner.request(started: rig.now, stamp: "s", trigger: "reminder") }
     await rig.settle { rig.engines.count == 1 }
-    runner.cancelCurrent()
-    XCTAssertEqual(rig.engines[0].destroyed, 1, "destroyed before cancelCurrent returns")
+    runner.cancel(stamp: "other")
+    XCTAssertEqual(rig.engines[0].destroyed, 0, "another tap's or the action's run is left alone")
+    runner.cancel(stamp: "s")
+    XCTAssertEqual(rig.engines[0].destroyed, 1, "destroyed before cancel returns")
     let result = await task.value
     XCTAssertEqual(result, .cancelled)
     XCTAssertFalse(runner.busy)
-    runner.cancelCurrent()  // nothing going: nothing happens
+    runner.cancel(stamp: "s")  // nothing going: nothing happens
   }
 }
 
@@ -3879,7 +3901,7 @@ final class MealtimeActionHostedTests: XCTestCase {
     env.run = { started, stamp, step in
       await runner.request(started: started, stamp: stamp, trigger: "reminder", onSpike: step)
     }
-    env.cancelRun = { runner.cancelCurrent() }
+    env.cancelRun = { stamp in MainActor.assumeIsolated { runner.cancel(stamp: stamp) } }
     env.post = { id, body, done in
       posts.append((id, body))
       done(nil)

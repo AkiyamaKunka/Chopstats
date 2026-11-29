@@ -283,10 +283,10 @@ final class HeadlessScanRunner {
   }
 
   /// SPIKE BUILD: ends the run going now, at once, as iOS's cancellation
-  /// does (the mealtime reminder's background task expired). Nothing when
-  /// none goes.
-  func cancelCurrent() {
-    if let run = current { finish(run, .cancelled) }
+  /// does (the mealtime reminder's background task expired), when it is
+  /// the one [stamp] started. Nothing when none goes, or another's does.
+  func cancel(stamp: String) {
+    if let run = current, run.stamp == stamp { finish(run, .cancelled) }
   }
 
   /// One run's state; only touched on the main thread.
@@ -297,8 +297,10 @@ final class HeadlessScanRunner {
     var continuation: CheckedContinuation<Result, Never>?
     var result: Result?
     var observers: [NSObjectProtocol] = []
-    /// SPIKE BUILD: hears Dart's 'spike' calls.
+    /// SPIKE BUILD: hears Dart's 'spike' calls; [stamp] names the run
+    /// ([cancel]).
     var onSpike: (([String: Any]) -> Void)?
+    var stamp = ""
     init(started: Date) { self.started = started }
   }
 
@@ -307,6 +309,7 @@ final class HeadlessScanRunner {
   ) async -> Result {
     let run = Run(started: started)
     run.onSpike = onSpike
+    run.stamp = stamp
     current = run
     // Before the engine exists: a refresh engine iOS creates from here on
     // finds it before this run's Dart has written anything.

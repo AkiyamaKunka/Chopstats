@@ -962,7 +962,8 @@ void main() {
     final callback = RegExp(
             r'setPluginRegistrantCallback \{ registry in\s*\n(\s*)(\S[^\n]*)')
         .firstMatch(delegate);
-    expect(callback?.group(2), 'AppDelegate.stampBackgroundLaunch()');
+    // SPIKE BUILD: the stamp is kept for the lock state written beside it.
+    expect(callback?.group(2), 'let stamp = AppDelegate.stampBackgroundLaunch()');
   });
 
   // The backup-excluded local store (lib/services/local_store.dart, design
@@ -1028,11 +1029,17 @@ void main() {
         .firstMatch(delegate)
         ?.group(0);
     expect(launch, isNotNull);
-    const set = 'UNUserNotificationCenter.current().delegate = self\n';
+    // SPIKE BUILD: through the proxy that keeps the mealtime reminder's
+    // button and hands everything else to the app delegate
+    // (MealtimeSpike.swift).
+    const set = 'UNUserNotificationCenter.current().delegate = '
+        'AppDelegate.notificationProxy\n';
     final at = launch!.indexOf(set);
     expect(at, greaterThanOrEqualTo(0),
         reason: 'didFinishLaunching never hands the notification center '
             'to the app delegate');
+    expect(launch.indexOf('AppDelegate.notificationProxy.next = self\n'),
+        allOf(greaterThanOrEqualTo(0), lessThan(at)));
     expect(launch.indexOf('super.application('), greaterThan(at),
         reason: 'set before launching finishes');
     expect('.delegate ='.allMatches(delegate), hasLength(1),

@@ -252,8 +252,21 @@ Map<String, Object?> _arb(String locale) =>
 
 List<String> _messageKeys(Map<String, Object?> arb) => [
   for (final k in arb.keys)
-    if (!k.startsWith('@')) k,
+    if (!k.startsWith('@') && !_spikeKey(k)) k,
 ];
+
+/// SPIKE BUILD ONLY (2026-11-29, never merged): the test build's own keys
+/// are not counted (mealtime reminders, the spike log, the survey).
+bool _spikeKey(String k) =>
+    k.startsWith('reminder') ||
+    k.startsWith('diagSpike') ||
+    k.startsWith('diagSurvey') ||
+    const {
+      'diagBgRunByReminder',
+      'diagBgRunByWake',
+      'diagBgRunLocked',
+      'diagBgRunPhotoRead',
+    }.contains(k);
 
 Set<String> _placeholders(String text) => {
   for (final m in _placeholderRe.allMatches(text)) m.group(1)!,

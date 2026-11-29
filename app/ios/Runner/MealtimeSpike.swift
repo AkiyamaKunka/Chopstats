@@ -199,7 +199,7 @@ final class NotificationCenterProxy: NSObject, UNUserNotificationCenterDelegate 
       action: response.actionIdentifier,
       requestId: response.notification.request.identifier,
       resultCard: MealtimeSpike.isResultCard(response.notification.request.content.userInfo))
-    let forward = { [weak self] in
+    let forward: () -> Void = { [weak self] in
       if let next = self?.next,
         next.responds(
           to: #selector(
@@ -210,7 +210,7 @@ final class NotificationCenterProxy: NSObject, UNUserNotificationCenterDelegate 
         completionHandler()
       }
     }
-    let work = {
+    let work: () -> Void = {
       MainActor.assumeIsolated {
         switch MealtimeAction.decide(r) {
         case .forward: forward()
@@ -265,6 +265,11 @@ final class MealtimeAction {
     var now: () -> Date
     var processStart: () -> Date?
     var appEngineStarted: () -> Bool
+    /// Why no run may start now, as the Check new photos action decides it
+    /// (CheckNewPhotos.check): before the first unlock after a restart the
+    /// app's data cannot be read, and an app never opened has nothing set
+    /// up. Nil: a run may start.
+    var refusal: () -> CheckNewPhotos.NativeLine?
     /// Begins a background task whose expiration runs [expiration] on the
     /// main thread.
     var beginBackgroundTask: (_ expiration: @escaping () -> Void) -> UIBackgroundTaskIdentifier
@@ -273,8 +278,9 @@ final class MealtimeAction {
     var run:
       (_ started: Date, _ stamp: String, _ step: @escaping ([String: Any]) -> Void) async ->
         HeadlessScanRunner.Result
-    /// Ends the run going now, at once (the engine is destroyed).
-    var cancelRun: () -> Void
+    /// Ends this tap's run ([stamp]) at once, if it is the one going (the
+    /// engine is destroyed); another one's is left alone.
+    var cancelRun: (_ stamp: String) -> Void
     var post: (_ id: String, _ body: String, _ done: @escaping (String?) -> Void) -> Void
     var line: (CheckNewPhotos.NativeLine) -> String
     var save: ([String: Any]) -> Void
@@ -298,6 +304,13 @@ final class MealtimeAction {
         now: { Date() },
         processStart: { MealtimeSpike.processStart() },
         appEngineStarted: { MealtimeSpike.appEngineStarted },
+        refusal: {
+          switch CheckNewPhotos.dataState(preferences: CheckNewPhotos.preferencesFile()) {
+          case .lockedSinceRestart: return .locked
+          case .readable, .neverWritten:
+            return CheckNewPhotos.appWasOpened(.standard) ? nil : .openOnce
+          }
+        },
         beginBackgroundTask: { expiration in
           MainActor.assumeIsolated {
             UIApplication.shared.beginBackgroundTask(withName: "MealtimeCheckPhotos") {
@@ -312,7 +325,9 @@ final class MealtimeAction {
           await HeadlessScanRunner.shared.request(
             started: started, stamp: stamp, trigger: "reminder", onSpike: step)
         },
-        cancelRun: { MainActor.assumeIsolated { HeadlessScanRunner.shared.cancelCurrent() } },
+        cancelRun: { stamp in
+          MainActor.assumeIsolated { HeadlessScanRunner.shared.cancel(stamp: stamp) }
+        },
         post: { id, body, done in MealtimeSpike.postResult(id: id, body: body, done: done) },
         line: { CheckNewPhotos.nativeLine($0, language: CheckNewPhotos.appLanguage(.standard)) },
         save: { MealtimeSpike.save($0) },
@@ -338,6 +353,8 @@ final class MealtimeAction {
     var entry: [String: Any]
     var steps: [[String: Any]] = []
     var task: UIBackgroundTaskIdentifier = .invalid
+    /// The Swift task awaiting the run.
+    var runTask: Task<Void, Never>?
     var completion: (() -> Void)?
     var completed = false
     var ended = false
@@ -361,7 +378,7 @@ final class MealtimeAction {
       "state": CheckNewPhotos.stateName(state),
     ]
     if let start = env.processStart() {
-      entry["process_ms"] = Int(max(0, tap.timeIntervalSince(start)) * 1000)
+      entry["process_ms"] = Int((max(0, tap.timeIntervalSince(start)) * 1000).rounded())
     }
     entry["app_engine"] = env.appEngineStarted()
     let locked = !env.protectedDataAvailable()
@@ -377,6 +394,16 @@ final class MealtimeAction {
       complete(t)
       return
     }
+    // As the action: nothing read or written before the first unlock
+    // after a restart, or in an app never opened. The card says so.
+    if let refusal = env.refusal() {
+      t.entry["run"] = "refused_\(refusal.rawValue)"
+      let line = env.line(refusal)
+      t.entry["line"] = line
+      env.post(r.requestId, line) { _ in }
+      complete(t)
+      return
+    }
     going.append(t)
     t.task = env.beginBackgroundTask { [weak self, weak t] in
       MainActor.assumeIsolated {
@@ -386,7 +413,7 @@ final class MealtimeAction {
     }
     t.entry["bg_task"] = t.task != .invalid
     env.save(t.entry)
-    Task { @MainActor [weak self] in
+    t.runTask = Task { @MainActor [weak self] in
       guard let self = self else { return }
       let result = await self.env.run(tap, stamp) { [weak self, weak t] step in
         MainActor.assumeIsolated {
@@ -452,7 +479,11 @@ final class MealtimeAction {
     t.entry["expired"] = MealtimeSpike.iso(env.now())
     MealtimeSpike.log.notice("tap \(t.entry["id"] as? String ?? "", privacy: .public) EXPIRED")
     if !t.completed {
-      env.cancelRun()
+      // A run waiting behind another check is cancelled with its task;
+      // one going is ended at once. Another tap's or the action's run is
+      // left alone.
+      t.runTask?.cancel()
+      env.cancelRun(t.entry["id"] as? String ?? "")
       let line = env.line(.outOfTime)
       t.entry["line"] = line
       env.post(t.requestId, line) { _ in }
