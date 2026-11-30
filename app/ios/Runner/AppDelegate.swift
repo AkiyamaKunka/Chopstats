@@ -23,11 +23,11 @@ import workmanager_apple
     // start from here.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       AppDelegate.stampBackgroundLaunch()
-      // A refresh engine exists from now on: the Check new photos action
-      // waits for its run, or says one is going (HeadlessScanRunner.swift).
-      // On the main thread, where workmanager creates its engines.
-      MainActor.assumeIsolated { HeadlessScanRunner.noteRefreshEngine() }
-      AppDelegate.registerEnginePlugins(with: registry)
+      GeneratedPluginRegistrant.register(with: registry)
+      // App-local plugins are not in the generated registrant. The headless
+      // engine needs this one most: its GPU is off for the whole run, so
+      // HEIC can only be decoded through ImageIO there (2026-10-18).
+      AppDelegate.registerAppPlugins(with: registry)
     }
     // BGAppRefreshTask: the OS grants ~30 s a few times a day at moments
     // it picks from usage; the plugin re-submits the next request with
@@ -39,19 +39,8 @@ import workmanager_apple
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    AppDelegate.registerEnginePlugins(with: engineBridge.pluginRegistry)
-  }
-
-  /// Every plugin an engine of this app gets: the generated registrant's,
-  /// then the app's own. The app's engine, workmanager's background
-  /// engine and the Check new photos action's (HeadlessScanRunner.swift)
-  /// all register exactly these. App-local plugins are not in the generated
-  /// registrant. A headless engine needs ImageIOPlugin most: its GPU is off
-  /// for the whole run, so HEIC can only be decoded through ImageIO there
-  /// (2026-10-18).
-  static func registerEnginePlugins(with registry: FlutterPluginRegistry) {
-    GeneratedPluginRegistrant.register(with: registry)
-    registerAppPlugins(with: registry)
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    AppDelegate.registerAppPlugins(with: engineBridge.pluginRegistry)
   }
 
   /// shared_preferences' name for Dart's 'background.native_launch_iso'
@@ -113,13 +102,12 @@ import workmanager_apple
   /// The plugins that live in this target (ImageIOPlugin.swift,
   /// BackgroundTimePlugin.swift, PhotoChangesPlugin.swift,
   /// PlacesPlugin.swift, CloudBackupPlugin.swift,
-  /// BackgroundSchedulePlugin.swift, and CheckNewPhotosPlugin in
-  /// CheckNewPhotosIntent.swift), for every engine: the app's own and
+  /// BackgroundSchedulePlugin.swift), for every engine: the app's own and
   /// workmanager's headless background engine. Only the app's engine calls
-  /// the background-time, places, background-schedule and check-photos
-  /// channels; registering them in both keeps one path. The photo change
-  /// history is read by both, and so is iCloud Backup (the background run
-  /// may update a backup this install already owns).
+  /// the background-time, places and background-schedule channels;
+  /// registering them in both keeps one path. The photo change history is
+  /// read by both, and so is iCloud Backup (the background run may update
+  /// a backup this install already owns).
   static func registerAppPlugins(with registry: FlutterPluginRegistry) {
     if let registrar = registry.registrar(forPlugin: "ImageIOPlugin") {
       ImageIOPlugin.register(with: registrar)
@@ -138,9 +126,6 @@ import workmanager_apple
     }
     if let registrar = registry.registrar(forPlugin: "BackgroundSchedulePlugin") {
       BackgroundSchedulePlugin.register(with: registrar)
-    }
-    if let registrar = registry.registrar(forPlugin: "CheckNewPhotosPlugin") {
-      CheckNewPhotosPlugin.register(with: registrar)
     }
   }
 }
