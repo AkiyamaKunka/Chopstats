@@ -20,7 +20,8 @@ import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../services/analyzer/platform_decode.dart';
 import '../services/photo/background_time.dart';
-import '../services/photo/capture_dating.dart' show glassesCapturedAt;
+import '../services/photo/capture_dating.dart'
+    show glassesCapturedAt, glassesRedatedShutter;
 import '../services/photo/filename_dates.dart'
     show captureWallClock, exifCapturedAt, exifWallAndOffset,
         validateCapturedAt;
@@ -1042,7 +1043,12 @@ class PhotoPipeline {
     } catch (_) {
       return null;
     }
-    final takenAt = photo.capturedAt;
+    // When it was taken. A Meta glasses photo whose creation date is only
+    // the moment the Meta AI app imported it goes by its EXIF shutter, as
+    // its meal is dated (capture_dating.dart): a batch imported at once is
+    // no batch of shots taken within minutes.
+    final takenAt =
+        glassesRedatedShutter(photo.capture, now: _clock()) ?? photo.capturedAt;
     if (takenAt == null || photo.assetId.isEmpty || photo.screenshot) {
       return null;
     }

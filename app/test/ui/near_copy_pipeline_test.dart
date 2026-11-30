@@ -592,6 +592,51 @@ void main() {
     await inFlight;
   });
 
+  group('Meta glasses photos imported together go by their shutters', () {
+    // The Meta AI app imports a batch at once: each photo's creation date
+    // is the import moment, and its EXIF shutter says when it was taken.
+    final imported = DateTime(2026, 11, 30, 18, 0, 0);
+    IntakePhoto glasses(String key, DateTime shutter) => IntakePhoto(
+        _bytes(key), key, 'photo-$key.jpg',
+        capturedAt: imported,
+        capture: CaptureMeta(
+            device: CaptureDevice.metaGlasses,
+            strength: CaptureStrength.strong,
+            signal: CaptureSignal.filename,
+            exif: ExifCapture(
+                dateTimeOriginal: shutter,
+                offsetTimeOriginal: shutter.timeZoneOffset),
+            createDate: imported,
+            addedDate: imported));
+
+    setUp(() => now = DateTime(2026, 11, 30, 18, 5));
+
+    test('two alike shots taken two hours apart are both sent', () async {
+      final e = engine();
+      final lunch = await e.pipeline
+          .process(glasses('plate', DateTime(2026, 11, 30, 12, 0, 0)));
+      final dinner = await e.pipeline
+          .process(glasses('plate2', DateTime(2026, 11, 30, 14, 0, 0)));
+      expect(lunch.kind, PhotoOutcomeKind.saved);
+      expect(dinner.kind, PhotoOutcomeKind.saved);
+      expect(e.analyzer.calls, ['plate', 'plate2']);
+      final rows = await db.query('near_copy_photos', orderBy: 'taken_ms');
+      expect(rows.first['taken_ms'],
+          DateTime(2026, 11, 30, 12).millisecondsSinceEpoch);
+    });
+
+    test('two alike shots taken 20 s apart are one meal', () async {
+      final e = engine();
+      await e.pipeline
+          .process(glasses('plate', DateTime(2026, 11, 30, 12, 0, 0)));
+      final copy = await e.pipeline
+          .process(glasses('plate2', DateTime(2026, 11, 30, 12, 0, 20)));
+      expect(copy.reason, nearCopyReason);
+      expect(glassesCheckOutcome(copy), GlassesCheckOutcome.duplicate);
+      expect(e.analyzer.calls, ['plate']);
+    });
+  });
+
   test('a near-copy of a Meta glasses photo is a duplicate on the Glasses '
       'check card; one that waits is not recorded', () {
     const copy = PhotoOutcome(PhotoOutcomeKind.skipped, '',

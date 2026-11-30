@@ -186,6 +186,10 @@ read, let the photo through: the rule never costs a photo.
   still two photos.
 - Photos logged before the upgrade have no row, so a near-copy of one is
   sent as before.
+- The rows are not in exports or iCloud Backup files. After a restore on
+  another phone the near-copies' ledger rows still keep them from being
+  sent, but Edit meal no longer lists them and Photo Coverage counts them
+  as not food.
 - The corpus is generated. Real photos are noisier and less flat, so the
   margins are the corpus's, not a promise about every real pair.
 - iOS bursts reach the scans as one photo already: photo_manager fetches
