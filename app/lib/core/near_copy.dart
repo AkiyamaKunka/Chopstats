@@ -1,0 +1,265 @@
+/// Near-copies (2026-11-30, the owner's request: "if multiple photos look
+/// exactly the same, then we only record 1").
+///
+/// The owner took two photos of one meal from the same spot seconds apart.
+/// Two engines sent them 3 s apart (the run Shortcuts starts when the
+/// Camera closes, and another run), both were analyzed, and the meal was
+/// logged twice. Nothing caught it: the ledger knows a photo by the md5 of
+/// its original bytes, so two shots are two photos, and the own server's
+/// answer memo (#119) knows a request only by its exact bytes.
+///
+/// The rule, for an AUTOMATIC photo the ledger holds no verdict for (the
+/// pipeline asks just before it would send one, ui/photo_pipeline.dart):
+/// the photos taken within [nearCopyWindow] of it that the rule already
+/// knows (a row in near_copy_photos: one of them was sent, or recorded as
+/// a near-copy) are compared with it, one library thumbnail with another
+/// (services/photo/near_print.dart). Among those that look like it:
+///
+///  * one with a verdict (a meal, not food, leftovers deducted, a meal the
+///    user deleted, or a near-copy itself) makes this photo its near-copy:
+///    not sent, not logged, its ledger row 'skipped' so no scan checks it
+///    again, and the meal it stands for remembered for Edit meal's
+///    "+1 similar photo, not counted";
+///  * one still waiting for its answer (being analyzed by any engine, or
+///    let go for a retry less than [nearCopyWaitLimit] ago) holds this
+///    photo back: released, not marked, so a later scan decides it once
+///    that one has an answer. A wait never becomes a verdict: past the
+///    limit the other photo no longer holds it;
+///  * a failure kept as failed holds nothing: this photo gets its own
+///    chance.
+///
+/// Every engine shares the database, and the decision is written in one
+/// transaction with this photo's own row, so two engines that meet two
+/// near-copies at once send one of them (see [decideNearCopy] for a
+/// neighbour that turned up after the thumbnails were compared).
+///
+/// A deliberate photo (picked in the app, shared, Log as a separate meal)
+/// is never held back or skipped: the user chose it. One from the library
+/// still gets its row, so an automatic near-copy of it finds it.
+library;
+
+import 'contracts.dart' show IngestionStatus;
+
+/// How far apart two photos may have been taken and still be near-copies.
+/// Two shots of one plate come seconds apart; the leftovers of a meal come
+/// after it is eaten, tens of minutes later.
+const Duration nearCopyWindow = Duration(minutes: 3);
+
+/// How long a photo whose analysis has not answered yet holds back its
+/// near-copies (released, retried later). As long as the ledger's own
+/// in-flight age (data/meals_logic.dart appProcessingStaleAge): the
+/// longest legitimate analysis is about 15 minutes. Past it, a photo that
+/// was let go and never offered again (deleted from the library, say)
+/// no longer keeps its near-copy from being sent.
+const Duration nearCopyWaitLimit = Duration(minutes: 30);
+
+/// At most this many of a photo's neighbours are compared with it, the
+/// nearest in time first: each comparison reads a thumbnail.
+const int nearCopyCompareLimit = 8;
+
+/// How long a row of near_copy_photos is kept, by when its photo was
+/// taken: as long as a photo can still be dated by its capture time
+/// (spec §8 CAPTURED_AT_MAX_AGE_DAYS), which outlasts every scan's
+/// look-back window (30 days at most).
+const Duration nearCopyKeep = Duration(days: 45);
+
+/// Where a neighbour stands for the rule.
+enum NearCopyState {
+  /// It has a verdict: a near-copy of it is not sent.
+  decided,
+
+  /// Its answer is still to come: a near-copy of it waits.
+  pending,
+
+  /// Neither: a failure kept as failed, or a wait that ran out.
+  free,
+}
+
+/// One photo the rule knows (a near_copy_photos row), with the ledger's
+/// row for the same photo.
+class NearCopyNeighbour {
+  const NearCopyNeighbour({
+    required this.imageHash,
+    required this.assetId,
+    required this.takenAt,
+    required this.claimedAt,
+    required this.state,
+    this.copyOf,
+    this.mealId,
+  });
+
+  final String imageHash;
+  final String assetId;
+  final DateTime takenAt;
+
+  /// When an engine last claimed it (sent it, or recorded it a near-copy).
+  final DateTime claimedAt;
+  final NearCopyState state;
+
+  /// The photo it is a near-copy of; null when it is no near-copy.
+  final String? copyOf;
+
+  /// The meal it stands for: its own (a photo logged as a meal) or, for a
+  /// near-copy, its original's. Null: none (not food, leftovers, deleted).
+  final int? mealId;
+}
+
+/// [state] of a near_copy_photos row from the ledger's row for the same
+/// photo: its [ledger] status (null: no ledger row — let go for a retry,
+/// or never reserved), the [ledgerSeenAt] stamp of a 'processing' row, and
+/// [claimedAt]. A 'processing' row older than [processingStaleAge] (data/
+/// meals_logic.dart appProcessingStaleAge) is somebody's abandoned run and
+/// reads as let go. abs(): the ledger's stamps are zone-less wall clocks,
+/// and a moved clock must not keep a photo waiting for ever.
+NearCopyState nearCopyStateOf(
+    {required IngestionStatus? ledger,
+    required DateTime? ledgerSeenAt,
+    required DateTime claimedAt,
+    required DateTime now,
+    required Duration processingStaleAge}) {
+  switch (ledger) {
+    case IngestionStatus.saved ||
+          IngestionStatus.skipped ||
+          IngestionStatus.deleted:
+      return NearCopyState.decided;
+    case IngestionStatus.failed:
+      return NearCopyState.free;
+    case IngestionStatus.processing:
+      if (ledgerSeenAt != null &&
+          now.difference(ledgerSeenAt).abs() <= processingStaleAge) {
+        return NearCopyState.pending;
+      }
+    case null:
+      break;
+  }
+  return now.difference(claimedAt).abs() <= nearCopyWaitLimit
+      ? NearCopyState.pending
+      : NearCopyState.free;
+}
+
+/// What the rule does with a photo.
+enum NearCopyAction {
+  /// No neighbour that looks like it holds it back: it is sent.
+  send,
+
+  /// A neighbour that looks like it has a verdict: not sent, recorded as
+  /// its near-copy.
+  copy,
+
+  /// A neighbour that looks like it is still waiting for its answer (or
+  /// could not be compared yet): let go, decided by a later scan.
+  wait,
+}
+
+/// The rule's answer: [of] is the neighbour it is a near-copy of, or
+/// waits for; [mealId] the meal a near-copy stands for.
+typedef NearCopyDecision = ({NearCopyAction action, String? of, int? mealId});
+
+const NearCopyDecision nearCopySend =
+    (action: NearCopyAction.send, of: null, mealId: null);
+
+/// The decision for a photo, from its [neighbours] (as read in the
+/// deciding transaction, nearest in time first) and [looksNear]: for each
+/// neighbour the pipeline compared, whether it looks like the photo.
+///
+/// A neighbour that is decided or pending but missing from [looksNear]
+/// turned up (or stopped being free) after the comparison: another engine
+/// claimed a photo in between. Unknown is not "different", so the photo
+/// waits and the next scan compares it. This is what makes two engines
+/// that read the same empty window at once send only one of two
+/// near-copies: the second transaction finds the first one's row.
+///
+/// A decided neighbour that looks like it wins over a pending one: the
+/// photo is a near-copy now. Between two such, the one that stands for a
+/// meal, then the one nearest in time.
+NearCopyDecision decideNearCopy(
+    List<NearCopyNeighbour> neighbours, Map<String, bool> looksNear) {
+  NearCopyNeighbour? original;
+  String? waitFor;
+  for (final n in neighbours) {
+    if (n.state == NearCopyState.free) continue;
+    final near = looksNear[n.imageHash];
+    if (near == null) {
+      waitFor ??= n.imageHash;
+      continue;
+    }
+    if (!near) continue;
+    if (n.state == NearCopyState.pending) {
+      waitFor ??= n.imageHash;
+    } else if (original == null ||
+        (original.mealId == null && n.mealId != null)) {
+      original = n;
+    }
+  }
+  if (original != null) {
+    return (
+      action: NearCopyAction.copy,
+      of: original.imageHash,
+      mealId: original.mealId
+    );
+  }
+  if (waitFor != null) {
+    return (action: NearCopyAction.wait, of: waitFor, mealId: null);
+  }
+  return nearCopySend;
+}
+
+/// What the pipeline hands the deciding transaction for a photo.
+class NearCopyClaim {
+  const NearCopyClaim({
+    required this.imageHash,
+    required this.assetId,
+    required this.takenAt,
+    this.ownerStamp,
+    this.looksNear = const {},
+    this.deliberate = false,
+  });
+
+  final String imageHash;
+  final String assetId;
+  final DateTime takenAt;
+
+  /// The photo's reservation stamp (PhotoReservationResult.stamp): the
+  /// transaction writes nothing for a photo whose reservation is lost.
+  final String? ownerStamp;
+
+  /// For each neighbour compared, whether it looks like the photo.
+  final Map<String, bool> looksNear;
+
+  /// The user chose it: never held back or skipped, only given its row.
+  final bool deliberate;
+}
+
+/// A photo recorded as a near-copy of a meal's photo, for Edit meal.
+class NearCopyPhoto {
+  const NearCopyPhoto(
+      {required this.imageHash, required this.assetId, required this.takenAt});
+  final String imageHash;
+  final String assetId;
+  final DateTime takenAt;
+}
+
+/// The store the rule reads and writes (data/meals_dao_impl.dart; the
+/// in-memory fake in tests). Its own interface beside [MealsDao]: the
+/// pipeline and Edit meal reach it only where it is wired.
+abstract interface class NearCopyStore {
+  /// The photos the rule knows that were taken within [nearCopyWindow] of
+  /// [takenAt], other than [imageHash], nearest in time first. Read-only.
+  Future<List<NearCopyNeighbour>> nearCopyNeighbours(
+      String imageHash, DateTime takenAt);
+
+  /// The rule's decision for [claim], in one transaction: the reservation
+  /// checked (ReservationLost when it no longer holds), the neighbours read
+  /// again and [decideNearCopy] asked. [NearCopyAction.send]: the photo's
+  /// row written (claimed now). [NearCopyAction.copy]: its row written as
+  /// a near-copy and its ledger row 'skipped'. [NearCopyAction.wait]:
+  /// nothing written (the caller releases the reservation). A deliberate
+  /// claim is always [NearCopyAction.send]. Rows of photos taken more than
+  /// [nearCopyKeep] ago are deleted on the way.
+  Future<NearCopyDecision> claimNearCopy(NearCopyClaim claim);
+
+  /// The photos recorded as near-copies of meal [mealId] that still are
+  /// (their ledger row says 'skipped': one logged as a separate meal since
+  /// is not), oldest first.
+  Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId);
+}

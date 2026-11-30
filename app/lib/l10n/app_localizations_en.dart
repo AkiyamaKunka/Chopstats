@@ -287,6 +287,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsRowWatchGlasses => 'Meta glasses photos';
 
   @override
+  String get settingsRowSkipNearCopies => 'Skip near-copies of a photo';
+
+  @override
   String get watcherDisclosureTitle => 'Photos will be sent to your AI service';
 
   @override
@@ -2018,6 +2021,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorAddItem => 'Add item';
+
+  @override
+  String editorSimilarPhotos(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '+$count similar photos, not counted',
+      one: '+1 similar photo, not counted',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get editorSimilarLogSeparately => 'Log as a separate meal';
 
   @override
   String get editorAdd => 'Add';

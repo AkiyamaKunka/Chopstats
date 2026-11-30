@@ -1340,11 +1340,13 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
               importPassAt: importPassAt);
         }
         // deliberate=false: automated intake, strict reservation (§2.3).
+        // Whether it is a screenshot: the near-copy rule leaves those out.
         final photo = IntakePhoto(bytes, asset.id, name,
             capturedAt: capturedAt,
             deliberate: false,
             capture: capture,
-            glassesQuota: glassesQuota);
+            glassesQuota: glassesQuota,
+            screenshot: isScreenshotAsset(asset));
         final sink = _sink;
         if (sink != null) {
           // Backpressured path: the next asset's bytes are read only after

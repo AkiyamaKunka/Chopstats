@@ -15,8 +15,11 @@ import 'package:sqflite/sqflite.dart';
 /// the Body page; the server tracks weight only). v4: data_changes and its
 /// triggers (app-only, 1.7.0 iCloud Backup — a counter every write to the
 /// backed-up tables bumps, whichever engine made it, so a backup run can
-/// tell "nothing changed" without reading the tables).
-const int kSchemaVersion = 4;
+/// tell "nothing changed" without reading the tables). v5: near_copy_photos
+/// (app-only, the near-copy rule, core/near_copy.dart — the automatic
+/// photos the rule knows, by md5, with their library asset, when each was
+/// taken and claimed, and which photo and meal a near-copy stands for).
+const int kSchemaVersion = 5;
 
 const String kDatabaseFileName = 'calorie_tracker.db';
 
@@ -157,6 +160,32 @@ CREATE TABLE IF NOT EXISTS data_changes (
 )''',
   'INSERT OR IGNORE INTO data_changes (id, records, thumbs) VALUES (1, 0, 0)',
   ..._changeTriggers(),
+  // App-only (v5, core/near_copy.dart): one row per photo the near-copy
+  // rule knows, keyed like the ledger. Times are milliseconds since the
+  // epoch: taken_ms is when the photo was taken, claimed_ms when an engine
+  // last sent it or recorded it a near-copy (the device clock). copy_of
+  // and meal_id are set on a near-copy: the photo it copies and the meal
+  // that one stands for. No picture and nothing made from one is kept.
+  // Not in kExportTables and outside the change triggers: never exported
+  // or put in an iCloud Backup file. Rows go 45 days after their photo was
+  // taken (nearCopyKeep).
+  '''
+CREATE TABLE IF NOT EXISTS near_copy_photos (
+    chat_id INTEGER NOT NULL,
+    image_hash TEXT NOT NULL,
+    asset_id TEXT NOT NULL DEFAULT '',
+    taken_ms INTEGER NOT NULL,
+    claimed_ms INTEGER NOT NULL,
+    copy_of TEXT,
+    meal_id INTEGER,
+    PRIMARY KEY (chat_id, image_hash)
+)''',
+  '''
+CREATE INDEX IF NOT EXISTS idx_near_copy_photos_taken
+    ON near_copy_photos(chat_id, taken_ms)''',
+  '''
+CREATE INDEX IF NOT EXISTS idx_near_copy_photos_meal
+    ON near_copy_photos(chat_id, meal_id)''',
 ];
 
 /// The tables whose writes bump data_changes.records: the export tables

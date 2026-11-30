@@ -13,13 +13,14 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
+import '../core/near_copy.dart';
 import 'db.dart';
 import 'meals_logic.dart';
 
 /// Integration factory: opens the singleton database and returns the DAO.
 Future<MealsDao> createMealsDao() async => SqfliteMealsDao(await appDatabase());
 
-class SqfliteMealsDao implements MealsDao {
+class SqfliteMealsDao implements MealsDao, NearCopyStore {
   SqfliteMealsDao(this._db, {DateTime Function()? clock})
       : _clock = clock ?? DateTime.now;
 
@@ -698,6 +699,153 @@ class SqfliteMealsDao implements MealsDao {
         'meal_id': mealId,
       });
     }
+  }
+
+  // --------------------------------------------------------- near-copies
+
+  /// The rows within [nearCopyWindow] of [takenAt] other than [hash], each
+  /// with its state read from the ledger row beside it, nearest in time
+  /// first. idx_near_copy_photos_taken keeps it one small range read.
+  Future<List<NearCopyNeighbour>> _nearNeighbours(
+      DatabaseExecutor executor, String hash, DateTime takenAt) async {
+    final at = takenAt.millisecondsSinceEpoch;
+    final span = nearCopyWindow.inMilliseconds;
+    final rows = await executor.rawQuery(
+        'SELECT p.image_hash, p.asset_id, p.taken_ms, p.claimed_ms, '
+        'p.copy_of, p.meal_id, i.status AS ledger_status, '
+        'i.meal_id AS ledger_meal_id, i.last_seen_at AS ledger_seen '
+        'FROM near_copy_photos p LEFT JOIN photo_ingestions i '
+        'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+        'WHERE p.chat_id = ? AND p.taken_ms >= ? AND p.taken_ms <= ? '
+        'AND p.image_hash != ?',
+        [localChatId, at - span, at + span, hash]);
+    final now = _clock();
+    final out = <NearCopyNeighbour>[];
+    for (final row in rows) {
+      final rawStatus = row['ledger_status'] as String?;
+      // An unknown status (a foreign import, a later version) reads as
+      // processing, as photoStatus reads it: "in flight, do not touch".
+      final status = rawStatus == null
+          ? null
+          : IngestionStatus.values.where((v) => v.name == rawStatus).firstOrNull ??
+              IngestionStatus.processing;
+      final claimed = DateTime.fromMillisecondsSinceEpoch(
+          (row['claimed_ms'] as num?)?.toInt() ?? 0);
+      final state = nearCopyStateOf(
+          ledger: status,
+          ledgerSeenAt: DateTime.tryParse((row['ledger_seen'] as String?) ?? ''),
+          claimedAt: claimed,
+          now: now,
+          processingStaleAge: appProcessingStaleAge);
+      final copyOf = row['copy_of'] as String?;
+      final int? mealId = switch (status) {
+        IngestionStatus.saved => (row['ledger_meal_id'] as num?)?.toInt(),
+        IngestionStatus.skipped when copyOf != null =>
+          (row['meal_id'] as num?)?.toInt(),
+        _ => null,
+      };
+      out.add(NearCopyNeighbour(
+          imageHash: row['image_hash'] as String,
+          assetId: (row['asset_id'] as String?) ?? '',
+          takenAt: DateTime.fromMillisecondsSinceEpoch(
+              (row['taken_ms'] as num).toInt()),
+          claimedAt: claimed,
+          state: state,
+          copyOf: copyOf,
+          mealId: mealId));
+    }
+    out.sort((a, b) => (a.takenAt.millisecondsSinceEpoch - at)
+        .abs()
+        .compareTo((b.takenAt.millisecondsSinceEpoch - at).abs()));
+    return out;
+  }
+
+  @override
+  Future<List<NearCopyNeighbour>> nearCopyNeighbours(
+      String imageHash, DateTime takenAt) {
+    final hash = normalizeImageHash(imageHash);
+    return _nearNeighbours(_db, hash, takenAt);
+  }
+
+  @override
+  Future<NearCopyDecision> claimNearCopy(NearCopyClaim claim) {
+    final hash = normalizeImageHash(claim.imageHash);
+    if (hash.isEmpty) return Future.value(nearCopySend);
+    return _db.transaction((txn) async {
+      final stamp = claim.ownerStamp;
+      if (stamp != null) await _requireHeld(txn, hash, stamp);
+      final now = _clock();
+      await txn.delete('near_copy_photos',
+          where: 'chat_id = ? AND taken_ms < ?',
+          whereArgs: [
+            localChatId,
+            now.subtract(nearCopyKeep).millisecondsSinceEpoch
+          ]);
+      final decision = claim.deliberate
+          ? nearCopySend
+          : decideNearCopy(
+              await _nearNeighbours(txn, hash, claim.takenAt),
+              claim.looksNear);
+      if (decision.action == NearCopyAction.wait) return decision;
+      final copy = decision.action == NearCopyAction.copy;
+      await txn.insert(
+          'near_copy_photos',
+          {
+            'chat_id': localChatId,
+            'image_hash': hash,
+            'asset_id': claim.assetId,
+            'taken_ms': claim.takenAt.millisecondsSinceEpoch,
+            'claimed_ms': now.millisecondsSinceEpoch,
+            'copy_of': copy ? decision.of : null,
+            'meal_id': copy ? decision.mealId : null,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace);
+      if (copy) {
+        // Settled like any verdict, in this transaction: 'skipped', so no
+        // engine checks the photo again; a deliberate add still reclaims
+        // it (Log as a separate meal).
+        if (stamp == null) {
+          await _upsertLedger(txn, hash, IngestionStatus.skipped);
+        } else {
+          final updated = await txn.update(
+            'photo_ingestions',
+            {
+              'status': IngestionStatus.skipped.name,
+              'meal_id': null,
+              'last_seen_at': now.toIso8601String(),
+            },
+            where: _heldWhere,
+            whereArgs: [
+              localChatId,
+              hash,
+              IngestionStatus.processing.name,
+              stamp
+            ],
+          );
+          if (updated == 0) throw const ReservationLost();
+        }
+      }
+      return decision;
+    });
+  }
+
+  @override
+  Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId) async {
+    final rows = await _db.rawQuery(
+        'SELECT p.image_hash, p.asset_id, p.taken_ms '
+        'FROM near_copy_photos p JOIN photo_ingestions i '
+        'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+        'WHERE p.chat_id = ? AND p.meal_id = ? AND p.copy_of IS NOT NULL '
+        'AND i.status = ? ORDER BY p.taken_ms ASC',
+        [localChatId, mealId, IngestionStatus.skipped.name]);
+    return [
+      for (final row in rows)
+        NearCopyPhoto(
+            imageHash: row['image_hash'] as String,
+            assetId: (row['asset_id'] as String?) ?? '',
+            takenAt: DateTime.fromMillisecondsSinceEpoch(
+                (row['taken_ms'] as num).toInt())),
+    ];
   }
 
   // ------------------------------------------------------------- fitness

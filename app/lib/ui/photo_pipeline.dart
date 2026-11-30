@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart' show compute;
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
+import '../core/near_copy.dart';
 import '../core/outcome_kind.dart';
 import '../core/leftover_logic.dart';
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
@@ -29,6 +30,7 @@ import '../services/photo/glasses.dart'
     show captureAnalysis, isGlassesPreview, shutterKey;
 import '../services/photo/glasses_check.dart'
     show GlassesCheckEntry, GlassesCheckOutcome;
+import '../services/photo/near_print.dart' show NearLooks;
 import '../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../services/photo/scan_status.dart'
     show PhotoScanStatus, ScanVerdict;
@@ -195,6 +197,16 @@ const String notAllowedReason = 'not_allowed';
 /// and offered again by the catch-up once the hold ends.
 const String backupHoldReason = 'backup_hold';
 
+/// [PhotoOutcome.reason] of an automatic photo that looks like one taken
+/// within minutes of it that already has a verdict (core/near_copy.dart):
+/// not sent, tombstoned 'skipped' as that photo's near-copy.
+const String nearCopyReason = 'near_copy';
+
+/// [PhotoOutcome.reason] of an automatic photo that looks like one taken
+/// within minutes of it whose answer is still to come (core/near_copy.dart):
+/// released unsent, decided by a later scan once that one has an answer.
+const String nearCopyWaitReason = 'near_copy_wait';
+
 /// The Glasses check card's outcome (glasses_check.dart) for [o], or null
 /// for a verdict that is not this photo's own: already logged, being
 /// analyzed by another run, a deliberate duplicate of minutes ago.
@@ -204,7 +216,9 @@ String? glassesCheckOutcome(PhotoOutcome o) => switch (o.kind) {
         GlassesCheckOutcome.logged,
       PhotoOutcomeKind.skipped => switch (o.reason) {
           notFoodLocalReason => GlassesCheckOutcome.notFood,
-          duplicateCaptureReason => GlassesCheckOutcome.duplicate,
+          duplicateCaptureReason ||
+          nearCopyReason =>
+            GlassesCheckOutcome.duplicate,
           glassesExcludedReason => GlassesCheckOutcome.excluded,
           _ => GlassesCheckOutcome.notFoodAi,
         },
@@ -404,6 +418,25 @@ class AiSendGate {
   final Future<void> Function()? refresh;
 }
 
+/// The near-copy rule's collaborators (core/near_copy.dart), wired where
+/// the photo library may be read (di.dart, background_glue.dart). Null on
+/// the pipeline (tests, the add flow's fallback instance, the Play build):
+/// every photo goes on as before.
+class NearCopyGuard {
+  const NearCopyGuard(
+      {required this.store, required this.looks, required this.enabled});
+
+  /// The rows and the deciding transaction (the app's DAO).
+  final NearCopyStore store;
+
+  /// Whether two library photos look like near-copies.
+  final NearLooks looks;
+
+  /// Settings › Photos › Skip near-copies of a photo, read for each photo.
+  /// Off (or a throw): the rule does nothing at all, not even the rows.
+  final bool Function() enabled;
+}
+
 class PhotoPipeline {
   final MealsDao dao;
   final AnalyzerService analyzer;
@@ -536,6 +569,12 @@ class PhotoPipeline {
   /// everywhere else; a throwing probe holds nothing.
   final bool Function()? intakeHeld;
 
+  /// The near-copy rule (core/near_copy.dart): an AUTOMATIC photo that
+  /// looks like one taken within minutes of it is held back or recorded as
+  /// its near-copy instead of being sent, and every photo from the library
+  /// that is sent gets its row. Null: no such rule (see [NearCopyGuard]).
+  final NearCopyGuard? nearCopies;
+
   /// The food check that ran on the photo in flight, for its record.
   FoodCheck? _foodChecked;
 
@@ -611,6 +650,7 @@ class PhotoPipeline {
       this.foodCheck,
       this.glassesCheckLog,
       this.intakeHeld,
+      this.nearCopies,
       Future<String> Function(Uint8List bytes)? hasher,
       Future<Uint8List?> Function(Uint8List original)? thumbnailer,
       DateTime Function()? clock})
@@ -978,6 +1018,73 @@ class PhotoPipeline {
     return !quota.take(photo.assetId);
   }
 
+  /// The near-copy rule's decision for [photo] (core/near_copy.dart), or
+  /// null when the rule does not apply: no [nearCopies], the switch off, a
+  /// screenshot, or a photo with no library asset or capture time.
+  ///
+  /// An automatic photo is compared with each neighbour that holds a
+  /// verdict or waits for one (at most [nearCopyCompareLimit], nearest in
+  /// time first), one library thumbnail with the other; a neighbour that
+  /// cannot be read, or is the same library asset (an edited copy, which
+  /// the reservation's asset rule answers for), does not look like it. The
+  /// deciding transaction then reads the neighbours again. A deliberate
+  /// photo is compared with nothing: it only gets its row.
+  ///
+  /// A store or a comparison that fails lets the photo through, as before
+  /// the rule existed: the rule must never cost a photo. A lost
+  /// reservation is not swallowed ([ReservationLost]).
+  Future<NearCopyDecision?> _checkNearCopies(IntakePhoto photo,
+      {required String hash, required String? stamp}) async {
+    final guard = nearCopies;
+    if (guard == null || hash.isEmpty) return null;
+    try {
+      if (!guard.enabled()) return null;
+    } catch (_) {
+      return null;
+    }
+    final takenAt = photo.capturedAt;
+    if (takenAt == null || photo.assetId.isEmpty || photo.screenshot) {
+      return null;
+    }
+    try {
+      final looksNear = <String, bool>{};
+      if (!photo.deliberate) {
+        final compare = <NearCopyNeighbour>[];
+        for (final n
+            in await guard.store.nearCopyNeighbours(hash, takenAt)) {
+          if (n.state == NearCopyState.free) continue;
+          if (compare.length >= nearCopyCompareLimit ||
+              n.assetId.isEmpty ||
+              n.assetId == photo.assetId) {
+            looksNear[n.imageHash] = false;
+          } else {
+            compare.add(n);
+          }
+        }
+        if (compare.isNotEmpty) {
+          final near = await guard.looks.compare(
+              photo.assetId, [for (final n in compare) n.assetId]);
+          for (var i = 0; i < compare.length; i++) {
+            looksNear[compare[i].imageHash] =
+                i < near.length && (near[i] ?? false);
+          }
+        }
+        if (_abandoned) return null;
+      }
+      return await guard.store.claimNearCopy(NearCopyClaim(
+          imageHash: hash,
+          assetId: photo.assetId,
+          takenAt: takenAt,
+          ownerStamp: stamp,
+          looksNear: looksNear,
+          deliberate: photo.deliberate));
+    } on ReservationLost {
+      rethrow;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Adds a Meta glasses photo's verdict to the Glasses check record —
   /// unless the run was abandoned: its engine is about to go, and a write
   /// then would only race the teardown. Never throws.
@@ -1258,6 +1365,24 @@ class PhotoPipeline {
         case FoodVerdict.food || FoodVerdict.unchecked || null:
           break; // on to the model, as before the check existed
       }
+      // The near-copy rule (2026-11-30): a photo that looks like one taken
+      // within minutes of it is not sent while that one has a verdict or
+      // waits for one. Before the glasses allowance below, so a near-copy
+      // takes no slot of it.
+      final near = await _checkNearCopies(photo, hash: hash, stamp: stamp);
+      switch (near?.action) {
+        case NearCopyAction.copy:
+          // Already settled 'skipped' in the deciding transaction.
+          _held = null;
+          return _nearCopy;
+        case NearCopyAction.wait:
+          await dao.releasePhotoHash(hash, ownerStamp: stamp);
+          _held = null;
+          return _nearCopyWait;
+        case NearCopyAction.send || null:
+          break;
+      }
+      if (_abandoned) return await _whenAbandoned();
       // Design G3: this scan's allowance of glasses photos for the model
       // (GlassesQuota). Past it, released untouched for the next scan —
       // the watcher keeps it as if unread.
@@ -1828,6 +1953,24 @@ class PhotoPipeline {
       errorKind: AnalysisErrorKind.unknown,
       detail: 'not allowed',
       reason: notAllowedReason);
+
+  /// An automatic photo that looks like one taken within minutes of it
+  /// that already has a verdict (core/near_copy.dart): not sent, tombstoned
+  /// as its near-copy. Counted as checked on Today's row (scanVerdictOf).
+  static const _nearCopy = PhotoOutcome(PhotoOutcomeKind.skipped,
+      'This photo looks like one taken minutes before or after it, which '
+      'was already checked: it was not sent.',
+      reason: nearCopyReason);
+
+  /// An automatic photo that looks like one taken within minutes of it
+  /// whose answer is still to come (core/near_copy.dart): released unsent,
+  /// RETRYABLE like another run's photo ([PhotoOutcomeKind.inFlight]), so
+  /// the frontier halts in front of it and a later scan decides it.
+  static const _nearCopyWait = PhotoOutcome(PhotoOutcomeKind.inFlight,
+      'A photo that looks like this one is still being checked: this one '
+      'waits for its answer.',
+      retryable: true,
+      reason: nearCopyWaitReason);
 
   /// [abandon]'s verdict: released, offered again by a later scan.
   static const _outOfTime = PhotoOutcome(PhotoOutcomeKind.failed,

@@ -212,6 +212,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   late bool _summaryEnabled;
   late bool _watcherEnabled;
   late bool _watchGlasses;
+  late bool _skipNearCopies;
 
   /// True only when the OS says notifications are OFF for this app. On iOS
   /// a declined permission makes every scheduled summary vanish silently,
@@ -268,6 +269,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     _summaryEnabled = s.summaryEnabled;
     _watcherEnabled = s.watcherEnabled;
     _watchGlasses = s.watchGlasses;
+    _skipNearCopies = s.skipNearCopies;
     WidgetsBinding.instance.addObserver(this);
     _probeNotifications();
     _probeNextSummary();
@@ -578,6 +580,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _toggleWatchGlasses(bool include) async {
     setState(() => _watchGlasses = include);
     await widget.settings.update(watchGlasses: include);
+  }
+
+  Future<void> _toggleSkipNearCopies(bool skip) async {
+    setState(() => _skipNearCopies = skip);
+    await widget.settings.update(skipNearCopies: skip);
   }
 
   /// The 照片会发送给 AI 服务 notice: the AI consent for the current
@@ -1058,6 +1065,20 @@ class _SettingsScreenState extends State<SettingsScreen>
               title: context.l10n.settingsRowWatchGlasses,
               value: _watchGlasses,
               onChanged: (v) => _toggleWatchGlasses(v),
+            ),
+            // The near-copy rule (core/near_copy.dart, 2026-11-30): an
+            // automatic photo that looks the same as one taken within
+            // minutes of it, which already has a verdict, is neither sent
+            // nor logged; Edit meal shows it under that meal. On by
+            // default; off, every photo is sent as before.
+            GroupedToggleRow(
+              key: const Key('skipNearCopiesRow'),
+              switchKey: const Key('skipNearCopiesToggle'),
+              icon: Icons.filter_none_outlined,
+              iconColor: theme.colorScheme.primary,
+              title: context.l10n.settingsRowSkipNearCopies,
+              value: _skipNearCopies,
+              onChanged: (v) => _toggleSkipNearCopies(v),
             ),
             GroupedRow(
               icon: Icons.history,

@@ -717,13 +717,22 @@ class IntakePhoto {
   /// Not a photo: the files of share [shareDelivery] that gave none
   /// ([IntakePhoto.refusedNote]). Null for every photo.
   final RefusedShareFiles? refused;
+
+  /// The library marks it as a screenshot (photo_library.dart
+  /// isScreenshotAsset), as the camera-roll scans read it. The near-copy
+  /// rule (core/near_copy.dart) leaves screenshots out on both sides: a
+  /// screenshot is never a near-copy of a camera photo, and two order
+  /// confirmations of one app look alike whatever they say. False where
+  /// the intake did not look (picked, shared, tests).
+  final bool screenshot;
   const IntakePhoto(this.bytes, this.assetId, this.fileName,
       {this.capturedAt,
       this.deliberate = false,
       this.capture,
       this.glassesQuota,
       this.shareDelivery,
-      this.onSettled})
+      this.onSettled,
+      this.screenshot = false})
       : refused = null;
 
   /// The share intake's note on share [shareDelivery]'s files that gave no
@@ -742,7 +751,8 @@ class IntakePhoto {
         deliberate = false,
         capture = null,
         glassesQuota = null,
-        onSettled = null;
+        onSettled = null,
+        screenshot = false;
 }
 
 /// Why a shared file gave no photo: share intake's own checks (an

@@ -29,6 +29,7 @@ import 'package:workmanager/workmanager.dart';
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/contracts.dart';
+import '../core/near_copy.dart' show NearCopyStore;
 import '../core/outcome_kind.dart';
 import '../data/meals_dao_impl.dart';
 import '../services/analyzer/platform_decode.dart' show isHeadlessEngine;
@@ -42,7 +43,10 @@ import '../services/photo/background_schedule.dart';
 import '../services/photo/deferred_assets.dart';
 import '../services/photo/food_prefilter.dart' show foodScoreViaImageIO;
 import '../services/photo/glasses_check.dart' show recordGlassesCheckLocally;
-import '../services/photo/photo_library.dart' show photoLibraryAccess;
+import '../services/photo/near_print.dart'
+    show LibraryNearLooks, nearCopyThumbSize;
+import '../services/photo/photo_library.dart'
+    show PhotoLibrary, PhotoManagerLibrary, photoLibraryAccess;
 import '../services/photo/run_traffic.dart';
 import '../services/photo/watcher.dart';
 import '../services/report/notifications.dart';
@@ -613,6 +617,21 @@ AiSendGate aiSendGateFor(AppSettings settings,
           settings.hasAiConsent(settings.activeAiConsentRoute),
       refresh: rereadFromDisk ? settings.reloadAiConsent : null,
     );
+
+/// The near-copy rule (core/near_copy.dart) as both engines wire it:
+/// [dao]'s rows, [library]'s thumbnails, and Settings' Skip near-copies of
+/// a photo read for each photo. Null when [dao] keeps no such rows (a test
+/// double), and in the Play build, which reads no photo library
+/// (core/app_channel.dart): every photo goes on as before the rule.
+NearCopyGuard? nearCopyGuardFor(
+    AppSettings settings, MealsDao dao, PhotoLibrary library) {
+  if (!photoLibraryInBuild || dao is! NearCopyStore) return null;
+  return NearCopyGuard(
+      store: dao as NearCopyStore,
+      looks: LibraryNearLooks(
+          (id) => library.thumbnailByAssetId(id, size: nearCopyThumbSize)),
+      enabled: () => settings.skipNearCopies);
+}
 
 /// Moves the background watermark forward to [mark], never past [cap] and
 /// never back over the value it reads; returns the value written, or null
@@ -1503,6 +1522,12 @@ Future<bool> _runAfterLaunch({
           includeGlasses: () => settings.watchGlasses,
           foodCheck: ios ? foodScoreViaImageIO : null,
           glassesCheckLog: recordGlassesCheckLocally,
+          // A photo that looks like one taken minutes before or after it
+          // is not sent while that one has a verdict or waits for one
+          // (core/near_copy.dart), whichever engine has it. Its own DAO
+          // over the same database (data/db.dart appDatabase).
+          nearCopies: nearCopyGuardFor(
+              settings, await createMealsDao(), PhotoManagerLibrary()),
           // iOS only: there dart:ui cannot decode (platform_decode.dart).
           deferUndecodable: ios),
       showMealCard: (title, body, {payload}) async {

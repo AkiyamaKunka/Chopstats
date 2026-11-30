@@ -266,6 +266,8 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   @override
   bool watchGlasses;
   @override
+  bool skipNearCopies;
+  @override
   String dietaryProfile;
   @override
   String serverBaseUrl = '';
@@ -390,6 +392,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
     this.watcherEnabled = false,
     this.watcherDisclosureSeen = false,
     this.watchGlasses = true,
+    this.skipNearCopies = true,
     this.dietaryProfile = '',
   })  : keysByProvider = keys ?? {'gemini': apiKey},
         modelsByProvider = models ??
@@ -462,6 +465,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
     bool? watcherEnabled,
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
+    bool? skipNearCopies,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -496,6 +500,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
       this.watcherDisclosureSeen = watcherDisclosureSeen;
     }
     if (watchGlasses != null) this.watchGlasses = watchGlasses;
+    if (skipNearCopies != null) this.skipNearCopies = skipNearCopies;
     if (dietaryProfile != null) this.dietaryProfile = dietaryProfile;
     if (serverBaseUrl != null) this.serverBaseUrl = serverBaseUrl;
     if (serverBackend != null) this.serverBackend = serverBackend;

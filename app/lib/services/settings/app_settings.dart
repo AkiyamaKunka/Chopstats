@@ -370,6 +370,7 @@ class AppSettings extends ChangeNotifier {
   static const String _kWatcherDisclosureSeen =
       'settings.watcher_disclosure_seen';
   static const String _kWatchGlasses = 'settings.watch_glasses';
+  static const String _kSkipNearCopies = 'settings.skip_near_copies';
   // The restaurant assist (design R7a; data_contracts §9a).
   static const String _kRestaurantAssist = 'settings.restaurant_assist';
   static const String _kRestaurantAssistLocation =
@@ -506,6 +507,7 @@ class AppSettings extends ChangeNotifier {
   bool _watcherEnabled = false;
   bool _watcherDisclosureSeen = false;
   bool _watchGlasses = defaultWatchGlasses;
+  bool _skipNearCopies = true;
   String _restaurantAssist = 'off';
   bool _restaurantAssistLocation = false;
   DateTime? _restaurantAssistConsentAt;
@@ -600,6 +602,7 @@ class AppSettings extends ChangeNotifier {
     s._watcherEnabled = p.getBool(_kWatcherEnabled) ?? false;
     s._watcherDisclosureSeen = p.getBool(_kWatcherDisclosureSeen) ?? false;
     s._watchGlasses = p.getBool(_kWatchGlasses) ?? defaultWatchGlasses;
+    s._skipNearCopies = p.getBool(_kSkipNearCopies) ?? true;
     final assist = p.getString(_kRestaurantAssist) ?? 'off';
     s._restaurantAssist =
         restaurantAssistModes.contains(assist) ? assist : 'off';
@@ -1802,6 +1805,19 @@ class AppSettings extends ChangeNotifier {
   Future<void> setWatchGlasses(bool value) async {
     _watchGlasses = value;
     await _prefs.setBool(_kWatchGlasses, value);
+    notifyListeners();
+  }
+
+  /// Settings › Photos › Skip near-copies of a photo (2026-11-30, the
+  /// near-copy rule, core/near_copy.dart; default on). Off, the automatic
+  /// intake sends every photo as it did before the rule: none is compared,
+  /// held back or recorded. Read by both engines, for each photo; the
+  /// background run loads it with the rest at its start.
+  bool get skipNearCopies => _skipNearCopies;
+
+  Future<void> setSkipNearCopies(bool value) async {
+    _skipNearCopies = value;
+    await _prefs.setBool(_kSkipNearCopies, value);
     notifyListeners();
   }
 

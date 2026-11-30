@@ -260,6 +260,10 @@
   "@settingsRowWatchGlasses": {
     "description": "Settings > Photos switch under Watch Camera Roll (design G3): whether the automatic scan logs photos taken with Meta glasses (recognized by file name, album or EXIF). Off: they are not offered; photos added on purpose still are. Kept short: the title shares its line with the switch, and 'Include Meta glasses photos' was cut at 390 pt (row_fit_layout_test)."
   },
+  "settingsRowSkipNearCopies": "Skip near-copies of a photo",
+  "@settingsRowSkipNearCopies": {
+    "description": "Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. The title shares its line with the switch (row_fit_layout_test)."
+  },
   "watcherDisclosureTitle": "Photos will be sent to your AI service",
   "watcherDisclosureBody": "While Watch Camera Roll is on, every new photo in your library, plus the photos from the last {days, plural, =1{day} other{{days} days}}, is sent to {provider} — including ones that are not food — so it can tell whether it is a meal. Each photo is one AI request, so a free tier's daily limit can run out during this first catch-up, and on some free tiers (Gemini's, for example) the AI company may use the photos to improve its AI and let people review them; check its terms or turn on billing. You can turn this off any time.",
   "@watcherDisclosureBody": {
@@ -1587,6 +1591,19 @@
   "editorItemsHeader": "Items",
   "editorTotalsDerivedHint": "Totals follow these items",
   "editorAddItem": "Add item",
+  "editorSimilarPhotos": "{count, plural, =1{+1 similar photo, not counted} other{+{count} similar photos, not counted}}",
+  "@editorSimilarPhotos": {
+    "description": "Edit meal, after the items: how many photos taken within minutes of this meal's photo looked the same and were neither sent nor counted (the near-copy rule, Settings > Photos > settingsRowSkipNearCopies). The editorSimilarLogSeparately button follows.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "editorSimilarLogSeparately": "Log as a separate meal",
+  "@editorSimilarLogSeparately": {
+    "description": "Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own."
+  },
   "editorAdd": "Add",
   "editorItemLabel": "Item",
   "editorRemoveItemTooltip": "Remove item",
