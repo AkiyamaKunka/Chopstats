@@ -801,3 +801,75 @@ def test_check_new_photos_sends_what_watch_camera_roll_sends_only_sooner():
         "**What is sent with a photo:**")
     assert zh.index("**哪些照片会被发送：**") < zh.index(
         "**「快捷指令」与 Siri（iPhone）**") < zh.index("**随照片一起发送的内容：**")
+
+
+def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
+    """The near-copy rule (app/lib/core/near_copy.dart, 2026-11-30): two
+    photos that look the same and were taken within 3 minutes of each other
+    are sent once; the second waits for the first one's answer or is set
+    aside as its near-copy. The policy says so where it says which photos
+    are sent, names the switch as the app names it, and says the rule never
+    holds back a photo the user picks or shares. It says what is kept on
+    the phone for it: a photo's library id, md5 and capture time, for 45
+    days, no picture and nothing made from one, in the phone's backups but
+    not in exports or iCloud Backup files. The 3 minutes, the 45 days and
+    the table's columns are the code's, so a change there is described
+    here before it ships."""
+    near = _read("app", "lib", "core", "near_copy.dart")
+    assert "const Duration nearCopyWindow = Duration(minutes: 3);" in near
+    assert "const Duration nearCopyKeep = Duration(days: 45);" in near
+    db = _read("app", "lib", "data", "db.dart")
+    ddl = db[db.index("CREATE TABLE IF NOT EXISTS near_copy_photos"):]
+    ddl = ddl[:ddl.index(")'''")]
+    columns = [c for c in re.findall(r"^\s+(\w+) ", ddl, re.M)
+               if c != "PRIMARY"]
+    assert columns == ["chat_id", "image_hash", "asset_id", "taken_ms",
+                       "claimed_ms", "copy_of", "meal_id"]
+    exports = db[db.index("const List<String> kExportTables = ["):]
+    assert "near_copy_photos" not in exports[:exports.index("];")]
+
+    ena, zha = _arb("en"), _arb("zh")
+    assert ena["settingsRowSkipNearCopies"] == "Skip near-copy photos"
+    assert zha["settingsRowSkipNearCopies"] == "跳过几乎相同的照片"
+    en, zh = _policy_halves()
+    en_stays = _lookup_section(en, "### What stays on your phone")
+    zh_stays = _lookup_section(zh, "### 留在你手机上的数据")
+    for needle in (
+            "For each photo from your library that is sent to the AI, or "
+            "set aside as a near-copy of one",
+            "its id in your library, its md5 code and the time it was "
+            "taken, kept for 45 days",
+            "No picture is kept for this, and nothing made from one",
+            "compared on the small thumbnails your photo library already "
+            "keeps, read at that moment and then dropped",
+            "your phone's backups carry it; exports and iCloud Backup files "
+            "do not"):
+        assert needle in en_stays, needle
+    for needle in (
+            "你相册里发送给 AI 的每张照片，以及作为其近似副本留下的照片",
+            "会记录它在相册里的编号、md5 码和拍摄时间，保留 45 天",
+            "为此不会保存任何图片，也不会保存由图片生成的任何内容",
+            "用你相册自带的小缩略图当场比较的，比较完就丢弃",
+            "所以会包含在手机的备份中；导出文件和「iCloud 备份」的文件里没有"):
+        assert needle in zh_stays, needle
+
+    en_flat, zh_flat = _flat(en), _flat(zh)
+    en_sent = en_flat[en_flat.index("**Which photos are sent:**"):
+                      en_flat.index("**Shortcuts and Siri (iPhone).**")]
+    zh_sent = zh_flat[zh_flat.index("**哪些照片会被发送：**"):
+                      zh_flat.index("**「快捷指令」与 Siri（iPhone）**")]
+    for needle in (
+            "Two photos that look the same and were taken within 3 minutes "
+            "of each other are sent once",
+            "the second is set aside as its near-copy and not sent",
+            "**%s** (Settings › Photos) turns this off"
+            % ena["settingsRowSkipNearCopies"],
+            "It never holds back a photo you pick or share."):
+        assert needle in en_sent, needle
+    for needle in (
+            "两张看起来一样、拍摄时间相差不到 3 分钟的照片只发送一次",
+            "第二张就会作为它的近似副本留下，不会发送",
+            "「**%s**」（设置 › 照片）可以关闭这项功能"
+            % zha["settingsRowSkipNearCopies"],
+            "它从不拦下你手动选择或分享的照片。"):
+        assert needle in zh_sent, needle

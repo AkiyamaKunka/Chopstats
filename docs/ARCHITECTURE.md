@@ -18,7 +18,7 @@ flowchart LR
     subgraph Phone["Your phone"]
         direction TB
         Intake["Camera-roll watcher<br/>share sheet · photo picker<br/>text description · manual entry"]
-        Pipeline["Photo pipeline<br/>hash → dedup ledger → normalize → analyze"]
+        Pipeline["Photo pipeline<br/>hash → dedup ledger → near-copies → normalize → analyze"]
         DB[("Local SQLite<br/>meals · photos · history")]
         UI["Today · History · charts<br/>plain-language corrections"]
     end
@@ -114,7 +114,86 @@ The md5 of a photo's original bytes drives a five-state reservation ledger:
   memory at a time and the app does not rate-limit itself.
 
 Identity is byte-exact. The same picture saved again or re-compressed by
-another app has different bytes and counts as a new photo.
+another app has different bytes and counts as a new photo. Two shots of
+one plate taken minutes apart are the exception for the automatic scans
+(*Near-copies*, below).
+
+### Near-copies: two shots of one plate
+
+Two photos of one meal taken from the same spot seconds apart have
+different bytes, so the ledger sees two photos. On 2026-11-30 two engines
+sent such a pair 3 s apart (the run Shortcuts starts when the Camera
+closes, and another run), and the meal was logged twice. Since then the
+automatic scans log such a pair once (`app/lib/core/near_copy.dart`,
+`app/lib/services/photo/near_print.dart`).
+
+**The rule.** Before an automatic photo the ledger holds no verdict for is
+sent, it is compared with the photos taken within 3 minutes of it that the
+rule already knows. The rule knows a photo once an engine sent it or
+recorded it as a near-copy: the `near_copy_photos` table (schema v5) keeps
+its md5, its library id, when it was taken and when it was claimed, and,
+for a near-copy, the photo and the meal it stands for. Among the
+neighbours that look like the photo:
+
+- one with a verdict (a meal, not food, leftovers deducted, a meal the
+  user deleted, or a near-copy itself) makes the photo its near-copy: not
+  sent, not logged, and its ledger row `skipped`, so no engine checks it
+  again. Edit meal shows "+1 similar photo, not counted" on the meal, with
+  Log as a separate meal, which sends the photo as a deliberate pick;
+- one still waiting for its answer (being analyzed by any engine, or let
+  go for a retry less than 30 minutes ago) holds the photo back: released
+  unsent and unmarked, so a later scan decides it once that one has an
+  answer. Today's row counts it as not checked yet. Past 30 minutes the
+  other photo holds it no longer, so a photo deleted after a failed try
+  never keeps its near-copy from being sent;
+- a failure kept as failed holds nothing: the photo is sent.
+
+Both engines share the database, and the decision is written in one
+transaction that reads the neighbours again. A neighbour that another
+engine claimed after the thumbnails were compared makes the photo wait,
+so two engines that meet two near-copies at the same moment send one of
+them.
+
+**How two photos are compared.** Each photo's small library thumbnail
+(160 px) is read when the photo is checked and dropped afterwards; no
+picture, and nothing made from one, is stored. The second is laid over the
+first within the framing a second shot from the same spot can have (moved
+by up to 8% of the frame, zoomed by up to 10%, turned by up to 3 degrees),
+each colour channel is matched by a gain and an offset, and the score is
+the mean colour difference of the worst block of 4 × 4 cells on a grid of
+48 cells along the long side. The threshold, 12, comes from a corpus of
+generated meal photos (`app/test/support/near_copy_corpus.dart`; the table
+is in `app/test/photo/near_print_test.dart`). Second shots scored at most
+6.8. The closest photos that are not near-copies scored 19.1 (the same
+meal from a step to the side) and 25.6 (a hand reaching in); the
+leftovers, mostly eaten, 60.8; another dish on the same plate, 67.1. The
+threshold leans to caution: a photo wrongly called a near-copy is a meal
+not logged until the user taps Log as a separate meal, while a near-copy
+missed is a meal logged twice, as before the rule.
+
+**What it leaves alone.** A photo the user picks or shares is never held
+back (it only gets its row, so the camera roll's near-copy of it is not
+sent). Screenshots are left out on both sides: a screenshot is never a
+near-copy of a camera photo, and two order confirmations of one app look
+alike whatever they say. A photo with no library id or no capture time is
+sent as before, and so is every photo while Settings › Photos › Skip
+near-copy photos is off. A store that fails, or thumbnails that cannot be
+read, let the photo through: the rule never costs a photo.
+
+**Its limits.**
+
+- The same meal photographed from two different angles, or zoomed in, is
+  still two photos.
+- Photos logged before the upgrade have no row, so a near-copy of one is
+  sent as before.
+- The corpus is generated. Real photos are noisier and less flat, so the
+  margins are the corpus's, not a promise about every real pair.
+- iOS bursts reach the scans as one photo already: photo_manager fetches
+  with PHFetchOptions' default `includeAllBurstAssets` (false), which
+  lists one photo per burst. Frames the user kept from a burst as photos
+  of their own are compared like any others.
+- Only the app's automatic intake follows the rule. The server's own paths
+  (the Telegram bot, the phone upload scripts) are unchanged.
 
 ### Capture dating with a trust boundary
 
