@@ -315,6 +315,23 @@ void main() {
     expect(await dao.nearCopiesOfMeal(meal + 100), isEmpty);
   });
 
+  test('Photo Coverage\'s read: the meal a near-copy stands for while it '
+      'is one and the meal is there', () async {
+    final meal = await logged('orig', taken);
+    final stamp = await reserve('copy');
+    await dao.claimNearCopy(NearCopyClaim(
+        imageHash: 'copy',
+        assetId: 'c',
+        takenAt: taken.add(const Duration(seconds: 9)),
+        ownerStamp: stamp,
+        looksNear: const {'orig': true}));
+    expect(await dao.nearCopyMealOf('copy'), meal);
+    expect(await dao.nearCopyMealOf('orig'), isNull, reason: 'no near-copy');
+    expect(await dao.nearCopyMealOf('unknown'), isNull);
+    await dao.deleteMeal(meal);
+    expect(await dao.nearCopyMealOf('copy'), isNull, reason: 'meal gone');
+  });
+
   test('the rows are never exported, backed up or counted as a change',
       () async {
     final before = (await dao.backupCounts()).recordsChange;

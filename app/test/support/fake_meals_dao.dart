@@ -470,6 +470,18 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     return out;
   }
 
+  @override
+  Future<int?> nearCopyMealOf(String imageHash) async {
+    final row = nearRows[imageHash];
+    if (row == null ||
+        row.copyOf == null ||
+        ledger[imageHash] != IngestionStatus.skipped) {
+      return null;
+    }
+    final id = row.mealId;
+    return id != null && meals.any((m) => m.id == id) ? id : null;
+  }
+
   /// Every call's ids, in order (the late-import pass's pre-filter).
   final List<List<String>> loggedAssetIdsCalls = [];
 

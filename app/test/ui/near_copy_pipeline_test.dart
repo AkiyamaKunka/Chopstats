@@ -93,6 +93,8 @@ class _BrokenStore implements NearCopyStore {
       throw StateError('store');
   @override
   Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId) async => const [];
+  @override
+  Future<int?> nearCopyMealOf(String imageHash) async => null;
 }
 
 /// [inner], except that each read of the window waits until [readers]
@@ -116,6 +118,9 @@ class _BarrierStore implements NearCopyStore {
   @override
   Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId) =>
       inner.nearCopiesOfMeal(mealId);
+  @override
+  Future<int?> nearCopyMealOf(String imageHash) =>
+      inner.nearCopyMealOf(imageHash);
 }
 
 class _Barrier {

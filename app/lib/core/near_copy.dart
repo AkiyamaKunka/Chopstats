@@ -262,4 +262,10 @@ abstract interface class NearCopyStore {
   /// (their ledger row says 'skipped': one logged as a separate meal since
   /// is not), oldest first.
   Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId);
+
+  /// The meal the photo [imageHash] stands for as a recorded near-copy
+  /// that still is one: Photo Coverage counts it with that meal, not as
+  /// "not food". Null when it is no near-copy, a near-copy of a photo that
+  /// is no meal, or its meal is gone. Read-only.
+  Future<int?> nearCopyMealOf(String imageHash);
 }

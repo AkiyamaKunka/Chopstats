@@ -145,6 +145,7 @@ class CoverageAuditor {
     DateTime Function()? clock,
     this.includeGlasses,
     this.metaAlbumIds,
+    this.nearCopyMealOf,
   })  : _library = library,
         _dao = dao,
         _hasher = hasher,
@@ -167,6 +168,24 @@ class CoverageAuditor {
   /// (watcher.dart metaAlbumAssetIds; iOS only). Asked once per audit, and
   /// only when a photo needs it. Null: no album signal (Android, tests).
   final Future<Set<String>> Function(DateTime since)? metaAlbumIds;
+
+  /// The meal a photo stands for as a recorded near-copy (core/near_copy.dart
+  /// NearCopyStore.nearCopyMealOf). Its ledger row says 'skipped', as a "not
+  /// food" verdict's does: listed there, its Analyze again sent a second
+  /// shot of a logged meal to the AI and logged the meal twice, the very
+  /// thing the rule is for. Counted with its meal instead. Null (tests, the
+  /// Play build), a throw, or no meal: as any skipped photo.
+  final Future<int?> Function(String imageHash)? nearCopyMealOf;
+
+  Future<int?> _nearCopyMeal(String hash) async {
+    final lookup = nearCopyMealOf;
+    if (lookup == null) return null;
+    try {
+      return await lookup(hash);
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Sequential sweep: one photo's bytes resident at a time (the same
   /// backpressure lesson as the intake path — a parallel map would hold the
@@ -276,8 +295,18 @@ class CoverageAuditor {
             mealId: row.mealId,
           ));
         case IngestionStatus.skipped:
+          final copyOfMeal = leftoverHashes.contains(normalizeImageHash(hash))
+              ? null
+              : await _nearCopyMeal(hash);
           if (leftoverHashes.contains(normalizeImageHash(hash))) {
             leftovers++;
+          } else if (copyOfMeal != null) {
+            logged.add(CoverageItem(
+              assetId: asset.id,
+              fileName: name,
+              createDate: asset.createDateTime,
+              mealId: copyOfMeal,
+            ));
           } else {
             skipped.add(item);
           }

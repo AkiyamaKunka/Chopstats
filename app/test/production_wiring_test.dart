@@ -135,6 +135,16 @@ void main() {
       expect(guard, _wired(r'enabled: \(\) => settings\.skipNearCopies\)'));
     });
 
+    test('Photo Coverage counts a near-copy of a meal with that meal', () {
+      final init = _body(_source('lib/ui/di.dart'),
+          'static Future<AppServices> init(',
+          indent: '  ');
+      expect(
+          _call(init, 'CoverageAuditor('),
+          _wired(r'nearCopyMealOf: dao is NearCopyStore '
+              r'\? \(dao as NearCopyStore\)\.nearCopyMealOf : null,'));
+    });
+
     test('Today and History hand the similar photos on to Edit meal', () {
       expect(
           _call(_source('lib/ui/screens/history_screen.dart'),

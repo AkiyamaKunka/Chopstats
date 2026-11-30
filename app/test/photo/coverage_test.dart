@@ -166,6 +166,55 @@ void main() {
     expect(report.fullyCovered, isTrue);
   });
 
+  test('a near-copy of a logged meal\'s photo is that meal\'s, not "not '
+      'food": no Analyze again for it (core/near_copy.dart)', () async {
+    // The near-copy rule tombstones the second shot 'skipped', like a "not
+    // food" verdict; listed there, Analyze again sent it and logged the
+    // meal twice.
+    library.assets = [asset(2), asset(3), asset(4)];
+    dao.seed(const Meal(
+        id: 7,
+        date: '2026-07-26',
+        time: '08:02 AM',
+        timestamp: 'x',
+        source: 'app_watch',
+        imageHash: 'h2',
+        fileId: 'a2',
+        analysis: {'is_food': true}));
+    dao.ledger['h2'] = IngestionStatus.saved;
+    dao.ledger['h3'] = IngestionStatus.skipped; // near-copy of meal 7
+    dao.ledger['h4'] = IngestionStatus.skipped; // plain "not food"
+    dao.nearRows['h3'] = (
+      assetId: 'a3',
+      takenAt: DateTime(2026, 7, 26, 8, 3),
+      claimedAt: now,
+      copyOf: 'h2',
+      mealId: 7,
+    );
+    final withRule = CoverageAuditor(
+        library: library,
+        dao: dao,
+        hasher: testHash,
+        clock: () => now,
+        nearCopyMealOf: dao.nearCopyMealOf);
+    final report = await withRule.audit(lookbackDays: 2);
+    expect([for (final i in report.logged) (i.assetId, i.mealId)],
+        [('a2', 7), ('a3', 7)]);
+    expect(report.skippedNonFood.single.assetId, 'a4');
+    // Without the hook (the Play build, tests), as before.
+    final before = await auditor.audit(lookbackDays: 2);
+    expect([for (final i in before.skippedNonFood) i.assetId], ['a3', 'a4']);
+    // A hook that throws counts it as before too.
+    final broken = await CoverageAuditor(
+            library: library,
+            dao: dao,
+            hasher: testHash,
+            clock: () => now,
+            nearCopyMealOf: (_) => throw StateError('store'))
+        .audit(lookbackDays: 2);
+    expect([for (final i in broken.skippedNonFood) i.assetId], ['a3', 'a4']);
+  });
+
   test("a leftover deducted from YESTERDAY's meal is recognised at the "
       'window edge', () async {
     // The manual flow offers yesterday's meals; a 1-day window starts today.

@@ -848,6 +848,20 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     ];
   }
 
+  @override
+  Future<int?> nearCopyMealOf(String imageHash) async {
+    final hash = normalizeImageHash(imageHash);
+    if (hash.isEmpty) return null;
+    final rows = await _db.rawQuery(
+        'SELECT m.id FROM near_copy_photos p JOIN photo_ingestions i '
+        'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+        'JOIN meals m ON m.id = p.meal_id AND m.chat_id = p.chat_id '
+        'WHERE p.chat_id = ? AND p.image_hash = ? AND p.copy_of IS NOT NULL '
+        'AND i.status = ? LIMIT 1',
+        [localChatId, hash, IngestionStatus.skipped.name]);
+    return rows.isEmpty ? null : (rows.first['id'] as num).toInt();
+  }
+
   // ------------------------------------------------------------- fitness
 
   @override
