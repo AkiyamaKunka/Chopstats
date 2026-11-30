@@ -77,6 +77,78 @@ String _call(String source, String opening) {
 }
 
 void main() {
+  // The near-copy rule (core/near_copy.dart, 2026-11-30): both engines
+  // build their pipeline with it, the background run on both platforms
+  // (it is not iOS-only), over the library's thumbnails and the switch,
+  // and the app engine hands Edit meal its similar photos. Without the
+  // background run's, the owner's case (two engines sending two near-copies
+  // 3 s apart) logs the meal twice again.
+  group('the near-copy rule', () {
+    test('the app engine: the guard on its pipeline, and Edit meal\'s '
+        'similar photos through the same FIFO', () {
+      final init = _body(_source('lib/ui/di.dart'),
+          'static Future<AppServices> init(',
+          indent: '  ');
+      expect(
+          _call(init, 'PhotoPipeline('),
+          _wired(r'nearCopies: nearCopyGuardFor\(settings, dao, '
+              r'photoLibrary\),'));
+      final similar = _call(init, 'SimilarPhotos(');
+      for (final wire in [
+        r'store: dao as NearCopyStore,',
+        r'library: photoLibrary,',
+        r'process: pipeline\.enqueue,',
+        r'canAnalyze: \(\) => store\.canAnalyze,',
+        r'ensureConsent: \(context\) => ensureAiConsent\(context, store\),',
+      ]) {
+        expect(similar, _wired(wire), reason: wire);
+      }
+      expect(init, _wired(r'similarPhotos: photoLibraryInBuild && dao is '
+          r'NearCopyStore \? SimilarPhotos\('));
+      final app = _source('lib/ui/app.dart');
+      expect(_call(app, 'TodayScreen('),
+          _wired(r'similarPhotos: s\.similarPhotos,'));
+      expect(_call(app, 'HistoryScreen('),
+          _wired(r'similarPhotos: s\.similarPhotos,'));
+    });
+
+    test('the background run: the guard on both platforms', () {
+      final after = _body(_source('lib/ui/background_glue.dart'),
+          'Future<bool> _runAfterLaunch({');
+      expect(
+          after,
+          _wired(r'nearCopies: nearCopyGuardFor\( settings, await '
+              r'createMealsDao\(\), PhotoManagerLibrary\(\)\),'));
+    });
+
+    test('the guard: the switch read for each photo, the library\'s '
+        'thumbnails at the size the comparison reads, none in the Play '
+        'build', () {
+      final guard = _body(_source('lib/ui/background_glue.dart'),
+          'NearCopyGuard? nearCopyGuardFor(');
+      expect(guard,
+          _wired(r'if \(!photoLibraryInBuild \|\| dao is! NearCopyStore\) '
+              r'return null;'));
+      expect(guard,
+          _wired(r'library\.thumbnailByAssetId\(id, size: '
+              r'nearCopyThumbSize\)'));
+      expect(guard, _wired(r'enabled: \(\) => settings\.skipNearCopies\)'));
+    });
+
+    test('Today and History hand the similar photos on to Edit meal', () {
+      expect(
+          _call(_source('lib/ui/screens/history_screen.dart'),
+              'DayDetailScreen('),
+          _wired(r'similarPhotos: widget\.similarPhotos,'));
+      for (final screen in ['today_screen.dart', 'day_detail_screen.dart']) {
+        expect(
+            _call(_source('lib/ui/screens/$screen'), 'MealEditorScreen('),
+            _wired(r'similarPhotos: widget\.similarPhotos,'),
+            reason: screen);
+      }
+    });
+  });
+
   group('lib/ui/di.dart (the app engine)', () {
     String init() => _body(
       _source('lib/ui/di.dart'),

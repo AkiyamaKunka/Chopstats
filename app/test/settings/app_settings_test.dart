@@ -299,6 +299,37 @@ void main() {
     }
   });
 
+  // The near-copy rule (core/near_copy.dart, 2026-11-30): Skip near-copy
+  // photos is on for every install, the ones upgrading included, until the
+  // user turns it off; the choice survives a relaunch, and the background
+  // run, which loads the settings at its start, reads the same key.
+  group('Skip near-copy photos', () {
+    test('on for an install that never touched it, without writing it',
+        () async {
+      final (s, prefs, keys) =
+          await freshSettings(initial: {'settings.watcher_enabled': true});
+      expect(s.skipNearCopies, isTrue);
+      expect(prefs.getBool('settings.skip_near_copies'), isNull);
+      final again = await AppSettings.load(prefs: prefs, keyStore: keys);
+      expect(again.skipNearCopies, isTrue);
+    });
+
+    test('off is stored under its key, survives a relaunch, and on again '
+        'too', () async {
+      final (s, prefs, keys) = await freshSettings();
+      var told = 0;
+      s.addListener(() => told++);
+      await s.setSkipNearCopies(false);
+      expect(told, 1);
+      expect(prefs.getBool('settings.skip_near_copies'), isFalse);
+      expect((await AppSettings.load(prefs: prefs, keyStore: keys))
+          .skipNearCopies, isFalse);
+      await s.setSkipNearCopies(true);
+      expect((await AppSettings.load(prefs: prefs, keyStore: keys))
+          .skipNearCopies, isTrue);
+    });
+  });
+
   test('setters persist and a second load sees the values', () async {
     final (s, prefs, keys) = await freshSettings();
     await s.setGeminiApiKey('  sk-test-123  ');
