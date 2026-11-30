@@ -855,6 +855,36 @@ void main() {
     }
   });
 
+  // iPhone (2026-11-28): flutter_local_notifications hears a tap on a card,
+  // and decides how a card that comes while the app is open shows, only
+  // through the FlutterAppDelegate, and only while it is the notification
+  // center's delegate (FlutterPlugin.h). Nothing else sets it: up to 1.8.0
+  // a tap only opened the app (a Logged meals card could not open its
+  // meal, and the tap that started the app was never reported), and a card
+  // that came while the app was open was dropped. It is set before
+  // launching finishes, so the tap that launched the app reaches it.
+  test('iOS: the app delegate is the notification center\'s delegate from '
+      'launch', () {
+    final delegate = File('${_appRoot().path}/ios/Runner/AppDelegate.swift')
+        .readAsStringSync();
+    expect(delegate, contains('\nimport UserNotifications\n'));
+    final launch = RegExp(
+            r'didFinishLaunchingWithOptions launchOptions.*?\n  \}',
+            dotAll: true)
+        .firstMatch(delegate)
+        ?.group(0);
+    expect(launch, isNotNull);
+    const set = 'UNUserNotificationCenter.current().delegate = self\n';
+    final at = launch!.indexOf(set);
+    expect(at, greaterThanOrEqualTo(0),
+        reason: 'didFinishLaunching never hands the notification center '
+            'to the app delegate');
+    expect(launch.indexOf('super.application('), greaterThan(at),
+        reason: 'set before launching finishes');
+    expect('.delegate ='.allMatches(delegate), hasLength(1),
+        reason: 'one place sets it');
+  });
+
   // Android: exclusion rules by path for both backup schemes, referenced
   // from <application>. Android 12+'s rules are exclude-only: an <include>
   // there would silently stop backing up everything else the app keeps.

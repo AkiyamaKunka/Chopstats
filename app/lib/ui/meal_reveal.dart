@@ -1,9 +1,10 @@
-/// "Show me that meal" (Android): the View on the snackbar after a shared
-/// photo was logged, and a tap on a Logged meals card, ask the app shell
-/// to go to the meal (HomeShell): Today, scrolled to the meal and briefly
-/// ringed, or that day in History for a meal dated another day. A tap on
-/// the cards' group summary asks for the day of the group's newest meal,
-/// with nothing ringed ([MealReveal.dayOf]).
+/// "Show me that meal": a tap on a Logged meals card (both phones) and,
+/// on Android, the View on the snackbar after a shared photo was logged,
+/// ask the app shell to go to the meal (HomeShell): Today, scrolled to the
+/// meal and briefly ringed, or that day in History for a meal dated
+/// another day. A tap on the cards' group summary (Android) asks for the
+/// day of the group's newest meal, with nothing ringed
+/// ([MealReveal.dayOf]).
 ///
 /// The shell goes there at once when it can: the screens open over the
 /// tabs that Back would close without asking (a History day, a Settings
@@ -51,9 +52,9 @@ class MealReveal {
   static const String _prefix = 'meal:';
 
   /// The payload of a Logged meals card for this meal
-  /// (ReportNotifier.showMealCard): handed back by Android when the card
-  /// is tapped. For [MealReveal.dayOf], the group summary's, as the
-  /// notifier posts it after the card of [mealId].
+  /// (ReportNotifier.showMealCard): handed back by the plugin, on both
+  /// phones, when the card is tapped. For [MealReveal.dayOf], the group
+  /// summary's, as the notifier posts it after the card of [mealId].
   String get payload {
     final card = '$_prefix$mealId';
     return ring ? card : ReportNotifier.mealGroupPayloadFor(card);
@@ -115,19 +116,20 @@ MealReveal? revealForMeal(PhotoOutcome o) {
   return id == null || id <= 0 ? null : MealReveal(id);
 }
 
-/// Taps on this app's cards (Android), turned into [MealReveal] requests:
-/// [onTap] for one tapped while this engine runs (ReportNotifier's
-/// onTap), [launch] for the one that started it. A card's [MealReveal
-/// .payload] names its meal, and the cards' group summary asks for the
-/// day of the group's newest meal ([MealReveal.dayOf]); any other card
-/// (the daily summary, a notice) asks for nothing and opens the app as
-/// before.
+/// Taps on this app's cards (both phones), turned into [MealReveal]
+/// requests: [onTap] for one tapped while this engine runs
+/// (ReportNotifier's onTap), [launch] for the one that started it. A
+/// card's [MealReveal.payload] names its meal, and the cards' group
+/// summary (Android) asks for the day of the group's newest meal
+/// ([MealReveal.dayOf]); any other card (the daily summary, a notice)
+/// asks for nothing and opens the app as before.
 ///
 /// One tap, one request: when Android recreates the activity for a tap
 /// (its process had been stopped), the tap arrives as a new intent before
 /// this engine listens, and the plugin hands it to [onTap] as soon as it
 /// listens, during its init, and also reports it as the launch. So the
-/// launch is not read once [onTap] has had a tap.
+/// launch is not read once [onTap] has had a tap. On iPhone the plugin
+/// keeps a tap that came before its init as the launch only.
 class MealCardTaps {
   MealCardTaps(this._reveals);
 
