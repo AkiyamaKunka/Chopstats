@@ -267,7 +267,9 @@ String _pubspecVersion(String pubspec) =>
 /// were release candidates that QA superseded, never released), so the
 /// next Android-only version is bumped first again. main's next iPhone tag
 /// was v1.8.0, a version the iPhone does not skip; it was pushed on
-/// 2026-11-27 (_kTagReleases).
+/// 2026-11-27 (_kTagReleases), and its build went live in the App Store on
+/// 2026-11-30 (_kIphoneReleases), so the iPhone does not skip 1.8.0 after
+/// the next bump either.
 const _kAndroidReleases = [
   (version: '1.7.0', build: 207, day: '2026-11-19', plus: 9, sha: '610df6c6'),
   (version: '1.7.1', build: 209, day: '2026-11-22', plus: 10, sha: '189f34c6'),
@@ -285,8 +287,9 @@ const _kAndroidReleases = [
 /// android-v1.8.0's 213, and is the newest GitHub release with an Android
 /// APK, so § 6.3's first Play upload is run 15's bundle since. It is no
 /// Android-only version, so _kAndroidReleases and _iphoneSkipped leave it
-/// out. Its iOS build went to TestFlight; which build the App Store ships
-/// is known only once App Review approves (release day).
+/// out. Its iOS build went to TestFlight, and App Review approved it: the
+/// App Store's 1.8.0 is that build, 215 (_kIphoneReleases). This list
+/// holds the tag's GitHub Release, not the App Store's build.
 const _kTagReleases = [
   (version: '1.8.0', build: 215, day: '2026-11-27', sha: '7493b009'),
 ];
@@ -314,10 +317,20 @@ final _kApkReleases = [
     ),
 ]..sort((a, b) => a.build.compareTo(b.build));
 
+/// The iPhone versions in the App Store from 1.8.0 on, oldest first: each
+/// one's version, the build App Review approved and the day it went live
+/// (in the repo's local time). 1.8.0 (build 215, from the tag v1.8.0's
+/// run 15) was released automatically on approval, at 13:47 CST on
+/// 2026-11-30 (19:47Z). 1.6.0 (build 106) was the App Store version before
+/// it, and the iPhone skipped 1.7.0, 1.7.1 and 1.7.2.
+const _kIphoneReleases = [
+  (version: '1.8.0', build: 215, day: '2026-11-30'),
+];
+
 /// The iPhone version in the App Store, which the READMEs and
-/// docs/SUPPORT.md describe: 1.8.0 since its release day, when the docs PR
-/// that says so merged.
-const _kAppStoreVersion = '1.8.0';
+/// docs/SUPPORT.md describe: the newest of _kIphoneReleases, 1.8.0 since
+/// its release day, when the docs PR that says so merged.
+final _kAppStoreVersion = _kIphoneReleases.last.version;
 
 /// "a", "a and b", "a, b and c".
 String _andList(List<String> items) => items.length == 1
@@ -325,12 +338,15 @@ String _andList(List<String> items) => items.length == 1
     : '${items.sublist(0, items.length - 1).join(', ')} and ${items.last}';
 
 /// The Android-only versions the iPhone skips: those below main's next
-/// iPhone version, pubspec's [version]. One that holds pubspec's own
-/// version is not skipped: main's next iPhone tag is that version until
-/// the next bump.
+/// iPhone version, pubspec's [version], that never reached the App Store.
+/// One that holds pubspec's own version is not skipped: main's next iPhone
+/// tag is that version until the next bump. Nor is one the App Store has
+/// (1.8.0 since 2026-11-30), after the next bump too.
 List<String> _iphoneSkipped(String version) => [
       for (final r in _kAndroidReleases)
-        if (_compareVersions(r.version, version) < 0) r.version,
+        if (_compareVersions(r.version, version) < 0 &&
+            !_kIphoneReleases.any((i) => i.version == r.version))
+          r.version,
     ];
 
 /// The versions the iPhone skips, as RELEASING and the maintainer notes
@@ -1450,8 +1466,9 @@ void main() {
     // hand-made GitHub Release under an android-v* tag (android-v1.7.0 on
     // 2026-11-19, android-v1.7.1 on 2026-11-22, android-v1.7.2 on
     // 2026-11-24, whose tag started no Release run, android-v1.8.0 on
-    // 2026-11-25; the iPhone's next tag from main is v1.8.0). That tag must
-    // start no run: the only push trigger is tags v*.
+    // 2026-11-25; the iPhone's next tag from main was v1.8.0, pushed on
+    // 2026-11-27). That tag must start no run: the only push trigger is
+    // tags v*.
     test('only v* tags start a run, so android-v* tags start none', () {
       final on = RegExp(r'^on:\n((?:[ \t]+.*\n|\n)*)', multiLine: true)
           .firstMatch(workflow)!
@@ -1687,6 +1704,24 @@ void main() {
               ? "the iPhone's next tag from `main` is `v$version`"
               : "the iPhone's next tag from `main` was `v$version`, pushed "
                   'on ${tagged.single.day}'));
+      // Release day (2026-11-30): once the App Store has pubspec's version,
+      // decision 4 says which build went live and when, in a sentence of
+      // its own (the tag's dates stay the tag's), and that main's next
+      // iPhone tag needs the next bump.
+      final live = [
+        for (final i in _kIphoneReleases)
+          if (i.version == version) i,
+      ];
+      if (live.isNotEmpty) {
+        expect(
+            s6,
+            contains('iPhone $version (build ${live.single.build}) went live '
+                'in the App Store on ${live.single.day}'));
+        expect(
+            s6,
+            contains("So `main`'s next iPhone tag needs the next version bump "
+                'first'));
+      }
       expect(releasing,
           contains('git tag v$version && git push origin v$version'));
       expect(s6, isNot(contains('The next Android build is 1.7.1.')),
@@ -1822,8 +1857,27 @@ void main() {
       // § 6.6's record of the bump names main's next iPhone release too,
       // whether or not a GitHub release holds pubspec's version (one did at
       // #93 and at #95 alike). No test held it, at 1.7.2 or at 1.8.0
-      // (review of #97).
-      expect(s6, contains("it makes `main`'s next iPhone release $version too"));
+      // (review of #97). Once that release is in the App Store (1.8.0 since
+      // 2026-11-30), the record says it made that release, which is out,
+      // and that the next iPhone release needs the next bump.
+      final inStore = [
+        for (final i in _kIphoneReleases)
+          if (i.version == version) i,
+      ];
+      if (inStore.isEmpty) {
+        expect(
+            s6, contains("it makes `main`'s next iPhone release $version too"));
+      } else {
+        expect(
+            s6,
+            contains("it made `main`'s next iPhone release $version too. That "
+                'release is out: iPhone $version (build '
+                '${inStore.single.build}) is in the App Store since '
+                '${inStore.single.day}, so the next iPhone release from '
+                "`main` needs the next bump."));
+        expect(s6,
+            isNot(contains("it makes `main`'s next iPhone release $version")));
+      }
       // § 6.6 said to tag main with pubspec's version, "`main`'s next
       // iPhone version is 1.8.0", and what that run would put on the
       // v1.8.0 release. Since the tag (2026-11-27) it records each v* tag's
@@ -1948,11 +2002,18 @@ void main() {
       // is v1.8.0. android-v1.8.0 (2026-11-25) holds main's own 1.8.0,
       // which the iPhone does not skip: main's next iPhone tag stays v1.8.0
       // until the next bump, and the notes still say "1.7.0, 1.7.1 and
-      // 1.7.2". The tag v1.8.0 (2026-11-27): decision 4 keeps "(1.6.0 is
+      // 1.7.2". The tag v1.8.0 (2026-11-27): decision 4 kept "(1.6.0 is
       // live)" for the release day, and § 6.6's record of the tag says what
-      // the iPhone skipped before it (pinned above, per tag).
+      // the iPhone skipped before it (pinned above, per tag). Release day
+      // (2026-11-30): iPhone 1.8.0 went live, so decision 4 says the App
+      // Store went from 1.6.0 to 1.8.0, and 1.8.0 stays out of the skipped
+      // versions after the next bump (_iphoneSkipped).
       final skips = _iphoneSkips(version);
-      expect(s6, contains('The iPhone $skips never shipped (1.6.0 is live)'));
+      expect(
+          s6,
+          contains('The iPhone $skips never shipped (the App Store went from '
+              '1.6.0 to ${_kIphoneReleases.first.version})'));
+      expect(s6, isNot(contains('(1.6.0 is live)')));
       final unused =
           _andList([for (final v in _iphoneSkipped(version)) '`v$v`']);
       expect(s6, contains('$unused stay unused'));
@@ -2056,6 +2117,33 @@ void main() {
           expect(date, t.day, reason: sentence);
         }
       }
+      // An iPhone version in the App Store (release day, 2026-11-30 for
+      // 1.8.0): every sentence that names its build ("iPhone 1.8.0 (build
+      // 215)") with a date gives the day it went live, in sentences of
+      // their own (those of the tag keep the tag's day, above), and so does
+      // every "X.Y.Z … went live … <date>".
+      for (final i in _kIphoneReleases) {
+        final name = 'iPhone ${i.version} (build ${i.build})';
+        final dated = [
+          for (final sentence in sentences)
+            if (sentence.contains(name))
+              for (final d in RegExp(r'\d{4}-\d\d-\d\d').allMatches(sentence))
+                (date: d.group(0)!, sentence: sentence),
+        ];
+        expect(dated, hasLength(greaterThanOrEqualTo(2)), reason: name);
+        for (final (:date, :sentence) in dated) {
+          expect(date, i.day, reason: sentence);
+        }
+      }
+      final liveDays = {for (final i in _kIphoneReleases) i.version: i.day};
+      final wentLive = RegExp(r'(\d+\.\d+\.\d+)(?: \(build \d+\))? went live '
+              r'[^.;]*?(\d{4}-\d\d-\d\d)')
+          .allMatches(flat)
+          .toList();
+      expect(wentLive, isNotEmpty);
+      for (final m in wentLive) {
+        expect(liveDays[m.group(1)], m.group(2), reason: m.group(0));
+      }
       expect(flat, isNot(contains('So on 2026-11-20 `version:`')));
       expect(flat, isNot(contains('both were 1.7.1 on 2026-11-20')));
       expect(
@@ -2081,8 +2169,9 @@ void main() {
           flat,
           contains('(pubspec is 1.8.0 since PR #97; the '
               "policy's newest is 1.7.1)"));
-      // Decision 4 since the tag (2026-11-27): it was pushed, and the day
-      // the App Store has it is the release day's to add.
+      // Decision 4 since the tag (2026-11-27): it was pushed. The day the
+      // App Store had it (2026-11-30) is in a sentence of its own, pinned
+      // in the § 6 test above and dated just above.
       expect(
           flat,
           contains('pubspec is 1.8.0 since PR #97, so the '
@@ -2164,6 +2253,11 @@ void main() {
         '(114 or more: run 13 built',
         'number the APK above 213',
         'for the next one it is `android-v1.8.0`',
+        // Made stale by iPhone 1.8.0 in the App Store (2026-11-30).
+        '(1.6.0 is live)',
+        '1.6.0 in the store is build 106',
+        'moot once 1.8.0 is in the App Store',
+        "it makes `main`'s next iPhone release 1.8.0 too",
       ]) {
         expect(flat, isNot(contains(stale)), reason: stale);
       }

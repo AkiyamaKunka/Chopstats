@@ -3,23 +3,25 @@
 Seven captioned, slide-style screenshots per language for the App Store page of
 Chopstats · 筷拍, built from real **1.8.0** screens (demo data). The rendered
 PNGs live in `../screenshots-marketing/en-US/` and `../screenshots-marketing/zh-Hans/`.
-The plain screenshots in `../screenshots/` still show 1.6.0 (the live
-version's set) and are not for 1.8.0.
+The plain screenshots in `../screenshots/` show 1.6.0 (the set of the 1.6.0
+listing, the App Store version until 2026-11-30) and are not for 1.8.0.
 
 This set shows **1.8.0** (the native iOS design; the iPhone skips 1.7.0,
 1.7.1 and 1.7.2). It replaces the 1.6 set, which matched only the 1.6 look
 (1.6.0, 1.6.1): App Review guideline 2.3 wants screenshots that match the
 current version, so a release with a new look needs new captures first.
 
-Nothing of this set is uploaded. On the owner's OK (2026-11-12) the 1.6 set's
-en-US frames went to App Store version **1.6.1** through the App Store Connect
+This set is on the store. On the owner's OK (2026-11-12) the 1.6 set's en-US
+frames had gone to App Store version **1.6.1** through the App Store Connect
 API, in two size classes: the 6.9-inch set (1320×2868) and the 6.3-inch
-copies (1206×2622). Renaming that draft to 1.8.0 keeps both 1.6-look sets, so
-before 1.8.0 is submitted they are deleted and replaced with this folder's
-renders: `../screenshots-marketing/en-US/` (6.9-inch) and
-`../screenshots-marketing-medium/en-US/` (6.3-inch, made the `--medium` way
-from the same PNGs). The listing has only the en-US locale, so the zh-Hans set
-is not on the store. Upload only with the owner's OK.
+copies (1206×2622). That draft was renamed 1.8.0, and on the owner's OK
+(2026-11-27) both 1.6-look sets were deleted and replaced, through the same
+API, with this folder's renders: `../screenshots-marketing/en-US/` (6.9-inch)
+and `../screenshots-marketing-medium/en-US/` (6.3-inch, made the `--medium`
+way from the same PNGs). 1.8.0 went live with them on 2026-11-30: the App
+Store page shows the seven frames below. The listing has only the en-US
+locale, so the zh-Hans set is not on the store. Upload only with the owner's
+OK.
 
 ## The frames
 
@@ -190,7 +192,8 @@ as read for the 1.8.0 listing on 2026-11-25, lists at least one screenshot for
 the 6.3-inch "medium Dynamic Island" class (1206×2622) as required; the
 6.9-inch class is accepted, and without it Apple needs the 6.5-inch Face ID
 class (`docs/RELEASING.md` § 4.4; it said the reverse on 2026-10-25). Version 1.6.0 went through review with a 6.3-inch set only, and
-the 1.6.1 draft carries both classes, so 1.8.0 carries both too: `--medium`
+the 1.6.1 draft carried both classes, so 1.8.0 (that draft, renamed) carries
+both too: `--medium`
 writes 1206×2622 copies (same aspect within 0.1 %) to
 `../screenshots-marketing-medium/`.
 

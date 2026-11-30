@@ -1220,11 +1220,15 @@ live next to the app in
    newest Android release at the time of that upload (§ 6.3). On
    2026-11-27 the tag `v1.8.0`'s run 15 put the same Android app on the
    `v1.8.0` release as build 215 (§ 6.6), so that bundle is now run 15's.
-   The iPhone 1.7.0, 1.7.1 and 1.7.2 never shipped (1.6.0 is live), and
-   pubspec is 1.8.0 since PR #97, so the iPhone's next tag from `main` was
-   `v1.8.0`, pushed on 2026-11-27: `v1.7.0`, `v1.7.1` and `v1.7.2` stay
-   unused (§ 6.6). A 1.6.x hotfix is tagged on its own branch instead
-   (§ 6.6, *A 1.6.x hotfix*).
+   The iPhone 1.7.0, 1.7.1 and 1.7.2 never shipped (the App Store went
+   from 1.6.0 to 1.8.0), and pubspec is 1.8.0 since PR #97, so the
+   iPhone's next tag from `main` was `v1.8.0`, pushed on 2026-11-27:
+   `v1.7.0`, `v1.7.1` and `v1.7.2` stay unused (§ 6.6). iPhone 1.8.0
+   (build 215) went live in the App Store on 2026-11-30, released
+   automatically when App Review approved it. So `main`'s next iPhone tag
+   needs the next version bump first (§ 6.6, *Pubspec and the versions the
+   policy names*). A 1.6.x hotfix is tagged on its own branch instead, and
+   with 1.8.0 live it is moot (§ 6.6, *A 1.6.x hotfix*).
 
 **The owner's decisions (2026-11-20):**
 
@@ -1889,11 +1893,14 @@ creates it on iOS only). So run 15's bundle and APK are the same Android
 app as run 13's, with a higher build number (an upgrade for anyone who
 installs them). The release's notes were edited to say so: they call it
 the iPhone release, and its APK the same app as `android-v1.8.0` (build
-213), built again with build number 215. A later iPhone tag that follows
-an `android-v*` release of its own version gets the same exception on
-the same terms: code that changes Android merges only after that tag
-(iPhone-only code may land before it), and the tag's release notes call
-its APK the same app as that release's.
+213), built again with build number 215. App Review approved that iOS
+build, so the App Store's 1.8.0 is build 215 (decision 4), and the
+notes' "App Store / TestFlight build 1.8.0 (215)" needs no edit. A
+later iPhone tag that follows an `android-v*` release of its own
+version gets the same exception on the same terms: code that changes
+Android merges only after that tag (iPhone-only code may land before
+it), and the tag's release notes call its APK the same app as that
+release's.
 
 **Pubspec and the versions the policy names.** The privacy policy dates
 changes by version ("From version X.Y.Z"), and every build opens it from
@@ -1916,8 +1923,10 @@ delegation, which made `main`'s next iPhone release 1.7.2. Then
 `android-v1.7.2` (build 210) went out as 1.7.2 on 2026-11-24. So
 `version:` is `1.8.0+12` and `kAppVersion` `1.8.0` since PR #97,
 decided on 2026-11-24 by Claude on the owner's delegation: the 1.8.0
-bump is done, and it makes `main`'s next iPhone release 1.8.0 too. The
-policy did not change for either bump: its newest *From version* is
+bump is done, and it made `main`'s next iPhone release 1.8.0 too. That
+release is out: iPhone 1.8.0 (build 215) is in the App Store since
+2026-11-30, so the next iPhone release from `main` needs the next bump.
+The policy did not change for either bump: its newest *From version* is
 still 1.7.1, below pubspec. The rule stays for later
 versions: when the policy dates a change from a version above pubspec's,
 set `version:` in `app/pubspec.yaml` and `kAppVersion`
@@ -1947,8 +1956,9 @@ it names. Keep that branch's own `release.yml`: `main`'s would
 stop its Android job (the branch has no `kRequireHttpsServer`), and its
 offset 200 would number the APK above 215, so Android would install 1.6.1
 (database schema 3) over 1.7.x or 1.8.0 (schema 4). All of this is moot
-once 1.8.0 is in the App Store, since a 1.6.x would be below the live
-version; what happens to `release/1.6.1` and PR #86 is the owner's call.
+since 1.8.0 went live in the App Store on 2026-11-30: a 1.6.x would be
+below the live version. What happens to `release/1.6.1` and PR #86 is
+the owner's call.
 
 **Developer verification and the GitHub APK.** Because the package
 shipped as GitHub APKs before it existed on Play, Play Console may ask,
@@ -2461,7 +2471,10 @@ last one it saw. So:
 - give every device test build a higher number than the last one on that
   phone: `flutter build ios --config-only --build-number 107` (then 108,
   109 …) before the register-and-build recipe; stay within **107–199**
-  (1.6.0 in the store is build 106, and CI starts at 201 now);
+  (1.6.0 was build 106, and CI starts at 201 now). The App Store's 1.8.0
+  is build 215, above that range: a phone that has had it has already
+  seen a higher number than any device test build, which matters only
+  if the `NSUbiquitousContainers` block changes (next item);
 - do not change the `NSUbiquitousContainers` block after the first device
   test (a changed name may not show until the next higher build);
 - the folder appears in iCloud Drive only after the app has written a
