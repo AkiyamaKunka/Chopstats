@@ -1056,35 +1056,33 @@ step. Revisit if the app is ever published with a developer-run service.
   > the app does not connect to glasses; a glasses photo with no food found on
   > the phone is not sent.
   >
-  > From 1.8.0: iCloud Backup (Settings › Your Data, on by default) copies
-  > the meal log to the user's own iCloud Drive; we run no server and cannot
-  > read it, and API keys and settings are never in it. The app does not use
-  > HealthKit. Edit meal › "Correct with a note" sends a typed note with that
-  > meal's text, foods, numbers and earlier notes, no photo; nothing is saved
-  > until "Save". Photos taken before 4 a.m. also carry the day before's meals.
+  > New in 1.8.0
   >
-  > New in this version
+  > iCloud Backup (Settings › Your Data, on by default) copies meals, weight,
+  > measurements, workouts and meal pictures to the user's own iCloud Drive.
+  > We run no server and cannot read it; API keys and settings are never in
+  > it. The app does not use HealthKit. Signed in to iCloud, launch shows
+  > "iCloud Backup is on" (Keep On / Turn Off) and nothing uploads before an
+  > answer. To see it: log a meal, tap "Back Up Now" (the first can take a
+  > minute), open Files › iCloud Drive › Chopstats. A reinstall offers
+  > "Restore your meals?" (Not Now skips it). Signed out, the line under the
+  > switch asks to sign in to iCloud.
   >
-  > Check new photos (optional, iOS 16 and later) is an App Intent that the
-  > Shortcuts app, Siri and Spotlight list under Chopstats with no set-up. It
-  > runs the check Background App Refresh runs, only while Watch Camera Roll
-  > is on and with the same consent, and never opens the app. It answers with
-  > one line such as "Logged 1 meal.", never a photo or a food name. To test:
-  > turn on Watch Camera Roll, add a food photo, leave Chopstats without
-  > swiping it away, then in the Shortcuts app tap Chopstats › "Check new
-  > photos"; the meal appears on Today. Settings › Photos › "Shortcuts
-  > automation" only explains how to run it when the Camera closes; nothing
-  > needs it.
+  > Correct with a note: tap a meal on Today; at the end of Edit meal, under
+  > "Correct with a note", type e.g. "only half the rice" and tap "Correct
+  > with AI" (works with the demo key, photo or manual meal). Sent: the note
+  > plus that meal's text, foods, numbers and earlier notes; no photo. The
+  > answer fills the form; nothing is saved until "Save"; notes stay with the
+  > meal.
+  >
+  > Photos taken before 4 a.m. also carry the day before's meals; older
+  > installs are asked again first ("What Chopstats sends has changed").
   >
   > Demo key (Gemini, capped, revoked after review): <key>
 
   The demo key (owner step 7, still open): a paid Gemini key in its own Google Cloud
   project with a lowered per-day request quota and a budget alert, pasted
   **only** into that field, revoked after approval.
-- **Check new photos** (the Shortcuts action, in the first version after
-  1.8.0): do § 13 on a TestFlight build on a real iPhone before you
-  submit. The review notes above say how a reviewer runs it, and that
-  nothing needs it.
 - **Pricing and Availability**: Free; availability → deselect *China
   mainland* unless you hold an ICP filing (§ 7).
 - **Version release**: *Manually release this version* for the first one.
@@ -2572,74 +2570,3 @@ The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides
 (`docs/readme/src/README.md`, *Slides tied to a release*);
 `docs/PRIVACY.md` already describes 1.7.0.
-
----
-
-## 13. Check new photos: what only the phone can show
-
-The action (`app/ios/Runner/CheckNewPhotosIntent.swift`; `docs/ARCHITECTURE.md`,
-*On iPhone: background turns and Check new photos*) is covered by the Dart
-tests and by RunnerTests, one of which runs the real action in a simulator
-with Watch Camera Roll off (`xcodebuild test … -only-testing:RunnerTests`,
-local only). A simulator has no Camera app, no Lock Screen camera and no
-real background life, and Apple documents none of what follows. So before
-the first version with the action ships, a TestFlight build on a real
-iPhone (the owner's runs iOS 27.2) answers these, in order:
-
-1. **The labels.** Settings › Photos › **Shortcuts automation** shows the
-   steps for the phone's iOS. Follow them word for word, in English and in
-   中文. The iOS 26 steps were read in an iOS 26.2 simulator; the iOS 27
-   ones come from Apple's English guide only, and their Chinese text
-   describes the controls it could not quote. Correct any label that
-   differs, in both ARB files.
-2. **It is listed with no set-up.** Shortcuts shows Chopstats › *Check new
-   photos*; Siri ("Check new photos in Chopstats", 「用筷拍检查新照片」) and
-   Spotlight find it.
-3. **Run by hand** with Chopstats swiped away, suspended in the background,
-   and open. Recent background scans gets one entry *Started by Shortcuts*
-   for each of the first two; while Chopstats is open the action checks
-   nothing and says so.
-4. **The Camera trigger.** Take a food photo with the Camera app and close
-   the Camera: the meal is logged without opening Chopstats. Note the
-   seconds from closing the Camera to the meal (and to the log line on your
-   own server). Target on the own server: half within 25 s, nine in ten
-   within 45 s.
-5. **The Lock Screen camera** on a phone locked for five minutes: does the
-   automation run (an entry *Started by Shortcuts*)? If not, the set-up
-   page's times-of-day step is the way for those photos, and its text
-   should say so plainly.
-6. **Order.** With ten unchecked screenshots waiting, the new food photo is
-   sent first.
-7. **Two engines.** Close the Camera and open Chopstats at the same moment:
-   no duplicate meal, no two uploads at once in the server's journal, and
-   the meal shows in the open app within seconds. Close the Camera twice
-   within a few seconds, then open Chopstats: the run going starts no
-   further photo (its entry says *Stopped when Chopstats was opened* if
-   photos were left), and the second request, which waited for it, starts
-   nothing and says the open app checks photos itself.
-8. **Guards.** Stop Sharing, Watch Camera Roll off, no key, an `http://`
-   server address: nothing reaches the server, and each state has its own
-   line in Shortcuts.
-9. **Before the first unlock after a restart.** Run it from the Lock Screen
-   (the Action button or Siri): it says to unlock once and writes nothing.
-10. **A slow server.** A stub server that answers after 40 s: the run ends
-    at 22 s, no photo is left *processing*, and the next run logs it.
-11. **Repeats.** A shortcut that runs the action three times in a row: does
-    each run get its own 30 seconds?
-12. **Swiped away.** Does the automation still run the action after
-    Chopstats was swiped away in the app switcher?
-13. **Cellular only, Low Power Mode, Background App Refresh off:** write
-    down what each changes.
-14. **The status.** After a run, the set-up page says *Last run from
-    Shortcuts* with its time and line, and the row's value is that time.
-15. **A glasses photo imported after a Camera close.** Take a glasses food
-    photo and keep the glasses unfolded; take an iPhone food photo and
-    close the Camera (it is logged). Fold the glasses so Meta AI imports
-    the glasses photo, then take another iPhone photo and close the Camera:
-    that photo is logged first, and the glasses photo is logged once, by a
-    later run or by the app.
-16. **Seven days of normal use.** Compare lunch delays with the 2026-11-27
-    baseline, and count runs per trigger in Recent background scans.
-
-Items 4, 5, 11 and 12 decide what the set-up page may promise; write the
-answers into the PR that ships the action.

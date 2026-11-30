@@ -215,7 +215,7 @@ bool _githubTagMatches(String pattern, String tag) {
 /// "Effective date:" line must say the same. Whoever merges a branch that
 /// changes the policy sets both to the merge date (docs/RELEASING.md § 6.8);
 /// this pin can only check that they agree, not that the date is new.
-const kPolicyEffectiveDate = '2026-11-28';
+const kPolicyEffectiveDate = '2026-11-24';
 
 /// x.y.z against x.y.z, number by number (1.10.0 is above 1.9.0).
 int _compareVersions(String a, String b) {
@@ -797,11 +797,7 @@ void main() {
       // on a later day, set both to that day too. The Edit meal note
       // (feat/meal-note-correction, 2026-11-24) changed it again: what a
       // note sends and that the notes are kept with the meal; it merges
-      // after the 1.8.0 prep, so set both to its merge day then. The Check
-      // new photos action (ios/check-new-photos, 2026-11-28) changed it
-      // again: a Shortcuts and Siri paragraph in both halves (the same
-      // photos to the same recipient, only sooner; Shortcuts gets a count
-      // and one line); set both to its merge day when it merges.
+      // after the 1.8.0 prep, so set both to its merge day then.
       expect(
           RegExp(r'^Effective date: (\S+)$', multiLine: true)
               .allMatches(policy)
@@ -1124,47 +1120,6 @@ void main() {
       // and release.yml's Android version gate is unaffected.
       expect(flat, isNot(contains('From version 1.8')));
       expect(flat, isNot(contains('从 1.8')));
-    });
-
-    // The Check new photos action (2026-11-28): a Shortcuts automation can
-    // run the background scan as the Camera closes. The policy says it
-    // sends what Watch Camera Roll sends, to the same recipient under the
-    // same consent, only sooner and without the app on screen; nothing
-    // with Watch Camera Roll off or sharing stopped; that Shortcuts gets a
-    // count and a line, never a photo or a food name; and that nothing
-    // goes to the developer. In both halves, and additively, as the Edit
-    // meal note was: no "From version" sentence.
-    test('Check new photos: the same photos, the same recipient, only '
-        'sooner; Shortcuts gets a count and a line', () {
-      final flat = policy.replaceAll(RegExp(r'\s+'), ' ');
-      for (final sentence in [
-        '**Shortcuts and Siri (iPhone).** On iOS 16 and later, Chopstats '
-            'offers a **Check new photos** action',
-        'It sends the same photos Watch Camera Roll sends, to the same AI '
-            'recipient, under the same consent and the same rules, only '
-            'sooner and without the app on screen.',
-        'It sends nothing while Watch Camera Roll is off or sharing with '
-            'that recipient is stopped.',
-        'receives only the number of meals logged and one line of text '
-            'saying what the check did, never a photo or a food name. '
-            'Nothing goes to the developer.',
-        '**「快捷指令」与 Siri（iPhone）**：在 iOS 16 及更高版本上，筷拍提供一个'
-            '「**检查新照片**」操作',
-        '它发送的照片和「监控相册」发送的一样，发给同一个 AI 接收方，遵循同样的同意和'
-            '规则，只是更早，而且不需要打开应用。',
-        '「监控相册」关闭时，或已停止向该接收方发送时，它什么都不发送。',
-        '绝不会收到照片或食物名称。不会有任何内容发给开发者。',
-      ]) {
-        expect(flat, contains(sentence), reason: sentence);
-      }
-      // The names are the app's own.
-      expect(flat, contains('**${AppLocalizationsEn().checkPhotosActionName}**'));
-      expect(flat, contains('「**${AppLocalizationsZh().checkPhotosActionName}**」'));
-      expect(flat, contains('Settings › Photos › '
-          '${AppLocalizationsEn().shortcutsTitle}'));
-      expect(flat, contains('设置 › 照片 › ${AppLocalizationsZh().shortcutsTitle}'));
-      expect(flat, isNot(contains('From version 1.9')));
-      expect(flat, isNot(contains('从 1.9')));
     });
   });
   group('Google Play listing (app/android/store/metadata)', () {
