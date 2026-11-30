@@ -806,17 +806,26 @@ def test_check_new_photos_sends_what_watch_camera_roll_sends_only_sooner():
 def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
     """The near-copy rule (app/lib/core/near_copy.dart, 2026-11-30): two
     photos that look the same and were taken within 3 minutes of each other
-    are sent once; the second waits for the first one's answer or is set
-    aside as its near-copy. The policy says so where it says which photos
-    are sent, names the switch as the app names it, and says the rule never
-    holds back a photo the user picks or shares. It says what is kept on
-    the phone for it: a photo's library id, md5 and capture time, for 45
-    days, no picture and nothing made from one, in the phone's backups but
-    not in exports or iCloud Backup files. The 3 minutes, the 45 days and
-    the table's columns are the code's, so a change there is described
-    here before it ships."""
+    are normally sent once; the second is set aside as the first one's
+    near-copy once that has an answer, waits while it has none, and is sent
+    if its analysis fails or has no answer after 30 minutes. The policy says
+    so where it says which photos are sent, without claiming more (review
+    2026-11-30: "are sent once" was untrue for those cases), names the
+    switch and Log as a separate meal as the app names them, and says the
+    rule never holds back a photo the user picks or shares. It says what is
+    kept on the phone for it: a photo's library id, md5 and capture time,
+    when it was sent or set aside, and for a near-copy the md5 of the photo
+    it copies, for 45 days, no picture, in the phone's backups but not in
+    exports or iCloud Backup files. It says what the comparison reads: the
+    library's thumbnails, and a logged meal's own thumbnail, and that on
+    Android the library's image loader may keep a copy of a thumbnail in
+    the app's cache (review 2026-11-30: Glide's disk cache keeps the small
+    pictures it decodes). The 3 minutes, the 30 minutes, the 45 days, the
+    table's columns and the meal thumbnail's read are the code's, so a
+    change there is described here before it ships."""
     near = _read("app", "lib", "core", "near_copy.dart")
     assert "const Duration nearCopyWindow = Duration(minutes: 3);" in near
+    assert "const Duration nearCopyWaitLimit = Duration(minutes: 30);" in near
     assert "const Duration nearCopyKeep = Duration(days: 45);" in near
     db = _read("app", "lib", "data", "db.dart")
     ddl = db[db.index("CREATE TABLE IF NOT EXISTS near_copy_photos"):]
@@ -829,29 +838,50 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
                        "claimed_ms", "copy_of"]
     exports = db[db.index("const List<String> kExportTables = ["):]
     assert "near_copy_photos" not in exports[:exports.index("];")]
+    # A neighbour that stands for a meal is held against that meal's
+    # thumbnail too (the policy's "small meal thumbnail the app keeps").
+    pipeline = _read("app", "lib", "ui", "photo_pipeline.dart")
+    check = pipeline[pipeline.index("Future<NearCopyDecision?> _checkNearCopies("):]
+    check = check[:check.index("\n  }\n")]
+    assert "dao.mealThumb(n.mealId!)" in check
 
     ena, zha = _arb("en"), _arb("zh")
     assert ena["settingsRowSkipNearCopies"] == "Skip near-copy photos"
     assert zha["settingsRowSkipNearCopies"] == "跳过几乎相同的照片"
+    assert ena["editorSimilarLogSeparately"] == "Log as a separate meal"
+    assert zha["editorSimilarLogSeparately"] == "单独记为一餐"
+    assert ena["editorTitleEdit"] == "Edit meal"
+    assert zha["editorTitleEdit"] == "编辑这一餐"
     en, zh = _policy_halves()
     en_stays = _lookup_section(en, "### What stays on your phone")
     zh_stays = _lookup_section(zh, "### 留在你手机上的数据")
     for needle in (
             "For each photo from your library that is sent to the AI, or "
-            "set aside as a near-copy of one",
-            "its id in your library, its md5 code and the time it was "
-            "taken, kept for 45 days",
-            "No picture is kept for this, and nothing made from one",
-            "compared on the small thumbnails your photo library already "
-            "keeps, read at that moment and then dropped",
+            "not sent as a near-copy of one",
+            "its id in your library, its md5 code, when it was taken and "
+            "when it was sent or set aside, and, for a near-copy, the md5 "
+            "code of the photo it copies",
+            "kept for 45 days from when the photo was taken",
+            "It holds no picture and nothing that shows what is in one",
+            "compared on small thumbnails read from your photo library at "
+            "that moment and, for a photo already logged as a meal, on the "
+            "small meal thumbnail the app keeps with it",
+            "On Android the photo library's image loader may keep a small "
+            "copy of the thumbnails it reads in the app's cache, which "
+            "Android can clear and which is not in your phone's backups",
             "your phone's backups carry it; exports and iCloud Backup files "
             "do not"):
         assert needle in en_stays, needle
     for needle in (
-            "你相册里发送给 AI 的每张照片，以及作为其近似副本留下的照片",
-            "会记录它在相册里的编号、md5 码和拍摄时间，保留 45 天",
-            "为此不会保存任何图片，也不会保存由图片生成的任何内容",
-            "用你相册自带的小缩略图当场比较的，比较完就丢弃",
+            "你相册里发送给 AI 的每张照片，以及作为其近似副本没有发送的照片",
+            "它在相册里的编号、md5 码、拍摄时间、发送或跳过的时间，"
+            "对近似副本还有它所对应那张照片的 md5 码",
+            "这些从拍摄时间起保留 45 天",
+            "这份记录不包含任何图片，也不包含任何能看出图片内容的东西",
+            "两张照片是用当场从相册读取的小缩略图比较的；已经记录为一餐的照片，"
+            "还会用应用随这一餐保存的小缩略图比较",
+            "在 Android 上，相册的图片加载组件可能会在应用的缓存里留下它读过的"
+            "缩略图的小副本，Android 可以清除这些缓存，它们也不在手机的备份里",
             "所以会包含在手机的备份中；导出文件和「iCloud 备份」的文件里没有"):
         assert needle in zh_stays, needle
 
@@ -862,16 +892,31 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
                       zh_flat.index("**「快捷指令」与 Siri（iPhone）**")]
     for needle in (
             "Two photos that look the same and were taken within 3 minutes "
-            "of each other are sent once",
-            "the second is set aside as its near-copy and not sent",
+            "of each other are normally sent once",
+            "once the first one has an answer, the second is set aside as "
+            "its near-copy and not sent",
+            "while the first is still waiting for its answer, the second "
+            "waits too, and is sent only if the first one's analysis fails "
+            "or has no answer after 30 minutes",
+            "Two photos the phone cannot compare (a thumbnail it cannot "
+            "read) may both be sent.",
+            "Tapping **%s** in **%s** sends such a photo as one you pick."
+            % (ena["editorSimilarLogSeparately"], ena["editorTitleEdit"]),
             "**%s** (Settings › Photos) turns this off"
             % ena["settingsRowSkipNearCopies"],
             "It never holds back a photo you pick or share."):
         assert needle in en_sent, needle
+    assert "are sent once" not in en_sent
     for needle in (
-            "两张看起来一样、拍摄时间相差不到 3 分钟的照片只发送一次",
-            "第二张就会作为它的近似副本留下，不会发送",
+            "两张看起来一样、拍摄时间相差不到 3 分钟的照片通常只发送一次",
+            "第一张有了结果后，第二张会作为它的近似副本跳过，不会发送",
+            "第一张还在等待结果时，第二张也会等待，只有第一张分析失败、"
+            "或 30 分钟后仍没有结果时，才会发送",
+            "手机无法比较的两张照片（读不到缩略图）可能都会发送。",
+            "在「**%s**」里点「**%s**」，会像你手动选择的照片一样发送这样一张照片。"
+            % (zha["editorTitleEdit"], zha["editorSimilarLogSeparately"]),
             "「**%s**」（设置 › 照片）可以关闭这项功能"
             % zha["settingsRowSkipNearCopies"],
             "它从不拦下你手动选择或分享的照片。"):
         assert needle in zh_sent, needle
+    assert "只发送一次：只要" not in zh_sent

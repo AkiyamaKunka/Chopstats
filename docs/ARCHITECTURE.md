@@ -132,14 +132,18 @@ sent, it is compared with the photos taken within 3 minutes of it that the
 rule already knows. The rule knows a photo once an engine sent it or
 recorded it as a near-copy: the `near_copy_photos` table (schema v5) keeps
 its md5, its library id, when it was taken and when it was claimed, and,
-for a near-copy, the photo and the meal it stands for. Among the
-neighbours that look like the photo:
+for a near-copy, the md5 of the first photo it copies (never another
+near-copy). The meal a near-copy stands for is read from that photo's
+ledger row whenever it is needed, so it follows the meal deleted and
+logged again. Among the neighbours that look like the photo:
 
 - one with a verdict (a meal, not food, leftovers deducted, a meal the
   user deleted, or a near-copy itself) makes the photo its near-copy: not
   sent, not logged, and its ledger row `skipped`, so no engine checks it
   again. Edit meal shows "+1 similar photo, not counted" on the meal, with
-  Log as a separate meal, which sends the photo as a deliberate pick;
+  Log as a separate meal, which sends the photo as a deliberate pick, as a
+  meal of its own: no meal of the day goes with it for the leftover check,
+  its own original least of all;
 - one still waiting for its answer (being analyzed by any engine, or let
   go for a retry less than 30 minutes ago) holds the photo back: released
   unsent and unmarked, so a later scan decides it once that one has an
@@ -148,28 +152,55 @@ neighbours that look like the photo:
   never keeps its near-copy from being sent;
 - a failure kept as failed holds nothing: the photo is sent.
 
+The same library photo always looks like the photo: an edit in Photos
+gives it new bytes and a new md5, and the reservation's asset rule answers
+only for a photo that became a meal. An edited near-copy is a near-copy of
+the same meal, and an edit made while the first version is being analyzed
+waits for it. A neighbour none of whose pictures could be compared (both
+gone, unreadable or out of time) holds the photo back while it is still
+waiting for its answer: unknown is not "different". One with a verdict
+does not, and the photo is sent, as before the rule.
+
 Both engines share the database, and the decision is written in one
 transaction that reads the neighbours again. A neighbour that another
 engine claimed after the thumbnails were compared makes the photo wait,
 so two engines that meet two near-copies at the same moment send one of
-them.
+them. The rows go 45 days after their photo was taken: at each claim, and
+at each launch whatever the switch says.
 
-**How two photos are compared.** Each photo's small library thumbnail
-(160 px) is read when the photo is checked and dropped afterwards; no
-picture, and nothing made from one, is stored. The second is laid over the
-first within the framing a second shot from the same spot can have (moved
-by up to 8% of the frame, zoomed by up to 10%, turned by up to 3 degrees),
-each colour channel is matched by a gain and an offset, and the score is
-the mean colour difference of the worst block of 4 × 4 cells on a grid of
-48 cells along the long side. The threshold, 12, comes from a corpus of
-generated meal photos (`app/test/support/near_copy_corpus.dart`; the table
-is in `app/test/photo/near_print_test.dart`). Second shots scored at most
-6.8. The closest photos that are not near-copies scored 19.1 (the same
-meal from a step to the side) and 25.6 (a hand reaching in); the
-leftovers, mostly eaten, 60.8; another dish on the same plate, 67.1. The
-threshold leans to caution: a photo wrongly called a near-copy is a meal
-not logged until the user taps Log as a separate meal, while a near-copy
-missed is a meal logged twice, as before the rule.
+**How two photos are compared.** The photo's small library thumbnail
+(160 px) is read when it is checked, and each neighbour's. For a neighbour
+that stands for a meal, the thumbnail the app keeps with that meal (made
+from the original when the meal was saved) is compared too, and a match on
+either picture counts: the user may have deleted the first of two shots in
+Photos to keep the better one, or cropped it, before the second was
+decided. On an iPhone a background run sends about one photo, so the
+second shot is often decided by a later run. The reads share one 4-second
+deadline. The comparison stores and sends no picture and nothing made from
+one; on Android the library's image loader (Glide) may keep the small
+pictures it decoded in the app's cache folder, as it does for every
+thumbnail the app shows.
+
+The second picture is laid over the first within the framing a second
+shot from the same spot can have (moved by up to 8% of the frame, zoomed
+by up to 10%, turned by up to 3 degrees), each colour channel is matched
+by a gain and an offset, and the score is the mean colour difference of
+the worst block of 4 × 4 cells on a grid of 48 cells along the long side.
+In a dim or flat photo a difference counts for more: when the first
+picture's luma contrast (its standard deviation) is under 45, the score is
+multiplied by 45 over it. The threshold, 12, comes from a corpus of
+generated meal photos (`app/test/support/near_copy_corpus.dart`; the
+tables are in `app/test/photo/near_print_test.dart`). Second shots scored
+at most 7.2. The closest photos that are not near-copies scored 19.1 (the
+same meal from a step to the side) and 28.8 (a hand reaching in); the
+leftovers, mostly eaten, 60.8; another dish on the same plate, 67.1. In
+dim light (0.4 and 0.25 of the light) second shots scored at most 6.5 and
+the closest other photo 12.5 (the step to the side). Against the meal's
+stored thumbnail, second shots scored at most 8.1 and the closest other
+photo 19.1. The threshold leans to caution: a photo wrongly called a
+near-copy is a meal not logged until the user taps Log as a separate
+meal, while a near-copy missed is a meal logged twice, as before the
+rule.
 
 **What it leaves alone.** A photo the user picks or shares is never held
 back (it only gets its row, so the camera roll's near-copy of it is not
@@ -177,13 +208,32 @@ sent). Screenshots are left out on both sides: a screenshot is never a
 near-copy of a camera photo, and two order confirmations of one app look
 alike whatever they say. A photo with no library id or no capture time is
 sent as before, and so is every photo while Settings › Photos › Skip
-near-copy photos is off. A store that fails, or thumbnails that cannot be
-read, let the photo through: the rule never costs a photo.
+near-copy photos is off. A store that fails lets the photo through: the
+rule never costs a photo.
+
+**What the user sees.** Edit meal lists a meal's near-copies, one entry
+per library photo, and leaves out one deleted from the library since.
+Photo Coverage counts a near-copy as it counts the photo it copies: with
+its meal, with the leftovers, as deleted, or as not food. It never offers
+Analyze again for the second shot of a logged meal or of leftovers
+already deducted.
 
 **Its limits.**
 
+- Two photos from the same spot that differ only a little can be called
+  near-copies, so the second is not sent. In a reviewer's generated cases
+  (2026-11-30, 16 pairs each): a small egg added to the plate in 2 of 16,
+  rice against a congee of a similar white in 11 of 16, and in dim light
+  (0.55 to 0.7 of the light) a dish swapped for one of a similar brown in
+  3 of 16. A second identical serving photographed from the same spot is
+  one by definition. Log as a separate meal is the way back.
 - The same meal photographed from two different angles, or zoomed in, is
-  still two photos.
+  still two photos. So is a pair whose difference the score cannot hold
+  to: in the same review a highlight that moved on the plate kept 2 of 16
+  second shots from being near-copies.
+- A neighbour with a verdict whose pictures are all gone (a photo found
+  not food and then deleted in Photos) cannot be compared, and the photo
+  is sent.
 - Photos logged before the upgrade have no row, so a near-copy of one is
   sent as before.
 - The rows are not in exports or iCloud Backup files. After a restore on

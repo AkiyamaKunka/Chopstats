@@ -803,11 +803,11 @@ void main() {
       // photos to the same recipient, only sooner; Shortcuts gets a count
       // and one line); set both to its merge day when it merges. The
       // duplicate photos lane (feat/duplicate-photos, 2026-11-30) changed
-      // it again: near-copies taken within 3 minutes are sent once, what
-      // is kept on the phone to recognize them (45 days, no picture) and
-      // the switch that turns it off, in both halves; it is stacked on the
-      // Check new photos branch, so set both to its own merge day when it
-      // merges.
+      // it again: near-copies taken within 3 minutes are normally sent
+      // once, what is kept on the phone to recognize them (45 days, no
+      // picture), what the comparison reads and the switch that turns it
+      // off, in both halves; it is stacked on the Check new photos branch,
+      // so set both to its own merge day when it merges.
       expect(
           RegExp(r'^Effective date: (\S+)$', multiLine: true)
               .allMatches(policy)
