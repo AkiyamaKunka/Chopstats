@@ -2,10 +2,14 @@
 /// 2026-11-30): two shots of one plate seconds apart, not two dishes on
 /// one table, nor the plate before and after a hand reached in.
 ///
-/// The comparison works on the small thumbnails the photo library already
+/// The comparison works on small thumbnails: the ones the photo library
 /// keeps (PhotoLibrary.thumbnailByAssetId, 160 px), read when a photo is
-/// checked and dropped right after: no picture, and nothing made from one,
-/// is stored or sent.
+/// checked, and for a photo that became a meal also the one the app keeps
+/// with that meal (MealsDao.mealThumb, made from the original when it was
+/// saved). They are dropped right after: the comparison itself stores and
+/// sends no picture, and nothing made from one. (On Android the library's
+/// loader, Glide, may keep the small pictures it decoded in the app's
+/// cache folder, as it does for every thumbnail the app shows.)
 ///
 /// How. Each thumbnail is averaged into a grid of 48 cells on its long
 /// side (and 24 and 12, for a coarse first look), lightly smoothed. The
@@ -17,9 +21,10 @@
 /// matched to the first's by a gain and an offset (exposure, white
 /// balance). What is left is cut into blocks of 4 × 4 cells, and the
 /// pair's [nearCopyScore] is the mean colour difference of its worst
-/// block. A second shot leaves only noise and the edges' rounding in
-/// every block; a hand, another dish or the leftovers leave one block or
-/// more far apart.
+/// block, scaled up for a dim or flat first photo ([nearCopyContrastFloor]).
+/// A second shot leaves only noise and the edges' rounding in every block;
+/// a hand, another dish or the leftovers leave one block or more far
+/// apart.
 ///
 /// The threshold, [nearCopyMaxScore], comes from a corpus of generated
 /// meal photos (test/support/near_copy_corpus.dart; the evidence is in
@@ -38,9 +43,10 @@ import 'package:image/image.dart' as img;
 const int nearCopyThumbSize = 160;
 
 /// The highest [nearCopyScore] of two near-copies: the worst 4 × 4-cell
-/// block's mean colour difference, on 0–255. On the corpus a second shot
-/// scored at most 6.8 and the closest other photo (the same meal from a
-/// step to the side) 19.1, a hand reaching in 25.6 (the table is in
+/// block's mean colour difference, on 0–255 (scaled for a dim first
+/// photo). On the corpus a second shot scored at most 7.2 and the closest
+/// other photo (the same meal from a step to the side) 19.1, a hand
+/// reaching in 28.8; in dim light 6.5 and 12.5 (the tables are in
 /// test/photo/near_print_test.dart).
 const double nearCopyMaxScore = 12;
 
@@ -55,6 +61,18 @@ const double nearCopyMaxTurnDegrees = 3;
 /// How much the two thumbnails' shapes may differ (a crop of a few
 /// percent): beyond it, the photos are framed differently.
 const double nearCopyMaxAspectChange = 0.10;
+
+/// The contrast (the standard deviation of the first thumbnail's luma,
+/// 0–255) below which [nearCopyScore] is scaled up, by this over the
+/// contrast. A colour difference counts for more in a dim or flat photo:
+/// at a third of the light a hand reaching in, another dish or a second
+/// cup differ by a third as much, and on the plain difference they fell
+/// under the threshold (review, 2026-11-30: a dim dish swapped for a
+/// similar one was a "near-copy" in 16 pairs of 16). The corpus's photos
+/// in daylight are mostly above it, so their scores barely move; a second
+/// shot in dim light differs from the first by little more than noise
+/// either way.
+const double nearCopyContrastFloor = 45;
 
 /// Cells on the long side of the finest grid, and of the coarser ones.
 const List<int> _gridLongSides = [48, 24, 12];
@@ -87,11 +105,29 @@ class _Grid {
 
 /// One photo's look: its grids, finest (smoothed) first.
 class NearLook {
-  NearLook._(this._grids, this.aspect);
+  NearLook._(this._grids, this.aspect, this.contrast);
   final List<_Grid> _grids;
 
   /// Width over height of the thumbnail it was made from.
   final double aspect;
+
+  /// The standard deviation of the thumbnail's luma, 0–255: how much light
+  /// and dark it shows ([nearCopyContrastFloor]).
+  final double contrast;
+}
+
+/// The standard deviation of the luma of [rgb] (3 bytes a pixel).
+double _lumaDeviation(Uint8List rgb) {
+  final n = rgb.length ~/ 3;
+  if (n == 0) return 0;
+  var sum = 0.0, squares = 0.0;
+  for (var i = 0; i < n; i++) {
+    final l = 0.299 * rgb[i * 3] + 0.587 * rgb[i * 3 + 1] + 0.114 * rgb[i * 3 + 2];
+    sum += l;
+    squares += l * l;
+  }
+  final mean = sum / n;
+  return math.sqrt(math.max(0, squares / n - mean * mean));
 }
 
 /// The look of a thumbnail's encoded bytes (JPEG or PNG, as the library
@@ -119,14 +155,28 @@ NearLook? nearLookOf(Uint8List thumbnail) {
     final g = _gridOf(rgb, im.width, im.height, w, h);
     grids.add(long == _gridLongSides.first ? _smooth(g) : g);
   }
-  return NearLook._(grids, im.width / im.height);
+  return NearLook._(grids, im.width / im.height, _lumaDeviation(rgb));
 }
 
 /// How far [b] is from [a] once laid over it (see the library doc): the
-/// worst block's mean colour difference, 0–255. Null when the two cannot
-/// be laid over each other: shapes too different, or no match inside the
-/// bounds.
+/// worst block's mean colour difference, 0–255, times
+/// [nearCopyContrastFloor] over [a]'s contrast when that is lower (the
+/// difference is measured in [a]'s light: [b] is matched to it). Null when
+/// the two cannot be laid over each other: shapes too different, or no
+/// match inside the bounds.
 double? nearCopyScore(NearLook a, NearLook b) {
+  final worst = _plainScore(a, b);
+  if (worst == null) return null;
+  final contrast = a.contrast;
+  return contrast >= nearCopyContrastFloor
+      ? worst
+      : contrast <= 0
+          ? double.infinity
+          : worst * nearCopyContrastFloor / contrast;
+}
+
+/// [nearCopyScore] before the contrast scaling.
+double? _plainScore(NearLook a, NearLook b) {
   if ((a.aspect / b.aspect - 1).abs() > nearCopyMaxAspectChange) return null;
   final ga = a._grids, gb = b._grids;
   if (ga.length != gb.length) return null;
@@ -171,21 +221,40 @@ List<double?> nearCopyScores((Uint8List, List<Uint8List?>) job) {
   ];
 }
 
+/// A photo [NearLooks.compare] holds another against: its library asset
+/// and, for one that became a meal, the thumbnail the app keeps with that
+/// meal ([stored], MealsDao.mealThumb: made from its original when the
+/// meal was saved). Either picture that looks like the other photo makes
+/// it a near-copy. The stored one still answers when the library's is
+/// gone or changed: the user deleted the first of two shots in Photos to
+/// keep the better one, or cropped it, before the second was decided
+/// (review, 2026-11-30: that second shot was logged as a second meal).
+class NearOther {
+  const NearOther(this.assetId, {this.stored});
+  final String assetId;
+  final Future<Uint8List?> Function()? stored;
+}
+
 /// Tells whether library photos look like one another (the pipeline's
 /// NearCopyGuard). Production: [LibraryNearLooks].
 abstract interface class NearLooks {
-  /// For each of [others] (library asset ids), whether that photo looks
-  /// like [assetId]'s: true, false, or null when it cannot be told (a
-  /// thumbnail that cannot be read or compared). Never throws.
-  Future<List<bool?>> compare(String assetId, List<String> others);
+  /// For each of [others], whether that photo looks like [assetId]'s:
+  /// true when one of its pictures does, false when one could be compared
+  /// and none does, null when none could be (gone, unreadable, out of
+  /// time). Never throws.
+  Future<List<bool?>> compare(String assetId, List<NearOther> others);
 }
 
-/// [NearLooks] over the photo library's thumbnails: each read once per
-/// call, given at most [readLimit], and compared on a worker isolate, so a
-/// photo with eight neighbours holds no frame of the app's screen.
+/// [NearLooks] over the photo library's thumbnails and the meals' stored
+/// ones: each read once per call, given at most [readLimit] and all of
+/// them together at most [totalLimit] (eight neighbours whose reads each
+/// stalled took longer than an iPhone background run lasts), and compared
+/// on a worker isolate, so a photo with eight neighbours holds no frame of
+/// the app's screen.
 class LibraryNearLooks implements NearLooks {
   LibraryNearLooks(this._thumbnail,
       {this.readLimit = const Duration(seconds: 3),
+      this.totalLimit = const Duration(seconds: 4),
       Future<List<double?>> Function((Uint8List, List<Uint8List?>) job)?
           scorer})
       : _scorer = scorer ?? ((job) => compute(nearCopyScores, job));
@@ -196,28 +265,52 @@ class LibraryNearLooks implements NearLooks {
   final Future<List<double?>> Function((Uint8List, List<Uint8List?>) job)
       _scorer;
   final Duration readLimit;
+  final Duration totalLimit;
 
-  Future<Uint8List?> _read(String assetId) async {
+  /// [read]'s picture, or null when it fails or takes longer than
+  /// [readLimit] or what is left of [totalLimit] ([clock]).
+  Future<Uint8List?> _read(
+      Future<Uint8List?> Function() read, Stopwatch clock) async {
+    final left = totalLimit - clock.elapsed;
+    if (left <= Duration.zero) return null;
     try {
-      return await _thumbnail(assetId)
+      return await read()
           .then<Uint8List?>((t) => t)
-          .timeout(readLimit, onTimeout: () => null);
+          .timeout(left < readLimit ? left : readLimit, onTimeout: () => null);
     } catch (_) {
       return null;
     }
   }
 
   @override
-  Future<List<bool?>> compare(String assetId, List<String> others) async {
+  Future<List<bool?>> compare(String assetId, List<NearOther> others) async {
     final none = List<bool?>.filled(others.length, null);
     if (others.isEmpty) return none;
     try {
-      final own = await _read(assetId);
+      final clock = Stopwatch()..start();
+      final own = await _read(() => _thumbnail(assetId), clock);
       if (own == null) return none;
-      final theirs = <Uint8List?>[for (final id in others) await _read(id)];
-      final scores = await _scorer((own, theirs));
-      if (scores.length != others.length) return none;
-      return [for (final s in scores) s == null ? null : s <= nearCopyMaxScore];
+      // Every picture of every other photo, in order, and whose it is.
+      final pictures = <Uint8List?>[];
+      final of = <int>[];
+      for (var i = 0; i < others.length; i++) {
+        pictures.add(await _read(() => _thumbnail(others[i].assetId), clock));
+        of.add(i);
+        final stored = others[i].stored;
+        if (stored != null) {
+          pictures.add(await _read(stored, clock));
+          of.add(i);
+        }
+      }
+      final scores = await _scorer((own, pictures));
+      if (scores.length != pictures.length) return none;
+      final out = List<bool?>.filled(others.length, null);
+      for (var k = 0; k < scores.length; k++) {
+        final s = scores[k];
+        if (s == null) continue;
+        out[of[k]] = (out[of[k]] ?? false) || s <= nearCopyMaxScore;
+      }
+      return out;
     } catch (_) {
       return none;
     }

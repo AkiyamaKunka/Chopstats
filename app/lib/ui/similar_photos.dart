@@ -8,7 +8,9 @@
 /// separate meal is the way back: the photo goes through the pipeline as a
 /// deliberate pick, which reclaims its 'skipped' row (spec §2.3), is never
 /// held back by the rule, and asks for the AI consent first like every
-/// other photo the user adds.
+/// other photo the user adds. It goes as a meal of its own
+/// (IntakePhoto.separateMeal): no meal of the day rides along for the
+/// leftover check, its own original least of all.
 library;
 
 import 'package:flutter/widgets.dart' show BuildContext;
@@ -54,12 +56,26 @@ class SimilarPhotos {
   final DateTime Function() _clock;
 
   /// The near-copies of meal [mealId], oldest first; none when the store
-  /// cannot say.
+  /// cannot say. One the library says is gone (deleted in Photos since) is
+  /// left out: there is nothing to log, and Log as a separate meal could
+  /// only say it cannot be read. When the library cannot say, it stays.
   Future<List<NearCopyPhoto>> of(int mealId) async {
+    List<NearCopyPhoto> found;
     try {
-      return await store.nearCopiesOfMeal(mealId);
+      found = await store.nearCopiesOfMeal(mealId);
     } catch (_) {
       return const [];
+    }
+    if (found.isEmpty) return found;
+    try {
+      final there =
+          await library.imagesByIds([for (final p in found) p.assetId]);
+      return [
+        for (final p in found)
+          if (!there.containsKey(p.assetId) || there[p.assetId] != null) p,
+      ];
+    } catch (_) {
+      return found;
     }
   }
 
@@ -76,6 +92,7 @@ class SimilarPhotos {
       return IntakePhoto(bytes, photo.assetId, '',
           capturedAt: validateCapturedAt(photo.takenAt, now: _clock()),
           deliberate: true,
+          separateMeal: true,
           capture: captureMetaFor(bytes, '', createDate: photo.takenAt));
     } catch (_) {
       return null;

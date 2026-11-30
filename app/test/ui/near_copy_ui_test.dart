@@ -17,8 +17,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fakes.dart';
 
 class _Library implements PhotoLibrary {
-  _Library({this.readable = true});
+  _Library({this.readable = true, this.gone});
   final bool readable;
+
+  /// The photos deleted from the library; null: the library cannot say
+  /// (imagesByIds is not answered at all).
+  final Set<String>? gone;
   final List<String> reads = [];
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -26,6 +30,14 @@ class _Library implements PhotoLibrary {
   Future<Uint8List?> originBytesByAssetId(String assetId) async {
     reads.add(assetId);
     return readable ? Uint8List.fromList([1, 2, 3, assetId.length]) : null;
+  }
+
+  @override
+  Future<Map<String, LibraryAsset?>> imagesByIds(List<String> ids) async {
+    final gone = this.gone;
+    if (gone == null) throw StateError('cannot say');
+    // Only the gone ones are answered: the others' lookups "failed".
+    return {for (final id in ids) if (gone.contains(id)) id: null};
   }
 }
 
@@ -167,6 +179,26 @@ void main() {
           similarPhotos: similarFor(withCopies).similar)));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('editorSimilarPhotos')), findsNothing);
+    });
+
+    testWidgets('a near-copy deleted from the library since is not listed: '
+        'there is nothing to log', (tester) async {
+      // Review, 2026-11-30: it stayed for its 45 days, and Log as a
+      // separate meal could only say the photo cannot be read.
+      tall(tester);
+      final dao = FakeDao();
+      seedCopies(dao, 2);
+      final s = similarFor(dao, library: _Library(gone: {'copy0'}));
+      await tester.pumpWidget(host(MealEditorScreen(
+          dao: dao, meal: _meal, similarPhotos: s.similar)));
+      await tester.pumpAndSettle();
+      expect(find.text('+1 similar photo, not counted'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('editorLogSimilar')));
+      await tester.pumpAndSettle();
+      expect([for (final p in s.sent) p.assetId], ['copy1']);
+      // All of them gone: no row.
+      final gone = similarFor(dao, library: _Library(gone: {'copy0', 'copy1'}));
+      expect(await gone.similar.of(1), isEmpty);
     });
 
     testWidgets('Log as a separate meal sends the oldest one as a photo the '

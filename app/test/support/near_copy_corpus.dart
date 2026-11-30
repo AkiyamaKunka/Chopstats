@@ -20,6 +20,11 @@
 /// with another dish, a hand reaching in, the leftovers of the same meal,
 /// an empty plate, and the same meal from another angle.
 ///
+/// Each of them also in dim light ([dimLights], [CorpusShot.inLight]): the
+/// first photo and the other one both taken at a fraction of the light, as
+/// in a dim room (review, 2026-11-30: on the plain colour difference a hand
+/// reaching in fell under the threshold at a third of the light).
+///
 /// Each photo reaches the print the way the phone hands it over: the
 /// camera's JPEG, made into the library's small thumbnail (an aspect fit
 /// into 160 px, as iOS gives it, or 160 px on the short side, as Android's
@@ -354,7 +359,32 @@ class CorpusShot {
 
   /// The camera closer by this factor (another framing of the scene).
   final double zoom;
+
+  /// The same shot at [light] of the corpus's light: every value scaled
+  /// before the sensor's noise is added, as a dim room gives it.
+  CorpusShot inLight(double light) => light == 1
+      ? this
+      : CorpusShot('$name, at $light of the light',
+          dx: dx,
+          dy: dy,
+          crop: crop,
+          cropLeft: cropLeft,
+          scale: scale,
+          brightness: brightness * light,
+          warm: warm,
+          rotate: rotate,
+          blur: blur,
+          quality: quality,
+          reencode: reencode,
+          noiseSeed: noiseSeed,
+          zoom: zoom);
 }
+
+/// The dim rooms the corpus is also taken in: 0.4 and a quarter of the
+/// light (the first photo's contrast falls from about 54 to 21 and 14).
+/// Where the plain colour difference failed; at 0.55 it failed only for
+/// the step to the side, in 2 pairs of 16 (test/photo/near_print_test.dart).
+const List<double> dimLights = [0.4, 0.25];
 
 /// The photo [shot] of [scene] (with [extra]) as the camera's JPEG bytes.
 Uint8List cameraJpeg(CorpusScene scene, CorpusShot shot,
@@ -467,35 +497,44 @@ const List<CorpusShot> duplicateShots = [
 const CorpusShot firstShot = CorpusShot('first');
 
 /// One photo that must not count as a near-copy of [firstShot] of
-/// [CorpusScene] seed: how to make it.
+/// [CorpusScene] seed: how to make it, at [light] of the corpus's light
+/// (the first shot to compare it with is then `firstShot.inLight(light)`).
 class NotDuplicate {
   const NotDuplicate(this.name, this.make);
   final String name;
-  final Uint8List Function(int seed) make;
+  final Uint8List Function(int seed, {double light}) make;
 }
 
 final List<NotDuplicate> notDuplicates = [
   NotDuplicate('another meal on another table',
-      (seed) => cameraJpeg(CorpusScene(seed + 1000), firstShot)),
+      (seed, {light = 1}) =>
+          cameraJpeg(CorpusScene(seed + 1000), firstShot.inLight(light))),
   NotDuplicate('the same plate with another dish',
-      (seed) => cameraJpeg(CorpusScene(seed, foodSeed: seed + 500), firstShot)),
+      (seed, {light = 1}) => cameraJpeg(
+          CorpusScene(seed, foodSeed: seed + 500), firstShot.inLight(light))),
   NotDuplicate('a hand reaching in',
-      (seed) => cameraJpeg(CorpusScene(seed), firstShot,
+      (seed, {light = 1}) => cameraJpeg(
+          CorpusScene(seed), firstShot.inLight(light),
           extra: CorpusExtra.hand)),
   NotDuplicate('a hand with chopsticks over the plate',
-      (seed) => cameraJpeg(CorpusScene(seed), firstShot,
+      (seed, {light = 1}) => cameraJpeg(
+          CorpusScene(seed), firstShot.inLight(light),
           extra: CorpusExtra.chopsticksHand)),
   NotDuplicate('the leftovers, mostly eaten',
-      (seed) => cameraJpeg(CorpusScene(seed), firstShot,
+      (seed, {light = 1}) => cameraJpeg(
+          CorpusScene(seed), firstShot.inLight(light),
           extra: CorpusExtra.leftovers)),
   NotDuplicate('the empty plate',
-      (seed) => cameraJpeg(CorpusScene(seed), firstShot,
+      (seed, {light = 1}) => cameraJpeg(
+          CorpusScene(seed), firstShot.inLight(light),
           extra: CorpusExtra.emptyPlate)),
   NotDuplicate('the same meal, zoomed in a third',
-      (seed) => cameraJpeg(CorpusScene(seed),
-          const CorpusShot('zoomed', dx: -20, dy: 15, zoom: 1.3))),
+      (seed, {light = 1}) => cameraJpeg(CorpusScene(seed),
+          const CorpusShot('zoomed', dx: -20, dy: 15, zoom: 1.3)
+              .inLight(light))),
   NotDuplicate('the same meal from a step to the side',
-      (seed) => cameraJpeg(CorpusScene(seed, step: 35), firstShot)),
+      (seed, {light = 1}) =>
+          cameraJpeg(CorpusScene(seed, step: 35), firstShot.inLight(light))),
 ];
 
 /// The scenes the corpus draws.

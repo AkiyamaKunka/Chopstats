@@ -12,19 +12,28 @@ import 'package:calorie_tracker/core/near_copy.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/data/db.dart';
 import 'package:calorie_tracker/data/meals_dao_impl.dart';
+import 'package:calorie_tracker/services/analyzer/normalize.dart'
+    show makeMealThumb;
 import 'package:calorie_tracker/services/photo/glasses_check.dart'
     show GlassesCheckOutcome;
 import 'package:calorie_tracker/services/photo/near_print.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
+import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/similar_photos.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../support/near_copy_corpus.dart';
 
-/// The library's thumbnails, by asset id (the corpus's photos).
+/// The library's thumbnails, by asset id (the corpus's photos), as each
+/// test starts: a test changes its own copy ([thumbs] in main).
 final Map<String, Uint8List> _thumbs = {};
+
+/// The camera's photos, by key: what the app's meal thumbnail is made from
+/// (normalize.dart makeMealThumb), as the pipeline makes it at a save.
+final Map<String, Uint8List> _cameras = {};
 
 /// A photo's original bytes: its own key, so each has its own md5 and the
 /// analyzer knows which one it was sent.
@@ -123,6 +132,18 @@ class _BarrierStore implements NearCopyStore {
       inner.nearCopyOriginalOf(imageHash);
 }
 
+/// The library as Log as a separate meal reads it: each photo's original.
+class _Lib implements PhotoLibrary {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  @override
+  Future<Uint8List?> originBytesByAssetId(String assetId) async =>
+      _bytes(assetId);
+  @override
+  Future<Map<String, LibraryAsset?>> imagesByIds(List<String> ids) async =>
+      const {};
+}
+
 class _Barrier {
   _Barrier(this.parties);
   final int parties;
@@ -141,17 +162,17 @@ void main() {
 
   setUpAll(() {
     final plate = CorpusScene(3);
-    _thumbs
-      ..['plate'] = libraryThumb(cameraJpeg(plate, firstShot))
+    _cameras
+      ..['plate'] = cameraJpeg(plate, firstShot)
       // A second shot seconds later: moved, brighter, noisier, re-encoded.
-      ..['plate2'] = libraryThumb(cameraJpeg(plate, duplicateShots[13]))
+      ..['plate2'] = cameraJpeg(plate, duplicateShots[13])
       // And a third: cropped, darker, turned, resized.
-      ..['plate3'] = libraryThumb(cameraJpeg(plate, duplicateShots[14]))
-      ..['leftovers'] = libraryThumb(
-          cameraJpeg(plate, firstShot, extra: CorpusExtra.leftovers))
-      ..['hand'] =
-          libraryThumb(cameraJpeg(plate, firstShot, extra: CorpusExtra.hand))
-      ..['other'] = libraryThumb(cameraJpeg(CorpusScene(5), firstShot));
+      ..['plate3'] = cameraJpeg(plate, duplicateShots[14])
+      ..['leftovers'] =
+          cameraJpeg(plate, firstShot, extra: CorpusExtra.leftovers)
+      ..['hand'] = cameraJpeg(plate, firstShot, extra: CorpusExtra.hand)
+      ..['other'] = cameraJpeg(CorpusScene(5), firstShot);
+    _cameras.forEach((key, jpeg) => _thumbs[key] = libraryThumb(jpeg));
   });
 
   // Sunday 2026-11-30, noon.
@@ -159,6 +180,7 @@ void main() {
   late DateTime now;
   late Database db;
   late List<SqfliteMealsDao> daos;
+  late Map<String, Uint8List> thumbs;
   var skip = true;
 
   setUp(() async {
@@ -166,17 +188,19 @@ void main() {
     skip = true;
     db = await openAppDatabase(path: inMemoryDatabasePath);
     daos = [];
+    thumbs = Map.of(_thumbs);
   });
   tearDown(() async => db.close());
 
-  NearLooks looks() => LibraryNearLooks((id) async => _thumbs[id],
+  NearLooks looks() => LibraryNearLooks((id) async => thumbs[id],
       scorer: (job) async => nearCopyScores(job));
 
   /// One engine: its own DAO and pipeline over the shared database, as the
-  /// open app and a background run are.
+  /// open app and a background run are. [mealThumbs]: each meal saved
+  /// keeps its thumbnail, made from the camera's photo as the app makes it.
   ({PhotoPipeline pipeline, _Analyzer analyzer, SqfliteMealsDao dao})
       engine({NearCopyStore? store, NearLooks? with_, PhotoTurnReports? reports,
-          bool guard = true}) {
+          bool guard = true, bool mealThumbs = false}) {
     final dao = SqfliteMealsDao(db, clock: () => now);
     daos.add(dao);
     final analyzer = _Analyzer();
@@ -185,7 +209,10 @@ void main() {
           dao: dao,
           analyzer: analyzer,
           hasher: (b) async => originalBytesMd5(b),
-          thumbnailer: (_) async => null,
+          thumbnailer: (original) async {
+            final camera = _cameras[_keyOf(original)];
+            return mealThumbs && camera != null ? makeMealThumb(camera) : null;
+          },
           scanReports: reports,
           nearCopies: guard
               ? NearCopyGuard(
@@ -582,7 +609,7 @@ void main() {
     while (other.analyzer.calls.isEmpty) {
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
-    _thumbs['other2'] = _thumbs['other']!;
+    thumbs['other2'] = thumbs['other']!;
     final round = status.begin(expected: ['other2']);
     await e.pipeline
         .process(shot('other2', const Duration(minutes: 30, seconds: 5)));
@@ -648,5 +675,166 @@ void main() {
     expect(glassesCheckOutcome(wait), isNull);
     expect(scanVerdictOf(wait), ScanVerdict.waiting);
     expect(wait.errorKind, AnalysisErrorKind.none);
+  });
+
+  group('the first shot deleted or edited in Photos before the second is '
+      'decided', () {
+    // Review, 2026-11-30. An iPhone background run sends about one photo,
+    // so the second of two shots is often decided by a later run, after
+    // the user deleted the first in Photos to keep the better one, or
+    // cropped it. Its library thumbnail is then gone, or another picture,
+    // and the second shot was logged as a second meal. The thumbnail the
+    // app keeps with the first one's meal still answers.
+
+    test('deleted after it became a meal: the second is its near-copy',
+        () async {
+      final e = engine(mealThumbs: true);
+      final first = await e.pipeline.process(shot('plate', Duration.zero));
+      expect(first.kind, PhotoOutcomeKind.saved);
+      expect(await e.dao.mealThumb(first.mealId!), isNotNull);
+      thumbs.remove('plate');
+      final copy = await e.pipeline
+          .process(shot('plate2', const Duration(seconds: 3)));
+      expect(copy.reason, nearCopyReason);
+      expect(e.analyzer.calls, ['plate']);
+      expect(await mealCount(), 1);
+      expect(
+          [for (final p in await e.dao.nearCopiesOfMeal(first.mealId!)) p.assetId],
+          ['plate2']);
+    });
+
+    test('cropped after it became a meal: the second is its near-copy',
+        () async {
+      final e = engine(mealThumbs: true);
+      await e.pipeline.process(shot('plate', Duration.zero));
+      // Edited in place: the same library photo shows the crop now.
+      thumbs['plate'] = libraryThumb(
+          cameraJpeg(CorpusScene(3), const CorpusShot('cropped', crop: 0.15)));
+      final copy = await e.pipeline
+          .process(shot('plate2', const Duration(seconds: 3)));
+      expect(copy.reason, nearCopyReason);
+      expect(e.analyzer.calls, ['plate']);
+      expect(await mealCount(), 1);
+    });
+
+    test('deleted while it is still being analyzed elsewhere: the second '
+        'waits instead of being sent, and is its near-copy once it is a '
+        'meal', () async {
+      final app = engine(mealThumbs: true),
+          background = engine(mealThumbs: true);
+      app.analyzer.gate = Completer<void>();
+      final inFlight = app.pipeline.process(shot('plate', Duration.zero));
+      while (app.analyzer.calls.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      thumbs.remove('plate');
+      final waited = await background.pipeline
+          .process(shot('plate2', const Duration(seconds: 3)));
+      expect(waited.reason, nearCopyWaitReason,
+          reason: 'nothing to compare is not "different"');
+      expect(background.analyzer.calls, isEmpty);
+      expect(await ledgerOf('plate2'), isNull);
+      app.analyzer.gate!.complete();
+      expect((await inFlight).kind, PhotoOutcomeKind.saved);
+      final decided = await background.pipeline
+          .process(shot('plate2', const Duration(seconds: 3)));
+      expect(decided.reason, nearCopyReason);
+      expect(background.analyzer.calls, isEmpty);
+      expect(await mealCount(), 1);
+    });
+
+    test('a first shot with a verdict and no picture left (not food, then '
+        'deleted): the second is sent, as before the rule', () async {
+      final e = engine(mealThumbs: true);
+      e.analyzer.answers['plate'] =
+          const AnalysisOutcome(analysis: {'is_food': false}, wall: Duration.zero);
+      await e.pipeline.process(shot('plate', Duration.zero));
+      thumbs.remove('plate');
+      final sent = await e.pipeline
+          .process(shot('plate2', const Duration(seconds: 3)));
+      expect(sent.kind, PhotoOutcomeKind.saved);
+      expect(e.analyzer.calls, ['plate', 'plate2']);
+    });
+  });
+
+  group('a photo edited in Photos (new bytes, the same library photo)', () {
+    // Review, 2026-11-30: the reservation's asset rule answers only for a
+    // photo that became a meal, so an edited near-copy was reserved, read
+    // its own old row as "not alike", and was logged as a second meal.
+
+    test('a recorded near-copy, edited: not sent, still that meal\'s '
+        'near-copy, listed once', () async {
+      final e = engine();
+      final first = await e.pipeline.process(shot('plate', Duration.zero));
+      expect(
+          (await e.pipeline
+                  .process(shot('plate2', const Duration(seconds: 20))))
+              .reason,
+          nearCopyReason);
+      // Cropped and moved: its thumbnail no longer looks like the first.
+      thumbs['plate2'] = libraryThumb(cameraJpeg(CorpusScene(3),
+          const CorpusShot('edited', crop: 0.15, dx: -6, dy: 4)));
+      final edited = await e.pipeline.process(
+          shot('plate2-edited', const Duration(seconds: 20), asset: 'plate2'));
+      expect(edited.reason, nearCopyReason);
+      expect(e.analyzer.calls, ['plate']);
+      expect(await mealCount(), 1);
+      expect(
+          [for (final p in await e.dao.nearCopiesOfMeal(first.mealId!)) p.assetId],
+          ['plate2']);
+    });
+
+    test('edited while its first version is still being analyzed '
+        'elsewhere: waits, and is that meal\'s once it is one', () async {
+      final app = engine(), background = engine();
+      app.analyzer.gate = Completer<void>();
+      final inFlight =
+          app.pipeline.process(shot('plate2', const Duration(seconds: 20)));
+      while (app.analyzer.calls.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      final edited = await background.pipeline.process(
+          shot('plate2-edited', const Duration(seconds: 20), asset: 'plate2'));
+      expect(edited.reason, nearCopyWaitReason);
+      expect(background.analyzer.calls, isEmpty);
+      app.analyzer.gate!.complete();
+      expect((await inFlight).kind, PhotoOutcomeKind.saved);
+      // The edit of a photo that is a meal: the reservation's asset rule.
+      final again = await background.pipeline.process(
+          shot('plate2-edited', const Duration(seconds: 20), asset: 'plate2'));
+      expect(again.kind, PhotoOutcomeKind.alreadyTracked);
+      expect(await mealCount(), 1);
+    });
+  });
+
+  test('Log as a separate meal sends the photo as a meal of its own: no '
+      'meal of the day rides along as one it could be the leftovers of',
+      () async {
+    // Review, 2026-11-30: it went with the day's meals as leftover
+    // candidates, its own original (20 s older) among them, and a
+    // confident leftover reply cut that meal instead of logging a second.
+    final e = engine();
+    final first = await e.pipeline.process(shot('plate', Duration.zero));
+    await e.pipeline.process(shot('plate2', const Duration(seconds: 20)));
+    final similar = SimilarPhotos(
+        store: e.dao,
+        library: _Lib(),
+        process: e.pipeline.enqueue,
+        canAnalyze: () => true,
+        ensureConsent: (_) async => true,
+        clock: () => now);
+    final copies = await similar.of(first.mealId!);
+    final photo = await similar.load(copies.single);
+    expect(photo!.separateMeal, isTrue);
+    final out = await similar.process(photo);
+    expect(out.kind, PhotoOutcomeKind.saved);
+    expect(e.analyzer.calls, ['plate', 'plate2']);
+    expect(e.analyzer.candidates, [0, 0]);
+    expect(await mealCount(), 2);
+    expect(await similar.of(first.mealId!), isEmpty);
+    // A picked photo that is no near-copy still offers the day's meals.
+    await e.pipeline.process(
+        shot('other', const Duration(minutes: 30), deliberate: true));
+    expect(e.analyzer.candidates.last, 2);
   });
 }

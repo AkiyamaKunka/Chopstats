@@ -726,6 +726,13 @@ class IntakePhoto {
   /// confirmations of one app look alike whatever they say. False where
   /// the intake did not look (picked, shared, tests).
   final bool screenshot;
+
+  /// The user asked for this photo to be logged as a meal of its own (Edit
+  /// meal's Log as a separate meal, ui/similar_photos.dart): it is sent
+  /// with no meals of the day for the leftover check. Its own original,
+  /// seconds older, was one of them, and a confident leftover reply cut
+  /// that meal instead of logging a second one (review, 2026-11-30).
+  final bool separateMeal;
   const IntakePhoto(this.bytes, this.assetId, this.fileName,
       {this.capturedAt,
       this.deliberate = false,
@@ -733,7 +740,8 @@ class IntakePhoto {
       this.glassesQuota,
       this.shareDelivery,
       this.onSettled,
-      this.screenshot = false})
+      this.screenshot = false,
+      this.separateMeal = false})
       : refused = null;
 
   /// The share intake's note on share [shareDelivery]'s files that gave no
@@ -753,7 +761,8 @@ class IntakePhoto {
         capture = null,
         glassesQuota = null,
         onSettled = null,
-        screenshot = false;
+        screenshot = false,
+        separateMeal = false;
 }
 
 /// Why a shared file gave no photo: share intake's own checks (an

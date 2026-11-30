@@ -31,7 +31,7 @@ import '../services/photo/glasses.dart'
     show captureAnalysis, isGlassesPreview, shutterKey;
 import '../services/photo/glasses_check.dart'
     show GlassesCheckEntry, GlassesCheckOutcome;
-import '../services/photo/near_print.dart' show NearLooks;
+import '../services/photo/near_print.dart' show NearLooks, NearOther;
 import '../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../services/photo/scan_status.dart'
     show PhotoScanStatus, ScanVerdict;
@@ -1025,9 +1025,17 @@ class PhotoPipeline {
   ///
   /// An automatic photo is compared with each neighbour that holds a
   /// verdict or waits for one (at most [nearCopyCompareLimit], nearest in
-  /// time first), one library thumbnail with the other; a neighbour that
-  /// cannot be read, or is the same library asset (an edited copy, which
-  /// the reservation's asset rule answers for), does not look like it. The
+  /// time first): its library thumbnail with the neighbour's, and with the
+  /// thumbnail the app keeps with the neighbour's meal when it stands for
+  /// one, so a first shot deleted or cropped in Photos since still
+  /// answers. A neighbour that is the same library photo looks like it:
+  /// the photo was edited in Photos (new bytes, a new md5) after its first
+  /// version was sent or recorded as a near-copy, and the reservation's
+  /// asset rule answers only for a photo that became a meal. A neighbour
+  /// none of whose pictures could be compared: one still waiting for its
+  /// answer is left out, so the decision waits (unknown is not
+  /// "different", core/near_copy.dart decideNearCopy); one with a verdict
+  /// does not look like it, and the photo is sent, as before the rule. The
   /// deciding transaction then reads the neighbours again. A deliberate
   /// photo is compared with nothing: it only gets its row.
   ///
@@ -1059,20 +1067,28 @@ class PhotoPipeline {
         for (final n
             in await guard.store.nearCopyNeighbours(hash, takenAt)) {
           if (n.state == NearCopyState.free) continue;
-          if (compare.length >= nearCopyCompareLimit ||
-              n.assetId.isEmpty ||
-              n.assetId == photo.assetId) {
+          if (n.assetId == photo.assetId) {
+            looksNear[n.imageHash] = true; // itself, edited
+          } else if (compare.length >= nearCopyCompareLimit ||
+              n.assetId.isEmpty) {
             looksNear[n.imageHash] = false;
           } else {
             compare.add(n);
           }
         }
         if (compare.isNotEmpty) {
-          final near = await guard.looks.compare(
-              photo.assetId, [for (final n in compare) n.assetId]);
+          final near = await guard.looks.compare(photo.assetId, [
+            for (final n in compare)
+              NearOther(n.assetId,
+                  stored: n.mealId == null
+                      ? null
+                      : () => dao.mealThumb(n.mealId!)),
+          ]);
           for (var i = 0; i < compare.length; i++) {
-            looksNear[compare[i].imageHash] =
-                i < near.length && (near[i] ?? false);
+            final n = compare[i];
+            final alike = i < near.length ? near[i] : null;
+            if (alike == null && n.state == NearCopyState.pending) continue;
+            looksNear[n.imageHash] = alike ?? false;
           }
         }
         if (_abandoned) return null;
@@ -1448,11 +1464,14 @@ class PhotoPipeline {
           ? read
           : [for (final m in read) if (m.date == today) m];
       // A held verdict resolves against the snapshot ITS model call saw.
+      // A photo the user asked to log as a meal of its own takes none.
       final recent = held?.recent ??
-          (candidates.length > kAutoLeftoverMaxCandidates
-              ? candidates
-                  .sublist(candidates.length - kAutoLeftoverMaxCandidates)
-              : candidates);
+          (photo.separateMeal
+              ? const <Meal>[]
+              : candidates.length > kAutoLeftoverMaxCandidates
+                  ? candidates
+                      .sublist(candidates.length - kAutoLeftoverMaxCandidates)
+                  : candidates);
       final compacts = [
         for (final m in recent)
           recentMealCompact(time: m.time, analysis: m.analysis),
