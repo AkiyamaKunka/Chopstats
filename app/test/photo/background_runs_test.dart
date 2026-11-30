@@ -224,44 +224,6 @@ void main() {
     expect(prefs.getString(backgroundRunsPrefsKey), isNot(contains('key=')));
   });
 
-  // 2026-11-28: what started a run. Written only for the Check new photos
-  // action, so the system's own runs (every Android run among them) write
-  // exactly what they wrote before, and an earlier version's reader, which
-  // ignores keys it does not know, reads every entry as before.
-  test('the trigger: written for a Shortcuts run only; older entries, and '
-      'entries without it, read as the system\'s own turn', () async {
-    final prefs = await _prefs();
-    final refresh =
-        BackgroundRunRecorder(prefs, platform: 'android', clock: () => t0);
-    await refresh.begin();
-    await refresh.finish(BackgroundStop.done);
-    expect(_stored(prefs).single.containsKey('trigger'), isFalse);
-    final action = BackgroundRunRecorder(prefs,
-        platform: 'ios',
-        clock: () => t0.add(const Duration(minutes: 1)),
-        trigger: BackgroundTrigger.shortcuts);
-    await action.begin();
-    await action.finish(BackgroundStop.watcherOff);
-    final stored = _stored(prefs);
-    expect(stored.first['trigger'], 'shortcuts');
-    expect(stored.last.containsKey('trigger'), isFalse,
-        reason: 'the older entry is rewritten as it was');
-    final read = decodeBackgroundRuns(prefs.getString(backgroundRunsPrefsKey));
-    expect(read.map((r) => r.trigger),
-        [BackgroundTrigger.shortcuts, BackgroundTrigger.refresh]);
-    // An entry from before 2026-11-28, a damaged value, a later version's.
-    BackgroundRunRecord? one(Object? trigger) => BackgroundRunRecord.fromJson({
-          'start': '2026-11-01T08:00:00.000Z',
-          'platform': 'ios',
-          'trigger': ?trigger,
-        });
-    expect(one(null)!.trigger, BackgroundTrigger.refresh);
-    expect(one(7)!.trigger, BackgroundTrigger.refresh);
-    expect(one('')!.trigger, BackgroundTrigger.refresh);
-    expect(one('widget')!.trigger, 'widget');
-    expect(one('widget')!.copyWith(saved: 1).trigger, 'widget');
-  });
-
   test('sharing stopped is a guard: such runs are not "stuck"', () {
     final runs = [
       for (var i = 1; i <= 6; i++)

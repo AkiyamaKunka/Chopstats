@@ -13,14 +13,6 @@ import 'ui/app.dart';
 import 'ui/di.dart';
 import 'ui/widgets/usual_offer_card.dart' show usualSnackClosing;
 
-// The Check new photos action's engine starts at this function
-// (ios/Runner/HeadlessScanRunner.swift, 2026-11-28). An engine can only
-// start at a library the program holds, and the program holds the
-// libraries this one reaches: nothing else imports this one, so without
-// the export a build would have no such library to start, the AOT build
-// least of all. Exported, not imported: this file has no use for it.
-export 'ui/intent_scan.dart' show checkNewPhotosMain;
-
 final GlobalKey<ScaffoldMessengerState> messengerKey =
     GlobalKey<ScaffoldMessengerState>();
 

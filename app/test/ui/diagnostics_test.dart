@@ -800,53 +800,22 @@ void main() {
       expect(backgroundRunVerdict(l, open), isNot(contains('Ended')));
     });
 
-    // 2026-11-28: what started each scan, on iPhone: iOS's own turn, or
-    // the Check new photos action; Android's cards are as they were.
-    testWidgets('an iPhone scan says what started it; an Android one does '
-        'not', (tester) async {
-      final action = BackgroundRunRecord(
+    // 2026-11-28: an iPhone scan reads no photo while sharing with the AI
+    // service is stopped, and its card says so.
+    testWidgets('an iPhone scan not run while sharing with the AI service is '
+        'stopped says so', (tester) async {
+      final stopped = BackgroundRunRecord(
           start: t0.add(const Duration(minutes: 40)),
           end: t0.add(const Duration(minutes: 40, seconds: 3)),
           platform: 'ios',
-          stopReason: BackgroundStop.noConsent,
-          trigger: BackgroundTrigger.shortcuts);
-      final refresh = BackgroundRunRecord(
-          start: t0.add(const Duration(minutes: 20)),
-          end: t0.add(const Duration(minutes: 20, seconds: 9)),
-          platform: 'ios',
-          stopReason: BackgroundStop.done);
-      final android = BackgroundRunRecord(
-          start: t0, end: t0, platform: 'android', stopReason: BackgroundStop.done);
-      await pump(tester, [action, refresh, android]);
-      expect(find.text('Started by Shortcuts'), findsOneWidget);
-      expect(find.text('Started by iOS'), findsOneWidget);
-      expect(find.byKey(const Key('diagBgRunTrigger')), findsNWidgets(2));
+          stopReason: BackgroundStop.noConsent);
+      await pump(tester, [stopped]);
       expect(find.text('Not run: sharing with the AI service is stopped.'),
           findsOneWidget);
-      final zh = AppLocalizationsZh();
-      expect(backgroundRunTriggerLine(zh, action), '由「快捷指令」启动');
-      expect(backgroundRunTriggerLine(zh, refresh), '由 iOS 启动');
-      expect(backgroundRunTriggerLine(zh, android), isNull);
-      expect(
-          backgroundRunTriggerLine(
-              zh,
-              BackgroundRunRecord(
-                  start: t0, platform: 'ios', trigger: 'widget')),
-          isNull,
-          reason: "a later version's trigger: no words for it here");
-      expect(backgroundRunVerdict(zh, action), '没有运行：已停止向 AI 服务发送内容。');
-      // Review, 2026-11-28: a scan the action started that stopped because
-      // Chopstats came to the screen read "Used its time".
-      final opened = BackgroundRunRecord(
-          start: t0,
-          end: t0.add(const Duration(seconds: 6)),
-          platform: 'ios',
-          stopReason: BackgroundStop.appOpened,
-          trigger: BackgroundTrigger.shortcuts);
-      expect(backgroundRunVerdict(AppLocalizationsEn(), opened),
-          'Stopped when Chopstats was opened; the open app checks the rest.');
-      expect(backgroundRunVerdict(zh, opened), '筷拍被打开后停止，剩下的照片由筷拍自己检查。');
-      expect(BackgroundStop.appOpened, 'app_opened');
+      expect(backgroundRunVerdict(AppLocalizationsEn(), stopped),
+          'Not run: sharing with the AI service is stopped.');
+      expect(backgroundRunVerdict(AppLocalizationsZh(), stopped),
+          '没有运行：已停止向 AI 服务发送内容。');
     });
 
     testWidgets('in Chinese', (tester) async {

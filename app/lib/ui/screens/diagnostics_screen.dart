@@ -575,10 +575,6 @@ class _BackgroundRuns extends StatelessWidget {
                 children: [
                   Text('${localStamp(r.start)} · ${_took(l, r)}',
                       style: theme.textTheme.titleSmall),
-                  // What started it, on iPhone: iOS's own turn, or the
-                  // Check new photos action (2026-11-28).
-                  if (backgroundRunTriggerLine(l, r) case final by?)
-                    Text(by, key: const Key('diagBgRunTrigger'), style: muted),
                   const SizedBox(height: 4),
                   Text(backgroundRunVerdict(l, r),
                       style: theme.textTheme.bodyMedium),
@@ -619,18 +615,6 @@ class _BackgroundRuns extends StatelessWidget {
         ? l.diagBgRunUnfinished
         : l.diagBgRunSeconds(end.difference(r.start).inSeconds);
   }
-}
-
-/// What started [r], on iPhone ([BackgroundTrigger]); null on Android,
-/// where the system's job is the only one, and for a trigger this version
-/// has no words for (a later version's).
-String? backgroundRunTriggerLine(AppLocalizations l, BackgroundRunRecord r) {
-  if (r.platform != 'ios') return null;
-  return switch (r.trigger) {
-    BackgroundTrigger.shortcuts => l.diagBgRunByShortcuts,
-    BackgroundTrigger.refresh => l.diagBgRunByIos,
-    _ => null,
-  };
 }
 
 /// One line on the request for the next background scan (iOS): held, or
@@ -700,7 +684,6 @@ String backgroundRunVerdict(AppLocalizations l, BackgroundRunRecord r) {
     BackgroundStop.watcherOff => l.diagBgStopWatcherOff,
     BackgroundStop.noPermission => l.diagBgStopNoPermission,
     BackgroundStop.noConsent => l.diagBgStopNoConsent,
-    BackgroundStop.appOpened => l.diagBgStopAppOpened,
     _ => l.diagBgStopError(
         stop.startsWith('error:') ? stop.substring('error:'.length) : stop),
   };

@@ -83,7 +83,6 @@ PhotoIntake createPhotoIntake(AppSettings settings,
     Future<Set<String>> Function(List<String> assetIds)? loggedAssetIds,
     bool scanSkipsLogged = false,
     FutureOr<void> Function(int count)? onScanSkippedLogged,
-    void Function(int count)? onScanWaiting,
     bool Function()? liveHeld,
     PhotoScanStatus? scanStatus,
     FutureOr<DateTime?> Function()? checkedThrough,
@@ -103,7 +102,6 @@ PhotoIntake createPhotoIntake(AppSettings settings,
       loggedAssetIds: loggedAssetIds,
       scanSkipsLogged: scanSkipsLogged,
       onScanSkippedLogged: onScanSkippedLogged,
-      onScanWaiting: onScanWaiting,
       onLateImportPass: changes == null ? null : recordLateImportPass,
       // The background engine's intake is never started, so it has no
       // live pass; its own passes take the run's budget.
@@ -192,25 +190,6 @@ class _EmitTally {
   final Set<String> askedLogged = <String>{};
   final Set<String> logged = <String>{};
   final Set<String> skippedLogged = <String>{};
-
-  /// [LibraryPhotoIntake.onScanWaiting]'s photos: listed, after the
-  /// watermark, no verdict yet. Null in any other scan.
-  Set<String>? waiting;
-  void Function(int count)? onWaiting;
-
-  /// [assetId] got its verdict (read and settled, named by a meal, too
-  /// large to ever check): no longer waiting.
-  void verdict(String assetId) {
-    if (waiting?.remove(assetId) ?? false) tellWaiting();
-  }
-
-  void tellWaiting() {
-    final w = waiting;
-    if (w == null) return;
-    try {
-      onWaiting?.call(w.length);
-    } catch (_) {}
-  }
 }
 
 class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
@@ -226,7 +205,6 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       this.loggedAssetIds,
       this.scanSkipsLogged = false,
       this.onScanSkippedLogged,
-      this.onScanWaiting,
       @visibleForTesting this.loggedTimeout = loggedLookupTimeout,
       this.onLateImportPass,
       this.liveLateShouldContinue,
@@ -323,19 +301,6 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// said nothing of what it had skipped (review, 2026-11-28). A throwing
   /// hook changes nothing.
   final FutureOr<void> Function(int count)? onScanSkippedLogged;
-
-  /// The background run's count of photos still waiting (review,
-  /// 2026-11-28): told, as a [backfillScan] with a [RecentFirst] lists its
-  /// window and each time the count drops, how many of the listed photos
-  /// taken after [RecentFirst.checkedThrough] (all, without one), not
-  /// handled by this session and not named by a meal, have no verdict yet.
-  /// A photo left unread, unreadable, released for a retry, turned away by
-  /// the glasses allowance or passed over stays in it, and so does one the
-  /// run's deadline never let the scan reach. One the run checked before
-  /// its watermark, re-read or not, is never in it: the Check new photos
-  /// action's line said "not checked yet" of photos the runs before had
-  /// checked. A throwing hook changes nothing.
-  final void Function(int count)? onScanWaiting;
 
   /// [loggedLookupTimeout]; shorter in tests.
   final Duration loggedTimeout;
@@ -760,11 +725,11 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // the change history hands it to the late-import pass, whatever its
     // date. Listed, they came after the photo just taken, met a budget its
     // model call had used up, and held the watermark where it was; with a
-    // new photo at every Camera close it stayed there all day, and each
-    // run read more of the day's photos again ahead of the photo just
-    // taken. So a meal photo that reached the library late, dated at or
-    // before the watermark (a glasses import), is checked after the photo
-    // just taken, by the late-import pass behind any older photo its carry
+    // new photo before every run it stayed there all day, and each run
+    // read more of the day's photos again ahead of the photo just taken.
+    // So a meal photo that reached the library late, dated at or before
+    // the watermark (a glasses import), is checked after the photo just
+    // taken, by the late-import pass behind any older photo its carry
     // holds: leftovers photographed after it and checked first are logged
     // as a meal of their own, as after a meal that exists only as a
     // screenshot (above), and the Leftovers flow repairs that. Having read
@@ -807,25 +772,6 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // budget about them again (RecentFirst).
     final unreadOnce = recentFirst == null ? null : <String>{};
     try {
-      if (recentFirst != null && onScanWaiting != null) {
-        // The photos waiting, from the listing ([onScanWaiting]). Those a
-        // meal names are asked about now, once for the whole scan (each
-        // pass then finds them asked), so none of them counts as waiting
-        // in a run the deadline ends before the pass that skips it.
-        final logged = scanSkipsLogged
-            ? await _loggedForScan(assets, tally)
-            : const <String>{};
-        tally
-          ..waiting = {
-            for (final a in assets)
-              if (!_seenAssetIds.contains(a.id) &&
-                  !logged.contains(a.id) &&
-                  (through == null || a.createDateTime.isAfter(through)))
-                a.id,
-          }
-          ..onWaiting = onScanWaiting
-          ..tellWaiting();
-      }
       if (recentFirst != null) {
         for (final pass in recent) {
           await _emit(pass,
@@ -1089,8 +1035,6 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// shared by its passes: a photo one pass left unread is left unread by
   /// the next without asking [shouldContinue] again, and this pass adds
   /// its own.
-  /// [tally]'s waiting photos ([LibraryPhotoIntake.onScanWaiting]) lose
-  /// each photo that gets its verdict here.
   Future<DateTime?> _emit(List<LibraryAsset> assets,
       {bool reportFrontier = true,
       bool Function()? shouldContinue,
@@ -1148,10 +1092,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
         ? await _loggedForScan(ordered, tally)
         : const <String>{};
 
-    // [verdict]: false for a photo passed over ([passOver]), which counts
-    // covered for the frontier and is still not checked.
-    void cover(LibraryAsset asset,
-        {bool delivered = false, bool verdict = true}) {
+    void cover(LibraryAsset asset, {bool delivered = false}) {
       if (frontierOpen) {
         final at = asset.createDateTime;
         final f = frontier;
@@ -1162,7 +1103,6 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       }
       _releasedIds.remove(asset.id);
       if (onSettled != null) settled.add((asset.id, delivered));
-      if (verdict) tally?.verdict(asset.id);
     }
 
     // [asset] is left here with no verdict (or not considered at all): the
@@ -1236,7 +1176,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       if (passOver != null &&
           !_seenAssetIds.contains(asset.id) &&
           passOver!(asset.id)) {
-        cover(asset, verdict: false);
+        cover(asset);
         continue;
       }
       if (logged.contains(asset.id) && !_seenAssetIds.contains(asset.id)) {

@@ -53,8 +53,6 @@ import '../services/photo/photo_library.dart';
 import '../services/photo/photo_location.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../services/photo/share_intake.dart';
-import '../services/photo/shortcuts_runs.dart'
-    show checkPhotosActionStatus, readShortcutsStatus;
 import '../services/places/places.dart' show MapKitPlaces;
 import '../services/photo/watcher.dart';
 import '../services/report/notification_permission.dart';
@@ -647,11 +645,6 @@ class AppServices {
       keepBackgroundScan:
           Platform.isIOS ? () => keepBackgroundScanScheduled(settings) : null,
       backgroundSchedule: Platform.isIOS ? lastBackgroundSchedule : null,
-      // iOS: the Check new photos action (2026-11-28). Settings asks
-      // whether the phone has it (iOS 16 and later), and reads the runs
-      // Shortcuts started for the set-up page. Android has no Shortcuts.
-      checkPhotosAction: Platform.isIOS ? checkPhotosActionStatus : null,
-      shortcutsStatus: Platform.isIOS ? readShortcutsStatus : null,
       // Both phones: a background run can save a meal while the app is
       // open. Only while Watch Camera Roll is on, which is the only time
       // one scans; never in the Play build, which has none.
