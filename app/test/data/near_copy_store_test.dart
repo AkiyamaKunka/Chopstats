@@ -279,7 +279,10 @@ void main() {
       });
     }
     await dao.reclaimStaleProcessing();
-    expect([for (final r in await db.query('near_copy_photos')) r['image_hash']],
+    expect(
+        [
+          for (final r in await db.query('near_copy_photos')) r['image_hash'],
+        ],
         ['kept']);
   });
 

@@ -216,8 +216,11 @@ void main() {
         return thumbs[id];
       }, scorer: (job) async => nearCopyScores(job));
       expect(
-          await looks.compare(
-              'a', [const NearOther('b'), const NearOther('c'), const NearOther('gone')]),
+          await looks.compare('a', [
+            const NearOther('b'),
+            const NearOther('c'),
+            const NearOther('gone'),
+          ]),
           [true, false, null]);
       expect(reads, ['a', 'b', 'c', 'gone']);
     });
@@ -225,7 +228,9 @@ void main() {
     test('no thumbnail of its own: nothing can be told', () async {
       final looks = LibraryNearLooks((id) async => id == 'a' ? null : again,
           scorer: (job) async => nearCopyScores(job));
-      expect(await looks.compare('a', [const NearOther('b'), const NearOther('c')]),
+      expect(
+          await looks
+              .compare('a', [const NearOther('b'), const NearOther('c')]),
           [null, null]);
     });
 

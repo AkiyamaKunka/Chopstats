@@ -122,7 +122,9 @@ double _lumaDeviation(Uint8List rgb) {
   if (n == 0) return 0;
   var sum = 0.0, squares = 0.0;
   for (var i = 0; i < n; i++) {
-    final l = 0.299 * rgb[i * 3] + 0.587 * rgb[i * 3 + 1] + 0.114 * rgb[i * 3 + 2];
+    final l = 0.299 * rgb[i * 3] +
+        0.587 * rgb[i * 3 + 1] +
+        0.114 * rgb[i * 3 + 2];
     sum += l;
     squares += l * l;
   }

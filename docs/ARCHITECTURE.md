@@ -156,10 +156,13 @@ The same library photo always looks like the photo: an edit in Photos
 gives it new bytes and a new md5, and the reservation's asset rule answers
 only for a photo that became a meal. An edited near-copy is a near-copy of
 the same meal, and an edit made while the first version is being analyzed
-waits for it. A neighbour none of whose pictures could be compared (both
-gone, unreadable or out of time) holds the photo back while it is still
-waiting for its answer: unknown is not "different". One with a verdict
-does not, and the photo is sent, as before the rule.
+waits for it. A photo found not food, or used for leftovers, and then
+edited is not sent again either (before the rule it was, and leftovers
+were deducted a second time); Photo Coverage still offers Analyze again
+for one found not food. A neighbour none of whose pictures could be
+compared (both gone, unreadable or out of time) holds the photo back while
+it is still waiting for its answer: unknown is not "different". One with a
+verdict does not, and the photo is sent, as before the rule.
 
 Both engines share the database, and the decision is written in one
 transaction that reads the neighbours again. A neighbour that another

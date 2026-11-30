@@ -368,6 +368,18 @@ void main() {
     });
   });
 
+  test('a photo found not food and then edited in Photos is not sent again '
+      '(the same library photo counts as alike)', () async {
+    final e = engine();
+    e.analyzer.answers['plate'] =
+        const AnalysisOutcome(analysis: {'is_food': false}, wall: Duration.zero);
+    await e.pipeline.process(shot('plate', Duration.zero));
+    final edited = await e.pipeline
+        .process(shot('plate-edited', Duration.zero, asset: 'plate'));
+    expect(edited.reason, nearCopyReason);
+    expect(e.analyzer.calls, ['plate']);
+  });
+
   test('a failure kept as failed holds nothing: the near-copy gets its own '
       'chance', () async {
     final e = engine();
@@ -422,6 +434,35 @@ void main() {
       // Later near-copies of the meal photo still stand for the meal, the
       // leftovers photo is no meal of its own.
       expect(await mealCount(), 1);
+    });
+
+    test('the leftovers photo edited in Photos afterwards is not sent '
+        'again: nothing is deducted twice', () async {
+      // Review, 2026-11-30 (the same library photo counts as alike): an
+      // edit gives the photo new bytes, and before the rule it was sent
+      // again and the leftovers deducted a second time.
+      final e = engine();
+      await e.pipeline.process(shot('plate', Duration.zero));
+      e.analyzer.answers['leftovers'] = leftoverReply;
+      expect(
+          (await e.pipeline
+                  .process(shot('leftovers', const Duration(minutes: 25))))
+              .kind,
+          PhotoOutcomeKind.leftoverApplied);
+      final cut = (await e.dao.mealsBetween('2026-11-30', '2026-11-30'))
+          .single
+          .analysis;
+      e.analyzer.answers['leftovers-edited'] = leftoverReply;
+      final edited = await e.pipeline.process(shot(
+          'leftovers-edited', const Duration(minutes: 25),
+          asset: 'leftovers'));
+      expect(edited.reason, nearCopyReason);
+      expect(e.analyzer.calls, ['plate', 'leftovers']);
+      expect(
+          (await e.dao.mealsBetween('2026-11-30', '2026-11-30'))
+              .single
+              .analysis,
+          cut);
     });
 
     test('a hand reaching in over the plate is not a near-copy', () async {
@@ -698,9 +739,11 @@ void main() {
       expect(copy.reason, nearCopyReason);
       expect(e.analyzer.calls, ['plate']);
       expect(await mealCount(), 1);
-      expect(
-          [for (final p in await e.dao.nearCopiesOfMeal(first.mealId!)) p.assetId],
-          ['plate2']);
+      expect([
+        for (final p in await e.dao.nearCopiesOfMeal(first.mealId!)) p.assetId,
+      ], [
+        'plate2',
+      ]);
     });
 
     test('cropped after it became a meal: the second is its near-copy',
@@ -746,8 +789,8 @@ void main() {
     test('a first shot with a verdict and no picture left (not food, then '
         'deleted): the second is sent, as before the rule', () async {
       final e = engine(mealThumbs: true);
-      e.analyzer.answers['plate'] =
-          const AnalysisOutcome(analysis: {'is_food': false}, wall: Duration.zero);
+      e.analyzer.answers['plate'] = const AnalysisOutcome(
+          analysis: {'is_food': false}, wall: Duration.zero);
       await e.pipeline.process(shot('plate', Duration.zero));
       thumbs.remove('plate');
       final sent = await e.pipeline
@@ -779,9 +822,11 @@ void main() {
       expect(edited.reason, nearCopyReason);
       expect(e.analyzer.calls, ['plate']);
       expect(await mealCount(), 1);
-      expect(
-          [for (final p in await e.dao.nearCopiesOfMeal(first.mealId!)) p.assetId],
-          ['plate2']);
+      expect([
+        for (final p in await e.dao.nearCopiesOfMeal(first.mealId!)) p.assetId,
+      ], [
+        'plate2',
+      ]);
     });
 
     test('edited while its first version is still being analyzed '
