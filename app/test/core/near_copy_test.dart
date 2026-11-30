@@ -81,13 +81,14 @@ void main() {
 
   group('what a photo does about the neighbours that look like it', () {
     NearCopyNeighbour n(String hash, NearCopyState state,
-            {int? mealId, int seconds = 10}) =>
+            {int? mealId, int seconds = 10, String? copyOf}) =>
         NearCopyNeighbour(
             imageHash: hash,
             assetId: 'asset-$hash',
             takenAt: now.subtract(Duration(seconds: seconds)),
             claimedAt: now,
             state: state,
+            copyOf: copyOf,
             mealId: mealId);
 
     test('none: sent', () {
@@ -100,6 +101,19 @@ void main() {
           [n('a', NearCopyState.decided, mealId: 7)], const {'a': true});
       expect(d.action, NearCopyAction.copy);
       expect(d.of, 'a');
+      expect(d.mealId, 7);
+    });
+
+    test('a near-copy of a near-copy copies the first photo, and stands for '
+        'its meal', () {
+      // Review, 2026-11-30: the meal is read from the first photo's ledger
+      // row whenever it is needed, so a near-copy names that photo, never
+      // another near-copy: there is no chain to follow.
+      final d = decideNearCopy(
+          [n('copy', NearCopyState.decided, mealId: 7, copyOf: 'orig')],
+          const {'copy': true});
+      expect(d.action, NearCopyAction.copy);
+      expect(d.of, 'orig');
       expect(d.mealId, 7);
     });
 

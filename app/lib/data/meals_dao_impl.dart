@@ -664,6 +664,9 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       where: 'chat_id = ? AND status = ? AND last_seen_at < ?',
       whereArgs: [localChatId, IngestionStatus.processing.name, cutoff],
     );
+    // The near-copy rule's rows past their 45 days (core/near_copy.dart),
+    // whatever Skip near-copy photos says: off, no claim deletes them.
+    await _pruneNearCopies(_db);
   }
 
   /// Shared ledger upsert: UPDATE the (chat_id, image_hash) row; if absent,
@@ -703,8 +706,22 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
 
   // --------------------------------------------------------- near-copies
 
+  /// Rows of near_copy_photos of photos taken more than [nearCopyKeep]
+  /// before now go: at each claim, and at each launch whatever the switch
+  /// says ([reclaimStaleProcessing]): with Skip near-copy photos or Watch
+  /// Camera Roll off no claim runs, and the 45 days the policy promises
+  /// must hold all the same (review, 2026-11-30).
+  Future<void> _pruneNearCopies(DatabaseExecutor executor) =>
+      executor.delete('near_copy_photos',
+          where: 'chat_id = ? AND taken_ms < ?',
+          whereArgs: [
+            localChatId,
+            _clock().subtract(nearCopyKeep).millisecondsSinceEpoch
+          ]);
+
   /// The rows within [nearCopyWindow] of [takenAt] other than [hash], each
-  /// with its state read from the ledger row beside it, nearest in time
+  /// with its state read from the ledger row beside it, and the meal a
+  /// near-copy stands for from its original's ledger row, nearest in time
   /// first. idx_near_copy_photos_taken keeps it one small range read.
   Future<List<NearCopyNeighbour>> _nearNeighbours(
       DatabaseExecutor executor, String hash, DateTime takenAt) async {
@@ -712,10 +729,13 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     final span = nearCopyWindow.inMilliseconds;
     final rows = await executor.rawQuery(
         'SELECT p.image_hash, p.asset_id, p.taken_ms, p.claimed_ms, '
-        'p.copy_of, p.meal_id, i.status AS ledger_status, '
-        'i.meal_id AS ledger_meal_id, i.last_seen_at AS ledger_seen '
+        'p.copy_of, i.status AS ledger_status, '
+        'i.meal_id AS ledger_meal_id, i.last_seen_at AS ledger_seen, '
+        'o.status AS original_status, o.meal_id AS original_meal_id '
         'FROM near_copy_photos p LEFT JOIN photo_ingestions i '
         'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+        'LEFT JOIN photo_ingestions o '
+        'ON o.chat_id = p.chat_id AND o.image_hash = p.copy_of '
         'WHERE p.chat_id = ? AND p.taken_ms >= ? AND p.taken_ms <= ? '
         'AND p.image_hash != ?',
         [localChatId, at - span, at + span, hash]);
@@ -740,8 +760,10 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       final copyOf = row['copy_of'] as String?;
       final int? mealId = switch (status) {
         IngestionStatus.saved => (row['ledger_meal_id'] as num?)?.toInt(),
-        IngestionStatus.skipped when copyOf != null =>
-          (row['meal_id'] as num?)?.toInt(),
+        IngestionStatus.skipped
+            when copyOf != null &&
+                row['original_status'] == IngestionStatus.saved.name =>
+          (row['original_meal_id'] as num?)?.toInt(),
         _ => null,
       };
       out.add(NearCopyNeighbour(
@@ -775,12 +797,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       final stamp = claim.ownerStamp;
       if (stamp != null) await _requireHeld(txn, hash, stamp);
       final now = _clock();
-      await txn.delete('near_copy_photos',
-          where: 'chat_id = ? AND taken_ms < ?',
-          whereArgs: [
-            localChatId,
-            now.subtract(nearCopyKeep).millisecondsSinceEpoch
-          ]);
+      await _pruneNearCopies(txn);
       final decision = claim.deliberate
           ? nearCopySend
           : decideNearCopy(
@@ -797,7 +814,6 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
             'taken_ms': claim.takenAt.millisecondsSinceEpoch,
             'claimed_ms': now.millisecondsSinceEpoch,
             'copy_of': copy ? decision.of : null,
-            'meal_id': copy ? decision.mealId : null,
           },
           conflictAlgorithm: ConflictAlgorithm.replace);
       if (copy) {
@@ -829,15 +845,40 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     });
   }
 
+  /// A live near-copy: a row naming its original whose own ledger row
+  /// still says 'skipped' (a deliberate add reclaims it, and its claim
+  /// rewrites the row as no near-copy).
+  static const String _liveCopy =
+      'p.copy_of IS NOT NULL AND i.status = ?';
+
   @override
   Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId) async {
+    // The meal is read from the original's ledger row, not kept: deleted
+    // and logged again, the photo's meal has a new id, and its near-copies
+    // follow it. One entry per library photo, none for a photo of which a
+    // row is no live near-copy any more (logged as a separate meal under
+    // the md5 of an edit made since).
     final rows = await _db.rawQuery(
-        'SELECT p.image_hash, p.asset_id, p.taken_ms '
+        'SELECT p.asset_id, MIN(p.image_hash) AS image_hash, '
+        'MIN(p.taken_ms) AS taken_ms '
         'FROM near_copy_photos p JOIN photo_ingestions i '
         'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
-        'WHERE p.chat_id = ? AND p.meal_id = ? AND p.copy_of IS NOT NULL '
-        'AND i.status = ? ORDER BY p.taken_ms ASC',
-        [localChatId, mealId, IngestionStatus.skipped.name]);
+        'JOIN photo_ingestions o '
+        'ON o.chat_id = p.chat_id AND o.image_hash = p.copy_of '
+        'WHERE p.chat_id = ? AND $_liveCopy AND o.status = ? AND o.meal_id = ? '
+        'AND NOT EXISTS (SELECT 1 FROM near_copy_photos q '
+        'LEFT JOIN photo_ingestions j '
+        'ON j.chat_id = q.chat_id AND j.image_hash = q.image_hash '
+        'WHERE q.chat_id = p.chat_id AND q.asset_id = p.asset_id '
+        'AND (q.copy_of IS NULL OR j.status IS NULL OR j.status != ?)) '
+        'GROUP BY p.asset_id ORDER BY MIN(p.taken_ms) ASC',
+        [
+          localChatId,
+          IngestionStatus.skipped.name,
+          IngestionStatus.saved.name,
+          mealId,
+          IngestionStatus.skipped.name,
+        ]);
     return [
       for (final row in rows)
         NearCopyPhoto(
@@ -849,17 +890,15 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   }
 
   @override
-  Future<int?> nearCopyMealOf(String imageHash) async {
+  Future<String?> nearCopyOriginalOf(String imageHash) async {
     final hash = normalizeImageHash(imageHash);
     if (hash.isEmpty) return null;
     final rows = await _db.rawQuery(
-        'SELECT m.id FROM near_copy_photos p JOIN photo_ingestions i '
+        'SELECT p.copy_of FROM near_copy_photos p JOIN photo_ingestions i '
         'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
-        'JOIN meals m ON m.id = p.meal_id AND m.chat_id = p.chat_id '
-        'WHERE p.chat_id = ? AND p.image_hash = ? AND p.copy_of IS NOT NULL '
-        'AND i.status = ? LIMIT 1',
+        'WHERE p.chat_id = ? AND p.image_hash = ? AND $_liveCopy LIMIT 1',
         [localChatId, hash, IngestionStatus.skipped.name]);
-    return rows.isEmpty ? null : (rows.first['id'] as num).toInt();
+    return rows.isEmpty ? null : rows.first['copy_of'] as String?;
   }
 
   // ------------------------------------------------------------- fitness

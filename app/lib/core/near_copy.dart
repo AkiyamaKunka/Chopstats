@@ -12,19 +12,22 @@
 /// pipeline asks just before it would send one, ui/photo_pipeline.dart):
 /// the photos taken within [nearCopyWindow] of it that the rule already
 /// knows (a row in near_copy_photos: one of them was sent, or recorded as
-/// a near-copy) are compared with it, one library thumbnail with another
-/// (services/photo/near_print.dart). Among those that look like it:
+/// a near-copy) are compared with it, one library thumbnail with another,
+/// and with the thumbnail kept with the meal one stands for
+/// (services/photo/near_print.dart). The same library photo, edited since,
+/// looks like it. Among those that look like it:
 ///
 ///  * one with a verdict (a meal, not food, leftovers deducted, a meal the
 ///    user deleted, or a near-copy itself) makes this photo its near-copy:
 ///    not sent, not logged, its ledger row 'skipped' so no scan checks it
-///    again, and the meal it stands for remembered for Edit meal's
-///    "+1 similar photo, not counted";
+///    again, and the first photo it copies remembered, whose meal Edit
+///    meal shows it under ("+1 similar photo, not counted");
 ///  * one still waiting for its answer (being analyzed by any engine, or
 ///    let go for a retry less than [nearCopyWaitLimit] ago) holds this
 ///    photo back: released, not marked, so a later scan decides it once
 ///    that one has an answer. A wait never becomes a verdict: past the
-///    limit the other photo no longer holds it;
+///    limit the other photo no longer holds it. So does one still waiting
+///    whose pictures could not be compared: unknown is not "different";
 ///  * a failure kept as failed holds nothing: this photo gets its own
 ///    chance.
 ///
@@ -96,11 +99,13 @@ class NearCopyNeighbour {
   final DateTime claimedAt;
   final NearCopyState state;
 
-  /// The photo it is a near-copy of; null when it is no near-copy.
+  /// The first photo it is a near-copy of (never itself a near-copy); null
+  /// when it is no near-copy.
   final String? copyOf;
 
-  /// The meal it stands for: its own (a photo logged as a meal) or, for a
-  /// near-copy, its original's. Null: none (not food, leftovers, deleted).
+  /// The meal it stands for, as the ledger says now: its own (a photo
+  /// logged as a meal) or, for a near-copy, its original's. Null: none
+  /// (not food, leftovers, deleted).
   final int? mealId;
 }
 
@@ -151,8 +156,10 @@ enum NearCopyAction {
   wait,
 }
 
-/// The rule's answer: [of] is the neighbour it is a near-copy of, or
-/// waits for; [mealId] the meal a near-copy stands for.
+/// The rule's answer: [of] is the photo it is a near-copy of (the first
+/// one: a near-copy of a near-copy copies that one's original), or the
+/// neighbour it waits for; [mealId] the meal a near-copy stands for now
+/// (not kept: read again from [of]'s ledger row whenever it is needed).
 typedef NearCopyDecision = ({NearCopyAction action, String? of, int? mealId});
 
 const NearCopyDecision nearCopySend =
@@ -194,7 +201,7 @@ NearCopyDecision decideNearCopy(
   if (original != null) {
     return (
       action: NearCopyAction.copy,
-      of: original.imageHash,
+      of: original.copyOf ?? original.imageHash,
       mealId: original.mealId
     );
   }
@@ -252,20 +259,25 @@ abstract interface class NearCopyStore {
   /// checked (ReservationLost when it no longer holds), the neighbours read
   /// again and [decideNearCopy] asked. [NearCopyAction.send]: the photo's
   /// row written (claimed now). [NearCopyAction.copy]: its row written as
-  /// a near-copy and its ledger row 'skipped'. [NearCopyAction.wait]:
-  /// nothing written (the caller releases the reservation). A deliberate
-  /// claim is always [NearCopyAction.send]. Rows of photos taken more than
-  /// [nearCopyKeep] ago are deleted on the way.
+  /// a near-copy of [NearCopyDecision.of] and its ledger row 'skipped'.
+  /// [NearCopyAction.wait]: nothing written (the caller releases the
+  /// reservation). A deliberate claim is always [NearCopyAction.send].
+  /// Rows of photos taken more than [nearCopyKeep] ago are deleted on the
+  /// way (and at each launch: MealsDao.reclaimStaleProcessing).
   Future<NearCopyDecision> claimNearCopy(NearCopyClaim claim);
 
-  /// The photos recorded as near-copies of meal [mealId] that still are
-  /// (their ledger row says 'skipped': one logged as a separate meal since
-  /// is not), oldest first.
+  /// The library photos recorded as near-copies of the photo meal [mealId]
+  /// was logged from that still are (their ledger row says 'skipped'),
+  /// oldest first, one per library photo: a near-copy edited in Photos
+  /// since has two rows. None of a library photo logged as a separate meal
+  /// since, under either md5.
   Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId);
 
-  /// The meal the photo [imageHash] stands for as a recorded near-copy
-  /// that still is one: Photo Coverage counts it with that meal, not as
-  /// "not food". Null when it is no near-copy, a near-copy of a photo that
-  /// is no meal, or its meal is gone. Read-only.
-  Future<int?> nearCopyMealOf(String imageHash);
+  /// The md5 of the photo that [imageHash] is a recorded near-copy of,
+  /// while it still is one (its ledger row says 'skipped'); null when it
+  /// is no near-copy. Photo Coverage counts a near-copy as that photo is
+  /// counted (a meal, leftovers, deleted, not food), so Analyze again is
+  /// never offered for the second shot of a logged meal or of leftovers
+  /// already deducted. Read-only.
+  Future<String?> nearCopyOriginalOf(String imageHash);
 }

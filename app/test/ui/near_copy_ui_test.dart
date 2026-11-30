@@ -57,7 +57,6 @@ void main() {
         takenAt: taken.add(Duration(seconds: 20 * i)),
         claimedAt: taken,
         copyOf: 'h-orig',
-        mealId: 1,
       );
       dao.ledger[hash] = IngestionStatus.skipped;
     }

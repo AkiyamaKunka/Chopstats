@@ -383,8 +383,19 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
         DateTime takenAt,
         DateTime claimedAt,
         String? copyOf,
-        int? mealId
       })> nearRows = {};
+
+  /// The meal [hash]'s ledger row names, read as the SQLite DAO reads it.
+  int? _savedMealOf(String? hash) => hash != null &&
+          ledger[hash] == IngestionStatus.saved
+      ? meals.where((m) => m.imageHash == hash).firstOrNull?.id
+      : null;
+
+  /// A row that is a live near-copy: it names its original, and its own
+  /// ledger row still says 'skipped'.
+  bool _liveCopy(String hash) =>
+      nearRows[hash]?.copyOf != null &&
+      ledger[hash] == IngestionStatus.skipped;
 
   /// The clock the near-copy rows are claimed and aged by.
   DateTime Function() nearClock = DateTime.now;
@@ -413,9 +424,9 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
               processingStaleAge: appProcessingStaleAge),
           copyOf: r.copyOf,
           mealId: switch (status) {
-            IngestionStatus.saved =>
-              meals.where((m) => m.imageHash == h).firstOrNull?.id,
-            IngestionStatus.skipped when r.copyOf != null => r.mealId,
+            IngestionStatus.saved => _savedMealOf(h),
+            IngestionStatus.skipped when r.copyOf != null =>
+              _savedMealOf(r.copyOf),
             _ => null,
           }));
     });
@@ -446,7 +457,6 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
       takenAt: claim.takenAt,
       claimedAt: nearClock(),
       copyOf: copy ? decision.of : null,
-      mealId: copy ? decision.mealId : null,
     );
     if (copy) {
       ledger[hash] = IngestionStatus.skipped;
@@ -457,30 +467,28 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
 
   @override
   Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId) async {
-    final out = [
-      for (final e in nearRows.entries)
-        if (e.value.mealId == mealId &&
-            e.value.copyOf != null &&
-            ledger[e.key] == IngestionStatus.skipped)
-          NearCopyPhoto(
-              imageHash: e.key,
-              assetId: e.value.assetId,
-              takenAt: e.value.takenAt),
+    final byAsset = <String, NearCopyPhoto>{};
+    final gone = <String>{};
+    nearRows.forEach((hash, r) {
+      if (!_liveCopy(hash)) {
+        gone.add(r.assetId);
+      } else if (_savedMealOf(r.copyOf) == mealId) {
+        final had = byAsset[r.assetId];
+        if (had == null || r.takenAt.isBefore(had.takenAt)) {
+          byAsset[r.assetId] = NearCopyPhoto(
+              imageHash: hash, assetId: r.assetId, takenAt: r.takenAt);
+        }
+      }
+    });
+    return [
+      for (final e in byAsset.entries)
+        if (!gone.contains(e.key)) e.value,
     ]..sort((a, b) => a.takenAt.compareTo(b.takenAt));
-    return out;
   }
 
   @override
-  Future<int?> nearCopyMealOf(String imageHash) async {
-    final row = nearRows[imageHash];
-    if (row == null ||
-        row.copyOf == null ||
-        ledger[imageHash] != IngestionStatus.skipped) {
-      return null;
-    }
-    final id = row.mealId;
-    return id != null && meals.any((m) => m.id == id) ? id : null;
-  }
+  Future<String?> nearCopyOriginalOf(String imageHash) async =>
+      _liveCopy(imageHash) ? nearRows[imageHash]!.copyOf : null;
 
   /// Every call's ids, in order (the late-import pass's pre-filter).
   final List<List<String>> loggedAssetIdsCalls = [];

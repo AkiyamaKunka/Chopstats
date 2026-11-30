@@ -246,7 +246,8 @@ abstract class MealsDao {
   /// failed (the user-visible retry: a deliberate add, or Photo Coverage
   /// for a photo in the library, outside the Play build). Automatic rows
   /// are released only once stale, since the background run may still own
-  /// them.
+  /// them. The near-copy rule's rows past their 45 days go too
+  /// (core/near_copy.dart nearCopyKeep), whatever its switch says.
   Future<void> reclaimStaleProcessing();
 
   /// Forget every verdict from [source] that did not become a meal

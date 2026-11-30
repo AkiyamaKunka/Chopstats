@@ -18,7 +18,7 @@ import 'package:sqflite/sqflite.dart';
 /// tell "nothing changed" without reading the tables). v5: near_copy_photos
 /// (app-only, the near-copy rule, core/near_copy.dart — the automatic
 /// photos the rule knows, by md5, with their library asset, when each was
-/// taken and claimed, and which photo and meal a near-copy stands for).
+/// taken and claimed, and which photo a near-copy stands for).
 const int kSchemaVersion = 5;
 
 const String kDatabaseFileName = 'calorie_tracker.db';
@@ -163,12 +163,14 @@ CREATE TABLE IF NOT EXISTS data_changes (
   // App-only (v5, core/near_copy.dart): one row per photo the near-copy
   // rule knows, keyed like the ledger. Times are milliseconds since the
   // epoch: taken_ms is when the photo was taken, claimed_ms when an engine
-  // last sent it or recorded it a near-copy (the device clock). copy_of
-  // and meal_id are set on a near-copy: the photo it copies and the meal
-  // that one stands for. No picture and nothing made from one is kept.
-  // Not in kExportTables and outside the change triggers: never exported
-  // or put in an iCloud Backup file. Rows go 45 days after their photo was
-  // taken (nearCopyKeep).
+  // last sent it or recorded it a near-copy (the device clock). copy_of is
+  // set on a near-copy: the md5 of the first photo it copies (never itself
+  // a near-copy). The meal a near-copy stands for is read from that
+  // photo's ledger row when it is needed, so it follows the meal deleted
+  // and logged again. No picture and nothing made from one is kept. Not in
+  // kExportTables and outside the change triggers: never exported or put
+  // in an iCloud Backup file. Rows go 45 days after their photo was taken
+  // (nearCopyKeep), at a claim and at each launch.
   '''
 CREATE TABLE IF NOT EXISTS near_copy_photos (
     chat_id INTEGER NOT NULL,
@@ -177,15 +179,14 @@ CREATE TABLE IF NOT EXISTS near_copy_photos (
     taken_ms INTEGER NOT NULL,
     claimed_ms INTEGER NOT NULL,
     copy_of TEXT,
-    meal_id INTEGER,
     PRIMARY KEY (chat_id, image_hash)
 )''',
   '''
 CREATE INDEX IF NOT EXISTS idx_near_copy_photos_taken
     ON near_copy_photos(chat_id, taken_ms)''',
   '''
-CREATE INDEX IF NOT EXISTS idx_near_copy_photos_meal
-    ON near_copy_photos(chat_id, meal_id)''',
+CREATE INDEX IF NOT EXISTS idx_near_copy_photos_copy_of
+    ON near_copy_photos(chat_id, copy_of)''',
 ];
 
 /// The tables whose writes bump data_changes.records: the export tables

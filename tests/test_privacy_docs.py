@@ -823,8 +823,10 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
     ddl = ddl[:ddl.index(")'''")]
     columns = [c for c in re.findall(r"^\s+(\w+) ", ddl, re.M)
                if c != "PRIMARY"]
+    # No meal_id since review 2026-11-30: the meal a near-copy stands for
+    # is read from its original's ledger row, not kept beside it.
     assert columns == ["chat_id", "image_hash", "asset_id", "taken_ms",
-                       "claimed_ms", "copy_of", "meal_id"]
+                       "claimed_ms", "copy_of"]
     exports = db[db.index("const List<String> kExportTables = ["):]
     assert "near_copy_photos" not in exports[:exports.index("];")]
 

@@ -135,14 +135,17 @@ void main() {
       expect(guard, _wired(r'enabled: \(\) => settings\.skipNearCopies\)'));
     });
 
-    test('Photo Coverage counts a near-copy of a meal with that meal', () {
+    test('Photo Coverage counts a near-copy as the photo it copies is', () {
+      // The hook reads the original now, not a meal id kept at the
+      // decision (review, 2026-11-30): a near-copy of leftovers or of a
+      // deleted meal is counted as those are.
       final init = _body(_source('lib/ui/di.dart'),
           'static Future<AppServices> init(',
           indent: '  ');
       expect(
           _call(init, 'CoverageAuditor('),
-          _wired(r'nearCopyMealOf: dao is NearCopyStore '
-              r'\? \(dao as NearCopyStore\)\.nearCopyMealOf : null,'));
+          _wired(r'nearCopyOriginalOf: dao is NearCopyStore '
+              r'\? \(dao as NearCopyStore\)\.nearCopyOriginalOf : null,'));
     });
 
     test('Today and History hand the similar photos on to Edit meal', () {

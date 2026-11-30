@@ -609,10 +609,10 @@ class AppServices {
               // Design G3: the switch the pipeline reads, live, and the
               // albums: a glasses photo kept out of automatic intake is not
               // "never scanned", and Log all never sends it.
-              // A near-copy of a logged meal's photo is that meal's, not
-              // "not food" (core/near_copy.dart).
-              nearCopyMealOf: dao is NearCopyStore
-                  ? (dao as NearCopyStore).nearCopyMealOf
+              // A near-copy is counted as the photo it copies is: a logged
+              // meal's is that meal's, not "not food" (core/near_copy.dart).
+              nearCopyOriginalOf: dao is NearCopyStore
+                  ? (dao as NearCopyStore).nearCopyOriginalOf
                   : null,
               includeGlasses: () => settings.watchGlasses,
               metaAlbumIds: albumChanges == null

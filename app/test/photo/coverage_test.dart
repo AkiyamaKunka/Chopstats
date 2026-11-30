@@ -166,12 +166,15 @@ void main() {
     expect(report.fullyCovered, isTrue);
   });
 
-  test('a near-copy of a logged meal\'s photo is that meal\'s, not "not '
-      'food": no Analyze again for it (core/near_copy.dart)', () async {
+  test('a near-copy is counted as the photo it copies is: with its meal, '
+      'with the leftovers, as deleted, or as not food (core/near_copy.dart)',
+      () async {
     // The near-copy rule tombstones the second shot 'skipped', like a "not
-    // food" verdict; listed there, Analyze again sent it and logged the
-    // meal twice.
-    library.assets = [asset(2), asset(3), asset(4)];
+    // food" verdict. Listed there, Analyze again sent it and logged the
+    // meal twice, or deducted the leftovers twice (review, 2026-11-30: the
+    // hook read a meal id kept at the decision, so a near-copy of leftovers
+    // or of a deleted meal was "not food").
+    library.assets = [asset(3), asset(5), asset(7), asset(9), asset(10)];
     dao.seed(const Meal(
         id: 7,
         date: '2026-07-26',
@@ -180,39 +183,55 @@ void main() {
         source: 'app_watch',
         imageHash: 'h2',
         fileId: 'a2',
-        analysis: {'is_food': true}));
-    dao.ledger['h2'] = IngestionStatus.saved;
-    dao.ledger['h3'] = IngestionStatus.skipped; // near-copy of meal 7
-    dao.ledger['h4'] = IngestionStatus.skipped; // plain "not food"
-    dao.nearRows['h3'] = (
-      assetId: 'a3',
-      takenAt: DateTime(2026, 7, 26, 8, 3),
-      claimedAt: now,
-      copyOf: 'h2',
-      mealId: 7,
-    );
+        analysis: {
+          'is_food': true,
+          'leftover': {'leftover_photo_md5': 'h4', 'applied_total': 300},
+        }));
+    dao.ledger['h2'] = IngestionStatus.saved; // meal 7's photo
+    dao.ledger['h4'] = IngestionStatus.skipped; // meal 7's leftovers
+    dao.ledger['h6'] = IngestionStatus.deleted; // a meal the user deleted
+    dao.ledger['h8'] = IngestionStatus.skipped; // not food
+    for (final (copy, of) in [
+      ('h3', 'h2'),
+      ('h5', 'h4'),
+      ('h7', 'h6'),
+      ('h9', 'h8'),
+    ]) {
+      dao.ledger[copy] = IngestionStatus.skipped;
+      dao.nearRows[copy] = (
+        assetId: 'a${copy.substring(1)}',
+        takenAt: DateTime(2026, 7, 26, 8, 3),
+        claimedAt: now,
+        copyOf: of,
+      );
+    }
+    dao.ledger['h10'] = IngestionStatus.skipped; // plain "not food"
     final withRule = CoverageAuditor(
         library: library,
         dao: dao,
         hasher: testHash,
         clock: () => now,
-        nearCopyMealOf: dao.nearCopyMealOf);
+        nearCopyOriginalOf: dao.nearCopyOriginalOf);
     final report = await withRule.audit(lookbackDays: 2);
     expect([for (final i in report.logged) (i.assetId, i.mealId)],
-        [('a2', 7), ('a3', 7)]);
-    expect(report.skippedNonFood.single.assetId, 'a4');
+        [('a3', 7)]);
+    expect(report.leftoverApplied, 1, reason: 'a5, the leftovers\' copy');
+    expect(report.deleted, 1, reason: 'a7, the deleted meal\'s copy');
+    expect([for (final i in report.skippedNonFood) i.assetId], ['a9', 'a10']);
     // Without the hook (the Play build, tests), as before.
     final before = await auditor.audit(lookbackDays: 2);
-    expect([for (final i in before.skippedNonFood) i.assetId], ['a3', 'a4']);
-    // A hook that throws counts it as before too.
+    expect([for (final i in before.skippedNonFood) i.assetId],
+        ['a3', 'a5', 'a7', 'a9', 'a10']);
+    // A hook that throws counts them as before too.
     final broken = await CoverageAuditor(
             library: library,
             dao: dao,
             hasher: testHash,
             clock: () => now,
-            nearCopyMealOf: (_) => throw StateError('store'))
+            nearCopyOriginalOf: (_) => throw StateError('store'))
         .audit(lookbackDays: 2);
-    expect([for (final i in broken.skippedNonFood) i.assetId], ['a3', 'a4']);
+    expect([for (final i in broken.skippedNonFood) i.assetId],
+        ['a3', 'a5', 'a7', 'a9', 'a10']);
   });
 
   test("a leftover deducted from YESTERDAY's meal is recognised at the "

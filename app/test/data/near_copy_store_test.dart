@@ -133,7 +133,7 @@ void main() {
     });
   });
 
-  test('a near-copy: its row names the photo and the meal, and its ledger '
+  test('a near-copy: its row names the photo it copies, and its ledger '
       'row is skipped, in the same transaction', () async {
     final meal = await logged('orig', taken);
     final stamp = await reserve('copy');
@@ -151,7 +151,8 @@ void main() {
             where: 'image_hash = ?', whereArgs: ['copy']))
         .single;
     expect(row['copy_of'], 'orig');
-    expect(row['meal_id'], meal);
+    // The meal is not kept: it is read from the original's ledger row.
+    expect(row.containsKey('meal_id'), isFalse);
     expect(row['claimed_ms'], now.millisecondsSinceEpoch);
     // No engine checks it again: the automatic reservation is refused.
     expect(
@@ -159,7 +160,8 @@ void main() {
             .kind,
         PhotoReservation.claimed);
     // A near-copy of the near-copy, beyond the first photo's window but
-    // inside the near-copy's, stands for the same meal.
+    // inside the near-copy's, stands for the same meal, and names the
+    // first photo: no chain to follow (review, 2026-11-30).
     final s3 = await reserve('copy2');
     final at2 = taken.add(const Duration(minutes: 3, seconds: 30));
     expect([for (final n in await dao.nearCopyNeighbours('copy2', at2))
@@ -171,8 +173,15 @@ void main() {
         ownerStamp: s3,
         looksNear: const {'copy': true}));
     expect(d2.action, NearCopyAction.copy);
-    expect(d2.of, 'copy');
+    expect(d2.of, 'orig');
     expect(d2.mealId, meal);
+    expect(
+        (await db.query('near_copy_photos',
+                where: 'image_hash = ?', whereArgs: ['copy2']))
+            .single['copy_of'],
+        'orig');
+    expect([for (final p in await dao.nearCopiesOfMeal(meal)) p.imageHash],
+        ['copy', 'copy2']);
   });
 
   test('a lost reservation writes nothing: no row, the ledger as it was',
@@ -249,7 +258,29 @@ void main() {
             where: 'image_hash = ?', whereArgs: ['picked']))
         .single;
     expect(row['copy_of'], isNull);
-    expect(row['meal_id'], isNull);
+  });
+
+  test('rows of photos taken more than 45 days ago go at each launch, with '
+      'no claim at all (Skip near-copy photos or Watch Camera Roll off)',
+      () async {
+    // Review, 2026-11-30: only a claim deleted them, so with the switch off
+    // a row stayed for ever, and the policy says 45 days.
+    final old = taken.subtract(const Duration(days: 46));
+    for (final (hash, at) in [
+      ('old', old),
+      ('kept', taken.subtract(const Duration(days: 44))),
+    ]) {
+      await db.insert('near_copy_photos', {
+        'chat_id': localChatId,
+        'image_hash': hash,
+        'asset_id': 'a-$hash',
+        'taken_ms': at.millisecondsSinceEpoch,
+        'claimed_ms': at.millisecondsSinceEpoch,
+      });
+    }
+    await dao.reclaimStaleProcessing();
+    expect([for (final r in await db.query('near_copy_photos')) r['image_hash']],
+        ['kept']);
   });
 
   test('rows of photos taken more than 45 days ago go at the next claim',
@@ -315,8 +346,8 @@ void main() {
     expect(await dao.nearCopiesOfMeal(meal + 100), isEmpty);
   });
 
-  test('Photo Coverage\'s read: the meal a near-copy stands for while it '
-      'is one and the meal is there', () async {
+  test('Photo Coverage\'s read: the photo a near-copy copies, while it is '
+      'one, whatever became of that photo', () async {
     final meal = await logged('orig', taken);
     final stamp = await reserve('copy');
     await dao.claimNearCopy(NearCopyClaim(
@@ -325,11 +356,105 @@ void main() {
         takenAt: taken.add(const Duration(seconds: 9)),
         ownerStamp: stamp,
         looksNear: const {'orig': true}));
-    expect(await dao.nearCopyMealOf('copy'), meal);
-    expect(await dao.nearCopyMealOf('orig'), isNull, reason: 'no near-copy');
-    expect(await dao.nearCopyMealOf('unknown'), isNull);
+    expect(await dao.nearCopyOriginalOf('copy'), 'orig');
+    expect(await dao.nearCopyOriginalOf('orig'), isNull,
+        reason: 'no near-copy');
+    expect(await dao.nearCopyOriginalOf('unknown'), isNull);
+    // The meal deleted: Coverage counts the copy as deleted, as it counts
+    // the original, not as "not food".
     await dao.deleteMeal(meal);
-    expect(await dao.nearCopyMealOf('copy'), isNull, reason: 'meal gone');
+    expect(await dao.nearCopyOriginalOf('copy'), 'orig');
+    // Logged as a separate meal: no near-copy any more.
+    final r = await dao.reservePhotoHash('copy',
+        source: MealSource.appPhoto, reclaimDeliberate: true);
+    expect(r.kind, PhotoReservation.reserved);
+    expect(await dao.nearCopyOriginalOf('copy'), isNull);
+  });
+
+  test('a near-copy follows its original\'s meal: deleted and logged again, '
+      'the meal has a new id, and Edit meal lists the copy under it', () async {
+    // Review, 2026-11-30: the meal id was kept at the decision, so Edit
+    // meal lost the copy and Photo Coverage called it "not food", where
+    // Analyze again logged the meal a second time.
+    final first = await logged('orig', taken);
+    final stamp = await reserve('copy');
+    await dao.claimNearCopy(NearCopyClaim(
+        imageHash: 'copy',
+        assetId: 'asset-copy',
+        takenAt: taken.add(const Duration(seconds: 9)),
+        ownerStamp: stamp,
+        looksNear: const {'orig': true}));
+    expect([for (final p in await dao.nearCopiesOfMeal(first)) p.imageHash],
+        ['copy']);
+    await dao.deleteMeal(first);
+    expect(await dao.nearCopiesOfMeal(first), isEmpty);
+    expect(
+        (await dao.nearCopyNeighbours(
+                'new', taken.add(const Duration(seconds: 30))))
+            .firstWhere((n) => n.imageHash == 'copy')
+            .mealId,
+        isNull,
+        reason: 'its original is no meal now');
+    // The user picks the first shot again: a new meal.
+    final r = await dao.reservePhotoHash('orig',
+        source: MealSource.appPhoto, reclaimDeliberate: true);
+    final again = await dao.saveMeal(
+        Meal(
+            id: 0,
+            date: '2026-11-30',
+            time: '11:58 AM',
+            timestamp: now.toIso8601String(),
+            source: MealSource.appPhoto,
+            imageHash: 'orig',
+            fileId: 'asset-orig',
+            analysis: const {'is_food': true}),
+        markStatus: IngestionStatus.saved,
+        ownerStamp: r.stamp);
+    expect(again, isNot(first));
+    expect([for (final p in await dao.nearCopiesOfMeal(again)) p.imageHash],
+        ['copy']);
+    expect(
+        (await dao.nearCopyNeighbours(
+                'new', taken.add(const Duration(seconds: 30))))
+            .firstWhere((n) => n.imageHash == 'copy')
+            .mealId,
+        again);
+  });
+
+  test('Edit meal\'s list: one entry per library photo (a near-copy edited '
+      'in Photos has two md5s), none once it was logged as a separate meal',
+      () async {
+    final meal = await logged('orig', taken);
+    Future<void> copy(String hash, String asset) async {
+      final stamp = await reserve(hash);
+      expect(
+          (await dao.claimNearCopy(NearCopyClaim(
+                  imageHash: hash,
+                  assetId: asset,
+                  takenAt: taken.add(const Duration(seconds: 20)),
+                  ownerStamp: stamp,
+                  looksNear: const {'orig': true})))
+              .action,
+          NearCopyAction.copy);
+    }
+
+    await copy('p2', 'asset-p2');
+    // Edited in Photos: the same library photo, new bytes.
+    await copy('p2-edited', 'asset-p2');
+    final list = await dao.nearCopiesOfMeal(meal);
+    expect([for (final p in list) p.assetId], ['asset-p2']);
+    // Log as a separate meal reads the photo as it is now (the edit): its
+    // deliberate claim rewrites that row as no near-copy, and the photo
+    // leaves the list under both md5s.
+    final r = await dao.reservePhotoHash('p2-edited',
+        source: MealSource.appPhoto, reclaimDeliberate: true);
+    await dao.claimNearCopy(NearCopyClaim(
+        imageHash: 'p2-edited',
+        assetId: 'asset-p2',
+        takenAt: taken.add(const Duration(seconds: 20)),
+        ownerStamp: r.stamp,
+        deliberate: true));
+    expect(await dao.nearCopiesOfMeal(meal), isEmpty);
   });
 
   test('the rows are never exported, backed up or counted as a change',
@@ -410,7 +535,7 @@ void main() {
         expect(names, {
           'near_copy_photos',
           'idx_near_copy_photos_taken',
-          'idx_near_copy_photos_meal',
+          'idx_near_copy_photos_copy_of',
           // The primary key's own index.
           'sqlite_autoindex_near_copy_photos_1',
         });

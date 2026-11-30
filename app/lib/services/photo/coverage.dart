@@ -145,7 +145,7 @@ class CoverageAuditor {
     DateTime Function()? clock,
     this.includeGlasses,
     this.metaAlbumIds,
-    this.nearCopyMealOf,
+    this.nearCopyOriginalOf,
   })  : _library = library,
         _dao = dao,
         _hasher = hasher,
@@ -169,19 +169,28 @@ class CoverageAuditor {
   /// only when a photo needs it. Null: no album signal (Android, tests).
   final Future<Set<String>> Function(DateTime since)? metaAlbumIds;
 
-  /// The meal a photo stands for as a recorded near-copy (core/near_copy.dart
-  /// NearCopyStore.nearCopyMealOf). Its ledger row says 'skipped', as a "not
-  /// food" verdict's does: listed there, its Analyze again sent a second
-  /// shot of a logged meal to the AI and logged the meal twice, the very
-  /// thing the rule is for. Counted with its meal instead. Null (tests, the
-  /// Play build), a throw, or no meal: as any skipped photo.
-  final Future<int?> Function(String imageHash)? nearCopyMealOf;
+  /// The photo a photo is a recorded near-copy of (core/near_copy.dart
+  /// NearCopyStore.nearCopyOriginalOf). Its ledger row says 'skipped', as
+  /// a "not food" verdict's does: listed there, its Analyze again sent a
+  /// second shot of a logged meal to the AI and logged the meal twice, the
+  /// very thing the rule is for, or deducted leftovers a second time. A
+  /// near-copy is counted as that photo is instead: with its meal, with
+  /// the leftovers, as deleted, or as not food. Null (tests, the Play
+  /// build), a throw, or no such photo in the ledger: as any skipped photo.
+  final Future<String?> Function(String imageHash)? nearCopyOriginalOf;
 
-  Future<int?> _nearCopyMeal(String hash) async {
-    final lookup = nearCopyMealOf;
+  /// The ledger row a recorded near-copy [hash] is counted by: its
+  /// original's, with that photo's md5; null when it is no near-copy, or
+  /// the lookup cannot say.
+  Future<(String, ({IngestionStatus status, int? mealId}))?>
+      _nearCopyOriginal(String hash) async {
+    final lookup = nearCopyOriginalOf;
     if (lookup == null) return null;
     try {
-      return await lookup(hash);
+      final original = await lookup(hash);
+      if (original == null) return null;
+      final row = await _dao.photoStatus(original);
+      return row == null ? null : (original, row);
     } catch (_) {
       return null;
     }
@@ -263,7 +272,19 @@ class CoverageAuditor {
         createDate: asset.createDateTime,
       );
       final hash = await _hasher(bytes);
-      final row = await _dao.photoStatus(hash);
+      var row = await _dao.photoStatus(hash);
+      // The md5 the leftovers check reads: the photo's own, or for a
+      // near-copy its original's.
+      var key = normalizeImageHash(hash);
+      if (row != null &&
+          row.status == IngestionStatus.skipped &&
+          !leftoverHashes.contains(key)) {
+        final original = await _nearCopyOriginal(hash);
+        if (original != null) {
+          key = normalizeImageHash(original.$1);
+          row = original.$2;
+        }
+      }
       if (row == null) {
         // An edit in Photos gives a logged photo new bytes, so a hash no
         // ledger row knows. Automatic intake settles that copy by its asset
@@ -295,18 +316,8 @@ class CoverageAuditor {
             mealId: row.mealId,
           ));
         case IngestionStatus.skipped:
-          final copyOfMeal = leftoverHashes.contains(normalizeImageHash(hash))
-              ? null
-              : await _nearCopyMeal(hash);
-          if (leftoverHashes.contains(normalizeImageHash(hash))) {
+          if (leftoverHashes.contains(key)) {
             leftovers++;
-          } else if (copyOfMeal != null) {
-            logged.add(CoverageItem(
-              assetId: asset.id,
-              fileName: name,
-              createDate: asset.createDateTime,
-              mealId: copyOfMeal,
-            ));
           } else {
             skipped.add(item);
           }
