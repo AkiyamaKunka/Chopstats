@@ -385,7 +385,12 @@ When merging #22 after this PR:
   and the own-server bullet on what the phone supplies (当天的餐食摘要).
   Use the wording `docs/SERVER.md` already has: "that day's meal
   summaries, plus the day before's for a photo taken before 4 a.m.".
-  Done when 1.8.0, the first App Store version with run 7, was live.
+  Done when 1.8.0, the first App Store version with run 7, was live. The
+  "You log a photo" bullet also names the limit of five, which covers
+  both days together, so it puts the day before in brackets, as
+  `docs/PRIVACY.md` and `README.zh-CN.md` do: "up to five other meals
+  from that day (for a photo taken before 4 a.m., the day before's
+  too)".
 
 **After #22, one restyle commit:** **done 2026-11-11** on branch
 `chore/usual-foods-run7-kit` (from `main` at 2b85014, a few small
@@ -2402,7 +2407,10 @@ on `feat/icloud-backup`:
 **App Review guideline 5.1.3(ii)** says apps "may not store personal
 health information in iCloud". It sits in 5.1.3 (*Health and Health
 Research*); Chopstats uses no HealthKit, and the review notes say so
-(§ 4.4). What was found on 2026-11-25 (Apple's pages and archives, the
+(§ 4.4). 1.8.0 (build 215), the first App Store version with iCloud
+Backup, passed App Review on 2026-11-30 with no question about
+5.1.3(ii), and iCloud Backup shipped on by default. What was found on
+2026-11-25, before that review (Apple's pages and archives, the
 developer forums, App Store listings):
 
 - The literal rule reaches Chopstats. Since the 2016 rewrite the sentence
@@ -2419,13 +2427,16 @@ developer forums, App Store listings):
   (for example Calory, whose listing says the entries are stored in the
   user's own iCloud; Foodnoms; Body Mass). App Review's one public answer on the forums (July 2026)
   only offered a consultation.
-- If App Review cites it, reply in App Store Connect before any appeal,
-  with facts: Chopstats has no server and no HealthKit; iCloud Backup
-  keeps the user's own entries in their own iCloud Drive so they survive
-  a reinstall; the developer never receives them; the notice and the
-  switch turn it off. Ask whether an off-by-default switch would be
-  acceptable. If App Review insists, ship without iCloud: draft PR #109
-  (branch `ios/no-icloud-fallback`) reverts Part B and is kept ready.
+- If a later review cites it, reply in App Store Connect before any
+  appeal, with facts: Chopstats has no server and no HealthKit; iCloud
+  Backup keeps the user's own entries in their own iCloud Drive so they
+  survive a reinstall; the developer never receives them; the notice and
+  the switch turn it off. Ask whether an off-by-default switch would be
+  acceptable. If App Review insists, ship without iCloud: the branch
+  `ios/no-icloud-fallback` (draft PR #109, closed on 2026-11-30 after the
+  approval) reverts Part B and is kept. To use it, reopen #109 or open a
+  new PR from that branch, and bring the branch up to date with `main`
+  before it merges.
   Off by default (`kCloudBackupDefaultOn` in
   `lib/services/backup/backup_format.dart`) alone is unlikely to satisfy a
   reviewer who cited the rule, since a user who turns it on still stores
