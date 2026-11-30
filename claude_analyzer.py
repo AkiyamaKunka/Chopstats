@@ -33,6 +33,13 @@ Configuration (env / .env):
   CLAUDE_ANALYZER_TIMEOUT_SECONDS   per-analysis wall clock (default: 120)
   CLAUDE_ANALYZER_EXTRA_FLAGS       optional extra CLI flags (shlex-split)
   CLAUDE_ANALYZER_DISPATCH          'stream' (default) or 'file' (see above)
+  CLAUDE_API_BUSY_WAIT_SECONDS      how long an app request waits for a busy
+                                    CLI before its 503 (default: 20, 0 = no
+                                    wait; see busy_wait_seconds)
+  CLAUDE_API_ANSWER_MEMO_SECONDS    how long the answer of an app photo or
+                                    leftover analysis is kept in memory for
+                                    the same request sent again (default:
+                                    600, 0 = off; see answer_memo_seconds)
   CLAUDE_CODE_OAUTH_TOKEN           subscription token (read by the CLI itself)
   GLM_PLAN_KEY                      Zhipu GLM Coding Plan key → 'glm' backend
   DOUBAO_PLAN_KEY                   Volcengine Agent Plan key → 'doubao' backend
@@ -60,6 +67,10 @@ Subscription backends (the [backend] parameter):
 """
 
 import base64
+import contextlib
+import copy
+import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -68,10 +79,12 @@ import selectors
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -82,7 +95,9 @@ from utils import parse_ai_json, parse_boolish
 log = logging.getLogger("claude_analyzer")
 
 class AnalyzerBusy(Exception):
-    """Another photo owns the single-flight CLI right now.
+    """Another photo owns the single-flight CLI right now — and still did
+    after the short wait an app request gets (busy_wait_seconds), or too
+    many requests were waiting for it already.
 
     Distinct from a None return, which means the run HAPPENED and failed
     (junk reply, blind GLM run) — those are terminal for this photo, and
@@ -117,50 +132,246 @@ class AnalyzerTimeout(Exception):
 # another photo's full CLI run (measured ~42-63s cards on album bursts). The
 # subprocess timeout bounds how long the one holder keeps the lock.
 #
-# The one exception to "a contended caller does not wait": a background
-# RESTAURANT LOOKUP (run_lookup_exclusive) never makes a photo, leftover
-# or text request wait or fail. Those callers pre-empt it — the lookup's
-# process group is killed and the caller waits at most
-# PREEMPT_WAIT_SECONDS for the lock (_acquire_cli_for_foreground). The
-# lookup job is requeued by lookup_jobs.
+# Two exceptions to "a contended caller does not wait":
+#
+# 1. A background RESTAURANT LOOKUP (run_lookup_exclusive) never makes a
+#    photo, leftover or text request wait or fail. Those callers pre-empt
+#    it — the lookup's process group is killed and the caller waits at
+#    most PREEMPT_WAIT_SECONDS for the lock (_acquire_cli_for_foreground).
+#    The lookup job is requeued by lookup_jobs.
+#
+# 2. An APP request (raise_on_busy=True: /api/analyze_photo,
+#    /api/analyze_leftover, /api/text_intent) has no Gemini to fall
+#    through to: refused, the phone can only ask again. It was refused at
+#    once until 2026-11-28, and the installed app asks again after 5 s
+#    and after 10 s and then lets the photo go until its next scan — so
+#    two senders scanning together (two phones, or the open app and its
+#    own background scan; 2026-11-27: one upload refused twice in a row)
+#    cost each other photos. Now it waits for the analysis ahead of it:
+#    up to busy_wait_seconds(), and at most BUSY_WAIT_MAX_WAITERS callers
+#    at a time, so request threads (each holds its photo) cannot pile up
+#    on a 1 GB server — one more than that is refused at once, as before.
+#    A Telegram or /upload photo still never waits for another analysis.
+#
+# An app photo or leftover request that is the same, in everything that
+# can change the answer, as one this server finished analyzing in the
+# last answer_memo_seconds() is given that answer and takes no lock at
+# all (the answer memo, above analyze_text_prompt).
 #
 # A lookup takes AND releases _CLI_LOCK only while holding
 # _LOOKUP_STATE_LOCK, so a foreground caller that holds the state lock
-# sees a stable owner. While a foreground caller waits for a lookup to
-# let go ("fg_waiting"), no lookup may take the lock: the worker's next
-# queued job can never win the (non-FIFO) race against that caller.
+# sees a stable owner. While a foreground caller waits for the lock
+# ("fg_waiting": for a pre-empted lookup to let go, or for the analysis
+# ahead of it), no lookup may take the lock: the worker's next queued job
+# can never win the (non-FIFO) race against that caller.
 _CLI_LOCK = threading.Lock()
 PREEMPT_WAIT_SECONDS = 5
 
+# How long an app request waits for a busy CLI: the default and the
+# ceiling of CLAUDE_API_BUSY_WAIT_SECONDS (busy_wait_seconds).
+#
+# Why about 20 s and not a whole run's 120: an iPhone background scan
+# abandons its request 22 s after the scan began (iosRunDeadline in the
+# app's background_glue.dart). A request that had waited longer than that
+# would be analyzed for a phone that has stopped listening — a run of the
+# owner's plan spent on an answer nobody reads, with the next photo kept
+# waiting behind it. 20 s still outlasts the analysis ahead in the usual
+# case (8-15 s on the first server).
+#
+# The limit bounds that waste; it does not end it. This server cannot see
+# a phone hang up (the handler runs to its end either way), and a scan
+# that sent its photo late, or waited 15 s and then needs 10 s more, is
+# gone before its answer too. That was already so for a request that
+# reached a free CLI late in a scan. The phone offers such a photo again.
+#
+# The ceiling is for a server no iPhone uses; the app itself gives a
+# request 5 minutes, which a 60 s wait and a full 120 s run still fit.
+BUSY_WAIT_SECONDS_DEFAULT = 20
+BUSY_WAIT_SECONDS_MAX = 60
+# Foreground callers that may wait for _CLI_LOCK at one time (the
+# pre-empting caller of exception 1 counts as one of them).
+BUSY_WAIT_MAX_WAITERS = 2
+# The Retry-After (seconds) of a busy 503, for app builds to come; it is
+# the pause the installed builds already take before their second try.
+BUSY_RETRY_AFTER_SECONDS = 5
+
 # Who holds _CLI_LOCK for a lookup, its process and its cancel event
-# (for pre-emption), and how many foreground callers wait for it.
+# (for pre-emption), and how many foreground callers wait for the lock.
 _LOOKUP_STATE_LOCK = threading.Lock()
 _LOOKUP_STATE: Dict[str, object] = {
     "holding": False, "proc": None, "preempted": False, "cancel": None,
     "fg_waiting": 0}
 
 
-def _acquire_cli_for_foreground() -> bool:
-    """_CLI_LOCK for a photo/leftover/text request. Contended by another
-    FOREGROUND request: False at once, as always. Contended by a lookup:
-    kill the lookup and wait (bounded) for the lock it releases — the
-    first such caller only; a second one would lose to the first anyway,
-    so it is told False at once like any other contended caller."""
+# Values of the two app-request knobs that were not a number and that the
+# journal has been told about (_warn_knob_junk), one set for each knob:
+# CLAUDE_API_BUSY_WAIT_SECONDS and CLAUDE_API_ANSWER_MEMO_SECONDS. Both
+# are read for every app request, and nothing sets them while the server
+# runs: one line for the value, not one for each request.
+_BUSY_WAIT_JUNK_SEEN: set = set()
+_ANSWER_MEMO_JUNK_SEEN: set = set()
+_KNOB_JUNK_LOCK = threading.Lock()
+
+
+def _warn_knob_junk(knob: str, raw: str, seen: set, stays: str) -> None:
+    """One WARNING for a value of [knob] that is not a whole number, once
+    for each such value ([seen] holds the values named already). [stays]
+    says what the server does instead.
+
+    Junk used to read as the default in silence. systemd's EnvironmentFile
+    keeps a comment after a value as part of the value, so a line
+    `…=0   # off` left the busy wait on and nothing said so (review
+    2026-11-28).
+
+    The line shows this knob's own value, cut to 40 characters: enough to
+    know the line by, and a limit on what a mangled env file can put in
+    the journal. Nothing else from the environment is in it."""
+    with _KNOB_JUNK_LOCK:
+        if raw in seen:
+            return
+        seen.add(raw)
+    shown = repr(raw[:40]) + ("…" if len(raw) > 40 else "")
+    log.warning(
+        f"{knob} is not a whole number: {shown}. {stays} "
+        "Write the number alone on its line: systemd keeps a comment "
+        "after it as part of the value.")
+
+
+def _warn_busy_wait_junk(raw: str) -> None:
+    """_warn_knob_junk for CLAUDE_API_BUSY_WAIT_SECONDS, whose default is
+    "wait"."""
+    _warn_knob_junk(
+        "CLAUDE_API_BUSY_WAIT_SECONDS", raw, _BUSY_WAIT_JUNK_SEEN,
+        f"The wait stays at its default, {BUSY_WAIT_SECONDS_DEFAULT} s.")
+
+
+def busy_wait_seconds() -> int:
+    """CLAUDE_API_BUSY_WAIT_SECONDS: how long an app request waits for a
+    busy CLI before it is told "busy". 0 = not at all (the answer at once,
+    as before 2026-11-28); junk reads as the default, and the journal says
+    so (_warn_busy_wait_junk). An empty value is a knob left unset."""
+    raw = os.environ.get("CLAUDE_API_BUSY_WAIT_SECONDS",
+                         str(BUSY_WAIT_SECONDS_DEFAULT))
+    try:
+        value = int(raw)
+    except ValueError:
+        if raw.strip():
+            _warn_busy_wait_junk(raw)
+        return BUSY_WAIT_SECONDS_DEFAULT
+    return min(max(value, 0), BUSY_WAIT_SECONDS_MAX)
+
+
+def _wait_for_cli(seconds: float) -> bool:
+    """Block until _CLI_LOCK is this thread's (True) or [seconds] have
+    passed (False). The one place a foreground caller blocks, and a
+    function of its own so that a test can stand in for the wait."""
+    return _CLI_LOCK.acquire(timeout=seconds)
+
+
+def _acquire_cli_for_foreground(
+        wait_seconds: float = 0,
+        note: Optional[Dict[str, float]] = None) -> bool:
+    """_CLI_LOCK for a photo/leftover/text request.
+
+    Contended by a lookup: kill the lookup and wait (bounded) for the
+    lock it releases — the first such caller only.
+
+    Contended by another FOREGROUND request, or behind the caller that
+    pre-empted the lookup: with [wait_seconds] 0 (Telegram, /upload)
+    False at once, as always. An app request waits up to [wait_seconds]
+    for the lock instead, unless BUSY_WAIT_MAX_WAITERS callers are
+    waiting already (False at once).
+
+    Not a queue: threading.Lock promises its waiters no order, and a
+    request that arrives in the very instant the lock comes free can take
+    it first. The waiter then goes on waiting, inside its limit. A lookup
+    never takes it from a waiter (fg_waiting).
+
+    [note], when given, receives what the journal line needs: "waited"
+    (seconds, whenever this caller blocked) and "ahead" (how many were
+    waiting, when that is why it was turned away).
+    """
     if _CLI_LOCK.acquire(blocking=False):
         return True
+    acquired = False
+    start = time.monotonic()
     with _LOOKUP_STATE_LOCK:
         if _CLI_LOCK.acquire(blocking=False):  # released meanwhile
             return True
-        if not _LOOKUP_STATE["holding"] or _LOOKUP_STATE["fg_waiting"]:
+        waiting = _LOOKUP_STATE["fg_waiting"]
+        preempting = bool(_LOOKUP_STATE["holding"]) and not waiting
+        if preempting:
+            # Never a shorter wait than before for the caller that pre-empts.
+            limit = max(PREEMPT_WAIT_SECONDS, wait_seconds)
+            _preempt_locked()
+        elif wait_seconds <= 0:
             return False
-        _LOOKUP_STATE["fg_waiting"] += 1
-        _preempt_locked()
-    _lookup_log.info("Restaurant lookup pre-empted by a foreground request.")
+        elif waiting >= BUSY_WAIT_MAX_WAITERS:
+            if note is not None:
+                note["ahead"] = waiting
+            return False
+        else:
+            limit = wait_seconds
+        # Counted from here to the finally below, with nothing in between:
+        # a count that never came down would keep every lookup out, and
+        # turn app requests away at the cap, until the next restart.
+        _LOOKUP_STATE["fg_waiting"] = waiting + 1
     try:
-        return _CLI_LOCK.acquire(timeout=PREEMPT_WAIT_SECONDS)
+        if preempting:
+            _lookup_log.info(
+                "Restaurant lookup pre-empted by a foreground request.")
+        acquired = _wait_for_cli(limit)
+        return acquired
     finally:
         with _LOOKUP_STATE_LOCK:
             _LOOKUP_STATE["fg_waiting"] -= 1
+        if note is not None:
+            # A wait that ran out lasted its limit, by definition.
+            note["waited"] = time.monotonic() - start if acquired else limit
+
+
+def _cli_for_request(raise_on_busy: bool, kind: str, declined: str) -> bool:
+    """_CLI_LOCK for one photo, leftover or text request — or, when it is
+    not to be had, the journal line that says what happens to the request.
+
+    raise_on_busy False (Telegram, /upload): never waits for another
+    analysis. False at once, and [declined] names the caller's own way
+    out ("falling back to Gemini for this photo.").
+
+    raise_on_busy True (the app's API): waits up to busy_wait_seconds()
+    for the analysis ahead of it, then raises AnalyzerBusy — the
+    endpoint's 503 {"retry": true}, which the app retries. This path has
+    no Gemini fallback, so its line must not promise one (until
+    2026-11-28 the photo line did, for app requests too).
+    """
+    note: Dict[str, float] = {}
+    wait = busy_wait_seconds() if raise_on_busy else 0
+    if _acquire_cli_for_foreground(wait, note):
+        if raise_on_busy and "waited" in note:
+            # _CLI_LOCK is this request's already, and the caller's
+            # try/finally, which gives it back, begins only after this
+            # function returns. Nothing may raise in between: an error
+            # from the logger here would leave the CLI "busy" until the
+            # next restart. So a line that cannot be written is lost, and
+            # the request goes on.
+            try:
+                log.info(f"Claude CLI busy — app {kind} request waited "
+                         f"{note['waited']:.1f} s for it.")
+            except Exception:
+                pass
+        return True
+    if not raise_on_busy:
+        log.info(f"Claude CLI busy — {declined}")
+        return False
+    if "waited" in note:
+        how = f"after waiting {note['waited']:.0f} s"
+    elif "ahead" in note:
+        how = f"at once: {note['ahead']:.0f} requests already wait"
+    else:
+        how = "at once: waiting is off"
+    log.info(f"Claude CLI busy — app {kind} request refused {how} "
+             "(503, retry: true; the app retries).")
+    raise AnalyzerBusy()
 
 
 def _timeout_seconds() -> int:
@@ -172,7 +383,16 @@ def _timeout_seconds() -> int:
 
 
 def _cli_path() -> Optional[str]:
-    return shutil.which(os.environ.get("CLAUDE_ANALYZER_BIN", "claude") or "claude")
+    """CLAUDE_ANALYZER_BIN (a name on PATH, or a path) as an absolute path,
+    or None when it is no executable file.
+
+    Absolute because no CLI run starts in the service's working directory
+    any more (CLI_RUNS_DIR), and subprocess resolves a relative path such
+    as bin/claude from the run's own folder, where it is not: every run
+    would fail to start (2026-11-28)."""
+    found = shutil.which(os.environ.get("CLAUDE_ANALYZER_BIN", "claude")
+                         or "claude")
+    return os.path.abspath(found) if found else None
 
 
 def is_enabled() -> bool:
@@ -289,20 +509,47 @@ def _build_prompt(image_path: str, prompt: Optional[str] = None) -> str:
     )
 
 
+# Every analysis run passes this flag: photo, leftover and text, on all
+# three backends, whichever dispatch (_append_model_and_extra_flags adds
+# it). Without it `claude -p` saves each session as a .jsonl transcript
+# under ~/.claude/projects/ of the user the server runs as, in a folder
+# named after the run's working directory: the prompt, the photo as
+# base64 and the reply. The CLI deletes a transcript only after its
+# cleanupPeriodDays, 30 days by default; its own settings help says to
+# use this flag "to disable transcript writes entirely".
+#
+# Checked offline on 2026-11-28 against the installed claude 2.1.233
+# (fake token, API base on a closed localhost port, throwaway HOME, so
+# no run reached a model): without the flag, each run still left a
+# transcript holding the prompt, and for a stream-json image message the
+# image's base64; with the flag, once or twice in a row, no file under
+# HOME held either, and the repeated flag was accepted without a word.
+# The repeat is avoided all the same (_extra_flags).
+#
+# The restaurant lookup always passed it (build_lookup_argv, which keeps
+# its own literal argv). The other runs did only where .env put it in
+# CLAUDE_ANALYZER_EXTRA_FLAGS, as the production VM's did.
+NO_SESSION_FLAG = "--no-session-persistence"
+
+
 def _extra_flags() -> list:
-    """CLAUDE_ANALYZER_EXTRA_FLAGS, shlex-split into argv elements.
+    """CLAUDE_ANALYZER_EXTRA_FLAGS, shlex-split into argv elements, less
+    any NO_SESSION_FLAG: every analysis run passes that one already, and a
+    copy from .env would only repeat it.
 
     A malformed value (unbalanced quote) degrades to no extra flags — the
     analyzer must keep working rather than fail every photo on a typo.
+    NO_SESSION_FLAG does not depend on this value, so it stays.
     """
     raw = (os.environ.get("CLAUDE_ANALYZER_EXTRA_FLAGS") or "").strip()
     if not raw:
         return []
     try:
-        return shlex.split(raw)
+        flags = shlex.split(raw)
     except ValueError as e:
         log.warning(f"Ignoring malformed CLAUDE_ANALYZER_EXTRA_FLAGS: {e}")
         return []
+    return [flag for flag in flags if flag != NO_SESSION_FLAG]
 
 
 # The app-facing per-request choices (2026-08-05). CLAUDE-ONLY, closed
@@ -312,11 +559,31 @@ CLAUDE_PLAN_MODELS = ("opus", "sonnet", "haiku", "fable")
 CLAUDE_PLAN_EFFORTS = ("low", "medium", "high")
 
 
+def _plan_choice(backend: str, model: Optional[str],
+                 effort: Optional[str]) -> Tuple[str, str]:
+    """The (model, effort) of a request that a run of [backend] is given:
+    a whitelisted value on the claude backend, else "" (the server's
+    default). The one rule for the argv (_append_model_and_extra_flags)
+    and for the answer memo's key (_answer_memo_key), so a value the run
+    ignores can never split the memo."""
+    if backend != "claude":
+        return "", ""
+    return ((model or "").strip() if model in CLAUDE_PLAN_MODELS else "",
+            effort if effort in CLAUDE_PLAN_EFFORTS else "")
+
+
 def _append_model_and_extra_flags(
     cmd: list, backend: str = "claude",
     model: Optional[str] = None, effort: Optional[str] = None,
 ) -> None:
-    """Shared argv tail: optional --model/--effort, then extra flags last.
+    """Shared argv tail: NO_SESSION_FLAG, optional --model/--effort, then
+    extra flags last.
+
+    Every argv an analysis run starts the CLI with ends in this tail: the
+    stream dispatch, the Read-file path, the GLM vision path and the text
+    turn (tests/test_no_session_transcripts.py finds each place that
+    builds one). So NO_SESSION_FLAG is added here, before anything that
+    depends on a request or on .env.
 
     The overrides are CLAUDE-ONLY: the vendor plans map Anthropic model
     names to their own models server-side (GLM: sonnet→glm-5.2; Doubao:
@@ -325,23 +592,259 @@ def _append_model_and_extra_flags(
     the API endpoints PRE-VALIDATED against the whitelists above; the env
     knob remains the owner's default when no request override arrives.
     """
+    cmd.append(NO_SESSION_FLAG)
+
     if backend == "claude":
-        chosen = (model or "").strip() if model in CLAUDE_PLAN_MODELS else ""
+        chosen, chosen_effort = _plan_choice(backend, model, effort)
         if not chosen:
             chosen = (os.environ.get("CLAUDE_ANALYZER_MODEL") or "").strip()
         if chosen:
             cmd += ["--model", chosen]
-        if effort in CLAUDE_PLAN_EFFORTS:
-            cmd += ["--effort", effort]
+        if chosen_effort:
+            cmd += ["--effort", chosen_effort]
     cmd += _extra_flags()
+
+
+# ─── Where a CLI run works (2026-11-28) ────────────────────────────────
+#
+# Every CLI process this server starts works in a private folder (mode
+# 0700) in CLI_RUNS_DIR, and that folder goes with everything in it when
+# the run ends, whichever way it ends:
+#   * a photo, leftover or text run (the stream, Read-file and GLM vision
+#     dispatches and the text turn: the runs that hold _CLI_LOCK) works
+#     in one fixed folder, CLI_RUNS_DIR/run (CLI_RUN_DIR_NAME), made anew
+#     and empty for each run (_cli_run_dir). The copy of the photo that
+#     the Read-file and GLM paths need is made in it, under a random name.
+#   * the restaurant lookup and Connect Claude's `claude setup-token` get
+#     a new folder of their own for each run (mkdtemp: make_cli_work_dir).
+#     setup-token makes no model call and runs outside _CLI_LOCK, and
+#     scripts/lookup_smoke.py runs a lookup in a process of its own.
+#
+# Why one fixed folder. The CLI writes the name of its working folder
+# into the instructions it sends first, which it marks for the API's
+# 1-hour prompt cache ("Primary working directory: ..." in that system
+# block; claude 2.1.233, checked offline). With a new folder for each
+# run, that block would be new for each run: every run would write it to
+# the cache and no run could read it back. With one name, the runs within
+# an hour of each other share it, as they did while the stream and text
+# runs all started in the service's own working directory.
+#
+# Why made anew for each run. One run's files must never reach the next:
+# a Read-file run reads files from its folder, and the GLM path's vision
+# server, which the CLI starts (through npx) in the run's folder, may
+# leave files there. So before each run the folder, when it is there, is
+# moved aside and removed, and a new one is made; after the run it goes
+# the same way. A process of an earlier run that is still at work (a
+# vision server that outlived a CLI killed at its time limit) is left in
+# a removed folder, not in the new one.
+#
+# Why the runs folder is locked. _CLI_LOCK keeps this server's runs one
+# at a time, but not those of a second server process with the same home
+# (one started by hand). So the runs folder itself is locked (flock) for
+# as long as a run works in CLI_RUNS_DIR/run, and a run that finds it
+# locked works in a new folder of its own instead (make_cli_work_dir),
+# leaving the other's folder alone.
+#
+# Why a private folder at all. `claude -p` skips the workspace trust
+# dialog (claude --help), and the CLI reads files from where it starts.
+# Checked offline on 2026-11-28 against the installed claude 2.1.233
+# (fake token, API base on a closed localhost port, throwaway HOME, so no
+# run reached a model):
+#   * from its working directory: .claude/settings.json and
+#     .claude/settings.local.json. Their hooks run (a SessionStart hook
+#     ran) and their env applies. setup-token reads both too.
+#   * from its working directory AND every folder above it: CLAUDE.md,
+#     CLAUDE.local.md, .claude/CLAUDE.md and .claude/rules/*.md go into
+#     the model's context; .claude/skills, .claude/commands and
+#     .claude/agents are loaded; the servers of a .mcp.json are started,
+#     also with no settings file that asks for them.
+# The Read-file path used to run in the system's temporary directory,
+# which on Linux is /tmp, writable by every local user: a planted
+# /tmp/.claude/settings.json ran code as the service's user (who can read
+# .env), and a planted /tmp/CLAUDE.md gave instructions to a run that has
+# the Read tool. A fresh folder under /tmp would not be enough: the CLI
+# reads /tmp/CLAUDE.md and starts /tmp/.mcp.json from below it, and npx,
+# which starts the GLM path's vision server in the run's folder, runs a
+# package planted in /tmp/node_modules. So the folders lie under
+# CLI_RUNS_DIR, in the server's own data folder: only the service's user
+# and root can write it or any folder above it.
+CLI_RUNS_DIR = Path.home() / "CalorieTracker" / "logs" / "cli_runs"
+# The one folder in CLI_RUNS_DIR that the photo, leftover and text runs
+# work in (_cli_run_dir).
+CLI_RUN_DIR_NAME = "run"
+# A ct_* folder in CLI_RUNS_DIR older than this was left by a run whose
+# server was killed during it, so its finally never ran (in /tmp the
+# system cleared such leftovers at boot; here nothing else would). No
+# run lasts nearly this long: the analysis limit is at most 600 s, a
+# lookup's 300 s and a sign-in session's 600 s. What a killed photo,
+# leftover or text run left in CLI_RUNS_DIR/run goes with the next such
+# run, which makes that folder anew.
+CLI_RUN_STALE_SECONDS = 3600
+
+
+def _sweep_stale_cli_work_dirs(base: str) -> None:
+    """Remove the ct_* folders in [base] older than CLI_RUN_STALE_SECONDS.
+    Best effort: a folder that cannot be looked at or removed stays."""
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return
+    now = time.time()
+    for name in names:
+        if not name.startswith("ct_"):
+            continue
+        path = os.path.join(base, name)
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if stat.S_ISDIR(st.st_mode) and \
+                now - st.st_mtime > CLI_RUN_STALE_SECONDS:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def _keep_private(path: str) -> None:
+    """Raise OSError unless [path] is a folder of this user (not a link,
+    not another owner's), and set its mode back to 0700 when it is
+    anything else."""
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+        raise OSError(f"{path} is not a folder of this user")
+    if stat.S_IMODE(st.st_mode) != 0o700:
+        os.chmod(path, 0o700)
+
+
+def _cli_runs_base() -> str:
+    """CLI_RUNS_DIR, made when it is missing and kept at mode 0700, with
+    the ct_* folders an earlier, killed server left there gone.
+
+    Raises OSError when it cannot be made, or when it is not a folder of
+    this user (a symlink, another owner): the run must not happen
+    somewhere else."""
+    base = str(CLI_RUNS_DIR)
+    os.makedirs(base, mode=0o700, exist_ok=True)
+    _keep_private(base)
+    _sweep_stale_cli_work_dirs(base)
+    return base
+
+
+def make_cli_work_dir(prefix: str) -> str:
+    """A new private folder for one CLI run: made by mkdtemp (mode 0700)
+    in CLI_RUNS_DIR. For the lookup and setup-token, and for a photo,
+    leftover or text run that cannot have CLI_RUNS_DIR/run
+    (_cli_run_dir).
+
+    Raises OSError as _cli_runs_base does. The caller removes the folder
+    with remove_cli_work_dir once the run has ended."""
+    return tempfile.mkdtemp(prefix=prefix, dir=_cli_runs_base())
+
+
+def remove_cli_work_dir(path: Optional[str]) -> None:
+    """Remove a folder from make_cli_work_dir with everything in it (the
+    CLI, an MCP server or npx may leave files there). None is a no-op."""
+    if path:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def _cli_work_dir(prefix: str):
+    """make_cli_work_dir for the length of a with block."""
+    work_dir = make_cli_work_dir(prefix)
+    try:
+        yield work_dir
+    finally:
+        remove_cli_work_dir(work_dir)
+
+
+def _clear_cli_run_dir(base: str, path: str) -> None:
+    """Remove [path] with everything in it, when it is there. It is moved
+    aside first, into a new ct_* folder in [base]: its name is then free
+    for a new folder even when something in it cannot be removed (the
+    hour-old sweep tries again), and a process still at work in it is
+    left in a removed folder. A link is moved, never followed.
+
+    Raises OSError when it cannot be moved."""
+    if not os.path.lexists(path):
+        return
+    aside = tempfile.mkdtemp(prefix="ct_old_run_", dir=base)
+    try:
+        os.rename(path, os.path.join(aside, CLI_RUN_DIR_NAME))
+    finally:
+        shutil.rmtree(aside, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def _cli_run_dir(prefix: str):
+    """The folder a photo, leftover or text run works in, for the length
+    of a with block: CLI_RUNS_DIR/run, made anew (mode 0700) before the
+    run and removed after it, with the runs folder locked meanwhile. The
+    caller holds _CLI_LOCK.
+
+    When another process holds the runs folder, or CLI_RUNS_DIR/run
+    cannot be made anew, the run works in a new folder of its own
+    instead (make_cli_work_dir([prefix])): never in a folder where
+    another run's files may be. Raises OSError as _cli_runs_base does."""
+    base = _cli_runs_base()
+    path = os.path.join(base, CLI_RUN_DIR_NAME)
+    lock = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        why = None
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            why = f"another process holds {base} ({e.strerror or e})"
+        else:
+            try:
+                _clear_cli_run_dir(base, path)
+                os.mkdir(path, 0o700)
+                _keep_private(path)
+            except OSError as e:
+                why = f"{path} could not be made anew ({e})"
+        if why is not None:
+            log.warning(f"Claude CLI: {why}; this run works in a new "
+                        "folder of its own.")
+            with _cli_work_dir(prefix) as work_dir:
+                yield work_dir
+            return
+        try:
+            yield path
+        finally:
+            # Never an error from here: the run is over, and its answer
+            # must not be lost to the clean-up.
+            try:
+                _clear_cli_run_dir(base, path)
+            except OSError:
+                shutil.rmtree(path, ignore_errors=True)
+    finally:
+        os.close(lock)  # gives the lock up
 
 
 def _cli_env(backend: str = "claude") -> Dict[str, str]:
     # The CLI phones home for updates/telemetry on every run; both knobs
     # shave that off (and are harmless no-ops on CLIs that predate them).
+    #
+    # Auto memory goes off too (CLAUDE_CODE_DISABLE_AUTO_MEMORY), and that
+    # changes what every run sends the model, not only what it leaves on
+    # disk. With auto memory on, as in the server code before 2026-11-28,
+    # the CLI puts about 13 KB of instructions for its memory files (they
+    # name MEMORY.md) into the system prompt of every -p run, also with
+    # --tools "" and --no-session-persistence. Checked offline on
+    # 2026-11-28 with claude 2.1.233 (fake token, API base on a closed
+    # localhost port, throwaway HOME): the request body was 28,684
+    # characters with it on and 15,462 with it off, and the system block
+    # the CLI caches about 27,000 and 14,000, so each run sends roughly
+    # 3,000 tokens fewer. It stays off because no analysis run can write
+    # a memory file (no tools, or only Read or the vision tool): those
+    # instructions only ever came with an empty memory. The answers may
+    # still differ slightly from before. With it on, the CLI would also
+    # make ~/.claude/projects/<working folder>/memory for each working
+    # folder: one for CLI_RUNS_DIR/run, and one more for each folder that
+    # _cli_run_dir gives a run of its own. The lookup's --safe-mode turns
+    # auto memory off by itself.
     env = dict(os.environ)
     env["DISABLE_AUTOUPDATER"] = "1"
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     if backend in _BACKEND_BASE_URLS:
         env["ANTHROPIC_BASE_URL"] = _BACKEND_BASE_URLS[backend]
         env["ANTHROPIC_AUTH_TOKEN"] = _backend_key(backend) or ""
@@ -585,14 +1088,19 @@ def _attempt_stream(
     ]
     _append_model_and_extra_flags(cmd, backend, model=model, effort=effort)
     try:
-        proc = subprocess.run(
-            cmd,
-            input=_stream_stdin(image_bytes, prompt),
-            capture_output=True,
-            text=True,
-            timeout=_timeout_seconds(),
-            env=env,
-        )
+        # The photo, leftover and text runs' folder, even with no file to
+        # put there: the run used to inherit the service's working
+        # directory (see CLI_RUNS_DIR).
+        with _cli_run_dir("ct_stream_") as work_dir:
+            proc = subprocess.run(
+                cmd,
+                input=_stream_stdin(image_bytes, prompt),
+                capture_output=True,
+                text=True,
+                timeout=_timeout_seconds(),
+                cwd=work_dir,
+                env=env,
+            )
         if proc.returncode != 0:
             # A PLAN refusal exits nonzero too, but it is not a CLI-shape
             # failure: the file fallback would reproduce it verbatim and
@@ -670,54 +1178,59 @@ def _attempt_glm_vision(
         log.warning("GLM vision needs npx (node) for @z_ai/mcp-server — "
                     "not installed on this machine.")
         return None
-    tmp_path = None
     cfg_path = None
-    work_dir = None
     try:
-        # A dedicated EMPTY working directory: the image and the config
-        # used to share /tmp, so the run's cwd contained the plan-key file.
-        work_dir = tempfile.mkdtemp(prefix="ct_glm_run_")
-        with tempfile.NamedTemporaryFile(
-            prefix="ct_glm_", suffix=".jpg", delete=False, dir=work_dir
-        ) as tmp:
-            tmp_path = tmp.name
-            tmp.write(image_bytes)
-        # The mcp-config goes through a 0600 TEMP FILE, never inline argv:
-        # inline JSON put the plan key into /proc/<pid>/cmdline for the
-        # whole run, and a CLI that echoes a rejected argument into stderr
-        # would hand it to _log_cli_exit (review 2026-07-30).
-        # The config lives OUTSIDE work_dir on purpose (see above).
-        with tempfile.NamedTemporaryFile(
-            prefix="ct_glm_cfg_", suffix=".json", mode="w", delete=False
-        ) as cfg:
-            cfg_path = cfg.name
-            cfg.write(_zai_mcp_config(key))
+        # A working directory that holds the image only: the image and the
+        # config used to share /tmp, so the run's cwd contained the
+        # plan-key file. It is the photo, leftover and text runs' folder
+        # in CLI_RUNS_DIR, made anew for this run, not a folder in /tmp:
+        # npx starts the vision server there and would run a package
+        # planted in /tmp/node_modules, with the plan key in its
+        # environment (2026-11-28).
+        with _cli_run_dir("ct_glm_run_") as work_dir:
+            with tempfile.NamedTemporaryFile(
+                prefix="ct_glm_", suffix=".jpg", delete=False, dir=work_dir
+            ) as tmp:
+                tmp_path = tmp.name
+                tmp.write(image_bytes)
+            # The mcp-config goes through a 0600 TEMP FILE, never inline
+            # argv: inline JSON put the plan key into /proc/<pid>/cmdline
+            # for the whole run, and a CLI that echoes a rejected argument
+            # into stderr would hand it to _log_cli_exit (review
+            # 2026-07-30). The config lives OUTSIDE work_dir on purpose
+            # (see above).
+            with tempfile.NamedTemporaryFile(
+                prefix="ct_glm_cfg_", suffix=".json", mode="w", delete=False
+            ) as cfg:
+                cfg_path = cfg.name
+                cfg.write(_zai_mcp_config(key))
 
-        cmd = [
-            cli, "-p",
-            (f"Use the zai vision tool to analyze the image file at "
-             f"{tmp_path}, then answer.\n\n"
-             f"{prompt or FOOD_DETECTION_PROMPT}"),
-            "--output-format", "json",
-            "--mcp-config", cfg_path,
-            "--allowedTools", "mcp__zai",
-            # --allowedTools is an AUTO-APPROVE list, not a disable list:
-            # the built-in read-only tools stay available to a prompt that
-            # carries caller-influenced text (the app's dietary profile).
-            # Name them explicitly forbidden, and run in a scratch cwd —
-            # the previous cwd held the temp MCP CONFIG with the plan key.
-            "--disallowedTools", "Read,Glob,Grep,LS,Bash,Write,Edit,WebFetch",
-            "--strict-mcp-config",
-        ]
-        _append_model_and_extra_flags(cmd, "glm")
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=_timeout_seconds(),
-            cwd=work_dir,
-            env=env,
-        )
+            cmd = [
+                cli, "-p",
+                (f"Use the zai vision tool to analyze the image file at "
+                 f"{tmp_path}, then answer.\n\n"
+                 f"{prompt or FOOD_DETECTION_PROMPT}"),
+                "--output-format", "json",
+                "--mcp-config", cfg_path,
+                "--allowedTools", "mcp__zai",
+                # --allowedTools is an AUTO-APPROVE list, not a disable
+                # list: the built-in read-only tools stay available to a
+                # prompt that carries caller-influenced text (the app's
+                # dietary profile). Name them explicitly forbidden, and
+                # run in a scratch cwd — the previous cwd held the temp MCP
+                # CONFIG with the plan key.
+                "--disallowedTools", "Read,Glob,Grep,LS,Bash,Write,Edit,WebFetch",
+                "--strict-mcp-config",
+            ]
+            _append_model_and_extra_flags(cmd, "glm")
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=_timeout_seconds(),
+                cwd=work_dir,
+                env=env,
+            )
         if proc.returncode != 0:
             _log_cli_exit(proc)
             return None
@@ -751,15 +1264,17 @@ def _attempt_glm_vision(
         log.warning(f"GLM analyzer failed unexpectedly: {type(e).__name__}: {e}")
         return None
     finally:
-        for p in (tmp_path, cfg_path):
-            if p:
-                try:
-                    os.unlink(p)
-                except OSError:
-                    pass
-        if work_dir:
+        # Whatever happened, the photo's copy and the config (it holds the
+        # plan key) go. Both were made by tempfile, so mode 0600. The
+        # config lies outside the run's folder and goes here. The photo
+        # went with the folder (mode 0700) at the end of the with block:
+        # the folder goes as a whole, since it is the run's working
+        # directory, where the CLI or the vision server could leave a file
+        # of its own (os.rmdir used to leave the folder and such a file
+        # behind).
+        if cfg_path:
             try:
-                os.rmdir(work_dir)
+                os.unlink(cfg_path)
             except OSError:
                 pass
 
@@ -771,31 +1286,39 @@ def _attempt_file(
 ) -> Optional[Dict]:
     """Two-turn dispatch: temp image file + a Read-tool prompt. The
     compatibility fallback for CLIs without stream-json support, and the
-    forced path under CLAUDE_ANALYZER_DISPATCH=file."""
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            prefix="ct_claude_", suffix=".jpg", delete=False
-        ) as tmp:
-            # Record the path before writing so a failed write (e.g. ENOSPC)
-            # still gets the file cleaned up by the finally block.
-            tmp_path = tmp.name
-            tmp.write(image_bytes)
+    forced path under CLAUDE_ANALYZER_DISPATCH=file.
 
-        cmd = [
-            cli, "-p", _build_prompt(tmp_path, prompt),
-            "--output-format", "json",
-            "--allowedTools", "Read",
-        ]
-        _append_model_and_extra_flags(cmd, model=model, effort=effort)
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=_timeout_seconds(),
-            cwd=str(Path(tmp_path).parent),
-            env=env,
-        )
+    The run works in the photo, leftover and text runs' private folder,
+    made anew for it (_cli_run_dir), which holds the image and goes with
+    it at the end of the with block (CLI_RUNS_DIR). Until 2026-11-28 it
+    worked in the system's temporary directory, beside the image: /tmp
+    on Linux, where any local user could plant a .claude/settings.json
+    or a CLAUDE.md for this run, the one that has the Read tool."""
+    try:
+        with _cli_run_dir("ct_file_") as work_dir:
+            with tempfile.NamedTemporaryFile(
+                prefix="ct_claude_", suffix=".jpg", delete=False,
+                dir=work_dir
+            ) as tmp:
+                # A failed write (e.g. ENOSPC) still leaves the file
+                # inside work_dir, which goes as a whole.
+                tmp_path = tmp.name
+                tmp.write(image_bytes)
+
+            cmd = [
+                cli, "-p", _build_prompt(tmp_path, prompt),
+                "--output-format", "json",
+                "--allowedTools", "Read",
+            ]
+            _append_model_and_extra_flags(cmd, model=model, effort=effort)
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=_timeout_seconds(),
+                cwd=work_dir,
+                env=env,
+            )
         if proc.returncode != 0:
             _log_cli_exit(proc)
             return None
@@ -816,12 +1339,238 @@ def _attempt_file(
     except Exception as e:
         log.warning(f"Claude analyzer failed unexpectedly: {type(e).__name__}: {e}")
         return None
-    finally:
-        if tmp_path:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
+
+
+# ─── The answer memo: an app photo sent again (2026-11-28) ────────────
+#
+# Why. An iPhone background scan gives up on its request 22 s after the
+# scan began (iosRunDeadline in the app's background_glue.dart), and the
+# open app's scan stops when its user leaves it. The server cannot see a
+# phone hang up: werkzeug runs the view to its end and only then finds
+# the connection gone. So the analysis was finished and its answer thrown
+# away, and a phone that sent the same photo again soon paid for a second
+# full run on the owner's plan: the open app's scan when its user came
+# back, the app's own retry seconds later, a copy that waited behind its
+# first. One background scan to the next is usually not soon: as each
+# background run starts, workmanager_apple asks iOS for the next one no
+# sooner than AppDelegate.swift's 30 minutes later, past the default
+# window, so that send is a run of its own. Each start of the app asks
+# iOS again with no wait, though (enableBackgroundScan registers the task
+# again with no initialDelay), so a background scan soon after the app
+# was opened can be answered from memory too.
+#
+# What. The answer of each app photo or leftover analysis that succeeded
+# is kept in memory for answer_memo_seconds() (default 600), at most
+# ANSWER_MEMO_MAX_ENTRIES of them, the oldest dropped first. A request
+# that is the same in everything that goes into the run gets that answer
+# as it is (the endpoint's usual 200 body) and no CLI run. It is looked up
+# twice: before the request waits for the CLI (a hit takes no lock and is
+# no waiter), and again once the request holds the lock (a duplicate that
+# waited behind its own first run does not start a second one).
+#
+# The key is a SHA-256 over what goes into the run and over nothing else:
+# the kind of analysis, the endpoint and which of the two upload keys
+# authenticated the request (memo_scope), the backend, the model and
+# effort the run is given (_plan_choice), whether the Read-tool path is
+# allowed, the prompt as composed (the profile, the recent meals and the
+# reply language are all in it) and the image bytes as the analyzer gets
+# them. What a caller sends and the server ignores (an unknown field, a
+# blank profile, the client header) is not in it. The server's own
+# settings are not in it. Those in its .env change with a restart, which
+# empties the memo. Two things can change while it runs and leave the
+# memo as it is: the CLI binary, looked up again for each run
+# (_cli_path), and the CLI's own stored login (used when no token is in
+# the environment), which can be signed in again on the server. An
+# answer kept from before either is handed out until its time is up, as
+# it would have been a moment before the change.
+#
+# The plan's token can change while the server runs too, with a sign-in
+# from the phone (claude_auth.apply_token_to_env), and that empties the
+# memo (clear_answer_memo), since the new token may be another account
+# with another default model. A run that began before the sign-in keeps
+# no answer: it reads _ANSWER_MEMO_EPOCH with the CLI's lock held, just
+# before it reads the token (_cli_env), and _remember_answer keeps
+# nothing once a clear has moved the epoch on since. The epoch is not in
+# the key, so a request that waited across the sign-in and ran after it
+# is kept for the copies that come after it. (Review 2026-11-28: the
+# epoch used to be read when a request arrived and be part of its key. A
+# copy that waited across a sign-in then got its first copy's old-token
+# answer, and a request that waited across one and then ran was kept
+# under a key that no later request made.)
+#
+# The memo keeps only the hash and the answer: never the photo, never on
+# disk, never in a log. The journal's line for a hit says how old the
+# answer is, nothing more. Telegram and /upload photos and text requests
+# pass no memo_scope and never use it (a person may type the same words
+# twice on purpose).
+ANSWER_MEMO_SECONDS_DEFAULT = 600
+ANSWER_MEMO_SECONDS_MAX = 3600
+# One analysis takes 8-15 s, so 64 answers are 8 to 16 minutes of
+# analyses back to back: about the default window. Each is a small JSON
+# object.
+ANSWER_MEMO_MAX_ENTRIES = 64
+_ANSWER_MEMO_KEY_VERSION = "chopstats answer memo 1"
+
+# key (SHA-256 digest) -> (_memo_clock() when stored, the answer)
+_ANSWER_MEMO: "OrderedDict[bytes, Tuple[float, Dict]]" = OrderedDict()
+_ANSWER_MEMO_LOCK = threading.Lock()
+# clear_answer_memo moves it on; a run's answer is kept only under the
+# epoch the run began in (_remember_answer).
+_ANSWER_MEMO_EPOCH = 0
+
+
+def _memo_clock() -> float:
+    """The memo's clock, in seconds (monotonic). A function of its own so
+    that a test can move time on without waiting for it."""
+    return time.monotonic()
+
+
+def answer_memo_seconds() -> int:
+    """CLAUDE_API_ANSWER_MEMO_SECONDS: how long the answer of an app photo
+    or leftover analysis is kept for the same request sent again (default
+    600, clamp 0..3600). 0 = off: nothing is kept and nothing is looked
+    up. Junk reads as the default, and the journal says so once
+    (_warn_knob_junk). An empty value is a knob left unset."""
+    raw = os.environ.get("CLAUDE_API_ANSWER_MEMO_SECONDS",
+                         str(ANSWER_MEMO_SECONDS_DEFAULT))
+    try:
+        value = int(raw)
+    except ValueError:
+        if raw.strip():
+            _warn_knob_junk(
+                "CLAUDE_API_ANSWER_MEMO_SECONDS", raw, _ANSWER_MEMO_JUNK_SEEN,
+                "Answers are still kept for its default, "
+                f"{ANSWER_MEMO_SECONDS_DEFAULT} s.")
+        return ANSWER_MEMO_SECONDS_DEFAULT
+    return min(max(value, 0), ANSWER_MEMO_SECONDS_MAX)
+
+
+def _answer_memo_key(kind: str, scope: Optional[Tuple[str, ...]],
+                     image_bytes: bytes, prompt: str, backend: str,
+                     model: Optional[str], effort: Optional[str],
+                     read_fallback: bool) -> Optional[bytes]:
+    """The memo key of one run (the section comment says what is in it),
+    or None when the caller passed no [scope]: then there is no memo for
+    the call."""
+    if scope is None:
+        return None
+    chosen_model, chosen_effort = _plan_choice(backend, model, effort)
+    digest = hashlib.sha256()
+
+    def part(value) -> None:
+        # Each part with its length in front, so that two different
+        # requests can never run together into the same bytes.
+        # surrogatepass: caller text can hold a lone surrogate (JSON
+        # carries one as an escape), which strict UTF-8 refuses to encode.
+        # This encodes every str, and two different ones never alike.
+        data = value if isinstance(value, bytes) else str(value).encode(
+            "utf-8", "surrogatepass")
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+
+    part(_ANSWER_MEMO_KEY_VERSION)
+    part(kind)
+    part(len(scope))
+    for item in scope:
+        part(item)
+    part(backend)
+    part(chosen_model)
+    part(chosen_effort)
+    part("read fallback" if read_fallback else "no read fallback")
+    part(prompt)
+    part(image_bytes)
+    return digest.digest()
+
+
+def _remembered_answer(key: Optional[bytes], kind: str) -> Optional[Dict]:
+    """The answer kept under [key] if it is no older than
+    answer_memo_seconds(), as a copy, with one journal line that says how
+    old it is; else None. An entry past the limit is dropped here."""
+    if key is None:
+        return None
+    limit = answer_memo_seconds()
+    if limit <= 0:
+        return None
+    with _ANSWER_MEMO_LOCK:
+        entry = _ANSWER_MEMO.get(key)
+        if entry is None:
+            return None
+        stored_at, kept = entry
+        # The clock is read with the lock held. Read before it, a store
+        # that took the lock first looked younger than "now", and its
+        # answer was dropped as if it came from the future (review
+        # 2026-11-28).
+        age = _memo_clock() - stored_at
+        if age < 0 or age > limit:
+            del _ANSWER_MEMO[key]
+            return None
+        answer = copy.deepcopy(kept)
+    # A second lookup runs with _CLI_LOCK held, and the caller's finally
+    # gives it back; still, an answer in hand is not lost to a logger.
+    try:
+        log.info(f"Answered from memory — app {kind} request: the answer is "
+                 f"{age:.0f} s old, and the CLI did not run.")
+    except Exception:
+        pass
+    return answer
+
+
+def _remember_answer(key: Optional[bytes], answer, epoch: int) -> None:
+    """Keep a copy of [answer] under [key]: a successful analysis only, a
+    non-empty dict (a busy, refused or timed-out request raised before
+    this, and an empty one is None). Called as the run returns, before the
+    endpoint answers, so it happens also when the phone has gone. The
+    oldest entries go first: those past the limit, then any past
+    ANSWER_MEMO_MAX_ENTRIES.
+
+    [epoch] is _ANSWER_MEMO_EPOCH as the run read it, before it read the
+    plan's token. When a clear has moved the epoch on since (a sign-in
+    from the phone), the run may have had the old token, and nothing is
+    kept."""
+    if key is None or not isinstance(answer, dict) or not answer:
+        return
+    limit = answer_memo_seconds()
+    if limit <= 0:
+        return
+    try:
+        kept = copy.deepcopy(answer)
+    except Exception as e:  # pragma: no cover - parsed JSON always copies
+        # The request keeps its answer; the memo does without this one.
+        log.warning(f"Answer memo: an answer could not be kept "
+                    f"({type(e).__name__}).")
+        return
+    with _ANSWER_MEMO_LOCK:
+        # Checked with the lock held, which clear_answer_memo takes to
+        # move the epoch on: a clear is either before this check, and
+        # nothing is kept, or after the store, and empties it.
+        if epoch != _ANSWER_MEMO_EPOCH:
+            return
+        # With the lock held, as in _remembered_answer: the memo is then
+        # oldest first in time as well as in order, and the pruning below
+        # can stop at the first answer still in time.
+        now = _memo_clock()
+        _ANSWER_MEMO.pop(key, None)
+        _ANSWER_MEMO[key] = (now, kept)
+        while _ANSWER_MEMO:
+            oldest, (stored_at, _) = next(iter(_ANSWER_MEMO.items()))
+            if (len(_ANSWER_MEMO) > ANSWER_MEMO_MAX_ENTRIES
+                    or now - stored_at > limit):
+                del _ANSWER_MEMO[oldest]
+            else:
+                break
+
+
+def clear_answer_memo() -> None:
+    """Forget every kept answer, and keep none from a run that began
+    before this: the epoch moves on, and _remember_answer keeps nothing
+    for a run that read the one before. A run that begins after this is
+    kept as usual. A sign-in from the phone calls this once the new token
+    is set (claude_auth.apply_token_to_env), and so do the tests; a
+    restart does the same."""
+    global _ANSWER_MEMO_EPOCH
+    with _ANSWER_MEMO_LOCK:
+        _ANSWER_MEMO.clear()
+        _ANSWER_MEMO_EPOCH += 1
 
 
 def analyze_text_prompt(prompt: str, backend: str = "claude",
@@ -833,9 +1582,11 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
     Used by the app-facing /api/text_intent endpoint so the phone's NL
     corrections cost no API money either. Same discipline as the photo path:
     single turn, no tools, serialized by _CLI_LOCK, and a contended CLI
-    returns None (caller decides — the app falls back to its own provider)
-    rather than queueing behind a 120 s photo run. Text works on ALL three
-    backends: the vendor plans' Anthropic endpoints are text-native.
+    returns None (caller decides) rather than queueing behind a 120 s
+    photo run — or, for the endpoint (raise_on_busy), waits its short
+    turn and then raises AnalyzerBusy (_cli_for_request). Text works on
+    ALL three backends: the vendor plans' Anthropic endpoints are
+    text-native.
     """
     if backend not in SUBSCRIPTION_BACKENDS:
         return None
@@ -844,24 +1595,26 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
     cli = _cli_path()
     if cli is None or not (prompt or "").strip():
         return None
-    if not _acquire_cli_for_foreground():
-        log.info("Claude CLI busy — text intent declined.")
-        if raise_on_busy:
-            raise AnalyzerBusy()
+    if not _cli_for_request(raise_on_busy, "text",
+                            "text intent declined."):
         return None
     start = time.time()
     try:
         cmd = [cli, "-p", "--output-format", "json", "--tools", ""]
         _append_model_and_extra_flags(cmd, backend, model=model,
                                       effort=effort)
-        proc = subprocess.run(
-            cmd,
-            input=prompt,
-            capture_output=True,
-            text=True,
-            timeout=_timeout_seconds(),
-            env=_cli_env(backend),
-        )
+        # The photo, leftover and text runs' folder (see CLI_RUNS_DIR): it
+        # used to inherit the service's working directory.
+        with _cli_run_dir("ct_text_") as work_dir:
+            proc = subprocess.run(
+                cmd,
+                input=prompt,
+                capture_output=True,
+                text=True,
+                timeout=_timeout_seconds(),
+                cwd=work_dir,
+                env=_cli_env(backend),
+            )
         if proc.returncode != 0:
             # The plan's own refusal (a closed usage window, or a model
             # that needs credits) is said once, in the CLI's words, like
@@ -918,6 +1671,7 @@ def analyze_leftover_photo(
     raise_on_busy: bool = False,
     model: Optional[str] = None,
     effort: Optional[str] = None,
+    memo_scope: Optional[Tuple[str, ...]] = None,
 ) -> Optional[Dict]:
     """Estimate leftover fractions for a previously analyzed meal.
 
@@ -927,6 +1681,10 @@ def analyze_leftover_photo(
     the network, so the exfiltration rule for analyze_food_photo applies
     with no exceptions. The reply skips the is_food gate (leftover
     contract); every numeric clamp lives in the app's pure apply layer.
+
+    [memo_scope] as for analyze_food_photo: the app's endpoint passes it,
+    and the same leftover request sent again within answer_memo_seconds()
+    gets the answer already worked out.
     """
     if backend not in SUBSCRIPTION_BACKENDS:
         return None
@@ -935,26 +1693,39 @@ def analyze_leftover_photo(
     cli = _cli_path()
     if cli is None or not image_bytes or not (prompt or "").strip():
         return None
-    if not _acquire_cli_for_foreground():
-        log.info("Claude CLI busy — leftover estimation declined.")
-        if raise_on_busy:
-            raise AnalyzerBusy()
+    memo_key = _answer_memo_key("leftover", memo_scope, image_bytes, prompt,
+                                backend, model, effort, read_fallback=False)
+    remembered = _remembered_answer(memo_key, "leftover")
+    if remembered is not None:
+        return remembered  # no lock taken, no waiter counted
+    if not _cli_for_request(raise_on_busy, "leftover",
+                            "leftover estimation declined."):
         return None
-    start = time.time()
     try:
+        # Again with the lock held: the run this request waited behind
+        # may have been its own first copy.
+        remembered = _remembered_answer(memo_key, "leftover")
+        if remembered is not None:
+            return remembered
+        # Before _cli_env reads the plan's token, never after: a sign-in
+        # sets the token and then moves the epoch, so a run that reads the
+        # new epoch here reads the new token below.
+        epoch = _ANSWER_MEMO_EPOCH
+        start = time.time()
         env = _cli_env(backend)
         if backend == "glm":
-            return _attempt_glm_vision(cli, image_bytes, env, start, prompt,
-                                       require_is_food=False)
-        try:
-            analysis, _retry = _attempt_stream(cli, image_bytes, env, start,
-                                               prompt, backend,
-                                               require_is_food=False,
-                                               model=model, effort=effort)
-        except PlanRefused:
-            if raise_on_busy:
-                raise
-            return None
+            analysis = _attempt_glm_vision(cli, image_bytes, env, start,
+                                           prompt, require_is_food=False)
+        else:
+            try:
+                analysis, _retry = _attempt_stream(
+                    cli, image_bytes, env, start, prompt, backend,
+                    require_is_food=False, model=model, effort=effort)
+            except PlanRefused:
+                if raise_on_busy:
+                    raise
+                return None
+        _remember_answer(memo_key, analysis, epoch)
         return analysis
     except AnalyzerTimeout:
         # Same opt-in as PlanRefused: only the API endpoints want the
@@ -966,6 +1737,61 @@ def analyze_leftover_photo(
         _CLI_LOCK.release()
 
 
+def _food_photo_run(
+    cli: str, image_bytes: bytes, prompt: Optional[str],
+    allow_file_fallback: bool, backend: str, raise_on_busy: bool,
+    model: Optional[str], effort: Optional[str],
+) -> Optional[Dict]:
+    """One photo run, with _CLI_LOCK held by analyze_food_photo (which
+    also turns AnalyzerTimeout into None for callers without
+    raise_on_busy): the GLM vision path, the Doubao stream, or the stream
+    with its file fallback."""
+    start = time.time()
+    env = _cli_env(backend)
+    if backend == "glm":
+        # Text-only Anthropic endpoint: the stream dispatch cannot
+        # carry the image; the vision MCP path is the ONLY photo path.
+        return _attempt_glm_vision(cli, image_bytes, env, start, prompt)
+    if backend == "doubao":
+        try:
+            analysis, _ = _attempt_stream(
+                cli, image_bytes, env, start, prompt, backend)
+        except PlanRefused:
+            if raise_on_busy:
+                raise
+            return None
+        return analysis
+    # A caller-influenced prompt (allow_file_fallback=False) always takes
+    # the tools-off stream dispatch, even under the 'file' rollback knob:
+    # the Read-enabled path must never see network text.
+    if _dispatch_mode() == "stream" or not allow_file_fallback:
+        try:
+            analysis, retry_via_file = _attempt_stream(
+                cli, image_bytes, env, start, prompt,
+                model=model, effort=effort)
+        except PlanRefused:
+            # Only API callers want the reason; the Telegram path keeps
+            # its documented "None -> fall back to Gemini" contract.
+            if raise_on_busy:
+                raise
+            return None
+        if not retry_via_file:
+            return analysis
+        if not allow_file_fallback:
+            # Caller-influenced prompt: refuse the Read-enabled path.
+            log.warning(
+                "Claude stream dispatch failed for an API-originated "
+                "request — NOT falling back to the Read-tool path."
+            )
+            return None
+        log.warning(
+            "Claude stream-json dispatch failed — retrying once via the "
+            "two-turn Read-file path."
+        )
+    return _attempt_file(cli, image_bytes, env, start, prompt,
+                         model=model, effort=effort)
+
+
 def analyze_food_photo(
     image_bytes: bytes,
     prompt: Optional[str] = None,
@@ -974,11 +1800,19 @@ def analyze_food_photo(
     raise_on_busy: bool = False,
     model: Optional[str] = None,
     effort: Optional[str] = None,
+    memo_scope: Optional[Tuple[str, ...]] = None,
 ) -> Optional[Dict]:
     """Analyze a food photo via the Claude Code CLI; None means 'use Gemini'.
 
     [prompt] overrides the built-in FOOD_DETECTION_PROMPT (the API endpoint
     composes one from the app's dietary profile).
+
+    [memo_scope] turns the answer memo on for this call (the section above
+    analyze_text_prompt): the endpoint and which upload key authenticated
+    the request, the caller's part of the memo key. The same request sent
+    again within answer_memo_seconds() then gets the answer already worked
+    out, without a run. Only the app's endpoints pass it; None (Telegram,
+    /upload) keeps every call a run of its own.
 
     [allow_file_fallback] MUST be False whenever any part of the prompt came
     from a network caller. The stream dispatch runs with `--tools ""`, but
@@ -1004,65 +1838,41 @@ def analyze_food_photo(
     if cli is None or not image_bytes:
         return None
 
+    memo_key = _answer_memo_key(
+        "photo", memo_scope, image_bytes, prompt or FOOD_DETECTION_PROMPT,
+        backend, model, effort, read_fallback=allow_file_fallback)
+    remembered = _remembered_answer(memo_key, "photo")
+    if remembered is not None:
+        return remembered  # no lock taken, no waiter counted
+
     # Contended-CLI bypass: another photo already owns the (up to 120s) CLI
     # run. Don't queue behind it — Gemini answers this photo in seconds.
-    if not _acquire_cli_for_foreground():
-        log.info("Claude CLI busy — falling back to Gemini for this photo.")
-        # Default False keeps the TELEGRAM contract ("None → use Gemini")
-        # byte-identical; only the API endpoints opt in, because only they
-        # need to tell the app "retry in seconds" from "do not retry".
-        if raise_on_busy:
-            raise AnalyzerBusy()
+    # Default False keeps the TELEGRAM contract ("None → use Gemini")
+    # byte-identical; only the API endpoints opt in, because only they
+    # need to tell the app "retry in seconds" from "do not retry" — and
+    # only their requests, which have no Gemini, wait a short turn for
+    # the CLI before they are told so (_cli_for_request).
+    if not _cli_for_request(raise_on_busy, "photo",
+                            "falling back to Gemini for this photo."):
         return None
 
     # One photo = one CLI occupancy: the lock is held across BOTH attempts
     # of the stream→file fallback chain, so a burst can never stack the
     # memory-heavy CLI even mid-fallback.
-    start = time.time()
     try:
-        env = _cli_env(backend)
-        if backend == "glm":
-            # Text-only Anthropic endpoint: the stream dispatch cannot
-            # carry the image; the vision MCP path is the ONLY photo path.
-            return _attempt_glm_vision(cli, image_bytes, env, start, prompt)
-        if backend == "doubao":
-            try:
-                analysis, _ = _attempt_stream(
-                    cli, image_bytes, env, start, prompt, backend)
-            except PlanRefused:
-                if raise_on_busy:
-                    raise
-                return None
-            return analysis
-        # A caller-influenced prompt (allow_file_fallback=False) always takes
-        # the tools-off stream dispatch, even under the 'file' rollback knob:
-        # the Read-enabled path must never see network text.
-        if _dispatch_mode() == "stream" or not allow_file_fallback:
-            try:
-                analysis, retry_via_file = _attempt_stream(
-                    cli, image_bytes, env, start, prompt,
-                    model=model, effort=effort)
-            except PlanRefused:
-                # Only API callers want the reason; the Telegram path keeps
-                # its documented "None -> fall back to Gemini" contract.
-                if raise_on_busy:
-                    raise
-                return None
-            if not retry_via_file:
-                return analysis
-            if not allow_file_fallback:
-                # Caller-influenced prompt: refuse the Read-enabled path.
-                log.warning(
-                    "Claude stream dispatch failed for an API-originated "
-                    "request — NOT falling back to the Read-tool path."
-                )
-                return None
-            log.warning(
-                "Claude stream-json dispatch failed — retrying once via the "
-                "two-turn Read-file path."
-            )
-        return _attempt_file(cli, image_bytes, env, start, prompt,
-                             model=model, effort=effort)
+        # Again with the lock held: the run this request waited behind
+        # may have been its own first copy.
+        remembered = _remembered_answer(memo_key, "photo")
+        if remembered is not None:
+            return remembered
+        # Before _food_photo_run reads the plan's token (_cli_env), never
+        # after: as in analyze_leftover_photo.
+        epoch = _ANSWER_MEMO_EPOCH
+        analysis = _food_photo_run(cli, image_bytes, prompt,
+                                   allow_file_fallback, backend,
+                                   raise_on_busy, model, effort)
+        _remember_answer(memo_key, analysis, epoch)
+        return analysis
     except AnalyzerTimeout:
         # Every dispatch (stream, file, GLM vision) raises this on the
         # wall-clock limit. Only API callers want it as a signal — the
@@ -1642,10 +2452,19 @@ def lookup_restaurant(
         run.status = run.verdict = "preempted"
         _log_lookup(run)
         return run
-    work_dir = tempfile.mkdtemp(prefix="ct_lookup_")
+    work_dir = None
     proc = None
     try:
         try:
+            # Under CLI_RUNS_DIR like every CLI run. Its fresh folder in
+            # the system's temporary directory was safe already, since
+            # --safe-mode loads nothing from the folders above it; one
+            # place for every run is simpler to check. A new folder of
+            # its own, not CLI_RUNS_DIR/run: scripts/lookup_smoke.py
+            # runs a lookup in a process of its own, beside the
+            # service's runs. A folder that cannot be made is a CLI that
+            # cannot start.
+            work_dir = make_cli_work_dir("ct_lookup_")
             proc = subprocess.Popen(
                 build_lookup_argv(cli, schema_json, model or lookup_model()),
                 stdin=subprocess.PIPE,
@@ -1685,7 +2504,7 @@ def lookup_restaurant(
                     pipe.close()
                 except (OSError, AttributeError):
                     pass
-        shutil.rmtree(work_dir, ignore_errors=True)
+        remove_cli_work_dir(work_dir)
         run.duration_s = round(time.monotonic() - start, 2)
         if run.status != "unavailable":
             _log_lookup(run)

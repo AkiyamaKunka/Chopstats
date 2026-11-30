@@ -187,7 +187,9 @@ core.
 - **Analysis:** Claude-first when enabled, Gemini as the fallback and default.
   With `CLAUDE_ANALYZER_ENABLED=1` and the Claude Code CLI installed, photo
   analysis runs headless on a Claude subscription (`claude -p`, credential
-  minted by `claude setup-token`); any failure — CLI absent, usage window
+  minted by `claude setup-token`; every analysis run passes
+  `--no-session-persistence`, so the CLI keeps no session file of the
+  prompt or the photo); any failure — CLI absent, usage window
   exhausted, timeout, malformed output — falls back to Google Gemini
   (`GEMINI_MODEL`, default `gemini-3.8-flash`), requested in native-JSON mode;
   images are downscaled before the call. Text-intent parsing (corrections,
