@@ -384,7 +384,7 @@ When merging #22 after this PR:
   the 25 `shortcuts*` strings of Settings' Shortcuts automation row and
   page; `backgroundScanIosHintNoAction`, the Photos footer's hint on an
   iPhone without the action), the duplicate photos lane's 3
-  (`settingsRowSkipNearCopies`, Settings' Skip near-copies of a photo;
+  (`settingsRowSkipNearCopies`, Settings' Skip near-copy photos;
   `editorSimilarPhotos` and `editorSimilarLogSeparately`, Edit meal's
   similar photos not counted and its Log as a separate meal), none
   shared;

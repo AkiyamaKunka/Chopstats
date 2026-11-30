@@ -618,6 +618,14 @@ void main() {
                   matching: find.byType(GroupedRow),
                 ),
               ),
+              // The near-copy switch under that (2026-11-30).
+              (
+                'skipNearCopiesToggle',
+                find.ancestor(
+                  of: find.byKey(const Key('skipNearCopiesToggle')),
+                  matching: find.byType(GroupedRow),
+                ),
+              ),
               // The Photos group's last value row, then Restaurant
               // nutrition (design R7a), then the rest.
               for (final k in valueRows.skip(1).take(1))

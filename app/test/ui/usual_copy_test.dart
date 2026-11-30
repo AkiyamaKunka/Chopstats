@@ -231,8 +231,8 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (shortcutsRowLastRun); and Recent background scans' line for a scan
 /// the action started that stopped because Chopstats came to the screen
 /// (diagBgStopAppOpened; review, 2026-11-28: it read "Used its time"); and
-/// the duplicate photos lane's 3 (2026-11-30): Settings' Skip near-copies
-/// of a photo (settingsRowSkipNearCopies), and Edit meal's similar photos
+/// the duplicate photos lane's 3 (2026-11-30): Settings' Skip near-copy
+/// photos (settingsRowSkipNearCopies), and Edit meal's similar photos
 /// not counted and its Log as a separate meal (editorSimilarPhotos,
 /// editorSimilarLogSeparately).
 const _keyCount = 1084;

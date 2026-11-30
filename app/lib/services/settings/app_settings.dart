@@ -1808,7 +1808,7 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Settings › Photos › Skip near-copies of a photo (2026-11-30, the
+  /// Settings › Photos › Skip near-copy photos (2026-11-30, the
   /// near-copy rule, core/near_copy.dart; default on). Off, the automatic
   /// intake sends every photo as it did before the rule: none is compared,
   /// held back or recorded. Read by both engines, for each photo; the

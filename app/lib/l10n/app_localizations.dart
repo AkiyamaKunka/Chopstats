@@ -528,10 +528,10 @@ abstract class AppLocalizations {
   /// **'Meta glasses photos'**
   String get settingsRowWatchGlasses;
 
-  /// Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. The title shares its line with the switch (row_fit_layout_test).
+  /// Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test).
   ///
   /// In en, this message translates to:
-  /// **'Skip near-copies of a photo'**
+  /// **'Skip near-copy photos'**
   String get settingsRowSkipNearCopies;
 
   /// No description provided for @watcherDisclosureTitle.

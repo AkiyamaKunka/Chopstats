@@ -429,7 +429,7 @@ void main() {
     });
   });
 
-  test('Skip near-copies off: both photos are sent and logged, and the rule '
+  test('Skip near-copy photos off: both photos are sent and logged, and the rule '
       'writes nothing (today\'s behaviour)', () async {
     skip = false;
     final e = engine();

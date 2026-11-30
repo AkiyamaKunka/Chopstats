@@ -287,7 +287,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsRowWatchGlasses => 'Meta glasses photos';
 
   @override
-  String get settingsRowSkipNearCopies => 'Skip near-copies of a photo';
+  String get settingsRowSkipNearCopies => 'Skip near-copy photos';
 
   @override
   String get watcherDisclosureTitle => 'Photos will be sent to your AI service';

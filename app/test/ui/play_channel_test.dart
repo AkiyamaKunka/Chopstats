@@ -101,9 +101,12 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // The near-copy switch (2026-11-30) rides on the camera-roll scans
+    // too: the Play build has none, so it has no switch either.
     const photoRows = [
       Key('watcherToggle'),
       Key('watchGlassesToggle'),
+      Key('skipNearCopiesToggle'),
       Key('coverageCheckTile'),
     ];
 

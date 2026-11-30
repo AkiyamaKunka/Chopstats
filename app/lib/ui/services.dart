@@ -117,7 +117,7 @@ abstract class SettingsStore {
   /// on, off on Android: AppSettings.defaultWatchGlasses).
   bool get watchGlasses;
 
-  /// Skip near-copies of a photo (AppSettings.skipNearCopies; default on).
+  /// Skip near-copy photos (AppSettings.skipNearCopies; default on).
   bool get skipNearCopies;
   String get dietaryProfile; // spec §1.3 photo-prompt appendix
 

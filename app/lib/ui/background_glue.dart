@@ -619,8 +619,8 @@ AiSendGate aiSendGateFor(AppSettings settings,
     );
 
 /// The near-copy rule (core/near_copy.dart) as both engines wire it:
-/// [dao]'s rows, [library]'s thumbnails, and Settings' Skip near-copies of
-/// a photo read for each photo. Null when [dao] keeps no such rows (a test
+/// [dao]'s rows, [library]'s thumbnails, and Settings' Skip near-copy
+/// photos read for each photo. Null when [dao] keeps no such rows (a test
 /// double), and in the Play build, which reads no photo library
 /// (core/app_channel.dart): every photo goes on as before the rule.
 NearCopyGuard? nearCopyGuardFor(

@@ -432,7 +432,7 @@ class NearCopyGuard {
   /// Whether two library photos look like near-copies.
   final NearLooks looks;
 
-  /// Settings › Photos › Skip near-copies of a photo, read for each photo.
+  /// Settings › Photos › Skip near-copy photos, read for each photo.
   /// Off (or a throw): the rule does nothing at all, not even the rows.
   final bool Function() enabled;
 }
