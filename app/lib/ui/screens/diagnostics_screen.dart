@@ -24,6 +24,7 @@ import '../../services/photo/photo_changes.dart'
 import '../backup_sheets.dart' show backupSizeLabel;
 import '../diagnostics.dart';
 import '../l10n.dart';
+import '../unit_text.dart';
 import '../restaurant_assist_controls.dart' show RestaurantLookupsDiagnostics;
 import '../theme/tokens.dart' show AppThemeContext;
 import '../widgets/grouped.dart' show scrollEndInset;
@@ -440,14 +441,15 @@ class _RestaurantLookups extends StatelessWidget {
             key: const Key('diagRestaurantToday'),
             style: theme.textTheme.bodyMedium),
         const SizedBox(height: 4),
-        Text(
+        unitText(
+            l,
             newestFirst.isEmpty
                 ? l.diagRestaurantNone
                 : l.diagRestaurantIntro,
             style: muted),
         for (final e in newestFirst) ...[
           const SizedBox(height: 4),
-          Text(restaurantDecisionLine(l, e),
+          unitText(l, restaurantDecisionLine(l, e),
               style: theme.textTheme.bodySmall),
         ],
       ],
@@ -575,10 +577,6 @@ class _BackgroundRuns extends StatelessWidget {
                 children: [
                   Text('${localStamp(r.start)} · ${_took(l, r)}',
                       style: theme.textTheme.titleSmall),
-                  // What started it, on iPhone: iOS's own turn, or the
-                  // Check new photos action (2026-11-28).
-                  if (backgroundRunTriggerLine(l, r) case final by?)
-                    Text(by, key: const Key('diagBgRunTrigger'), style: muted),
                   const SizedBox(height: 4),
                   Text(backgroundRunVerdict(l, r),
                       style: theme.textTheme.bodyMedium),
@@ -619,18 +617,6 @@ class _BackgroundRuns extends StatelessWidget {
         ? l.diagBgRunUnfinished
         : l.diagBgRunSeconds(end.difference(r.start).inSeconds);
   }
-}
-
-/// What started [r], on iPhone ([BackgroundTrigger]); null on Android,
-/// where the system's job is the only one, and for a trigger this version
-/// has no words for (a later version's).
-String? backgroundRunTriggerLine(AppLocalizations l, BackgroundRunRecord r) {
-  if (r.platform != 'ios') return null;
-  return switch (r.trigger) {
-    BackgroundTrigger.shortcuts => l.diagBgRunByShortcuts,
-    BackgroundTrigger.refresh => l.diagBgRunByIos,
-    _ => null,
-  };
 }
 
 /// One line on the request for the next background scan (iOS): held, or
@@ -700,7 +686,6 @@ String backgroundRunVerdict(AppLocalizations l, BackgroundRunRecord r) {
     BackgroundStop.watcherOff => l.diagBgStopWatcherOff,
     BackgroundStop.noPermission => l.diagBgStopNoPermission,
     BackgroundStop.noConsent => l.diagBgStopNoConsent,
-    BackgroundStop.appOpened => l.diagBgStopAppOpened,
     _ => l.diagBgStopError(
         stop.startsWith('error:') ? stop.substring('error:'.length) : stop),
   };

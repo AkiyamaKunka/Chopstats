@@ -24,8 +24,6 @@ import '../../services/analyzer/platform_decode.dart';
 import '../../services/photo/background_schedule.dart'
     show BackgroundRefusal, BackgroundSchedule;
 import '../../services/photo/coverage.dart';
-import '../../services/photo/shortcuts_runs.dart'
-    show CheckPhotosAction, ShortcutsStatus;
 import '../../services/photo/photo_library.dart';
 import '../../services/report/notification_permission.dart';
 import '../ai_consent.dart';
@@ -53,7 +51,6 @@ import 'settings/data_section.dart';
 import 'settings/profile_page.dart';
 import 'settings/provider_page.dart';
 import 'settings/restaurant_section.dart';
-import 'settings/shortcuts_setup_page.dart';
 
 /// The published privacy policy (docs/PRIVACY.md in the public repo).
 /// App Store guideline 5.1.1(i) and Google Play both want it reachable
@@ -130,17 +127,6 @@ class SettingsScreen extends StatefulWidget {
   /// (Android, tests): nothing is said.
   final Future<BackgroundSchedule?> Function()? backgroundSchedule;
 
-  /// iPhone: whether this phone has the Check new photos action, and its
-  /// iOS version (shortcuts_runs.dart). Where it has, and Watch Camera Roll
-  /// is on, Photos gets a Shortcuts automation row that opens the set-up
-  /// page, and the footer names the action. Null probe or answer (Android,
-  /// tests): neither.
-  final Future<CheckPhotosAction?> Function()? checkPhotosAction;
-
-  /// iPhone: the runs from Shortcuts (readShortcutsStatus), for that row's
-  /// value and the set-up page's status. Null hides the row.
-  final Future<ShortcutsStatus> Function()? shortcutsStatus;
-
   /// Coverage-audit pieces; all three null in tests → the tile is hidden.
   final CoverageAuditor? coverage;
   final Future<PhotoOutcome> Function(IntakePhoto photo)? processPhoto;
@@ -191,8 +177,6 @@ class SettingsScreen extends StatefulWidget {
     this.backgroundRefreshEnabled,
     this.backgroundScanStuck,
     this.backgroundSchedule,
-    this.checkPhotosAction,
-    this.shortcutsStatus,
     this.changes,
     this.restaurantAssist,
     this.cloudBackup,
@@ -251,13 +235,6 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool get _backgroundNotScheduled =>
       !_backgroundRefreshOff && _backgroundSchedule?.scheduled == false;
 
-  /// What iOS said about the Check new photos action; null: not asked,
-  /// or it could not say.
-  CheckPhotosAction? _checkPhotosAction;
-
-  /// The runs from Shortcuts, for the row's value; null: not read yet.
-  ShortcutsStatus? _shortcutsStatus;
-
   @override
   void initState() {
     super.initState();
@@ -275,34 +252,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     _probeNextSummary();
     _probeBackgroundScan();
     _probePhotoAccess();
-    _probeShortcuts();
-  }
-
-  /// Whether the phone has the Check new photos action (asked once: it
-  /// cannot change while the app runs), and the runs from Shortcuts (read
-  /// again on every return: the user comes back from the Shortcuts app).
-  Future<void> _probeShortcuts() async {
-    final actionProbe = widget.checkPhotosAction;
-    if (actionProbe == null) return;
-    var action = _checkPhotosAction;
-    try {
-      action ??= await actionProbe();
-    } catch (_) {
-      return; // unknown: no row, and the footer names no action
-    }
-    if (action == null) return;
-    ShortcutsStatus? status;
-    final statusProbe = widget.shortcutsStatus;
-    if (action.available && statusProbe != null) {
-      try {
-        status = await statusProbe();
-      } catch (_) {}
-    }
-    if (!mounted) return;
-    setState(() {
-      _checkPhotosAction = action;
-      if (status != null) _shortcutsStatus = status;
-    });
   }
 
   /// The last run, and whether the OS still lets the app work in the
@@ -383,7 +332,6 @@ class _SettingsScreenState extends State<SettingsScreen>
       _probeNextSummary();
       _probeBackgroundScan();
       _probePhotoAccess();
-      _probeShortcuts();
     }
   }
 
@@ -891,13 +839,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     final explainIos = _showBackgroundScanRow &&
         !_backgroundRefreshOff &&
         defaultTargetPlatform == TargetPlatform.iOS;
-    // When photos are checked (2026-11-28): the open app, a background
-    // turn, or Check new photos run by Shortcuts where the phone has it.
-    final hint = _checkPhotosAction?.available ?? false
-        ? l10n.backgroundScanIosHint(l10n.checkPhotosActionName)
-        : l10n.backgroundScanIosHintNoAction;
     final footer = explainIos
-        ? '${l10n.settingsPhotosFooter(_lookbackDays)}\n$hint'
+        ? '${l10n.settingsPhotosFooter(_lookbackDays)}\n'
+            '${l10n.backgroundScanIosHint}'
         : l10n.settingsPhotosFooter(_lookbackDays);
     // A rejected key / blocked region latched the automatic scan (perhaps
     // in a background run, which has no snackbar): without this line the
@@ -946,41 +890,6 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// too, is the report section's ([_summaryRestricted]).
   bool get _showBackgroundScanRow =>
       widget.lastBackgroundScan != null && _watcherEnabled;
-
-  /// Whether the Shortcuts automation row shows: on iPhone, where the
-  /// Check new photos action exists (iOS 16 and later), and only while
-  /// Watch Camera Roll is on. The action sends what that switch sends and
-  /// nothing without it, so an automation set up with it off would only
-  /// ever say so. Never on Android, which has no Shortcuts.
-  bool get _showShortcutsRow =>
-      defaultTargetPlatform == TargetPlatform.iOS &&
-      _watcherEnabled &&
-      (_checkPhotosAction?.available ?? false) &&
-      _shortcutsStatus != null;
-
-  /// The line under the row's name: when Shortcuts last ran the action.
-  /// None before the first run: the row names what the page is about, and
-  /// the page says the rest (it is optional). Under the name, not beside
-  /// it as a value: beside it, "Today 2:13 PM" cut the English name to
-  /// "Shortcuts automat…" on a 390 pt iPhone (simulator, 2026-11-28).
-  Widget? _shortcutsLastRun() {
-    final last = _shortcutsStatus?.lastAt;
-    return last == null
-        ? null
-        : Text(context.l10n.shortcutsRowLastRun(_dayTime(last.toLocal())),
-            key: const Key('shortcutsRowLastRun'));
-  }
-
-  Future<void> _openShortcutsPage() async {
-    final action = _checkPhotosAction;
-    final status = widget.shortcutsStatus;
-    if (action == null || status == null) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ShortcutsSetupPage(action: action, loadStatus: status),
-    ));
-    // A run may have come meanwhile (the user tried the automation).
-    _probeShortcuts();
-  }
 
   /// Android: the summary is on and the battery setting is 'Restricted',
   /// under which Android fires none of the app's alarms — the summary's
@@ -1125,18 +1034,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                     : null,
                 showChevron: _backgroundRefreshOff &&
                     widget.openSystemSettings != null,
-              ),
-            // The set-up page for a Shortcuts automation that runs Check
-            // new photos when the Camera closes (iPhone, iOS 16 and later,
-            // 2026-11-28): iOS has no way to wake the app for a new photo.
-            if (_showShortcutsRow)
-              GroupedRow(
-                key: const Key('shortcutsRow'),
-                icon: Icons.auto_mode,
-                iconColor: theme.colorScheme.tertiary,
-                title: context.l10n.shortcutsTitle,
-                subtitle: _shortcutsLastRun(),
-                onTap: _openShortcutsPage,
               ),
             if (widget.coverage != null && widget.processPhoto != null)
               GroupedRow(

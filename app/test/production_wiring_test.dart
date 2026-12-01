@@ -331,29 +331,6 @@ void main() {
       );
     });
 
-    // 2026-11-28: Settings' Shortcuts automation row and its set-up page
-    // (the Check new photos action). iOS only: the action is iOS's, and
-    // handed the probes Android's Settings would ask a channel that does
-    // not exist there. Unwired, the row never shows, and the iPhone footer
-    // never names the action, with the whole suite green.
-    test('iOS: Settings asks whether the phone has Check new photos and '
-        'reads the runs Shortcuts started; Android gets neither', () {
-      expect(
-        init(),
-        _wired(
-          r'checkPhotosAction: Platform\.isIOS \? checkPhotosActionStatus : '
-          r'null,',
-        ),
-      );
-      expect(
-        init(),
-        _wired(r'shortcutsStatus: Platform\.isIOS \? readShortcutsStatus : null,'),
-      );
-      final shell = _source('lib/ui/app.dart');
-      expect(shell, _wired(r'checkPhotosAction: s\.checkPhotosAction,'));
-      expect(shell, _wired(r'shortcutsStatus: s\.shortcutsStatus,'));
-    });
-
     // G2b: without it every glasses preview copy is analyzed at once.
     test('a glasses preview copy waits once for its full-size one', () {
       expect(init(), _wired(r'previewHold: holdGlassesPreview,'));
@@ -1316,12 +1293,7 @@ void main() {
 
   group('lib/ui/background_glue.dart (the headless run)', () {
     String glue() => _source('lib/ui/background_glue.dart');
-    // 2026-11-28: the run's body moved into runBackgroundScan, which also
-    // returns what the run did (the Check new photos action words it);
-    // runHeadlessBackfill, workmanager's, returns its ok as before (the
-    // test below pins that).
-    String launch() =>
-        _body(glue(), 'Future<BackgroundRunSummary> runBackgroundScan({');
+    String launch() => _body(glue(), 'Future<bool> runHeadlessBackfill({');
     String after() => _body(glue(), 'Future<bool> _runAfterLaunch({');
 
     // Review of PR 78, UXC-2: only the app engine moves keys (between
@@ -1418,11 +1390,7 @@ void main() {
           r'loggedAssetIds: inFlight\.loggedAssetIds, '
           r'(//[^\n]*\n\s*)*'
           r'scanSkipsLogged: ios, '
-          r'onScanSkippedLogged: recorder\.alreadyLogged, '
-          // Review, 2026-11-28: and the photos still waiting, for the
-          // action's line (the summary test below pins it too).
-          r'(//[^\n]*\n\s*)*'
-          r'onScanWaiting: inFlight\.tally\.waitingNow\)',
+          r'onScanSkippedLogged: recorder\.alreadyLogged\)',
         ),
       );
       // The app's own engine does not: its scans are as they were.
@@ -1454,32 +1422,26 @@ void main() {
           after(), _wired(r'includeGlasses: \(\) => settings\.watchGlasses, '));
       expect(after(), _wired(r'foodCheck: ios \? foodScoreViaImageIO : null, '));
       expect(after(), _wired(r'glassesCheckLog: recordGlassesCheckLocally, '));
-      // Android's offer budget too (review 171, Play push). 2026-11-28:
-      // the budgets are the run's parameters, with these as the defaults.
-      expect(after(), _wired(r'\n\s*budget: offerBudget,'));
+      // Android's offer budget too (review 171, Play push).
       expect(
-        launch(),
-        _wired(r'offerBudget: offerBudget \?\? '
-            r'\(ios \? iosBackgroundBudget : androidBackgroundBudget\),'),
+        after(),
+        _wired(r'budget: ios \? iosBackgroundBudget : androidBackgroundBudget,'),
       );
       expect(
         after(),
         _wired(r'pipeline: \(\) async => inFlight\.pipeline = PhotoPipeline\('),
       );
-      // Both platforms go through the wrapper, each with its deadline
-      // (a parameter since 2026-11-28, with these as the defaults).
+      // Both platforms go through the wrapper, each with its deadline.
       expect(
         launch(),
         _wired(
-          r'final deadline = runDeadline \?\? '
-          r'\(ios \? iosRunDeadline : androidRunDeadline\);',
+          r'final runDeadline = ios \? iosRunDeadline : androidRunDeadline;',
         ),
       );
       expect(
         launch(),
         _wired(
-          r'final ok = await finishWithinGrant\(run, '
-          r'left: startedAt\.add\(deadline\)'
+          r'return finishWithinGrant\(run, left: startedAt\.add\(runDeadline\)'
           r'\.difference\(clock\(\)\), recorder: recorder, '
           r'abandon: ios \? inFlight\.abandon : inFlight\.endAtDeadline, '
           r'abandonLimit: ios \? iosAbandonLimit : androidDeadlineWrapUp\);',
@@ -1529,9 +1491,9 @@ void main() {
         launch(),
         _wired(
           r'final inFlight = RunInFlight\( deadline: '
-          r'startedAt\.add\(deadline\), '
+          r'startedAt\.add\(runDeadline\), '
           r'window: ios \? slowPhotoWindow : androidSlowPhotoWindow, '
-          r'clock: clock, client: client\);',
+          r'clock: clock\);',
         ),
       );
       expect(after(), _wired(r'\n\s*finishBy: inFlight\.deadline,'));
@@ -1642,61 +1604,6 @@ void main() {
       );
     });
 
-    // 2026-11-28 (the Check new photos action): workmanager's dispatcher
-    // sees exactly what it saw before, a bool from runHeadlessBackfill,
-    // which runs the refresh run (no trigger: the default) and throws what
-    // the run threw, as before. The summary is runBackgroundScan's, for
-    // the action alone.
-    test("workmanager's dispatcher still gets the run's ok, and a throw as "
-        'before', () {
-      expect(
-        _body(glue(), 'void appBackgroundDispatcher() {'),
-        _wired(r'headlessBackfill = \(_\) => runHeadlessBackfill\(\);'),
-      );
-      final wrapper = _body(glue(), 'Future<bool> runHeadlessBackfill({');
-      expect(
-        wrapper,
-        _wired(
-          r'final summary = await runBackgroundScan\( isIOS: isIOS, '
-          r'loadSettings: loadSettings, loadPrefs: loadPrefs, clock: clock\);',
-        ),
-      );
-      expect(wrapper, isNot(contains('trigger:')));
-      expect(
-        wrapper,
-        _wired(
-          r'if \(error != null\) \{ Error\.throwWithStackTrace\(error, '
-          r'summary\.stackTrace \?\? StackTrace\.empty\); \} '
-          r'return summary\.ok;',
-        ),
-      );
-    });
-
-    // 2026-11-28: on iOS a run that finds another going does nothing and
-    // writes nothing, so it is asked before the launch stamp and the
-    // entry, which would cover the other run's. Android asks nothing.
-    // Review, 2026-11-28: only a refresh run asks (the action's runner
-    // starts its runs one at a time, and an action run it ended early left
-    // an open entry that stopped the next one), and one that skips leaves
-    // its own note for that runner, which would otherwise wait 30 s.
-    test('iOS: a second run is told before it writes anything', () {
-      final flat = launch().replaceAll(RegExp(r'\s+'), ' ');
-      final ask = flat.indexOf('if (ios && trigger == BackgroundTrigger.refresh '
-          '&& await otherBackgroundRunGoing(prefs, now: clock())) { '
-          'await noteRefreshSkipped(prefs, clock()); '
-          'return BackgroundRunSummary('
-          'ok: true, trigger: trigger, overlapped: true); }');
-      expect(ask, isNot(-1));
-      for (final later in [
-        'await recordBackgroundLaunch(prefs, clock);',
-        'await recorder.begin(',
-      ]) {
-        expect(flat.indexOf(later), greaterThan(ask), reason: later);
-      }
-      expect('otherBackgroundRunGoing('.allMatches(glue()), hasLength(2),
-          reason: 'its definition and this one call');
-    });
-
     // 2026-11-28: the photos just taken first in every iOS run; Android's
     // run keeps its strict oldest-first order.
     test('iOS runs only: the recent pass', () {
@@ -1743,41 +1650,6 @@ void main() {
           lessThan(consent));
       expect(flat.indexOf('final drain = await drainBackfill('),
           greaterThan(consent));
-    });
-
-    // Review, 2026-11-28: three pass-throughs no test held. Without them
-    // a Check new photos run went on starting photos after Chopstats came
-    // to the screen, beside the open app's catch-up; the behaviour itself
-    // is tested on drainBackfill and headlessBackfillWith
-    // (check_new_photos_run_test), and these hand it to the real run.
-    test("the action's stop reaches the scan: Chopstats came to the screen",
-        () {
-      expect(
-        _body(_source('lib/ui/intent_scan.dart'),
-            'Future<BackgroundRunSummary> _scan('),
-        _wired(r'runBackgroundScan\( isIOS: true, '
-            r'trigger: BackgroundTrigger\.shortcuts, '
-            r'nativeLaunch: nativeLaunch, stopOffering: stopOffering\)'),
-      );
-      expect(launch(), _wired(r'\n\s*stopOffering: stopOffering\);'));
-      expect(after(), _wired(r'\n\s*stopOffering: stopOffering,'));
-      expect(
-        _body(glue(), 'Future<bool> headlessBackfillWith({'),
-        _wired(r'\n\s*stopOffering: stopOffering,'),
-      );
-    });
-
-    // Review, 2026-11-28: the action's line counts only what is new: the
-    // photos still waiting as the scan tells them, and a verdict by the
-    // photo's date against the run's watermark (RunTally). Behaviour-tested
-    // in recent_first_test and check_new_photos_run_test.
-    test("the run's summary hears the photos waiting, the watermark, and "
-        "each photo's date", () {
-      expect(after(), _wired(r'onScanWaiting: inFlight\.tally\.waitingNow\)'));
-      final headless = _body(glue(), 'Future<bool> headlessBackfillWith({');
-      expect(headless, _wired(r'tally\?\.checkedThrough = since;'));
-      expect(headless,
-          _wired(r'tally\?\.outcome\(o, takenAt: photo\.capture\?\.createDate\);'));
     });
 
     // 2026-11-28: a run's entry said how many photos it left for later,
@@ -2063,40 +1935,37 @@ void main() {
     });
   });
 
-  // Android, view-after-share lane: the View on a shared photo's snackbar
-  // and a tap on a Logged meals card go to the meal (ui/meal_reveal.dart;
+  // View-after-share lane: a tap on a Logged meals card goes to the meal on
+  // both phones (iPhone since 2026-11-28, when its app delegate began
+  // handing the plugin the taps), and on Android the View on a shared
+  // photo's snackbar too (ui/meal_reveal.dart;
   // test/ui/view_after_share_test.dart and meal_reveal_test.dart build
   // their own). Without one of these lines View or the tap does nothing on
-  // the phone, with every behavioural test still green; and iOS keeps both
-  // as they were.
-  group('the meal a View or a card tap asks for (Android)', () {
+  // the phone, with every behavioural test still green; and iPhone keeps
+  // the snackbar's plain line.
+  group('the meal a View or a card tap asks for', () {
     String init() => _body(
       _source('lib/ui/di.dart'),
       'static Future<AppServices> init(',
       indent: '  ',
     );
 
-    test('one MealReveals, on Android only, handed to the shell', () {
+    test('one MealReveals, on both phones, handed to the shell', () {
       final source = init();
-      expect(
-        source,
-        _wired(
-          r'\n\s*final mealReveals = Platform\.isAndroid \? '
-          r'MealReveals\(\) : null;',
-        ),
-      );
+      expect(source, _wired(r'\n\s*final mealReveals = MealReveals\(\);'));
       expect(RegExp(r'MealReveals\(').allMatches(source), hasLength(1));
       expect(source, _wired(r'\n\s*mealReveals: mealReveals,'));
     });
 
     test("a shared photo's snackbar is worded by outcomeAnnouncer, with "
-        "main.dart's View sink", () {
+        "main.dart's View sink, and offers View on Android only", () {
       expect(
         init(),
         _wired(
           r'outcomeAnnouncer\( l10n: \(\) => '
           r'localizationsFor\(settings\.appLanguage\), notify: notify, '
-          r'reveals: mealReveals, notifyView: notifyView\)',
+          r'reveals: Platform\.isAndroid \? mealReveals : null, '
+          r'notifyView: notifyView\)',
         ),
       );
       expect(
@@ -2106,22 +1975,28 @@ void main() {
     });
 
     test('a card tapped while the app runs, and one that started it, ask '
-        'for its meal', () {
+        'for its meal, on both phones', () {
       final source = init();
       expect(
         source,
-        _wired(
-          r'\n\s*final cardTaps = mealReveals == null \? null : '
-          r'MealCardTaps\(mealReveals\);',
-        ),
+        _wired(r'\n\s*final cardTaps = MealCardTaps\(mealReveals\);'),
       );
-      expect(source, _wired(r'\n\s*onTap: cardTaps\?\.onTap,'));
+      expect(source, _wired(r'\n\s*onTap: cardTaps\.onTap,'));
+      // The read of the card that started the app is a statement of init
+      // itself, under no condition: only comments stand between it and the
+      // end of the statement before it. Wrapped in an Android-only check
+      // (`if (Platform.isAndroid) {`, or the same without braces), a `{` or
+      // a `)` stands there instead, and this fails.
       expect(
         source,
         _wired(
+          r'[;}] (//[^\n]*\n\s*)*'
+          r'unawaited\(\(\) async \{ try \{ '
           r'await notifier\.init\(\); '
-          r'await cardTaps\.launch\(notifier\.launchPayload\);',
+          r'await cardTaps\.launch\(notifier\.launchPayload\); '
+          r'\} catch \(_\) \{',
         ),
+        reason: 'the card that started the app is read on both phones',
       );
     });
 

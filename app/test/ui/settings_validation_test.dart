@@ -1240,11 +1240,11 @@ void planTuningTests() {
     // on iOS only (Android's WorkManager survives a swipe-away), only
     // while the row is there, and not over the Off remedy.
     // 2026-11-28: the hint was rewritten after a noon meal waited until
-    // 23:05 (no background turn came all day): it now says the three times
-    // new photos are checked, that iOS's turn can be hours apart and lasts
-    // about 30 seconds, and keeps the swipe-away sentence. "usually a few
-    // times a day" promised more than iOS gave. Its Check new photos
-    // clause is shortcuts_settings_row_test's.
+    // 23:05 (no background turn came all day): it now says when new photos
+    // are checked (the open app, or iOS's background turn), that iOS's
+    // turn can be hours apart and lasts about 30 seconds, and keeps the
+    // swipe-away sentence. "usually a few times a day" promised more than
+    // iOS gave.
     testWidgets('iOS: the Photos footer explains the OS cadence and force-quit',
         (tester) async {
       Widget bg({

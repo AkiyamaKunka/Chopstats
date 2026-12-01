@@ -17,8 +17,6 @@ import '../services/backup/save_file_channel.dart' show SaveFileStatus;
 import '../services/garmin_client.dart';
 import '../services/photo/background_schedule.dart'
     show BackgroundSchedule;
-import '../services/photo/shortcuts_runs.dart'
-    show CheckPhotosAction, ShortcutsStatus;
 import '../services/photo/coverage.dart';
 import '../services/photo/photo_library.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
@@ -455,16 +453,6 @@ class UiServices {
   /// kind, and in tests.
   final Future<void> Function()? keepBackgroundScan;
 
-  /// iOS: whether the phone has the Check new photos action, and its iOS
-  /// version (shortcuts_runs.dart checkPhotosActionStatus). Settings shows
-  /// the Shortcuts automation row where it has. Null on Android and in
-  /// tests: no row.
-  final Future<CheckPhotosAction?> Function()? checkPhotosAction;
-
-  /// iOS: the runs Shortcuts started (readShortcutsStatus), for that row
-  /// and its set-up page. Null on Android and in tests.
-  final Future<ShortcutsStatus> Function()? shortcutsStatus;
-
   /// Looks for a meal the OTHER engine (a background run) saved since the
   /// last look, and sends this engine's meals-changed signal once when
   /// there is one; true then (refresh_signal.dart OtherEngineMeals). The
@@ -517,10 +505,10 @@ class UiServices {
   /// most tests.
   final Future<SaveFileStatus?> Function()? lateSaveResult;
 
-  /// Android: "show me that meal", from the View on a shared photo's
-  /// snackbar and a tap on a Logged meals card. The shell attaches and goes
-  /// to the meal, only over itself (meal_reveal.dart). Null on iPhone and
-  /// in most tests.
+  /// "Show me that meal", from a tap on a Logged meals card (both phones)
+  /// and, on Android, the View on a shared photo's snackbar. The shell
+  /// attaches and goes to the meal, only over itself (meal_reveal.dart).
+  /// Null in most tests.
   final MealReveals? mealReveals;
 
   /// What the automatic photo scan is doing now, for Today's "Checking
@@ -567,8 +555,6 @@ class UiServices {
     this.backgroundScanStuck,
     this.backgroundSchedule,
     this.keepBackgroundScan,
-    this.checkPhotosAction,
-    this.shortcutsStatus,
     this.mealsChangedElsewhere,
     this.mealInUse,
     this.restaurantAssist,

@@ -27,16 +27,8 @@ import 'package:calorie_tracker/services/report/notifications.dart';
 import 'package:calorie_tracker/services/settings/app_language_sync.dart'
     show appLanguageChannelName;
 import 'package:calorie_tracker/ui/app.dart' show systemBarsChannelName;
-import 'package:calorie_tracker/services/photo/background_runs.dart'
-    show backgroundRunsPrefsKey;
 import 'package:calorie_tracker/ui/background_glue.dart'
-    show
-        backgroundNativeLaunchPrefsKey,
-        intentRunPrefsKey,
-        refreshSkippedPrefsKey;
-import 'package:calorie_tracker/ui/intent_scan.dart';
-import 'package:calorie_tracker/services/photo/shortcuts_runs.dart'
-    show checkPhotosChannelName;
+    show backgroundNativeLaunchPrefsKey;
 import 'package:flutter_test/flutter_test.dart';
 
 Directory _appRoot() {
@@ -537,11 +529,7 @@ void main() {
         .firstMatch(delegate)
         ?.group(1);
     expect(workmanager, isNotNull);
-    // 2026-11-28: every engine registers through one function,
-    // registerEnginePlugins (the generated registrant, then the app's
-    // own), since a third engine, the Check new photos action's
-    // (HeadlessScanRunner.swift), needs exactly the same plugins.
-    expect(workmanager, contains('registerEnginePlugins(with: registry)'),
+    expect(workmanager, contains('registerAppPlugins(with: registry)'),
         reason: 'the headless background engine would lack the channel');
     final implicit = RegExp(
             r'func didInitializeImplicitFlutterEngine\(.*?\n  \}',
@@ -550,20 +538,7 @@ void main() {
         ?.group(0);
     expect(implicit, isNotNull);
     expect(implicit,
-        contains('registerEnginePlugins(with: engineBridge.pluginRegistry)'));
-    final shared = RegExp(
-            r'static func registerEnginePlugins\(with registry: '
-            r'FlutterPluginRegistry\) \{(.*?)\n  \}',
-            dotAll: true)
-        .firstMatch(delegate)
-        ?.group(1);
-    expect(shared, isNotNull);
-    expect(shared, contains('GeneratedPluginRegistrant.register(with: registry)'));
-    expect(shared, contains('registerAppPlugins(with: registry)'));
-    expect(
-        File('$ios/Runner/HeadlessScanRunner.swift').readAsStringSync(),
-        contains('AppDelegate.registerEnginePlugins(with: engine)'),
-        reason: "the action's engine would lack the channel");
+        contains('registerAppPlugins(with: engineBridge.pluginRegistry)'));
     expect(delegate, contains('ImageIOPlugin.register(with:'));
   });
 
@@ -1007,6 +982,36 @@ void main() {
           reason: 'the local store must be flagged before $later — before '
               'either engine can write into it');
     }
+  });
+
+  // iPhone (2026-11-28): flutter_local_notifications hears a tap on a card,
+  // and decides how a card that comes while the app is open shows, only
+  // through the FlutterAppDelegate, and only while it is the notification
+  // center's delegate (FlutterPlugin.h). Nothing else sets it: up to 1.8.0
+  // a tap only opened the app (a Logged meals card could not open its
+  // meal, and the tap that started the app was never reported), and a card
+  // that came while the app was open was dropped. It is set before
+  // launching finishes, so the tap that launched the app reaches it.
+  test('iOS: the app delegate is the notification center\'s delegate from '
+      'launch', () {
+    final delegate = File('${_appRoot().path}/ios/Runner/AppDelegate.swift')
+        .readAsStringSync();
+    expect(delegate, contains('\nimport UserNotifications\n'));
+    final launch = RegExp(
+            r'didFinishLaunchingWithOptions launchOptions.*?\n  \}',
+            dotAll: true)
+        .firstMatch(delegate)
+        ?.group(0);
+    expect(launch, isNotNull);
+    const set = 'UNUserNotificationCenter.current().delegate = self\n';
+    final at = launch!.indexOf(set);
+    expect(at, greaterThanOrEqualTo(0),
+        reason: 'didFinishLaunching never hands the notification center '
+            'to the app delegate');
+    expect(launch.indexOf('super.application('), greaterThan(at),
+        reason: 'set before launching finishes');
+    expect('.delegate ='.allMatches(delegate), hasLength(1),
+        reason: 'one place sets it');
   });
 
   // Android: exclusion rules by path for both backup schemes, referenced
@@ -3681,266 +3686,5 @@ void main() {
       'IntakeRules.usesTwentyFourHourClock(',
       'IntakeRules.longTimePattern(',
     ]);
-  });
-
-  // The Check new photos action (2026-11-28): two Swift files and four
-  // strings files in Runner, its names equal on both sides, the lines iOS
-  // says itself equal to the ARB files, and nothing added that App Review
-  // would see as a new kind of background work: no background mode, no
-  // entitlement, no target.
-  group('the Check new photos action', () {
-    final ios = '${_appRoot().path}/ios';
-    String read(String path) => File('$ios/$path').readAsStringSync();
-    String code(String source) => source
-        .split('\n')
-        .map((line) => line.replaceFirst(RegExp(r'//.*'), ''))
-        .join('\n');
-    final pbxproj = read('Runner.xcodeproj/project.pbxproj');
-
-    String phaseOf(String target, String phase, String isa) {
-      final phaseId = RegExp('([0-9A-F]{24}) /\\* $phase \\*/')
-          .firstMatch(_pbxObject(pbxproj,
-              comment: target, isa: 'PBXNativeTarget'))
-          ?.group(1);
-      expect(phaseId, isNotNull, reason: '$target has no $phase phase');
-      return _pbxObject(pbxproj, id: phaseId!, comment: phase, isa: isa);
-    }
-
-    test('both Swift files are built into Runner, and only Runner', () {
-      for (final name in ['CheckNewPhotosIntent.swift', 'HeadlessScanRunner.swift']) {
-        expect(File('$ios/Runner/$name').existsSync(), isTrue, reason: name);
-        final fileRef = RegExp('([0-9A-F]{24}) /\\* ${RegExp.escape(name)} '
-                '\\*/ = \\{isa = PBXFileReference;')
-            .firstMatch(pbxproj)
-            ?.group(1);
-        expect(fileRef, isNotNull, reason: name);
-        expect(_pbxObject(pbxproj, comment: 'Runner', isa: 'PBXGroup'),
-            contains('$fileRef /* $name */'));
-        final buildFile = RegExp('([0-9A-F]{24}) /\\* ${RegExp.escape(name)} '
-                'in Sources \\*/ = \\{isa = PBXBuildFile; fileRef = $fileRef')
-            .firstMatch(pbxproj)
-            ?.group(1);
-        expect(buildFile, isNotNull, reason: name);
-        expect(phaseOf('Runner', 'Sources', 'PBXSourcesBuildPhase'),
-            contains('$buildFile /* $name in Sources */'));
-        expect(phaseOf('ShareExtension', 'Sources', 'PBXSourcesBuildPhase'),
-            isNot(contains(name)));
-      }
-    });
-
-    test('its strings files are Runner resources, in English and Chinese',
-        () {
-      for (final table in ['Localizable.strings', 'AppShortcuts.strings']) {
-        final group = _pbxObject(pbxproj, comment: table, isa: 'PBXVariantGroup');
-        expect(group, contains('/* en */'));
-        expect(group, contains('/* zh-Hans */'));
-        expect(phaseOf('Runner', 'Resources', 'PBXResourcesBuildPhase'),
-            contains('/* $table in Resources */'));
-        for (final lproj in ['en', 'zh-Hans']) {
-          expect(File('$ios/Runner/$lproj.lproj/$table').existsSync(), isTrue,
-              reason: '$lproj/$table');
-        }
-      }
-    });
-
-    test('channel, entry point, library and keys are the same on both sides',
-        () {
-      final runner = read('Runner/HeadlessScanRunner.swift');
-      expect(runner, contains('static let channelName = "$intentScanChannelName"'));
-      expect(runner, contains('static let entrypoint = "$intentScanEntrypoint"'));
-      expect(runner, contains('static let libraryURI = "$intentScanLibraryUri"'));
-      expect(runner,
-          contains('static let intentRunDefaultsKey = "flutter.$intentRunPrefsKey"'));
-      expect(runner, contains('"flutter.$backgroundRunsPrefsKey"'));
-      // A refresh run that skipped says so (review, 2026-11-28).
-      expect(
-          runner,
-          contains('static let refreshSkippedDefaultsKey = '
-              '"flutter.$refreshSkippedPrefsKey"'));
-      final intent = read('Runner/CheckNewPhotosIntent.swift');
-      expect(intent,
-          contains('static let appLanguageDefaultsKey = "flutter.settings.app_language"'));
-      expect(
-          File('${_appRoot().path}/lib/services/settings/app_settings.dart')
-              .readAsStringSync(),
-          contains("_kAppLanguage = 'settings.app_language';"));
-      // The library is one the program holds: main.dart exports the entry
-      // point, which is top-level and marked for the VM.
-      final dart = File('${_appRoot().path}/lib/ui/intent_scan.dart')
-          .readAsStringSync();
-      expect(intentScanLibraryUri, 'package:calorie_tracker/ui/intent_scan.dart');
-      expect(
-          dart,
-          contains("@pragma('vm:entry-point')\n"
-              'Future<void> $intentScanEntrypoint(List<String> args) async {'));
-      expect(
-          File('${_appRoot().path}/lib/main.dart').readAsStringSync(),
-          contains("export 'ui/intent_scan.dart' show $intentScanEntrypoint;"));
-    });
-
-    test('the lines iOS says itself are the ARB files\' own, in both '
-        'languages', () {
-      Map<String, String> strings(String lproj) {
-        final text = read('Runner/$lproj.lproj/Localizable.strings');
-        return {
-          for (final m in RegExp(r'^"((?:[^"\\]|\\.)*)" = "((?:[^"\\]|\\.)*)";$',
-                  multiLine: true)
-              .allMatches(text))
-            m.group(1)!: m.group(2)!.replaceAll(r'\"', '"').replaceAll(r'\\', r'\'),
-        };
-      }
-
-      final keys = RegExp(r'case \w+ = "(checkPhotos\w+)"')
-          .allMatches(code(read('Runner/CheckNewPhotosIntent.swift')))
-          .map((m) => m.group(1)!)
-          .toList();
-      expect(keys, hasLength(7));
-      for (final (lproj, arb) in [('en', 'app_en.arb'), ('zh-Hans', 'app_zh.arb')]) {
-        final ios = strings(lproj);
-        final dart = jsonDecode(
-                File('${_appRoot().path}/lib/l10n/$arb').readAsStringSync())
-            as Map<String, dynamic>;
-        for (final key in keys) {
-          expect(ios[key], isNotNull, reason: '$lproj has no $key');
-          expect(ios[key], dart[key], reason: '$lproj $key');
-        }
-      }
-      expect(strings('en')['Check new photos'], 'Check new photos');
-      expect(strings('zh-Hans')['Check new photos'], '检查新照片');
-    });
-
-    test('every App Shortcut phrase names the app, in both languages', () {
-      for (final lproj in ['en', 'zh-Hans']) {
-        final text = read('Runner/$lproj.lproj/AppShortcuts.strings');
-        final values = RegExp(r'^"[^"]*" = "([^"]*)";$', multiLine: true)
-            .allMatches(text)
-            .map((m) => m.group(1)!)
-            .toList();
-        expect(values, hasLength(2), reason: lproj);
-        for (final v in values) {
-          expect(v, contains(r'${applicationName}'), reason: '$lproj: $v');
-        }
-      }
-      expect(read('Runner/Info.plist'),
-          contains('<key>CFBundleDisplayName</key>\n\t<string>Chopstats</string>'));
-      expect(read('Runner/zh-Hans.lproj/InfoPlist.strings'),
-          contains('"CFBundleDisplayName" = "筷拍";'));
-    });
-
-    test('iOS 16 and later only, allowed on a locked phone, never opening '
-        'the app; the app still targets iOS 15', () {
-      final intent = code(read('Runner/CheckNewPhotosIntent.swift'));
-      expect(intent,
-          contains('@available(iOS 16.0, *)\nstruct CheckNewPhotosIntent: AppIntent {'));
-      expect(intent,
-          contains('@available(iOS 16.0, *)\nstruct ChopstatsShortcuts: AppShortcutsProvider {'));
-      expect(intent,
-          contains('static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed'));
-      expect(intent, isNot(contains('openAppWhenRun')));
-      expect(intent, isNot(contains('supportedModes')));
-      expect(intent, isNot(contains('isProtectedDataAvailable')),
-          reason: 'false on every locked phone, not only before the first unlock');
-      expect(
-          RegExp(r'IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);')
-              .allMatches(pbxproj)
-              .map((m) => m.group(1))
-              .toSet(),
-          {'15.0'});
-    });
-
-    test('no background mode, entitlement or target was added', () {
-      expect(_plistStrings(read('Runner/Info.plist'), 'UIBackgroundModes'),
-          ['fetch']);
-      expect(read('Runner/Info.plist'), isNot(contains('INAlternativeAppNames')));
-      final entitlements = RegExp(r'<key>([^<]+)</key>')
-          .allMatches(read('Runner/Runner.entitlements'))
-          .map((m) => m.group(1))
-          .toList();
-      expect(entitlements, [
-        'com.apple.developer.icloud-container-identifiers',
-        'com.apple.developer.icloud-services',
-        'com.apple.developer.ubiquity-container-identifiers',
-        'com.apple.security.application-groups',
-      ]);
-      expect(
-          RegExp(r'/\* (\w+) \*/ = \{\s*isa = PBXNativeTarget;')
-              .allMatches(pbxproj)
-              .map((m) => m.group(1))
-              .toSet(),
-          {'Runner', 'RunnerTests', 'ShareExtension'});
-    });
-
-    test("workmanager's refresh engine is noted for the action", () {
-      final delegate = code(read('Runner/AppDelegate.swift'));
-      final callback = RegExp(
-              r'setPluginRegistrantCallback \{ registry in(.*?)\n    \}',
-              dotAll: true)
-          .firstMatch(delegate)
-          ?.group(1);
-      expect(callback, contains('HeadlessScanRunner.noteRefreshEngine()'));
-    });
-
-    // Settings' Shortcuts automation row asks this plugin whether the
-    // phone has the action (2026-11-28). Not registered, the channel
-    // answers MissingPluginException, which the Dart side reads as "cannot
-    // say": no row, on every iPhone, with the whole suite green. It lives
-    // in CheckNewPhotosIntent.swift, so the project file is unchanged.
-    test('the check-photos status plugin is registered for every engine, '
-        'on the channel Dart asks', () {
-      final intent = code(read('Runner/CheckNewPhotosIntent.swift'));
-      expect(intent,
-          contains('static let channelName = "$checkPhotosChannelName"'));
-      expect(intent,
-          contains('final class CheckNewPhotosPlugin: NSObject, FlutterPlugin {'));
-      expect(intent, contains('case "status":'));
-      // Only the iOS 16 check and the Mac decide; nothing of the user's
-      // is read.
-      final available = RegExp(
-              r'static func actionAvailable\(onMac: Bool\) -> Bool \{(.*?)\n  \}',
-              dotAll: true)
-          .firstMatch(intent)
-          ?.group(1);
-      expect(available, isNotNull);
-      expect(available!.replaceAll(RegExp(r'\s+'), ' ').trim(),
-          'if onMac { return false } '
-          'if #available(iOS 16.0, *) { return true } return false');
-      final register = RegExp(r'static func registerAppPlugins\(.*?\n  \}',
-              dotAll: true)
-          .firstMatch(read('Runner/AppDelegate.swift'))
-          ?.group(0);
-      expect(register, contains('registrar(forPlugin: "CheckNewPhotosPlugin")'));
-      expect(register, contains('CheckNewPhotosPlugin.register(with: registrar)'));
-    });
-
-    // The set-up page and the Photos footer name the action and the Siri
-    // phrase as the ARB files say them; Shortcuts shows the names iOS
-    // reads from Runner. One string on each side, kept equal here.
-    test("the app's name for the action and its Siri phrase are the ones "
-        'Shortcuts and Siri use, in both languages', () {
-      Map<String, String> table(String lproj, String name) => {
-            for (final m in RegExp(
-                    r'^"((?:[^"\\]|\\.)*)" = "((?:[^"\\]|\\.)*)";$',
-                    multiLine: true)
-                .allMatches(read('Runner/$lproj.lproj/$name')))
-              m.group(1)!: m.group(2)!,
-          };
-      for (final (lproj, arb, app) in [
-        ('en', 'app_en.arb', 'Chopstats'),
-        ('zh-Hans', 'app_zh.arb', '筷拍'),
-      ]) {
-        final dart = jsonDecode(
-                File('${_appRoot().path}/lib/l10n/$arb').readAsStringSync())
-            as Map<String, dynamic>;
-        expect(dart['checkPhotosActionName'],
-            table(lproj, 'Localizable.strings')['Check new photos'],
-            reason: lproj);
-        final phrase = table(lproj, 'AppShortcuts.strings')[
-                r'Check new photos in ${applicationName}']!
-            .replaceAll(r'${applicationName}', app);
-        final footer = dart['shortcutsMoreFooter'] as String;
-        expect(footer, contains(lproj == 'en' ? '"$phrase"' : '「$phrase」'),
-            reason: lproj);
-      }
-    });
   });
 }

@@ -53,6 +53,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart' show ExistingPeriodicWorkPolicy;
 
 import '../support/held_timers.dart';
+import '../support/photo_scan_rig.dart' show ScriptedAnalyzer;
 import 'fakes.dart';
 
 /// Intake whose backfillScan delivers a scripted batch — mimics the real
@@ -2606,6 +2607,57 @@ void main() {
       expect(prefs.getString(backgroundWatermarkPrefsKey), isNull);
     });
 
+    // 2026-11-28: an iOS run (stopWithoutConsent, as _runAfterLaunch
+    // passes there) reads no photo while sharing with the AI service the
+    // settings name is stopped; it used to read and hash each one only for
+    // the send gate to refuse it.
+    test('sharing with the AI service stopped: an iOS run reads no photo at '
+        'all; Android\'s reads and its send gate refuses each', () async {
+      final settings = await settingsWith(key: 'k');
+      await settings.setAiConsent(settings.activeAiConsentRoute,
+          granted: false);
+      final intake = EmittingIntake()..batch = [photo(1), photo(2)];
+      final analyzer = ScriptedAnalyzer();
+      final recorder = BackgroundRunRecorder(prefs, platform: 'ios');
+      await recorder.begin();
+      final ok = await headlessBackfillWith(
+        settings: settings,
+        prefs: prefs,
+        intake: intake,
+        pipeline: () async => PhotoPipeline(
+            dao: FakeDao(),
+            analyzer: analyzer,
+            hasher: (b) async => 'hash-${b.first}',
+            thumbnailer: (_) async => null),
+        showMealCard: (_, _, {payload}) async {},
+        launchRecorded: true,
+        recorder: recorder,
+        stopWithoutConsent: true,
+        recentFirstWindow: iosRecentFirstWindow,
+      );
+      expect(ok, isTrue);
+      expect((intake.scans, analyzer.sent.length, recorder.current?.stopReason),
+          (0, 0, BackgroundStop.noConsent));
+      expect(prefs.getString(backgroundWatermarkPrefsKey), isNull);
+      // Android's run (no stopWithoutConsent) is as it was: the scan reads,
+      // the send gate refuses each photo, nothing is sent.
+      final android = EmittingIntake()..batch = [photo(1)];
+      final androidAnalyzer = ScriptedAnalyzer();
+      await headlessBackfillWith(
+        settings: settings,
+        prefs: prefs,
+        intake: android,
+        pipeline: () async => PhotoPipeline(
+            dao: FakeDao(),
+            analyzer: androidAnalyzer,
+            hasher: (b) async => 'hash-${b.first}',
+            thumbnailer: (_) async => null,
+            sendGate: aiSendGateFor(settings)),
+        showMealCard: (_, _, {payload}) async {},
+      );
+      expect((android.scans, androidAnalyzer.sent.length), (1, 0));
+    });
+
     test('retryable outcomes hold the final watermark at the frontier',
         () async {
       final settings = await settingsWith(key: 'k');
@@ -2964,8 +3016,8 @@ void main() {
       });
     }
 
-    // Android, view-after-share lane: a tap on a Logged meals card goes to
-    // its meal (ui/meal_reveal.dart), which the card names.
+    // View-after-share lane: a tap on a Logged meals card goes to its meal
+    // on both phones (ui/meal_reveal.dart), which the card names.
     test('each meal card names its meal, a leftover card the meal it cut',
         () async {
       final settings = await settingsWith(key: 'k');

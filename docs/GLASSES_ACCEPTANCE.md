@@ -57,7 +57,7 @@ Go to **Settings > Apps > Meta AI** (设置 > App > Meta AI):
 
 ### 1.5 Where Bitewise's diagnostics are
 In Bitewise, go to **Settings > AI Provider > Test This Provider** (AI 服务 > 测试当前服务). This opens the **Test AI provider** screen (测试 AI 服务). You do **not** need to tap "Run the checks", which spends two small AI calls. Scroll down to these sections:
-- **Recent background scans** (最近的后台扫描), already in the app. Its first line, **Next scan** (下一次扫描), says whether iOS holds a request for the next background scan, and when the app last asked. Each scan says what started it, **Started by iOS** (由 iOS 启动) or **Started by Shortcuts** (由「快捷指令」启动), and lists its counts; a scan that left photos for later also says **Why they were left** (留待之后的原因), and an iPhone scan that skipped photos a meal already has says **Already logged, not read again** (之前已记录，不再读取).
+- **Recent background scans** (最近的后台扫描), already in the app. Its first line, **Next scan** (下一次扫描), says whether iOS holds a request for the next background scan, and when the app last asked. Each scan lists its counts; a scan that left photos for later also says **Why they were left** (留待之后的原因), and an iPhone scan that skipped photos a meal already has says **Already logged, not read again** (之前已记录，不再读取).
 - **Late imports (other apps, glasses)** (后导入的照片（其他 App、眼镜）), stage G1b.
 - **Glasses check** (眼镜检查), stage G3.
 - **Restaurant lookups** (餐厅查询) and the last decisions, stage R7b.
@@ -137,9 +137,9 @@ Use this only if the Bitewise Glasses check card is not ready and Claude needs t
 ### B1. Background logging: does a meal log itself without opening the app? (the main Bitewise test)
 1. At a meal, take **5 food** and **5 non-food** glasses photos (non-food ideas: ceiling, floor, door, a wall, the sky). Also take **1 iPhone camera photo** of the same food as a control. Note the shutter times.
 2. Leave Bitewise in the background (never swiped away), lock the phone, and fold the glasses.
-3. **Do not open Bitewise for at least 4 hours**, or overnight. iOS decides when Bitewise's background scan runs, and turns can be hours apart. No iOS feature wakes Bitewise when a photo arrives. If you added a Shortcuts automation that runs **Check new photos** (检查新照片; Settings > Photos > **Shortcuts automation**, 「快捷指令」自动化), turn it off for this test (Don't Run, 不运行, on iOS 26), or note which scans say **Started by Shortcuts**: B10 tests those.
+3. **Do not open Bitewise for at least 4 hours**, or overnight. iOS decides when Bitewise's background scan runs, usually a few times a day. No iOS feature wakes Bitewise when a photo arrives.
 4. Open Bitewise and go **straight to the diagnostics** (section 1.5) before doing anything else.
-5. **Recent background scans:** find a scan whose **start time is before you opened the app** and whose counts line shows **"logged" of 1 or more**. If one exists, background logging works; write down what started it (**Started by iOS** or **Started by Shortcuts**). Opening the app runs its own catch-up, so only scans before the open count.
+5. **Recent background scans:** find a scan whose **start time is before you opened the app** and whose counts line shows **"logged" of 1 or more**. If one exists, background logging works. Opening the app runs its own catch-up, so only scans before the open count.
 6. **Late imports:** expected "{n} caught in 7 days · last {time}", where n went up by the number of glasses food photos and {time} is before you opened the app.
 7. **Glasses check:** read one row per photo (expected values in the table below).
 
@@ -166,14 +166,6 @@ Turn **Include Meta glasses photos** OFF, take 1 food photo and fold. **Expected
 
 ### B9. Camera photos are not slowed down
 **Expected:** the iPhone camera control photo from B1 is logged exactly as before, with no new delay, even while glasses photos are waiting or being checked.
-
-### B10. Optional: a Shortcuts run at a set time
-Glasses photos are imported by Meta AI, not taken with the Camera, so an automation that runs when the Camera closes never sees them. Settings > Photos > **Shortcuts automation** suggests a second automation at times of day for them.
-1. In the Shortcuts app, add a **Time of Day** (特定时间) automation that runs **Check new photos** (检查新照片) about 30 minutes from now, set to run without asking (the set-up page has the steps for your iOS version).
-2. Take 1 glasses food photo, fold the glasses, leave Bitewise in the background and lock the phone.
-3. After the automation's time, open Bitewise and go straight to the diagnostics (section 1.5).
-
-**Expected:** a scan that says **Started by Shortcuts**, started at the automation's time, with **"logged" of 1**, and the meal on Today. The set-up page's **Status** says **Last run from Shortcuts** with that time. Delete the automation afterwards if you do not want it.
 
 ### What the Glasses check card should show
 The card covers the last 20 glasses photos from the last 14 days. It never shows coordinates. Example of one healthy row (illustrative values): *Signal: filename · Meta AI / Ray-Ban Meta Smart Glasses 2 · import lag 32 min · GPS yes · GPS time +0:20 · food 0.63 · logged.*

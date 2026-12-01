@@ -43,24 +43,26 @@ query from the phone, with no location permission. "Meta glasses photos":
 the app does not connect to glasses; a glasses photo with no food found on
 the phone is not sent.
 
-From 1.8.0: iCloud Backup (Settings › Your Data, on by default) copies
-the meal log to the user's own iCloud Drive; we run no server and cannot
-read it, and API keys and settings are never in it. The app does not use
-HealthKit. Edit meal › "Correct with a note" sends a typed note with that
-meal's text, foods, numbers and earlier notes, no photo; nothing is saved
-until "Save". Photos taken before 4 a.m. also carry the day before's meals.
+New in 1.8.0
 
-New in this version
+iCloud Backup (Settings › Your Data, on by default) copies meals, weight,
+measurements, workouts and meal pictures to the user's own iCloud Drive.
+We run no server and cannot read it; API keys and settings are never in
+it. The app does not use HealthKit. Signed in to iCloud, launch shows
+"iCloud Backup is on" (Keep On / Turn Off) and nothing uploads before an
+answer. To see it: log a meal, tap "Back Up Now" (the first can take a
+minute), open Files › iCloud Drive › Chopstats. A reinstall offers
+"Restore your meals?" (Not Now skips it). Signed out, the line under the
+switch asks to sign in to iCloud.
 
-Check new photos (optional, iOS 16 and later) is an App Intent that the
-Shortcuts app, Siri and Spotlight list under Chopstats with no set-up. It
-runs the check Background App Refresh runs, only while Watch Camera Roll
-is on and with the same consent, and never opens the app. It answers with
-one line such as "Logged 1 meal.", never a photo or a food name. To test:
-turn on Watch Camera Roll, add a food photo, leave Chopstats without
-swiping it away, then in the Shortcuts app tap Chopstats › "Check new
-photos"; the meal appears on Today. Settings › Photos › "Shortcuts
-automation" only explains how to run it when the Camera closes; nothing
-needs it.
+Correct with a note: tap a meal on Today; at the end of Edit meal, under
+"Correct with a note", type e.g. "only half the rice" and tap "Correct
+with AI" (works with the demo key, photo or manual meal). Sent: the note
+plus that meal's text, foods, numbers and earlier notes; no photo. The
+answer fills the form; nothing is saved until "Save"; notes stay with the
+meal.
+
+Photos taken before 4 a.m. also carry the day before's meals; older
+installs are asked again first ("What Chopstats sends has changed").
 
 Demo key (Gemini, capped, revoked after review): <key>

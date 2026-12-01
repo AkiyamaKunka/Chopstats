@@ -1479,15 +1479,6 @@ class AppSettings extends ChangeNotifier {
   static String Function() systemLanguageCode =
       () => PlatformDispatcher.instance.locale.languageCode;
 
-  /// The app language as [prefs] store it ('system', 'en' or 'zh'), read
-  /// as [load] reads it but without loading the rest: for the line the
-  /// Check new photos action says after a run that may never have loaded
-  /// its settings (ui/intent_scan.dart).
-  static String storedAppLanguage(SharedPreferences prefs) {
-    final lang = prefs.getString(_kAppLanguage) ?? 'system';
-    return const {'system', 'en', 'zh'}.contains(lang) ? lang : 'system';
-  }
-
   Future<void> setAppLanguage(String value) async {
     final v = const {'system', 'en', 'zh'}.contains(value)
         ? value

@@ -1,6 +1,6 @@
 // Every iOS background run offers the photos just taken first (RecentFirst,
-// 2026-11-28): the Check new photos action runs as the Camera closes, and
-// its 15 s should go to the photo just taken, not to the oldest one waiting.
+// 2026-11-28): a background turn has time for about one photo, and its 15 s
+// should go to the photo just taken, not to the oldest one waiting.
 //
 // Pinned here on the real watcher, the real pipeline and the in-memory
 // ledger, through the real background scan (headlessBackfillWith):
@@ -28,7 +28,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
-import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/services/local_store.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/photo/photo_changes.dart';
@@ -37,7 +36,6 @@ import 'package:calorie_tracker/services/photo/photo_library.dart'
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
-import 'package:calorie_tracker/ui/intent_scan.dart' show checkNewPhotosLine;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -198,21 +196,17 @@ class RecentRun {
   }
 
   /// One iOS background run as the phone makes it, begun at [at]: the
-  /// clock moves as photos are read and analyzed, the offer budget and the
-  /// run's deadline count from [at], and the scan reports the photos it
-  /// leaves waiting. What the action would say.
-  Future<BackgroundRunSummary> timedRun(DateTime at) async {
+  /// clock moves as photos are read and analyzed, and the offer budget and
+  /// the run's deadline count from [at].
+  Future<void> timedRun(DateTime at) async {
     now = at;
     reads.clear();
     offered.clear();
     final settings = await AppSettings.load(
         prefs: prefs, keyStore: _Keys()..data['gemini_api_key'] = 'k');
-    recorder = BackgroundRunRecorder(prefs,
-        platform: 'ios',
-        clock: () => now!,
-        trigger: BackgroundTrigger.shortcuts);
+    recorder =
+        BackgroundRunRecorder(prefs, platform: 'ios', clock: () => now!);
     await recorder.begin(watermarkBefore: watermark);
-    final tally = RunTally();
     final intake = LibraryPhotoIntake(
         lookbackDays: () => 2,
         library: library,
@@ -221,7 +215,6 @@ class RecentRun {
         loggedAssetIds: dao.loggedAssetIds,
         scanSkipsLogged: true,
         onScanSkippedLogged: recorder.alreadyLogged,
-        onScanWaiting: tally.waitingNow,
         lateImports: lateImports);
     await headlessBackfillWith(
       settings: settings,
@@ -240,12 +233,7 @@ class RecentRun {
       launchRecorded: true,
       recorder: recorder,
       recentFirstWindow: iosRecentFirstWindow,
-      tally: tally,
     );
-    return tally.summary(
-        ok: true,
-        record: recorder.current,
-        trigger: BackgroundTrigger.shortcuts);
   }
 
   DateTime? get watermark =>
@@ -553,15 +541,11 @@ void main() {
   // overlap hour's photos at or before the watermark met an empty budget
   // in the last pass, were left unread, and held the watermark in front
   // of them for the rest of the day; every later run read the day's
-  // photos again, and every line said a photo was "not checked yet" that
-  // an earlier run had checked.
+  // photos again.
   group('a slow model call (13.5 s)', () {
-    final en = AppLocalizationsEn();
-
     test('with the change history started, nothing is read for the hour '
         'behind the watermark: the watermark moves past the photo just '
-        'taken, the line says only what is new, and nothing is left for '
-        'later', () async {
+        'taken, and nothing is left for later', () async {
       for (final food in [true, false]) {
         final r = await rig(watermark: at(12, 5));
         r.modelTakes = const Duration(milliseconds: 13500);
@@ -572,16 +556,16 @@ void main() {
         r.library.assets = [r.photo('checked', 5, at(12, 3))];
         await r.startHistory();
         r.add(r.photo('lunch', 2, at(12, 10)));
-        final s = await r.timedRun(at(12, 11));
+        await r.timedRun(at(12, 11));
         expect(r.reads, ['lunch'], reason: '$food');
         expect(r.offered, ['2']);
         expect(r.watermark, at(12, 10), reason: 'past the photo just taken');
-        expect(s.waiting, 0);
-        expect(
-            checkNewPhotosLine(en, s),
-            food
-                ? 'Logged 1 meal.'
-                : 'Checked 1 new photo. No meal was logged.');
+        expect(r.dao.ledger['hash-2'],
+            food ? IngestionStatus.saved : IngestionStatus.skipped,
+            reason: '$food: lunch has its verdict');
+        expect(r.dao.meals.map((m) => m.analysis['meal_description']),
+            food ? ['Pho'] : isEmpty,
+            reason: '$food');
         // The record says what the run did: one photo listed and read,
         // none left, and not "Used its time".
         final record = r.recorder.current!;
@@ -635,8 +619,9 @@ void main() {
       }
     });
 
-    test('a day of Camera closes: each run reads only the photo just taken, '
-        'the watermark follows, and every line is right', () async {
+    test('a day of photos, each with a run right after it: each run reads '
+        'only the photo just taken, checks it, and the watermark follows',
+        () async {
       final r = await rig(watermark: at(7, 50));
       r.modelTakes = const Duration(milliseconds: 13500);
       r.readTakes = const Duration(milliseconds: 100);
@@ -650,23 +635,22 @@ void main() {
         final meal = h == 12 || h == 19;
         if (meal) r.analyzer.script[n] = (_) => foodReply('Meal $h', 600);
         r.add(r.photo('p$h', n, at(h)));
-        final s = await r.timedRun(at(h, 1));
+        await r.timedRun(at(h, 1));
         expect(r.reads, ['p$h'],
             reason: '$h:00: nothing read for the hour behind the watermark');
         expect(r.offered, ['$n'], reason: '$h:00: one model call');
         expect(r.watermark, at(h), reason: '$h:00');
-        expect(s.waiting, 0, reason: '$h:00');
-        expect(
-            checkNewPhotosLine(en, s),
-            meal
-                ? 'Logged 1 meal.'
-                : 'Checked 1 new photo. No meal was logged.',
-            reason: '$h:00');
+        expect(r.dao.ledger['hash-$n'],
+            meal ? IngestionStatus.saved : IngestionStatus.skipped,
+            reason: '$h:00: the photo just taken has its verdict');
+        expect(r.recorder.current!.left, isEmpty, reason: '$h:00');
       }
+      expect(r.dao.meals.map((m) => m.analysis['meal_description']),
+          ['Meal 12', 'Meal 19']);
     });
 
-    test('what the run leaves after its watermark is waiting; what is at or '
-        'before the watermark is not', () async {
+    test('time for one model call: the photo just taken is sent, and the '
+        'watermark stops in front of what the run left', () async {
       for (final started in [true, false]) {
         final r = await rig(watermark: at(12, 5));
         r.modelTakes = const Duration(milliseconds: 13500);
@@ -676,14 +660,15 @@ void main() {
         if (started) await r.startHistory();
         r.add(r.photo('lunch', 2, at(12, 10)));
         r.add(r.photo('dessert', 3, at(12, 12)));
-        final s = await r.timedRun(at(12, 13));
+        await r.timedRun(at(12, 13));
         final label = started ? 'history started' : 'no history';
         expect(r.offered, ['2'],
             reason: '$label: no time for a second model call');
-        expect(s.waiting, 1, reason: '$label: dessert');
-        expect(checkNewPhotosLine(en, s),
-            'Logged 1 meal. 1 more photo is not checked yet.',
+        expect(r.dao.meals.map((m) => m.analysis['meal_description']),
+            ['Pho'],
             reason: label);
+        expect(r.dao.ledger.containsKey('hash-3'), isFalse,
+            reason: '$label: dessert is not checked yet');
         expect(r.watermark, started ? at(12, 10) : at(12, 5),
             reason: started
                 ? 'past lunch, in front of dessert'
@@ -695,12 +680,12 @@ void main() {
     // checked photos than the re-check of that hour read in its 3 s) left
     // the photos it never reached to the last pass, which had no time
     // after the model call: the watermark stayed all day, each run re-read
-    // more of the day ahead of the photo just taken, and from the 16th
-    // Camera close that photo's model call began at 8.7 s and was cut off
+    // more of the day ahead of the photo just taken, and from the 16th run
+    // after a photo that photo's model call began at 8.7 s and was cut off
     // at 22 s in every run.
-    test('a dense hour behind the watermark: every Camera close sends the '
-        'photo just taken, reads nothing else, moves the watermark, and '
-        'ends in time', () async {
+    test('a dense hour behind the watermark: every run right after a photo '
+        'sends the photo just taken, reads nothing else, moves the '
+        'watermark, and ends in time', () async {
       for (final (count, ms) in [(15, 300), (40, 100)]) {
         final r = await rig(watermark: at(12));
         r.modelTakes = const Duration(milliseconds: 13500);
@@ -744,7 +729,7 @@ void main() {
         r.add(r.photo('late', 7, at(12)));
         r.add(r.photo('lunch', 2, at(12, 10)));
         final label = started ? 'history started' : 'no history';
-        final s = await r.timedRun(at(12, 11));
+        await r.timedRun(at(12, 11));
         expect(r.offered, ['2'], reason: '$label: the photo just taken');
         expect(r.reads, ['lunch'], reason: '$label: the late one is not read');
         expect(r.dao.ledger.containsKey('hash-7'), isFalse,
@@ -753,7 +738,9 @@ void main() {
             reason: started
                 ? 'past it: the change history hands it over'
                 : 'in front of the photo the run did not check');
-        expect(checkNewPhotosLine(en, s), 'Logged 1 meal.', reason: label);
+        expect(r.dao.meals.map((m) => m.analysis['meal_description']),
+            ['Pho'],
+            reason: label);
         final sent = [...r.offered];
         // The next run, with no photo of its last 15 minutes: oldest first.
         await r.timedRun(at(12, 30));
@@ -790,63 +777,19 @@ void main() {
     });
   });
 
-  // Review, 2026-11-28: the action's line counts the photos still waiting
-  // from what the scan itself left after its watermark. Told from the
-  // listing on, so a run the deadline ends mid-scan still has the count,
-  // and the logged ones are asked about first, so they are never in it.
-  test('the photos waiting are told from the listing, without the logged '
-      'ones or those at or before the watermark, and drop with each '
-      'verdict', () async {
-    final library = FakePhotoLibrary();
-    final dao = FakeDao()
-      ..meals.add(const Meal(
-          id: 3,
-          date: '2026-11-20',
-          time: '12:07 PM',
-          timestamp: '2026-11-20T12:07:00',
-          source: 'photo',
-          imageHash: 'hash-9',
-          fileId: 'logged',
-          analysis: {'meal_description': 'Rice', 'total_calories': 300}));
-    library.assets = [
-      FakeAsset('old', 'IMG_old.HEIC', at(11, 30), Uint8List.fromList([1])),
-      FakeAsset('logged', 'IMG_logged.HEIC', at(12, 7), Uint8List.fromList([9])),
-      FakeAsset('a', 'IMG_a.HEIC', at(12, 9), Uint8List.fromList([2])),
-      FakeAsset('b', 'IMG_b.HEIC', at(12, 12), Uint8List.fromList([3])),
-    ];
-    final counts = <int>[];
-    final intake = LibraryPhotoIntake(
-        lookbackDays: () => 2,
-        library: library,
-        clock: () => runStart,
-        loggedAssetIds: dao.loggedAssetIds,
-        scanSkipsLogged: true,
-        onScanWaiting: counts.add);
-    intake.attachSink((p, _) async => true);
-    await intake.backfillScan(
-        since: at(11),
-        recentFirst: RecentFirst(
-            since: runStart.subtract(iosRecentFirstWindow),
-            checkedThrough: at(12, 5)));
-    expect(counts, [2, 1, 0]);
-  });
-
   // Second recheck and third review, 2026-11-28. The re-check of the hour
   // behind the watermark let a late photo go unsent, and the last pass
   // then left it unread (one model call had used the time) and halted its
-  // frontier there. Every Camera close after that had a new photo, so the
-  // watermark stayed where it was all day, each run read more of the
-  // day's photos again ahead of the photo just taken, and the run that
-  // checked the late photo at last said the day's photos were "not checked
-  // yet". With the change history started, such a scan does not list the
-  // photos at or before its watermark: the history hands a late one over.
+  // frontier there. Every run after that had a new photo, so the
+  // watermark stayed where it was all day, and each run read more of the
+  // day's photos again ahead of the photo just taken. With the change
+  // history started, such a scan does not list the photos at or before its
+  // watermark: the history hands a late one over.
   group('the change history and the hour behind the watermark', () {
-    final en = AppLocalizationsEn();
-
-    test('a late photo, then a Camera close an hour all afternoon, then a '
-        'run with no new photo: the watermark follows every run, the photo '
-        'just taken is the one sent and the only one read, the late photo '
-        'is sent once, by the late-import pass, and every line is right',
+    test('a late photo, then a photo an hour all afternoon with a run right '
+        'after each, then a run with no new photo: the watermark follows '
+        'every run, the photo just taken is the one sent and the only one '
+        'read, and the late photo is sent once, by the late-import pass',
         () async {
       final r = await rig(watermark: at(12, 5));
       r.modelTakes = const Duration(milliseconds: 13500);
@@ -870,26 +813,24 @@ void main() {
         (29, at(19)),
       ]) {
         r.add(r.photo('p$n', n, taken));
-        final s = await r.timedRun(taken.add(const Duration(minutes: 1)));
+        await r.timedRun(taken.add(const Duration(minutes: 1)));
         sent.addAll(r.offered);
         final when = '${taken.hour}:${taken.minute}';
         expect(r.offered, ['$n'], reason: '$when: the photo just taken');
         expect(r.reads, ['p$n'], reason: '$when: and nothing else read');
         expect(r.watermark, taken, reason: '$when: past the late photo');
-        expect(s.waiting, 0, reason: when);
-        expect(
-            checkNewPhotosLine(en, s),
-            n == 29
-                ? 'Logged 1 meal.'
-                : 'Checked 1 new photo. No meal was logged.',
-            reason: when);
+        expect(r.dao.ledger['hash-$n'],
+            n == 29 ? IngestionStatus.saved : IngestionStatus.skipped,
+            reason: '$when: the photo just taken has its verdict');
+        expect(r.dao.ledger.containsKey('hash-7'), isFalse,
+            reason: '$when: the late photo waits in the carry');
       }
       // Nothing new: the late-import pass has room, and the late photo,
       // long out of the scan's window, is the one it sends.
-      final s = await r.timedRun(at(19, 30));
+      await r.timedRun(at(19, 30));
       sent.addAll(r.offered);
       expect(r.offered, ['7']);
-      expect(checkNewPhotosLine(en, s), 'Logged 1 meal.');
+      expect(r.dao.ledger['hash-7'], IngestionStatus.saved);
       expect(r.watermark, at(19));
       expect(sent.where((n) => n == '7'), hasLength(1), reason: 'sent once');
       expect(sent.toSet(), hasLength(sent.length),
@@ -1016,11 +957,11 @@ void main() {
 
     // Third review, 2026-11-28: creation dates have whole seconds. The
     // watermark stood on the second of lunch's first photo though another
-    // photo taken in that same second was left for later, and the next
-    // Camera close, which does not list the photos at or before its
+    // photo taken in that same second was left for later, and the next run
+    // after a photo, which does not list the photos at or before its
     // watermark once the change history has started, never checked it.
     test('two photos taken in the same second, and time for one: the '
-        'watermark stays before that second, and the next Camera close '
+        'watermark stays before that second, and the next run after a photo '
         'checks the other first', () async {
       final r = await rig(watermark: at(12));
       r.modelTakes = const Duration(milliseconds: 13500);
@@ -1076,7 +1017,8 @@ void main() {
               .withRescan(before: owed, requested: owed, at: owed)
               .toJson(),
           version: photoChangeCursorVersion);
-      // A Camera close, with time left after the photo just taken.
+      // A run right after a photo, with time left after the photo just
+      // taken.
       r.add(r.photo('breakfast', 9, at(12, 30)));
       await r.timedRun(at(12, 31));
       expect(r.reads.first, 'breakfast', reason: 'the photo just taken first');
@@ -1096,7 +1038,7 @@ void main() {
         'photo just taken the meal goes first and the leftovers are '
         'applied; when the leftovers are the photo just taken, they go '
         'first and are logged as a meal of their own', () async {
-      for (final camera in [false, true]) {
+      for (final justTaken in [false, true]) {
         final r = await rig(watermark: at(12, 20));
         r.modelTakes = const Duration(seconds: 2);
         r.dao.ledger['hash-3'] = IngestionStatus.skipped;
@@ -1111,16 +1053,17 @@ void main() {
           return i < 0 ? foodReply('Pasta', 700) : leftoverReply(index: i);
         };
         r.add(r.photo('leftovers', 9, at(12, 45)));
-        // Right after the Camera closed, or once the leftovers are no
-        // longer a photo of the run's last 15 minutes.
-        await r.timedRun(camera ? at(12, 46) : at(13, 10));
-        final label = camera ? 'the Camera close' : 'no photo just taken';
-        expect(r.offered, camera ? ['9', '7'] : ['7', '9'], reason: label);
+        // A run right after the leftovers photo, or once it is no longer
+        // a photo of the run's last 15 minutes.
+        await r.timedRun(justTaken ? at(12, 46) : at(13, 10));
+        final label =
+            justTaken ? 'a run right after a photo' : 'no photo just taken';
+        expect(r.offered, justTaken ? ['9', '7'] : ['7', '9'], reason: label);
         expect(
             r.dao.meals.map((m) =>
                 '${m.analysis['meal_description']} '
                 '${m.analysis['total_calories']}'),
-            camera ? ['Pasta 700', 'Pasta 700'] : ['Pasta 350'],
+            justTaken ? ['Pasta 700', 'Pasta 700'] : ['Pasta 350'],
             reason: label);
       }
     });

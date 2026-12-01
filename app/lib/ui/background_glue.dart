@@ -170,256 +170,10 @@ DateTime backgroundRunStart(String? nativeStamp, DateTime enteredDart) {
 }
 
 /// How far before an iOS background scan the photos it offers first were
-/// taken ([RecentFirst], 2026-11-28): the Check new photos action runs as
-/// the Camera closes, and the photo just taken should be the one its 15 s
-/// go to, not the oldest one waiting.
+/// taken ([RecentFirst], 2026-11-28): a background turn has time for about
+/// one photo, and the photo just taken should be the one its 15 s go to,
+/// not the oldest one waiting.
 const Duration iosRecentFirstWindow = Duration(minutes: 15);
-
-/// An iOS refresh run that finds another background run begun less than
-/// this before it, and not finished, does nothing (2026-11-28): iOS may
-/// start its own refresh at the same moment as the Check new photos
-/// action, or while one of its own runs goes. Every run is over 22 s after
-/// it began ([iosRunDeadline]) and the action's engine is gone by 25 s
-/// (HeadlessScanRunner.swift), so a stamp older than this is a run that
-/// has ended, finished or not.
-const Duration backgroundRunOverlapWindow = Duration(seconds: 25);
-
-/// shared_preferences key that HeadlessScanRunner.swift writes (as
-/// `flutter.background.intent_run_iso`, a UTC ISO instant) just before the
-/// Check new photos action starts its engine, and removes once that engine
-/// is gone. A refresh run iOS starts meanwhile sees it before the action's
-/// own Dart has written anything ([otherBackgroundRunGoing]).
-const String intentRunPrefsKey = 'background.intent_run_iso';
-
-/// How long [intentRunPrefsKey] counts: the action's engine is gone 25 s
-/// after the action began, whatever happens; an older stamp was left by a
-/// process that ended mid-run.
-const Duration intentRunFlagMaxAge = Duration(seconds: 30);
-
-/// shared_preferences key an iOS refresh run writes (a UTC ISO instant;
-/// `flutter.background.refresh_skipped_iso` to HeadlessScanRunner.swift)
-/// when it found another background run going and so did nothing
-/// (2026-11-28, review): the one trace such a run leaves. The action's
-/// runner counts a refresh engine as running until that run's entry is
-/// finished, or for the engine's first 30 s; a refresh that wrote no entry
-/// used to count for all 30, and an action that came meanwhile waited,
-/// then said another check was running when none was. Its own key: it
-/// covers neither the launch stamp nor the entry list, which the run
-/// still going rewrites from memory.
-const String refreshSkippedPrefsKey = 'background.refresh_skipped_iso';
-
-/// Leaves [refreshSkippedPrefsKey] for the action's runner, as of [now].
-/// Never throws: without it the runner waits out the engine's age instead.
-@visibleForTesting
-Future<void> noteRefreshSkipped(SharedPreferences prefs, DateTime now) async {
-  try {
-    await prefs.setString(
-        refreshSkippedPrefsKey, now.toUtc().toIso8601String());
-  } catch (_) {}
-}
-
-/// Whether another background run is going, so that this iOS refresh
-/// run, started at [now], must do nothing (2026-11-28). Reads the store
-/// fresh ([SharedPreferences.reload], the other run is another engine):
-///  * the Check new photos action's engine is starting or running in this
-///    process ([intentRunPrefsKey]);
-///  * the launch stamp [recordBackgroundLaunch] writes is less than
-///    [backgroundRunOverlapWindow] old, and the run that wrote it has not
-///    finished: its entry ([BackgroundRunRecorder.begin], written right
-///    after the stamp) is open, or not written yet.
-/// The second run writes nothing of the first's, no stamp and no entry:
-/// either would cover the first run's, whose entry is rewritten from
-/// memory. It leaves [refreshSkippedPrefsKey] alone. A store that cannot
-/// be read says no.
-///
-/// Not asked by the action's own runs: HeadlessScanRunner.swift starts
-/// one at a time and waits for a refresh engine before it starts one. An
-/// action run whose engine it destroyed (cancelled, or past its backstop)
-/// leaves its entry open and its stamp fresh, which this check would take
-/// for a run still going: the action said another check was running for
-/// up to 25 s after one it had ended (review, 2026-11-28).
-@visibleForTesting
-Future<bool> otherBackgroundRunGoing(SharedPreferences prefs,
-    {required DateTime now}) async {
-  try {
-    await prefs.reload();
-  } catch (_) {
-    // This engine's own copy, loaded when it started.
-  }
-  try {
-    bool fresh(DateTime? at, Duration window) {
-      if (at == null) return false;
-      final age = now.difference(at);
-      return !age.isNegative && age < window;
-    }
-
-    if (fresh(readStoredInstant(prefs.getString(intentRunPrefsKey)),
-        intentRunFlagMaxAge)) {
-      return true;
-    }
-    final launched =
-        readStoredInstant(prefs.getString(backgroundLastRunPrefsKey));
-    if (launched == null || !fresh(launched, backgroundRunOverlapWindow)) {
-      return false;
-    }
-    final newest =
-        decodeBackgroundRuns(prefs.getString(backgroundRunsPrefsKey))
-            .firstOrNull;
-    // Begun at the stamp, give or take the step between the two writes.
-    final itsEntry = newest != null &&
-        !newest.start.isBefore(launched.subtract(const Duration(seconds: 2)));
-    return !itsEntry || !newest.finished;
-  } catch (_) {
-    return false;
-  }
-}
-
-/// What one background run did, for its caller (2026-11-28). workmanager's
-/// dispatcher still gets [ok] alone ([runHeadlessBackfill]); the Check new
-/// photos action says the rest in its result line (intent_scan.dart).
-class BackgroundRunSummary {
-  const BackgroundRunSummary(
-      {required this.ok,
-      this.stop,
-      this.trigger = BackgroundTrigger.refresh,
-      this.meals = 0,
-      this.leftovers = 0,
-      this.waiting = 0,
-      this.checkedNoMeal = 0,
-      this.listed = 0,
-      this.overlapped = false,
-      this.error,
-      this.stackTrace});
-
-  /// The run's answer to workmanager: true in every state a retry would
-  /// not help (background.dart's no-retry-storm rule).
-  final bool ok;
-
-  /// How the run's entry says it ended ([BackgroundStop]); null when it
-  /// wrote none ([overlapped]).
-  final String? stop;
-
-  /// What started it ([BackgroundTrigger]).
-  final String trigger;
-
-  /// New meals this run logged.
-  final int meals;
-
-  /// Meals this run deducted leftovers from: no new meal each.
-  final int leftovers;
-
-  /// New photos this run gave no verdict, so a later check gives them one
-  /// ([RunTally.waiting] says which).
-  final int waiting;
-
-  /// New photos given a verdict that logs no meal: not food, or failed for
-  /// good.
-  final int checkedNoMeal;
-
-  /// Photos the scan listed.
-  final int listed;
-
-  /// Another background run was going ([otherBackgroundRunGoing]): this
-  /// refresh run did nothing, and wrote nothing but
-  /// [refreshSkippedPrefsKey]. Never for a run the action started.
-  final bool overlapped;
-
-  /// What the run threw, which [runHeadlessBackfill] throws again for
-  /// workmanager's dispatcher, as before; the entry names its class.
-  final Object? error;
-  final StackTrace? stackTrace;
-}
-
-/// The counts behind a [BackgroundRunSummary], kept as the run goes, so a
-/// run its deadline ends still has them ([RunInFlight.tally]).
-///
-/// Only what is news counts (review, 2026-11-28). The window starts an
-/// hour behind the run's watermark, and the runs before checked the photos
-/// there: one left unread, or re-read and given the same verdict again (a
-/// glasses photo while those are off is never ledgered), is not "not
-/// checked yet", nor "checked, no meal". The action's line said both, run
-/// after run, of photos it had checked before. Taken after the watermark,
-/// or imported late (the late-import pass after the scan), a photo is new.
-@visibleForTesting
-class RunTally {
-  int meals = 0, leftovers = 0, checkedNoMeal = 0;
-
-  /// The run's watermark as the scan read it ([RecentFirst.checkedThrough]):
-  /// an earlier run was done with each photo taken at or before it. Null:
-  /// no watermark, every photo is new.
-  DateTime? checkedThrough;
-
-  /// Photos of the scan's listing still waiting, as the intake last told
-  /// it ([waitingNow], LibraryPhotoIntake.onScanWaiting). Null when it
-  /// tells nothing (a test's intake, Android's run): the scan's photos
-  /// left for a retry are counted instead ([_scanRetries]).
-  int? _scanWaiting;
-  int _scanRetries = 0;
-
-  /// Photos the late-import pass, after the scan, offered and left for a
-  /// retry: they are in no listing. Not the carried photos it never
-  /// offered (no time left, or behind the pass's limit): the pass reports
-  /// no count of those, so the action's line does not count them either.
-  int lateLeft = 0;
-
-  /// The scan has returned: what comes after is the late-import pass.
-  bool scanEnded = false;
-
-  /// The intake's count of the scan's photos waiting.
-  void waitingNow(int count) => _scanWaiting = count;
-
-  /// Photos this run left that a later check gives a verdict: the AI
-  /// service busy or out of reach, the deadline, not started in time, not
-  /// readable now, held by another engine, or passed over after too many
-  /// cut-offs; plus any photo the late-import pass offered and left for a
-  /// retry ([lateLeft]). Only new ones (see the class).
-  int get waiting => (_scanWaiting ?? _scanRetries) + lateLeft;
-
-  /// [o] for the photo taken at [takenAt] (its creation date, the
-  /// watermark's timebase; null: not known, and new).
-  void outcome(PhotoOutcome o, {DateTime? takenAt}) {
-    final through = checkedThrough;
-    final isNew = scanEnded ||
-        through == null ||
-        takenAt == null ||
-        takenAt.isAfter(through);
-    switch (o.kind) {
-      case PhotoOutcomeKind.saved:
-        meals++;
-      case PhotoOutcomeKind.leftoverApplied:
-        leftovers++;
-      case PhotoOutcomeKind.skipped || PhotoOutcomeKind.failed
-          when !o.retryable && isNew:
-        checkedNoMeal++;
-      default:
-    }
-    if (o.retryable) {
-      if (scanEnded) {
-        lateLeft++;
-      } else if (isNew) {
-        _scanRetries++;
-      }
-    }
-  }
-
-  BackgroundRunSummary summary(
-          {required bool ok,
-          required BackgroundRunRecord? record,
-          required String trigger,
-          Object? error,
-          StackTrace? stackTrace}) =>
-      BackgroundRunSummary(
-          ok: ok,
-          stop: record?.stopReason,
-          trigger: trigger,
-          meals: meals,
-          leftovers: leftovers,
-          waiting: waiting,
-          checkedNoMeal: checkedNoMeal,
-          listed: record?.enumerated ?? 0,
-          error: error,
-          stackTrace: stackTrace);
-}
 
 /// Result of one drained backfill: what happened to each photo, whether
 /// the SCAN itself completed (a scan abort means unseen photos remain),
@@ -437,11 +191,6 @@ class BackfillDrain {
   /// How many photos the deadline released unprocessed.
   final int deadlineReleases;
 
-  /// The drain's stopOffering said yes before its time ran out: the Check
-  /// new photos action heard that Chopstats came to the screen, and the
-  /// open app checks the rest ([cutShort] is true as well).
-  final bool stoppedOffering;
-
   /// What aborted the scan when [scanCompleted] is false (its class is all
   /// the diagnostics record keeps).
   final Object? scanError;
@@ -450,7 +199,6 @@ class BackfillDrain {
       this.frontier,
       this.cutShort = false,
       this.deadlineReleases = 0,
-      this.stoppedOffering = false,
       this.scanError});
 }
 
@@ -479,10 +227,6 @@ class BackfillDrain {
 /// checkpoint stay the scan's alone.
 ///
 /// [recentFirst]: the scan's first pass ([PhotoIntake.backfillScan]).
-/// [stopOffering] (the Check new photos action, 2026-11-28): once it says
-/// yes, no further photo is started, as past [deadline]; the photo in
-/// flight finishes. [onScanEnded] hears that the scan returned, before the
-/// late-import pass.
 Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     {int lookbackDays = 0,
     DateTime? since,
@@ -491,17 +235,14 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     DateTime Function() clock = DateTime.now,
     bool lateImports = false,
     RecentFirst? recentFirst,
-    bool Function()? stopOffering,
-    void Function()? onScanEnded,
     Future<void> Function(IntakePhoto photo)? onOffer,
     Future<void> Function(
             IntakePhoto photo, PhotoOutcome outcome, DateTime? safeFrontier)?
         onOutcome}) async {
   final outcomes = <PhotoOutcome>[];
   var cutShort = false;
-  var stoppedOffering = false;
   var deadlineReleases = 0;
-  final timed = deadline != null || finishBy != null || stopOffering != null;
+  final timed = deadline != null || finishBy != null;
   // The longest one photo has taken in this drain.
   var slowest = Duration.zero;
   // Whether another photo may start now. Once past the deadline, past it
@@ -509,14 +250,6 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
   bool roomLeft() {
     if (!timed) return true;
     if (cutShort) return false;
-    try {
-      if (stopOffering?.call() ?? false) {
-        stoppedOffering = true;
-        return false;
-      }
-    } catch (_) {
-      // A probe that throws stops nothing.
-    }
     final now = clock();
     return (deadline == null || now.isBefore(deadline)) &&
         (finishBy == null || !now.add(slowest).isAfter(finishBy));
@@ -553,7 +286,6 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
         shouldContinue: timed ? budgetLeft : null,
         recentFirst: recentFirst);
     scanCompleted = true;
-    onScanEnded?.call();
     // Asked without counting: a pass that cannot start turns no photo
     // away (they wait in its carry, or in the library's history).
     if (lateImports && roomLeft()) {
@@ -568,7 +300,6 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     // throw are already fully processed (sink is awaited inline); the
     // false flag tells the caller the window was NOT fully covered.
     scanError = e;
-    if (!scanCompleted) onScanEnded?.call();
   } finally {
     intake.attachSink(null);
   }
@@ -577,7 +308,6 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
       frontier: frontier,
       cutShort: cutShort,
       deadlineReleases: deadlineReleases,
-      stoppedOffering: stoppedOffering,
       scanError: scanError);
 }
 
@@ -791,14 +521,13 @@ Future<void> recordBackgroundLaunch(
 ///
 /// [showMealCard] posts a Logged meals card; a meal's card carries its
 /// meal ([payload], MealReveal.payload), so a tap on it goes to that meal
-/// (Android: meal_reveal.dart). A notice carries none.
+/// (meal_reveal.dart). A notice carries none.
 ///
 /// iOS (2026-11-28): [recentFirstWindow] gives the scan its recent pass
 /// ([RecentFirst], from this scan's start and the watermark it reads);
 /// [stopWithoutConsent] stops the run before it reads a photo when the
 /// AI service the settings name may not be sent to (the send gate would
-/// refuse each one); [stopOffering] and [tally]: see [drainBackfill] and
-/// [RunTally]. Android passes none of them: its run is as it was.
+/// refuse each one). Android passes neither: its run is as it was.
 @visibleForTesting
 Future<bool> headlessBackfillWith({
   required AppSettings settings,
@@ -818,8 +547,6 @@ Future<bool> headlessBackfillWith({
   Future<bool?> Function()? photoAccess,
   Duration? recentFirstWindow,
   bool stopWithoutConsent = false,
-  bool Function()? stopOffering,
-  RunTally? tally,
 }) async {
   // First, unconditionally: "the OS ran us" is what Settings reports,
   // whatever the guards below decide. Skipped when [runHeadlessBackfill]
@@ -868,8 +595,6 @@ Future<bool> headlessBackfillWith({
 
   final scanStart = clock();
   final since = readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
-  // What counts as news in the run's summary (RunTally).
-  tally?.checkedThrough = since;
   await recorder?.stage(BackgroundRunStage.scan);
 
   Future<void> checkpoint(DateTime mark) async {
@@ -895,14 +620,11 @@ Future<bool> headlessBackfillWith({
         : RecentFirst(
             since: scanStart.subtract(recentFirstWindow),
             checkedThrough: since),
-    stopOffering: stopOffering,
-    onScanEnded: tally == null ? null : () => tally.scanEnded = true,
     onOffer: (_) async {
       photoOffered?.call();
       await recorder?.offered();
     },
     onOutcome: (photo, o, safeFrontier) async {
-      tally?.outcome(o, takenAt: photo.capture?.createDate);
       await recorder?.processed(
           saved: o.kind == PhotoOutcomeKind.saved ||
               o.kind == PhotoOutcomeKind.leftoverApplied,
@@ -1043,18 +765,12 @@ String mealCardBody(AppLocalizations l, PhotoOutcome o) {
 /// How a scan that ran to the end of [headlessBackfillWith] stopped, for
 /// the diagnostics record. The budget first (photos are waiting), then a
 /// pause this run armed (the rest were released), then a scan that died or
-/// listed nothing because the app may not read the library. A run whose
-/// photos stopped because Chopstats came to the screen says so (review,
-/// 2026-11-28): it used to read "Used its time".
+/// listed nothing because the app may not read the library.
 Future<String> _stopReason(BackfillDrain drain,
     {required bool pausedNow,
     required bool listedNothing,
     Future<bool?> Function()? photoAccess}) async {
-  if (drain.cutShort) {
-    return drain.stoppedOffering
-        ? BackgroundStop.appOpened
-        : BackgroundStop.budget;
-  }
+  if (drain.cutShort) return BackgroundStop.budget;
   if (pausedNow) return BackgroundStop.paused;
   if (!drain.scanCompleted || listedNothing) {
     bool? access;
@@ -1087,60 +803,11 @@ Future<String> _stopReason(BackfillDrain drain,
 /// now survives a locked phone (MigratingKeyStore), and should a load
 /// still fail — say before the first unlock after a reboot — the row
 /// shows that iOS did run the task. The seams exist for that test.
-///
-/// workmanager's dispatcher calls this one and gets the run's ok, exactly
-/// as before 2026-11-28: [runBackgroundScan] has the run, and its summary.
 Future<bool> runHeadlessBackfill({
   bool? isIOS,
   Future<AppSettings> Function()? loadSettings,
   Future<SharedPreferences> Function()? loadPrefs,
   DateTime Function() clock = DateTime.now,
-}) async {
-  final summary = await runBackgroundScan(
-      isIOS: isIOS,
-      loadSettings: loadSettings,
-      loadPrefs: loadPrefs,
-      clock: clock);
-  final error = summary.error;
-  if (error != null) {
-    Error.throwWithStackTrace(error, summary.stackTrace ?? StackTrace.empty);
-  }
-  return summary.ok;
-}
-
-/// One background run ([runHeadlessBackfill] says what it does), and what
-/// it did ([BackgroundRunSummary]). Never throws: what the run threw is in
-/// the summary.
-///
-/// 2026-11-28, for the Check new photos action (intent_scan.dart):
-///  * [trigger] goes into the run's entry ([BackgroundTrigger]).
-///  * [offerBudget] and [runDeadline] are the run's limits, counted from
-///    its start; null: today's for the platform ([iosBackgroundBudget] and
-///    [iosRunDeadline], [androidBackgroundBudget] and
-///    [androidRunDeadline]).
-///  * [nativeLaunch]: when the run began natively, in
-///    [backgroundNativeLaunchPrefsKey]'s format, handed to this engine
-///    with its start, so another run's stamp in the store can never be
-///    taken for it. Null: the stamp in the store, as workmanager's runs
-///    have always read it.
-///  * [stopOffering]: once it says yes, no further photo is started
-///    ([drainBackfill]).
-///  * iOS only: a refresh run does nothing when another background run is
-///    going ([otherBackgroundRunGoing]), and says so
-///    ([refreshSkippedPrefsKey]); every run offers the photos just taken
-///    first ([iosRecentFirstWindow]); and it reads no photo while sharing
-///    with the AI service is stopped. Android's run is as it was.
-Future<BackgroundRunSummary> runBackgroundScan({
-  bool? isIOS,
-  Future<AppSettings> Function()? loadSettings,
-  Future<SharedPreferences> Function()? loadPrefs,
-  DateTime Function() clock = DateTime.now,
-  String trigger = BackgroundTrigger.refresh,
-  Duration? offerBudget,
-  Duration? runDeadline,
-  String? nativeLaunch,
-  bool Function()? stopOffering,
-  @visibleForTesting http.Client? client,
 }) async {
   // FIRST, before anything can decode a photo: this isolate is the
   // headless engine. On iOS its GPU is off for the whole run and a dart:ui
@@ -1152,47 +819,25 @@ Future<BackgroundRunSummary> runBackgroundScan({
   // engine boot came out of the grant too).
   final enteredDart = clock();
   final ios = isIOS ?? Platform.isIOS;
-  final SharedPreferences prefs;
-  try {
-    prefs = await (loadPrefs ?? SharedPreferences.getInstance)();
-  } catch (e, st) {
-    // Nothing can be recorded without the store; the dispatcher's answer
-    // is as it was (handleBackgroundTask turns a throw into success).
-    return BackgroundRunSummary(
-        ok: true, trigger: trigger, error: e, stackTrace: st);
-  }
+  final prefs = await (loadPrefs ?? SharedPreferences.getInstance)();
   final startedAt = ios
       ? backgroundRunStart(
-          nativeLaunch ?? prefs.getString(backgroundNativeLaunchPrefsKey),
-          enteredDart)
+          prefs.getString(backgroundNativeLaunchPrefsKey), enteredDart)
       : enteredDart;
-  // An iOS refresh run that comes second does nothing, and writes nothing
-  // of the other run's: no launch stamp, no entry (2026-11-28). It says it
-  // is over, for the action's runner. The action's runs are one at a time
-  // already (HeadlessScanRunner.swift; otherBackgroundRunGoing says why
-  // they do not ask).
-  if (ios &&
-      trigger == BackgroundTrigger.refresh &&
-      await otherBackgroundRunGoing(prefs, now: clock())) {
-    await noteRefreshSkipped(prefs, clock());
-    return BackgroundRunSummary(ok: true, trigger: trigger, overlapped: true);
-  }
   await recordBackgroundLaunch(prefs, clock);
   // This run's diagnostics entry, rewritten at every step so a run iOS
   // kills still shows how far it got (background_runs.dart).
   final recorder = BackgroundRunRecorder(prefs,
-      platform: ios ? 'ios' : 'android', clock: clock, trigger: trigger);
+      platform: ios ? 'ios' : 'android', clock: clock);
   await recorder.begin(
       watermarkBefore:
           readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey)),
       bootLead: enteredDart.difference(startedAt));
-  final deadline =
-      runDeadline ?? (ios ? iosRunDeadline : androidRunDeadline);
+  final runDeadline = ios ? iosRunDeadline : androidRunDeadline;
   final inFlight = RunInFlight(
-      deadline: startedAt.add(deadline),
+      deadline: startedAt.add(runDeadline),
       window: ios ? slowPhotoWindow : androidSlowPhotoWindow,
-      clock: clock,
-      client: client);
+      clock: clock);
   inFlight.recorder = recorder;
   final run = _runAfterLaunch(
       ios: ios,
@@ -1200,29 +845,14 @@ Future<BackgroundRunSummary> runBackgroundScan({
       recorder: recorder,
       startedAt: startedAt,
       inFlight: inFlight,
-      loadSettings: loadSettings,
-      offerBudget:
-          offerBudget ?? (ios ? iosBackgroundBudget : androidBackgroundBudget),
-      runDeadline: deadline,
-      stopOffering: stopOffering);
+      loadSettings: loadSettings);
   // The whole run ends in its time, whatever it is stuck on: inside iOS's
   // grant, and before WorkManager's 10-minute stop on Android.
-  try {
-    final ok = await finishWithinGrant(run,
-        left: startedAt.add(deadline).difference(clock()),
-        recorder: recorder,
-        abandon: ios ? inFlight.abandon : inFlight.endAtDeadline,
-        abandonLimit: ios ? iosAbandonLimit : androidDeadlineWrapUp);
-    return inFlight.tally
-        .summary(ok: ok, record: recorder.current, trigger: trigger);
-  } catch (e, st) {
-    return inFlight.tally.summary(
-        ok: true,
-        record: recorder.current,
-        trigger: trigger,
-        error: e,
-        stackTrace: st);
-  }
+  return finishWithinGrant(run,
+      left: startedAt.add(runDeadline).difference(clock()),
+      recorder: recorder,
+      abandon: ios ? inFlight.abandon : inFlight.endAtDeadline,
+      abandonLimit: ios ? iosAbandonLimit : androidDeadlineWrapUp);
 }
 
 /// How long iOS's deadline waits for the photo in flight to be released
@@ -1293,10 +923,6 @@ class RunInFlight {
   /// its settings and notifier: Android's deadline runs it
   /// ([endAtDeadline]).
   Future<void> Function()? rearm;
-
-  /// What the run has done so far, for its summary: kept here so a run its
-  /// deadline ends still has it ([runBackgroundScan]).
-  final RunTally tally = RunTally();
 
   /// Android's end at [androidRunDeadline]: the photo in flight released
   /// ([abandon]), then the summary re-armed — the run's own re-arm sits at
@@ -1407,10 +1033,7 @@ Future<bool> _runAfterLaunch({
   required BackgroundRunRecorder recorder,
   required DateTime startedAt,
   required RunInFlight inFlight,
-  required Duration offerBudget,
-  required Duration runDeadline,
   Future<AppSettings> Function()? loadSettings,
-  bool Function()? stopOffering,
 }) async {
   final AppSettings settings;
   try {
@@ -1492,11 +1115,7 @@ Future<bool> _runAfterLaunch({
           // run reads them as it always did (LibraryPhotoIntake
           // .scanSkipsLogged says why).
           scanSkipsLogged: ios,
-          onScanSkippedLogged: recorder.alreadyLogged,
-          // The summary's photos still waiting: those taken after the
-          // watermark that have no verdict yet (iOS's recent pass reports
-          // them; RunTally says why only those).
-          onScanWaiting: inFlight.tally.waitingNow),
+          onScanSkippedLogged: recorder.alreadyLogged),
       pipeline: () async => inFlight.pipeline = PhotoPipeline(
           dao: await createMealsDao(),
           // A meal saved, or cut for leftovers: the open app, if there is
@@ -1534,7 +1153,7 @@ Future<bool> _runAfterLaunch({
         await notifier.init(); // idempotent; deferred until a card exists
         await notifier.showMealCard(title, body, payload: payload);
       },
-      budget: offerBudget,
+      budget: ios ? iosBackgroundBudget : androidBackgroundBudget,
       startedAt: startedAt,
       finishBy: inFlight.deadline,
       photoOffered: inFlight.offered,
@@ -1546,8 +1165,6 @@ Future<bool> _runAfterLaunch({
       // while sharing with the AI service is stopped. Android: neither.
       recentFirstWindow: ios ? iosRecentFirstWindow : null,
       stopWithoutConsent: ios,
-      stopOffering: stopOffering,
-      tally: inFlight.tally,
     );
   } catch (e) {
     // A throw the scan did not contain (the database would not open, say):
@@ -1566,7 +1183,7 @@ Future<bool> _runAfterLaunch({
       await BackupCoordinator.runHeadless(
           dao: await createMealsDao(),
           prefs: prefs,
-          left: startedAt.add(runDeadline).difference(DateTime.now()),
+          left: startedAt.add(iosRunDeadline).difference(DateTime.now()),
           tempDir: getTemporaryDirectory);
     } catch (_) {
       // The next run or the app's own triggers back up instead.

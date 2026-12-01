@@ -506,7 +506,7 @@ void main() {
       expect(safes, everyElement(isNull));
     });
 
-    // Third review of the Check new photos PR, 2026-11-28: creation dates
+    // Third review of PR #120, 2026-11-28: creation dates
     // have whole seconds, so two photos taken in the same second share one.
     // The frontier stood on that second once the first was covered, though
     // the second was then left for a retry; an iOS background run with the

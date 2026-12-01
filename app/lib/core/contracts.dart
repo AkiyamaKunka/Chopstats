@@ -1033,10 +1033,9 @@ class CaptureMeta {
 /// The iOS background run's first pass ([PhotoIntake.backfillScan]
 /// recentFirst, 2026-11-28). On 2026-11-27 a noon photo waited behind the
 /// rest of the window, oldest first, while each background turn had time
-/// for about one photo. A run started by the Check new photos action
-/// right after the Camera closes (and every other iOS run) now offers the
-/// photo just taken ahead of the rest of the window, behind only the same
-/// day's photos not checked yet that the scan lists (1, below).
+/// for about one photo. Every iOS background run now offers the photo
+/// just taken ahead of the rest of the window, behind only the same day's
+/// photos not checked yet that the scan lists (1, below).
 ///
 /// The recent photos are those taken at or after [since] and after
 /// [checkedThrough], that this session has not handled. Without any, there
@@ -1048,9 +1047,9 @@ class CaptureMeta {
 ///     check compares a photo with the meals eaten before it on its own
 ///     day (and, before 04:00, the day before), so a meal photo the scan
 ///     has not checked yet goes before its leftovers photo, however much
-///     older it is. In the run after each Camera close that is the recent
-///     photos alone: the earlier ones were checked by the runs before, and
-///     the watermark is past them;
+///     older it is. When the runs before kept up, that is the recent
+///     photos alone: the earlier ones were checked by those runs, and the
+///     watermark is past them;
 ///  2. then the recent screenshots (2026-11-28, #116's rule: a day's
 ///     other photos before its screenshots).
 /// Everything else the scan lists, and anything the pass left, comes in
@@ -1069,11 +1068,11 @@ class CaptureMeta {
 /// which no watermark scan lists. Listed, the photos of the hour behind
 /// the watermark came after the photo just taken and met a budget its
 /// model call (13.5 s on the own server) had used up. Left unread, they
-/// held the watermark where it was: with a new photo at every Camera
-/// close it stayed there all day, and each run read more of the day's
-/// photos again ahead of the photo just taken, until that photo's model
-/// call no longer fitted in the run. (Re-reading that hour first, for at
-/// most 3 s, needed a rule for each way it went wrong.)
+/// held the watermark where it was: with a new photo before every run it
+/// stayed there all day, and each run read more of the day's photos again
+/// ahead of the photo just taken, until that photo's model call no longer
+/// fitted in the run. (Re-reading that hour first, for at most 3 s,
+/// needed a rule for each way it went wrong.)
 ///
 /// So a meal photo that reached the library late, dated at or before the
 /// watermark, is not in 1: it is checked after the photo just taken, by
