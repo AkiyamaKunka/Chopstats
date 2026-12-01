@@ -528,6 +528,12 @@ abstract class AppLocalizations {
   /// **'Meta glasses photos'**
   String get settingsRowWatchGlasses;
 
+  /// Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test).
+  ///
+  /// In en, this message translates to:
+  /// **'Skip near-copy photos'**
+  String get settingsRowSkipNearCopies;
+
   /// No description provided for @watcherDisclosureTitle.
   ///
   /// In en, this message translates to:
@@ -3209,6 +3215,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add item'**
   String get editorAddItem;
+
+  /// Edit meal, after the items: how many photos taken within minutes of this meal's photo looked the same and were neither sent nor counted (the near-copy rule, Settings > Photos > settingsRowSkipNearCopies). The editorSimilarLogSeparately button follows.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{+1 similar photo, not counted} other{+{count} similar photos, not counted}}'**
+  String editorSimilarPhotos(int count);
+
+  /// Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own.
+  ///
+  /// In en, this message translates to:
+  /// **'Log as a separate meal'**
+  String get editorSimilarLogSeparately;
 
   /// No description provided for @editorAdd.
   ///

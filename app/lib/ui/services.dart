@@ -27,6 +27,7 @@ import 'meal_reveal.dart' show MealReveals;
 import 'meal_thumbs.dart';
 import 'photo_pipeline.dart';
 import 'restaurant_assist_controls.dart';
+import 'similar_photos.dart' show SimilarPhotos;
 
 /// The settings surface the UI needs (spec §8 knobs the user edits).
 /// di.dart adapts the concrete AppSettings onto this; tests use in-memory
@@ -113,6 +114,9 @@ abstract class SettingsStore {
   /// The 'Meta glasses photos' switch (AppSettings.watchGlasses; default
   /// on, off on Android: AppSettings.defaultWatchGlasses).
   bool get watchGlasses;
+
+  /// Skip near-copy photos (AppSettings.skipNearCopies; default on).
+  bool get skipNearCopies;
   String get dietaryProfile; // spec §1.3 photo-prompt appendix
 
   /// Base URL of the user's own server (AiProvider.server); '' when unset.
@@ -233,6 +237,7 @@ abstract class SettingsStore {
     bool? watcherEnabled,
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
+    bool? skipNearCopies,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -513,6 +518,11 @@ class UiServices {
   final PhotoScanStatus? photoScanStatus;
   final Future<void> Function()? retryPhotoScan;
 
+  /// Edit meal's "+1 similar photo, not counted" and Log as a separate
+  /// meal (the near-copy rule, similar_photos.dart). Null in the Google
+  /// Play build, which reads no photo library, and in most tests: none.
+  final SimilarPhotos? similarPhotos;
+
   const UiServices({
     required this.dao,
     required this.analyzer,
@@ -555,5 +565,6 @@ class UiServices {
     this.mealReveals,
     this.photoScanStatus,
     this.retryPhotoScan,
+    this.similarPhotos,
   });
 }

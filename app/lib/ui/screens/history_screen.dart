@@ -20,6 +20,7 @@ import '../widgets/grouped.dart';
 import '../widgets/macro_chart.dart';
 import '../widgets/states.dart';
 import 'day_detail_screen.dart';
+import '../similar_photos.dart' show SimilarPhotos;
 
 class HistoryScreen extends StatefulWidget {
   final MealsDao dao;
@@ -52,7 +53,12 @@ class HistoryScreen extends StatefulWidget {
       this.restaurantAssist,
       this.settings,
       this.noteCorrector,
+      this.similarPhotos,
       this.clock});
+
+  /// Handed to Day detail's editor: the meal's near-copies
+  /// (similar_photos.dart); null shows none.
+  final SimilarPhotos? similarPhotos;
 
   @override
   State<HistoryScreen> createState() => HistoryScreenState();
@@ -119,6 +125,7 @@ class HistoryScreenState extends State<HistoryScreen> {
               restaurantAssist: widget.restaurantAssist,
               settings: widget.settings,
               noteCorrector: widget.noteCorrector,
+              similarPhotos: widget.similarPhotos,
               revealMealId: revealMealId),
     ));
     // Same reason for the signal: today's meals edited from here must

@@ -217,8 +217,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// todayScanCheckingValue, todayScanDone, todayScanWaiting,
 /// todayScanWaitingReason); and Recent background scans' line for an
 /// iPhone scan not run while sharing with the AI service is stopped
-/// (diagBgStopNoConsent, 2026-11-28).
-const _keyCount = 1030;
+/// (diagBgStopNoConsent, 2026-11-28); and the duplicate photos lane's 3
+/// (2026-11-30): Settings' Skip near-copy photos
+/// (settingsRowSkipNearCopies), and Edit meal's similar photos not counted
+/// and its Log as a separate meal (editorSimilarPhotos,
+/// editorSimilarLogSeparately).
+const _keyCount = 1033;
 
 Directory _appRoot() {
   var dir = Directory.current;

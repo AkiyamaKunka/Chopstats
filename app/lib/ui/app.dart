@@ -1154,6 +1154,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 noteCorrector: noteCorrectorOf(s.executor),
                 scanStatus: s.photoScanStatus,
                 onRetryScan: s.retryPhotoScan,
+                similarPhotos: s.similarPhotos,
                 usual: s.usualFoods),
             HistoryScreen(
                 key: _historyKey,
@@ -1162,6 +1163,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 mealInUse: s.mealInUse,
                 restaurantAssist: s.restaurantAssist,
                 settings: s.settings,
+                similarPhotos: s.similarPhotos,
                 noteCorrector: noteCorrectorOf(s.executor)),
             BodyScreen(key: _bodyKey, dao: s.dao, settings: s.settings),
             SettingsScreen(

@@ -25,6 +25,7 @@ import '../widgets/grouped.dart' show GroupedCard;
 import '../widgets/meal_parts.dart';
 import '../widgets/reveal_highlight.dart';
 import '../widgets/states.dart';
+import '../similar_photos.dart' show SimilarPhotos;
 
 class DayDetailScreen extends StatefulWidget {
   const DayDetailScreen({
@@ -38,7 +39,12 @@ class DayDetailScreen extends StatefulWidget {
     this.settings,
     this.noteCorrector,
     this.revealMealId,
+    this.similarPhotos,
   });
+
+  /// Handed to the editor: the meal's near-copies (similar_photos.dart);
+  /// null shows none.
+  final SimilarPhotos? similarPhotos;
 
   final MealsDao dao;
   final String date; // YYYY-MM-DD
@@ -125,6 +131,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         settings: widget.settings,
         noteCorrector: widget.noteCorrector,
         mealsChanged: mealsChangedSignal,
+        similarPhotos: widget.similarPhotos,
       ),
     ));
     if (saved == true) {

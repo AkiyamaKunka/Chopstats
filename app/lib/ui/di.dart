@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/contracts.dart';
+import '../core/near_copy.dart' show NearCopyStore;
 import '../data/meals_dao_impl.dart';
 import '../l10n/app_localizations.dart' show AppLocalizations;
 import '../services/analysis_keep_alive.dart';
@@ -62,7 +63,7 @@ import '../services/usual/usual_foods.dart';
 import 'coach_strings.dart';
 import '../services/settings/app_language_sync.dart';
 import '../services/settings/app_settings.dart';
-import 'ai_consent.dart' show SharedPhotoConsentGate;
+import 'ai_consent.dart' show SharedPhotoConsentGate, ensureAiConsent;
 import 'background_glue.dart';
 import 'migrations.dart';
 import 'outcome_text.dart'
@@ -76,6 +77,7 @@ import 'play_channel.dart';
 import 'refresh_signal.dart';
 import 'restaurant_assist_controls.dart';
 import 'services.dart';
+import 'similar_photos.dart';
 
 /// Singleton wiring of the workflow-fixed factories, in the spec'd startup
 /// order: settings → dao → reclaimStaleProcessing (spec §2.3 launch sweep)
@@ -335,6 +337,7 @@ class AppServices {
             notify: notify,
             reveals: Platform.isAndroid ? mealReveals : null,
             notifyView: notifyView);
+    final photoLibrary = PhotoManagerLibrary();
     final pipeline = PhotoPipeline(
         dao: dao,
         analyzer: analyzer,
@@ -385,6 +388,11 @@ class AppServices {
         // the on-device food check before any glasses photo is uploaded.
         includeGlasses: () => settings.watchGlasses,
         foodCheck: Platform.isIOS ? foodScoreViaImageIO : null,
+        // A photo that looks like one taken minutes before or after it is
+        // not sent while that one has a verdict or waits for one, in this
+        // engine or the background run (core/near_copy.dart). Not in the
+        // Play build, which reads no photo library.
+        nearCopies: nearCopyGuardFor(settings, dao, photoLibrary),
         glassesCheckLog: recordGlassesCheckLocally);
     // Android 13+: the first meal saved with the app in front is the moment
     // to ask for the notification permission, once — while the summary or
@@ -399,8 +407,6 @@ class AppServices {
     // Held by the editor, a leftover selection and a pending fix-meal
     // request (design R6a); app engine only — background_glue builds none.
     final mealInUse = MealInUseRegistry();
-
-    final photoLibrary = PhotoManagerLibrary();
 
     // The restaurant assist's mode, 'Use photo location' and consent, read
     // fresh from the real settings: MealAssist decides with it, and usual
@@ -601,6 +607,11 @@ class AppServices {
               // Design G3: the switch the pipeline reads, live, and the
               // albums: a glasses photo kept out of automatic intake is not
               // "never scanned", and Log all never sends it.
+              // A near-copy is counted as the photo it copies is: a logged
+              // meal's is that meal's, not "not food" (core/near_copy.dart).
+              nearCopyOriginalOf: dao is NearCopyStore
+                  ? (dao as NearCopyStore).nearCopyOriginalOf
+                  : null,
               includeGlasses: () => settings.watchGlasses,
               metaAlbumIds: albumChanges == null
                   ? null
@@ -684,6 +695,18 @@ class AppServices {
       // build, which scans nothing (core/app_channel.dart).
       photoScanStatus: photoLibraryInBuild ? scanStatus : null,
       retryPhotoScan: photoLibraryInBuild ? retryPhotoScan : null,
+      // Edit meal's near-copies and Log as a separate meal: through the
+      // pipeline's FIFO as a picked photo, after the checks a pick passes.
+      // Not in the Play build, which reads no photo library.
+      similarPhotos: photoLibraryInBuild && dao is NearCopyStore
+          ? SimilarPhotos(
+              store: dao as NearCopyStore,
+              library: photoLibrary,
+              process: pipeline.enqueue,
+              canAnalyze: () => store.canAnalyze,
+              ensureConsent: (context) => ensureAiConsent(context, store),
+              announce: announce)
+          : null,
     );
     pipeline.bind(photoIntake); // automated watch (deliberate=false)
     // Share sheet (deliberate), each photo held until its AI recipient is
@@ -871,6 +894,8 @@ class _AppSettingsStore implements SettingsStore {
   @override
   bool get watchGlasses => _s.watchGlasses;
   @override
+  bool get skipNearCopies => _s.skipNearCopies;
+  @override
   String get dietaryProfile => _s.dietaryProfile ?? '';
   @override
   String get serverBaseUrl => _s.serverBaseUrl;
@@ -949,6 +974,7 @@ class _AppSettingsStore implements SettingsStore {
     bool? watcherEnabled,
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
+    bool? skipNearCopies,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -1030,6 +1056,7 @@ class _AppSettingsStore implements SettingsStore {
       await _s.setWatcherDisclosureSeen(watcherDisclosureSeen);
     }
     if (watchGlasses != null) await _s.setWatchGlasses(watchGlasses);
+    if (skipNearCopies != null) await _s.setSkipNearCopies(skipNearCopies);
     if (dietaryProfile != null) await _s.setDietaryProfile(dietaryProfile);
     if (serverBaseUrl != null) await _s.setServerBaseUrl(serverBaseUrl);
     if (serverBackend != null) await _s.setServerBackend(serverBackend);

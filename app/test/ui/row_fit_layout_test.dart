@@ -312,6 +312,29 @@ void main() {
           expect(tester.takeException(), isNull);
         });
 
+        // The near-copy switch (2026-11-30) shares its line with a Switch
+        // too: 'Skip near-copies of a photo' was cut here in English.
+        testWidgets('the Skip near-copy photos switch row, $lang at $width pt',
+            (tester) async {
+          _phone(tester, width);
+          await tester.pumpWidget(_app(
+              Locale(lang),
+              SettingsScreen(
+                settings: FakeSettings(apiKey: 'k'),
+                analyzer: FakeAnalyzer(),
+                dao: FakeDao(),
+                requestPhotoPermission: () async => true,
+              ),
+              theme: iphoneTheme));
+          await tester.pumpAndSettle();
+          final row = find.byKey(const Key('skipNearCopiesRow'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          expect(_ellipsised(tester, row), isEmpty,
+              reason: 'the near-copy switch title must read in full');
+          expect(tester.takeException(), isNull);
+        });
+
         // Design R7a: the Restaurant nutrition rows. The mode row's title
         // sits beside its value (Off / When unsure / Always), so the English
         // title is the short 'Lookups' ('Nutrition lookup' was cut beside

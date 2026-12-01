@@ -272,6 +272,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsRowWatchGlasses => '包括 Meta 眼镜拍的照片';
 
   @override
+  String get settingsRowSkipNearCopies => '跳过几乎相同的照片';
+
+  @override
   String get watcherDisclosureTitle => '照片会发送给 AI 服务';
 
   @override
@@ -1848,6 +1851,19 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorAddItem => '添加食物';
+
+  @override
+  String editorSimilarPhotos(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '另有 $count 张相似照片，未计入',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get editorSimilarLogSeparately => '单独记为一餐';
 
   @override
   String get editorAdd => '添加';

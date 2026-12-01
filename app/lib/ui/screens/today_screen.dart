@@ -40,6 +40,7 @@ import 'meal_editor_screen.dart';
 import '../large_text.dart';
 import '../theme/tokens.dart';
 import '../widgets/states.dart';
+import '../similar_photos.dart' show SimilarPhotos;
 
 class TodayScreen extends StatefulWidget {
   final MealsDao dao;
@@ -84,6 +85,9 @@ class TodayScreen extends StatefulWidget {
   /// That row's Retry: starts the catch-up again and completes when it is
   /// over. Null shows no Retry.
   final Future<void> Function()? onRetryScan;
+
+  /// Edit meal's near-copies (similar_photos.dart); null shows none.
+  final SimilarPhotos? similarPhotos;
   const TodayScreen(
       {super.key,
       required this.dao,
@@ -96,7 +100,8 @@ class TodayScreen extends StatefulWidget {
       this.usual,
       this.now,
       this.scanStatus,
-      this.onRetryScan});
+      this.onRetryScan,
+      this.similarPhotos});
 
   @override
   State<TodayScreen> createState() => TodayScreenState();
@@ -330,6 +335,7 @@ class TodayScreenState extends State<TodayScreen>
           noteCorrector: widget.noteCorrector,
           usual: widget.usual,
           mealsChanged: mealsChangedSignal,
+          similarPhotos: widget.similarPhotos,
           now: widget.now),
     ));
     widget.thumbs?.evict(meal.id); // deleted/re-dated: cache must not lie

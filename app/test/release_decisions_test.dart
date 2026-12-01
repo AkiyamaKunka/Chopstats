@@ -215,7 +215,7 @@ bool _githubTagMatches(String pattern, String tag) {
 /// "Effective date:" line must say the same. Whoever merges a branch that
 /// changes the policy sets both to the merge date (docs/RELEASING.md § 6.8);
 /// this pin can only check that they agree, not that the date is new.
-const kPolicyEffectiveDate = '2026-11-24';
+const kPolicyEffectiveDate = '2026-11-30';
 
 /// x.y.z against x.y.z, number by number (1.10.0 is above 1.9.0).
 int _compareVersions(String a, String b) {
@@ -858,7 +858,13 @@ void main() {
       // on a later day, set both to that day too. The Edit meal note
       // (feat/meal-note-correction, 2026-11-24) changed it again: what a
       // note sends and that the notes are kept with the meal; it merges
-      // after the 1.8.0 prep, so set both to its merge day then.
+      // after the 1.8.0 prep, so set both to its merge day then. The
+      // duplicate photos lane (feat/duplicate-photos, #125, 2026-11-30)
+      // changed it again: near-copies taken within 3 minutes are normally
+      // sent once, what is kept on the phone to recognize them (45 days, no
+      // picture), what the comparison reads and the switch that turns it
+      // off, in both halves; if it merges on a later day, set both to that
+      // day too.
       expect(
           RegExp(r'^Effective date: (\S+)$', multiLine: true)
               .allMatches(policy)

@@ -67,6 +67,7 @@ import '../../core/coerce.dart'
     show addCalendarDays, finiteAnalysis, isFoodTruthy, normalizeImageHash;
 import '../../core/contracts.dart';
 import '../../core/meal_correction.dart';
+import '../../core/near_copy.dart' show NearCopyPhoto;
 import '../../core/restaurant_assist_logic.dart'
     show acceptAssistSuggestion, dropAssistClaims, normalizeSourceUrl;
 import '../../services/assist/meal_assist.dart'
@@ -94,9 +95,11 @@ import '../large_text.dart';
 import '../unit_text.dart';
 import '../meal_edit_logic.dart';
 import '../meal_in_use.dart';
+import '../photo_pipeline.dart' show unannouncedOutcome;
 import '../provider_names.dart' show providerDisplayLabel;
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore, serverKeyForOtherAddress;
+import '../similar_photos.dart';
 import '../widgets/assist_source_card.dart';
 import '../widgets/chain_picker_sheet.dart';
 import '../widgets/glasses_badge.dart';
@@ -133,9 +136,15 @@ class MealEditorScreen extends StatefulWidget {
     this.usual,
     this.mealsChanged,
     this.noteCorrector,
+    this.similarPhotos,
   });
 
   final MealsDao dao;
+
+  /// The photos recorded as near-copies of this meal's photo, and Log as a
+  /// separate meal (similar_photos.dart; a stored meal only). Null shows
+  /// none (a new meal, tests, the Play build).
+  final SimilarPhotos? similarPhotos;
 
   /// Correct with a note (a stored meal with [settings]): sends the note
   /// with the meal as the form shows it. Null shows no note (a new meal,
@@ -333,6 +342,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   double _lastBottomInset = 0;
   bool _noteRevealScheduled = false;
 
+  /// This meal's near-copies ([MealEditorScreen.similarPhotos]), oldest
+  /// first, and whether one is being logged as a separate meal now.
+  List<NearCopyPhoto> _similar = const [];
+  bool _loggingSimilar = false;
+
   @override
   void initState() {
     super.initState();
@@ -409,7 +423,82 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         seen(meal.id).then((_) {}, onError: (Object _) {});
       }
       _refreshUsual();
+      _readSimilar();
     }
+  }
+
+  /// Reads this meal's near-copies again ([_similar]). Never throws.
+  Future<void> _readSimilar() async {
+    final similar = widget.similarPhotos;
+    final meal = _meal;
+    if (similar == null || meal == null) return;
+    final found = await similar.of(meal.id);
+    if (!mounted) return;
+    setState(() => _similar = found);
+  }
+
+  /// Log as a separate meal: the oldest near-copy goes through the photo
+  /// pipeline as a photo the user picked (similar_photos.dart), after the
+  /// checks every pick passes: an analysis that can succeed now, and the AI
+  /// consent for the recipient. Its verdict is said the way a picked
+  /// photo's is; the list is read again after it.
+  Future<void> _logSimilar() async {
+    final similar = widget.similarPhotos;
+    if (similar == null || _similar.isEmpty || _loggingSimilar) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
+    // Nothing is reserved while no analysis can succeed: a reclaimed
+    // 'skipped' row released again would be deleted (coverage_screen.dart).
+    if (!similar.canAnalyze()) {
+      messenger.showSnackBar(SnackBar(content: Text(l.covNoAnalysis)));
+      return;
+    }
+    if (!await similar.ensureConsent(context)) return;
+    if (!mounted) return;
+    setState(() => _loggingSimilar = true);
+    try {
+      final photo = await similar.load(_similar.first);
+      if (photo == null) {
+        messenger.showSnackBar(SnackBar(content: Text(l.covPhotoUnreadable)));
+        return;
+      }
+      final outcome = await similar.process(photo);
+      final say = unannouncedOutcome(outcome, picked: true);
+      if (say != null) similar.announce?.call(say);
+    } catch (_) {
+      // The pipeline never throws; a load that did leaves the photo as it
+      // was, a near-copy.
+    } finally {
+      if (mounted) setState(() => _loggingSimilar = false);
+      await _readSimilar();
+    }
+  }
+
+  /// "+1 similar photo, not counted" and Log as a separate meal.
+  Widget _similarSection(ThemeData theme) {
+    final l = context.l10n;
+    return Padding(
+      key: const Key('editorSimilarPhotos'),
+      padding: const EdgeInsets.only(top: 16),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          Text(l.editorSimilarPhotos(_similar.length),
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          TextButton.icon(
+            key: const Key('editorLogSimilar'),
+            onPressed: _loggingSimilar || _saving ? null : _logSimilar,
+            icon: _loggingSimilar
+                ? const SmallSpinner(size: 16)
+                : const Icon(Icons.add_photo_alternate_outlined, size: 18),
+            label: Text(l.editorSimilarLogSeparately),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -2394,6 +2483,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 label: Text(context.l10n.editorAddItem),
               ),
             ),
+            // The photos recorded as near-copies of this meal's photo
+            // (core/near_copy.dart), after the meal's own numbers.
+            if (_similar.isNotEmpty) _similarSection(theme),
             // Last, inside the Save button's clearance: the description stays
             // the first field and the meal's own numbers first on screen.
             if (_noteOffered) ..._noteSection(theme),

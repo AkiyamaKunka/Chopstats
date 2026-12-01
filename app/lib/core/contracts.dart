@@ -246,7 +246,8 @@ abstract class MealsDao {
   /// failed (the user-visible retry: a deliberate add, or Photo Coverage
   /// for a photo in the library, outside the Play build). Automatic rows
   /// are released only once stale, since the background run may still own
-  /// them.
+  /// them. The near-copy rule's rows past their 45 days go too
+  /// (core/near_copy.dart nearCopyKeep), whatever its switch says.
   Future<void> reclaimStaleProcessing();
 
   /// Forget every verdict from [source] that did not become a meal
@@ -717,13 +718,37 @@ class IntakePhoto {
   /// Not a photo: the files of share [shareDelivery] that gave none
   /// ([IntakePhoto.refusedNote]). Null for every photo.
   final RefusedShareFiles? refused;
+
+  /// The library marks it as a screenshot (photo_library.dart
+  /// isScreenshotAsset), as the camera-roll scans read it. The near-copy
+  /// rule (core/near_copy.dart) leaves such a photo out: it is compared
+  /// with nothing and gets no row, so it is never held back as a near-copy
+  /// of a camera photo, two order confirmations of one app (which look
+  /// alike whatever they say) are both sent, and no later photo is
+  /// compared with it. False where the intake did not look (picked in the
+  /// app, Photo Coverage, shared, tests). A screenshot picked from the
+  /// app's grid (di.dart loadOriginal) or analyzed again from Photo
+  /// Coverage then gets its row like any picked photo, and an automatic
+  /// photo taken within minutes of it is compared with it. A shared one,
+  /// or one chosen in Android's system picker, has no library id
+  /// ([assetId] is '') and gets no row, like every photo without one.
+  final bool screenshot;
+
+  /// The user asked for this photo to be logged as a meal of its own (Edit
+  /// meal's Log as a separate meal, ui/similar_photos.dart): it is sent
+  /// with no meals of the day for the leftover check. Its own original,
+  /// seconds older, was one of them, and a confident leftover reply cut
+  /// that meal instead of logging a second one (review, 2026-11-30).
+  final bool separateMeal;
   const IntakePhoto(this.bytes, this.assetId, this.fileName,
       {this.capturedAt,
       this.deliberate = false,
       this.capture,
       this.glassesQuota,
       this.shareDelivery,
-      this.onSettled})
+      this.onSettled,
+      this.screenshot = false,
+      this.separateMeal = false})
       : refused = null;
 
   /// The share intake's note on share [shareDelivery]'s files that gave no
@@ -742,7 +767,9 @@ class IntakePhoto {
         deliberate = false,
         capture = null,
         glassesQuota = null,
-        onSettled = null;
+        onSettled = null,
+        screenshot = false,
+        separateMeal = false;
 }
 
 /// Why a shared file gave no photo: share intake's own checks (an
