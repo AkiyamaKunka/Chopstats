@@ -1010,6 +1010,83 @@ class CaptureMeta {
           importPassAt: importPassAt ?? this.importPassAt);
 }
 
+/// The iOS background run's first pass ([PhotoIntake.backfillScan]
+/// recentFirst, 2026-11-28). On 2026-11-27 a noon photo waited behind the
+/// rest of the window, oldest first, while each background turn had time
+/// for about one photo. Every iOS background run now offers the photo
+/// just taken ahead of the rest of the window, behind only the same day's
+/// photos not checked yet that the scan lists (1, below).
+///
+/// The recent photos are those taken at or after [since] and after
+/// [checkedThrough], that this session has not handled. Without any, there
+/// is no such pass, and the scan lists and reads its whole window oldest
+/// first, as before. With some, the pass offers, in shooting order:
+///  1. every photo that is not a screenshot, taken after [checkedThrough]
+///     and no earlier than the start of the oldest recent photo's day (the
+///     day before, for one taken before 04:00): the automatic leftover
+///     check compares a photo with the meals eaten before it on its own
+///     day (and, before 04:00, the day before), so a meal photo the scan
+///     has not checked yet goes before its leftovers photo, however much
+///     older it is. When the runs before kept up, that is the recent
+///     photos alone: the earlier ones were checked by those runs, and the
+///     watermark is past them;
+///  2. then the recent screenshots (2026-11-28, #116's rule: a day's
+///     other photos before its screenshots).
+/// Everything else the scan lists, and anything the pass left, comes in
+/// the usual oldest-first pass, which alone reports frontiers.
+///
+/// With a recent photo, and the library's change history started (the
+/// late-import cursor's document is there), the scan does not list the
+/// photos taken at or before [checkedThrough] (third review, 2026-11-28).
+/// Each of them was done with when the watermark passed it, or reached the
+/// library since: a Meta glasses import, iCloud from another device,
+/// AirDrop. (Done with: the frontier rule counts a second only once every
+/// photo taken in it has a verdict, or was set aside without one: passed
+/// over after too many cut-offs, or a glasses photo while those are off.)
+/// The change history hands a late one to the late-import pass, whatever
+/// its date, as it hands over a late photo dated more than an hour back,
+/// which no watermark scan lists. Listed, the photos of the hour behind
+/// the watermark came after the photo just taken and met a budget its
+/// model call (13.5 s on the own server) had used up. Left unread, they
+/// held the watermark where it was: with a new photo before every run it
+/// stayed there all day, and each run read more of the day's photos again
+/// ahead of the photo just taken, until that photo's model call no longer
+/// fitted in the run. (Re-reading that hour first, for at most 3 s,
+/// needed a rule for each way it went wrong.)
+///
+/// So a meal photo that reached the library late, dated at or before the
+/// watermark, is not in 1: it is checked after the photo just taken, by
+/// the late-import pass, behind any older photo the carry still holds
+/// (oldest first, with the time a run has left after its scan, or in the
+/// open app), or by a later run with no recent photo while it is still in
+/// that run's window (fourth review, 2026-11-28). Leftovers photographed
+/// after such a meal and checked first, as the photo just taken, are
+/// logged as a meal of their own, as after a meal that exists only as a
+/// screenshot; the Leftovers flow repairs that. A photo edited in Photos,
+/// or re-dated there to a time at or before the watermark, is not an
+/// insert, so the change history does not hand it over: a run with a
+/// recent photo leaves it to a later run with none, while it is in that
+/// run's window, or to the app's catch-up over the whole window, which
+/// alone reads one dated more than an hour back.
+///
+/// Without the change history (iOS 15 has none; a cursor not started
+/// yet), the scan lists the hour behind the watermark as before: the last
+/// pass reads those photos if the run still has time, and one it leaves
+/// holds the watermark.
+class RecentFirst {
+  const RecentFirst({required this.since, this.checkedThrough});
+
+  /// The scan's start, less the window (ui/background_glue.dart
+  /// iosRecentFirstWindow).
+  final DateTime since;
+
+  /// The run's watermark: every photo taken at or before it was done with
+  /// (a verdict, or set aside without one: the frontier rule, above) but
+  /// one the library got late, so none of those is a recent photo. Null:
+  /// no watermark yet.
+  final DateTime? checkedThrough;
+}
+
 abstract class PhotoIntake {
   Stream<IntakePhoto> get photos;
 
@@ -1022,8 +1099,10 @@ abstract class PhotoIntake {
   ///
   /// [safeFrontier] is the watermark value that is safe to persist IF this
   /// photo terminates successfully: it is createDate-based, halts at any
-  /// transient failure earlier in the batch, and is null for the whole
-  /// scan when the window was truncated (unseen older tail). Consumers
+  /// transient failure earlier in the batch, stays before the photo's
+  /// second while another photo taken in that second comes next, and is
+  /// null for the whole scan when the window was truncated (unseen older
+  /// tail). Consumers
   /// checkpoint EXACTLY this value — deriving a watermark from the photo
   /// itself (e.g. filename dates) diverges from the createDate timebase
   /// the watermark filters on and skips photos permanently.
@@ -1040,8 +1119,10 @@ abstract class PhotoIntake {
   /// 30-minute cadence doesn't re-read the whole window's bytes every run.
   /// Returns the coverage FRONTIER: the newest createDate with everything
   /// at/before it terminally handled (a retryable release or transient read
-  /// failure halts it) — watermarks must never advance past it. Null =
-  /// nothing covered.
+  /// failure halts it) — watermarks must never advance past it. Photos
+  /// taken in the same second share a createDate: the frontier stands on
+  /// that second only once every one of them is handled. Null = nothing
+  /// covered.
   ///
   /// [shouldContinue] (the iOS background run's time budget) is asked
   /// before each photo's original bytes are read. False leaves that photo
@@ -1055,18 +1136,30 @@ abstract class PhotoIntake {
   /// for a truncated window. A throwing callback never stops the scan.
   ///
   /// [newestDayFirst] (the app's launch/resume catch-up): the photos of the
-  /// newest day not yet handled this session go first, in shooting order,
-  /// then the usual oldest-first pass. Each photo is offered at most once
-  /// per scan, and only the second pass reports frontiers, so coverage is
-  /// exactly as without it. A whole day, in order, because the automatic
-  /// leftover check compares a photo with the meals already logged on its
-  /// own day.
+  /// newest day not yet handled this session go first, in shooting order
+  /// (where the library marks screenshots, that day's other photos before
+  /// its screenshots, each group in shooting order), then the usual
+  /// oldest-first pass. Each photo is offered at most once per scan, and
+  /// only the last pass reports frontiers, so coverage is exactly as
+  /// without it. A whole day, in order, because the automatic leftover
+  /// check compares a photo with the meals already logged on its own day.
+  ///
+  /// [recentFirst] (every iOS background run, 2026-11-28): the photos taken
+  /// just before the scan go first, in shooting order, then the usual
+  /// oldest-first pass; see [RecentFirst] for which photos and why. Like
+  /// the newest-day pass it reports no frontier, each photo is offered at
+  /// most once per scan, and a photo that pass left unread is not asked
+  /// about again, so a caller's count of what its budget turned away counts
+  /// each photo once. With a recent photo and the library's change history
+  /// started, the scan lists only the photos taken after the watermark.
+  /// Null (Android, the app's own catch-up): no such pass.
   Future<DateTime?> backfillScan(
       {int lookbackDays,
       DateTime? since,
       bool Function()? shouldContinue,
       Future<void> Function(DateTime safeFrontier)? onCovered,
-      bool newestDayFirst});
+      bool newestDayFirst,
+      RecentFirst? recentFirst});
 
   /// Photos other apps added to the library LATE — keeping a capture date
   /// older than the scans' cutoffs, so neither the live watcher nor a

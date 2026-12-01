@@ -137,6 +137,40 @@ against the local database. The automatic path applies a leftover only when
 the model's confidence is at least 0.75. The manual Leftovers flow is the
 fallback and the repair path.
 
+The automatic path can only match a meal that is already logged when the
+leftovers photo is checked. Scans check photos in the order they were taken,
+with two exceptions. The app's catch-up (at launch and on a return to the app)
+starts with the newest day, and within that day checks screenshots after the
+other photos, so a short visit reaches a photographed meal sooner. And an
+iPhone background run first takes the photos of the last 15 minutes: with
+them, that day's camera photos not checked yet, in the order they were taken,
+then the recent screenshots, so a meal photo taken earlier that day still goes
+before its leftovers photo. Two kinds of meal are therefore checked after
+leftovers photographed later, which are then logged as a meal of their own
+and repaired with the Leftovers flow: a meal that exists only as a screenshot
+(an order confirmation), when both are checked in the same visit, and a meal
+photo that reached the library late with a time at or before the run's
+watermark (a glasses import, iCloud from another device, AirDrop), when the
+leftovers are the photo just taken.
+
+An iPhone background run with a photo of its last 15 minutes does not list
+the photos taken at or before its watermark once the app reads iOS's change
+history (iOS 16 and later). Each of them was checked when the watermark passed
+it (or set aside unchecked: a photo passed over after too many cut-offs, or a
+glasses photo while those are off), or reached the library later, and the
+change history hands such a photo to the pass for photos that reached the
+library late, whatever its date. So the run reads nothing for the hour behind
+its watermark, and the watermark follows each run however many photos that
+hour holds. The watermark counts a second only once every photo taken in that
+second was checked or set aside. The pass for late photos checks the photos it
+holds oldest first, with the time a run has left after its scan, or in the
+open app, so a late photo waits behind the older ones it holds. Without the
+change history (iOS 15), the run reads the hour behind its watermark after the
+recent photos if it still has time, and a photo it has no time for holds the
+watermark until a later run or the app checks it. A run with no photo of its
+last 15 minutes checks its whole window in the order the photos were taken,
+as before.
+
 ### Today and History
 
 Today compares the running total with a typical day, which is the median of
@@ -145,6 +179,16 @@ the previous 7 days, so under-logged days do not drag it down. History covers
 and does not vanish, so a broken watcher looks broken. The meal screen draws
 protein, carbs and fat as shares of energy (4, 4 and 9 kcal per gram) and
 updates as you edit.
+
+A photo becomes a meal only when its analysis answers, one photo at a time, so
+a day's backlog used to read as an empty day while the catch-up worked through
+it. While the automatic scan is sending photos that had no verdict yet, Today
+shows a row under the totals ("Checking photos: 3 of 12", "Keep Chopstats
+open."). When photos were let go because the analysis could not be had (the
+server unreachable or busy, a rate limit), the row says how many are not
+checked yet and why, with Retry, which starts the catch-up again. A photo that
+is not food is a photo checked and says nothing. The row is fed by
+`app/lib/services/photo/scan_status.dart`.
 
 ### Tests and CI
 

@@ -626,7 +626,14 @@ class FakePhotoChangeSource implements PhotoChangeSource {
 /// The local_store.dart document that holds the cursor.
 const String photoChangeCursorDocument = 'photo_change_cursor';
 
-/// Its schema version ('v').
+/// Its schema version ('v'). A document of another version reads as none,
+/// so a bump starts every phone's cursor over ([LateImportCursor]
+/// _startOver): the carry and the place in the history are dropped, and a
+/// photo the library got late before then that no pass had read is found
+/// only by the app's catch-up over the whole lookback window. The iOS
+/// background scan leaves the photos at or before its watermark to this
+/// history (core/contracts.dart RecentFirst), so a bump must carry the
+/// token and the carry over rather than drop them.
 const int photoChangeCursorVersion = 2;
 
 /// Inserted images one pass asks the history for (newest first). More
@@ -1017,7 +1024,12 @@ class LateImportCursor {
   }
 
   /// No usable cursor: the library's current token, an empty carry, no
-  /// rescan. Nothing is offered — there is no history to read yet.
+  /// rescan. Nothing is offered — there is no history to read yet. What the
+  /// lost cursor still owed (its carry, and the photos the library got
+  /// since its token) is left to the app's catch-up over the whole lookback
+  /// window; the iOS background scan, which leaves the photos at or before
+  /// its watermark to this history (core/contracts.dart RecentFirst), no
+  /// longer lists those.
   Future<String> _startOver(DateTime now) async {
     final current = await source.currentToken();
     if (current.status != PhotoChangeStatus.ok) return current.status.name;

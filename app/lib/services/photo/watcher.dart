@@ -19,6 +19,7 @@ import 'filename_dates.dart';
 import 'glasses.dart';
 import 'photo_changes.dart';
 import 'photo_library.dart';
+import 'scan_status.dart';
 
 /// §8: SYNC_LOOKBACK_DAYS range 1–30.
 int clampLookbackDays(int days) => days < 1 ? 1 : (days > 30 ? 30 : days);
@@ -37,6 +38,14 @@ class BackfillWindowTruncated implements Exception {
       'BackfillWindowTruncated: >$backfillQueryLimit images in the window';
 }
 
+/// One round of Today's "Checking photos" row for the app's catch-up
+/// (ui/background_glue.dart foregroundCatchUp), held from the catch-up's
+/// start to its end ([PhotoScanStatus.begin], untilEnd); null when [intake]
+/// reports its scans to no status (the background run's, a test's).
+PhotoScan? beginCatchUpRound(Object intake) => intake is ReportsPhotoScans
+    ? intake.scanStatus?.begin(untilEnd: true)
+    : null;
+
 /// Backfill window math (spec §6.4): include photos whose create-date DAY
 /// falls within the last [lookbackDays] days — i.e. the cutoff is local
 /// midnight (lookbackDays − 1) days before today, so lookbackDays=2 means
@@ -52,7 +61,8 @@ DateTime lookbackCutoff(DateTime now, int lookbackDays) {
 /// Integration-contract factory: the integrator wires this with the
 /// settings module's [AppSettings]. The lookback window is read through a
 /// closure so later settings edits apply to the next scan without rewiring.
-/// [onBackfillListed], [passOver], [loggedAssetIds]: see
+/// [onBackfillListed], [passOver], [loggedAssetIds], [scanSkipsLogged],
+/// [onScanSkippedLogged]: see
 /// [LibraryPhotoIntake]. On iOS the intake also reads the library's change
 /// history for late imports (design G1b), its cursor in the backup-excluded
 /// local store, and asks the same channel which photos sit in a Meta
@@ -65,11 +75,17 @@ DateTime lookbackCutoff(DateTime now, int lookbackDays) {
 /// analysis could succeed and the app is open
 /// ([LibraryPhotoIntake.liveLateShouldContinue]), as every other automatic
 /// trigger does. [liveHeld]: see [LibraryPhotoIntake.liveHeld].
+/// [scanStatus], [checkedThrough]: the app's own engine only, for Today's
+/// "Checking photos" row (see [LibraryPhotoIntake.scanStatus]).
 PhotoIntake createPhotoIntake(AppSettings settings,
     {FutureOr<void> Function(int count)? onBackfillListed,
     bool Function(String assetId)? passOver,
     Future<Set<String>> Function(List<String> assetIds)? loggedAssetIds,
+    bool scanSkipsLogged = false,
+    FutureOr<void> Function(int count)? onScanSkippedLogged,
     bool Function()? liveHeld,
+    PhotoScanStatus? scanStatus,
+    FutureOr<DateTime?> Function()? checkedThrough,
     @visibleForTesting bool? isIOS}) {
   final changes = platformPhotoChangeSource(isIOS: isIOS);
   return LibraryPhotoIntake(
@@ -84,6 +100,8 @@ PhotoIntake createPhotoIntake(AppSettings settings,
           : LateImportCursor(
               source: changes, store: LocalNoBackupStore.platform()),
       loggedAssetIds: loggedAssetIds,
+      scanSkipsLogged: scanSkipsLogged,
+      onScanSkippedLogged: onScanSkippedLogged,
       onLateImportPass: changes == null ? null : recordLateImportPass,
       // The background engine's intake is never started, so it has no
       // live pass; its own passes take the run's budget.
@@ -91,6 +109,8 @@ PhotoIntake createPhotoIntake(AppSettings settings,
           ? null
           : () => settings.canAutoAnalyze && appEngineInForeground(),
       liveHeld: liveHeld,
+      scanStatus: scanStatus,
+      checkedThrough: checkedThrough,
       metaAlbumIds: changes == null
           ? null
           : (since) => metaAlbumAssetIds(changes, since: since),
@@ -138,6 +158,17 @@ const Duration metaAlbumLookupTimeout = Duration(seconds: 2);
 /// without it — dated exactly as before.
 const Duration addedDateLookupTimeout = Duration(seconds: 2);
 
+/// How long one scan waits to hear which of its photos a meal already names
+/// ([LibraryPhotoIntake.scanSkipsLogged]) before it reads them all as it
+/// always did. One read of the meals table; this only bounds a database the
+/// other engine is holding.
+const Duration loggedLookupTimeout = Duration(seconds: 2);
+
+/// The hour before which a photo's leftover check also looks at the day
+/// before's meals (PhotoPipeline, B14), so a [RecentFirst] pass over a
+/// photo taken earlier than this begins with the day before's photos.
+const int recentFirstPreviousDayHour = 4;
+
 /// What one [LibraryPhotoIntake._emit] call left undone, for a scan that
 /// wants to know whether it read its whole window.
 class _EmitTally {
@@ -151,9 +182,17 @@ class _EmitTally {
   bool stopped = false;
 
   bool get complete => unread == 0 && released == 0 && !stopped;
+
+  /// [LibraryPhotoIntake.scanSkipsLogged]: the photos this scan has asked
+  /// the meals about, those a meal names, and those it has counted covered
+  /// for it. Kept for the whole scan, so each photo is asked about once
+  /// and counted once however many passes the scan makes.
+  final Set<String> askedLogged = <String>{};
+  final Set<String> logged = <String>{};
+  final Set<String> skippedLogged = <String>{};
 }
 
-class LibraryPhotoIntake implements PhotoIntake {
+class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   LibraryPhotoIntake(
       {required this._lookbackDays,
       required this._library,
@@ -164,9 +203,14 @@ class LibraryPhotoIntake implements PhotoIntake {
       this.passOver,
       this.lateImports,
       this.loggedAssetIds,
+      this.scanSkipsLogged = false,
+      this.onScanSkippedLogged,
+      @visibleForTesting this.loggedTimeout = loggedLookupTimeout,
       this.onLateImportPass,
       this.liveLateShouldContinue,
       this.liveHeld,
+      this.scanStatus,
+      this.checkedThrough,
       this.metaAlbumIds,
       @visibleForTesting this.metaAlbumTimeout = metaAlbumLookupTimeout,
       this.assetAddedDate,
@@ -192,10 +236,11 @@ class LibraryPhotoIntake implements PhotoIntake {
 
   /// The ids of the images created at or after a time that sit in a Meta
   /// glasses album (design G2a; iOS: [metaAlbumAssetIds]). Asked at most
-  /// once per batch a scan delivers (a launch catch-up delivers two), when
-  /// its first photo is read — never for one that reads nothing — and only
-  /// to recognize glasses photos: a failure, a timeout or null (Android,
-  /// tests) just means "in no album".
+  /// once per batch a scan delivers (a launch catch-up delivers two, or
+  /// three when the newest day has screenshots beside its other photos),
+  /// when its first photo is read — never for one that reads nothing — and
+  /// only to recognize glasses photos: a failure, a timeout or null
+  /// (Android, tests) just means "in no album".
   final Future<Set<String>> Function(DateTime since)? metaAlbumIds;
 
   /// [metaAlbumLookupTimeout]; shorter in tests.
@@ -203,12 +248,62 @@ class LibraryPhotoIntake implements PhotoIntake {
 
   /// The late-import cursor (photo_changes.dart); null where there is no
   /// change history to read (Android, iOS tests): [lateImportScan] then
-  /// does nothing.
+  /// does nothing. Once its document is there, an iOS background scan with
+  /// a recent photo leaves the photos at or before its watermark to it
+  /// ([RecentFirst]).
   final LateImportCursor? lateImports;
 
   /// Those of the ids a meal already names (MealsDao.loggedAssetIds): the
   /// late-import pass skips them without reading a byte. Null: none known.
   final Future<Set<String>> Function(List<String> assetIds)? loggedAssetIds;
+
+  /// Whether [backfillScan] too counts a photo a meal already names
+  /// ([loggedAssetIds]) covered WITHOUT reading it (2026-11-28). True in
+  /// the iOS background run only (ui/background_glue.dart).
+  ///
+  /// That run starts an hour behind its watermark, so each one read and
+  /// hashed every photo of that hour again, the meal it logged last time
+  /// first, out of the 15 s in which it may start a photo. The answer was
+  /// the same each time: a photo whose bytes are a meal's is "already
+  /// logged", and so is one whose bytes changed since (edited in Photos)
+  /// while a meal names its asset (MealsDao.reservePhotoHash's asset
+  /// rule). Skipped, the photo counts covered for the frontier exactly as
+  /// that answer covers it; nothing is marked seen and the ledger is not
+  /// touched. Asked once per scan, for the photos this session has not
+  /// handled; a lookup that fails or outlasts [loggedTimeout] names none,
+  /// and every photo is read as before.
+  ///
+  /// Two things the read did that the skip does not. An edited copy is not
+  /// ledgered under its new bytes by this run. And the asset rule also
+  /// wants the meal dated within a day of the photo (see Android below):
+  /// an edited copy whose meal the user has moved further away than that
+  /// would be analyzed as a new photo, and here it is left as the one meal.
+  /// The app's own catch-up still reads every photo of the look-back
+  /// window, so it has the last word on both.
+  ///
+  /// Only a meal names an asset. The ledger's other verdicts (not food,
+  /// failed, deleted, leftovers) are kept by the bytes' hash alone, so
+  /// those photos are still read to be recognized.
+  ///
+  /// Not on Android: asset ids there are small integers that a restored
+  /// backup or an import from another phone can repeat for a different
+  /// photo, which is why the reservation's asset rule checks the day. An
+  /// iPhone's are random per library, which the late-import pass already
+  /// relies on. And not in the app's own engine, whose scans are left as
+  /// they were.
+  final bool scanSkipsLogged;
+
+  /// Told of each photo a [backfillScan] counts covered because a meal
+  /// names it ([scanSkipsLogged]), as it is skipped and before the next
+  /// photo is read: the background run's diagnostics record. One call per
+  /// photo ([count] is 1), not one at the scan's end: a run whose deadline
+  /// cuts off the next photo never reaches that end, and its record then
+  /// said nothing of what it had skipped (review, 2026-11-28). A throwing
+  /// hook changes nothing.
+  final FutureOr<void> Function(int count)? onScanSkippedLogged;
+
+  /// [loggedLookupTimeout]; shorter in tests.
+  final Duration loggedTimeout;
 
   /// Hears what each late-import pass did (the diagnostics record). A
   /// throwing hook changes nothing.
@@ -239,6 +334,25 @@ class LibraryPhotoIntake implements PhotoIntake {
   /// nothing. Null: never held.
   final bool Function()? liveHeld;
 
+  /// Hears what each scan is about to read and is done with: Today's
+  /// "Checking photos" row (scan_status.dart). The app's own engine only.
+  /// Null (the background run, tests): nothing is reported, and no scan
+  /// waits a moment for it.
+  @override
+  final PhotoScanStatus? scanStatus;
+
+  /// The newest creation date up to which every photo is known to have a
+  /// verdict: in production the persisted background watermark, which the
+  /// app's catch-up and the background run both move, and only over
+  /// photos terminally handled (ui/background_glue.dart
+  /// cachedBackgroundWatermark). Asked once per scan, and only to tell
+  /// [scanStatus] which unread photos look unchecked: a cold launch lists
+  /// the whole lookback window, most of it logged long ago, and the row
+  /// counts the photos taken since. It never decides what a scan reads.
+  /// Null, a throw or a null answer: every photo this session has not
+  /// handled looks unchecked.
+  final FutureOr<DateTime?> Function()? checkedThrough;
+
   /// [liveHeld] as a read gate for [_emit] (null when there is none).
   bool Function()? get _liveReads {
     final held = liveHeld;
@@ -259,8 +373,10 @@ class LibraryPhotoIntake implements PhotoIntake {
   final bool Function(String assetId)? passOver;
 
   /// Told how many photos each [backfillScan] listed, before any is read
-  /// — the background run's diagnostics record (background_runs.dart).
-  /// A throwing hook never stops the scan.
+  /// — the background run's diagnostics record (background_runs.dart):
+  /// the photos after the watermark alone where the scan leaves the ones
+  /// at or before it to the change history ([RecentFirst]). A throwing
+  /// hook never stops the scan.
   final FutureOr<void> Function(int count)? onBackfillListed;
 
   final int Function() _lookbackDays;
@@ -287,8 +403,8 @@ class LibraryPhotoIntake implements PhotoIntake {
   // no late-import pass may offer a photo until it is switched back on.
   bool _everStarted = false;
   // When the latest scan that read the WHOLE lookback window — nothing
-  // left unread or released — started. A rescan the late-import cursor
-  // asked for before then is covered by it.
+  // left out of its listing, left unread or released — started. A rescan
+  // the late-import cursor asked for before then is covered by it.
   DateTime? _windowCoveredFrom;
   // Read this session and released for a retry, not settled since: the
   // late-import pass leaves these to the scans' own retries (and to the
@@ -323,9 +439,19 @@ class LibraryPhotoIntake implements PhotoIntake {
 
   @override
   Future<void> stop() async {
+    // Switched off: a scan in progress reads nothing more, and Today's row
+    // says nothing more about photos no scan will take up.
+    //
+    // Both whether or not the live watcher ever started. With no photo
+    // access at launch it did not, and once access is granted the
+    // catch-ups scan all the same (Android does not restart the app for
+    // that). stop() used to return at once then: a catch-up in progress
+    // sent the rest of its window, and the row kept "1 photo is not
+    // checked yet" with a Retry that did nothing.
+    _generation++; // quiesce in-flight emission loops
+    scanStatus?.reset();
     if (!_started) return;
     _started = false;
-    _generation++; // quiesce in-flight emission loops
     await _library.stopChangeNotify();
   }
 
@@ -347,16 +473,36 @@ class LibraryPhotoIntake implements PhotoIntake {
     }
     _scanning = true;
     try {
+      // The switch as it stands before this scan's first wait (see below).
+      final generation = _generation;
       final cutoff = _incrementalCutoff ?? _clock();
       final assets = await _library.imagesCreatedAfter(cutoff);
       // Same truncation rule as backfillScan: a capped result set hides an
       // OLDER tail — the cutoff must not advance over unseen photos
       // (recovered by the full-window backfill layers meanwhile).
       final truncated = listedCount(assets) >= 500;
-      final frontier = await _emit(assets,
-          reportFrontier: !truncated,
-          shouldContinue: _liveReads,
-          glassesQuota: GlassesQuota(limit: glassesPerScan));
+      // Today's row: what this scan is about to check. Nothing is asked
+      // (or waited for) without a status.
+      final status = scanStatus;
+      final expected =
+          status == null ? const <String>[] : await _lookUnchecked(assets);
+      // A stop() while the library was listed or the estimate worked out
+      // ends the scan here: it reads no photo, and opens no scan on the
+      // row stop() has cleared. (The reads used to take their mark only
+      // as they began, after both waits, and sent the photo with the
+      // watcher off; and a scan opened after the row's reset had it report
+      // again the photo another scan still had in flight.)
+      if (_generation != generation) return;
+      final scan = status?.begin(expected: expected);
+      final DateTime? frontier;
+      try {
+        frontier = await _emit(assets,
+            reportFrontier: !truncated,
+            shouldContinue: _liveReads,
+            glassesQuota: GlassesQuota(limit: glassesPerScan));
+      } finally {
+        scan?.end();
+      }
       // Advance ONLY over the contiguous run of successfully-covered
       // photos (oldest-first), and never past the wall clock: a transient
       // read failure must stay inside the window so the next change event
@@ -457,12 +603,18 @@ class LibraryPhotoIntake implements PhotoIntake {
             // behind every cutoff and watermark, and must not move one.
             // When this pass ran is the dating guard's evidence where the
             // library cannot say when a photo was added (G2b).
-            await _emit(assets,
-                reportFrontier: false,
-                shouldContinue: shouldContinue,
-                onSettled: onSettled,
-                importPassAt: _clock(),
-                glassesQuota: quota);
+            final scan = scanStatus?.begin(
+                expected: await _lookUnchecked(assets, late: true));
+            try {
+              await _emit(assets,
+                  reportFrontier: false,
+                  shouldContinue: shouldContinue,
+                  onSettled: onSettled,
+                  importPassAt: _clock(),
+                  glassesQuota: quota);
+            } finally {
+              scan?.end();
+            }
           },
         ),
       );
@@ -481,7 +633,8 @@ class LibraryPhotoIntake implements PhotoIntake {
       DateTime? since,
       bool Function()? shouldContinue,
       Future<void> Function(DateTime safeFrontier)? onCovered,
-      bool newestDayFirst = false}) async {
+      bool newestDayFirst = false,
+      RecentFirst? recentFirst}) async {
     // 0 (unset) → the configured §8 default from settings.
     final days = lookbackDays > 0 ? lookbackDays : _lookbackDays();
     final scanStart = _clock();
@@ -490,21 +643,39 @@ class LibraryPhotoIntake implements PhotoIntake {
     // lookback clamp.
     final narrowed = since != null && since.isAfter(cutoff);
     if (narrowed) cutoff = since;
+    // The switch as it stands before this scan's first wait: a stop() while
+    // the library is being listed ends the scan before it reads a photo,
+    // as one during a pass does (below, where the passes begin).
+    final generation = _generation;
     // §6.4: EVERY photo in the window is offered downstream; the status
     // ledger (saved/skipped/failed/deleted incl. tombstones) is what makes
     // the re-scan idempotent — keep the window small. The raised limit
     // keeps a heavy-shooter window from being truncated newest-first
     // (a truncated scan under a watermark skips the tail forever).
-    final assets =
+    final listed =
         await _library.imagesCreatedAfter(cutoff, limit: backfillQueryLimit);
-    try {
-      await onBackfillListed?.call(assets.length);
-    } catch (_) {}
     // Truncation is known BEFORE emission (query hit its cap): the unseen
     // tail is OLDER than everything returned, so no frontier — per-photo
     // or final — may be reported for this scan. The cap counts what the
     // library listed, even the photos Android then left out.
-    final truncated = listedCount(assets) >= backfillQueryLimit;
+    final truncated = listedCount(listed) >= backfillQueryLimit;
+    // The iOS background run's recent pass ([RecentFirst], below), and
+    // what the scan lists: with a recent photo to offer and the change
+    // history started, the photos taken after the watermark alone.
+    final recent = recentFirst == null
+        ? const <List<LibraryAsset>>[]
+        : _recentPasses(listed, recentFirst);
+    final through = recentFirst?.checkedThrough;
+    final assets =
+        recent.isEmpty || through == null || !await _historyStarted()
+            ? listed
+            : [
+                for (final a in listed)
+                  if (a.createDateTime.isAfter(through)) a,
+              ];
+    try {
+      await onBackfillListed?.call(assets.length);
+    } catch (_) {}
     // The newest day first (2026-10-19): a cold launch used to walk ~100
     // already-logged originals of the past week, oldest first, before the
     // first new photo — and a quick "did it log?" open was suspended long
@@ -512,31 +683,158 @@ class LibraryPhotoIntake implements PhotoIntake {
     // it handled is "seen" by the pass after it, which counts it covered
     // without reading it again, and what it released stays out of that
     // pass (one try per scan) and halts the frontier there.
+    //
+    // Within that day, screenshots last (2026-11-28): the day's other
+    // photos first, then its screenshots, each group in shooting order. On
+    // 2026-11-27 a 40-second visit spent its model calls on the pictures
+    // ahead of the lunch photo and ended before its turn. Two passes of
+    // the kind described above, so coverage is exactly as with one: neither
+    // reports a frontier, what they handled is "seen" by the pass after
+    // them, and what they released or left unread halts the frontier
+    // there. However many photos taken after a screenshot were checked
+    // first, no watermark passes it until it was checked itself, and the
+    // ledger still answers for each photo once.
+    //
+    // The automatic leftover check finds a meal photographed before its
+    // leftovers as before: both keep their shooting order. What it no
+    // longer finds is a meal the scan logs from a SCREENSHOT (an order
+    // confirmation) when the leftovers were photographed after it and both
+    // were unchecked in the same visit: the leftovers photo is then checked
+    // first, and logged as a meal of its own. The Leftovers flow repairs
+    // that by hand; a screenshot checked by an earlier scan is found as
+    // before.
+    //
+    // Only where the library says which photos are screenshots
+    // (photo_library.dart isScreenshotAsset: iOS's own mark, Android's
+    // Screenshots folder); elsewhere one pass, as before. The background
+    // run never asks for the newest day first.
+    //
+    // The iOS background run's recent pass instead (RecentFirst,
+    // 2026-11-28): the photos just taken first, behind the same day's
+    // photos not checked yet that the scan lists, then the recent
+    // screenshots. One more pass of the kind above: no frontier, what it
+    // handled is "seen" by the last pass, what it released halts the
+    // frontier there, and what it left unread is left unread there too,
+    // without asking the budget again.
+    //
+    // Such a scan does not list the photos at or before its watermark
+    // when the library's change history has started (third review,
+    // 2026-11-28). Each of them was done with when the watermark passed
+    // it (a verdict, or set aside without one: passed over, or a glasses
+    // photo while those are off), or reached the library since, and then
+    // the change history hands it to the late-import pass, whatever its
+    // date. Listed, they came after the photo just taken, met a budget its
+    // model call had used up, and held the watermark where it was; with a
+    // new photo before every run it stayed there all day, and each run
+    // read more of the day's photos again ahead of the photo just taken.
+    // So a meal photo that reached the library late, dated at or before
+    // the watermark (a glasses import), is checked after the photo just
+    // taken, by the late-import pass behind any older photo its carry
+    // holds: leftovers photographed after it and checked first are logged
+    // as a meal of their own, as after a meal that exists only as a
+    // screenshot (above), and the Leftovers flow repairs that. Having read
+    // none of them, such a scan never counts as one of the whole window
+    // (below).
+    //
+    // With no recent photo, the scan lists and reads its whole window
+    // oldest first, as before, so a late meal photo there still goes
+    // before a later leftovers photo. Without the change history (iOS 15,
+    // or no cursor yet), the photos of the hour behind the watermark come
+    // in the last pass, read if the run still has time; one left there
+    // holds the watermark. Android's run passes no RecentFirst, and keeps
+    // strict oldest-first order.
     final released = <String>{};
     final tally = _EmitTally();
-    // One allowance of glasses photos for both passes (design G3).
+    // One allowance of glasses photos for every pass (design G3).
     final quota = GlassesQuota(limit: glassesPerScan);
-    if (newestDayFirst) {
-      await _emit(_newestDay(assets),
-          reportFrontier: false,
+    // One generation for every pass: each used to take its own as it
+    // began, so a stop() during the first pass (Watch Camera Roll switched
+    // off mid catch-up) ended that pass, and the next one, begun after the
+    // stop, delivered the rest of the window all the same. It is the one
+    // taken above, before the library was listed.
+    //
+    // Today's row (scan_status.dart): what this scan is about to check. A
+    // capped listing hides the window's oldest photos, so it cannot say
+    // that a photo still waiting is gone. A scan that stop() reached
+    // meanwhile opens none: it reads nothing (its generation is gone), and
+    // a scan opened on the row stop() has cleared would have it report
+    // again the photo another scan still has in flight.
+    final status = scanStatus;
+    final expected =
+        status == null ? const <String>[] : await _lookUnchecked(assets);
+    final scan = _generation != generation
+        ? null
+        : status?.begin(
+            expected: expected,
+            wholeWindow: lookbackDays <= 0 && !narrowed && !truncated);
+    final DateTime? frontier;
+    // Photos a first pass left unread: the last pass does not ask the
+    // budget about them again (RecentFirst).
+    final unreadOnce = recentFirst == null ? null : <String>{};
+    try {
+      if (recentFirst != null) {
+        for (final pass in recent) {
+          await _emit(pass,
+              reportFrontier: false,
+              shouldContinue: shouldContinue,
+              released: released,
+              tally: tally,
+              glassesQuota: quota,
+              generation: generation,
+              unreadOnce: unreadOnce);
+        }
+      } else if (newestDayFirst) {
+        final day = _newestDay(assets);
+        final screenshots = [
+          for (final a in day)
+            if (isScreenshotAsset(a)) a,
+        ];
+        final passes = screenshots.isEmpty || screenshots.length == day.length
+            ? [day]
+            : [
+                [
+                  for (final a in day)
+                    if (!isScreenshotAsset(a)) a,
+                ],
+                screenshots,
+              ];
+        for (final pass in passes) {
+          await _emit(pass,
+              reportFrontier: false,
+              shouldContinue: shouldContinue,
+              released: released,
+              tally: tally,
+              glassesQuota: quota,
+              generation: generation);
+        }
+      }
+      frontier = await _emit(assets,
+          reportFrontier: !truncated,
           shouldContinue: shouldContinue,
+          onCovered: onCovered,
           released: released,
           tally: tally,
-          glassesQuota: quota);
+          glassesQuota: quota,
+          generation: generation,
+          unreadOnce: unreadOnce);
+    } finally {
+      scan?.end();
     }
-    final frontier = await _emit(assets,
-        reportFrontier: !truncated,
-        shouldContinue: shouldContinue,
-        onCovered: onCovered,
-        released: released,
-        tally: tally,
-        glassesQuota: quota);
     // Signal AFTER emitting: the caller processes what was seen, but a
     // watermark must not advance over the unseen tail.
     if (truncated) throw const BackfillWindowTruncated();
     // The whole configured window, every photo in it read and settled:
     // nothing imported before this scan started can be missing from it.
-    if (lookbackDays <= 0 && !narrowed && tally.complete) {
+    // Not a scan that left out the photos at or before its watermark
+    // (RecentFirst): it read none of them, though with that watermark in
+    // the window's first hour it was not narrowed. Taken for the whole
+    // window, it settled a rescan by date the late-import cursor owed, and
+    // no background run found the late photo the rescan was for (fourth
+    // review, 2026-11-28).
+    if (lookbackDays <= 0 &&
+        !narrowed &&
+        tally.complete &&
+        assets.length == listed.length) {
       final covered = _windowCoveredFrom;
       if (covered == null || scanStart.isAfter(covered)) {
         _windowCoveredFrom = scanStart;
@@ -576,6 +874,107 @@ class LibraryPhotoIntake implements PhotoIntake {
     }
   }
 
+  /// Those of [assets] a scan is about to read that look unchecked, for
+  /// [scanStatus]: not handled by this session, taken after
+  /// [checkedThrough] (or let go for a retry by this session, whatever
+  /// their date), and not a meal's photo already ([loggedAssetIds]).
+  /// [late]: a late-import pass's photos, whose dates say nothing (they lie
+  /// behind every watermark) and which its cursor has already checked
+  /// against the meals. An estimate: no byte is read for it, and the ledger
+  /// has the last word (scan_status.dart). Never throws.
+  Future<List<String>> _lookUnchecked(List<LibraryAsset> assets,
+      {bool late = false}) async {
+    try {
+      final unread = [
+        for (final a in assets)
+          if (!_seenAssetIds.contains(a.id)) a,
+      ];
+      if (late || unread.isEmpty) return [for (final a in unread) a.id];
+      DateTime? through;
+      try {
+        through = await checkedThrough?.call();
+      } catch (_) {
+        through = null;
+      }
+      final ids = [
+        for (final a in unread)
+          if (through == null ||
+              a.createDateTime.isAfter(through) ||
+              _releasedIds.contains(a.id))
+            a.id,
+      ];
+      if (ids.isEmpty) return ids;
+      Set<String> logged;
+      try {
+        logged = await loggedAssetIds?.call(ids) ?? const <String>{};
+      } catch (_) {
+        logged = const <String>{};
+      }
+      return [
+        for (final id in ids)
+          if (!logged.contains(id)) id,
+      ];
+    } catch (_) {
+      return const <String>[];
+    }
+  }
+
+  /// [recentFirst]'s pass over [assets], as the groups it offers in turn:
+  /// the photos that are not screenshots, then the recent screenshots
+  /// ([RecentFirst] says which). Empty: no recent photo, so no such pass,
+  /// and the last pass meets every photo in its own order. [_emit] puts
+  /// each group in shooting order.
+  List<List<LibraryAsset>> _recentPasses(
+      List<LibraryAsset> assets, RecentFirst recentFirst) {
+    final through = recentFirst.checkedThrough;
+    bool unchecked(LibraryAsset a) =>
+        !_seenAssetIds.contains(a.id) &&
+        (through == null || a.createDateTime.isAfter(through));
+    final recent = [
+      for (final a in assets)
+        if (unchecked(a) && !a.createDateTime.isBefore(recentFirst.since)) a,
+    ];
+    if (recent.isEmpty) return const [];
+    final oldest = recent
+        .map((a) => a.createDateTime)
+        .reduce((a, b) => b.isBefore(a) ? b : a);
+    // The leftover check's days (PhotoPipeline: the photo's own day, and
+    // before 04:00 the day before too).
+    final from = DateTime(oldest.year, oldest.month,
+        oldest.day - (oldest.hour < recentFirstPreviousDayHour ? 1 : 0));
+    final photos = [
+      for (final a in assets)
+        if (unchecked(a) &&
+            !isScreenshotAsset(a) &&
+            !a.createDateTime.isBefore(from))
+          a,
+    ];
+    final screenshots = [
+      for (final a in recent)
+        if (isScreenshotAsset(a)) a,
+    ];
+    return [
+      if (photos.isNotEmpty) photos,
+      if (screenshots.isNotEmpty) screenshots,
+    ];
+  }
+
+  /// Whether the late-import cursor ([lateImports]) has started on this
+  /// phone: its document is there, so the library's change history since
+  /// then is being read, and it hands every photo the library got late to
+  /// the late-import pass, whatever its date ([RecentFirst]). No cursor
+  /// (Android, tests), none started yet (iOS 15 never starts one: it has no
+  /// change history), or a read that fails: no. Never throws.
+  Future<bool> _historyStarted() async {
+    final cursor = lateImports;
+    if (cursor == null) return false;
+    try {
+      return await cursor.read() != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// The photos not yet handled this session that were taken on the same
   /// local day as the newest of them.
   List<LibraryAsset> _newestDay(List<LibraryAsset> assets) {
@@ -602,8 +1001,18 @@ class LibraryPhotoIntake implements PhotoIntake {
   /// halts at the first transient failure or retryable release so callers
   /// never advance a cutoff/watermark past a photo that still needs a
   /// retry. Null = nothing covered.
+  /// Photos taken in the same second share their createDate (the library
+  /// gives whole seconds), so a photo left with no verdict also takes back
+  /// the second it shares with the frontier: the frontier never stands on a
+  /// second one of whose photos still needs a verdict (2026-11-28). It used
+  /// to, when the first of two such photos was covered and the second
+  /// left, and an iOS background run with the change history started does
+  /// not list the photos at or before its watermark again ([backfillScan]).
   /// [reportFrontier] false (truncated window): every delivery carries
   /// safeFrontier null — the unseen OLDER tail forbids any watermark claim.
+  /// Otherwise a delivery carries the frontier as it would stand were that
+  /// photo to terminate: its own createDate, or, while another photo of
+  /// the same second comes next, the frontier before that second.
   /// [shouldContinue] false: the photo is left unread; [onCovered] hears
   /// each terminal delivery's safeFrontier (see [PhotoIntake.backfillScan]).
   /// [released]: photos an earlier pass of the same scan left eligible —
@@ -619,6 +1028,13 @@ class LibraryPhotoIntake implements PhotoIntake {
   /// turned away is left as if unread — not released, so the late-import
   /// carry keeps it and the next scan offers it — and a later pass of the
   /// same scan does not read it again.
+  /// A [backfillScan]'s passes (the ones that hand in a [tally]) count a
+  /// photo a meal already names covered without reading it, where
+  /// [scanSkipsLogged] says so.
+  /// [unreadOnce]: a [RecentFirst] scan's photos left unread by its budget,
+  /// shared by its passes: a photo one pass left unread is left unread by
+  /// the next without asking [shouldContinue] again, and this pass adds
+  /// its own.
   Future<DateTime?> _emit(List<LibraryAsset> assets,
       {bool reportFrontier = true,
       bool Function()? shouldContinue,
@@ -628,14 +1044,22 @@ class LibraryPhotoIntake implements PhotoIntake {
           onSettled,
       _EmitTally? tally,
       DateTime? importPassAt,
-      GlassesQuota? glassesQuota}) async {
+      GlassesQuota? glassesQuota,
+      int? generation,
+      Set<String>? unreadOnce}) async {
     // §6: newest-LAST emission — oldest first, so downstream meal rows land
     // in chronological order.
     final ordered = [...assets]
       ..sort((a, b) => a.createDateTime.compareTo(b.createDateTime));
-    final generation = _generation;
+    // The generation a scan of several passes began under (a stop() since
+    // then ends this pass before it reads anything); else the one current
+    // now.
+    generation ??= _generation;
     DateTime? frontier;
     var frontierOpen = true;
+    // The frontier before the second it stands on now: where a photo of
+    // that same second left with no verdict takes it back to ([halt]).
+    DateTime? beforeSecond;
     final settled = <(String, bool)>[];
     // The Meta album members of this batch, looked up once (see
     // [metaAlbumIds]); from a minute before its oldest photo, so a
@@ -661,10 +1085,50 @@ class LibraryPhotoIntake implements PhotoIntake {
       return (await albumIds!).contains(id);
     }
 
+    // The photos of this batch a meal already names, for a scan that
+    // skips them ([scanSkipsLogged]). Every other delivery starts as it
+    // always did, with no wait before its first photo.
+    final logged = scanSkipsLogged && tally != null
+        ? await _loggedForScan(ordered, tally)
+        : const <String>{};
+
     void cover(LibraryAsset asset, {bool delivered = false}) {
-      if (frontierOpen) frontier = asset.createDateTime;
+      if (frontierOpen) {
+        final at = asset.createDateTime;
+        final f = frontier;
+        if (f == null || at.isAfter(f)) {
+          beforeSecond = f;
+          frontier = at;
+        }
+      }
       _releasedIds.remove(asset.id);
       if (onSettled != null) settled.add((asset.id, delivered));
+    }
+
+    // [asset] is left here with no verdict (or not considered at all): the
+    // frontier halts in front of it, and gives back the second it shares
+    // with it, if any ([ordered] goes oldest first, so the frontier is
+    // never later than [asset]).
+    void halt(LibraryAsset asset) {
+      if (!frontierOpen) return;
+      frontierOpen = false;
+      final f = frontier;
+      if (f != null && f.isAtSameMomentAs(asset.createDateTime)) {
+        frontier = beforeSecond;
+      }
+    }
+
+    // The safeFrontier for the photo at [i] (see above), asked just before
+    // it is handed over.
+    DateTime? safeFor(int i) {
+      if (!reportFrontier) return null;
+      if (!frontierOpen) return frontier;
+      final at = ordered[i].createDateTime;
+      final sharedNext = i + 1 < ordered.length &&
+          ordered[i + 1].createDateTime.isAtSameMomentAs(at);
+      if (!sharedNext) return at;
+      final f = frontier;
+      return f != null && f.isAtSameMomentAs(at) ? beforeSecond : f;
     }
 
     Future<void> reportSettled(
@@ -679,14 +1143,24 @@ class LibraryPhotoIntake implements PhotoIntake {
       }
     }
 
-    for (final asset in ordered) {
+    // Today's row (scan_status.dart) hears each photo the loop is done
+    // with. One that got a verdict was counted by the pipeline; any other
+    // (handled before, left unread, unreadable) is no longer about to be
+    // checked by this pass.
+    final status = scanStatus;
+    String? behind;
+    for (var i = 0; i < ordered.length; i++) {
+      final asset = ordered[i];
+      if (behind != null) status?.passed(behind);
+      behind = asset.id;
       if (onSettled != null) await reportSettled(onSettled);
       if (_controller.isClosed || _generation != generation) {
         tally?.stopped = true; // stop(): quiesce mid-batch
+        halt(asset); // never considered: its second is not covered
         break;
       }
       if (released != null && released.contains(asset.id)) {
-        frontierOpen = false; // tried once this scan; the next scan retries
+        halt(asset); // tried once this scan; the next scan retries
         tally?.released++;
         continue;
       }
@@ -695,7 +1169,7 @@ class LibraryPhotoIntake implements PhotoIntake {
           glassesQuota.turnedAway(asset.id)) {
         // Turned away by this scan's allowance in an earlier pass: not
         // read again; the next scan offers it.
-        frontierOpen = false;
+        halt(asset);
         tally?.unread++;
         continue;
       }
@@ -705,24 +1179,44 @@ class LibraryPhotoIntake implements PhotoIntake {
         cover(asset);
         continue;
       }
+      if (logged.contains(asset.id) && !_seenAssetIds.contains(asset.id)) {
+        // A meal names it: logged. Covered as the reservation's "already
+        // logged" would cover it, without the read and the hash that led
+        // there, and before the budget is asked: it costs none.
+        cover(asset);
+        if (tally != null && tally.skippedLogged.add(asset.id)) {
+          // Said now: the scan may never get past the photo after this
+          // one ([onScanSkippedLogged]).
+          try {
+            await onScanSkippedLogged?.call(1);
+          } catch (_) {}
+        }
+        continue;
+      }
       // The caller's time budget, asked BEFORE the original is read: past
       // it, each remaining photo used to be read in full (multi-MB, an
       // iCloud fetch for some) only for the sink to release it, long after
       // iOS's grant. Unread means not seen and not covered, so the frontier
       // halts here and the next scan offers it. A photo this session
       // already handled costs nothing and still counts below.
-      if (shouldContinue != null &&
-          !_seenAssetIds.contains(asset.id) &&
-          !shouldContinue()) {
-        frontierOpen = false;
-        tally?.unread++;
-        continue;
+      if (shouldContinue != null && !_seenAssetIds.contains(asset.id)) {
+        if (unreadOnce != null && unreadOnce.contains(asset.id)) {
+          halt(asset); // left unread by an earlier pass
+          tally?.unread++;
+          continue;
+        }
+        if (!shouldContinue()) {
+          unreadOnce?.add(asset.id);
+          halt(asset);
+          tally?.unread++;
+          continue;
+        }
       }
       if (!_seenAssetIds.add(asset.id)) {
         if (_inFlightIds.contains(asset.id)) {
           // A concurrent scan is still delivering it — its release may be
           // coming; nothing may pass it yet.
-          frontierOpen = false;
+          halt(asset);
           tally?.released++; // not settled by this scan either
         } else {
           cover(asset); // already terminally handled this session
@@ -743,7 +1237,7 @@ class LibraryPhotoIntake implements PhotoIntake {
                 .remove(asset.id); // transient read failure: retryable
             released?.add(asset.id);
             _releasedIds.add(asset.id);
-            frontierOpen = false;
+            halt(asset);
             tally?.released++;
             continue;
           }
@@ -761,7 +1255,7 @@ class LibraryPhotoIntake implements PhotoIntake {
           _seenAssetIds.remove(asset.id);
           released?.add(asset.id);
           _releasedIds.add(asset.id);
-          frontierOpen = false;
+          halt(asset);
           tally?.released++;
           continue;
         }
@@ -797,9 +1291,7 @@ class LibraryPhotoIntake implements PhotoIntake {
           // this photo fully processed — one photo resident at a time. The
           // safeFrontier is what a consumer may persist if THIS photo
           // terminates: createDate-based and halted at any earlier failure.
-          final safe = (reportFrontier && frontierOpen)
-              ? asset.createDateTime
-              : (reportFrontier ? frontier : null);
+          final safe = safeFor(i);
           final terminal = await sink(photo, safe);
           if (terminal) {
             cover(asset, delivered: true);
@@ -814,13 +1306,13 @@ class LibraryPhotoIntake implements PhotoIntake {
             // if unread, so nothing marks it tried, and the next scan or
             // late-import pass offers it.
             _seenAssetIds.remove(asset.id);
-            frontierOpen = false;
+            halt(asset);
             tally?.unread++;
           } else {
             _seenAssetIds.remove(asset.id); // released: re-offer next scan
             released?.add(asset.id);
             _releasedIds.add(asset.id);
-            frontierOpen = false;
+            halt(asset);
             tally?.released++;
           }
         } else {
@@ -831,7 +1323,34 @@ class LibraryPhotoIntake implements PhotoIntake {
         _inFlightIds.remove(asset.id);
       }
     }
+    if (behind != null) status?.passed(behind);
     if (onSettled != null) await reportSettled(onSettled);
     return frontier;
+  }
+
+  /// Those of [assets] a meal already names, for a [backfillScan] that
+  /// skips them ([scanSkipsLogged]); empty where nothing is known. The
+  /// scan's [tally] remembers what was asked, so a second pass asks only
+  /// about photos the first did not. Never throws: a lookup that fails
+  /// names none, and the photos are read.
+  Future<Set<String>> _loggedForScan(
+      List<LibraryAsset> assets, _EmitTally tally) async {
+    final lookup = loggedAssetIds;
+    if (lookup == null) return const <String>{};
+    final ask = [
+      for (final a in assets)
+        if (!_seenAssetIds.contains(a.id) && tally.askedLogged.add(a.id)) a.id,
+    ];
+    if (ask.isNotEmpty) {
+      try {
+        // Through then<Set<String>>: see inMetaAlbum in [_emit].
+        tally.logged.addAll(await lookup(ask)
+            .then<Set<String>>((ids) => ids)
+            .timeout(loggedTimeout, onTimeout: () => const <String>{}));
+      } catch (_) {
+        // Unknown: read them, and the ledger answers.
+      }
+    }
+    return tally.logged;
   }
 }
