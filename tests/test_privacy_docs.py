@@ -784,7 +784,10 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
     the app's cache (review 2026-11-30: Glide's disk cache keeps the small
     pictures it decodes). The 3 minutes, the 30 minutes, the 45 days, the
     table's columns and the meal thumbnail's read are the code's, so a
-    change there is described here before it ships."""
+    change there is described here before it ships. The 3 minutes include
+    their edge (two photos exactly 3 minutes apart are compared), so the
+    Chinese says 不超过, as "within" does, not 不到, which left that pair
+    out (review 2026-11-30)."""
     near = _read("app", "lib", "core", "near_copy.dart")
     assert "const Duration nearCopyWindow = Duration(minutes: 3);" in near
     assert "const Duration nearCopyWaitLimit = Duration(minutes: 30);" in near
@@ -827,6 +830,10 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
                     src))
     assert deletes == 1
     dao = _read("app", "lib", "data", "meals_dao_impl.dart")
+    window = dao[dao.index("Future<List<NearCopyNeighbour>> _nearNeighbours("):]
+    window = window[:window.index("\n  }\n")]
+    assert "p.taken_ms >= ? AND p.taken_ms <= ?" in window
+    assert "[localChatId, at - span, at + span, hash]" in window
     prune = dao[dao.index("Future<void> _pruneNearCopies("):]
     assert "executor.delete('near_copy_photos'," in prune[:prune.index("]);")]
     assert "nearCopyKeep" in prune[:prune.index("]);")]
@@ -901,7 +908,7 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
         assert needle in en_sent, needle
     assert "are sent once" not in en_sent
     for needle in (
-            "两张看起来一样、拍摄时间相差不到 3 分钟的照片通常只发送一次",
+            "两张看起来一样、拍摄时间相差不超过 3 分钟的照片通常只发送一次",
             "第一张有了结果后，第二张会作为它的近似副本跳过，不会发送",
             "第一张还在等待结果时，第二张也会等待，只有第一张分析失败、"
             "或 30 分钟后仍没有结果时，才会发送",
@@ -913,3 +920,5 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
             "它从不拦下你手动选择或分享的照片。"):
         assert needle in zh_sent, needle
     assert "只发送一次：只要" not in zh_sent
+    # Exactly 3 minutes apart is in the window, as "within" says.
+    assert "相差不到 3 分钟" not in zh_sent
