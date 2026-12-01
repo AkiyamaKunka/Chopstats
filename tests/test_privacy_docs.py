@@ -770,9 +770,15 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
     switch and Log as a separate meal as the app names them, and says the
     rule never holds back a photo the user picks or shares. It says what is
     kept on the phone for it: a photo's library id, md5 and capture time,
-    when it was sent or set aside, and for a near-copy the md5 of the photo
-    it copies, for 45 days, no picture, in the phone's backups but not in
-    exports or iCloud Backup files. It says what the comparison reads: the
+    when it was about to be sent or set aside, and for a near-copy the md5
+    of the photo it copies, for 45 days, no picture, in the phone's backups
+    but not in exports or iCloud Backup files. The row is written when the
+    photo is claimed, before the checks that can still let it go unsent
+    (the scan's Meta glasses allowance, the consent once more at the send,
+    the run's deadline), and only the 45-day prune deletes rows (review
+    2026-11-30: "sent to the AI" was untrue for those photos), so the
+    policy says "sent, or about to be sent" and that such a photo keeps its
+    record. It says what the comparison reads: the
     library's thumbnails, and a logged meal's own thumbnail, and that on
     Android the library's image loader may keep a copy of a thumbnail in
     the app's cache (review 2026-11-30: Glide's disk cache keeps the small
@@ -800,6 +806,30 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
     check = pipeline[pipeline.index("Future<NearCopyDecision?> _checkNearCopies("):]
     check = check[:check.index("\n  }\n")]
     assert "dao.mealThumb(n.mealId!)" in check
+    # The row is written at the claim, ahead of every check that can still
+    # leave the photo unsent, and stays when the photo is released: the
+    # 45-day prune is the only delete from the table.
+    process = pipeline[pipeline.index("Future<PhotoOutcome> _process("):]
+    process = process[:process.index("\n  }\n")]
+    after_claim = process[process.index("await _checkNearCopies(photo"):]
+    assert "if (_overGlassesQuota(photo))" in after_claim
+    assert "if (held == null && !_sendAllowed()) {" in after_claim
+    assert "if (_abandoned) return await _whenAbandoned(); // no upload" in after_claim
+    assert "await analyzer.analyzePhoto(" in after_claim
+    deletes = 0
+    for folder, _, files in os.walk(os.path.join(ROOT, "app", "lib")):
+        for name in files:
+            if name.endswith(".dart"):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    src = f.read()
+                deletes += len(re.findall(
+                    r"delete\(\s*'near_copy_photos'|DELETE FROM near_copy_photos",
+                    src))
+    assert deletes == 1
+    dao = _read("app", "lib", "data", "meals_dao_impl.dart")
+    prune = dao[dao.index("Future<void> _pruneNearCopies("):]
+    assert "executor.delete('near_copy_photos'," in prune[:prune.index("]);")]
+    assert "nearCopyKeep" in prune[:prune.index("]);")]
 
     ena, zha = _arb("en"), _arb("zh")
     assert ena["settingsRowSkipNearCopies"] == "Skip near-copy photos"
@@ -812,11 +842,12 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
     en_stays = _lookup_section(en, "### What stays on your phone")
     zh_stays = _lookup_section(zh, "### 留在你手机上的数据")
     for needle in (
-            "For each photo from your library that is sent to the AI, or "
-            "not sent as a near-copy of one",
+            "For each photo from your library that is sent, or about to be "
+            "sent, to the AI, or not sent as a near-copy of one",
             "its id in your library, its md5 code, when it was taken and "
-            "when it was sent or set aside, and, for a near-copy, the md5 "
-            "code of the photo it copies",
+            "when it was about to be sent or was set aside, and, for a "
+            "near-copy, the md5 code of the photo it copies (a photo about "
+            "to be sent keeps this even if it ends up not sent)",
             "kept for 45 days from when the photo was taken",
             "It holds no picture and nothing that shows what is in one",
             "compared on small thumbnails read from your photo library at "
@@ -829,9 +860,10 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
             "do not"):
         assert needle in en_stays, needle
     for needle in (
-            "你相册里发送给 AI 的每张照片，以及作为其近似副本没有发送的照片",
-            "它在相册里的编号、md5 码、拍摄时间、发送或跳过的时间，"
-            "对近似副本还有它所对应那张照片的 md5 码",
+            "你相册里发送或即将发送给 AI 的每张照片，以及作为其近似副本没有发送的照片",
+            "它在相册里的编号、md5 码、拍摄时间、即将发送或跳过的时间，"
+            "对近似副本还有它所对应那张照片的 md5 码"
+            "（即将发送的照片即使最后没有发送，这些也会保留）",
             "这些从拍摄时间起保留 45 天",
             "这份记录不包含任何图片，也不包含任何能看出图片内容的东西",
             "两张照片是用当场从相册读取的小缩略图比较的；已经记录为一餐的照片，"
@@ -840,6 +872,11 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
             "缩略图的小副本，Android 可以清除这些缓存，它们也不在手机的备份里",
             "所以会包含在手机的备份中；导出文件和「iCloud 备份」的文件里没有"):
         assert needle in zh_stays, needle
+    # The record is not only for photos that were sent.
+    assert "that is sent to the AI, or not sent" not in en_stays
+    assert "when it was sent or set aside" not in en_stays
+    assert "你相册里发送给 AI 的每张照片" not in zh_stays
+    assert "拍摄时间、发送或跳过的时间" not in zh_stays
 
     en_flat, zh_flat = _flat(en), _flat(zh)
     en_sent = en_flat[en_flat.index("**Which photos are sent:**"):

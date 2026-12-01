@@ -47,12 +47,14 @@ children.
   and a short code made from the shutter time and the camera, used to
   spot two copies of one shot. Unlike the Meta glasses record, this note
   is part of the meal: it is in your exports and your phone's backups.
-- For each photo from your library that is sent to the AI, or not sent
-  as a near-copy of one (see *Which photos are sent*): its id in your
-  library, its md5 code, when it was taken and when it was sent or set
-  aside, and, for a near-copy, the md5 code of the photo it copies. This
-  is kept for 45 days from when the photo was taken, so that a near-copy
-  taken minutes later is recognized. It holds no picture and nothing that
+- For each photo from your library that is sent, or about to be sent, to
+  the AI, or not sent as a near-copy of one (see *Which photos are
+  sent*): its id in your library, its md5 code, when it was taken and
+  when it was about to be sent or was set aside, and, for a near-copy,
+  the md5 code of the photo it copies (a photo about to be sent keeps
+  this even if it ends up not sent). This is kept for 45 days from when
+  the photo was taken, so that a near-copy taken minutes later is
+  recognized. It holds no picture and nothing that
   shows what is in one. Two photos are compared on small thumbnails read
   from your photo library at that moment and, for a photo already logged
   as a meal, on the small meal thumbnail the app keeps with it. On
@@ -460,7 +462,7 @@ date. Questions: see *Who we are* above, or open an issue at
 - 通知（餐食卡片、每日总结）在手机上生成。
 - 最近 20 张 Meta 眼镜照片的简短记录（每张是怎样识别出来的、相机型号、是否带有位置——绝不记录位置本身——在手机上算出的食物分，以及处理结果），显示在诊断页面上。这份记录不会进入手机的备份。
 - 每一条用照片记录的餐食都会保存一条照片如何拍摄的简短说明：是否来自 Meta 眼镜、是怎样识别出来的，照片是否带有位置、位置的精度，以及定位时间与拍摄时间相差多久——绝不记录位置本身——还有一个由拍摄时间和相机生成的简短代码，用来识别同一次拍摄的两份副本。与上面的 Meta 眼镜记录不同，这条说明是餐食的一部分：会包含在导出文件和手机的备份中。
-- 你相册里发送给 AI 的每张照片，以及作为其近似副本没有发送的照片（见「哪些照片会被发送」）：它在相册里的编号、md5 码、拍摄时间、发送或跳过的时间，对近似副本还有它所对应那张照片的 md5 码。这些从拍摄时间起保留 45 天，用来识别几分钟后拍下的近似副本。这份记录不包含任何图片，也不包含任何能看出图片内容的东西。两张照片是用当场从相册读取的小缩略图比较的；已经记录为一餐的照片，还会用应用随这一餐保存的小缩略图比较。在 Android 上，相册的图片加载组件可能会在应用的缓存里留下它读过的缩略图的小副本，Android 可以清除这些缓存，它们也不在手机的备份里。这份记录是应用数据库的一部分，所以会包含在手机的备份中；导出文件和「iCloud 备份」的文件里没有。
+- 你相册里发送或即将发送给 AI 的每张照片，以及作为其近似副本没有发送的照片（见「哪些照片会被发送」）：它在相册里的编号、md5 码、拍摄时间、即将发送或跳过的时间，对近似副本还有它所对应那张照片的 md5 码（即将发送的照片即使最后没有发送，这些也会保留）。这些从拍摄时间起保留 45 天，用来识别几分钟后拍下的近似副本。这份记录不包含任何图片，也不包含任何能看出图片内容的东西。两张照片是用当场从相册读取的小缩略图比较的；已经记录为一餐的照片，还会用应用随这一餐保存的小缩略图比较。在 Android 上，相册的图片加载组件可能会在应用的缓存里留下它读过的缩略图的小副本，Android 可以清除这些缓存，它们也不在手机的备份里。这份记录是应用数据库的一部分，所以会包含在手机的备份中；导出文件和「iCloud 备份」的文件里没有。
 - 仅当你开启「**餐厅营养**」查询时：你确认过或标记为不对的餐厅，以及你用「不是餐厅的」标记过的地点（每个都按约 100 米的范围保存，最长 180 天；只在会使用照片位置的 iPhone 上才有）、还在等待结果的查询、保存的查询结果（找到连锁店公布数值的最长保存一年，其他的最长 30 天；每条都记录最后一次使用的时间，空间不够时先删除最久没用的；你拒绝过的会被标记，之后只作为建议）、哪些被更新的餐你还没有打开过，以及最近 20 次查询决定的记录（只有结果代码和热量数字）。这些不会进入手机的备份，也不会被导出。设置中的「**清除已记住的地点**」会删除这些地点、保存的查询结果和还在等待的查询。在不保存地点的 Android 上，「**清除保存的查询结果**」会删除保存的查询结果和还在等待的查询。
 - 「**我常吃的**」和「**你平时的数值**」都是在手机上根据你最近 90 天记录的餐食算出来的：哪些食物你常吃，以及你自己为某种食物设定的数值（在编辑页里，或点按「**采用**」）。这一餐会在该食物上保存一个小标记，说明数值是你设定的，以及你改过名的食物最初由 AI 给出的名称。算出这些内容不会发送任何东西：不调用 AI，也不查询。用它们记录或修改的餐食之后和其他餐食一样：当天你再记录照片时（第二天凌晨 4 点前拍的照片也一样），它的简短摘要会一起发送，见「发送了什么、发给谁」。你在「我常吃的」里隐藏了哪些食物、拒绝过哪些建议，会以简短代码（不是食物名称）和设置一起保存。
 - 你在「**编辑这一餐**」里用说明修正过的餐食（「**用一句话修正**」），会保存你为它发送过的说明，以及每条的发送时间。这些说明是餐食的一部分：会显示在编辑页里，在这一餐下一次发送说明时一起发送（见「发送了什么、发给谁」），并包含在导出文件和手机的备份中（iPhone 上也包括「iCloud 备份」），直到你在编辑页里删除它们，或删除这一餐。
