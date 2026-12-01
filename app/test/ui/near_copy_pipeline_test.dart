@@ -524,7 +524,8 @@ void main() {
         PhotoOutcomeKind.saved);
   });
 
-  test('screenshots are left out on both sides', () async {
+  test('screenshots the scans find are never compared and get no row; one '
+      'the user picks is not marked and gets its row', () async {
     final e = engine();
     await e.pipeline.process(shot('plate', Duration.zero, screenshot: true));
     final second = await e.pipeline.process(
@@ -535,9 +536,16 @@ void main() {
         await e.pipeline.process(shot('plate3', const Duration(seconds: 30)));
     expect(camera.kind, PhotoOutcomeKind.saved);
     expect(e.analyzer.calls, ['plate', 'plate2', 'plate3']);
-    expect(
-        [for (final r in await db.query('near_copy_photos')) r['asset_id']],
-        ['plate3']);
+    Future<List<Object?>> rows() async =>
+        [for (final r in await db.query('near_copy_photos')) r['asset_id']];
+    expect(await rows(), ['plate3']);
+    // Picking in the app (di.dart loadOriginal), Photo Coverage and the
+    // share intake's picks never mark a screenshot: picked, one is a photo
+    // like any other, and gets its row.
+    final picked = await e.pipeline.process(
+        shot('other', const Duration(seconds: 40), deliberate: true));
+    expect(picked.kind, PhotoOutcomeKind.saved);
+    expect(await rows(), unorderedEquals(['plate3', 'other']));
   });
 
   test('a photo with no capture time or no library asset is sent as before',

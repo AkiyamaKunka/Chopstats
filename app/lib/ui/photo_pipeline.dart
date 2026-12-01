@@ -1021,7 +1021,9 @@ class PhotoPipeline {
 
   /// The near-copy rule's decision for [photo] (core/near_copy.dart), or
   /// null when the rule does not apply: no [nearCopies], the switch off, a
-  /// screenshot, or a photo with no library asset or capture time.
+  /// screenshot found by the automatic scans ([IntakePhoto.screenshot]; a
+  /// picked or shared one is not marked), or a photo with no library asset
+  /// or capture time.
   ///
   /// An automatic photo is compared with each neighbour that holds a
   /// verdict or waits for one (at most [nearCopyCompareLimit], nearest in
@@ -1032,12 +1034,14 @@ class PhotoPipeline {
   /// the photo was edited in Photos (new bytes, a new md5) after its first
   /// version was sent or recorded as a near-copy, and the reservation's
   /// asset rule answers only for a photo that became a meal. A neighbour
-  /// none of whose pictures could be compared: one still waiting for its
-  /// answer is left out, so the decision waits (unknown is not
-  /// "different", core/near_copy.dart decideNearCopy); one with a verdict
-  /// does not look like it, and the photo is sent, as before the rule. The
-  /// deciding transaction then reads the neighbours again. A deliberate
-  /// photo is compared with nothing: it only gets its row.
+  /// none of whose pictures could be compared (gone, unreadable, out of
+  /// time, or shaped or framed too differently: NearLooks.compare): one
+  /// still waiting for its answer is left out, so the decision waits
+  /// (unknown is not "different", core/near_copy.dart decideNearCopy; the
+  /// photo is released, a delay only); one with a verdict does not look
+  /// like it, and the photo is sent, as before the rule. The deciding
+  /// transaction then reads the neighbours again. A deliberate photo is
+  /// compared with nothing: it only gets its row.
   ///
   /// A store or a comparison that fails lets the photo through, as before
   /// the rule existed: the rule must never cost a photo. A lost

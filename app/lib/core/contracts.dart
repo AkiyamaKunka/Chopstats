@@ -721,10 +721,14 @@ class IntakePhoto {
 
   /// The library marks it as a screenshot (photo_library.dart
   /// isScreenshotAsset), as the camera-roll scans read it. The near-copy
-  /// rule (core/near_copy.dart) leaves screenshots out on both sides: a
-  /// screenshot is never a near-copy of a camera photo, and two order
-  /// confirmations of one app look alike whatever they say. False where
-  /// the intake did not look (picked, shared, tests).
+  /// rule (core/near_copy.dart) leaves such a photo out: it is compared
+  /// with nothing and gets no row, so it is never held back as a near-copy
+  /// of a camera photo, two order confirmations of one app (which look
+  /// alike whatever they say) are both sent, and no later photo is
+  /// compared with it. False where the intake did not look (picked in the
+  /// app, Photo Coverage, shared, tests): a screenshot picked there gets
+  /// its row like any picked photo, and an automatic photo taken within
+  /// minutes of it is compared with it.
   final bool screenshot;
 
   /// The user asked for this photo to be logged as a meal of its own (Edit

@@ -160,9 +160,18 @@ waits for it. A photo found not food, or used for leftovers, and then
 edited is not sent again either (before the rule it was, and leftovers
 were deducted a second time); Photo Coverage still offers Analyze again
 for one found not food. A neighbour none of whose pictures could be
-compared (both gone, unreadable or out of time) holds the photo back while
-it is still waiting for its answer: unknown is not "different". One with a
-verdict does not, and the photo is sent, as before the rule.
+compared holds the photo back while it is still waiting for its answer:
+unknown is not "different". A picture cannot be compared when it is gone,
+unreadable or out of time, and when the two are shaped or framed too
+differently to be laid over each other: shapes more than 10% apart (a
+portrait and a landscape photo), or no match within the framing bounds
+below (a flat picture with nothing to line up). Such a pair waits too, as
+a first shot still being analyzed may have been cropped in Photos to
+another shape since. Waiting costs only a delay: the photo is released
+unsent and unmarked, and decided again once that neighbour has its answer
+(or holds it no longer, past 30 minutes). A neighbour with a verdict whose
+pictures cannot be compared does not hold the photo back, and the photo is
+sent, as before the rule.
 
 Both engines share the database, and the decision is written in one
 transaction that reads the neighbours again. A neighbour that another
@@ -196,23 +205,36 @@ In a dim or flat photo a difference counts for more: when the checked
 photo's luma contrast (its standard deviation) is under 45, the score is
 multiplied by 45 over it. The threshold, 12, comes from a corpus of
 generated meal photos (`app/test/support/near_copy_corpus.dart`; the
-tables are in `app/test/photo/near_print_test.dart`). Second shots scored
-at most 7.2. The closest photos that are not near-copies scored 19.1 (the
-same meal from a step to the side) and 28.8 (a hand reaching in); the
-leftovers, mostly eaten, 60.8; another dish on the same plate, 67.1. In
-dim light (0.4 and 0.25 of the light) second shots scored at most 6.5 and
-the closest other photo 12.5 (the step to the side). Against the meal's
-stored thumbnail, second shots scored at most 8.1 and the closest other
-photo 19.1. The threshold leans to caution: a photo wrongly called a
-near-copy is a meal not logged until the user taps Log as a separate
-meal, while a near-copy missed is a meal logged twice, as before the
-rule.
+tables are in `app/test/photo/near_print_test.dart`). The score is not
+symmetric, so each pair was scored both ways round: an engine checks the
+photo it holds against the photos the rule already knows, which, as the
+scans meet two shots (oldest first), is the second one against the first;
+but the second can be the one known first (a first shot that reached the
+library late, say). Whichever photo was checked, second shots scored at
+most 8.1 (7.2 with the first one checked). The closest photos that are not
+near-copies scored 17.5 (the same meal from a step to the side; 19.1 with
+the first one checked) and 28.7 (a hand reaching in); the leftovers,
+mostly eaten, 60.8; another dish on the same plate, 57.7. In dim light
+(0.55, 0.4 and 0.25 of the light) second shots scored at most 8.0, and
+the step to the side came under the threshold in a few pairs (see the
+limits below). Against a meal's stored thumbnail, second shots scored at
+most 8.1 and the closest other photo 19.1 with the other photo checked
+against the first shot's meal (7.9 and 18.5 with the first shot checked
+against the other photo's meal). The threshold leans to caution: a photo
+wrongly called a near-copy is a meal not logged until the user taps Log as
+a separate meal, while a near-copy missed is a meal logged twice, as
+before the rule.
 
 **What it leaves alone.** A photo the user picks or shares is never held
 back (it only gets its row, so the camera roll's near-copy of it is not
-sent). Screenshots are left out on both sides: a screenshot is never a
-near-copy of a camera photo, and two order confirmations of one app look
-alike whatever they say. A photo with no library id or no capture time is
+sent). Screenshots the automatic scans find are left out: never compared
+and given no row, so a screenshot is never held back as a near-copy of a
+camera photo, two order confirmations of one app (which look alike
+whatever they say) are both sent, and no later photo is compared with one.
+Only the scans tell screenshots apart: a screenshot the user picks in the
+app or analyzes again from Photo Coverage gets its row like any photo
+picked there, and an automatic photo taken within minutes of it is
+compared with it. A photo with no library id or no capture time is
 sent as before, and so is every photo while Settings › Photos › Skip
 near-copy photos is off. A store that fails lets the photo through: the
 rule never costs a photo.
@@ -234,9 +256,20 @@ already deducted.
   3 of 16. A second identical serving photographed from the same spot is
   one by definition. Log as a separate meal is the way back.
 - The same meal photographed from two different angles, or zoomed in, is
-  still two photos. So is a pair whose difference the score cannot hold
-  to: in the same review a highlight that moved on the plate kept 2 of 16
-  second shots from being near-copies.
+  still two photos, except that in dim light a step to the side can come
+  under the threshold. On the corpus, with the step photo checked against
+  the first shot (as the scans meet them), it scored 11.8 at 0.55 of the
+  light and 11.9 at 0.25: 1 pair of 16 at each was called a near-copy, and
+  that second photo was not sent. At 0.4 it scored 12.1, and with the
+  first shot checked 12.5 at the least: none.
+- A second shot whose difference the score cannot hold to is logged
+  twice, as before the rule. In the same review a highlight that moved on
+  the plate kept 2 of 16 second shots from being near-copies. On the
+  corpus, a second shot taken at 0.65 of the first one's exposure (the
+  camera's exposure stepped between the shots) scored over the threshold
+  in 18 of 240 pairs with the second shot checked (worst 19.2), and in 72
+  with the first one checked (worst 20.7). At 0.75 and 0.85 of the
+  exposure none did, either way (worst 8.1).
 - A neighbour with a verdict whose pictures are all gone (a photo found
   not food and then deleted in Photos) cannot be compared, and the photo
   is sent.

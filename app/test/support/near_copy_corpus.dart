@@ -380,11 +380,14 @@ class CorpusShot {
           zoom: zoom);
 }
 
-/// The dim rooms the corpus is also taken in: 0.4 and a quarter of the
-/// light (the first photo's contrast falls from about 54 to 21 and 14).
-/// Where the plain colour difference failed; at 0.55 it failed only for
-/// the step to the side, in 2 pairs of 16 (test/photo/near_print_test.dart).
-const List<double> dimLights = [0.4, 0.25];
+/// The dim rooms the corpus is also taken in: 0.55, 0.4 and a quarter of
+/// the light (the first photo's contrast falls from about 54 to 29, 21 and
+/// 14). Where the plain colour difference failed (at 0.55 only for the
+/// step to the side, in 2 pairs of 16), and where, with the step photo
+/// checked against the first, the step to the side still scores under the
+/// threshold in 1 pair of 16 at 0.55 and at a quarter of the light
+/// (test/photo/near_print_test.dart).
+const List<double> dimLights = [0.55, 0.4, 0.25];
 
 /// The photo [shot] of [scene] (with [extra]) as the camera's JPEG bytes.
 Uint8List cameraJpeg(CorpusScene scene, CorpusShot shot,

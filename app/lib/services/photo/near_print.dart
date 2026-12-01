@@ -44,10 +44,15 @@ const int nearCopyThumbSize = 160;
 
 /// The highest [nearCopyScore] of two near-copies: the worst 4 × 4-cell
 /// block's mean colour difference, on 0–255 (scaled up when the photo
-/// being checked is dim). On the corpus a second shot scored at most 7.2
-/// and the closest other photo (the same meal from a step to the side)
-/// 19.1, a hand reaching in 28.8; in dim light 6.5 and 12.5 (the tables
-/// are in test/photo/near_print_test.dart).
+/// being checked is dim). On the corpus, whichever of the two photos was
+/// checked, a second shot scored at most 8.1 and the closest other photo
+/// (the same meal from a step to the side) 17.5, a hand reaching in 28.7.
+/// In dim light (0.55 to 0.25 of the light) a second shot scored at most
+/// 8.0, and the step to the side, with the step photo checked against the
+/// first, 11.8 at 0.55 and 11.9 at 0.25: a near-copy in 1 pair of 16 at
+/// each. The tables are in test/photo/near_print_test.dart; the limits
+/// (that one, and a second shot at another exposure) in
+/// docs/ARCHITECTURE.md.
 const double nearCopyMaxScore = 12;
 
 /// How far apart two near-copies may be framed: moved by this share of the
@@ -242,8 +247,17 @@ class NearOther {
 abstract interface class NearLooks {
   /// For each of [others], whether that photo looks like [assetId]'s:
   /// true when one of its pictures does, false when one could be compared
-  /// and none does, null when none could be (gone, unreadable, out of
-  /// time). Never throws.
+  /// and none does, null when none could be. A picture cannot be compared
+  /// when it is gone, unreadable or out of time, and when it is shaped or
+  /// framed too differently from [assetId]'s to be laid over it
+  /// ([nearCopyScore] null: shapes more than [nearCopyMaxAspectChange]
+  /// apart, such as a portrait and a landscape photo, or no match inside
+  /// the framing bounds, as for a flat picture with nothing to line up).
+  /// The pipeline reads null as unknown, not "different": against a
+  /// neighbour still waiting for its answer the photo waits (a first shot
+  /// still being analyzed may have been cropped to another shape since),
+  /// which costs only a delay: it is released unsent and unmarked, and
+  /// decided again once that neighbour has its answer. Never throws.
   Future<List<bool?>> compare(String assetId, List<NearOther> others);
 }
 
