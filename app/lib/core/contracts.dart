@@ -726,9 +726,12 @@ class IntakePhoto {
   /// of a camera photo, two order confirmations of one app (which look
   /// alike whatever they say) are both sent, and no later photo is
   /// compared with it. False where the intake did not look (picked in the
-  /// app, Photo Coverage, shared, tests): a screenshot picked there gets
-  /// its row like any picked photo, and an automatic photo taken within
-  /// minutes of it is compared with it.
+  /// app, Photo Coverage, shared, tests). A screenshot picked from the
+  /// app's grid (di.dart loadOriginal) or analyzed again from Photo
+  /// Coverage then gets its row like any picked photo, and an automatic
+  /// photo taken within minutes of it is compared with it. A shared one,
+  /// or one chosen in Android's system picker, has no library id
+  /// ([assetId] is '') and gets no row, like every photo without one.
   final bool screenshot;
 
   /// The user asked for this photo to be logged as a meal of its own (Edit

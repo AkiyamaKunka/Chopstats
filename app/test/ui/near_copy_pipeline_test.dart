@@ -500,6 +500,26 @@ void main() {
       expect([for (final p in await e.dao.nearCopiesOfMeal(picked.mealId!)) p.assetId],
           ['plate2']);
     });
+
+    test('a shared photo, or one chosen in Android\'s system picker, has no '
+        'library id: it gets no row, and the camera roll\'s near-copy of it '
+        'is sent as before the rule', () async {
+      final e = engine();
+      // As share_intake.dart (_fromPath) and system_photo_picker.dart build
+      // it: deliberate, dated, and '' for the asset id.
+      final shared = await e.pipeline.process(IntakePhoto(
+          _bytes('plate'), '', 'IMG_plate.JPG',
+          capturedAt: t0, deliberate: true));
+      expect(shared.kind, PhotoOutcomeKind.saved);
+      expect(await db.query('near_copy_photos'), isEmpty);
+      final auto =
+          await e.pipeline.process(shot('plate2', const Duration(seconds: 15)));
+      expect(auto.kind, PhotoOutcomeKind.saved);
+      expect(e.analyzer.calls, ['plate', 'plate2']);
+      expect(await mealCount(), 2);
+      expect([for (final r in await db.query('near_copy_photos')) r['asset_id']],
+          ['plate2']);
+    });
   });
 
   test('Skip near-copy photos off: both photos are sent and logged, and the rule '
@@ -539,9 +559,11 @@ void main() {
     Future<List<Object?>> rows() async =>
         [for (final r in await db.query('near_copy_photos')) r['asset_id']];
     expect(await rows(), ['plate3']);
-    // Picking in the app (di.dart loadOriginal), Photo Coverage and the
-    // share intake's picks never mark a screenshot: picked, one is a photo
-    // like any other, and gets its row.
+    // Picking from the app's grid (di.dart loadOriginal) and Photo
+    // Coverage never mark a screenshot: picked there, one is a photo like
+    // any other, and gets its row. A shared one, or one chosen in
+    // Android's system picker, has no library id and gets none, as any
+    // photo without one.
     final picked = await e.pipeline.process(
         shot('other', const Duration(seconds: 40), deliberate: true));
     expect(picked.kind, PhotoOutcomeKind.saved);

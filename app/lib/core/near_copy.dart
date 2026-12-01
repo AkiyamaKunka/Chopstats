@@ -39,8 +39,11 @@
 /// neighbour that turned up after the thumbnails were compared).
 ///
 /// A deliberate photo (picked in the app, shared, Log as a separate meal)
-/// is never held back or skipped: the user chose it. One from the library
-/// still gets its row, so an automatic near-copy of it finds it.
+/// is never held back or skipped: the user chose it. One with a library id
+/// (picked from the app's grid, Photo Coverage, Log as a separate meal)
+/// still gets its row, so an automatic near-copy of it finds it. A shared
+/// one, or one chosen in Android's system picker, has no library id and
+/// gets no row: an automatic near-copy of it is sent as before the rule.
 library;
 
 import 'contracts.dart' show IngestionStatus;

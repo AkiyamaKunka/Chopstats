@@ -232,18 +232,25 @@ a separate meal, while a near-copy missed is a meal logged twice, as
 before the rule.
 
 **What it leaves alone.** A photo the user picks or shares is never held
-back (it only gets its row, so the camera roll's near-copy of it is not
-sent). Screenshots the automatic scans find are left out: never compared
-and given no row, so a screenshot is never held back as a near-copy of a
-camera photo, two order confirmations of one app (which look alike
-whatever they say) are both sent, and no later photo is compared with one.
-Only the scans tell screenshots apart: a screenshot the user picks in the
-app or analyzes again from Photo Coverage gets its row like any photo
-picked there, and an automatic photo taken within 3 minutes of it is
-compared with it. A photo with no library id or no capture time is
-sent as before, and so is every photo while Settings › Photos › Skip
-near-copy photos is off. A store that fails lets the photo through: the
-rule never costs a photo.
+back. It gets its row only when it has a library id, and the camera roll's
+near-copy of it is then compared with it: a photo picked from the app's
+own grid (Log a meal › From recent photos, on an iPhone or on Android with
+full photo access), analyzed again from Photo Coverage, or sent with Log
+as a separate meal. A shared photo, or one chosen in Android's system
+picker (the only way in without full photo access, and a row beside the
+grid with it), has no library id: it gets no row, and a camera-roll
+near-copy of it is sent as before the rule. Screenshots the automatic
+scans find are left out: never compared and given no row, so a screenshot
+is never held back as a near-copy of a camera photo, two order
+confirmations of one app (which look alike whatever they say) are both
+sent, and no later photo is compared with one. Only the scans tell
+screenshots apart: a screenshot picked from the app's grid or analyzed
+again from Photo Coverage gets its row like any photo picked there, and an
+automatic photo taken within 3 minutes of it is compared with it; a shared
+one, or one chosen in Android's system picker, gets none. A photo with no
+library id or no capture time is sent as before, and so is every photo
+while Settings › Photos › Skip near-copy photos is off. A store that fails
+lets the photo through: the rule never costs a photo.
 
 **What the user sees.** Edit meal lists a meal's near-copies, one entry
 per library photo, and leaves out one deleted from the library since.
