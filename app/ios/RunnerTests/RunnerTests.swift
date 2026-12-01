@@ -8,6 +8,7 @@ import MapKit
 import Photos
 import UIKit
 import UniformTypeIdentifiers
+import UserNotifications
 import Vision
 import XCTest
 
@@ -1176,6 +1177,35 @@ class LocalStoreDirectoryTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: real.path, isDirectory: &isDirectory))
     XCTAssertTrue(isDirectory.boolValue)
     XCTAssertEqual(try isExcluded(real), true)
+  }
+}
+
+/// The notification center tells only its delegate about a tap on one of
+/// the app's cards, or a card that comes while the app is open, and
+/// flutter_local_notifications hears either only through the
+/// FlutterAppDelegate (AppDelegate.swift, 2026-11-28). Up to 1.8.0 nothing
+/// set it: the delegate was nil, a tap only opened the app and a card that
+/// came while it was open was dropped. The test host is the app itself,
+/// so its launch already ran the real call.
+class NotificationCenterDelegateTests: XCTestCase {
+  func testTheAppLaunchMadeTheAppDelegateTheNotificationCentersDelegate() throws {
+    let app = try XCTUnwrap(UIApplication.shared.delegate as? AppDelegate)
+    let center = try XCTUnwrap(
+      UNUserNotificationCenter.current().delegate,
+      "nobody hears taps or cards that come while the app is open")
+    XCTAssertTrue(center === app)
+  }
+
+  /// What the plugin needs from it: the FlutterAppDelegate's two
+  /// notification-center methods, which hand each event to the plugins.
+  func testTheAppDelegateAnswersBothNotificationCenterCalls() throws {
+    let app = try XCTUnwrap(UIApplication.shared.delegate as? AppDelegate)
+    XCTAssertTrue(app.responds(
+      to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(
+        _:didReceive:withCompletionHandler:))))
+    XCTAssertTrue(app.responds(
+      to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(
+        _:willPresent:withCompletionHandler:))))
   }
 }
 

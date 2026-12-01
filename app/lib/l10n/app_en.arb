@@ -1364,7 +1364,7 @@
   },
   "outcomeSavedSummary": "{name} — ~{kcal} kcal",
   "@outcomeSavedSummary": {
-    "description": "The {summary} of outcomeSavedMsg: the meal and its calories. Android: also what a screen reader is told when View (mealViewAction) or a tap on a Logged meals card brings that meal on screen.",
+    "description": "The {summary} of outcomeSavedMsg: the meal and its calories. Also what a screen reader is told when a tap on a Logged meals card (both phones) or View (mealViewAction, Android) brings that meal on screen.",
     "placeholders": {
       "name": {
         "type": "String"

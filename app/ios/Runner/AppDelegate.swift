@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 import workmanager_apple
 
 @main
@@ -16,6 +17,16 @@ import workmanager_apple
     // The backup-excluded local store (lib/services/local_store.dart):
     // made and flagged at every launch, before either engine can write.
     AppDelegate.prepareLocalStore()
+    // A tap on one of the app's cards, and a card that comes while the app
+    // is open, reach flutter_local_notifications only through this: the
+    // FlutterAppDelegate hands them to the plugins registered with it
+    // (FlutterPlugin.h), and nothing else makes it the notification
+    // center's delegate. Without it (up to 1.8.0) a tap only opened the
+    // app, so a Logged meals card could not open its meal, and a card that
+    // came while the app was open was dropped: not shown, not kept in
+    // Notification Center (simulator, 2026-11-28). Set before launching
+    // finishes, or the tap that launched the app can reach no one.
+    UNUserNotificationCenter.current().delegate = self
     // The background run gets its own Flutter engine; it needs the same
     // plugins (photo library, database, notifications, HTTP) registered.
     // workmanager calls this right after it creates and starts that engine,

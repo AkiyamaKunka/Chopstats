@@ -1850,40 +1850,37 @@ void main() {
     });
   });
 
-  // Android, view-after-share lane: the View on a shared photo's snackbar
-  // and a tap on a Logged meals card go to the meal (ui/meal_reveal.dart;
+  // View-after-share lane: a tap on a Logged meals card goes to the meal on
+  // both phones (iPhone since 2026-11-28, when its app delegate began
+  // handing the plugin the taps), and on Android the View on a shared
+  // photo's snackbar too (ui/meal_reveal.dart;
   // test/ui/view_after_share_test.dart and meal_reveal_test.dart build
   // their own). Without one of these lines View or the tap does nothing on
-  // the phone, with every behavioural test still green; and iOS keeps both
-  // as they were.
-  group('the meal a View or a card tap asks for (Android)', () {
+  // the phone, with every behavioural test still green; and iPhone keeps
+  // the snackbar's plain line.
+  group('the meal a View or a card tap asks for', () {
     String init() => _body(
       _source('lib/ui/di.dart'),
       'static Future<AppServices> init(',
       indent: '  ',
     );
 
-    test('one MealReveals, on Android only, handed to the shell', () {
+    test('one MealReveals, on both phones, handed to the shell', () {
       final source = init();
-      expect(
-        source,
-        _wired(
-          r'\n\s*final mealReveals = Platform\.isAndroid \? '
-          r'MealReveals\(\) : null;',
-        ),
-      );
+      expect(source, _wired(r'\n\s*final mealReveals = MealReveals\(\);'));
       expect(RegExp(r'MealReveals\(').allMatches(source), hasLength(1));
       expect(source, _wired(r'\n\s*mealReveals: mealReveals,'));
     });
 
     test("a shared photo's snackbar is worded by outcomeAnnouncer, with "
-        "main.dart's View sink", () {
+        "main.dart's View sink, and offers View on Android only", () {
       expect(
         init(),
         _wired(
           r'outcomeAnnouncer\( l10n: \(\) => '
           r'localizationsFor\(settings\.appLanguage\), notify: notify, '
-          r'reveals: mealReveals, notifyView: notifyView\)',
+          r'reveals: Platform\.isAndroid \? mealReveals : null, '
+          r'notifyView: notifyView\)',
         ),
       );
       expect(
@@ -1893,22 +1890,28 @@ void main() {
     });
 
     test('a card tapped while the app runs, and one that started it, ask '
-        'for its meal', () {
+        'for its meal, on both phones', () {
       final source = init();
       expect(
         source,
-        _wired(
-          r'\n\s*final cardTaps = mealReveals == null \? null : '
-          r'MealCardTaps\(mealReveals\);',
-        ),
+        _wired(r'\n\s*final cardTaps = MealCardTaps\(mealReveals\);'),
       );
-      expect(source, _wired(r'\n\s*onTap: cardTaps\?\.onTap,'));
+      expect(source, _wired(r'\n\s*onTap: cardTaps\.onTap,'));
+      // The read of the card that started the app is a statement of init
+      // itself, under no condition: only comments stand between it and the
+      // end of the statement before it. Wrapped in an Android-only check
+      // (`if (Platform.isAndroid) {`, or the same without braces), a `{` or
+      // a `)` stands there instead, and this fails.
       expect(
         source,
         _wired(
+          r'[;}] (//[^\n]*\n\s*)*'
+          r'unawaited\(\(\) async \{ try \{ '
           r'await notifier\.init\(\); '
-          r'await cardTaps\.launch\(notifier\.launchPayload\);',
+          r'await cardTaps\.launch\(notifier\.launchPayload\); '
+          r'\} catch \(_\) \{',
         ),
+        reason: 'the card that started the app is read on both phones',
       );
     });
 

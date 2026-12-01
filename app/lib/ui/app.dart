@@ -264,12 +264,14 @@ class _CalorieTrackerAppState extends State<CalorieTrackerApp> {
   final NavBarDimming _dimming = NavBarDimming();
   late final NavBarDimmingObserver _dialogs = NavBarDimmingObserver(_dimming);
 
-  /// Android: every route on the app's navigator, for the shell to go to
-  /// a meal the user asked to see (meal_reveal.dart): it closes the
-  /// screens over its tabs that Back would close without asking, and
-  /// waits while one holds unsaved changes or a question is open. Kept
-  /// across rebuilds with the navigator, like [_dialogs]. Not observed on
-  /// iPhone, which has no View or card tap to go to a meal.
+  /// Every route on the app's navigator, for the shell to go to a meal the
+  /// user asked to see (meal_reveal.dart: a tap on a Logged meals card on
+  /// both phones; the View on a shared photo's message and a tap on the
+  /// cards' group summary are Android only): it closes the screens over its
+  /// tabs that Back would close
+  /// without asking, and waits while one holds unsaved changes or a
+  /// question is open. Kept across rebuilds with the navigator, like
+  /// [_dialogs].
   final RouteStack _routes = RouteStack();
 
   @override
@@ -364,10 +366,10 @@ class _CalorieTrackerAppState extends State<CalorieTrackerApp> {
 class HomeShell extends StatefulWidget {
   final UiServices services;
 
-  /// Android: the app navigator's routes (CalorieTrackerApp), for going to
-  /// a meal the user asked to see over the screens open on the tabs. Null
-  /// on iPhone, and in tests that build the shell alone: then any screen
-  /// open over the tabs holds the request until it is closed.
+  /// The app navigator's routes (CalorieTrackerApp), for going to a meal
+  /// the user asked to see over the screens open on the tabs. Null in
+  /// tests that build the shell alone: then any screen open over the tabs
+  /// holds the request until it is closed.
   final RouteStack? routes;
 
   const HomeShell({super.key, required this.services, this.routes});
@@ -407,8 +409,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // A photo shared into the app waits for the AI consent (5.1.2(i)); the
     // question needs this navigator, so the gate holds photos until now.
     widget.services.sharedPhotoConsent?.attach(_askShareConsent);
-    // Android: "show me that meal" (a shared photo's View, a tap on a
-    // Logged meals card): the shell goes to it when it can at once, and
+    // "Show me that meal" (a tap on a Logged meals card; on Android also a
+    // shared photo's View): the shell goes to it when it can at once, and
     // tries again each time a route, a held pop or the focus changes
     // (meal_reveal.dart).
     final reveals = widget.services.mealReveals;

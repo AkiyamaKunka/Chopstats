@@ -1,5 +1,5 @@
 /// The app navigator's routes, as its observer sees them come and go
-/// (Android, view-after-share lane: ui/meal_reveal.dart).
+/// (view-after-share lane: ui/meal_reveal.dart).
 ///
 /// The navigator lists its routes to no one, and the app shell needs all
 /// of them to go to a meal the user asked to see: every screen over the
