@@ -179,10 +179,13 @@ either picture counts: the user may have deleted the first of two shots in
 Photos to keep the better one, or cropped it, before the second was
 decided. On an iPhone a background run sends about one photo, so the
 second shot is often decided by a later run. The reads share one 4-second
-deadline. The comparison stores and sends no picture and nothing made from
-one; on Android the library's image loader (Glide) may keep the small
-pictures it decoded in the app's cache folder, as it does for every
-thumbnail the app shows.
+deadline. The meals' own thumbnails, which the app keeps in its database,
+are read right after the photo's, before the neighbours' library
+thumbnails, so a library read that stalls (a thumbnail iOS fetches from
+iCloud) does not use up their time. The comparison stores and sends no
+picture and nothing made from one; on Android the library's image loader
+(Glide) may keep the small pictures it decoded in the app's cache folder,
+as it does for every thumbnail the app shows.
 
 The second picture is laid over the first within the framing a second
 shot from the same spot can have (moved by up to 8% of the frame, zoomed

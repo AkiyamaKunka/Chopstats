@@ -315,6 +315,37 @@ void main() {
       expect(reads, isNot(contains('slow4')));
     });
 
+    test('a meal\'s stored thumbnail is read before the other library '
+        'thumbnails: library reads that stall cannot use up its time',
+        () async {
+      // Review, 2026-11-30: read last, it shared totalLimit with library
+      // reads that had stalled (a thumbnail iOS fetches from iCloud), so
+      // the first of two shots deleted from Photos could no longer answer.
+      final meal = makeMealThumb(cameraJpeg(CorpusScene(1), firstShot))!;
+      final reads = <String>[];
+      final looks = LibraryNearLooks((id) {
+        reads.add('library $id');
+        // The photo's own thumbnail is at hand; every other one stalls.
+        return id == 'second'
+            ? Future.value(again)
+            : Completer<Uint8List?>().future;
+      },
+          readLimit: const Duration(milliseconds: 100),
+          totalLimit: const Duration(milliseconds: 150),
+          scorer: (job) async => nearCopyScores(job));
+      final out = await looks.compare('second', [
+        const NearOther('stalled1'),
+        const NearOther('stalled2'),
+        NearOther('first', stored: () async {
+          reads.add('stored first');
+          return meal;
+        }),
+      ]);
+      expect(out, [null, null, true]);
+      expect(reads.take(3),
+          ['library second', 'stored first', 'library stalled1']);
+    });
+
     test('the default scorer runs on a worker isolate', () async {
       final looks = LibraryNearLooks((id) async => id == 'a' ? thumbOf(1) : again);
       expect(await looks.compare('a', [const NearOther('b')]), [true]);

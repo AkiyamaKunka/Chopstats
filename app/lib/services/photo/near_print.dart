@@ -252,7 +252,10 @@ abstract interface class NearLooks {
 /// them together at most [totalLimit] (eight neighbours whose reads each
 /// stalled took longer than an iPhone background run lasts), and compared
 /// on a worker isolate, so a photo with eight neighbours holds no frame of
-/// the app's screen.
+/// the app's screen. The meals' stored thumbnails are read right after the
+/// photo's own, before the other library thumbnails: they come from the
+/// app's database, so library reads that stall (a thumbnail iOS fetches
+/// from iCloud) cannot use up their time.
 class LibraryNearLooks implements NearLooks {
   LibraryNearLooks(this._thumbnail,
       {this.readLimit = const Duration(seconds: 3),
@@ -292,15 +295,23 @@ class LibraryNearLooks implements NearLooks {
       final clock = Stopwatch()..start();
       final own = await _read(() => _thumbnail(assetId), clock);
       if (own == null) return none;
+      // The meals' stored thumbnails first: read last, after library reads
+      // that had stalled, they could find the time used up (review,
+      // 2026-11-30), and the first of two shots deleted from Photos no
+      // longer answered.
+      final stored = <Uint8List?>[];
+      for (final other in others) {
+        final read = other.stored;
+        stored.add(read == null ? null : await _read(read, clock));
+      }
       // Every picture of every other photo, in order, and whose it is.
       final pictures = <Uint8List?>[];
       final of = <int>[];
       for (var i = 0; i < others.length; i++) {
         pictures.add(await _read(() => _thumbnail(others[i].assetId), clock));
         of.add(i);
-        final stored = others[i].stored;
-        if (stored != null) {
-          pictures.add(await _read(stored, clock));
+        if (others[i].stored != null) {
+          pictures.add(stored[i]);
           of.add(i);
         }
       }
