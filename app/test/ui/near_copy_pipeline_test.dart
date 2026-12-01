@@ -580,27 +580,27 @@ void main() {
   group('the owner\'s case: two engines, two near-copies sent 3 s apart',
       () {
     test('ONE server call and ONE meal', () async {
-      // The run Shortcuts starts as the Camera closes has the first photo
-      // at the AI service (10 to 15 s on the owner's server) when another
-      // run reaches the second photo 3 s later.
-      final shortcuts = engine(), other = engine();
-      shortcuts.analyzer.gate = Completer<void>();
-      final first = shortcuts.pipeline.process(shot('plate', Duration.zero));
-      while (shortcuts.analyzer.calls.isEmpty) {
+      // A background run has the first photo at the AI service (10 to 15 s
+      // on the owner's server) when the open app's scan reaches the second
+      // photo 3 s later.
+      final background = engine(), app = engine();
+      background.analyzer.gate = Completer<void>();
+      final first = background.pipeline.process(shot('plate', Duration.zero));
+      while (background.analyzer.calls.isEmpty) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
       now = now.add(const Duration(seconds: 3));
-      final second = await other.pipeline
+      final second = await app.pipeline
           .process(shot('plate2', const Duration(seconds: 2)));
       expect(second.kind, PhotoOutcomeKind.inFlight);
-      expect(other.analyzer.calls, isEmpty);
-      shortcuts.analyzer.gate!.complete();
+      expect(app.analyzer.calls, isEmpty);
+      background.analyzer.gate!.complete();
       expect((await first).kind, PhotoOutcomeKind.saved);
-      // The next run (or the open app's catch-up) offers it again.
-      final later = await other.pipeline
+      // The app's next scan (or the next background run) offers it again.
+      final later = await app.pipeline
           .process(shot('plate2', const Duration(seconds: 2)));
       expect(later.reason, nearCopyReason);
-      expect(shortcuts.analyzer.calls.length + other.analyzer.calls.length, 1);
+      expect(background.analyzer.calls.length + app.analyzer.calls.length, 1);
       expect(await mealCount(), 1);
     });
 

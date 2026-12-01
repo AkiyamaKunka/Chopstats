@@ -122,9 +122,9 @@ one plate taken minutes apart are the exception for the automatic scans
 
 Two photos of one meal taken from the same spot seconds apart have
 different bytes, so the ledger sees two photos. On 2026-11-30 two engines
-sent such a pair 3 s apart (the run Shortcuts starts when the Camera
-closes, and another run), and the meal was logged twice. Since then the
-automatic scans log such a pair once (`app/lib/core/near_copy.dart`,
+sent such a pair 3 s apart (the open app and a background run can both be
+scanning), and the meal was logged twice. Since then the automatic scans
+log such a pair once (`app/lib/core/near_copy.dart`,
 `app/lib/services/photo/near_print.dart`).
 
 **The rule.** Before an automatic photo the ledger holds no verdict for is

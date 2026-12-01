@@ -244,9 +244,9 @@ void main() {
     library.thumbs
       ..['p1'] = libraryThumb(plate)
       ..['p2'] = libraryThumb(plate2);
-    // The first engine has only p1 in its listing (it scanned as the
-    // Camera closed); the second sees both, and takes p2 while p1 is at
-    // the AI service.
+    // The first engine (a background run) has only p1 in its listing: it
+    // scanned before p2 was taken. The second (the open app's scan) sees
+    // both, and takes p2 while p1 is at the AI service.
     final firstOnly = _Library()
       ..assets.add(library.assets.first)
       ..thumbs.addAll(library.thumbs);

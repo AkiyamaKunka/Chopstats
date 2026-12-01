@@ -2,11 +2,11 @@
 /// exactly the same, then we only record 1").
 ///
 /// The owner took two photos of one meal from the same spot seconds apart.
-/// Two engines sent them 3 s apart (the run Shortcuts starts when the
-/// Camera closes, and another run), both were analyzed, and the meal was
-/// logged twice. Nothing caught it: the ledger knows a photo by the md5 of
-/// its original bytes, so two shots are two photos, and the own server's
-/// answer memo (#119) knows a request only by its exact bytes.
+/// Two engines sent them 3 s apart (the open app and a background run can
+/// both be scanning), both were analyzed, and the meal was logged twice.
+/// Nothing caught it: the ledger knows a photo by the md5 of its original
+/// bytes, so two shots are two photos, and the own server's answer memo
+/// (#119) knows a request only by its exact bytes.
 ///
 /// The rule, for an AUTOMATIC photo the ledger holds no verdict for (the
 /// pipeline asks just before it would send one, ui/photo_pipeline.dart):
