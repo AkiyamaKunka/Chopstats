@@ -13,18 +13,18 @@
 ///
 /// How. Each thumbnail is averaged into a grid of 48 cells on its long
 /// side (and 24 and 12, for a coarse first look), lightly smoothed. The
-/// second grid is then laid over the first as well as a second shot from
-/// the same spot can differ: moved by up to [nearCopyMaxShift] of the
-/// frame, zoomed by up to [nearCopyMaxZoom], turned by up to
-/// [nearCopyMaxTurnDegrees] (a wide coarse search, then one parameter at
-/// a time while the match improves). Each colour channel of the second is
-/// matched to the first's by a gain and an offset (exposure, white
-/// balance). What is left is cut into blocks of 4 × 4 cells, and the
-/// pair's [nearCopyScore] is the mean colour difference of its worst
-/// block, scaled up for a dim or flat first photo ([nearCopyContrastFloor]).
-/// A second shot leaves only noise and the edges' rounding in every block;
-/// a hand, another dish or the leftovers leave one block or more far
-/// apart.
+/// other photo's grid is then laid over the grid of the photo being
+/// checked as well as a second shot from the same spot can differ: moved
+/// by up to [nearCopyMaxShift] of the frame, zoomed by up to
+/// [nearCopyMaxZoom], turned by up to [nearCopyMaxTurnDegrees] (a wide
+/// coarse search, then one parameter at a time while the match improves).
+/// Each colour channel of the other photo is matched to the checked one's
+/// by a gain and an offset (exposure, white balance). What is left is cut
+/// into blocks of 4 × 4 cells, and the pair's [nearCopyScore] is the mean
+/// colour difference of its worst block, scaled up when the photo being
+/// checked is dim or flat ([nearCopyContrastFloor]). A second shot leaves
+/// only noise and the edges' rounding in every block; a hand, another dish
+/// or the leftovers leave one block or more far apart.
 ///
 /// The threshold, [nearCopyMaxScore], comes from a corpus of generated
 /// meal photos (test/support/near_copy_corpus.dart; the evidence is in
@@ -43,11 +43,11 @@ import 'package:image/image.dart' as img;
 const int nearCopyThumbSize = 160;
 
 /// The highest [nearCopyScore] of two near-copies: the worst 4 × 4-cell
-/// block's mean colour difference, on 0–255 (scaled for a dim first
-/// photo). On the corpus a second shot scored at most 7.2 and the closest
-/// other photo (the same meal from a step to the side) 19.1, a hand
-/// reaching in 28.8; in dim light 6.5 and 12.5 (the tables are in
-/// test/photo/near_print_test.dart).
+/// block's mean colour difference, on 0–255 (scaled up when the photo
+/// being checked is dim). On the corpus a second shot scored at most 7.2
+/// and the closest other photo (the same meal from a step to the side)
+/// 19.1, a hand reaching in 28.8; in dim light 6.5 and 12.5 (the tables
+/// are in test/photo/near_print_test.dart).
 const double nearCopyMaxScore = 12;
 
 /// How far apart two near-copies may be framed: moved by this share of the
@@ -62,16 +62,16 @@ const double nearCopyMaxTurnDegrees = 3;
 /// percent): beyond it, the photos are framed differently.
 const double nearCopyMaxAspectChange = 0.10;
 
-/// The contrast (the standard deviation of the first thumbnail's luma,
-/// 0–255) below which [nearCopyScore] is scaled up, by this over the
-/// contrast. A colour difference counts for more in a dim or flat photo:
-/// at a third of the light a hand reaching in, another dish or a second
-/// cup differ by a third as much, and on the plain difference they fell
-/// under the threshold (review, 2026-11-30: a dim dish swapped for a
-/// similar one was a "near-copy" in 16 pairs of 16). The corpus's photos
-/// in daylight are mostly above it, so their scores barely move; a second
-/// shot in dim light differs from the first by little more than noise
-/// either way.
+/// The contrast (the standard deviation of the luma, 0–255, of the
+/// thumbnail of the photo being checked: [nearCopyScore]'s first) below
+/// which the score is scaled up, by this over the contrast. A colour
+/// difference counts for more in a dim or flat photo: at a third of the
+/// light a hand reaching in, another dish or a second cup differ by a
+/// third as much, and on the plain difference they fell under the
+/// threshold (review, 2026-11-30: a dim dish swapped for a similar one was
+/// a "near-copy" in 16 pairs of 16). The corpus's photos in daylight are
+/// mostly above it, so their scores barely move; a second shot in dim
+/// light differs from the first by little more than noise either way.
 const double nearCopyContrastFloor = 45;
 
 /// Cells on the long side of the finest grid, and of the coarser ones.

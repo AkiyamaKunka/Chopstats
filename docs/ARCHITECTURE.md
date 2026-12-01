@@ -187,13 +187,13 @@ picture and nothing made from one; on Android the library's image loader
 (Glide) may keep the small pictures it decoded in the app's cache folder,
 as it does for every thumbnail the app shows.
 
-The second picture is laid over the first within the framing a second
+A neighbour's picture is laid over the photo's within the framing a second
 shot from the same spot can have (moved by up to 8% of the frame, zoomed
 by up to 10%, turned by up to 3 degrees), each colour channel is matched
 by a gain and an offset, and the score is the mean colour difference of
 the worst block of 4 × 4 cells on a grid of 48 cells along the long side.
-In a dim or flat photo a difference counts for more: when the first
-picture's luma contrast (its standard deviation) is under 45, the score is
+In a dim or flat photo a difference counts for more: when the checked
+photo's luma contrast (its standard deviation) is under 45, the score is
 multiplied by 45 over it. The threshold, 12, comes from a corpus of
 generated meal photos (`app/test/support/near_copy_corpus.dart`; the
 tables are in `app/test/photo/near_print_test.dart`). Second shots scored
