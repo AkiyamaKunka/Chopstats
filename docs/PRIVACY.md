@@ -54,10 +54,10 @@ children.
   the md5 code of the photo it copies (a photo about to be sent keeps
   this even if it ends up not sent). This is kept for 45 days from when
   the photo was taken, so that a near-copy taken minutes later is
-  recognized. It holds no picture and nothing that
-  shows what is in one. Two photos are compared on small thumbnails read
-  from your photo library at that moment and, for a photo already logged
-  as a meal, on the small meal thumbnail the app keeps with it. On
+  recognized. It holds no picture and nothing that shows what is in one.
+  Two photos are compared on small thumbnails read from your photo
+  library at that moment and, for a photo already logged as a meal, on
+  the small meal thumbnail the app keeps with it. On
   Android the photo library's image loader may keep a small copy of the
   thumbnails it reads in the app's cache, which Android can clear and
   which is not in your phone's backups. This record is part of the app's

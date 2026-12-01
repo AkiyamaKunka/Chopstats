@@ -11,9 +11,11 @@
 /// The rule, for an AUTOMATIC photo the ledger holds no verdict for (the
 /// pipeline asks just before it would send one, ui/photo_pipeline.dart):
 /// the photos taken within [nearCopyWindow] of it that the rule already
-/// knows (a row in near_copy_photos: one of them was sent, or recorded as
-/// a near-copy) are compared with it, one library thumbnail with another,
-/// and with the thumbnail kept with the meal one stands for
+/// knows (a row in near_copy_photos: an engine was about to send one, or
+/// recorded it as a near-copy; the row is written before the pipeline's
+/// last checks, which can still leave the photo unsent, and stays) are
+/// compared with it, one library thumbnail with another, and with the
+/// thumbnail kept with the meal one stands for
 /// (services/photo/near_print.dart). The same library photo, edited since,
 /// looks like it. Among those that look like it:
 ///
@@ -95,7 +97,8 @@ class NearCopyNeighbour {
   final String assetId;
   final DateTime takenAt;
 
-  /// When an engine last claimed it (sent it, or recorded it a near-copy).
+  /// When an engine last claimed it (was about to send it, or recorded it
+  /// a near-copy).
   final DateTime claimedAt;
   final NearCopyState state;
 

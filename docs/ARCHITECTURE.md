@@ -129,13 +129,17 @@ log such a pair once (`app/lib/core/near_copy.dart`,
 
 **The rule.** Before an automatic photo the ledger holds no verdict for is
 sent, it is compared with the photos taken within 3 minutes of it that the
-rule already knows. The rule knows a photo once an engine sent it or
-recorded it as a near-copy: the `near_copy_photos` table (schema v5) keeps
-its md5, its library id, when it was taken and when it was claimed, and,
-for a near-copy, the md5 of the first photo it copies (never another
-near-copy). The meal a near-copy stands for is read from that photo's
-ledger row whenever it is needed, so it follows the meal deleted and
-logged again. Among the neighbours that look like the photo:
+rule already knows. The rule knows a photo once an engine is about to
+send it or has recorded it as a near-copy: the `near_copy_photos` table
+(schema v5) keeps its md5, its library id, when it was taken and when it
+was claimed, and, for a near-copy, the md5 of the first photo it copies
+(never another near-copy). The row of a photo about to be sent is written
+before the last checks that can still leave it unsent (the scan's
+allowance of Meta glasses photos, the consent once more at the send, the
+run's deadline), and stays when one of them does: that photo is then one
+let go for a retry, below. The meal a near-copy stands for is read from
+that photo's ledger row whenever it is needed, so it follows the meal
+deleted and logged again. Among the neighbours that look like the photo:
 
 - one with a verdict (a meal, not food, leftovers deducted, a meal the
   user deleted, or a near-copy itself) makes the photo its near-copy: not
@@ -165,13 +169,14 @@ unknown is not "different". A picture cannot be compared when it is gone,
 unreadable or out of time, and when the two are shaped or framed too
 differently to be laid over each other: shapes more than 10% apart (a
 portrait and a landscape photo), or no match within the framing bounds
-below (a flat picture with nothing to line up). Such a pair waits too, as
-a first shot still being analyzed may have been cropped in Photos to
-another shape since. Waiting costs only a delay: the photo is released
-unsent and unmarked, and decided again once that neighbour has its answer
-(or holds it no longer, past 30 minutes). A neighbour with a verdict whose
-pictures cannot be compared does not hold the photo back, and the photo is
-sent, as before the rule.
+below (a flat picture with nothing to line up). A picture shaped or
+framed too differently holds the photo back as one that is gone does: a
+first shot still waiting for its answer may have been cropped in Photos to
+another shape in the meantime. Waiting costs only a delay: the photo is
+released unsent and unmarked, and decided again once that neighbour has
+its answer (or holds it no longer, past 30 minutes). A neighbour with a
+verdict whose pictures cannot be compared does not hold the photo back,
+and the photo is sent, as before the rule.
 
 Both engines share the database, and the decision is written in one
 transaction that reads the neighbours again. A neighbour that another
@@ -216,8 +221,9 @@ near-copies scored 17.5 (the same meal from a step to the side; 19.1 with
 the first one checked) and 28.7 (a hand reaching in); the leftovers,
 mostly eaten, 60.8; another dish on the same plate, 57.7. In dim light
 (0.55, 0.4 and 0.25 of the light) second shots scored at most 8.0, and
-the step to the side came under the threshold in a few pairs (see the
-limits below). Against a meal's stored thumbnail, second shots scored at
+the step to the side came under the threshold in 2 of its 48 pairs with
+the step photo checked (see the limits below). Against a meal's stored
+thumbnail, second shots scored at
 most 8.1 and the closest other photo 19.1 with the other photo checked
 against the first shot's meal (7.9 and 18.5 with the first shot checked
 against the other photo's meal). The threshold leans to caution: a photo
@@ -233,7 +239,7 @@ camera photo, two order confirmations of one app (which look alike
 whatever they say) are both sent, and no later photo is compared with one.
 Only the scans tell screenshots apart: a screenshot the user picks in the
 app or analyzes again from Photo Coverage gets its row like any photo
-picked there, and an automatic photo taken within minutes of it is
+picked there, and an automatic photo taken within 3 minutes of it is
 compared with it. A photo with no library id or no capture time is
 sent as before, and so is every photo while Settings › Photos › Skip
 near-copy photos is off. A store that fails lets the photo through: the
