@@ -129,17 +129,20 @@ log such a pair once (`app/lib/core/near_copy.dart`,
 
 **The rule.** Before an automatic photo the ledger holds no verdict for is
 sent, it is compared with the photos taken within 3 minutes of it that the
-rule already knows. The rule knows a photo once an engine is about to
-send it or has recorded it as a near-copy: the `near_copy_photos` table
-(schema v5) keeps its md5, its library id, when it was taken and when it
-was claimed, and, for a near-copy, the md5 of the first photo it copies
-(never another near-copy). The row of a photo about to be sent is written
-before the last checks that can still leave it unsent (the scan's
-allowance of Meta glasses photos, the consent once more at the send, the
-run's deadline), and stays when one of them does: that photo is then one
-let go for a retry, below. The meal a near-copy stands for is read from
-that photo's ledger row whenever it is needed, so it follows the meal
-deleted and logged again. Among the neighbours that look like the photo:
+rule already knows. The rule knows a photo once an engine is about to send
+it or has recorded it as a near-copy, unless the photo has no library id
+(shared, or chosen in Android's system picker) or no capture time, or is a
+screenshot the scans found (*What it leaves alone*, below): the
+`near_copy_photos` table (schema v5) keeps its md5, its library id, when
+it was taken and when it was claimed, and, for a near-copy, the md5 of the
+first photo it copies (never another near-copy). The row of a photo about
+to be sent is written before the last checks that can still leave it
+unsent (the scan's allowance of Meta glasses photos, the consent once more
+at the send, the run's deadline), and stays when one of them does: that
+photo is then one let go for a retry, below. The meal a near-copy stands
+for is read from that photo's ledger row whenever it is needed, so it
+follows the meal deleted and logged again. Among the neighbours that look
+like the photo:
 
 - one with a verdict (a meal, not food, leftovers deducted, a meal the
   user deleted, or a near-copy itself) makes the photo its near-copy: not
