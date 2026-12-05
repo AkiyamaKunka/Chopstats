@@ -206,6 +206,19 @@ List<Object?> _itemsOf(Map<String, dynamic> analysis) => [
         ],
     ];
 
+/// Stored with 600 kcal and 40 / 70 / 20 g over two items that have their
+/// calories only (hand entry in the App Store version, a provider that
+/// gives each item's calories only). [items] in place of those two.
+Meal _plate([List<Map<String, dynamic>>? items]) => _meal([
+      600,
+      40,
+      70,
+      20
+    ], items ?? [
+      {'name': 'Chicken', 'estimated_calories': 350},
+      {'name': 'Rice', 'estimated_calories': 250},
+    ]);
+
 /// Save refused by a description over 300 characters, set as the field's
 /// text (typing it would move the focus), then put back. The errors go in
 /// above the totals: a total that had the focus is drawn anew without it.
@@ -812,6 +825,184 @@ void main() {
       expect(await _row(tester, 0), ['400', '', '88', '']);
       expect(await _row(tester, 1), ['160', '14', '', '']);
       expect(_totals(tester), ['560', '14', '88', '0']);
+    });
+  });
+
+  // The totals follow the items' sums after any item edit, Add item and
+  // Remove, so a total the items lack is shared between them first, as a
+  // total edit does (design P1). Before, the first of these set the meal's
+  // protein, carbs and fat to 0.
+  group('a meal whose items lack a total keeps it through an item edit, Add '
+      'item and Remove (P1)', () {
+    testWidgets('an item\'s calories typed: every item takes its share, the '
+        'item scales from its share, and Save stores no 0', (tester) async {
+      final dao = await _open(tester, meal: _plate());
+      await _type(tester, 'itemCal1', ['3', '30', '300']);
+      // 40 g of protein over 350 and 250 kcal: 23.3 and 16.7 g; the rice's
+      // share then × 300 / 250.
+      expect(await _row(tester, 0), ['350', '23.3', '40.8', '11.7']);
+      expect(await _row(tester, 1), ['300', '20', '35', '10']);
+      expect(_totals(tester), ['650', '43.3', '75.8', '21.7']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(_totalsOf(a), [650, 43.3, 75.8, 21.7]);
+      expect(_itemsOf(a), [
+        ['Chicken', 350, 23.3, 40.8, 11.7],
+        ['Rice', 300, 20, 35, 10],
+      ]);
+      _expectTotalsAreSums(a);
+    });
+
+    testWidgets('the item\'s old calories typed back: every item and total as '
+        'stored, the form unchanged, and every key the items were stored '
+        'with kept', (tester) async {
+      final chicken = {
+        'name': 'Chicken',
+        'estimated_calories': 350,
+        'brand': 'Nando\'s',
+        'qty': 2,
+        'user': {
+          'set': true,
+          'at': '2026-12-01T12:00:00.000Z',
+          'n': [350, 0, 0, 0],
+          'qty': 2,
+        },
+      };
+      final rice = {'name': 'Rice', 'estimated_calories': 250, 'note': 'x'};
+      final dao = await _open(tester, meal: _plate([chicken, rice]));
+      await _type(tester, 'itemCal1', ['3', '300']);
+      expect(await _row(tester, 0), ['350', '23.3', '40.8', '11.7']);
+      expect(_unsaved(tester), isTrue);
+      await _type(tester, 'itemCal1', ['250']);
+      expect(await _row(tester, 0), ['350', '', '', '']);
+      expect(await _row(tester, 1), ['250', '', '', '']);
+      expect(_totals(tester), ['600', '40', '70', '20']);
+      expect(_unsaved(tester), isFalse);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(_totalsOf(a), [600, 40, 70, 20]);
+      // Untouched: as stored, with the macros the save writes as 0.
+      const zeros = {'protein_g': 0, 'carbs_g': 0, 'fat_g': 0};
+      expect(a['food_items'], [
+        {...chicken, ...zeros},
+        {...rice, ...zeros},
+      ]);
+    });
+
+    testWidgets('a macro typed into an item field that showed nothing is the '
+        'user\'s, as in hand entry: the item\'s calories stay, and its other '
+        'fields hold their shares', (tester) async {
+      final dao = await _open(tester, meal: _plate());
+      await openItemRow(tester, 0);
+      await _type(tester, 'itemPro0', ['3', '30']);
+      expect(await _row(tester, 0), ['350', '30', '40.8', '11.7']);
+      expect(await _row(tester, 1), ['250', '16.7', '29.2', '8.3']);
+      expect(_totals(tester), ['600', '46.7', '70', '20']);
+      await _leaveField(tester);
+      await _save(tester);
+      _expectTotalsAreSums(_saved(dao));
+    });
+
+    testWidgets('calories the items lack: an item\'s macro typed moves its '
+        'share of them by 4 / 4 / 9', (tester) async {
+      final dao = await _open(tester,
+          meal: _meal([482, 50, 51, 5], [
+            {'name': _chicken, 'protein_g': 46, 'carbs_g': 0, 'fat_g': 5},
+            {'name': _rice, 'protein_g': 4, 'carbs_g': 51, 'fat_g': 0},
+          ]));
+      await openItemRow(tester, 0);
+      // The chicken's breakdown is worth 229 kcal, the rice's 220: 246
+      // and 236 of the 482. Then 4 g more protein, 16 kcal more.
+      await _type(tester, 'itemPro0', ['50']);
+      expect(await _row(tester, 0), ['262', '50', '0', '5']);
+      expect(await _row(tester, 1), ['236', '4', '51', '0']);
+      expect(_totals(tester), ['498', '54', '51', '5']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(_totalsOf(a), [498, 54, 51, 5]);
+      _expectTotalsAreSums(a);
+    });
+
+    testWidgets('Add item keeps them: the items take their shares, and the '
+        'new row starts blank', (tester) async {
+      final dao = await _open(tester, meal: _plate());
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(_totals(tester), ['600', '40', '70', '20']);
+      expect(await _row(tester, 0), ['350', '23.3', '40.8', '11.7']);
+      expect(await _row(tester, 1), ['250', '16.7', '29.2', '8.3']);
+      expect(await _row(tester, 2), ['', '', '', '']);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(_totalsOf(a), [600, 40, 70, 20]);
+      _expectTotalsAreSums(a);
+    });
+
+    testWidgets('Remove keeps the share of the items left; the last one '
+        'removed leaves the totals to be typed by hand', (tester) async {
+      final dao = await _open(tester, meal: _plate());
+      await tapRemoveItem(tester, 1);
+      await tester.pump();
+      expect(_totals(tester), ['350', '23.3', '40.8', '11.7']);
+      expect(await _row(tester, 0), ['350', '23.3', '40.8', '11.7']);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(_totalsOf(a), [350, 23.3, 40.8, 11.7]);
+      _expectTotalsAreSums(a);
+
+      // The one item of a stored meal removed: as before, nothing is left.
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester,
+          meal: _plate([
+            {'name': 'Chicken', 'estimated_calories': 350}
+          ]));
+      await tapRemoveItem(tester, 0);
+      await tester.pump();
+      expect(_totals(tester), ['0', '0', '0', '0']);
+    });
+
+    testWidgets('Add item with an item\'s kcal focused and nothing typed yet: '
+        'its next keystroke scales its share', (tester) async {
+      await _open(tester, meal: _plate());
+      await tester.showKeyboard(_key('itemCal1'));
+      await tester.pump();
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(_hasFocus(tester, 'itemCal1'), isTrue);
+      expect(await _row(tester, 1), ['250', '16.7', '29.2', '8.3']);
+      await _type(tester, 'itemCal1', ['300']);
+      expect(await _row(tester, 1), ['300', '20', '35', '10']);
+      expect(await _row(tester, 0), ['350', '23.3', '40.8', '11.7']);
+      expect(_totals(tester), ['650', '43.3', '75.8', '21.7']);
+    });
+
+    testWidgets('such a meal with an item looked at and left, or its old '
+        'number typed back: nothing is shared, and Save stores it as stored',
+        (tester) async {
+      final dao = await _open(tester, meal: _plate());
+      await tester.showKeyboard(_key('itemCal0'));
+      await tester.pump();
+      await _leaveField(tester);
+      await _type(tester, 'itemCal0', ['350']);
+      await _leaveField(tester);
+      expect(await _row(tester, 0), ['350', '', '', '']);
+      expect(_totals(tester), ['600', '40', '70', '20']);
+      expect(_unsaved(tester), isFalse);
+      await _save(tester);
+      expect(_totalsOf(_saved(dao)), [600, 40, 70, 20]);
+    });
+
+    testWidgets('stored totals that differ from the items\' sums: an item '
+        'typed and typed back leaves them as stored', (tester) async {
+      await _open(tester, meal: _bowl(totals: [500, 52, 51, 5]));
+      await _type(tester, 'itemCal0', ['300']);
+      expect(_totals(tester), ['534', '59.6', '51', '6']);
+      await _type(tester, 'itemCal0', ['248']);
+      expect(_totals(tester), ['500', '52', '51', '5']);
+      expect(_unsaved(tester), isFalse);
     });
   });
 

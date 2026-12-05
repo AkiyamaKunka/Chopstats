@@ -18,15 +18,23 @@
 ///     keeps every number.
 ///
 /// Two calls, one per keystroke, from a field's onChanged:
-///   - [linkGroup] for a field of an item row;
+///   - [linkItem] for a field of an item row: the row is a group
+///     ([linkGroup]), and the totals follow as the items' sums;
 ///   - [linkTotals] for a total. With items, the items are rewritten so
 ///     that their sums equal what was typed; with none, the totals are a
 ///     group.
 /// Both answer with the texts every field should now show. The field being
 /// typed comes back as typed, and a field that does not change comes back
 /// as its baseline text, byte for byte. The caller writes the fields whose
-/// text differs, and keeps the flags that come back (the totals' and, from
-/// [linkTotals], every row's).
+/// text differs, and keeps the flags that come back (the totals' and every
+/// row's).
+///
+/// Both keep a total the items lack ([shareLackingTotals]): one that holds
+/// a number while no item does, as a meal stored by hand in an older
+/// version or by a provider that gives each item's calories only can be.
+/// An edit makes the totals the items' sums, so such a total is shared
+/// between the items first. Add item and Remove do the same before the
+/// totals follow the items ([shareLacking]).
 ///
 /// What a link writes looks like the form's own numbers: kcal whole, grams
 /// to 0.1 with ".0" dropped, "." for the decimal point, no thousands
@@ -85,6 +93,11 @@ typedef TotalsLink = ({
   LinkFlags flags,
   List<LinkFlags> rowFlags,
 });
+
+/// What [linkItem] and [shareLacking] answer: every row as it should now
+/// read, in the order given, and every row's flags (one per row, in the
+/// same order).
+typedef RowsLink = ({List<RowTexts> rows, List<LinkFlags> rowFlags});
 
 extension GroupTextsByField on GroupTexts {
   /// The text of [field].
@@ -430,6 +443,71 @@ List<RowTexts> shareLackingTotals({
       () => List<RowTexts>.of(rows),
     );
 
+/// [shareLackingTotals] with the rows' flags: a share written into a
+/// row's field that was empty takes the totals' flag for that field
+/// ([flags]), as a number a total edit writes there does ([linkTotals]).
+/// So a share of a stored meal's totals is the meal's number (the links
+/// rewrite it), and a share of totals the user typed by hand is the
+/// user's. [rowFlags] is one per row, as they are now.
+///
+/// What Add item and Remove run before the totals follow the items: the
+/// totals the items lack are then kept as the items' sums. Nothing to
+/// share: the rows and their flags come back as given.
+RowsLink shareLacking({
+  required GroupTexts totals,
+  required LinkFlags flags,
+  required List<RowTexts> rows,
+  required List<LinkFlags> rowFlags,
+}) =>
+    _orUnchanged(
+      () => _shareLacking(totals, flags, rows, _flagsOfRows(rows, rowFlags)),
+      () => (
+        rows: List<RowTexts>.of(rows),
+        rowFlags: _flagsOfRows(rows, rowFlags),
+      ),
+    );
+
+/// One keystroke in a field of an item's row, over the whole meal.
+///
+/// [totals] and [flags] are the totals' texts and flags, [rows] and
+/// [rowFlags] every row's (one per row, in screen order), all as they were
+/// when the edit began; [row] is the place in [rows] of the row being
+/// typed, [field] its field being typed and [typed] that field's text now.
+///
+/// The row links as a group ([linkGroup]); every other row comes back as
+/// given. The caller's totals follow the items' sums, as for any item
+/// edit, so a total the items lack ([shareLackingTotals]) would be lost
+/// there. It is shared between the items first ([shareLacking]), as a
+/// total edit does: every item takes its share, and the row being typed
+/// links from its share in every field but the one being typed, which
+/// starts from the text and flag it had (the user typed over what that
+/// field showed, so a number typed into a field that showed nothing is
+/// the user's, as ever).
+///
+/// [typed] the field's own text when the edit began: nothing is shared,
+/// and every row comes back as given, the row being typed with the flags
+/// [linkGroup] answers. So the caller can show the totals as they were
+/// too, and the form is as it was (design P4).
+RowsLink linkItem({
+  required GroupTexts totals,
+  required LinkFlags flags,
+  required List<RowTexts> rows,
+  required List<LinkFlags> rowFlags,
+  required int row,
+  required LinkField field,
+  required String typed,
+}) =>
+    _orUnchanged(
+      () => _linkItem(totals, flags, rows, rowFlags, row, field, typed),
+      () => (
+        rows: [
+          for (var i = 0; i < rows.length; i++)
+            i == row ? rows[i]._with(field, typed) : rows[i],
+        ],
+        rowFlags: _flagsOfRows(rows, rowFlags),
+      ),
+    );
+
 // ── The rules ──
 
 const List<LinkField> _macros = [
@@ -532,6 +610,52 @@ List<int> _itemsOf(List<RowTexts> rows) => [
       for (var i = 0; i < rows.length; i++)
         if (!rows[i].isBlank) i
     ];
+
+/// [rows] with the totals the items lack shared between them, and
+/// [rowFlags] (one per row) with the totals' [flags] in each empty field a
+/// share was written into.
+RowsLink _shareLacking(GroupTexts totals, LinkFlags flags,
+    List<RowTexts> rows, List<LinkFlags> rowFlags) {
+  final next = List<RowTexts>.of(rows);
+  final nextFlags = List<LinkFlags>.of(rowFlags);
+  final items = _itemsOf(rows);
+  if (items.isEmpty) return (rows: next, rowFlags: nextFlags);
+  _Items(totals, rows, items).writeShares(next);
+  for (final i in items) {
+    for (final f in LinkField.values) {
+      if (nextFlags[i][f] == LinkFlag.empty && next[i][f] != rows[i][f]) {
+        nextFlags[i] = nextFlags[i]._with(f, flags[f]);
+      }
+    }
+  }
+  return (rows: next, rowFlags: nextFlags);
+}
+
+RowsLink _linkItem(GroupTexts totals, LinkFlags flags, List<RowTexts> rows,
+    List<LinkFlags> rowFlags, int row, LinkField field, String typed) {
+  final given = _flagsOfRows(rows, rowFlags);
+  final base = rows[row];
+  // The field's own text typed back: nothing is shared, and the row links
+  // back to its baseline texts.
+  final out = typed == base[field]
+      ? (rows: List<RowTexts>.of(rows), rowFlags: List<LinkFlags>.of(given))
+      : _shareLacking(totals, flags, rows, given);
+  // The row links from its share, but the field being typed from the text
+  // and the flag it had: what the user typed over.
+  final from = out.rows[row]._with(field, base[field]);
+  final group = _linkGroup(from.numbers,
+      out.rowFlags[row]._with(field, given[row][field]), field, typed);
+  final t = group.texts;
+  out.rows[row] = (
+    name: base.name,
+    calories: t.calories,
+    protein: t.protein,
+    carbs: t.carbs,
+    fat: t.fat,
+  );
+  out.rowFlags[row] = group.flags;
+  return out;
+}
 
 TotalsLink _linkTotals(GroupTexts totals, List<RowTexts> rows, LinkFlags flags,
     List<LinkFlags> rowFlags, LinkField field, String typed) {
