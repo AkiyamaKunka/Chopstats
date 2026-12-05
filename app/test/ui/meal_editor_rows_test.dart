@@ -544,13 +544,16 @@ void main() {
   });
 
   group('the button of an item row, to a screen reader (L2)', () {
-    for (final (locale, show, hide, renamed, second) in [
+    for (final (locale, show, hide, renamed, second, hideThird, showThird)
+        in [
       (
         const Locale('en'),
         'Show protein, carbs and fat for Grilled chicken (~150 g)',
         'Hide protein, carbs and fat for Grilled chicken (~150 g)',
         'Hide protein, carbs and fat for Chicken thigh',
         'Show protein, carbs and fat for item 2',
+        'Hide protein, carbs and fat for item 3',
+        'Show protein, carbs and fat for item 3',
       ),
       (
         const Locale('zh'),
@@ -558,6 +561,8 @@ void main() {
         '收起「Grilled chicken (~150 g)」的蛋白质、碳水和脂肪',
         '收起「Chicken thigh」的蛋白质、碳水和脂肪',
         '显示第 2 项食物的蛋白质、碳水和脂肪',
+        '收起第 3 项食物的蛋白质、碳水和脂肪',
+        '显示第 3 项食物的蛋白质、碳水和脂肪',
       ),
     ]) {
       testWidgets(
@@ -602,6 +607,26 @@ void main() {
             tester.getSemantics(_key('itemToggle1')),
             isSemantics(
                 tooltip: second, hasExpandedState: true, isExpanded: false));
+
+        // The row Add item makes has no name and starts open: its button
+        // says that it hides, and for which place. Closed, that it shows.
+        await _tap(tester, 'addItemRow');
+        final third = _key('itemToggle2');
+        expect(
+            tester.getSemantics(third),
+            isSemantics(
+              tooltip: hideThird,
+              isButton: true,
+              hasTapAction: true,
+              hasExpandedState: true,
+              isExpanded: true,
+            ));
+        expect(tester.widget<IconButton>(third).tooltip, hideThird);
+        await _tap(tester, 'itemToggle2');
+        expect(
+            tester.getSemantics(third),
+            isSemantics(
+                tooltip: showThird, hasExpandedState: true, isExpanded: false));
 
         // Remove, in the open row, is a button of its own.
         expect(
