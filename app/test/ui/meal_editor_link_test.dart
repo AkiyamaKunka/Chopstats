@@ -1010,6 +1010,99 @@ void main() {
       expect(await _row(tester, 0), ['300', '33.3', '8', '14.7']);
     });
 
+    /// A new meal: Add item first (the row is blank, so no item yet), the
+    /// label's numbers typed into the totals, then the row named.
+    Future<FakeDao> labelThenName(WidgetTester tester) async {
+      final dao = await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(_totals(tester), ['0', '0', '0', '0']);
+      for (final (k, v) in [
+        ('editorCalories', '320'),
+        ('editorProtein', '10'),
+        ('editorCarbs', '60'),
+        ('editorFat', '3'),
+      ]) {
+        await _type(tester, k, [v]);
+      }
+      expect(await _row(tester, 0), ['', '', '', '']);
+      await tester.enterText(_key('itemName0'), 'Protein bar');
+      await tester.pump();
+      // The row is the meal's first item: the totals are its numbers.
+      expect(await _row(tester, 0), ['320', '10', '60', '3']);
+      expect(_totals(tester), ['320', '10', '60', '3']);
+      return dao;
+    }
+
+    List<Object?> totalsOf(Map<String, dynamic> a) => [
+          a['total_calories'],
+          a['total_protein_g'],
+          a['total_carbs_g'],
+          a['total_fat_g'],
+        ];
+
+    List<Object?> itemsOf(Map<String, dynamic> a) => [
+          for (final item in a['food_items'] as List)
+            [
+              item['name'],
+              item['estimated_calories'],
+              item['protein_g'],
+              item['carbs_g'],
+              item['fat_g'],
+            ],
+        ];
+
+    testWidgets('totals typed over the row Add item made, then the row named: '
+        'the row takes them, and Save stores them for the meal and the item',
+        (tester) async {
+      final dao = await labelThenName(tester);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = dao.saved.single.analysis;
+      expect(totalsOf(a), [320, 10, 60, 3]);
+      expect(itemsOf(a), [
+        ['Protein bar', 320, 10, 60, 3]
+      ]);
+    });
+
+    testWidgets('the label\'s calories corrected through the total after the '
+        'row was named: the macros typed by hand stay', (tester) async {
+      final dao = await labelThenName(tester);
+      await _type(tester, 'editorCalories', ['33', '330']);
+      expect(_totals(tester), ['330', '10', '60', '3']);
+      expect(await _row(tester, 0), ['330', '10', '60', '3']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = dao.saved.single.analysis;
+      expect(totalsOf(a), [330, 10, 60, 3]);
+      expect(itemsOf(a), [
+        ['Protein bar', 330, 10, 60, 3]
+      ]);
+    });
+
+    testWidgets('a row named while the totals read 0 gets nothing, nor does a '
+        'second row named after the first took the totals', (tester) async {
+      await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tester.enterText(_key('itemName0'), 'Egg');
+      await tester.pump();
+      expect(await _row(tester, 0), ['', '', '', '']);
+      expect(_totals(tester), ['0', '0', '0', '0']);
+
+      // The first row took the totals; the second, named after, takes
+      // nothing (the totals are the first row's).
+      await tester.pumpWidget(const SizedBox());
+      await labelThenName(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tester.enterText(_key('itemName1'), 'Coffee');
+      await tester.pump();
+      expect(await _row(tester, 1), ['', '', '', '']);
+      expect(await _row(tester, 0), ['320', '10', '60', '3']);
+      expect(_totals(tester), ['320', '10', '60', '3']);
+    });
+
     testWidgets('a stored meal with calories only: the breakdown filled in '
         'does not count those calories twice', (tester) async {
       // In the totals of a meal with no items.

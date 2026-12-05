@@ -259,10 +259,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// Null before the first edit: nothing links without one.
   _LinkEdit? _linkEdit;
 
-  /// A keystroke in a total is writing the items ([_numberTyped]): the
-  /// totals do not follow the items meanwhile
+  /// The editor is writing the items from the totals: a keystroke in a
+  /// total ([_numberTyped]), or a row named under totals typed by hand
+  /// ([_nameTyped]). The totals do not follow the items meanwhile
   /// ([_recomputeTotalsFromItems]), or the total being typed would be
-  /// rewritten under the caret.
+  /// rewritten under the caret, and the totals a row is filled from would
+  /// be rewritten field by field while it is filled.
   bool _linkingTotals = false;
 
   /// The item rows that are open (owner 2026-12-04: an item is one line,
@@ -907,6 +909,49 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _linkingTotals = false;
     }
     _totalsFlags = out.flags;
+  }
+
+  /// The user typed [text] into the name of [row] (TextField.onChanged:
+  /// only typing comes here, never one of the editor's own writes). A row
+  /// named while it holds no number, in a form where every other row is
+  /// blank, is the meal's first item, and the totals typed by hand above
+  /// it are its numbers: it takes the four totals' texts and what the
+  /// empty-field rule remembers of them, as the first row Add item fills
+  /// from them does ([_addItem]). Only when a total holds a number other
+  /// than 0.
+  ///
+  /// Without this, totals typed over a row Add item had just made (blank,
+  /// so no item yet) stayed over an item that held none of them (design
+  /// P1): Save stored totals the item did not add up to, and a total typed
+  /// afterwards rewrote the item from nothing.
+  void _nameTyped(_ItemFields row, String text) {
+    if (text.trim().isEmpty || !_itemCtrls.contains(row)) return;
+    final numbers = row.numbers;
+    if (LinkField.values.any((f) => numbers[f].trim().isNotEmpty)) return;
+    if (_itemCtrls.any((r) => !identical(r, row) && !r.texts.isBlank)) {
+      return;
+    }
+    final totals = _totalsTexts;
+    bool holds(LinkField f) {
+      final p = parseNumberField(totals[f],
+          label: '',
+          max: f == LinkField.calories ? maxMealCalories : maxMacroGrams);
+      return p.ok && (p.value ?? 0) != 0;
+    }
+
+    if (!LinkField.values.any(holds)) return;
+    row.flags = _totalsFlags;
+    // The totals already read these numbers: they stay as typed while the
+    // row is filled.
+    _linkingTotals = true;
+    try {
+      for (final f in LinkField.values) {
+        _write(row[f], totals[f]);
+      }
+    } finally {
+      _linkingTotals = false;
+    }
+    _renewLinkEdit();
   }
 
   /// Only when the text differs: a write moves the caret and tells the
@@ -2836,6 +2881,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 // The row's own fields go to the links, not its place in
                 // the list (the row hands them over itself).
                 onNumberTyped: _numberTyped,
+                onNameTyped: _nameTyped,
                 onNumberFocus: _numberFocus,
               ),
             Align(
@@ -3159,6 +3205,7 @@ class _ItemRow extends StatelessWidget {
     required this.onToggle,
     required this.onRemove,
     required this.onNumberTyped,
+    required this.onNameTyped,
     required this.onNumberFocus,
     this.locked = false,
   });
@@ -3186,6 +3233,10 @@ class _ItemRow extends StatelessWidget {
   final void Function(_ItemFields row, LinkField field, bool focused)
       onNumberFocus;
 
+  /// The user typed in the row's name ([TextField.onChanged]), with
+  /// [ctrls] as above.
+  final void Function(_ItemFields row, String text) onNameTyped;
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -3203,6 +3254,7 @@ class _ItemRow extends StatelessWidget {
       inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
       readOnly: locked,
       scrollPadding: scrollPadding,
+      onChanged: (text) => onNameTyped(ctrls, text),
       decoration: InputDecoration(
         labelText: l.editorItemLabel,
         border: const OutlineInputBorder(),
