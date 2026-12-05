@@ -11,12 +11,15 @@
 // arrived; only the user's typing links, never a write the editor makes
 // itself; and what Save stores.
 import 'dart:async';
+import 'dart:math' show Random;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/core/usual_foods_logic.dart' show usualStamp;
 import 'package:calorie_tracker/services/usual/usual_foods.dart'
     show UsualChoices, UsualFoods, UsualOffer;
+import 'package:calorie_tracker/ui/meal_edit_logic.dart'
+    show maxMacroGrams, maxMealCalories, parseNumberField;
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/widgets/discard_guard.dart';
 import 'package:flutter/material.dart';
@@ -204,6 +207,51 @@ void _expectTotalsAreSums(Map<String, dynamic> analysis) {
   }
 }
 
+/// How many item rows the form has.
+int _rowCount(WidgetTester tester) {
+  var count = 0;
+  while (_key('itemToggle$count').evaluate().isNotEmpty) {
+    count++;
+  }
+  return count;
+}
+
+/// The form as it stands: with at least one item, and every number of the
+/// totals and the items readable, the four totals are the items' sums as
+/// the editor adds them up (to 0.01, inside the form's bounds). A row with
+/// nothing in it is no item. Says nothing of a form that has no item, or
+/// a number Save would refuse.
+Future<void> _expectTotalsShowSums(WidgetTester tester, String reason) async {
+  final items = <List<String>>[];
+  for (var i = 0; i < _rowCount(tester); i++) {
+    final numbers = await _row(tester, i);
+    final blank = _text(tester, 'itemName$i').trim().isEmpty &&
+        numbers.every((n) => n.trim().isEmpty);
+    if (!blank) items.add(numbers);
+  }
+  if (items.isEmpty) return;
+  final totals = _totals(tester);
+  final sums = <num>[];
+  for (var f = 0; f < 4; f++) {
+    final max = f == 0 ? maxMealCalories : maxMacroGrams;
+    num sum = 0;
+    for (final text in [totals[f], for (final item in items) item[f]]) {
+      if (!parseNumberField(text, label: '', max: max).ok) return;
+    }
+    for (final item in items) {
+      sum += parseNumberField(item[f], label: '', max: max).value ?? 0;
+    }
+    sums.add(num.parse(sum.toStringAsFixed(2)).clamp(0, max));
+  }
+  expect([
+    for (var f = 0; f < 4; f++)
+      parseNumberField(totals[f],
+                  label: '', max: f == 0 ? maxMealCalories : maxMacroGrams)
+              .value ??
+          0,
+  ], sums, reason: '$reason: the totals $totals over the items $items');
+}
+
 void main() {
   setUpAll(loadIphoneFonts);
   story.useInProcessSqlite();
@@ -362,8 +410,9 @@ void main() {
           'qty': 2,
         },
       };
-      final dao = await _open(tester,
-          meal: _meal([482, 50, 51, 5], [chicken, _item(_rice, 234, 4, 51, 0)]));
+      final rice = _item(_rice, 234, 4, 51, 0);
+      final dao =
+          await _open(tester, meal: _meal([482, 50, 51, 5], [chicken, rice]));
       await _type(tester, 'itemCal0', ['300', '248']);
       expect(await _row(tester, 0), ['248', '46', '0', '5']);
       expect(_unsaved(tester), isFalse);
@@ -371,7 +420,7 @@ void main() {
       await _type(tester, 'editorCalories', ['600', '482']);
       expect(_unsaved(tester), isFalse);
       await _save(tester);
-      expect(_saved(dao)['food_items'], [chicken, _item(_rice, 234, 4, 51, 0)]);
+      expect(_saved(dao)['food_items'], [chicken, rice]);
     });
   });
 
@@ -493,6 +542,28 @@ void main() {
       expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
       await _leaveField(tester);
       expect(_totals(tester), ['600', '62.3', '63.5', '6.2']);
+    });
+
+    testWidgets('a total typed that the items already add up to, as nearly '
+        'as whole kcal can: no item changes, and the total shows their sum '
+        'once the edit is over', (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      // 482.3 kcal over items that add up to 482.
+      await _type(tester, 'editorCalories', ['482.3']);
+      expect(_totals(tester), ['482.3', '50', '51', '5']);
+      expect(await _row(tester, 0), ['248', '46', '0', '5']);
+      expect(await _row(tester, 1), ['234', '4', '51', '0']);
+      await _leaveField(tester);
+      expect(_totals(tester), ['482', '50', '51', '5']);
+      expect(_unsaved(tester), isFalse, reason: 'the meal is as it was');
+
+      // The same with the keyboard still up at Save: 482 is stored, not a
+      // total of 482.3 over items that say 482.
+      await _type(tester, 'editorCalories', ['482.3']);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(a['total_calories'], 482);
+      _expectTotalsAreSums(a);
     });
 
     testWidgets('a total left blank over items reads what it read before, '
@@ -827,7 +898,8 @@ void main() {
       final usual = await makeUsualFoods(dao, clock: _clock);
       await pumpApp(
         tester,
-        MealEditorScreen(dao: dao, meal: dao.byId(1), now: _clock, usual: usual),
+        MealEditorScreen(
+            dao: dao, meal: dao.byId(1), now: _clock, usual: usual),
         size: const Size(390, 2400),
       );
       // A total has the focus when Use is tapped.
@@ -876,7 +948,8 @@ void main() {
           UsualChoices(await SharedPreferences.getInstance(), clock: _clock));
       await pumpApp(
         tester,
-        MealEditorScreen(dao: dao, meal: dao.byId(1), now: _clock, usual: usual),
+        MealEditorScreen(
+            dao: dao, meal: dao.byId(1), now: _clock, usual: usual),
         size: const Size(390, 2400),
       );
       expect(_key('usualOfferCard'), findsNothing);
@@ -1065,6 +1138,107 @@ void main() {
       await _type(tester, 'itemPro0', ['60']);
       expect(await _row(tester, 0), ['248', '60', '0', '5']);
     });
+  });
+
+  group('whatever is typed', () {
+    const totalKeys = [
+      'editorCalories',
+      'editorProtein',
+      'editorCarbs',
+      'editorFat',
+    ];
+    const rowKeys = ['itemCal', 'itemPro', 'itemCarb', 'itemFat'];
+    // What a user can leave in a number field: whole numbers, decimals
+    // with a point or a comma, nothing at all, and now and then what the
+    // form refuses.
+    const numbers = [
+      '',
+      '0',
+      '5',
+      '48',
+      '310',
+      '600',
+      '1234',
+      '12.5',
+      '0.4',
+      '600,5',
+      '482.3',
+      '20000',
+      ' 7 ',
+    ];
+    const refused = ['abc', '-3', '25000'];
+
+    for (var seed = 1; seed <= 12; seed++) {
+      testWidgets('random edits, seed $seed: nothing throws, and a meal with '
+          'items shows totals that are its items\' sums whenever no total is '
+          'being typed', (tester) async {
+        final random = Random(seed);
+        String text() => random.nextInt(12) == 0
+            ? refused[random.nextInt(refused.length)]
+            : numbers[random.nextInt(numbers.length)];
+        List<String> keystrokes() =>
+            [for (var n = random.nextInt(3); n >= 0; n--) text()];
+        // The sample meal, or a new one.
+        await _open(tester, meal: seed.isOdd ? _bowl() : null);
+        // A total holds what was typed, not yet the items' sum, until its
+        // edit is over.
+        var typingTotal = false;
+        for (var step = 0; step < 30; step++) {
+          final rows = _rowCount(tester);
+          final what = random.nextInt(10);
+          var did = 'nothing';
+          if (what < 4) {
+            final key = totalKeys[random.nextInt(4)];
+            final typed = keystrokes();
+            did = '$typed typed in $key';
+            await _type(tester, key, typed);
+            typingTotal = true;
+          } else if (what < 7 && rows > 0) {
+            final i = random.nextInt(rows);
+            await openItemRow(tester, i);
+            final key = '${rowKeys[random.nextInt(4)]}$i';
+            final typed = keystrokes();
+            did = '$typed typed in $key';
+            await _type(tester, key, typed);
+            typingTotal = false;
+          } else if (what == 7 && rows < 4) {
+            did = 'Add item';
+            await tester.tap(_key('addItemRow'));
+            await tester.pump();
+            if (random.nextBool()) {
+              did = 'Add item, named';
+              await tester.enterText(_key('itemName$rows'), 'Food $step');
+              await tester.pump();
+            }
+            typingTotal = false;
+          } else if (what == 8 && rows > 0) {
+            final i = random.nextInt(rows);
+            did = 'Remove row $i';
+            await tapRemoveItem(tester, i);
+            await tester.pump();
+            typingTotal = false;
+          } else if (rows > 0) {
+            final i = random.nextInt(rows);
+            did = 'row $i opened or closed';
+            if (itemRowIsOpen(tester, i)) {
+              await closeItemRow(tester, i);
+            } else {
+              await openItemRow(tester, i);
+            }
+          }
+          final where = 'seed $seed, step $step ($did)';
+          expect(tester.takeException(), isNull, reason: where);
+          // Three times in four the focus leaves the field; otherwise the
+          // keyboard stays up over whatever comes next.
+          if (random.nextInt(4) > 0) {
+            await _leaveField(tester);
+            expect(tester.takeException(), isNull, reason: where);
+            typingTotal = false;
+          }
+          if (!typingTotal) await _expectTotalsShowSums(tester, where);
+        }
+      });
+    }
   });
 
   group('everywhere the form is drawn', () {

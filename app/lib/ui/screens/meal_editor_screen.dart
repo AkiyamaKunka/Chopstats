@@ -802,7 +802,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
   }
 
-  // ── Linked numbers (design R1-R5; the rules are ui/meal_link_logic.dart) ──
+  // ── Linked numbers (design R1-R5; rules: ui/meal_link_logic.dart) ──
 
   /// The four totals as the form shows them.
   GroupTexts get _totalsTexts => (
@@ -907,7 +907,6 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _linkingTotals = false;
     }
     _totalsFlags = out.flags;
-    edit.movedItems = !listEquals(out.rows, edit.rowTexts);
   }
 
   /// Only when the text differs: a write moves the caret and tells the
@@ -917,30 +916,37 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// The edit under way is over: the focus left its field or took another
-  /// one. Two things follow an edit of a total, so that a meal with items
-  /// never shows totals its items do not add up to (design P1):
-  ///   - it changed the items: the totals show the items' sums, the total
-  ///     typed too (601 for a typed 600.5, 60.3 g for 60.26);
-  ///   - the total was left blank over items, which changed none of them:
-  ///     it reads what it read before the edit. Left blank, Save would
-  ///     have stored 0 for a meal whose items say otherwise.
-  /// A total that changed no item otherwise stays as typed: one equal to
-  /// what it was (a stored total that differs from the items' sum stays,
-  /// and the form is unchanged), and one that is not a number, which Save
-  /// names.
+  /// one. After an edit of a total over items, the meal never shows a
+  /// total its items do not add up to (design P1). By what the total reads
+  /// now:
+  ///   - a number other than what it was: the totals show the items' sums,
+  ///     the total typed too. The items were rewritten to add up to it as
+  ///     nearly as whole kcal and tenths of a gram can: 601 for a typed
+  ///     600.5, 60.3 g for 60.26, and 482 again for 482.3 over items that
+  ///     add up to 482;
+  ///   - blank: it reads what it read before the edit, and no item
+  ///     changed. Left blank, Save would have stored 0 for a meal whose
+  ///     items say otherwise;
+  ///   - the number it was: nothing moves. A stored total that differs
+  ///     from the items' sum stays until an edit changes the meal;
+  ///   - not a number: it stays as typed, and Save names it.
   void _endLinkEdit() {
     final edit = _linkEdit;
     _linkEdit = null;
-    if (edit == null || edit.row != null) return;
-    if (edit.movedItems) {
-      _recomputeTotalsFromItems();
-      return;
-    }
+    if (edit == null || edit.row != null || !edit.overItems) return;
     final typed = _totalField(edit.field);
     final was = edit.texts[edit.field];
-    if (edit.overItems && typed.text.trim().isEmpty && was.trim().isNotEmpty) {
-      typed.text = was;
+    final max =
+        edit.field == LinkField.calories ? maxMealCalories : maxMacroGrams;
+    final now = parseNumberField(typed.text, label: '', max: max);
+    if (!now.ok) return;
+    if (now.value == null) {
+      if (was.trim().isNotEmpty) typed.text = was;
+      return;
     }
+    final before = parseNumberField(was, label: '', max: max);
+    if (before.ok && before.value == now.value) return;
+    _recomputeTotalsFromItems();
   }
 
   /// [_endLinkEdit] for a total that keeps the focus: Save, Correct with
@@ -2749,7 +2755,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                     LinkField.protein,
                     context.l10n.editorProteinLabel
                   ),
-                  ('editorCarbs', LinkField.carbs, context.l10n.editorCarbsLabel),
+                  (
+                    'editorCarbs',
+                    LinkField.carbs,
+                    context.l10n.editorCarbsLabel
+                  ),
                   ('editorFat', LinkField.fat, context.l10n.editorFatLabel),
                 ])
                   _NumberField(
@@ -3108,11 +3118,6 @@ class _LinkEdit {
   final List<_ItemFields> rows;
   final List<RowTexts> rowTexts;
   final List<LinkFlags> rowFlags;
-
-  /// For a total: its last keystroke left an item different from the
-  /// baseline, so the totals show the items' sums once the edit is over
-  /// ([_MealEditorScreenState._endLinkEdit]).
-  bool movedItems = false;
 
   /// Whether this is the edit of [field] in [row] (null: of the totals).
   bool isOf(_ItemFields? row, LinkField field) =>
