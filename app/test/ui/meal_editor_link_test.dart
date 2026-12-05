@@ -642,6 +642,118 @@ void main() {
       _expectTotalsAreSums(a);
     });
 
+    // Stored with totals over items that hold none of a number (hand entry
+    // in the App Store version, a provider that gives each item's calories
+    // only): the first total edit shares that total between the items, so
+    // the totals, their sums from then on, keep it.
+    testWidgets('a meal stored with totals over an item of zeros: calories '
+        'typed scale every total, and Save stores items that add up to '
+        'them', (tester) async {
+      final dao = await _open(tester,
+          meal: _meal([320, 10, 60, 3], [_item('Protein bar', 0, 0, 0, 0)]));
+      expect(_totals(tester), ['320', '10', '60', '3']);
+      // The stored number typed back: everything as it was.
+      await _type(tester, 'editorCalories', ['33', '320']);
+      expect(_totals(tester), ['320', '10', '60', '3']);
+      expect(await _row(tester, 0), ['0', '0', '0', '0']);
+      expect(_unsaved(tester), isFalse);
+
+      await _type(tester, 'editorCalories', ['33', '330']);
+      // 10, 60 and 3 g × 330 / 320, in the item and in the totals.
+      expect(_totals(tester), ['330', '10.3', '61.9', '3.1']);
+      expect(await _row(tester, 0), ['330', '10.3', '61.9', '3.1']);
+      await _leaveField(tester);
+      expect(_totals(tester), ['330', '10.3', '61.9', '3.1']);
+      await _save(tester);
+      final a = _saved(dao);
+      expect([
+        a['total_calories'],
+        a['total_protein_g'],
+        a['total_carbs_g'],
+        a['total_fat_g'],
+      ], [330, 10.3, 61.9, 3.1]);
+      final item = (a['food_items'] as List).single as Map;
+      expect([
+        item['estimated_calories'],
+        item['protein_g'],
+        item['carbs_g'],
+        item['fat_g'],
+      ], [330, 10.3, 61.9, 3.1]);
+      _expectTotalsAreSums(a);
+    });
+
+    testWidgets('items with calories but no breakdown: the breakdown the '
+        'totals hold is shared in proportion to the calories, and scales '
+        'with them; nothing is lost', (tester) async {
+      final plate = _meal([600, 40, 70, 20], [
+        {'name': 'Chicken', 'estimated_calories': 350},
+        {'name': 'Rice', 'estimated_calories': 250},
+      ]);
+      final dao = await _open(tester, meal: plate);
+      expect(await _row(tester, 0), ['350', '', '', '']);
+      await _type(tester, 'editorCalories', ['6', '66', '660']);
+      // 44 g of protein over 385 and 275 kcal: 25.7 and 18.3 g.
+      expect(await _row(tester, 0), ['385', '25.7', '44.9', '12.8']);
+      expect(await _row(tester, 1), ['275', '18.3', '32.1', '9.2']);
+      expect(_totals(tester), ['660', '44', '77', '22']);
+      await _save(tester);
+      final a = _saved(dao);
+      expect([
+        a['total_calories'],
+        a['total_protein_g'],
+        a['total_carbs_g'],
+        a['total_fat_g'],
+      ], [660, 44, 77, 22]);
+      expect([
+        for (final item in a['food_items'] as List)
+          [
+            item['estimated_calories'],
+            item['protein_g'],
+            item['carbs_g'],
+            item['fat_g'],
+          ],
+      ], [
+        [385, 25.7, 44.9, 12.8],
+        [275, 18.3, 32.1, 9.2],
+      ]);
+      _expectTotalsAreSums(a);
+
+      // A macro typed instead: the kcal move by the change from the
+      // shares (4 g more is 16 kcal), and the other macros are kept.
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: plate);
+      await _type(tester, 'editorProtein', ['44']);
+      expect(await _row(tester, 0), ['359', '25.7', '40.8', '11.7']);
+      expect(await _row(tester, 1), ['257', '18.3', '29.2', '8.3']);
+      expect(_totals(tester), ['616', '44', '70', '20']);
+    });
+
+    testWidgets('such a meal only opened and saved, or a total looked at and '
+        'left, stays as stored', (tester) async {
+      final dao = await _open(tester,
+          meal: _meal([600, 40, 70, 20], [
+            {'name': 'Chicken', 'estimated_calories': 350},
+            {'name': 'Rice', 'estimated_calories': 250},
+          ]));
+      await tester.showKeyboard(_key('editorProtein'));
+      await tester.pump();
+      await _leaveField(tester);
+      expect(_totals(tester), ['600', '40', '70', '20']);
+      expect(await _row(tester, 0), ['350', '', '', '']);
+      expect(_unsaved(tester), isFalse);
+      await _save(tester);
+      final a = _saved(dao);
+      expect([
+        a['total_calories'],
+        a['total_protein_g'],
+        a['total_carbs_g'],
+        a['total_fat_g'],
+      ], [600, 40, 70, 20]);
+      expect([
+        for (final item in a['food_items'] as List) item['estimated_calories']
+      ], [350, 250]);
+    });
+
     testWidgets('a total rescales numbers typed by hand into the rows: it '
         'is about the whole meal', (tester) async {
       await _open(tester);
