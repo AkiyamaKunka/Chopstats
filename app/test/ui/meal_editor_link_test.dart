@@ -186,24 +186,26 @@ class _LateOfferUsual extends UsualFoods {
 /// The analysis the one save wrote.
 Map<String, dynamic> _saved(FakeDao dao) => dao.fieldUpdates.single.$2!;
 
-/// The stored [analysis]'s items' sum of [key], as the editor adds them up.
-num _sum(Map<String, dynamic> analysis, String key) {
+/// The stored [analysis]'s items' sum of [key], as the editor adds them up:
+/// to 0.01, and no more than the form's bound [max].
+num _sum(Map<String, dynamic> analysis, String key, num max) {
   num sum = 0;
   for (final item in analysis['food_items'] as List) {
     sum += (item as Map)[key] as num;
   }
-  return num.parse(sum.toStringAsFixed(2));
+  return num.parse(sum.toStringAsFixed(2)).clamp(0, max);
 }
 
-/// The stored totals are the items' sums (design P1).
-void _expectTotalsAreSums(Map<String, dynamic> analysis) {
-  for (final (total, each) in [
-    ('total_calories', 'estimated_calories'),
-    ('total_protein_g', 'protein_g'),
-    ('total_carbs_g', 'carbs_g'),
-    ('total_fat_g', 'fat_g'),
+/// The stored totals are the stored items' sums (design P1).
+void _expectTotalsAreSums(Map<String, dynamic> analysis, {String? reason}) {
+  for (final (total, each, max) in [
+    ('total_calories', 'estimated_calories', maxMealCalories),
+    ('total_protein_g', 'protein_g', maxMacroGrams),
+    ('total_carbs_g', 'carbs_g', maxMacroGrams),
+    ('total_fat_g', 'fat_g', maxMacroGrams),
   ]) {
-    expect(analysis[total], _sum(analysis, each), reason: total);
+    expect(analysis[total], _sum(analysis, each, max),
+        reason: '${reason ?? 'stored'}: $total');
   }
 }
 
@@ -251,6 +253,18 @@ Future<void> _expectTotalsShowSums(WidgetTester tester, String reason) async {
           0,
   ], sums, reason: '$reason: the totals $totals over the items $items');
 }
+
+/// Every text of the form's item rows (each row's name and four numbers),
+/// after the four totals when [totals] is set.
+Future<List<String>> _formTexts(WidgetTester tester,
+        {required bool totals}) async =>
+    [
+      if (totals) ..._totals(tester),
+      for (var i = 0; i < _rowCount(tester); i++) ...[
+        _text(tester, 'itemName$i'),
+        ...await _row(tester, i),
+      ],
+    ];
 
 void main() {
   setUpAll(loadIphoneFonts);
@@ -1163,23 +1177,24 @@ void main() {
       '0.4',
       '600,5',
       '482.3',
-      '20000',
+      '2000',
       ' 7 ',
     ];
     const refused = ['abc', '-3', '25000'];
 
     for (var seed = 1; seed <= 12; seed++) {
-      testWidgets('random edits, seed $seed: nothing throws, and a meal with '
+      testWidgets('random edits, seed $seed: nothing throws; a meal with '
           'items shows totals that are its items\' sums whenever no total is '
-          'being typed', (tester) async {
+          'being typed; and a field\'s old text typed back restores the form',
+          (tester) async {
         final random = Random(seed);
-        String text() => random.nextInt(12) == 0
+        String text() => random.nextInt(20) == 0
             ? refused[random.nextInt(refused.length)]
             : numbers[random.nextInt(numbers.length)];
         List<String> keystrokes() =>
             [for (var n = random.nextInt(3); n >= 0; n--) text()];
         // The sample meal, or a new one.
-        await _open(tester, meal: seed.isOdd ? _bowl() : null);
+        final dao = await _open(tester, meal: seed.isOdd ? _bowl() : null);
         // A total holds what was typed, not yet the items' sum, until its
         // edit is over.
         var typingTotal = false;
@@ -1236,6 +1251,42 @@ void main() {
             typingTotal = false;
           }
           if (!typingTotal) await _expectTotalsShowSums(tester, where);
+
+          // Now and then, there and back in one field: whatever is typed
+          // into it, its old text typed again restores every field the
+          // edit could have moved (the row's own; for a total, the totals
+          // and every row).
+          if (random.nextInt(3) > 0) continue;
+          await _leaveField(tester);
+          typingTotal = false;
+          final count = _rowCount(tester);
+          final inRow = count > 0 && random.nextBool();
+          var key = totalKeys[random.nextInt(4)];
+          if (inRow) {
+            final i = random.nextInt(count);
+            await openItemRow(tester, i);
+            key = '${rowKeys[random.nextInt(4)]}$i';
+          }
+          await tester.showKeyboard(_key(key));
+          await tester.pump();
+          final before = await _formTexts(tester, totals: !inRow);
+          final old = _text(tester, key);
+          final typed = keystrokes();
+          await _type(tester, key, [...typed, old]);
+          expect(tester.takeException(), isNull, reason: where);
+          expect(await _formTexts(tester, totals: !inRow), before,
+              reason: '$where, then $typed and "$old" again typed in $key');
+        }
+
+        // Save, wherever the keyboard is: unless a number stops it, what
+        // is stored for a meal with items is totals that are their sums.
+        await _save(tester);
+        expect(tester.takeException(), isNull);
+        if (_key('editorErrors').evaluate().isNotEmpty) return;
+        final stored =
+            seed.isOdd ? _saved(dao) : dao.saved.single.analysis;
+        if ((stored['food_items'] as List).isNotEmpty) {
+          _expectTotalsAreSums(stored, reason: 'seed $seed, saved');
         }
       });
     }
