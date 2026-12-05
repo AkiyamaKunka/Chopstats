@@ -273,6 +273,15 @@ class MealItemDraft {
       carbs.trim().isEmpty &&
       fat.trim().isEmpty;
 
+  /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat
+  /// (never a blank row's: it skips those). The editor shows an item as one
+  /// line, its name and kcal; a row with one of the three hidden numbers
+  /// in error opens, so the field the error names is on screen.
+  bool get hasMacroError =>
+      !isBlank &&
+      [protein, carbs, fat].any((raw) =>
+          !parseNumberField(raw, label: '', max: maxMacroGrams).ok);
+
   Map<String, dynamic> toMap() => {
         'name': name.trim(),
         'estimated_calories': parseNumberField(calories,

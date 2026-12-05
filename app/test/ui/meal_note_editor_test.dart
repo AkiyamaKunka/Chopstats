@@ -18,6 +18,7 @@ import 'package:flutter/rendering.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import '../support/editor_rows.dart';
 import 'fakes.dart';
 
 DateTime _clock() => DateTime(2026, 11, 24, 19, 5);
@@ -453,6 +454,10 @@ void main() {
       rig.executor
         ..onCorrect = (() => gate.future)
         ..nextNoteOutcome = _halfRice;
+      // Both rows open: an item's protein, carbs and fat and its Remove
+      // show only then, and they lock with the rest.
+      await openItemRow(tester, 0);
+      await openItemRow(tester, 1);
       final saveColor = _saveColor(tester);
       await tester.showKeyboard(_key('mealNoteField'));
       await _type(tester, 'only half the rice');
@@ -668,6 +673,9 @@ void main() {
 
       expect(_field(tester, 'itemName0'), 'Steamed rice (~100 g)');
       expect(_field(tester, 'itemCal0'), '130');
+      // The answer's rows are new rows: closed, like a loaded meal's.
+      expect(itemRowIsOpen(tester, 0), isFalse);
+      await openItemRow(tester, 0);
       expect(_field(tester, 'itemPro0'), '2.5');
       expect(_field(tester, 'itemName1'), 'Braised pork (~120 g)');
       expect(_field(tester, 'editorCalories'), '530');
@@ -1027,7 +1035,7 @@ void main() {
       rig.executor.nextNoteOutcome = _egg;
       await _type(tester, 'add a fried egg');
       await _send(tester);
-      await tester.tap(_key('removeItem2'));
+      await tapRemoveItem(tester, 2);
       await tester.pumpAndSettle();
       await _save(tester);
       final analysis = rig.dao.fieldUpdates.single.$2!;
@@ -1041,6 +1049,7 @@ void main() {
       rig.executor.nextNoteOutcome = _halfRice;
       await _type(tester, 'only half the rice');
       await _send(tester);
+      await openItemRow(tester, 0);
       await tester.enterText(_key('itemName0'), 'Steamed rice (~200 g)');
       for (final (k, v) in [
         ('itemCal0', '260'),
@@ -1197,7 +1206,7 @@ void main() {
       rig.executor.nextNoteOutcome = _egg;
       await _type(tester, 'add a fried egg');
       await _send(tester);
-      await tester.tap(_key('removeItem2'));
+      await tapRemoveItem(tester, 2);
       await tester.pumpAndSettle();
       rig.executor.nextNoteOutcome = _halfRice;
       await _type(tester, 'only half the rice');

@@ -29,6 +29,7 @@ import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/assist_fixtures.dart';
+import '../support/editor_rows.dart';
 import 'fakes.dart';
 
 Meal meal({
@@ -1541,6 +1542,10 @@ void main() {
       bool iconEnabled(String key) =>
           tester.widget<IconButton>(find.byKey(Key(key))).onPressed != null;
 
+      // The item's protein, carbs and fat and its Remove show only in an
+      // open row.
+      await openItemRow(tester, 0);
+
       // A field focused before the lookup: its keyboard goes with it.
       await tester.tap(find.byKey(const Key('editorDescription')));
       await tester.pump();
@@ -1564,8 +1569,11 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       expect(calls, 3);
-      // The result shows, and the form is open again.
+      // The result shows, and the form is open again. It shows the newer
+      // meal, whose rows start closed, as every loaded row does.
       expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
+      expect(itemRowIsOpen(tester, 0), isFalse);
+      await openItemRow(tester, 0);
       for (final k in fields) {
         expect(readOnly(k), isFalse, reason: '$k stayed read-only');
       }

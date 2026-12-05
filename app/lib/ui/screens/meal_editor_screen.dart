@@ -229,6 +229,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   final List<({TextEditingController name, TextEditingController cal,
       TextEditingController pro, TextEditingController carb,
       TextEditingController fat})> _itemCtrls = [];
+
+  /// The item rows that are open (owner 2026-12-04: an item is one line,
+  /// its name and kcal, that opens to show its protein, carbs and fat and
+  /// Remove). By row object: a row stays as the user left it while it is
+  /// in the form. A loaded row starts closed, a row Add item made starts
+  /// open, and a row whose hidden numbers stop a save opens by itself
+  /// ([_showErrors]). The closed rows' controllers live on: what they hold
+  /// is saved all the same.
+  final Set<MealItemDraft> _openRows = Set.identity();
   List<String> _errors = const [];
   bool _saving = false;
   final ScrollController _scroll = ScrollController();
@@ -646,7 +655,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
 
   /// Shows [draft] in the form: every field and the item rows, rebuilt
   /// ([_load]'s field half). The basis, the loaded signature and [_meal]
-  /// stay: what it shows counts as unsaved typing.
+  /// stay: what it shows counts as unsaved typing. Its rows are new rows,
+  /// so each starts closed, as a loaded row does ([_openRows]).
   void _showDraft(MealDraft draft) {
     for (final row in _itemCtrls) {
       row.name.dispose();
@@ -656,6 +666,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       row.fat.dispose();
     }
     _itemCtrls.clear();
+    _openRows.clear();
     // The total fields' listener (_syncTotals) copies all four into the
     // draft. Unmuted, setting kcal first copied the macros the form still
     // showed from the OLDER meal over the fresh draft's, so after an
@@ -902,9 +913,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// The form's [errors], shown as Save shows them: the error card, a
-  /// snackbar where the finger is, and a scroll to the top.
+  /// snackbar where the finger is, and a scroll to the top. A closed item
+  /// row with protein, carbs or fat in error opens, so the field the card
+  /// names is on screen. Call after [_harvest].
   Future<void> _showErrors(List<String> errors) async {
-    setState(() => _errors = errors);
+    setState(() {
+      _errors = errors;
+      for (final it in _draft.items) {
+        if (it.hasMacroError) _openRows.add(it);
+      }
+    });
     // The error card is the FIRST list child while Save is a pinned FAB:
     // on a scrolled form the rejection would be invisible and Save would
     // look like a dead button. Say it where the finger is, then scroll.
@@ -2232,10 +2250,22 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       row.carb.dispose();
       row.fat.dispose();
       _draft.items.removeAt(i);
+      _openRows.remove(item);
     });
     // The whole point of the report: removing a row must move the total —
     // including the last row, whose sum is zero.
     _recomputeTotalsFromItems(afterRemoval: true);
+  }
+
+  /// Opens a closed item row, or closes an open one ([_openRows]). By the
+  /// row itself, as [_removeItem] is; a row already gone changes nothing.
+  /// Nothing the row holds changes, and the form may be locked: it is only
+  /// what the page shows.
+  void _toggleRow(MealItemDraft item) {
+    if (!_draft.items.contains(item)) return;
+    setState(() {
+      if (!_openRows.remove(item)) _openRows.add(item);
+    });
   }
 
   static String _plain(num v) =>
@@ -2456,17 +2486,22 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                           ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               ],
             ),
-            for (var i = 0; i < _draft.items.length; i++)
+            // The row itself goes to the buttons, not its place in the list:
+            // a second tap inside one frame finds the row gone and does
+            // nothing, where the place would name the row after it.
+            for (final (i, item) in _draft.items.indexed)
               _ItemRow(
                 // Identity key: element (and focus) state must travel WITH the
                 // item when a row above it is removed. Without it, removing a
                 // row left the keyboard bound to the next item's controller
                 // and silently typed into the wrong food.
-                key: ObjectKey(_draft.items[i]),
+                key: ObjectKey(item),
                 index: i,
                 ctrls: _itemCtrls[i],
                 locked: locked,
-                onRemove: () => _removeItem(_draft.items[i]),
+                open: _openRows.contains(item),
+                onToggle: () => _toggleRow(item),
+                onRemove: () => _removeItem(item),
               ),
             Align(
               alignment: Alignment.centerLeft,
@@ -2478,7 +2513,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                     // The first row is seeded from the hand-typed totals
                     // (MealDraft.addItem), so the recompute below reproduces
                     // them instead of wiping them.
-                    _itemCtrls.add(_controllersFor(_draft.addItem()));
+                    final item = _draft.addItem();
+                    _itemCtrls.add(_controllersFor(item));
+                    // A row made here is filled in by hand: it starts open,
+                    // every number at hand.
+                    _openRows.add(item);
                   });
                   _recomputeTotalsFromItems();
                 },
@@ -2562,6 +2601,24 @@ double _gapAboveField(BuildContext context, double base) {
   return needed > base ? needed : base;
 }
 
+/// The width of an item's kcal field beside its name: five digits (the
+/// form's largest, 20000) in the field's own type, the field's side
+/// padding (18 pt each as drawn) and 4 pt for the caret, so '1234.5' shows
+/// whole too. No wider: the name takes the rest of the line, and wraps
+/// when that is too short for it.
+double _itemKcalWidth(BuildContext context) {
+  final tp = TextPainter(
+    text: TextSpan(
+        text: '00000', style: Theme.of(context).textTheme.bodyLarge),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final digits = tp.width;
+  tp.dispose();
+  return digits + 40;
+}
+
 class _NumberField extends StatelessWidget {
   const _NumberField({
     required this.fieldKey,
@@ -2597,11 +2654,26 @@ class _NumberField extends StatelessWidget {
       );
 }
 
+/// One item of the meal: one line, its name, its kcal and the button that
+/// opens it ([_ItemToggle]). Open, it also shows the item's protein, carbs
+/// and fat, and Remove, which is nowhere else (owner 2026-12-04: the three
+/// boxes on every item read as the totals over again). A closed row only
+/// hides those three fields: their controllers stay with the form, and
+/// what they hold is saved.
+///
+/// At large text the name takes a line of its own, with kcal and the
+/// button under it, and an open row's three fields stack, one a line, as
+/// the totals' do.
+///
+/// A screen reader and the Tab key go through a row as it reads: name,
+/// kcal, the button, then protein, carbs, fat and Remove.
 class _ItemRow extends StatelessWidget {
   const _ItemRow({
     super.key,
     required this.index,
     required this.ctrls,
+    required this.open,
+    required this.onToggle,
     required this.onRemove,
     this.locked = false,
   });
@@ -2610,79 +2682,160 @@ class _ItemRow extends StatelessWidget {
 
   /// The form is read-only ([_MealEditorScreenState._formLocked]).
   final bool locked;
+
+  /// The row shows its protein, carbs and fat, and Remove.
+  final bool open;
   final ({TextEditingController name, TextEditingController cal,
       TextEditingController pro, TextEditingController carb,
       TextEditingController fat}) ctrls;
+  final VoidCallback onToggle;
   final VoidCallback onRemove;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.only(top: _gapAboveField(context, 6), bottom: 6),
-        child: Column(
-          children: [
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final large = isLargeText(context);
+    final gap = _gapAboveField(context, 6);
+    final name = TextField(
+      key: Key('itemName$index'),
+      controller: ctrls.name,
+      // Wraps at every size, as the description does: the AI ends a name
+      // with the portion it assumed ('(~170 g)'), and one line cut that
+      // off first.
+      maxLines: null,
+      keyboardType: TextInputType.text,
+      textInputAction: TextInputAction.done,
+      inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
+      readOnly: locked,
+      decoration: InputDecoration(
+        labelText: l.editorItemLabel,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+    );
+    // Its label is its unit, as before: 'kcal' / '千卡'.
+    final kcal = _NumberField(
+        fieldKey: Key('itemCal$index'),
+        controller: ctrls.cal,
+        readOnly: locked,
+        label: l.editorItemKcalLabel);
+    final toggle = _ItemToggle(
+        index: index, name: ctrls.name, open: open, onPressed: onToggle);
+    final macros = [
+      for (final (key, controller, short) in [
+        ('itemPro', ctrls.pro, l.macroProteinShort),
+        ('itemCarb', ctrls.carb, l.macroCarbsShort),
+        ('itemFat', ctrls.fat, l.macroFatShort),
+      ])
+        _NumberField(
+            fieldKey: Key('$key$index'),
+            controller: controller,
+            readOnly: locked,
+            label: '$short g'),
+    ];
+    // A minus in a ring, not the cross it was beside the name: under the
+    // button that closes the row, a cross would read as "close".
+    final remove = IconButton(
+      key: Key('removeItem$index'),
+      tooltip: l.editorRemoveItemTooltip,
+      icon: const Icon(Icons.remove_circle_outline),
+      onPressed: locked ? null : onRemove,
+    );
+    return Padding(
+      padding: EdgeInsets.only(top: gap, bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (large) ...[
+            // Beside kcal and the button, a name had a few glyphs a line.
+            name,
+            SizedBox(height: gap),
+            Row(children: [Expanded(child: kcal), toggle]),
+          ] else
+            // From the top: a name that wraps keeps its label level with
+            // kcal's, and the button beside its first line.
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: TextField(
-                    key: Key('itemName$index'),
-                    controller: ctrls.name,
-                    // Wraps at every size, as the description does: the AI
-                    // ends a name with the portion it assumed ('(~170 g)'),
-                    // and one line cut that off first.
-                    maxLines: null,
-                    keyboardType: TextInputType.text,
-                    textInputAction: TextInputAction.done,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.singleLineFormatter
-                    ],
-                    readOnly: locked,
-                    decoration: InputDecoration(
-                      labelText: context.l10n.editorItemLabel,
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  key: Key('removeItem$index'),
-                  tooltip: context.l10n.editorRemoveItemTooltip,
-                  icon: const Icon(Icons.close),
-                  onPressed: locked ? null : onRemove,
-                ),
+                Expanded(child: name),
+                const SizedBox(width: 6),
+                SizedBox(width: _itemKcalWidth(context), child: kcal),
+                toggle,
               ],
             ),
-            SizedBox(height: _gapAboveField(context, 6)),
-            // At large text a 2x2 grid: a quarter of the row cut 'kcal'
-            // to 'k…'. The labels are short enough for half.
-            _fieldGrid(
-              perRow: isLargeText(context) ? 2 : 4,
-              gap: 6,
-              runGap: _gapAboveField(context, 6),
-              [
-                _NumberField(
-                    fieldKey: Key('itemCal$index'),
-                    controller: ctrls.cal,
-                    readOnly: locked,
-                    label: context.l10n.editorItemKcalLabel),
-                _NumberField(
-                    fieldKey: Key('itemPro$index'),
-                    controller: ctrls.pro,
-                    readOnly: locked,
-                    label: '${context.l10n.macroProteinShort} g'),
-                _NumberField(
-                    fieldKey: Key('itemCarb$index'),
-                    controller: ctrls.carb,
-                    readOnly: locked,
-                    label: '${context.l10n.macroCarbsShort} g'),
-                _NumberField(
-                    fieldKey: Key('itemFat$index'),
-                    controller: ctrls.fat,
-                    readOnly: locked,
-                    label: '${context.l10n.macroFatShort} g'),
+          if (open) ...[
+            SizedBox(height: gap),
+            if (large) ...[
+              // A third of the row cut the labels and the numbers.
+              for (final field in macros) ...[
+                field,
+                if (field != macros.last) SizedBox(height: gap),
               ],
-            ),
+              Align(alignment: AlignmentDirectional.centerEnd, child: remove),
+            ] else
+              // The three end where kcal ends; Remove sits under the
+              // button that opened the row.
+              Row(
+                children: [
+                  for (final field in macros) ...[
+                    if (field != macros.first) const SizedBox(width: 6),
+                    Expanded(child: field),
+                  ],
+                  remove,
+                ],
+              ),
           ],
-        ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The button at the end of an item's line that opens the row or closes
+/// it. At least 44 pt each way. Its tooltip, which a screen reader reads
+/// as its name, says what it does and for which item ("Show protein, carbs
+/// and fat for Steamed rice"), following the name as it is typed; with no
+/// name yet, the row's place ("item 2"). Its state is read as collapsed or
+/// expanded.
+class _ItemToggle extends StatelessWidget {
+  const _ItemToggle({
+    required this.index,
+    required this.name,
+    required this.open,
+    required this.onPressed,
+  });
+
+  final int index;
+  final TextEditingController name;
+  final bool open;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: name,
+        builder: (context, value, _) {
+          final l = context.l10n;
+          final item = value.text.trim();
+          final n = index + 1;
+          return IconButton(
+            key: Key('itemToggle$index'),
+            tooltip: item.isEmpty
+                ? (open
+                    ? l.editorItemHideMacrosNth(n)
+                    : l.editorItemShowMacrosNth(n))
+                : (open
+                    ? l.editorItemHideMacros(item)
+                    : l.editorItemShowMacros(item)),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            onPressed: onPressed,
+            // Inside the button, so the state is the button's own.
+            icon: Semantics(
+              expanded: open,
+              child: Icon(open ? Icons.expand_less : Icons.expand_more),
+            ),
+          );
+        },
       );
 }
 

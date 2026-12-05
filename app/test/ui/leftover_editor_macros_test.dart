@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../e2e/harness.dart';
+import '../support/editor_rows.dart';
 
 /// A photo of fried rice 600 kcal (P20 C80 F20) and orange chicken 400 kcal
 /// (P20 C40 F20); the leftover reply [reply] is written the way the manual
@@ -76,6 +77,8 @@ void main() {
 
     await _open(tester, phone, id);
     expect(_field(tester, 'itemCal0'), '300');
+    // Protein, carbs and fat show in the open row.
+    await openItemRow(tester, 0);
     expect(_field(tester, 'itemPro0'), '10',
         reason: 'the row shows the eaten part, as its kcal does');
     await tester.enterText(find.byKey(const Key('itemCal0')), '310');
@@ -104,7 +107,8 @@ void main() {
     expect(_macros(await phone.analysis(id)), [20, 60, 20]);
 
     await _open(tester, phone, id);
-    await tester.tap(find.byKey(const Key('removeItem1')));
+    // Remove is in the open row.
+    await tapRemoveItem(tester, 1);
     await tester.pumpAndSettle();
     await _save(tester);
     final a = await phone.analysis(id);
@@ -165,8 +169,10 @@ void main() {
     await phone.db.update('meals', {'analysis': jsonEncode(legacy)},
         where: 'id = ?', whereArgs: [id]);
 
-    // A date-only save: the rows are untouched.
+    // A date-only save: the rows are untouched. (Opening a row to read
+    // its protein and carbs changes nothing in it.)
     await _open(tester, phone, id);
+    await openItemRow(tester, 0);
     expect(_field(tester, 'itemPro0'), '10');
     expect(_field(tester, 'itemCarb0'), '40');
     await _save(tester);
@@ -178,6 +184,7 @@ void main() {
 
     // Opened again: not halved a second time.
     await _open(tester, phone, id);
+    await openItemRow(tester, 0);
     expect(_field(tester, 'itemCarb0'), '40');
     await tester.enterText(find.byKey(const Key('itemCal0')), '310');
     await tester.pumpAndSettle();

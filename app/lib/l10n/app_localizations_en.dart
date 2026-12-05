@@ -2031,6 +2031,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorRemoveItemTooltip => 'Remove item';
 
   @override
+  String editorItemShowMacros(String item) {
+    return 'Show protein, carbs and fat for $item';
+  }
+
+  @override
+  String editorItemHideMacros(String item) {
+    return 'Hide protein, carbs and fat for $item';
+  }
+
+  @override
+  String editorItemShowMacrosNth(int n) {
+    return 'Show protein, carbs and fat for item $n';
+  }
+
+  @override
+  String editorItemHideMacrosNth(int n) {
+    return 'Hide protein, carbs and fat for item $n';
+  }
+
+  @override
   String editorErrNotNumber(String label) {
     return '$label must be a number.';
   }
