@@ -186,6 +186,42 @@ class _LateOfferUsual extends UsualFoods {
 /// The analysis the one save wrote.
 Map<String, dynamic> _saved(FakeDao dao) => dao.fieldUpdates.single.$2!;
 
+/// The stored [analysis]'s four totals: kcal, protein, carbs, fat.
+List<Object?> _totalsOf(Map<String, dynamic> analysis) => [
+      analysis['total_calories'],
+      analysis['total_protein_g'],
+      analysis['total_carbs_g'],
+      analysis['total_fat_g'],
+    ];
+
+/// The stored [analysis]'s items: each one's name and four numbers.
+List<Object?> _itemsOf(Map<String, dynamic> analysis) => [
+      for (final item in analysis['food_items'] as List? ?? const [])
+        [
+          (item as Map)['name'],
+          item['estimated_calories'],
+          item['protein_g'],
+          item['carbs_g'],
+          item['fat_g'],
+        ],
+    ];
+
+/// Save refused by a description over 300 characters, set as the field's
+/// text (typing it would move the focus), then put back. The errors go in
+/// above the totals: a total that had the focus is drawn anew without it.
+Future<void> _saveRefused(WidgetTester tester, FakeDao dao) async {
+  final desc = _field(tester, 'editorDescription').controller!;
+  final was = desc.text;
+  desc.text = 'x' * 301;
+  await tester.pump();
+  await _save(tester);
+  expect(dao.fieldUpdates, isEmpty);
+  expect(dao.saved, isEmpty);
+  expect(_key('editorErrors'), findsOneWidget);
+  desc.text = was;
+  await tester.pump();
+}
+
 /// The stored [analysis]'s items' sum of [key], as the editor adds them up:
 /// to 0.01, and no more than the form's bound [max].
 num _sum(Map<String, dynamic> analysis, String key, num max) {
@@ -1180,20 +1216,6 @@ void main() {
       expect(_totals(tester), ['1000', '108', '88', '20']);
     });
 
-    /// Save refused by a description over 300 characters, set as the
-    /// field's text (typing it would move the focus), then put back.
-    Future<void> saveRefused(WidgetTester tester, FakeDao dao) async {
-      final desc = _field(tester, 'editorDescription').controller!;
-      final was = desc.text;
-      desc.text = 'x' * 301;
-      await tester.pump();
-      await _save(tester);
-      expect(dao.fieldUpdates, isEmpty);
-      expect(_key('editorErrors'), findsOneWidget);
-      desc.text = was;
-      await tester.pump();
-    }
-
     testWidgets('a Save refused while a total is half typed: the edit goes '
         'on from where it began, and the old number typed back restores '
         'the form', (tester) async {
@@ -1201,7 +1223,7 @@ void main() {
       await _type(tester, 'editorCalories', ['6', '60']);
       // The errors go in above the totals: the field is drawn anew, and
       // the next keystroke brings the focus back to it.
-      await saveRefused(tester, dao);
+      await _saveRefused(tester, dao);
       await _type(tester, 'editorCalories', ['600']);
       // 600 / 482 of the meal, not 600 / 60 of the half-typed one.
       expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
@@ -1220,7 +1242,7 @@ void main() {
       final dao = await _open(tester, meal: _bowl());
       // 600.5 kcal: the items add up to 601.
       await _type(tester, 'editorCalories', ['600.5']);
-      await saveRefused(tester, dao);
+      await _saveRefused(tester, dao);
       expect(_text(tester, 'editorCalories'), '601');
       // Typed away and back to 601: the rows are as the Save left them.
       // (From the stored 482, 601 scales the chicken's protein to 57.4 g.)
@@ -1229,6 +1251,74 @@ void main() {
       expect(await _row(tester, 1), ['292', '5', '63.5', '0']);
       expect(_totals(tester), ['601', '62.3', '63.5', '6.2']);
     });
+
+    // A total drawn anew by the errors of a refused Save cannot say the
+    // focus left it. Its edit goes on when the focus comes back, but not
+    // once a row was named meanwhile: the row is an item now, and the
+    // total typed again is the item's.
+    for (final (title, totalKey, typed, refuse, fixed, stored) in [
+      (
+        'Calories over the bound refused, the row named, the calories '
+            'fixed',
+        'editorCalories',
+        ['2', '25', '250', '2500', '25000'],
+        false,
+        '2500',
+        [2500, 0, 0, 0],
+      ),
+      (
+        'Calories left blank, Save refused for the description, the row '
+            'named, Calories typed',
+        'editorCalories',
+        ['3', ''],
+        true,
+        '320',
+        [320, 0, 0, 0],
+      ),
+      // Protein filled the calories as it was typed (4 a gram), and gave
+      // them back at 2500 g: over the bound, nothing links.
+      (
+        'Protein over the bound refused, the row named, the protein fixed',
+        'editorProtein',
+        ['2', '25', '250', '2500'],
+        false,
+        '25',
+        [100, 25, 0, 0],
+      ),
+    ]) {
+      testWidgets('$title: Save stores the item with the totals typed, and '
+          'totals that are its sums', (tester) async {
+        final dao = await _open(tester);
+        await tester.tap(_key('addItemRow'));
+        await tester.pump();
+        await _type(tester, totalKey, typed);
+        if (refuse) {
+          await _saveRefused(tester, dao);
+        } else {
+          await _save(tester);
+          expect(dao.saved, isEmpty);
+          expect(_key('editorErrors'), findsOneWidget);
+        }
+        await tester.enterText(_key('itemName0'), 'Pizza');
+        await tester.pump();
+        await _type(tester, totalKey, [fixed]);
+        expect(await _row(tester, 0), [
+          '${stored[0]}',
+          if (totalKey == 'editorProtein') '${stored[1]}' else '',
+          '',
+          '',
+        ]);
+        await _leaveField(tester);
+        expect(_totals(tester), [for (final n in stored) '$n']);
+        await _save(tester);
+        final a = dao.saved.single.analysis;
+        expect(_totalsOf(a), stored);
+        expect(_itemsOf(a), [
+          ['Pizza', ...stored]
+        ]);
+        _expectTotalsAreSums(a);
+      });
+    }
 
     testWidgets('a meal changed elsewhere while a total has the focus: the '
         'form shows it, and the edit starts from it', (tester) async {

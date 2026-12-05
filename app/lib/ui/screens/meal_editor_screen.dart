@@ -854,12 +854,25 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// it take a total off the page (the errors of a refused Save, a card
   /// arriving): the user never left it, and every write of the editor's
   /// own meanwhile has started the edit again from what it wrote
-  /// ([_renewLinkEdit]). A row's field is taken off the page when its row
-  /// is closed: the user left it, and the edit is over.
+  /// ([_renewLinkEdit]). But only while the rows are still the ones it
+  /// began over, each an item or blank as it was ([_LinkEdit.covers]):
+  /// off the page, the total could not say the focus left, and a row may
+  /// have been named in the meantime. Then the edit is over, and one
+  /// begins from what the form shows. (Went on, a row named after a
+  /// refused Save was no item to the edit: the total typed again stayed
+  /// over a row that held none of it, and Save stored totals that were not
+  /// the items' sums.) A row's field is taken off the page when its row is
+  /// closed: the user left it, and the edit is over.
   void _numberFocus(_ItemFields? row, LinkField field, bool focused) {
     if (!mounted) return;
     if (focused) {
-      if (row == null && (_linkEdit?.isOf(null, field) ?? false)) return;
+      final edit = _linkEdit;
+      if (row == null &&
+          edit != null &&
+          edit.isOf(null, field) &&
+          edit.covers(_itemCtrls)) {
+        return;
+      }
       _endLinkEdit();
       _linkEdit = _newLinkEdit(row, field);
     } else if (_linkEdit?.isOf(row, field) ?? false) {
@@ -3194,6 +3207,20 @@ class _LinkEdit {
   /// For a total: the meal had items when the edit began (a row with
   /// nothing in any of its five fields is not one).
   bool get overItems => rowTexts.any((r) => !r.isBlank);
+
+  /// Whether [now] (the form's rows) are still the rows of this edit, each
+  /// an item or blank as it was. Only the editor's own writes change which
+  /// rows there are, and they start an edit again ([_MealEditorScreenState
+  /// ._renewLinkEdit]); a name typed or cleared in the meantime turns a
+  /// blank row into an item or back, and the baseline no longer says which
+  /// rows the totals are the sums of.
+  bool covers(List<_ItemFields> now) {
+    if (!listEquals(rows, now)) return false;
+    for (var i = 0; i < now.length; i++) {
+      if (rowTexts[i].isBlank != now[i].texts.isBlank) return false;
+    }
+    return true;
+  }
 }
 
 /// One item of the meal: one line, its name, its kcal and the button that
