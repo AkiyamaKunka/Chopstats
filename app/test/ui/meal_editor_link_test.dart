@@ -10,13 +10,18 @@
 // Every keystroke is worked out from what the fields held when the focus
 // arrived; only the user's typing links, never a write the editor makes
 // itself; and what Save stores.
+import 'dart:async';
+
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/core/usual_foods_logic.dart' show usualStamp;
+import 'package:calorie_tracker/services/usual/usual_foods.dart'
+    show UsualChoices, UsualFoods, UsualOffer;
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/widgets/discard_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../e2e/harness.dart' as story;
 import '../support/app_theme_harness.dart';
@@ -152,6 +157,29 @@ Future<FakeDao> _open(
   return store;
 }
 
+/// Usual foods whose offer for a meal arrives when the test lets it: the
+/// "Your usual numbers" card then appears above the totals while the user
+/// is already typing.
+class _LateOfferUsual extends UsualFoods {
+  _LateOfferUsual(BaseFakeDao dao, UsualChoices choices)
+      : super(
+          dao: dao,
+          choices: choices,
+          mealsChanged: ValueNotifier<int>(0),
+          onMealsChanged: () {},
+          lookupTakesIt: (_) => false,
+          clock: _clock,
+        );
+
+  final Completer<void> arrives = Completer<void>();
+
+  @override
+  Future<UsualOffer?> offerFor(Meal meal) async {
+    await arrives.future;
+    return super.offerFor(meal);
+  }
+}
+
 /// The analysis the one save wrote.
 Map<String, dynamic> _saved(FakeDao dao) => dao.fieldUpdates.single.$2!;
 
@@ -190,7 +218,7 @@ void main() {
       expect(_totals(tester), ['60', '4.8', '6', '1.9']);
       await _type(tester, 'editorCalories', ['600']);
       // Exactly 40, 50 and 15.5 × 600 / 500. Worked out from the keystroke
-      // before, "60" → "600" would have multiplied 4.8 by ten again.
+      // before, the fat would read 19: the 1.9 shown at "60", times ten.
       expect(_totals(tester), ['600', '48', '60', '18.6']);
       expect(find.text('~600 kcal'), findsOneWidget);
       // The field being typed is never rewritten: its caret stays put.
@@ -819,6 +847,58 @@ void main() {
       expect(await _row(tester, 0), ['700', '24', '100', '28']);
       expect(await _row(tester, 1), ['380', '8', '48', '16']);
       expect(_totals(tester), ['1080', '32', '148', '44']);
+    });
+
+    testWidgets('a card arriving above the totals takes the field being '
+        'typed off the page: its edit still ends, at the next field',
+        (tester) async {
+      final dao = FakeDao()
+        ..seed(foodMeal(
+          id: 2,
+          date: '2026-12-02',
+          source: MealSource.appManual,
+          items: [
+            foodItem('Oatmeal (~250 g)', 350, p: 12, c: 50, f: 14),
+            foodItem('Oat milk latte', 190, p: 4, c: 24, f: 8),
+          ],
+        ))
+        ..seed(foodMeal(
+          id: 1,
+          date: '2026-12-04',
+          description: 'Oatmeal and a latte',
+          items: [
+            foodItem('Oatmeal (~260 g)', 300, p: 10, c: 45, f: 8),
+            foodItem('Oat milk latte', 150, p: 3, c: 18, f: 6),
+          ],
+        ));
+      SharedPreferences.setMockInitialValues({});
+      final usual = _LateOfferUsual(dao,
+          UsualChoices(await SharedPreferences.getInstance(), clock: _clock));
+      await pumpApp(
+        tester,
+        MealEditorScreen(dao: dao, meal: dao.byId(1), now: _clock, usual: usual),
+        size: const Size(390, 2400),
+      );
+      expect(_key('usualOfferCard'), findsNothing);
+      // 450 → 500.4 kcal: the items are whole and add up to 500.
+      await _type(tester, 'editorCalories', ['500.4']);
+      expect(_totals(tester), ['500.4', '14.4', '70', '15.6']);
+
+      // The offer arrives: the card goes in above the form's fields, and
+      // the field that had the focus is drawn anew without it. It never
+      // says the focus left.
+      usual.arrives.complete();
+      await tester.pumpAndSettle();
+      expect(_key('usualOfferCard'), findsOneWidget);
+      expect(_text(tester, 'editorCalories'), '500.4');
+
+      // The next number field tapped ends that edit: the total shows the
+      // items' sum, and the new edit starts from it.
+      await tester.showKeyboard(_key('editorProtein'));
+      await tester.pump();
+      expect(_totals(tester), ['500', '14.4', '70', '15.6']);
+      expect(await _row(tester, 0), ['333', '11.1', '50', '8.9']);
+      expect(await _row(tester, 1), ['167', '3.3', '20', '6.7']);
     });
 
     testWidgets('a note\'s answer fills the form as the AI wrote it, and '

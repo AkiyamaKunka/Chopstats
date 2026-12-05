@@ -124,8 +124,9 @@ extension RowTextsByField on RowTexts {
         fat: field == LinkField.fat ? text : fat,
       );
 
-  /// Nothing in any of the five fields (MealItemDraft.isBlank).
-  bool get _isBlank =>
+  /// Nothing in any of the five fields (MealItemDraft.isBlank): the row is
+  /// not an item of the meal.
+  bool get isBlank =>
       name.trim().isEmpty &&
       calories.trim().isEmpty &&
       protein.trim().isEmpty &&
@@ -454,7 +455,7 @@ TotalsLink _linkTotals(GroupTexts totals, List<RowTexts> rows, LinkFlags flags,
   final nextFlags = _flagsOfRows(rows, rowFlags);
   final items = [
     for (var i = 0; i < rows.length; i++)
-      if (!rows[i]._isBlank) i
+      if (!rows[i].isBlank) i
   ];
   if (items.isEmpty) {
     final group = _linkGroup(totals, flags, field, typed);

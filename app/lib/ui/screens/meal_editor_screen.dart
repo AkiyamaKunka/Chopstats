@@ -1003,8 +1003,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// The form's fields, copied into the draft: what a save validates and
   /// writes, a note is sent with, and Add item and Remove start from. An
   /// edit of a total still under way is put right first
-  /// ([_settleLinkEdit]), so what is read is a meal whose totals are its
-  /// items' sums.
+  /// ([_settleLinkEdit]), so a total typed over items is read as the
+  /// items' sum.
   void _harvest() {
     _settleLinkEdit();
     _draft.description = _desc.text;
@@ -3120,12 +3120,7 @@ class _LinkEdit {
 
   /// For a total: the meal had items when the edit began (a row with
   /// nothing in any of its five fields is not one).
-  bool get overItems => rowTexts.any((r) =>
-      r.name.trim().isNotEmpty ||
-      r.calories.trim().isNotEmpty ||
-      r.protein.trim().isNotEmpty ||
-      r.carbs.trim().isNotEmpty ||
-      r.fat.trim().isNotEmpty);
+  bool get overItems => rowTexts.any((r) => !r.isBlank);
 }
 
 /// One item of the meal: one line, its name, its kcal and the button that

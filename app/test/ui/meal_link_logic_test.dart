@@ -232,6 +232,12 @@ void main() {
     final row = r('Rice', '234', '4', '51', '0');
     expect([for (final f in LinkField.values) row[f]], ['234', '4', '51', '0']);
     expect(row.numbers, g('234', '4', '51', '0'));
+    // A row with nothing in any of its five fields is not an item.
+    expect(row.isBlank, isFalse);
+    expect(r('', '', '', '', '').isBlank, isTrue);
+    expect(r('  ', ' ', '', '', ' ').isBlank, isTrue);
+    expect(r('Toast', '', '', '', '').isBlank, isFalse);
+    expect(r('', '', '', '0', '').isBlank, isFalse);
   });
 
   group('calories typed in a group (R1a)', () {
