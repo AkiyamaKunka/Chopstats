@@ -848,9 +848,18 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// over. (The two notices of one move come in either order, and a field
   /// taken off the page with the focus in it sends none.) Lost: its edit
   /// is over.
+  ///
+  /// A total gaining the focus while its own edit is still under way goes
+  /// on with that edit (design P4). Only the form's cards changing above
+  /// it take a total off the page (the errors of a refused Save, a card
+  /// arriving): the user never left it, and every write of the editor's
+  /// own meanwhile has started the edit again from what it wrote
+  /// ([_renewLinkEdit]). A row's field is taken off the page when its row
+  /// is closed: the user left it, and the edit is over.
   void _numberFocus(_ItemFields? row, LinkField field, bool focused) {
     if (!mounted) return;
     if (focused) {
+      if (row == null && (_linkEdit?.isOf(null, field) ?? false)) return;
       _endLinkEdit();
       _linkEdit = _newLinkEdit(row, field);
     } else if (_linkEdit?.isOf(row, field) ?? false) {
@@ -997,14 +1006,19 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// [_endLinkEdit] for a total that keeps the focus: Save, Correct with
   /// AI, Add item and Remove do not take it from a field on a phone, and
   /// each reads the form ([_harvest]). The edit ends as it would on leaving
-  /// the field, so the totals are put right, and a new one begins from
-  /// what the form shows now. (A total the editor rewrote under the caret
-  /// has it at its end: the text field's own rule.)
+  /// the field, so the totals are put right. When that wrote something, a
+  /// new edit begins from what the form shows now. (A total the editor
+  /// rewrote under the caret has it at its end: the text field's own rule.)
+  /// When it wrote nothing (the totals already read the items' sums), the
+  /// edit goes on from where it began (design P4): a Save refused while a
+  /// total is half typed changes nothing the next keystroke gives, and the
+  /// old number typed back still restores every field exactly.
   void _settleLinkEdit() {
     final edit = _linkEdit;
     if (edit == null || edit.row != null) return;
+    final shown = _signature();
     _endLinkEdit();
-    _linkEdit = _newLinkEdit(null, edit.field);
+    _linkEdit = _signature() == shown ? edit : _newLinkEdit(null, edit.field);
   }
 
   /// One of the editor's own writes changed what the form shows (design

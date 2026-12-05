@@ -1180,6 +1180,56 @@ void main() {
       expect(_totals(tester), ['1000', '108', '88', '20']);
     });
 
+    /// Save refused by a description over 300 characters, set as the
+    /// field's text (typing it would move the focus), then put back.
+    Future<void> saveRefused(WidgetTester tester, FakeDao dao) async {
+      final desc = _field(tester, 'editorDescription').controller!;
+      final was = desc.text;
+      desc.text = 'x' * 301;
+      await tester.pump();
+      await _save(tester);
+      expect(dao.fieldUpdates, isEmpty);
+      expect(_key('editorErrors'), findsOneWidget);
+      desc.text = was;
+      await tester.pump();
+    }
+
+    testWidgets('a Save refused while a total is half typed: the edit goes '
+        'on from where it began, and the old number typed back restores '
+        'the form', (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      await _type(tester, 'editorCalories', ['6', '60']);
+      // The errors go in above the totals: the field is drawn anew, and
+      // the next keystroke brings the focus back to it.
+      await saveRefused(tester, dao);
+      await _type(tester, 'editorCalories', ['600']);
+      // 600 / 482 of the meal, not 600 / 60 of the half-typed one.
+      expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
+      expect(await _row(tester, 1), ['291', '5', '63.5', '0']);
+      expect(_totals(tester), ['600', '62.3', '63.5', '6.2']);
+      await _type(tester, 'editorCalories', ['482']);
+      expect(await _row(tester, 0), ['248', '46', '0', '5']);
+      expect(await _row(tester, 1), ['234', '4', '51', '0']);
+      expect(_totals(tester), ['482', '50', '51', '5']);
+      expect(_unsaved(tester), isFalse);
+    });
+
+    testWidgets('a Save refused while the total typed is not yet the items\' '
+        'sum: it shows their sum, and the edit begins again from it',
+        (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      // 600.5 kcal: the items add up to 601.
+      await _type(tester, 'editorCalories', ['600.5']);
+      await saveRefused(tester, dao);
+      expect(_text(tester, 'editorCalories'), '601');
+      // Typed away and back to 601: the rows are as the Save left them.
+      // (From the stored 482, 601 scales the chicken's protein to 57.4 g.)
+      await _type(tester, 'editorCalories', ['60', '601']);
+      expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
+      expect(await _row(tester, 1), ['292', '5', '63.5', '0']);
+      expect(_totals(tester), ['601', '62.3', '63.5', '6.2']);
+    });
+
     testWidgets('a meal changed elsewhere while a total has the focus: the '
         'form shows it, and the edit starts from it', (tester) async {
       final changed = ValueNotifier<int>(0);
