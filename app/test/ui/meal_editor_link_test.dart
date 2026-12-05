@@ -734,6 +734,45 @@ void main() {
       expect(_totals(tester), ['200', '7', '22', '5']);
     });
 
+    testWidgets('a number deleted on the way to another one keeps hand '
+        'entry: totals typed first, the row then corrected, a macro then '
+        'typed in the totals', (tester) async {
+      await _open(tester);
+      await _type(tester, 'editorCalories', ['450']);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      // The row's only number is deleted, then typed again: for a moment
+      // the row holds nothing and the totals read 0.
+      await _type(tester, 'itemCal0', ['45', '4', '']);
+      expect(_totals(tester), ['0', '0', '0', '0']);
+      await _type(tester, 'itemCal0', ['5', '50', '500']);
+      expect(_totals(tester), ['500', '0', '0', '0']);
+      // The calories were typed by hand: the protein typed in the totals
+      // adds nothing to them.
+      await _type(tester, 'editorProtein', ['30']);
+      expect(await _row(tester, 0), ['500', '30', '', '']);
+      expect(_totals(tester), ['500', '30', '0', '0']);
+    });
+
+    testWidgets('totals typed over an empty row are gone at the next Add '
+        'item, as before; what is typed then is hand entry again',
+        (tester) async {
+      await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await _type(tester, 'editorCalories', ['600']);
+      // No row holds anything: the totals follow no item, and read 0.
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(_totals(tester), ['0', '0', '0', '0']);
+      // Macros typed first fill the calories; the label's calories typed
+      // afterwards keep them.
+      await _type(tester, 'editorProtein', ['30']);
+      expect(_totals(tester), ['120', '30', '0', '0']);
+      await _type(tester, 'editorCalories', ['150']);
+      expect(_totals(tester), ['150', '30', '0', '0']);
+    });
+
     testWidgets('the first row Add item fills from totals typed by hand '
         'keeps their numbers; from a stored meal\'s totals it links',
         (tester) async {

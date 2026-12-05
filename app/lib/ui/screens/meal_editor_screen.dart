@@ -2528,13 +2528,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // The whole point of the report: removing a row must move the total —
     // including the last row, whose sum is zero.
     _recomputeTotalsFromItems(afterRemoval: true);
-    // With no item left (a row with nothing in it is not one) the totals
-    // are typed by hand again, and the zeros the removal wrote are empty
-    // fields: what is typed into them is the user's (the empty-field
-    // rule), as on a new meal.
-    if (_draft.items.every((it) => it.isBlank)) {
-      _totalsFlags = LinkFlags.fromTexts(_totalsTexts);
-    }
+    _restartTotalsFlagsIfNoItem();
     // An edit in the removed row is over; one of a total begins again
     // over the rows that are left (design R4).
     _renewLinkEdit();
@@ -2561,7 +2555,21 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _openRows.add(item);
     });
     _recomputeTotalsFromItems();
+    _restartTotalsFlagsIfNoItem();
     _renewLinkEdit();
+  }
+
+  /// After Add item or Remove wrote the totals: with no item in the form
+  /// (a row with nothing in it is not one) the totals are typed by hand
+  /// again, and the zeros just written are empty fields to the empty-field
+  /// rule, as on a new meal. What is typed into them is the user's
+  /// ([_totalsFlags]). Not while a row is being typed: a number deleted on
+  /// the way to another one leaves its row empty for a moment, and what
+  /// was typed by hand before must stay the user's.
+  void _restartTotalsFlagsIfNoItem() {
+    if (_draft.items.every((it) => it.isBlank)) {
+      _totalsFlags = LinkFlags.fromTexts(_totalsTexts);
+    }
   }
 
   /// Opens a closed item row, or closes an open one ([_openRows]). By the
