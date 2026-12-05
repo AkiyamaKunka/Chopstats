@@ -1139,6 +1139,180 @@ void main() {
       expect(_totals(tester), ['320', '10', '60', '3']);
     });
 
+    // The row named takes the totals while a total's edit is still under
+    // way: one drawn anew by a refused Save, so it could not say the focus
+    // left. That edit begins again over the row the totals are now.
+    testWidgets('a refused Save, the row named, then a total typed again: '
+        'the item is the total\'s, and Save stores them both', (tester) async {
+      final dao = await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      for (final (k, v) in [
+        ('editorCalories', '320'),
+        ('editorProtein', '10'),
+        ('editorCarbs', '60'),
+        ('editorFat', '3'),
+      ]) {
+        await _type(tester, k, [v]);
+      }
+      await _saveRefused(tester, dao);
+      await tester.enterText(_key('itemName0'), 'Protein bar');
+      await tester.pump();
+      expect(await _row(tester, 0), ['320', '10', '60', '3']);
+      // The fat was typed by hand: one more gram adds no calories.
+      await _type(tester, 'editorFat', ['4']);
+      expect(await _row(tester, 0), ['320', '10', '60', '4']);
+      expect(_totals(tester), ['320', '10', '60', '4']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = dao.saved.single.analysis;
+      expect(_totalsOf(a), [320, 10, 60, 4]);
+      expect(_itemsOf(a), [
+        ['Protein bar', 320, 10, 60, 4]
+      ]);
+
+      // Calories half typed when the Save was refused, then typed again.
+      await tester.pumpWidget(const SizedBox());
+      final dao2 = await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      for (final (k, v) in [
+        ('editorCalories', ''),
+        ('editorProtein', '10'),
+        ('editorCarbs', '60'),
+        ('editorFat', '3'),
+      ]) {
+        await _type(tester, k, [v]);
+      }
+      // The macros filled the calories: 307. The label's own number is
+      // being typed over them.
+      expect(_totals(tester), ['307', '10', '60', '3']);
+      await _type(tester, 'editorCalories', ['3', '32']);
+      await _saveRefused(tester, dao2);
+      await tester.enterText(_key('itemName0'), 'Protein bar');
+      await tester.pump();
+      expect(await _row(tester, 0), ['32', '10', '60', '3']);
+      await _type(tester, 'editorCalories', ['320']);
+      expect(await _row(tester, 0), ['320', '10', '60', '3']);
+      await _leaveField(tester);
+      await _save(tester);
+      final b = dao2.saved.single.analysis;
+      expect(_totalsOf(b), [320, 10, 60, 3]);
+      expect(_itemsOf(b), [
+        ['Protein bar', 320, 10, 60, 3]
+      ]);
+    });
+
+    testWidgets('a row named under calories typed by hand: they stay the '
+        'user\'s in the row, and a macro typed there adds nothing to them',
+        (tester) async {
+      final dao = await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await _type(tester, 'editorCalories', ['3', '32', '320']);
+      expect(_totals(tester), ['320', '0', '0', '0']);
+      await tester.enterText(_key('itemName0'), 'Bagel');
+      await tester.pump();
+      expect(await _row(tester, 0), ['320', '0', '0', '0']);
+      // Not 320 + 11 × 4: the label's calories.
+      await _type(tester, 'itemPro0', ['1', '11']);
+      expect(await _row(tester, 0), ['320', '11', '0', '0']);
+      expect(_totals(tester), ['320', '11', '0', '0']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = dao.saved.single.analysis;
+      expect(_totalsOf(a), [320, 11, 0, 0]);
+      expect(_itemsOf(a), [
+        ['Bagel', 320, 11, 0, 0]
+      ]);
+    });
+
+    testWidgets('a stored meal\'s totals are not the user\'s: an item with no '
+        'numbers renamed takes none of them, and Save marks no number of '
+        'the user\'s', (tester) async {
+      final soup = _meal([500, 20, 30, 10], [
+        {'name': 'Soup'}
+      ]);
+      final dao = await _open(tester, meal: soup);
+      await tester.enterText(_key('itemName0'), 'Soups');
+      await tester.pump();
+      expect(await _row(tester, 0), ['', '', '', '']);
+      expect(_totals(tester), ['500', '20', '30', '10']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = _saved(dao);
+      // The meal's numbers as stored, and the item renamed only.
+      expect(_totalsOf(a), [500, 20, 30, 10]);
+      final item = (a['food_items'] as List).single as Map;
+      expect(item['name'], 'Soups');
+      expect(item['estimated_calories'], 0);
+      expect(item['user'], {'qty': 1, 'ai_name': 'Soup'});
+
+      // A describe preview's totals are the AI's: the same.
+      await tester.pumpWidget(const SizedBox());
+      final dao2 = FakeDao();
+      await pumpApp(
+        tester,
+        MealEditorScreen(
+          dao: dao2,
+          now: _clock,
+          newMealSource: MealSource.manualText,
+          initialAnalysis: {
+            'is_food': true,
+            'meal_description': 'Soup',
+            'total_calories': 500,
+            'total_protein_g': 20,
+            'total_carbs_g': 30,
+            'total_fat_g': 10,
+            'food_items': [
+              {'name': 'Soup'}
+            ],
+          },
+        ),
+        size: const Size(390, 2400),
+      );
+      await tester.enterText(_key('itemName0'), 'Soups');
+      await tester.pump();
+      expect(await _row(tester, 0), ['', '', '', '']);
+      await _leaveField(tester);
+      await _save(tester);
+      final b = dao2.saved.single.analysis;
+      final previewItem = (b['food_items'] as List).single as Map;
+      expect((previewItem['user'] as Map?)?['set'], isNull);
+      expect(_totalsOf(b), [500, 20, 30, 10]);
+    });
+
+    testWidgets('a total that is not a number: the row named takes none of '
+        'them; the total corrected then gives the item all four',
+        (tester) async {
+      final dao = await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      for (final (k, v) in [
+        ('editorCalories', '320'),
+        ('editorProtein', '10'),
+        ('editorCarbs', '60'),
+        ('editorFat', '3x'),
+      ]) {
+        await _type(tester, k, [v]);
+      }
+      await tester.enterText(_key('itemName0'), 'Bar');
+      await tester.pump();
+      // "3x" never goes into the item: Save would name it twice.
+      expect(await _row(tester, 0), ['', '', '', '']);
+      expect(_totals(tester), ['320', '10', '60', '3x']);
+      await _type(tester, 'editorFat', ['3']);
+      expect(await _row(tester, 0), ['320', '10', '60', '3']);
+      expect(_totals(tester), ['320', '10', '60', '3']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = dao.saved.single.analysis;
+      expect(_totalsOf(a), [320, 10, 60, 3]);
+      expect(_itemsOf(a), [
+        ['Bar', 320, 10, 60, 3]
+      ]);
+    });
+
     testWidgets('a stored meal with calories only: the breakdown filled in '
         'does not count those calories twice', (tester) async {
       // In the totals of a meal with no items.

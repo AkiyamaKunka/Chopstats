@@ -939,8 +939,17 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// blank, is the meal's first item, and the totals typed by hand above
   /// it are its numbers: it takes the four totals' texts and what the
   /// empty-field rule remembers of them, as the first row Add item fills
-  /// from them does ([_addItem]). Only when a total holds a number other
-  /// than 0.
+  /// from them does ([_addItem]).
+  ///
+  /// Only totals the user typed in this visit: at least one total says so
+  /// ([LinkFlag.typed]), and one holds a number other than 0. A stored
+  /// meal's or a describe preview's totals stay where they are, so a name
+  /// typed never turns the AI's numbers into the user's own (the item's
+  /// usual-foods mark at Save); a total edit shares them between the items
+  /// ([linkTotals]). And only numbers the form can read: with a total it
+  /// cannot, the row takes nothing (the unreadable text would follow into
+  /// the item, and Save would name it twice). A total edit then shares
+  /// them, the one corrected included.
   ///
   /// Without this, totals typed over a row Add item had just made (blank,
   /// so no item yet) stayed over an item that held none of them (design
@@ -953,15 +962,18 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (_itemCtrls.any((r) => !identical(r, row) && !r.texts.isBlank)) {
       return;
     }
-    final totals = _totalsTexts;
-    bool holds(LinkField f) {
-      final p = parseNumberField(totals[f],
-          label: '',
-          max: f == LinkField.calories ? maxMealCalories : maxMacroGrams);
-      return p.ok && (p.value ?? 0) != 0;
+    if (!LinkField.values.any((f) => _totalsFlags[f] == LinkFlag.typed)) {
+      return;
     }
-
-    if (!LinkField.values.any(holds)) return;
+    final totals = _totalsTexts;
+    final read = [
+      for (final f in LinkField.values)
+        parseNumberField(totals[f],
+            label: '',
+            max: f == LinkField.calories ? maxMealCalories : maxMacroGrams),
+    ];
+    if (read.any((p) => !p.ok)) return;
+    if (read.every((p) => (p.value ?? 0) == 0)) return;
     row.flags = _totalsFlags;
     // The totals already read these numbers: they stay as typed while the
     // row is filled.
