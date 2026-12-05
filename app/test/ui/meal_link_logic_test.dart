@@ -105,6 +105,16 @@ bool isInvalid(String text, LinkField field) => !parseNumberField(text,
         label: 'x', max: field == kcal ? maxMealCalories : maxMacroGrams)
     .ok;
 
+/// A count of tenths as the form writes it: "57.3", and "57" for 57.0.
+String tenths(int t) => t % 10 == 0 ? '${t ~/ 10}' : '${t ~/ 10}.${t % 10}';
+
+/// [text] in tenths (0 when blank or not a number).
+int tenthsOf(String text, LinkField field) =>
+    ((read(text, field) ?? 0) * 10).round();
+
+/// [n] ÷ [d] as a whole number, a half going up ([n] at least 0).
+int half(int n, int d) => (2 * n + d) ~/ (2 * d);
+
 /// What a link writes: whole kcal; grams to 0.1 with ".0" dropped; "." for
 /// the decimal point; no separators.
 final wholeKcal = RegExp(r'^(0|[1-9]\d*)$');
@@ -528,10 +538,39 @@ void main() {
       expect(v.texts, g('600', '80', '80', '20'));
     });
 
-    test('grams with no calories: a changed macro adds its change to 0', () {
-      final v = Visit(g('', '30', '40', '10'));
+    test('grams with no calories: a changed macro has no calories to move',
+        () {
+      // Not "20 kcal" for 35 g of protein.
+      for (final none in ['', '0', ' ', '0.0']) {
+        final v = Visit(g(none, '30', '40', '10'));
+        v.type(protein, ['35']);
+        expect(v.texts, g(none, '35', '40', '10'), reason: 'calories "$none"');
+        v.type(fat, ['0']);
+        expect(v.texts, g(none, '35', '40', '0'), reason: 'calories "$none"');
+      }
+      // The same once the user has cleared the calories of an existing
+      // meal: the next macro leaves them empty, and calories typed after
+      // that have nothing to scale from.
+      final v = Visit(g('500', '50', '45', '10'));
+      v.type(kcal, ['']);
+      v.type(protein, ['60']);
+      expect(v.texts, g('', '60', '45', '10'));
+      v.type(kcal, ['6', '60', '600']);
+      expect(v.texts, g('600', '60', '45', '10'));
+    });
+
+    test('calories that started empty and hold a number now (a total edit '
+        'shared it out, or macros typed first filled it) move with every '
+        'macro', () {
+      const kcalEmpty = LinkFlags(calories: LinkFlag.empty);
+      expect(type(g('200', '20', '5', '3'), protein, '25', flags: kcalEmpty),
+          g('220', '25', '5', '3'));
+      // Macros first, one field loaded: the loaded one moves them too.
+      final v = Visit(g('', '30', '', ''));
+      v.type(carbs, ['40']);
+      expect(v.texts, g('160', '30', '40', ''));
       v.type(protein, ['35']);
-      expect(v.texts, g('20', '35', '40', '10'));
+      expect(v.texts, g('180', '35', '40', ''));
     });
 
     test('the first row Add item seeds from hand-typed totals takes their '
@@ -1172,7 +1211,8 @@ void main() {
         // The field being typed is never rewritten.
         expect(out.texts[field], typed, reason: why);
         for (final f in LinkField.values) {
-          expect(out.flags[f], f == field ? flagAfter(flags[f], typed) : flags[f],
+          expect(out.flags[f],
+              f == field ? flagAfter(flags[f], typed) : flags[f],
               reason: why);
           if (f == field || out.texts[f] == base[f]) continue;
           // A link wrote this field.
@@ -1192,7 +1232,12 @@ void main() {
             expect(f, kcal, reason: why);
             expect(flags.calories, isNot(LinkFlag.typed), reason: why);
             if (flags[field] != LinkFlag.loaded) {
+              // Hand entry fills only empty calories.
               expect(flags.calories, LinkFlag.empty, reason: why);
+            } else if (flags.calories == LinkFlag.empty) {
+              // A loaded macro moves only calories that hold a number.
+              expect(read(base.calories, kcal) ?? 0, greaterThan(0),
+                  reason: why);
             }
             expect(isInvalid(base[field], field), isFalse, reason: why);
           }
@@ -1215,9 +1260,6 @@ void main() {
 
     test('one group, plain numbers: the links are the rules\' arithmetic', () {
       final rnd = Random(4);
-      // Tenths of a unit, written as the form writes them.
-      String tenths(int t) => t % 10 == 0 ? '${t ~/ 10}' : '${t ~/ 10}.${t % 10}';
-      int half(int n, int d) => (2 * n + d) ~/ (2 * d); // n ÷ d, a half up
       for (var n = 0; n < 4000; n++) {
         final was = [
           rnd.nextInt(30000), // kcal, in tenths: up to 3000.0
@@ -1337,7 +1379,8 @@ void main() {
           }
         }
         // The baseline typed back.
-        final back = typeTotal(totals, rows, field, totals[field], flags: flags);
+        final back =
+            typeTotal(totals, rows, field, totals[field], flags: flags);
         expect(back.totals, totals, reason: why);
         expect(back.rows, rows, reason: why);
       }
@@ -1350,9 +1393,6 @@ void main() {
     test('a total over items, plain numbers: the sums equal what was typed '
         'when nothing clamps', () {
       final rnd = Random(482);
-      String tenths(int t) => t % 10 == 0 ? '${t ~/ 10}' : '${t ~/ 10}.${t % 10}';
-      int tenthsOf(String text, LinkField f) => ((read(text, f) ?? 0) * 10).round();
-      int half(int n, int d) => (2 * n + d) ~/ (2 * d); // n ÷ d, a half up
       var kcalCases = 0;
       var macroCases = 0;
       for (var n = 0; n < 4000; n++) {
@@ -1389,9 +1429,12 @@ void main() {
                 editorSum(rows, carbs), editorSum(rows, fat));
         final i = rnd.nextInt(4);
         final field = LinkField.values[i];
-        final now = i == 0
-            ? (rnd.nextInt(5) == 0 ? rnd.nextInt(200000) : rnd.nextInt(2000) * 10)
-            : rnd.nextInt(20000);
+        // Calories: mostly whole, now and then with a decimal.
+        final now = i != 0
+            ? rnd.nextInt(20000)
+            : (rnd.nextInt(5) == 0
+                ? rnd.nextInt(200000)
+                : rnd.nextInt(2000) * 10);
         final typed = tenths(now);
         final why = '#$n $totals $rows ${field.name} $typed';
         final out = typeTotal(totals, rows, field, typed);
@@ -1441,8 +1484,8 @@ void main() {
           var clamped = false;
           var exactKcal = 0; // tenths
           for (var k = 0; k < items.length; k++) {
-            final change =
-                tenthsOf(after[k][field], field) - tenthsOf(items[k][field], field);
+            final change = tenthsOf(after[k][field], field) -
+                tenthsOf(items[k][field], field);
             final exact = tenthsOf(items[k].calories, kcal) + change * perGram;
             if (exact < 0 || exact > 200000) clamped = true;
             exactKcal += exact;
@@ -1453,9 +1496,9 @@ void main() {
               // Whole, and next to what its own change gives.
               final bounded = exact.clamp(0, 200000);
               expect(written % 10, 0, reason: why);
-              expect(written,
-                  inInclusiveRange(bounded ~/ 10 * 10, (bounded + 9) ~/ 10 * 10),
-                  reason: why);
+              final below = bounded ~/ 10 * 10;
+              final above = (bounded + 9) ~/ 10 * 10;
+              expect(written, inInclusiveRange(below, above), reason: why);
             }
             for (final m in macros) {
               if (m != field) expect(after[k][m], items[k][m], reason: why);
@@ -1498,7 +1541,8 @@ void main() {
           kcal, '100');
       expect([for (final row in dust.rows) row.calories], ['25', '75']);
       final many = [
-        for (var i = 0; i < 1000; i++) r('Item $i', '${i % 50}', '1.5', '2', '0.3'),
+        for (var i = 0; i < 1000; i++)
+          r('Item $i', '${i % 50}', '1.5', '2', '0.3'),
       ];
       final out = typeTotal(g('1', '2', '3', '4'), many, kcal, '19999');
       expect(

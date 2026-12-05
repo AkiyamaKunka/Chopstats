@@ -158,6 +158,9 @@ enum LinkFlag {
 ///     fill the calories with 4 / 4 / 9, a label typed calories first keeps
 ///     its calories, and on a stored meal with calories only, filling in
 ///     the breakdown does not count those calories twice;
+///   - a macro the meal already had does not write calories that started
+///     empty and still hold none (blank or 0): there are no calories to
+///     move, and the change alone would be a number that means nothing;
 ///   - everything else links fully.
 class LinkFlags {
   const LinkFlags({
@@ -260,7 +263,7 @@ class LinkFlags {
 /// or the typed field's baseline text is not a number (there is nothing to
 /// measure the change from).
 ///
-/// The empty-field rule ([LinkFlags]) can hold a link back.
+/// The empty-field rule ([LinkFlags]) can hold a link back: see there.
 GroupLink linkGroup({
   required GroupTexts base,
   required LinkFlags flags,
@@ -359,15 +362,21 @@ GroupLink _linkGroup(
     return (texts: texts, flags: after);
   }
 
-  // The user's own calories are never rewritten; and a macro typed into a
-  // field that started empty moves the calories only when they started
-  // empty too and the user has not typed them.
+  // The user's own calories are never rewritten.
   if (flags.calories == LinkFlag.typed) return unchanged;
-  if (flags[field] != LinkFlag.loaded && flags.calories != LinkFlag.empty) {
-    return unchanged;
-  }
   final kcal = _read(base.calories, LinkField.calories);
   final grams = _read(base[field], field);
+  if (flags[field] != LinkFlag.loaded) {
+    // Hand entry: a macro typed into a field that started empty moves the
+    // calories only when they started empty too and the user has not typed
+    // them. Then it fills them, empty counting as 0.
+    if (flags.calories != LinkFlag.empty) return unchanged;
+  } else if (flags.calories == LinkFlag.empty && kcal.orZero.isZero) {
+    // A macro the meal already had, over calories that started empty and
+    // still hold none: there are no calories to move. (The change alone
+    // would read "4 kcal" for an egg with 7 g of protein.)
+    return unchanged;
+  }
   if (kcal.invalid || grams.invalid) return unchanged;
   final change = now - grams.orZero;
   if (change.isZero) return unchanged;
