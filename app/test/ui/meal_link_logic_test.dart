@@ -1,9 +1,11 @@
 // Edit meal's linked numbers (owner request 2026-12-04): editing calories
 // scales protein, carbs and fat; editing one of them moves the calories by
 // 4 / 4 / 9 kcal per gram; a total edit over items rewrites the items so
-// their sums equal what was typed. Pure rules, no widgets: every case here
-// is a baseline (the texts when the edit began), the field typed and its
-// text now.
+// their sums equal what was typed; a number typed into a field that was
+// empty is the user's (the empty-field rule), in a group and in the totals
+// of a meal with items alike. Pure rules, no widgets: every case here is a
+// baseline (the texts and flags when the edit began), the field typed and
+// its text now.
 import 'dart:math' show Random;
 
 import 'package:calorie_tracker/ui/meal_edit_logic.dart';
@@ -32,12 +34,22 @@ GroupTexts type(GroupTexts base, LinkField field, String typed,
         {LinkFlags flags = LinkFlags.linked}) =>
     linkGroup(base: base, flags: flags, field: field, typed: typed).texts;
 
-/// One keystroke in a total of a meal with [rows].
+/// What every row of [rows] records as a start.
+List<LinkFlags> startOf(List<RowTexts> rows) =>
+    [for (final row in rows) LinkFlags.fromTexts(row.numbers)];
+
+/// One keystroke in a total of a meal with [rows]. The totals link fully
+/// (an existing meal) and the rows' flags are their start, unless given.
 TotalsLink typeTotal(GroupTexts totals, List<RowTexts> rows, LinkField field,
         String typed,
-        {LinkFlags flags = LinkFlags.linked}) =>
+        {LinkFlags flags = LinkFlags.linked, List<LinkFlags>? rowFlags}) =>
     linkTotals(
-        totals: totals, rows: rows, flags: flags, field: field, typed: typed);
+        totals: totals,
+        rows: rows,
+        flags: flags,
+        rowFlags: rowFlags ?? startOf(rows),
+        field: field,
+        typed: typed);
 
 /// One group across a visit to the editor, as the screen drives the rules:
 /// every [type] is one focus on a field (a new baseline and its flags), and
@@ -91,6 +103,58 @@ String editorSum(List<RowTexts> rows, LinkField field) {
   return v == v.roundToDouble() ? v.round().toString() : v.toString();
 }
 
+/// A meal with item rows across a visit to the editor, as the screen drives
+/// the rules: every call is one focus on a field (a new baseline and its
+/// flags), and each text in it is one keystroke worked out from that
+/// baseline. After a keystroke in a row the totals show the rows' sums, as
+/// the editor's own recompute writes them; the totals keep their flags.
+class MealVisit {
+  MealVisit(this.totals, List<RowTexts> rows, {LinkFlags? flags})
+      : rows = List.of(rows),
+        flags = flags ?? LinkFlags.fromTexts(totals),
+        rowFlags = startOf(rows);
+
+  GroupTexts totals;
+  List<RowTexts> rows;
+  LinkFlags flags;
+  List<LinkFlags> rowFlags;
+
+  void typeTotal(LinkField field, List<String> keystrokes) {
+    final baseTotals = totals;
+    final baseRows = rows;
+    final baseFlags = flags;
+    final baseRowFlags = rowFlags;
+    for (final typed in keystrokes) {
+      final out = linkTotals(
+          totals: baseTotals,
+          rows: baseRows,
+          flags: baseFlags,
+          rowFlags: baseRowFlags,
+          field: field,
+          typed: typed);
+      totals = out.totals;
+      rows = out.rows;
+      flags = out.flags;
+      rowFlags = out.rowFlags;
+    }
+  }
+
+  void typeRow(int i, LinkField field, List<String> keystrokes) {
+    final base = rows[i].numbers;
+    final baseFlags = rowFlags[i];
+    for (final typed in keystrokes) {
+      final out = linkGroup(
+          base: base, flags: baseFlags, field: field, typed: typed);
+      final t = out.texts;
+      rows = List.of(rows)
+        ..[i] = r(rows[i].name, t.calories, t.protein, t.carbs, t.fat);
+      rowFlags = List.of(rowFlags)..[i] = out.flags;
+      totals = g(editorSum(rows, kcal), editorSum(rows, protein),
+          editorSum(rows, carbs), editorSum(rows, fat));
+    }
+  }
+}
+
 num? read(String text, LinkField field) => parseNumberField(text,
         label: 'x', max: field == kcal ? maxMealCalories : maxMacroGrams)
     .value;
@@ -128,6 +192,29 @@ final mealRows = [
   r('Steamed rice (~180 g)', '234', '4', '51', '0'),
 ];
 
+/// A new meal or a new row: nothing in any field.
+const allEmpty = LinkFlags(
+  calories: LinkFlag.empty,
+  protein: LinkFlag.empty,
+  carbs: LinkFlag.empty,
+  fat: LinkFlag.empty,
+);
+
+/// Every number typed by hand into an empty field.
+const allTyped = LinkFlags(
+  calories: LinkFlag.typed,
+  protein: LinkFlag.typed,
+  carbs: LinkFlag.typed,
+  fat: LinkFlag.typed,
+);
+
+/// Stored with calories only: no breakdown yet.
+const caloriesOnly = LinkFlags(
+  protein: LinkFlag.empty,
+  carbs: LinkFlag.empty,
+  fat: LinkFlag.empty,
+);
+
 void main() {
   test('4 / 4 / 9 kcal per gram, and the macro bar still uses them', () {
     expect(kcalPerGramProtein, 4);
@@ -144,6 +231,7 @@ void main() {
         ['500', '40', '50', '15.5']);
     final row = r('Rice', '234', '4', '51', '0');
     expect([for (final f in LinkField.values) row[f]], ['234', '4', '51', '0']);
+    expect(row.numbers, g('234', '4', '51', '0'));
   });
 
   group('calories typed in a group (R1a)', () {
@@ -368,24 +456,6 @@ void main() {
   });
 
   group('the empty-field rule (R1c)', () {
-    const allEmpty = LinkFlags(
-      calories: LinkFlag.empty,
-      protein: LinkFlag.empty,
-      carbs: LinkFlag.empty,
-      fat: LinkFlag.empty,
-    );
-    const allTyped = LinkFlags(
-      calories: LinkFlag.typed,
-      protein: LinkFlag.typed,
-      carbs: LinkFlag.typed,
-      fat: LinkFlag.typed,
-    );
-    const caloriesOnly = LinkFlags(
-      protein: LinkFlag.empty,
-      carbs: LinkFlag.empty,
-      fat: LinkFlag.empty,
-    );
-
     test('what a field records as its start', () {
       // An existing meal: every field links.
       expect(LinkFlags.fromTexts(g('500', '40', '50', '10')), LinkFlags.linked);
@@ -559,9 +629,8 @@ void main() {
       expect(v.texts, g('600', '60', '45', '10'));
     });
 
-    test('calories that started empty and hold a number now (a total edit '
-        'shared it out, or macros typed first filled it) move with every '
-        'macro', () {
+    test('calories that started empty and hold a number now (macros typed '
+        'first filled them) move with every macro', () {
       const kcalEmpty = LinkFlags(calories: LinkFlag.empty);
       expect(type(g('200', '20', '5', '3'), protein, '25', flags: kcalEmpty),
           g('220', '25', '5', '3'));
@@ -804,6 +873,9 @@ void main() {
         r('Steamed rice (~180 g)', '292', '5', '63.5', '0'),
       ]);
       expect(out.totals, g('600.5', '62.3', '63.5', '6.2'));
+      // The editor's own sum of these items is what the total shows once
+      // the edit ends.
+      expect(editorSum(out.rows, kcal), '601');
       expect(typeTotal(mealTotals, mealRows, kcal, '600,4').rows[1].calories,
           '291');
     });
@@ -932,6 +1004,7 @@ void main() {
       // 603 tenths: 55.476 → 55.5 (the larger remainder), 4.824 → 4.8.
       expect([for (final row in out.rows) row.protein], ['55.5', '4.8']);
       expect(out.totals.protein, '60.26');
+      expect(editorSum(out.rows, protein), '60.3');
     });
 
     test('nothing to scale from (R3c): typed grams are shared in proportion '
@@ -1064,22 +1137,6 @@ void main() {
       expect(out.totals.calories, '177');
     });
 
-    test('a total edit ignores the empty-field flags, the totals\' too', () {
-      const typedByHand = LinkFlags(
-        calories: LinkFlag.typed,
-        protein: LinkFlag.typed,
-        carbs: LinkFlag.typed,
-        fat: LinkFlag.typed,
-      );
-      final out = typeTotal(mealTotals, mealRows, protein, '60',
-          flags: typedByHand);
-      expect(out.totals, g('522', '60', '51', '5'));
-      expect(out.flags, typedByHand);
-      final cleared =
-          typeTotal(mealTotals, mealRows, protein, '', flags: typedByHand);
-      expect(cleared.flags.protein, LinkFlag.empty);
-    });
-
     test('with no item the totals are a plain group, flags and all', () {
       final blankRows = [r('', '', '', '', ''), r('  ', ' ', '', '', '')];
       for (final rows in [<RowTexts>[], blankRows]) {
@@ -1108,6 +1165,329 @@ void main() {
       // The answer is the caller's own list.
       out.rows.add(r('More', '', '', '', ''));
       expect(typeTotal(mealTotals, const [], kcal, '600').rows, isEmpty);
+    });
+  });
+
+  group('the empty-field rule in a total typed over items (R1c with R3)', () {
+    final noNumbers = [
+      r('Chicken', '', '', '', ''),
+      r('Rice', '', '', '', ''),
+    ];
+
+    test('an existing meal links fully through its totals and its rows, '
+        'edit after edit', () {
+      final v = MealVisit(mealTotals, mealRows);
+      expect(v.flags, LinkFlags.linked);
+      v.typeTotal(kcal, ['6', '60', '600']);
+      expect(v.totals, g('600', '62.3', '63.5', '6.2'));
+      // 62.3 g → 70 g: 64.4 and 5.6; the kcal 337.4 and 293.4, whole and
+      // adding up to round(600 + 7.7 × 4).
+      v.typeTotal(protein, ['7', '70']);
+      expect(v.rows, [
+        r('Grilled chicken (~150 g)', '338', '64.4', '0', '6.2'),
+        r('Steamed rice (~180 g)', '293', '5.6', '63.5', '0'),
+      ]);
+      expect(v.totals, g('631', '70', '63.5', '6.2'));
+      // A row: 2 g of fat is 18 kcal, and the totals follow.
+      v.typeRow(1, fat, ['2']);
+      expect(v.rows[1], r('Steamed rice (~180 g)', '311', '5.6', '63.5', '2'));
+      expect(v.totals, g('649', '70', '63.5', '8.2'));
+      v.typeRow(1, kcal, ['622']);
+      expect(v.rows[1], r('Steamed rice (~180 g)', '622', '11.2', '127', '4'));
+      expect(v.flags, LinkFlags.linked);
+      expect(v.rowFlags, [LinkFlags.linked, LinkFlags.linked]);
+    });
+
+    test('a stored meal with calories only and one item: a breakdown typed '
+        'into the totals goes to the item and counts no calories twice', () {
+      final v = MealVisit(
+          g('600', '', '', ''), [r('Beef noodles', '600', '', '', '')]);
+      expect(v.flags, caloriesOnly);
+      v.typeTotal(protein, ['4', '40']);
+      expect(v.rows, [r('Beef noodles', '600', '40', '', '')]);
+      expect(v.totals, g('600', '40', '', ''));
+      v.typeTotal(carbs, ['70']);
+      v.typeTotal(fat, ['15']);
+      expect(v.rows, [r('Beef noodles', '600', '40', '70', '15')]);
+      expect(v.totals, g('600', '40', '70', '15'));
+      // The label's calories typed afterwards: the breakdown just typed
+      // stays.
+      v.typeTotal(kcal, ['6', '65', '650']);
+      expect(v.rows, [r('Beef noodles', '650', '40', '70', '15')]);
+      expect(v.totals, g('650', '40', '70', '15'));
+
+      // The same breakdown typed inside the row leaves the calories too.
+      final inRow = MealVisit(
+          g('600', '', '', ''), [r('Beef noodles', '600', '', '', '')]);
+      inRow.typeRow(0, protein, ['4', '40']);
+      expect(inRow.rows, [r('Beef noodles', '600', '40', '', '')]);
+      expect(inRow.totals.calories, '600');
+    });
+
+    test('calories only over two items: the grams are shared in proportion '
+        'to the items\' kcal, and no kcal moves', () {
+      for (final none in ['', '0']) {
+        final v = MealVisit(g('484', none, none, none), [
+          r('Chicken', '250', none, none, none),
+          r('Rice', '234', none, none, none),
+        ]);
+        v.typeTotal(protein, ['50']);
+        // 50 × 250/484 = 25.83 and 50 × 234/484 = 24.17, adding up to 50.
+        expect(v.rows, [
+          r('Chicken', '250', '25.8', none, none),
+          r('Rice', '234', '24.2', none, none),
+        ]);
+        expect(v.totals, g('484', '50', none, none));
+      }
+      // With totals that link fully the same keystroke moves the kcal by
+      // 4 a gram (the rule for a meal that has a breakdown).
+      final full = typeTotal(
+          g('484', '', '', ''),
+          [r('Chicken', '250', '', '', ''), r('Rice', '234', '', '', '')],
+          protein,
+          '50');
+      expect([for (final row in full.rows) row.calories], ['353', '331']);
+      expect(full.totals, g('684', '50', '', ''));
+    });
+
+    test('totals typed by hand keep every number over the first row Add '
+        'item seeded from them', () {
+      // The row holds the totals' texts and their flags.
+      final v = MealVisit(
+          g('450', '50', '12', '22'), [r('', '450', '50', '12', '22')],
+          flags: allTyped)
+        ..rowFlags = [allTyped];
+      v.typeTotal(kcal, ['3', '30', '300']);
+      expect(v.rows, [r('', '300', '50', '12', '22')]);
+      expect(v.totals, g('300', '50', '12', '22'));
+      v.typeTotal(protein, ['55']);
+      expect(v.rows, [r('', '300', '55', '12', '22')]);
+      expect(v.totals, g('300', '55', '12', '22'));
+      expect(v.flags, allTyped);
+      expect(v.rowFlags, [allTyped]);
+      // The row's own fields say the same.
+      v.typeRow(0, kcal, ['250']);
+      expect(v.rows, [r('', '250', '55', '12', '22')]);
+      // An existing meal's totals scale the row instead.
+      final stored = typeTotal(g('450', '50', '12', '22'),
+          [r('', '450', '50', '12', '22')], kcal, '300');
+      expect(stored.rows, [r('', '300', '33.3', '8', '14.7')]);
+    });
+
+    test('macros typed first into the totals over rows with no numbers fill '
+        'the calories; calories typed afterwards keep every number', () {
+      final v = MealVisit(g('0', '0', '0', '0'), noNumbers);
+      expect(v.flags, allEmpty);
+      v.typeTotal(protein, ['3', '30']);
+      // 15 g each, and 4 kcal a gram.
+      expect(v.rows, [
+        r('Chicken', '60', '15', '', ''),
+        r('Rice', '60', '15', '', ''),
+      ]);
+      expect(v.totals, g('120', '30', '0', '0'));
+      v.typeTotal(carbs, ['1', '10']);
+      expect(v.rows, [
+        r('Chicken', '80', '15', '5', ''),
+        r('Rice', '80', '15', '5', ''),
+      ]);
+      expect(v.totals, g('160', '30', '10', '0'));
+      // The links filled the calories: the user has not typed them.
+      expect(v.flags.calories, LinkFlag.empty);
+      // The label's own calories: every macro stays.
+      v.typeTotal(kcal, ['2', '20', '200']);
+      expect(v.rows, [
+        r('Chicken', '100', '15', '5', ''),
+        r('Rice', '100', '15', '5', ''),
+      ]);
+      expect(v.totals, g('200', '30', '10', '0'));
+      expect(v.flags.calories, LinkFlag.typed);
+      // And a macro typed now, in the totals or in a row, adds nothing.
+      v.typeTotal(fat, ['6']);
+      expect([for (final row in v.rows) row.calories], ['100', '100']);
+      expect([for (final row in v.rows) row.fat], ['3', '3']);
+      v.typeRow(0, fat, ['5']);
+      expect(v.rows[0], r('Chicken', '100', '15', '5', '5'));
+    });
+
+    test('calories typed into the totals over rows with no numbers are the '
+        'user\'s in each row: a macro typed into a row adds nothing', () {
+      final v = MealVisit(g('0', '0', '0', '0'), noNumbers);
+      v.typeTotal(kcal, ['5', '50', '500']);
+      expect(v.rows, [
+        r('Chicken', '250', '', '', ''),
+        r('Rice', '250', '', '', ''),
+      ]);
+      const given = LinkFlags(
+        calories: LinkFlag.typed,
+        protein: LinkFlag.empty,
+        carbs: LinkFlag.empty,
+        fat: LinkFlag.empty,
+      );
+      expect(v.flags, given);
+      expect(v.rowFlags, [given, given]);
+      v.typeRow(0, protein, ['4', '46']);
+      expect(v.rows[0], r('Chicken', '250', '46', '', ''));
+      expect(v.totals, g('500', '46', '0', '0'));
+      // (With the flags the row started with, the same keystroke would
+      // have added 46 × 4 on top of the 250.)
+      expect(type(g('250', '', '', ''), protein, '46', flags: allEmpty),
+          g('434', '46', '', ''));
+      // A total macro leaves the typed calories as well.
+      v.typeTotal(protein, ['50']);
+      expect(v.rows[0], r('Chicken', '250', '50', '', ''));
+      expect(v.totals, g('500', '50', '0', '0'));
+    });
+
+    test('calories that macros are still filling stay empty in the rows: a '
+        'macro typed into a row goes on filling them', () {
+      final v = MealVisit(g('0', '0', '0', '0'), noNumbers);
+      v.typeTotal(protein, ['30']);
+      const filling = LinkFlags(
+        calories: LinkFlag.empty,
+        protein: LinkFlag.typed,
+        carbs: LinkFlag.empty,
+        fat: LinkFlag.empty,
+      );
+      expect(v.flags, filling);
+      expect(v.rowFlags, [filling, filling]);
+      v.typeRow(1, carbs, ['2', '20']);
+      expect(v.rows[1], r('Rice', '140', '15', '20', ''));
+      expect(v.totals, g('200', '30', '20', '0'));
+    });
+
+    test('a breakdown with no calories anywhere: a total macro has no '
+        'calories to move, and calories typed afterwards are the user\'s',
+        () {
+      final v = MealVisit(g('0', '50', '51', '5'), [
+        r('Chicken', '0', '46', '0', '5'),
+        r('Rice', '0', '4', '51', '0'),
+      ]);
+      expect(v.flags, const LinkFlags(calories: LinkFlag.empty));
+      v.typeTotal(protein, ['6', '60']);
+      expect(v.rows, [
+        r('Chicken', '0', '55.2', '0', '5'),
+        r('Rice', '0', '4.8', '51', '0'),
+      ]);
+      expect(v.totals, g('0', '60', '51', '5'));
+      // Nothing to scale from: equal shares, and the grams stay.
+      v.typeTotal(kcal, ['482']);
+      expect(v.rows, [
+        r('Chicken', '241', '55.2', '0', '5'),
+        r('Rice', '241', '4.8', '51', '0'),
+      ]);
+      expect(v.flags.calories, LinkFlag.typed);
+      expect([for (final f in v.rowFlags) f.calories],
+          [LinkFlag.typed, LinkFlag.typed]);
+      v.typeTotal(protein, ['70']);
+      expect(v.rows, [
+        r('Chicken', '241', '64.4', '0', '5'),
+        r('Rice', '241', '5.6', '51', '0'),
+      ]);
+      expect(v.totals, g('482', '70', '51', '5'));
+    });
+
+    test('a total cleared over items keeps its flag; a total that started '
+        'empty and is typed into is the user\'s', () {
+      for (final flags in [LinkFlags.linked, allTyped, allEmpty]) {
+        for (final field in LinkField.values) {
+          for (final blank in ['', '  ']) {
+            expect(
+                typeTotal(mealTotals, mealRows, field, blank, flags: flags)
+                    .flags,
+                flags,
+                reason: '$flags ${field.name}');
+          }
+        }
+      }
+      expect(typeTotal(mealTotals, mealRows, kcal, '5', flags: allEmpty).flags,
+          const LinkFlags(
+            calories: LinkFlag.typed,
+            protein: LinkFlag.empty,
+            carbs: LinkFlag.empty,
+            fat: LinkFlag.empty,
+          ));
+      // Not a number is still typing.
+      expect(
+          typeTotal(mealTotals, mealRows, fat, 'abc', flags: allEmpty)
+              .flags
+              .fat,
+          LinkFlag.typed);
+      expect(typeTotal(mealTotals, mealRows, fat, '7').flags, LinkFlags.linked);
+      // With no item the totals are a group: cleared counts as empty again.
+      expect(
+          typeTotal(mealTotals, const [], protein, '', flags: allTyped)
+              .flags
+              .protein,
+          LinkFlag.empty);
+    });
+
+    test('the rows\' flags come back as given unless a number is written '
+        'into a field that was empty', () {
+      // An existing meal.
+      expect(typeTotal(mealTotals, mealRows, kcal, '600').rowFlags,
+          [LinkFlags.linked, LinkFlags.linked]);
+      // Rows typed by hand stay the user's, even rescaled.
+      final hand = typeTotal(mealTotals, mealRows, kcal, '600',
+          rowFlags: [allTyped, allTyped]);
+      expect(hand.rows[0].calories, '309');
+      expect(hand.rowFlags, [allTyped, allTyped]);
+      // Nothing written: typed back, blank, not a number.
+      for (final typed in ['482', '', 'abc']) {
+        expect(
+            typeTotal(g('482', '', '', ''), noNumbers, kcal, typed,
+                    flags: allEmpty)
+                .rowFlags,
+            [allEmpty, allEmpty],
+            reason: 'typed "$typed"');
+      }
+      // A blank row keeps its flags, whatever they are.
+      final withBlank = typeTotal(
+          mealTotals, [...mealRows, r('', '', '', '', '')], kcal, '600',
+          rowFlags: [LinkFlags.linked, LinkFlags.linked, allTyped]);
+      expect(withBlank.rowFlags[2], allTyped);
+    });
+
+    test('a number written into an empty field of a row takes the total\'s '
+        'flag: a share of a macro the meal already had links from then on',
+        () {
+      // Only the rice has a breakdown; no item has protein.
+      final v = MealVisit(g('205', '0', '45', '0.4'), [
+        r('Rice', '200', '0', '45', '0.4'),
+        r('Coffee', '5', '0', '0', '0'),
+      ]);
+      expect(v.flags, LinkFlags.linked);
+      expect(v.rowFlags, [LinkFlags.linked, caloriesOnly]);
+      v.typeTotal(protein, ['10']);
+      // In proportion to the kcal: 9.76 and 0.24 g, adding up to 10; the
+      // kcal 239.2 and 5.8, whole and adding up to 245.
+      expect(v.rows, [
+        r('Rice', '239', '9.8', '45', '0.4'),
+        r('Coffee', '6', '0.2', '0', '0'),
+      ]);
+      expect(v.totals, g('245', '10', '45', '0.4'));
+      expect(v.rowFlags, [
+        LinkFlags.linked,
+        const LinkFlags(carbs: LinkFlag.empty, fat: LinkFlag.empty),
+      ]);
+      // The coffee's protein now moves its kcal: 6 + 0.8 × 4.
+      v.typeRow(1, protein, ['1']);
+      expect(v.rows[1], r('Coffee', '9', '1', '0', '0'));
+    });
+
+    test('a list of row flags that is too short or too long', () {
+      final short =
+          typeTotal(mealTotals, mealRows, kcal, '600', rowFlags: const []);
+      expect(short.rowFlags, startOf(mealRows));
+      expect(short.rows[0].calories, '309');
+      final long = typeTotal(mealTotals, mealRows, kcal, '600',
+          rowFlags: [allTyped, LinkFlags.linked, caloriesOnly, allEmpty]);
+      expect(long.rowFlags, [allTyped, LinkFlags.linked]);
+      // With no item too.
+      expect(
+          typeTotal(mealTotals, [r('', '', '', '', '')], kcal, '600',
+                  rowFlags: const [])
+              .rowFlags,
+          [allEmpty]);
     });
   });
 
@@ -1300,10 +1680,13 @@ void main() {
 
     test('a total over items: never throws; names and blank rows stay; what '
         'a link writes is a number inside the bounds; the totals show the '
-        'items\' sums; the baseline typed back restores every text', () {
+        'items\' sums; a flag changes only as the rules say; the baseline '
+        'typed back restores every text', () {
       final rnd = Random(1204);
+      final rndRowFlags = Random(77);
       var rewrote = 0; // a total edit changed an item
       var plain = 0; // no item: the totals as a plain group
+      var taken = 0; // a row's empty field took the total's flag
       for (var n = 0; n < 3000; n++) {
         final count = n % 97 == 0 ? 40 + rnd.nextInt(30) : rnd.nextInt(6);
         final rows = [
@@ -1318,29 +1701,54 @@ void main() {
         final flags = flagsOf(rnd);
         final field = LinkField.values[rnd.nextInt(4)];
         final typed = pick(rnd);
-        final why = '#$n $totals $rows ${field.name} "$typed"';
+        final rowFlags = [for (final _ in rows) flagsOf(rndRowFlags)];
+        final givenFlags = List<LinkFlags>.of(rowFlags);
+        final why = '#$n $totals $rows $flags $rowFlags ${field.name} "$typed"';
 
-        final out = typeTotal(totals, rows, field, typed, flags: flags);
+        final out = typeTotal(totals, rows, field, typed,
+            flags: flags, rowFlags: rowFlags);
         expect(rows, before, reason: why);
+        expect(rowFlags, givenFlags, reason: why);
         // The same answer every time.
-        final again = typeTotal(totals, rows, field, typed, flags: flags);
+        final again = typeTotal(totals, rows, field, typed,
+            flags: flags, rowFlags: rowFlags);
         expect(again.totals, out.totals, reason: why);
         expect(again.rows, out.rows, reason: why);
         expect(again.flags, out.flags, reason: why);
+        expect(again.rowFlags, out.rowFlags, reason: why);
         expect(out.totals[field], typed, reason: why);
         expect(out.rows, hasLength(rows.length), reason: why);
-        expect(out.flags[field], flagAfter(flags[field], typed), reason: why);
+        expect(out.rowFlags, hasLength(rows.length), reason: why);
 
         bool blank(RowTexts row) =>
             row.name.trim().isEmpty &&
             LinkField.values.every((f) => row[f].trim().isEmpty);
         final hasItems = rows.any((row) => !blank(row));
+        // The totals' flags: only the typed field's can change. Over items
+        // a cleared total keeps its flag.
+        for (final f in LinkField.values) {
+          expect(
+              out.flags[f],
+              f != field || (hasItems && typed.trim().isEmpty)
+                  ? flags[f]
+                  : flagAfter(flags[f], typed),
+              reason: why);
+        }
         var changed = false;
         for (var i = 0; i < rows.length; i++) {
           expect(out.rows[i].name, rows[i].name, reason: why);
           if (blank(rows[i])) expect(out.rows[i], rows[i], reason: why);
           for (final f in LinkField.values) {
-            if (out.rows[i][f] == rows[i][f]) continue;
+            // A row's flag: as given, unless a number was written into a
+            // field that was empty; then it is the total's.
+            final wrote = out.rows[i][f] != rows[i][f];
+            if (wrote && rowFlags[i][f] == LinkFlag.empty) {
+              expect(out.rowFlags[i][f], out.flags[f], reason: why);
+              if (out.flags[f] != LinkFlag.empty) taken++;
+            } else {
+              expect(out.rowFlags[i][f], rowFlags[i][f], reason: why);
+            }
+            if (!wrote) continue;
             changed = true;
             expectWritten(out.rows[i][f], f, why);
             expect(isInvalid(rows[i][f], f), isFalse, reason: why);
@@ -1379,15 +1787,132 @@ void main() {
           }
         }
         // The baseline typed back.
-        final back =
-            typeTotal(totals, rows, field, totals[field], flags: flags);
+        final back = typeTotal(totals, rows, field, totals[field],
+            flags: flags, rowFlags: rowFlags);
         expect(back.totals, totals, reason: why);
         expect(back.rows, rows, reason: why);
+        expect(back.rowFlags, rowFlags, reason: why);
       }
-      // Both paths were taken, many times.
-      printOnFailure('rewrote $rewrote, plain $plain');
+      // Every path was taken, many times.
+      printOnFailure('rewrote $rewrote, plain $plain, taken $taken');
       expect(rewrote, greaterThan(900));
       expect(plain, greaterThan(300));
+      expect(taken, greaterThan(300));
+    });
+
+    test('a total over items: the totals\' flags only ever hold a link back; '
+        'what they let through is what totals that link fully give', () {
+      final rnd = Random(600);
+      var kept = 0; // the flags kept a number as it was
+      for (var n = 0; n < 4000; n++) {
+        String some(int max) => rnd.nextInt(4) == 0
+            ? (rnd.nextBool() ? '' : '0')
+            : tenths(rnd.nextInt(max));
+        final rows = [
+          for (var i = 0; i <= rnd.nextInt(4); i++)
+            r('Food $i', rnd.nextInt(4) == 0 ? '0' : '${rnd.nextInt(900)}',
+                some(800), some(1200), some(500)),
+        ];
+        final totals = rnd.nextInt(4) == 0
+            ? g('${rnd.nextInt(3000)}', tenths(rnd.nextInt(2000)),
+                tenths(rnd.nextInt(2000)), tenths(rnd.nextInt(2000)))
+            : g(editorSum(rows, kcal), editorSum(rows, protein),
+                editorSum(rows, carbs), editorSum(rows, fat));
+        final flags = flagsOf(rnd);
+        final i = rnd.nextInt(4);
+        final field = LinkField.values[i];
+        final typed = tenths(rnd.nextInt(i == 0 ? 30000 : 3000));
+        final why = '#$n $totals $rows $flags ${field.name} $typed';
+
+        final out = typeTotal(totals, rows, field, typed, flags: flags);
+        final full = typeTotal(totals, rows, field, typed);
+        // A macro typed moves the items' kcal as it would move a group's
+        // calories, the meal's calories being the items' kcal.
+        final noCalories =
+            rows.every((row) => tenthsOf(row.calories, kcal) == 0);
+        final moves = flags.calories != LinkFlag.typed &&
+            (flags[field] == LinkFlag.loaded
+                ? !(flags.calories == LinkFlag.empty && noCalories)
+                : flags.calories == LinkFlag.empty);
+        var rewrote = false;
+        for (var k = 0; k < rows.length; k++) {
+          if (out.rows[k] != rows[k]) rewrote = true;
+          if (field == kcal) {
+            // The typed calories are always shared; a macro whose total
+            // the user typed is not rescaled.
+            expect(out.rows[k].calories, full.rows[k].calories, reason: why);
+            for (final m in macros) {
+              expect(
+                  out.rows[k][m],
+                  flags[m] == LinkFlag.typed ? rows[k][m] : full.rows[k][m],
+                  reason: why);
+            }
+          } else {
+            // The typed grams are always shared.
+            for (final m in macros) {
+              expect(out.rows[k][m], full.rows[k][m], reason: why);
+            }
+            expect(out.rows[k].calories,
+                moves ? full.rows[k].calories : rows[k].calories,
+                reason: why);
+          }
+          if (out.rows[k] != full.rows[k]) kept++;
+        }
+        // Either way, once an item is rewritten the other totals show the
+        // items' sums.
+        for (final f in LinkField.values) {
+          if (f == field || !rewrote) continue;
+          expect(read(out.totals[f], f), read(editorSum(out.rows, f), f),
+              reason: why);
+        }
+      }
+      printOnFailure('kept $kept');
+      expect(kept, greaterThan(1000));
+    });
+
+    test('one item: a total edit gives the item what the same edit inside '
+        'the row gives, whatever the flags', () {
+      final rnd = Random(11);
+      var linked = 0; // the edit changed another field
+      for (var n = 0; n < 4000; n++) {
+        String some(int max) => rnd.nextInt(4) == 0
+            ? (rnd.nextBool() ? '' : '0')
+            : tenths(rnd.nextInt(max));
+        final numbers = g(
+            rnd.nextInt(5) == 0
+                ? (rnd.nextBool() ? '' : '0')
+                : '${rnd.nextInt(3000)}',
+            some(800),
+            some(1200),
+            some(500));
+        final row = r('Food', numbers.calories, numbers.protein,
+            numbers.carbs, numbers.fat);
+        // The totals show the item, and hold the same flags.
+        final flags = flagsOf(rnd);
+        final i = rnd.nextInt(4);
+        final field = LinkField.values[i];
+        final typed =
+            i == 0 ? '${rnd.nextInt(6000)}' : tenths(rnd.nextInt(3000));
+        final why = '#$n $numbers $flags ${field.name} $typed';
+
+        final inRow = linkGroup(
+            base: numbers, flags: flags, field: field, typed: typed);
+        final overItem = typeTotal(numbers, [row], field, typed,
+            flags: flags, rowFlags: [flags]);
+        for (final f in LinkField.values) {
+          // The same numbers (a blank and a 0 are the same number).
+          expect(read(overItem.rows.single[f], f) ?? 0,
+              read(inRow.texts[f], f) ?? 0,
+              reason: '$why: the item\'s ${f.name}');
+          expect(read(overItem.totals[f], f) ?? 0,
+              read(inRow.texts[f], f) ?? 0,
+              reason: '$why: the total ${f.name}');
+          if (f != field && inRow.texts[f] != numbers[f]) linked++;
+        }
+        expect(overItem.flags, inRow.flags, reason: why);
+      }
+      printOnFailure('linked $linked');
+      expect(linked, greaterThan(1500));
     });
 
     test('a total over items, plain numbers: the sums equal what was typed '
