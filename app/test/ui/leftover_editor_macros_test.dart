@@ -9,6 +9,10 @@
 /// same for Add item and for a removed row. Meals 1.5.0 stored that way
 /// (rows unscaled, a block without the new stamp) are scaled when the
 /// editor loads them.
+///
+/// Since the numbers move together (owner 2026-12-04), an item's kcal typed
+/// here scales that item's protein, carbs and fat with it. What it scales
+/// is the eaten part the row shows: the uneaten part is never added back.
 library;
 
 import 'dart:convert';
@@ -66,7 +70,8 @@ void main() {
   useInProcessSqlite();
 
   testWidgets('a meal halved by a leftover photo: changing one item\'s kcal '
-      'in the editor keeps the halved macros', (tester) async {
+      'in the editor scales the halved macros, never the whole plate\'s',
+      (tester) async {
     final phone = await Phone.boot(DateTime(2026, 11, 10, 12, 0));
     addTearDown(phone.shutDown);
     await pumpApp(tester, phone);
@@ -81,13 +86,19 @@ void main() {
     await openItemRow(tester, 0);
     expect(_field(tester, 'itemPro0'), '10',
         reason: 'the row shows the eaten part, as its kcal does');
+    // 300 → 310 kcal: the eaten rice's 10 / 40 / 10 g scale by 310 / 300.
     await tester.enterText(find.byKey(const Key('itemCal0')), '310');
     await tester.pumpAndSettle();
+    expect(
+        [for (final k in ['itemPro0', 'itemCarb0', 'itemFat0']) _field(tester, k)],
+        ['10.3', '41.3', '10.3']);
     await _save(tester);
 
     a = await phone.analysis(id);
     expect(a['total_calories'], 510);
-    expect(_macros(a), [20, 60, 20],
+    // With the chicken's eaten 10 / 20 / 10 g. The whole plate's would be
+    // 40 / 120 / 40.
+    expect(_macros(a), [20.3, 61.3, 20.3],
         reason: 'one kcal fix must not put the uneaten half\'s macros back');
   });
 
@@ -118,7 +129,7 @@ void main() {
   });
 
   testWidgets('per-item fractions: the totals agree with the rows, so an '
-      'edit moves nothing it did not touch', (tester) async {
+      'edit moves only the item it is in', (tester) async {
     final phone = await Phone.boot(DateTime(2026, 11, 10, 12, 0));
     addTearDown(phone.shutDown);
     await pumpApp(tester, phone);
@@ -137,12 +148,15 @@ void main() {
         reason: 'the macros of the chicken, not 40% of the plate\'s');
 
     await _open(tester, phone, id);
+    // 400 → 410 kcal: the chicken's 20 / 40 / 20 g scale by 410 / 400. The
+    // rice, none of it eaten, stays at nothing.
     await tester.enterText(find.byKey(const Key('itemCal1')), '410');
     await tester.pumpAndSettle();
+    expect(_field(tester, 'itemCal0'), '0');
     await _save(tester);
     a = await phone.analysis(id);
     expect(a['total_calories'], 410);
-    expect(_macros(a), [20, 40, 20]);
+    expect(_macros(a), [20.5, 41, 20.5]);
   });
 
   testWidgets('a leftover meal 1.5.0 stored (rows kept the whole plate\'s '
@@ -186,14 +200,18 @@ void main() {
     await _open(tester, phone, id);
     await openItemRow(tester, 0);
     expect(_field(tester, 'itemCarb0'), '40');
+    // 300 → 310 kcal scales the eaten 10 / 40 / 10 g the row shows, not
+    // the whole plate's 20 / 80 / 20 it was stored with.
     await tester.enterText(find.byKey(const Key('itemCal0')), '310');
     await tester.pumpAndSettle();
     await _save(tester);
     a = await phone.analysis(id);
     expect(a['total_calories'], 510);
-    expect(_macros(a), [20, 60, 20]);
-    expect((a['food_items'] as List)[0]['user'], isNotNull,
-        reason: 'the kcal the user typed is theirs');
+    expect(_macros(a), [20.3, 61.3, 20.3]);
+    expect(((a['food_items'] as List)[0]['user'] as Map)['n'],
+        [310, 10.3, 41.3, 10.3],
+        reason: 'the kcal the user typed is theirs, with the protein, carbs '
+            'and fat it moved');
     expect(((a['food_items'] as List)[1] as Map).containsKey('user'), isFalse,
         reason: 'an untouched row sets no number of the user\'s');
   });
