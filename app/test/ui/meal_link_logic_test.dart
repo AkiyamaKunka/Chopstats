@@ -976,6 +976,26 @@ void main() {
       expect(back.totals, g('500', '52.0', '51', '5'));
     });
 
+    test('a total typed equal to the items\' sum rewrites no item, even one '
+        'with more decimals than a link writes', () {
+      final rows = [
+        r('Chicken', '123.5', '12.345', '0', '5.25'),
+        r('Rice', '356.5', '7.655', '51', '0'),
+      ];
+      // The stored totals differ from the sums: 480 kcal, 20 g protein.
+      final stored = g('500', '21', '51', '6');
+      final kcalOut = typeTotal(stored, rows, kcal, '480');
+      expect(kcalOut.rows, rows);
+      expect(kcalOut.totals, g('480', '20', '51', '5.25'));
+      final proteinOut = typeTotal(stored, rows, protein, '20.0');
+      expect(proteinOut.rows, rows);
+      expect(proteinOut.totals, g('480', '20.0', '51', '5.25'));
+      // One kcal more, and the items become whole numbers that add up.
+      final more = typeTotal(stored, rows, kcal, '481');
+      expect([for (final row in more.rows) row.calories], ['124', '357']);
+      expect([for (final row in more.rows) row.protein], ['12.4', '7.7']);
+    });
+
     test('an item whose values do not change keeps its texts, byte for byte',
         () {
       final rows = [
@@ -1133,6 +1153,8 @@ void main() {
         'link writes is a number inside the bounds; the baseline typed back '
         'restores every text', () {
       final rnd = Random(20261204);
+      var scaled = 0; // calories typed moved a macro
+      var moved = 0; // a macro typed moved the calories
       for (var n = 0; n < 6000; n++) {
         final base = g(pick(rnd), pick(rnd), pick(rnd), pick(rnd));
         final flags = n.isEven ? LinkFlags.fromTexts(base) : flagsOf(rnd);
@@ -1154,6 +1176,7 @@ void main() {
               reason: why);
           if (f == field || out.texts[f] == base[f]) continue;
           // A link wrote this field.
+          field == kcal ? scaled++ : moved++;
           expectWritten(out.texts[f], f, why);
           expect(isNumber(typed, field), isTrue, reason: why);
           expect(isInvalid(base[f], f), isFalse, reason: why);
@@ -1184,6 +1207,10 @@ void main() {
         // Reading a start never throws either.
         LinkFlags.fromTexts(out.texts);
       }
+      // The links did fire, many times.
+      printOnFailure('scaled $scaled, moved $moved');
+      expect(scaled, greaterThan(800));
+      expect(moved, greaterThan(600));
     });
 
     test('one group, plain numbers: the links are the rules\' arithmetic', () {
@@ -1233,6 +1260,8 @@ void main() {
         'a link writes is a number inside the bounds; the totals show the '
         'items\' sums; the baseline typed back restores every text', () {
       final rnd = Random(1204);
+      var rewrote = 0; // a total edit changed an item
+      var plain = 0; // no item: the totals as a plain group
       for (var n = 0; n < 3000; n++) {
         final count = n % 97 == 0 ? 40 + rnd.nextInt(30) : rnd.nextInt(6);
         final rows = [
@@ -1281,8 +1310,10 @@ void main() {
             isNumber(typed, field) &&
             read(typed, field) != read(totals[field], field);
         if (!active) expect(changed, isFalse, reason: why);
+        if (changed) rewrote++;
         if (!hasItems) {
           // A plain group.
+          plain++;
           expect(
               out.totals,
               linkGroup(
@@ -1310,6 +1341,10 @@ void main() {
         expect(back.totals, totals, reason: why);
         expect(back.rows, rows, reason: why);
       }
+      // Both paths were taken, many times.
+      printOnFailure('rewrote $rewrote, plain $plain');
+      expect(rewrote, greaterThan(900));
+      expect(plain, greaterThan(300));
     });
 
     test('a total over items, plain numbers: the sums equal what was typed '

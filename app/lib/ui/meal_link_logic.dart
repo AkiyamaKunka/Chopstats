@@ -32,9 +32,10 @@
 /// separators, never over the form's bounds. A value equal to its baseline
 /// value keeps the baseline text.
 ///
-/// Neither call throws in a release build, whatever the texts: a rule that
-/// fails leaves every other field at its baseline. A debug build rethrows,
-/// so a test sees the bug.
+/// The rules are written to never throw, whatever the texts (the tests try
+/// thousands of them). Should one fail on a phone all the same, the call
+/// answers with every other field at its baseline, so the link does
+/// nothing; a debug build rethrows, so a test sees the bug.
 library;
 
 import 'meal_edit_logic.dart'
@@ -305,6 +306,10 @@ GroupLink linkGroup({
 ///     equals that total's baseline value, even when the stored total
 ///     differed from the items' sum. When the typed value equals the
 ///     items' baseline sum, the items stay as they are.
+///
+/// The caller writes these texts itself. Its own "totals follow the items"
+/// recompute must not run for them: it would rewrite the total being typed
+/// and, on the way back to the baseline, the stored totals.
 TotalsLink linkTotals({
   required GroupTexts totals,
   required List<RowTexts> rows,
