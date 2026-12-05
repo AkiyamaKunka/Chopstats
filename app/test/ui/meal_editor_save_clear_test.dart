@@ -7,9 +7,10 @@
 // asks for the room Save takes, measured where Save floats, so a field
 // ends whole above Save: when the focus arrives, as the keyboard comes up,
 // and at each keystroke.
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -211,6 +212,68 @@ void main() {
     await tester.pumpAndSettle();
     expectClear(tester, 'editorFat', small, inset: 320, when: 'focused');
   });
+
+  // The screen as an iPhone with a home indicator reports it, frame by
+  // frame: the keyboard's height grows, and the safe area under the page
+  // shrinks as the keyboard covers the home indicator. Save floats 50 pt
+  // over the screen's end, then 16 pt over the keyboard. (The tests above
+  // keep the safe area fixed, as the harness does.)
+  for (final (field, row) in [('itemCal5', null), ('itemFat4', 4)]) {
+    testWidgets(
+        'as an iPhone reports its screen, the keyboard rising over 14 '
+        'frames: $field ends just clear of Save', (tester) async {
+      const safe = FakeViewPadding(top: 59, bottom: 34);
+      tester.view.physicalSize = phone;
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewPadding = safe;
+      tester.view.padding = safe;
+      addTearDown(tester.view.reset);
+      final dao = FakeDao()..seed(_meal(items: 8));
+      await tester.pumpWidget(MaterialApp(
+        theme: iphoneAppTheme(Brightness.light),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
+      ));
+      await tester.pumpAndSettle();
+      if (row != null) {
+        await _build(tester, 'itemToggle$row');
+        await openItemRow(tester, row);
+      }
+      await _toBottomEdge(tester, field);
+      final save = _rect(tester, 'saveMealButton');
+      expect(phone.height - save.bottom, moreOrLessEquals(50, epsilon: 0.01),
+          reason: 'Save floats over the home indicator');
+      expect(_rect(tester, field).bottom, greaterThan(save.top),
+          reason: 'the field starts under Save');
+
+      await tester.showKeyboard(_key(field));
+      await tester.pumpAndSettle();
+      expectClear(tester, field, phone, when: 'focused, no keyboard');
+
+      const frames = 14;
+      for (var i = 1; i <= frames; i++) {
+        final inset = keyboard * i / frames;
+        tester.view.viewInsets = FakeViewPadding(bottom: inset);
+        tester.view.padding =
+            FakeViewPadding(top: 59, bottom: max(0, 34 - inset));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      // (On the way up the field trails the keyboard by a frame: the
+      // framework scrolls after it has laid the frame out.)
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final up = _rect(tester, 'saveMealButton');
+      expect(phone.height - keyboard - up.bottom,
+          moreOrLessEquals(16, epsilon: 0.01),
+          reason: 'Save floats over the keyboard');
+      expectClear(tester, field, phone, inset: keyboard, when: 'keyboard up');
+      // Measured where Save floats now: the field is brought just clear of
+      // it, not the 34 pt further the home indicator's room would add.
+      expect(up.top - _rect(tester, field).bottom, lessThan(24),
+          reason: 'the field is pushed further up the page than Save needs');
+    });
+  }
 
   // At large text a name has the whole line, so Save floats over it too.
   // The focus puts the caret at the name's end: its last line shows, and
