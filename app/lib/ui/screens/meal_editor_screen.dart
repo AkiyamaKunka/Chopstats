@@ -2428,10 +2428,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 '~${context.l10n.kcalAmount(formatKcal(kcalNow))}',
                 style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
+            // Percentages only: the grams are in the three fields right
+            // above, and the legend said them again (owner 2026-12-04).
             MacroBreakdownBar(
               proteinG: _num(_pro.text),
               carbsG: _num(_carb.text),
               fatG: _num(_fat.text),
+              gramsInLegend: false,
             ),
             const SizedBox(height: 24),
             // A Wrap, not a Row: the unflexed hint took the whole width at

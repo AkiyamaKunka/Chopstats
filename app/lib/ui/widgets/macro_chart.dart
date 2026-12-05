@@ -94,6 +94,7 @@ class MacroBreakdownBar extends StatelessWidget {
     required this.carbsG,
     required this.fatG,
     this.height = 10,
+    this.gramsInLegend = true,
   });
 
   final num proteinG;
@@ -102,6 +103,12 @@ class MacroBreakdownBar extends StatelessWidget {
 
   /// The bar's thickness; its ends are rounded to half of it (a capsule).
   final double height;
+
+  /// Whether each legend entry gives its grams before its share
+  /// ('Protein 50 g · 45%'). False leaves the share alone ('Protein 45%'):
+  /// the meal editor, where the grams are in the fields right above the
+  /// bar (owner 2026-12-04).
+  final bool gramsInLegend;
 
   @override
   Widget build(BuildContext context) {
@@ -149,8 +156,11 @@ class MacroBreakdownBar extends StatelessWidget {
             for (final s in slices)
               _LegendEntry(
                 color: s.color,
-                text: '${s.label} ${formatOneDecimal(s.grams)} g'
-                    ' · ${(s.kcal / totalKcal * 100).round()}%',
+                text: [
+                  s.label,
+                  if (gramsInLegend) '${formatOneDecimal(s.grams)} g ·',
+                  '${(s.kcal / totalKcal * 100).round()}%',
+                ].join(' '),
               ),
           ],
         ),
