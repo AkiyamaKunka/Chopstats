@@ -56,6 +56,14 @@ Meal _meal(int id, String date, int hour, String name) => Meal(
 
 String get _today => isoDate(DateTime.now());
 
+/// What the open editor's Calories field reads. (A total typed over items
+/// rewrites the items, so a meal's one food reads the same number: the
+/// field is read by its key, not found by its text.)
+String _typedCalories(WidgetTester tester) => tester
+    .widget<TextField>(find.byKey(const Key('editorCalories')))
+    .controller!
+    .text;
+
 String get _yesterday {
   final now = DateTime.now();
   return isoDate(DateTime(now.year, now.month, now.day - 1));
@@ -220,7 +228,7 @@ void main() {
         reason: 'never closed for it');
     expect(find.byKey(const Key('discardChangesDialog')), findsNothing,
         reason: 'nor its discard question asked');
-    expect(find.text('650'), findsOneWidget, reason: 'the typing is kept');
+    expect(_typedCalories(tester), '650', reason: 'the typing is kept');
     expect(reveals.waiting, const MealReveal(3), reason: 'still waiting');
 
     // The user leaves the editor themselves: Back asks, Discard.
@@ -405,7 +413,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await _frames(tester);
       expect(find.byType(MealEditorScreen), findsOneWidget);
-      expect(find.text('650'), findsOneWidget);
+      expect(_typedCalories(tester), '650');
       expect(reveals.waiting, const MealReveal(3));
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -633,7 +641,7 @@ void main() {
       expect(reveals.waiting, isNull, reason: 'nothing asked for');
       await drain(tester);
       expect(find.byType(MealEditorScreen), findsOneWidget);
-      expect(find.text('650'), findsOneWidget);
+      expect(_typedCalories(tester), '650');
     });
 
     // Review of PR 80: the View stayed tappable over whatever opened after
@@ -689,7 +697,7 @@ void main() {
       expect(find.widgetWithText(SnackBarAction, 'View'), findsNothing);
       expect(reveals.waiting, isNull, reason: 'nothing asked for');
       expect(find.byType(MealEditorScreen), findsOneWidget);
-      expect(find.text('650'), findsOneWidget);
+      expect(_typedCalories(tester), '650');
       // Nothing asked for either when the typing ends: no jump later.
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.binding.handlePopRoute();

@@ -1,0 +1,1417 @@
+// Edit meal's linked numbers, on the real editor (owner 2026-12-04):
+// typing calories scales protein, carbs and fat; typing one of those moves
+// the calories by 4 / 4 / 9 kcal a gram; a total typed over items rewrites
+// the items, so a meal's totals are always its items' sums; a number typed
+// into a field that was empty is the user's, so a label typed by hand
+// keeps every number.
+//
+// The rules themselves are pinned without widgets in
+// meal_link_logic_test.dart. Here: that the form drives them as designed.
+// Every keystroke is worked out from what the fields held when the focus
+// arrived; only the user's typing links, never a write the editor makes
+// itself; and what Save stores.
+import 'dart:async';
+import 'dart:math' show Random;
+
+import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/meal_correction.dart';
+import 'package:calorie_tracker/core/usual_foods_logic.dart' show usualStamp;
+import 'package:calorie_tracker/services/usual/usual_foods.dart'
+    show UsualChoices, UsualFoods, UsualOffer;
+import 'package:calorie_tracker/ui/meal_edit_logic.dart'
+    show maxMacroGrams, maxMealCalories, parseNumberField;
+import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
+import 'package:calorie_tracker/ui/widgets/discard_guard.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../e2e/harness.dart' as story;
+import '../support/app_theme_harness.dart';
+import '../support/editor_rows.dart';
+import 'fakes.dart';
+
+DateTime _clock() => DateTime(2026, 12, 4, 19, 5);
+
+Map<String, dynamic> _item(String name, num kcal, num p, num c, num f) => {
+      'name': name,
+      'estimated_calories': kcal,
+      'protein_g': p,
+      'carbs_g': c,
+      'fat_g': f,
+    };
+
+const _chicken = 'Grilled chicken (~150 g)';
+const _rice = 'Steamed rice (~180 g)';
+
+/// A stored photo meal: [totals] (kcal, protein, carbs, fat) over [items].
+Meal _meal(List<num?> totals, [List<Map<String, dynamic>> items = const []]) =>
+    Meal(
+      id: 1,
+      date: '2026-12-04',
+      time: '10:04 AM',
+      timestamp: '2026-12-04T10:04:00.000',
+      source: MealSource.appPhoto,
+      imageHash: 'h1',
+      analysis: {
+        'is_food': true,
+        'meal_description': 'Lunch',
+        'total_calories': ?totals[0],
+        'total_protein_g': ?totals[1],
+        'total_carbs_g': ?totals[2],
+        'total_fat_g': ?totals[3],
+        if (items.isNotEmpty) 'food_items': items,
+      },
+    );
+
+/// The owner's sample meal: 482 kcal over two foods. [totals]: stored
+/// totals that differ from the foods' sums.
+Meal _bowl({List<num> totals = const [482, 50, 51, 5]}) => _meal(totals, [
+      _item(_chicken, 248, 46, 0, 5),
+      _item(_rice, 234, 4, 51, 0),
+    ]);
+
+Finder _key(String k) => find.byKey(Key(k));
+
+TextField _field(WidgetTester tester, String key) =>
+    tester.widget<TextField>(_key(key));
+
+String _text(WidgetTester tester, String key) =>
+    _field(tester, key).controller!.text;
+
+/// The four totals as the form shows them: kcal, protein, carbs, fat.
+List<String> _totals(WidgetTester tester) => [
+      for (final k in [
+        'editorCalories',
+        'editorProtein',
+        'editorCarbs',
+        'editorFat',
+      ])
+        _text(tester, k),
+    ];
+
+/// Item row [i]'s four numbers: kcal, protein, carbs, fat. The row is
+/// opened to read the three it hides; that changes nothing in it.
+Future<List<String>> _row(WidgetTester tester, int i) async {
+  await openItemRow(tester, i);
+  return [
+    for (final k in ['itemCal', 'itemPro', 'itemCarb', 'itemFat'])
+      _text(tester, '$k$i'),
+  ];
+}
+
+/// One edit of the field [key]: the focus arrives, then each of
+/// [keystrokes] replaces its text, as typing does.
+Future<void> _type(
+    WidgetTester tester, String key, List<String> keystrokes) async {
+  for (final text in keystrokes) {
+    await tester.enterText(_key(key), text);
+    await tester.pump();
+  }
+}
+
+/// The focus leaves the form's fields: the edit under way is over.
+Future<void> _leaveField(WidgetTester tester) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pump();
+}
+
+bool _hasFocus(WidgetTester tester, String key) =>
+    _field(tester, key).focusNode!.hasFocus;
+
+/// Whether Back would ask about unsaved changes.
+bool _unsaved(WidgetTester tester) => tester
+    .widget<DiscardChangesGuard>(find.byType(DiscardChangesGuard))
+    .dirty;
+
+Future<void> _save(WidgetTester tester) async {
+  await tester.tap(_key('saveMealButton'));
+  await tester.pumpAndSettle();
+}
+
+/// The editor on [meal], or on a new meal.
+Future<FakeDao> _open(
+  WidgetTester tester, {
+  Meal? meal,
+  Locale locale = const Locale('en'),
+  // Tall: every row is built and on screen, clear of the Save button.
+  Size size = const Size(390, 2400),
+  double scale = 1.0,
+  FakeDao? dao,
+  Listenable? mealsChanged,
+  FakeExecutor? noteCorrector,
+}) async {
+  final store = dao ?? FakeDao();
+  if (meal != null) store.seed(meal);
+  await pumpApp(
+    tester,
+    MealEditorScreen(
+      dao: store,
+      meal: meal == null ? null : store.byId(meal.id),
+      now: _clock,
+      mealsChanged: mealsChanged,
+      settings: noteCorrector == null ? null : FakeSettings(apiKey: 'k'),
+      noteCorrector: noteCorrector,
+    ),
+    size: size,
+    locale: locale,
+    scale: scale,
+  );
+  return store;
+}
+
+/// Usual foods whose offer for a meal arrives when the test lets it: the
+/// "Your usual numbers" card then appears above the totals while the user
+/// is already typing.
+class _LateOfferUsual extends UsualFoods {
+  _LateOfferUsual(BaseFakeDao dao, UsualChoices choices)
+      : super(
+          dao: dao,
+          choices: choices,
+          mealsChanged: ValueNotifier<int>(0),
+          onMealsChanged: () {},
+          lookupTakesIt: (_) => false,
+          clock: _clock,
+        );
+
+  final Completer<void> arrives = Completer<void>();
+
+  @override
+  Future<UsualOffer?> offerFor(Meal meal) async {
+    await arrives.future;
+    return super.offerFor(meal);
+  }
+}
+
+/// The analysis the one save wrote.
+Map<String, dynamic> _saved(FakeDao dao) => dao.fieldUpdates.single.$2!;
+
+/// The stored [analysis]'s items' sum of [key], as the editor adds them up:
+/// to 0.01, and no more than the form's bound [max].
+num _sum(Map<String, dynamic> analysis, String key, num max) {
+  num sum = 0;
+  for (final item in analysis['food_items'] as List) {
+    sum += (item as Map)[key] as num;
+  }
+  return num.parse(sum.toStringAsFixed(2)).clamp(0, max);
+}
+
+/// The stored totals are the stored items' sums (design P1).
+void _expectTotalsAreSums(Map<String, dynamic> analysis, {String? reason}) {
+  for (final (total, each, max) in [
+    ('total_calories', 'estimated_calories', maxMealCalories),
+    ('total_protein_g', 'protein_g', maxMacroGrams),
+    ('total_carbs_g', 'carbs_g', maxMacroGrams),
+    ('total_fat_g', 'fat_g', maxMacroGrams),
+  ]) {
+    expect(analysis[total], _sum(analysis, each, max),
+        reason: '${reason ?? 'stored'}: $total');
+  }
+}
+
+/// How many item rows the form has.
+int _rowCount(WidgetTester tester) {
+  var count = 0;
+  while (_key('itemToggle$count').evaluate().isNotEmpty) {
+    count++;
+  }
+  return count;
+}
+
+/// The form as it stands: with at least one item, and every number of the
+/// totals and the items readable, the four totals are the items' sums as
+/// the editor adds them up (to 0.01, inside the form's bounds). A row with
+/// nothing in it is no item. Says nothing of a form that has no item, or
+/// a number Save would refuse.
+Future<void> _expectTotalsShowSums(WidgetTester tester, String reason) async {
+  final items = <List<String>>[];
+  for (var i = 0; i < _rowCount(tester); i++) {
+    final numbers = await _row(tester, i);
+    final blank = _text(tester, 'itemName$i').trim().isEmpty &&
+        numbers.every((n) => n.trim().isEmpty);
+    if (!blank) items.add(numbers);
+  }
+  if (items.isEmpty) return;
+  final totals = _totals(tester);
+  final sums = <num>[];
+  for (var f = 0; f < 4; f++) {
+    final max = f == 0 ? maxMealCalories : maxMacroGrams;
+    num sum = 0;
+    for (final text in [totals[f], for (final item in items) item[f]]) {
+      if (!parseNumberField(text, label: '', max: max).ok) return;
+    }
+    for (final item in items) {
+      sum += parseNumberField(item[f], label: '', max: max).value ?? 0;
+    }
+    sums.add(num.parse(sum.toStringAsFixed(2)).clamp(0, max));
+  }
+  expect([
+    for (var f = 0; f < 4; f++)
+      parseNumberField(totals[f],
+                  label: '', max: f == 0 ? maxMealCalories : maxMacroGrams)
+              .value ??
+          0,
+  ], sums, reason: '$reason: the totals $totals over the items $items');
+}
+
+/// Every text of the form's item rows (each row's name and four numbers),
+/// after the four totals when [totals] is set.
+Future<List<String>> _formTexts(WidgetTester tester,
+        {required bool totals}) async =>
+    [
+      if (totals) ..._totals(tester),
+      for (var i = 0; i < _rowCount(tester); i++) ...[
+        _text(tester, 'itemName$i'),
+        ...await _row(tester, i),
+      ],
+    ];
+
+void main() {
+  setUpAll(loadIphoneFonts);
+  story.useInProcessSqlite();
+
+  group('the totals of a meal with no items (R1)', () {
+    testWidgets('"6", "60", "600" typed over 500: protein, carbs and fat '
+        'scale once, from what the meal had', (tester) async {
+      final dao = await _open(tester, meal: _meal([500, 40, 50, 15.5]));
+      await _type(tester, 'editorCalories', ['6']);
+      expect(_totals(tester), ['6', '0.5', '0.6', '0.2']);
+      await _type(tester, 'editorCalories', ['60']);
+      expect(_totals(tester), ['60', '4.8', '6', '1.9']);
+      await _type(tester, 'editorCalories', ['600']);
+      // Exactly 40, 50 and 15.5 × 600 / 500. Worked out from the keystroke
+      // before, the fat would read 19: the 1.9 shown at "60", times ten.
+      expect(_totals(tester), ['600', '48', '60', '18.6']);
+      expect(find.text('~600 kcal'), findsOneWidget);
+      // The field being typed is never rewritten: its caret stays put.
+      final typed = _field(tester, 'editorCalories').controller!;
+      expect(typed.selection, const TextSelection.collapsed(offset: 3));
+
+      await _save(tester);
+      final a = _saved(dao);
+      expect([
+        a['total_calories'],
+        a['total_protein_g'],
+        a['total_carbs_g'],
+        a['total_fat_g'],
+      ], [600, 48, 60, 18.6]);
+    });
+
+    testWidgets('each gram of protein or carbs moves the calories by 4, of '
+        'fat by 9; the other two never change', (tester) async {
+      await _open(tester, meal: _meal([500, 40, 50, 15.5]));
+      // "4", then "45": each from the 40 g the edit began with.
+      await _type(tester, 'editorProtein', ['4']);
+      expect(_totals(tester), ['356', '4', '50', '15.5']);
+      await _type(tester, 'editorProtein', ['45']);
+      expect(_totals(tester), ['520', '45', '50', '15.5']);
+      await _type(tester, 'editorCarbs', ['40']);
+      expect(_totals(tester), ['480', '45', '40', '15.5']);
+      await _type(tester, 'editorFat', ['16.5']);
+      expect(_totals(tester), ['489', '45', '40', '16.5']);
+      expect(find.text('~489 kcal'), findsOneWidget);
+    });
+
+    testWidgets('the calories keep what the meal had beyond 4 / 4 / 9',
+        (tester) async {
+      // 50 × 4 + 12 × 4 + 22 × 9 is 446; the meal says 450.
+      await _open(tester, meal: _meal([450, 50, 12, 22]));
+      await _type(tester, 'editorFat', ['23']);
+      expect(_totals(tester), ['459', '50', '12', '23']);
+    });
+
+    testWidgets('the old number typed back restores every field exactly, '
+        'and the form is unchanged', (tester) async {
+      await _open(tester, meal: _meal([500, 12.345, 50, 7.5]));
+      expect(_unsaved(tester), isFalse);
+      await _type(tester, 'editorCalories', ['501']);
+      // 12.345 and 50 × 501 / 500, to 0.1 g; 7.515 is still 7.5.
+      expect(_totals(tester), ['501', '12.4', '50.1', '7.5']);
+      expect(_unsaved(tester), isTrue);
+      await _type(tester, 'editorCalories', ['500']);
+      expect(_totals(tester), ['500', '12.345', '50', '7.5']);
+      expect(_unsaved(tester), isFalse, reason: 'Back would ask about nothing');
+      // A macro too.
+      await _type(tester, 'editorProtein', ['20', '12.345']);
+      expect(_totals(tester), ['500', '12.345', '50', '7.5']);
+      expect(_unsaved(tester), isFalse);
+    });
+
+    testWidgets('a blank or unreadable number moves nothing: the others go '
+        'back to what they were, and Save names the field', (tester) async {
+      final dao = await _open(tester, meal: _meal([500, 40, 50, 15.5]));
+      await _type(tester, 'editorCalories', ['600', '']);
+      expect(_totals(tester), ['', '40', '50', '15.5']);
+      await _type(tester, 'editorCalories', ['600', '6oo']);
+      expect(_totals(tester), ['6oo', '40', '50', '15.5']);
+      await _type(tester, 'editorFat', ['-3']);
+      expect(_totals(tester), ['6oo', '40', '50', '-3']);
+      await _save(tester);
+      expect(find.textContaining('Calories must be a number'), findsOneWidget);
+      expect(find.textContaining('Fat cannot be negative'), findsOneWidget);
+      expect(dao.fieldUpdates, isEmpty);
+    });
+
+    testWidgets('a linked number never passes the form\'s bounds, so a link '
+        'cannot stop a save', (tester) async {
+      final dao = await _open(tester, meal: _meal([100, 300, 1500, 0.1]));
+      await _type(tester, 'editorCalories', ['20000']);
+      expect(_totals(tester), ['20000', '2000', '2000', '20']);
+      await _save(tester);
+      expect(find.byKey(const Key('editorErrors')), findsNothing);
+      expect(_saved(dao)['total_carbs_g'], 2000);
+    });
+  });
+
+  group('an item\'s row (R2)', () {
+    testWidgets('calories typed in a closed row scale its hidden protein, '
+        'carbs and fat, and the totals follow', (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      expect(itemRowIsOpen(tester, 0), isFalse);
+      // Keystroke by keystroke, each from the 248 kcal the edit began with.
+      await _type(tester, 'itemCal0', ['3', '31', '310']);
+      expect(itemRowIsOpen(tester, 0), isFalse);
+      // 46 and 5 g × 310 / 248; the totals are the two rows' sums.
+      expect(_totals(tester), ['544', '61.5', '51', '6.3']);
+      expect(await _row(tester, 0), ['310', '57.5', '0', '6.3']);
+      expect(await _row(tester, 1), ['234', '4', '51', '0']);
+
+      await _save(tester);
+      final a = _saved(dao);
+      final items = a['food_items'] as List;
+      // The row is the user's now, with all four numbers.
+      expect(items[0], {
+        ..._item(_chicken, 310, 57.5, 0, 6.3),
+        'user': {
+          'set': true,
+          'at': usualStamp(_clock()),
+          'n': [310, 57.5, 0, 6.3],
+          'qty': 1,
+        },
+      });
+      // The other row is as stored.
+      expect(items[1], _item(_rice, 234, 4, 51, 0));
+      _expectTotalsAreSums(a);
+    });
+
+    testWidgets('protein, carbs or fat typed in a row moves that row\'s '
+        'calories, and the totals follow', (tester) async {
+      await _open(tester, meal: _bowl());
+      await openItemRow(tester, 1);
+      await _type(tester, 'itemCarb1', ['6', '60']);
+      expect(await _row(tester, 1), ['270', '4', '60', '0']);
+      expect(_totals(tester), ['518', '50', '60', '5']);
+      await _type(tester, 'itemFat1', ['2']);
+      expect(await _row(tester, 1), ['288', '4', '60', '2']);
+      expect(_totals(tester), ['536', '50', '60', '7']);
+      await _type(tester, 'itemPro1', ['3']);
+      expect(await _row(tester, 1), ['284', '3', '60', '2']);
+      // The row above was never touched.
+      expect(await _row(tester, 0), ['248', '46', '0', '5']);
+    });
+
+    testWidgets('a row typed back to what it was is untouched: every key it '
+        'was stored with stays', (tester) async {
+      final chicken = {
+        ..._item(_chicken, 248, 46, 0, 5),
+        'published': true,
+        'brand': 'Nando\'s',
+        'qty': 2,
+        'user': {
+          'set': true,
+          'at': '2026-12-01T12:00:00.000Z',
+          'n': [248, 46, 0, 5],
+          'qty': 2,
+        },
+      };
+      final rice = _item(_rice, 234, 4, 51, 0);
+      final dao =
+          await _open(tester, meal: _meal([482, 50, 51, 5], [chicken, rice]));
+      await _type(tester, 'itemCal0', ['300', '248']);
+      expect(await _row(tester, 0), ['248', '46', '0', '5']);
+      expect(_unsaved(tester), isFalse);
+      // The same through a total: every row scaled, then back.
+      await _type(tester, 'editorCalories', ['600', '482']);
+      expect(_unsaved(tester), isFalse);
+      await _save(tester);
+      expect(_saved(dao)['food_items'], [chicken, rice]);
+    });
+  });
+
+  group('a total typed over items rewrites the items (R3)', () {
+    testWidgets('calories: every item scales, and the items add up to '
+        'exactly what was typed', (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      await _type(tester, 'editorCalories', ['6']);
+      expect(_totals(tester), ['6', '0.6', '0.6', '0.1']);
+      expect(await _row(tester, 0), ['3', '0.6', '0', '0.1']);
+      expect(await _row(tester, 1), ['3', '0', '0.6', '0']);
+      await _type(tester, 'editorCalories', ['60']);
+      expect(_totals(tester), ['60', '6.2', '6.3', '0.6']);
+      expect(await _row(tester, 0), ['31', '5.7', '0', '0.6']);
+      expect(await _row(tester, 1), ['29', '0.5', '6.3', '0']);
+      await _type(tester, 'editorCalories', ['600']);
+      // 248 and 234 × 600 / 482 are 308.7 and 291.3: whole numbers that
+      // add up to 600. The other totals show the items' sums.
+      expect(_totals(tester), ['600', '62.3', '63.5', '6.2']);
+      expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
+      expect(await _row(tester, 1), ['291', '5', '63.5', '0']);
+      expect(_field(tester, 'editorCalories').controller!.selection,
+          const TextSelection.collapsed(offset: 3),
+          reason: 'the total being typed is never rewritten');
+      expect(find.text('~600 kcal'), findsOneWidget);
+
+      // Save, with the keyboard still up.
+      expect(_hasFocus(tester, 'editorCalories'), isTrue);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(a['total_calories'], 600);
+      _expectTotalsAreSums(a);
+      final items = a['food_items'] as List;
+      expect((items[0]['user'] as Map)['n'], [309, 57.3, 0, 6.2]);
+      expect((items[1]['user'] as Map)['n'], [291, 5, 63.5, 0]);
+    });
+
+    for (final (field, typed, totals, chicken, rice) in [
+      // 46 → 55.2 and 4 → 4.8 g; each item's kcal moves by its own change
+      // × 4, whole and adding up to 482 + 40.
+      (
+        'editorProtein',
+        '60',
+        ['522', '60', '51', '5'],
+        ['285', '55.2', '0', '5'],
+        ['237', '4.8', '51', '0'],
+      ),
+      // Only the rice has carbs: 11 g less is 44 kcal less, all its own.
+      (
+        'editorCarbs',
+        '40',
+        ['438', '50', '40', '5'],
+        ['248', '46', '0', '5'],
+        ['190', '4', '40', '0'],
+      ),
+      // Only the chicken has fat: 5 g more is 45 kcal more.
+      (
+        'editorFat',
+        '10',
+        ['527', '50', '51', '10'],
+        ['293', '46', '0', '10'],
+        ['234', '4', '51', '0'],
+      ),
+    ]) {
+      testWidgets('$field $typed: that number scales in every item, and each '
+          'item\'s calories move by its own change', (tester) async {
+        final dao = await _open(tester, meal: _bowl());
+        await _type(tester, field, [typed]);
+        expect(_totals(tester), totals);
+        expect(await _row(tester, 0), chicken);
+        expect(await _row(tester, 1), rice);
+        await _save(tester);
+        _expectTotalsAreSums(_saved(dao));
+      });
+    }
+
+    testWidgets('typed with decimals: the items add up to the rounded '
+        'number, and the total shows their sum once the edit is over',
+        (tester) async {
+      await _open(tester, meal: _bowl());
+      await _type(tester, 'editorCalories', ['600.5']);
+      // As typed while the field is being edited.
+      expect(_totals(tester), ['600.5', '62.3', '63.5', '6.2']);
+      expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
+      expect(await _row(tester, 1), ['292', '5', '63.5', '0']);
+      // The focus moves to another total: 309 + 292.
+      await tester.showKeyboard(_key('editorProtein'));
+      await tester.pump();
+      expect(_totals(tester), ['601', '62.3', '63.5', '6.2']);
+      // 60.26 g is shared at 0.1 g: 55.5 + 4.8.
+      await _type(tester, 'editorProtein', ['60.26']);
+      expect(_text(tester, 'editorProtein'), '60.26');
+      expect([(await _row(tester, 0))[1], (await _row(tester, 1))[1]],
+          ['55.5', '4.8']);
+      await _leaveField(tester);
+      expect(_text(tester, 'editorProtein'), '60.3');
+    });
+
+    testWidgets('stored totals that differ from the items\' sums: they stay '
+        'until an edit changes the meal, then every total is a sum',
+        (tester) async {
+      // The AI said 500 kcal and 52 g protein; its items add up to 482
+      // and 50.
+      await _open(tester, meal: _bowl(totals: [500, 52, 51, 5]));
+      expect(_totals(tester), ['500', '52', '51', '5']);
+      // Looked at and left, or typed back: nothing moves.
+      await tester.showKeyboard(_key('editorCalories'));
+      await _leaveField(tester);
+      await _type(tester, 'editorCalories', ['501', '500']);
+      await _leaveField(tester);
+      expect(_totals(tester), ['500', '52', '51', '5']);
+      expect(await _row(tester, 0), ['248', '46', '0', '5']);
+      expect(_unsaved(tester), isFalse);
+
+      // A change scales the items from their own sum, and the other
+      // totals show the sums: 62.3 g of protein, not 52 × 600 / 500.
+      await _type(tester, 'editorCalories', ['600']);
+      expect(_totals(tester), ['600', '62.3', '63.5', '6.2']);
+      expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
+      await _leaveField(tester);
+      expect(_totals(tester), ['600', '62.3', '63.5', '6.2']);
+    });
+
+    testWidgets('a total typed that the items already add up to, as nearly '
+        'as whole kcal can: no item changes, and the total shows their sum '
+        'once the edit is over', (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      // 482.3 kcal over items that add up to 482.
+      await _type(tester, 'editorCalories', ['482.3']);
+      expect(_totals(tester), ['482.3', '50', '51', '5']);
+      expect(await _row(tester, 0), ['248', '46', '0', '5']);
+      expect(await _row(tester, 1), ['234', '4', '51', '0']);
+      await _leaveField(tester);
+      expect(_totals(tester), ['482', '50', '51', '5']);
+      expect(_unsaved(tester), isFalse, reason: 'the meal is as it was');
+
+      // The same with the keyboard still up at Save: 482 is stored, not a
+      // total of 482.3 over items that say 482.
+      await _type(tester, 'editorCalories', ['482.3']);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(a['total_calories'], 482);
+      _expectTotalsAreSums(a);
+    });
+
+    testWidgets('a total left blank over items reads what it read before, '
+        'once the edit is over: Save cannot store 0 for a meal with items',
+        (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      await _type(tester, 'editorCalories', ['600', '']);
+      // Blank while it is being edited; the items are back as they were.
+      expect(_totals(tester), ['', '50', '51', '5']);
+      expect(await _row(tester, 0), ['248', '46', '0', '5']);
+      expect(await _row(tester, 1), ['234', '4', '51', '0']);
+      await _leaveField(tester);
+      expect(_totals(tester), ['482', '50', '51', '5']);
+      expect(_unsaved(tester), isFalse);
+
+      // Left blank and saved with the keyboard still up: the same.
+      await _type(tester, 'editorProtein', ['']);
+      expect(_hasFocus(tester, 'editorProtein'), isTrue);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(a['total_protein_g'], 50);
+      _expectTotalsAreSums(a);
+    });
+
+    testWidgets('a total that is not a number changes no item and keeps its '
+        'text, and Save names it', (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      await _type(tester, 'editorCalories', ['600', '6oo']);
+      expect(_totals(tester), ['6oo', '50', '51', '5']);
+      expect(await _row(tester, 0), ['248', '46', '0', '5']);
+      await _leaveField(tester);
+      expect(_text(tester, 'editorCalories'), '6oo');
+      await _save(tester);
+      expect(
+          find.descendant(
+              of: _key('editorErrors'),
+              matching: find.text('Calories must be a number.')),
+          findsOneWidget);
+      expect(dao.fieldUpdates, isEmpty);
+    });
+
+    testWidgets('edit after edit, through the totals and the rows: the '
+        'totals are the items\' sums at every step', (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      await _type(tester, 'editorCalories', ['6', '60', '600']);
+      // 62.3 → 70 g: 64.4 and 5.6; the kcal 337.4 and 293.4, whole and
+      // adding up to 600 + 7.7 × 4.
+      await _type(tester, 'editorProtein', ['7', '70']);
+      expect(_totals(tester), ['631', '70', '63.5', '6.2']);
+      expect(await _row(tester, 0), ['338', '64.4', '0', '6.2']);
+      expect(await _row(tester, 1), ['293', '5.6', '63.5', '0']);
+      // A row: 2 g of fat is 18 kcal.
+      await _type(tester, 'itemFat1', ['2']);
+      expect(await _row(tester, 1), ['311', '5.6', '63.5', '2']);
+      expect(_totals(tester), ['649', '70', '63.5', '8.2']);
+      await _type(tester, 'itemCal1', ['622']);
+      expect(await _row(tester, 1), ['622', '11.2', '127', '4']);
+      expect(_totals(tester), ['960', '75.6', '127', '10.2']);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(a['total_calories'], 960);
+      _expectTotalsAreSums(a);
+    });
+
+    testWidgets('a total rescales numbers typed by hand into the rows: it '
+        'is about the whole meal', (tester) async {
+      await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tester.enterText(_key('itemName0'), 'Rice');
+      await _type(tester, 'itemCal0', ['200']);
+      await _type(tester, 'itemCarb0', ['44']);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tester.enterText(_key('itemName1'), 'Egg');
+      await _type(tester, 'itemCal1', ['80']);
+      await _type(tester, 'itemPro1', ['7']);
+      // Typed by hand into empty fields, every number stayed.
+      expect(await _row(tester, 0), ['200', '', '44', '']);
+      expect(await _row(tester, 1), ['80', '7', '', '']);
+      expect(_totals(tester), ['280', '7', '44', '0']);
+
+      await _type(tester, 'editorCalories', ['560']);
+      expect(await _row(tester, 0), ['400', '', '88', '']);
+      expect(await _row(tester, 1), ['160', '14', '', '']);
+      expect(_totals(tester), ['560', '14', '88', '0']);
+    });
+  });
+
+  group('hand entry keeps every typed number (R1c)', () {
+    testWidgets('a label typed calories first: 320 kcal over 10 / 60 / 3 g '
+        'stays 320', (tester) async {
+      final dao = await _open(tester);
+      await _type(tester, 'editorCalories', ['3', '32', '320']);
+      await _type(tester, 'editorProtein', ['1', '10']);
+      await _type(tester, 'editorCarbs', ['6', '60']);
+      await _type(tester, 'editorFat', ['3']);
+      // 4 × 10 + 4 × 60 + 9 × 3 is 307; the label says 320.
+      expect(_totals(tester), ['320', '10', '60', '3']);
+      // Still the user's when a field is typed again.
+      await _type(tester, 'editorCalories', ['300']);
+      await _type(tester, 'editorCarbs', ['65']);
+      expect(_totals(tester), ['300', '10', '65', '3']);
+      await _save(tester);
+      final a = dao.saved.single.analysis;
+      expect([
+        a['total_calories'],
+        a['total_protein_g'],
+        a['total_carbs_g'],
+        a['total_fat_g'],
+      ], [300, 10, 65, 3]);
+    });
+
+    testWidgets('macros typed first fill the calories with 4 / 4 / 9; the '
+        'label\'s calories typed afterwards keep every number', (tester) async {
+      await _open(tester);
+      await _type(tester, 'editorProtein', ['3', '30']);
+      expect(_totals(tester), ['120', '30', '', '']);
+      await _type(tester, 'editorCarbs', ['10']);
+      expect(_totals(tester), ['160', '30', '10', '']);
+      await _type(tester, 'editorFat', ['5']);
+      expect(_totals(tester), ['205', '30', '10', '5']);
+      // A macro cleared takes its calories back.
+      await _type(tester, 'editorFat', ['']);
+      expect(_totals(tester), ['160', '30', '10', '']);
+      await _type(tester, 'editorFat', ['5']);
+      // The label's own number: every macro stays, and so does it.
+      await _type(tester, 'editorCalories', ['2', '22', '220']);
+      expect(_totals(tester), ['220', '30', '10', '5']);
+      await _type(tester, 'editorFat', ['6']);
+      expect(_totals(tester), ['220', '30', '10', '6']);
+    });
+
+    testWidgets('a new row filled in by hand keeps its numbers, macros '
+        'first or calories first', (tester) async {
+      await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tester.enterText(_key('itemName0'), 'Egg');
+      await _type(tester, 'itemPro0', ['7']);
+      expect(await _row(tester, 0), ['28', '7', '', '']);
+      await _type(tester, 'itemFat0', ['5']);
+      expect(await _row(tester, 0), ['73', '7', '', '5']);
+      await _type(tester, 'itemCal0', ['80']);
+      expect(await _row(tester, 0), ['80', '7', '', '5']);
+      expect(_totals(tester), ['80', '7', '0', '5']);
+
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tester.enterText(_key('itemName1'), 'Toast');
+      await _type(tester, 'itemCal1', ['120']);
+      await _type(tester, 'itemCarb1', ['22']);
+      expect(await _row(tester, 1), ['120', '', '22', '']);
+      expect(_totals(tester), ['200', '7', '22', '5']);
+    });
+
+    testWidgets('a number deleted on the way to another one keeps hand '
+        'entry: totals typed first, the row then corrected, a macro then '
+        'typed in the totals', (tester) async {
+      await _open(tester);
+      await _type(tester, 'editorCalories', ['450']);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      // The row's only number is deleted, then typed again: for a moment
+      // the row holds nothing and the totals read 0.
+      await _type(tester, 'itemCal0', ['45', '4', '']);
+      expect(_totals(tester), ['0', '0', '0', '0']);
+      await _type(tester, 'itemCal0', ['5', '50', '500']);
+      expect(_totals(tester), ['500', '0', '0', '0']);
+      // The calories were typed by hand: the protein typed in the totals
+      // adds nothing to them.
+      await _type(tester, 'editorProtein', ['30']);
+      expect(await _row(tester, 0), ['500', '30', '', '']);
+      expect(_totals(tester), ['500', '30', '0', '0']);
+    });
+
+    testWidgets('totals typed over an empty row are gone at the next Add '
+        'item, as before; what is typed then is hand entry again',
+        (tester) async {
+      await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await _type(tester, 'editorCalories', ['600']);
+      // No row holds anything: the totals follow no item, and read 0.
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(_totals(tester), ['0', '0', '0', '0']);
+      // Macros typed first fill the calories; the label's calories typed
+      // afterwards keep them.
+      await _type(tester, 'editorProtein', ['30']);
+      expect(_totals(tester), ['120', '30', '0', '0']);
+      await _type(tester, 'editorCalories', ['150']);
+      expect(_totals(tester), ['150', '30', '0', '0']);
+    });
+
+    testWidgets('the first row Add item fills from totals typed by hand '
+        'keeps their numbers; from a stored meal\'s totals it links',
+        (tester) async {
+      await _open(tester);
+      for (final (k, v) in [
+        ('editorCalories', '450'),
+        ('editorProtein', '50'),
+        ('editorCarbs', '12'),
+        ('editorFat', '22'),
+      ]) {
+        await _type(tester, k, [v]);
+      }
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(await _row(tester, 0), ['450', '50', '12', '22']);
+      await _type(tester, 'itemCal0', ['300']);
+      expect(await _row(tester, 0), ['300', '50', '12', '22']);
+      // Through the totals too.
+      await _type(tester, 'editorCalories', ['350']);
+      expect(await _row(tester, 0), ['350', '50', '12', '22']);
+      expect(_totals(tester), ['350', '50', '12', '22']);
+
+      // A stored meal with totals only: its numbers are not the user's.
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: _meal([450, 50, 12, 22]));
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(await _row(tester, 0), ['450', '50', '12', '22']);
+      await _type(tester, 'itemCal0', ['300']);
+      expect(await _row(tester, 0), ['300', '33.3', '8', '14.7']);
+    });
+
+    testWidgets('a stored meal with calories only: the breakdown filled in '
+        'does not count those calories twice', (tester) async {
+      // In the totals of a meal with no items.
+      await _open(tester, meal: _meal([350, 0, 0, 0]));
+      await _type(tester, 'editorProtein', ['3', '30']);
+      await _type(tester, 'editorCarbs', ['40']);
+      await _type(tester, 'editorFat', ['8']);
+      expect(_totals(tester), ['350', '30', '40', '8']);
+
+      // In the totals over one item: the grams go to the item.
+      await tester.pumpWidget(const SizedBox());
+      final noodles = {'name': 'Beef noodles', 'estimated_calories': 600};
+      await _open(tester, meal: _meal([600, null, null, null], [noodles]));
+      await _type(tester, 'editorProtein', ['4', '40']);
+      await _type(tester, 'editorCarbs', ['70']);
+      await _type(tester, 'editorFat', ['15']);
+      expect(_totals(tester), ['600', '40', '70', '15']);
+      expect(await _row(tester, 0), ['600', '40', '70', '15']);
+
+      // In the item's own row.
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: _meal([600, null, null, null], [noodles]));
+      await openItemRow(tester, 0);
+      await _type(tester, 'itemPro0', ['40']);
+      await _type(tester, 'itemFat0', ['15']);
+      expect(await _row(tester, 0), ['600', '40', '', '15']);
+      expect(_text(tester, 'editorCalories'), '600');
+    });
+  });
+
+  group('the editor\'s own writes never link, and an edit under way starts '
+      'again from them (R4, P5)', () {
+    /// A write that lands while the editor is open: a restaurant lookup's
+    /// numbers.
+    Future<void> lookupLands(FakeDao dao) async {
+      final snap = (await dao.mealSnapshot(1))!;
+      expect(
+          await dao.applyAssist(1, expectedRaw: snap.rawAnalysis, analysis: {
+            ...snap.meal.analysis,
+            'total_calories': 500,
+            'total_protein_g': 54,
+            'total_carbs_g': 44,
+            'total_fat_g': 10,
+            'food_items': [
+              _item(_chicken, 300, 50, 0, 10),
+              _item(_rice, 200, 4, 44, 0),
+            ],
+          }),
+          isTrue);
+    }
+
+    testWidgets('a Save conflict: the field keeps the focus through the '
+        'reload, and the next keystroke scales the meal shown now',
+        (tester) async {
+      final dao = await _open(tester, meal: _bowl());
+      await lookupLands(dao);
+      await _type(tester, 'editorCalories', ['520']);
+      await _save(tester);
+      expect(_key('editorSaveConflict'), findsOneWidget);
+      await tester.tap(_key('editorSaveConflictOk'));
+      await tester.pumpAndSettle();
+      // The newer meal, exactly as stored: showing it linked nothing.
+      expect(_totals(tester), ['500', '54', '44', '10']);
+      expect(await _row(tester, 0), ['300', '50', '0', '10']);
+      expect(await _row(tester, 1), ['200', '4', '44', '0']);
+      expect(_hasFocus(tester, 'editorCalories'), isTrue);
+      // Its caret is at the end of the number shown now.
+      expect(_field(tester, 'editorCalories').controller!.selection,
+          const TextSelection.collapsed(offset: 3));
+
+      await _type(tester, 'editorCalories', ['1000']);
+      // Twice the newer meal, not 1000 / 482 of the older one.
+      expect(await _row(tester, 0), ['600', '100', '0', '20']);
+      expect(await _row(tester, 1), ['400', '8', '88', '0']);
+      expect(_totals(tester), ['1000', '108', '88', '20']);
+    });
+
+    testWidgets('a meal changed elsewhere while a total has the focus: the '
+        'form shows it, and the edit starts from it', (tester) async {
+      final changed = ValueNotifier<int>(0);
+      addTearDown(changed.dispose);
+      final dao = await _open(tester, meal: _bowl(), mealsChanged: changed);
+      await tester.showKeyboard(_key('editorProtein'));
+      await tester.pump();
+      await lookupLands(dao);
+      changed.value++;
+      await tester.pumpAndSettle();
+      expect(_totals(tester), ['500', '54', '44', '10']);
+      expect(_hasFocus(tester, 'editorProtein'), isTrue);
+      // 54 → 108 g: every item's protein doubles, and each item's kcal
+      // moves by its own change × 4.
+      await _type(tester, 'editorProtein', ['108']);
+      expect(await _row(tester, 0), ['500', '100', '0', '10']);
+      expect(await _row(tester, 1), ['216', '8', '44', '0']);
+      expect(_totals(tester), ['716', '108', '44', '10']);
+    });
+
+    testWidgets('a newer meal shown starts the empty-field rule over: its '
+        'numbers are the meal\'s, not the user\'s', (tester) async {
+      final changed = ValueNotifier<int>(0);
+      addTearDown(changed.dispose);
+      // Stored with calories only; a breakdown typed in would be the
+      // user's and leave the calories alone.
+      final dao = await _open(tester,
+          meal: _meal([350, 0, 0, 0]), mealsChanged: changed);
+      // A lookup gives it a breakdown while the editor is open.
+      final snap = (await dao.mealSnapshot(1))!;
+      await dao.applyAssist(1, expectedRaw: snap.rawAnalysis, analysis: {
+        ...snap.meal.analysis,
+        'total_calories': 400,
+        'total_protein_g': 30,
+        'total_carbs_g': 40,
+        'total_fat_g': 8,
+      });
+      changed.value++;
+      await tester.pumpAndSettle();
+      expect(_totals(tester), ['400', '30', '40', '8']);
+      // The meal has a breakdown now: 5 g more protein is 20 kcal more.
+      await _type(tester, 'editorProtein', ['35']);
+      expect(_totals(tester), ['420', '35', '40', '8']);
+    });
+
+    testWidgets('Use my numbers: the numbers written are shown as stored, '
+        'and the next edit starts from them', (tester) async {
+      final dao = FakeDao()
+        ..seed(foodMeal(
+          id: 2,
+          date: '2026-12-02',
+          source: MealSource.appManual,
+          items: [
+            foodItem('Oatmeal (~250 g)', 350, p: 12, c: 50, f: 14),
+            foodItem('Oat milk latte', 190, p: 4, c: 24, f: 8),
+          ],
+        ))
+        ..seed(foodMeal(
+          id: 1,
+          date: '2026-12-04',
+          description: 'Oatmeal and a latte',
+          items: [
+            foodItem('Oatmeal (~260 g)', 300, p: 10, c: 45, f: 8),
+            foodItem('Oat milk latte', 150, p: 3, c: 18, f: 6),
+          ],
+        ));
+      final usual = await makeUsualFoods(dao, clock: _clock);
+      await pumpApp(
+        tester,
+        MealEditorScreen(
+            dao: dao, meal: dao.byId(1), now: _clock, usual: usual),
+        size: const Size(390, 2400),
+      );
+      // A total has the focus when Use is tapped.
+      await tester.showKeyboard(_key('editorCalories'));
+      await tester.pump();
+      await tester.tap(_key('usualUseMine'));
+      await tester.pumpAndSettle();
+      // Exactly the numbers Use wrote: 350 kcal with the owner's 12 g of
+      // protein, not the AI's 10 g scaled by 350 / 300.
+      expect(_totals(tester), ['540', '16', '74', '22']);
+      expect(await _row(tester, 0), ['350', '12', '50', '14']);
+      expect(await _row(tester, 1), ['190', '4', '24', '8']);
+      expect(_unsaved(tester), isFalse);
+
+      // Twice the meal as written, not 1080 / 450 of the AI's.
+      await _type(tester, 'editorCalories', ['1080']);
+      expect(await _row(tester, 0), ['700', '24', '100', '28']);
+      expect(await _row(tester, 1), ['380', '8', '48', '16']);
+      expect(_totals(tester), ['1080', '32', '148', '44']);
+    });
+
+    testWidgets('a card arriving above the totals takes the field being '
+        'typed off the page: its edit still ends, at the next field',
+        (tester) async {
+      final dao = FakeDao()
+        ..seed(foodMeal(
+          id: 2,
+          date: '2026-12-02',
+          source: MealSource.appManual,
+          items: [
+            foodItem('Oatmeal (~250 g)', 350, p: 12, c: 50, f: 14),
+            foodItem('Oat milk latte', 190, p: 4, c: 24, f: 8),
+          ],
+        ))
+        ..seed(foodMeal(
+          id: 1,
+          date: '2026-12-04',
+          description: 'Oatmeal and a latte',
+          items: [
+            foodItem('Oatmeal (~260 g)', 300, p: 10, c: 45, f: 8),
+            foodItem('Oat milk latte', 150, p: 3, c: 18, f: 6),
+          ],
+        ));
+      SharedPreferences.setMockInitialValues({});
+      final usual = _LateOfferUsual(dao,
+          UsualChoices(await SharedPreferences.getInstance(), clock: _clock));
+      await pumpApp(
+        tester,
+        MealEditorScreen(
+            dao: dao, meal: dao.byId(1), now: _clock, usual: usual),
+        size: const Size(390, 2400),
+      );
+      expect(_key('usualOfferCard'), findsNothing);
+      // 450 → 500.4 kcal: the items are whole and add up to 500.
+      await _type(tester, 'editorCalories', ['500.4']);
+      expect(_totals(tester), ['500.4', '14.4', '70', '15.6']);
+
+      // The offer arrives: the card goes in above the form's fields, and
+      // the field that had the focus is drawn anew without it. It never
+      // says the focus left.
+      usual.arrives.complete();
+      await tester.pumpAndSettle();
+      expect(_key('usualOfferCard'), findsOneWidget);
+      expect(_text(tester, 'editorCalories'), '500.4');
+
+      // The next number field tapped ends that edit: the total shows the
+      // items' sum, and the new edit starts from it.
+      await tester.showKeyboard(_key('editorProtein'));
+      await tester.pump();
+      expect(_totals(tester), ['500', '14.4', '70', '15.6']);
+      expect(await _row(tester, 0), ['333', '11.1', '50', '8.9']);
+      expect(await _row(tester, 1), ['167', '3.3', '20', '6.7']);
+    });
+
+    testWidgets('a note\'s answer fills the form as the AI wrote it, and '
+        'Undo with a total focused: the edit starts from the form put back',
+        (tester) async {
+      final executor = FakeExecutor()
+        ..nextNoteOutcome = const MealNoteOutcome(
+            reply: MealCorrected(MealCorrectionProposal(
+          changed: {
+            1: MealCorrectionItem(
+                name: 'Steamed rice (~90 g)',
+                calories: 117,
+                protein: 2,
+                carbs: 25.5,
+                fat: 0),
+          },
+          reason: 'Halved the rice.',
+        )));
+      await _open(tester, meal: _bowl(), noteCorrector: executor);
+      await tester.enterText(_key('mealNoteField'), 'only half the rice');
+      await tester.pump();
+      await tester.tap(_key('mealNoteSend'));
+      await tester.pumpAndSettle();
+      // The AI's numbers as it gave them, and the totals their sums.
+      expect(await _row(tester, 1), ['117', '2', '25.5', '0']);
+      expect(await _row(tester, 0), ['248', '46', '0', '5']);
+      expect(_totals(tester), ['365', '48', '25.5', '5']);
+
+      // A total takes the focus, nothing is typed, and Undo is tapped.
+      await tester.showKeyboard(_key('editorCalories'));
+      await tester.pump();
+      await tester.ensureVisible(_key('mealNoteUndo'));
+      await tester.pump();
+      await tester.tap(_key('mealNoteUndo'));
+      await tester.pumpAndSettle();
+      expect(_totals(tester), ['482', '50', '51', '5']);
+      expect(_hasFocus(tester, 'editorCalories'), isTrue);
+      // Twice the meal put back, not 964 / 365 of the note's.
+      await _type(tester, 'editorCalories', ['964']);
+      expect(await _row(tester, 0), ['496', '92', '0', '10']);
+      expect(await _row(tester, 1), ['468', '8', '102', '0']);
+      expect(_totals(tester), ['964', '100', '102', '10']);
+    });
+
+    testWidgets('Add item with a total focused: the total then typed is '
+        'the new row\'s too', (tester) async {
+      // A new meal: the keyboard stays up over Add item.
+      await _open(tester);
+      await _type(tester, 'editorCalories', ['450']);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(_hasFocus(tester, 'editorCalories'), isTrue);
+      expect(await _row(tester, 0), ['450', '', '', '']);
+      await _type(tester, 'editorCalories', ['900']);
+      expect(await _row(tester, 0), ['900', '', '', '']);
+      expect(_totals(tester), ['900', '0', '0', '0']);
+
+      // A stored meal: the rows as they are when Add item is tapped, and
+      // the blank new row stays blank. The total typed with decimals shows
+      // the items' sum from here on, and its caret is at the end of it.
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: _bowl());
+      await _type(tester, 'editorCalories', ['599.6']);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(_totals(tester), ['600', '62.2', '63.4', '6.2']);
+      expect(_field(tester, 'editorCalories').controller!.selection,
+          const TextSelection.collapsed(offset: 3));
+      await _type(tester, 'editorCalories', ['1200']);
+      expect(await _row(tester, 0), ['618', '114.4', '0', '12.4']);
+      expect(await _row(tester, 1), ['582', '10', '126.8', '0']);
+      expect(await _row(tester, 2), ['', '', '', '']);
+      expect(_totals(tester), ['1200', '124.4', '126.8', '12.4']);
+    });
+
+    testWidgets('Remove with a total focused: the total then typed scales '
+        'the rows that are left', (tester) async {
+      await _open(tester, meal: _bowl());
+      await tester.showKeyboard(_key('editorCalories'));
+      await tester.pump();
+      await tapRemoveItem(tester, 0);
+      await tester.pump();
+      expect(_totals(tester), ['234', '4', '51', '0']);
+      expect(_hasFocus(tester, 'editorCalories'), isTrue);
+      await _type(tester, 'editorCalories', ['468']);
+      expect(await _row(tester, 0), ['468', '8', '102', '0']);
+      expect(_totals(tester), ['468', '8', '102', '0']);
+
+      // The last row removed: the totals are typed by hand again, into
+      // the zeros the removal left.
+      await tapRemoveItem(tester, 0);
+      await tester.pump();
+      expect(_totals(tester), ['0', '0', '0', '0']);
+      await _type(tester, 'editorCalories', ['400']);
+      await _type(tester, 'editorProtein', ['30']);
+      expect(_totals(tester), ['400', '30', '0', '0']);
+    });
+
+    testWidgets('the last food removed with an empty row left: the totals '
+        'are typed by hand again', (tester) async {
+      await _open(tester, meal: _bowl());
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tapRemoveItem(tester, 0);
+      await tester.pump();
+      await tapRemoveItem(tester, 0);
+      await tester.pump();
+      // Only the empty row is left, and it is no item.
+      expect(await _row(tester, 0), ['', '', '', '']);
+      expect(_totals(tester), ['0', '0', '0', '0']);
+      // A label typed over the zeros keeps every number.
+      await _type(tester, 'editorCalories', ['400']);
+      await _type(tester, 'editorProtein', ['30']);
+      await _type(tester, 'editorFat', ['12']);
+      expect(_totals(tester), ['400', '30', '0', '12']);
+    });
+
+    testWidgets('a blank row added and removed under a focused total changes '
+        'no number, and the total still links', (tester) async {
+      await _open(tester, meal: _bowl());
+      await tester.showKeyboard(_key('editorCalories'));
+      await tester.pump();
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tapRemoveItem(tester, 2);
+      await tester.pump();
+      expect(_totals(tester), ['482', '50', '51', '5']);
+      expect(_unsaved(tester), isFalse);
+      expect(_hasFocus(tester, 'editorCalories'), isTrue);
+      await _type(tester, 'editorCalories', ['600']);
+      expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
+      expect(await _row(tester, 1), ['291', '5', '63.5', '0']);
+    });
+
+    testWidgets('Remove of the row being edited: nothing is left to link',
+        (tester) async {
+      await _open(tester, meal: _bowl());
+      await openItemRow(tester, 0);
+      await _type(tester, 'itemPro0', ['50']);
+      expect(_text(tester, 'itemCal0'), '264');
+      await tapRemoveItem(tester, 0);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      // The rice is row 0 now, as stored.
+      expect(await _row(tester, 0), ['234', '4', '51', '0']);
+      await _type(tester, 'itemPro0', ['5']);
+      expect(await _row(tester, 0), ['238', '5', '51', '0']);
+      expect(_totals(tester), ['238', '5', '51', '0']);
+    });
+
+    testWidgets('closing a row ends the edit of the field it hides',
+        (tester) async {
+      await _open(tester, meal: _bowl());
+      await openItemRow(tester, 0);
+      // The protein is cleared: an empty field from here on.
+      await _type(tester, 'itemPro0', ['']);
+      expect(_text(tester, 'itemCal0'), '248');
+      await closeItemRow(tester, 0);
+      await tester.pump();
+      await openItemRow(tester, 0);
+      // Typed into the empty field in a new edit, it is the user's and
+      // adds nothing to the calories. Had the first edit gone on, the 60 g
+      // would have been 14 g more than the 46 it began with: 304 kcal.
+      await _type(tester, 'itemPro0', ['60']);
+      expect(await _row(tester, 0), ['248', '60', '0', '5']);
+    });
+  });
+
+  group('whatever is typed', () {
+    const totalKeys = [
+      'editorCalories',
+      'editorProtein',
+      'editorCarbs',
+      'editorFat',
+    ];
+    const rowKeys = ['itemCal', 'itemPro', 'itemCarb', 'itemFat'];
+    // What a user can leave in a number field: whole numbers, decimals
+    // with a point or a comma, nothing at all, and now and then what the
+    // form refuses.
+    const numbers = [
+      '',
+      '0',
+      '5',
+      '48',
+      '310',
+      '600',
+      '1234',
+      '12.5',
+      '0.4',
+      '600,5',
+      '482.3',
+      '2000',
+      ' 7 ',
+    ];
+    const refused = ['abc', '-3', '25000'];
+
+    for (var seed = 1; seed <= 12; seed++) {
+      testWidgets('random edits, seed $seed: nothing throws; a meal with '
+          'items shows totals that are its items\' sums whenever no total is '
+          'being typed; and a field\'s old text typed back restores the form',
+          (tester) async {
+        final random = Random(seed);
+        String text() => random.nextInt(20) == 0
+            ? refused[random.nextInt(refused.length)]
+            : numbers[random.nextInt(numbers.length)];
+        List<String> keystrokes() =>
+            [for (var n = random.nextInt(3); n >= 0; n--) text()];
+        // The sample meal, or a new one.
+        final dao = await _open(tester, meal: seed.isOdd ? _bowl() : null);
+        // A total holds what was typed, not yet the items' sum, until its
+        // edit is over.
+        var typingTotal = false;
+        for (var step = 0; step < 30; step++) {
+          final rows = _rowCount(tester);
+          final what = random.nextInt(10);
+          var did = 'nothing';
+          if (what < 4) {
+            final key = totalKeys[random.nextInt(4)];
+            final typed = keystrokes();
+            did = '$typed typed in $key';
+            await _type(tester, key, typed);
+            typingTotal = true;
+          } else if (what < 7 && rows > 0) {
+            final i = random.nextInt(rows);
+            await openItemRow(tester, i);
+            final key = '${rowKeys[random.nextInt(4)]}$i';
+            final typed = keystrokes();
+            did = '$typed typed in $key';
+            await _type(tester, key, typed);
+            typingTotal = false;
+          } else if (what == 7 && rows < 4) {
+            did = 'Add item';
+            await tester.tap(_key('addItemRow'));
+            await tester.pump();
+            if (random.nextBool()) {
+              did = 'Add item, named';
+              await tester.enterText(_key('itemName$rows'), 'Food $step');
+              await tester.pump();
+            }
+            typingTotal = false;
+          } else if (what == 8 && rows > 0) {
+            final i = random.nextInt(rows);
+            did = 'Remove row $i';
+            await tapRemoveItem(tester, i);
+            await tester.pump();
+            typingTotal = false;
+          } else if (rows > 0) {
+            final i = random.nextInt(rows);
+            did = 'row $i opened or closed';
+            if (itemRowIsOpen(tester, i)) {
+              await closeItemRow(tester, i);
+            } else {
+              await openItemRow(tester, i);
+            }
+          }
+          final where = 'seed $seed, step $step ($did)';
+          expect(tester.takeException(), isNull, reason: where);
+          // Three times in four the focus leaves the field; otherwise the
+          // keyboard stays up over whatever comes next.
+          if (random.nextInt(4) > 0) {
+            await _leaveField(tester);
+            expect(tester.takeException(), isNull, reason: where);
+            typingTotal = false;
+          }
+          if (!typingTotal) await _expectTotalsShowSums(tester, where);
+
+          // Now and then, there and back in one field: whatever is typed
+          // into it, its old text typed again restores every field the
+          // edit could have moved (the row's own; for a total, the totals
+          // and every row).
+          if (random.nextInt(3) > 0) continue;
+          await _leaveField(tester);
+          typingTotal = false;
+          final count = _rowCount(tester);
+          final inRow = count > 0 && random.nextBool();
+          var key = totalKeys[random.nextInt(4)];
+          if (inRow) {
+            final i = random.nextInt(count);
+            await openItemRow(tester, i);
+            key = '${rowKeys[random.nextInt(4)]}$i';
+          }
+          await tester.showKeyboard(_key(key));
+          await tester.pump();
+          final before = await _formTexts(tester, totals: !inRow);
+          final old = _text(tester, key);
+          final typed = keystrokes();
+          await _type(tester, key, [...typed, old]);
+          expect(tester.takeException(), isNull, reason: where);
+          expect(await _formTexts(tester, totals: !inRow), before,
+              reason: '$where, then $typed and "$old" again typed in $key');
+        }
+
+        // Save, wherever the keyboard is: unless a number stops it, what
+        // is stored for a meal with items is totals that are their sums.
+        await _save(tester);
+        expect(tester.takeException(), isNull);
+        if (_key('editorErrors').evaluate().isNotEmpty) return;
+        final stored =
+            seed.isOdd ? _saved(dao) : dao.saved.single.analysis;
+        if ((stored['food_items'] as List).isNotEmpty) {
+          _expectTotalsAreSums(stored, reason: 'seed $seed, saved');
+        }
+      });
+    }
+  });
+
+  group('everywhere the form is drawn', () {
+    testWidgets('Chinese, on a 375 pt phone: the same links, written in '
+        'plain digits', (tester) async {
+      await _open(tester,
+          meal: _bowl(),
+          locale: const Locale('zh'),
+          size: const Size(375, 2400));
+      // A comma for the decimal point, as the decimal pad types it in many
+      // regions.
+      await _type(tester, 'editorCalories', ['600,4']);
+      expect(_totals(tester), ['600,4', '62.3', '63.5', '6.2']);
+      expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
+      expect(await _row(tester, 1), ['291', '5', '63.5', '0']);
+      await _leaveField(tester);
+      expect(_text(tester, 'editorCalories'), '600');
+    });
+
+    testWidgets('at the largest text size, where a row\'s fields stack',
+        (tester) async {
+      await _open(tester,
+          meal: _bowl(), scale: 3.1, size: const Size(390, 9000));
+      await _type(tester, 'itemCal0', ['310']);
+      expect(await _row(tester, 0), ['310', '57.5', '0', '6.3']);
+      await _type(tester, 'itemFat0', ['7.3']);
+      expect(await _row(tester, 0), ['319', '57.5', '0', '7.3']);
+      expect(_totals(tester), ['553', '61.5', '51', '7.3']);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('what Save stores, read back from the real database (R5, P1)', () {
+    testWidgets('after a total edit the stored totals are the stored '
+        'items\' sums', (tester) async {
+      final phone = await story.Phone.boot(DateTime(2026, 12, 4, 12, 0));
+      addTearDown(phone.shutDown);
+      await story.pumpApp(tester, phone);
+      final id = await phone.photo(story.aiSays([
+        story.foodItem(_chicken, 248, p: 46, c: 0, f: 5),
+        story.foodItem(_rice, 234, p: 4, c: 51, f: 0),
+      ], description: 'Chicken rice bowl'));
+      await tester.pumpAndSettle();
+
+      Future<void> edit(String key, String typed) async {
+        final meal = (await phone.dao.mealSnapshot(id))!.meal;
+        await story.pushFromLog(tester,
+            MealEditorScreen(dao: phone.dao, meal: meal, now: phone.clock));
+        await _type(tester, key, [typed]);
+        // Save with the keyboard still up.
+        await _save(tester);
+        expect(find.byType(MealEditorScreen), findsNothing);
+      }
+
+      // Calories with decimals: the items are whole and add up to 601.
+      await edit('editorCalories', '600.5');
+      var a = await phone.analysis(id);
+      expect(a['total_calories'], 601);
+      expect([
+        for (final item in a['food_items'] as List)
+          [
+            item['estimated_calories'],
+            item['protein_g'],
+            item['carbs_g'],
+            item['fat_g'],
+          ],
+      ], [
+        [309, 57.3, 0, 6.2],
+        [292, 5, 63.5, 0],
+      ]);
+      _expectTotalsAreSums(a);
+      expect(await phone.corrected(id), isTrue);
+
+      // Opened again, a total macro: 62.3 → 70 g of protein.
+      await edit('editorProtein', '70');
+      a = await phone.analysis(id);
+      expect(a['total_protein_g'], 70);
+      expect(a['total_calories'], 632);
+      _expectTotalsAreSums(a);
+      // And an item: the totals follow as before.
+      await edit('itemCal1', '300');
+      a = await phone.analysis(id);
+      _expectTotalsAreSums(a);
+    });
+  });
+}

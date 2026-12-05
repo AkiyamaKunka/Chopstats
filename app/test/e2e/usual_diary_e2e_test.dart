@@ -150,7 +150,10 @@ void main() {
       expect(await phone.corrected(day1), isFalse);
       expect((await phone.item(day1)).containsKey('user'), isFalse);
 
-      // The owner opens it, corrects 300 to 350 and saves.
+      // The owner opens it, corrects 300 to 350 and saves. The numbers
+      // move together (owner 2026-12-04): the oatmeal's 10, 45 and 8 g of
+      // protein, carbs and fat scale by 350 / 300, to 0.1 g, and all four
+      // numbers are the owner's from here on.
       await openEditor(day1);
       expect(find.byKey(const Key('usualOfferCard')), findsNothing);
       await tester.enterText(find.byKey(const Key('itemCal0')), '350');
@@ -163,13 +166,13 @@ void main() {
       expect(await phone.item(day1), {
         'name': w.aiName,
         'estimated_calories': 350,
-        'protein_g': 10,
-        'carbs_g': 45,
-        'fat_g': 8,
+        'protein_g': 11.7,
+        'carbs_g': 52.5,
+        'fat_g': 9.3,
         'user': {
           'set': true,
           'at': fixedAt,
-          'n': [350, 10, 45, 8],
+          'n': [350, 11.7, 52.5, 9.3],
           'qty': 1,
         },
       });
@@ -205,18 +208,18 @@ void main() {
       expect((used['food_items'] as List).single, {
         'name': w.aiName,
         'estimated_calories': 350,
-        'protein_g': 10,
-        'carbs_g': 45,
-        'fat_g': 8,
+        'protein_g': 11.7,
+        'carbs_g': 52.5,
+        'fat_g': 9.3,
         'user': {
           'set': true,
           'at': usualStamp(phone.now),
-          'n': [350, 10, 45, 8],
+          'n': [350, 11.7, 52.5, 9.3],
           'qty': 1,
         },
       });
       expect(used['total_calories'], 350);
-      expect(used['total_carbs_g'], 45);
+      expect(used['total_carbs_g'], 52.5);
       expect(used['meal_description'], w.description);
       expect(await phone.corrected(day2), isTrue);
 
@@ -296,6 +299,7 @@ void main() {
       expect(find.byKey(const Key('usualChip')), findsNothing);
       await openEditor(day5);
       expect(find.byKey(const Key('usualOfferCard')), findsNothing);
+      // 305 → 360 kcal: 10, 45 and 8 g scale by 360 / 305.
       await tester.enterText(find.byKey(const Key('itemCal0')), '360');
       await tester.pump();
       await tester.tap(find.byKey(const Key('saveMealButton')));
@@ -303,7 +307,7 @@ void main() {
       expect((await phone.item(day5))['user'], {
         'set': true,
         'at': usualStamp(phone.now),
-        'n': [360, 10, 45, 8],
+        'n': [360, 11.8, 53.1, 9.4],
         'qty': 1,
       });
 
@@ -320,7 +324,7 @@ void main() {
       expect((await phone.item(day6))['user'], {
         'set': true,
         'at': usedAt,
-        'n': [360, 10, 45, 8],
+        'n': [360, 11.8, 53.1, 9.4],
         'qty': 1,
       });
 
@@ -350,9 +354,9 @@ void main() {
           find.descendant(
               of: row,
               matching: find.text('${l.kcalAmount('360')} · '
-                  '${l.macroProteinShort}: 10g · '
-                  '${l.macroCarbsShort}: 45g · '
-                  '${l.macroFatShort}: 8g')),
+                  '${l.macroProteinShort}: 11.8g · '
+                  '${l.macroCarbsShort}: 53.1g · '
+                  '${l.macroFatShort}: 9.4g')),
           findsOneWidget);
       // (The Log sheet's screen labels days with the device clock; no
       // story day is ever the device's today, so the label is the same.)
@@ -403,13 +407,13 @@ void main() {
       expect((again['food_items'] as List).single, {
         'name': w.aiName,
         'estimated_calories': 360,
-        'protein_g': 10,
-        'carbs_g': 45,
-        'fat_g': 8,
+        'protein_g': 11.8,
+        'carbs_g': 53.1,
+        'fat_g': 9.4,
         'user': {
           'set': true,
           'at': usedAt,
-          'n': [360, 10, 45, 8],
+          'n': [360, 11.8, 53.1, 9.4],
           'qty': 1,
         },
       });

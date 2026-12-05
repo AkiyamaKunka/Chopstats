@@ -3246,6 +3246,30 @@ abstract class AppLocalizations {
   /// **'Remove item'**
   String get editorRemoveItemTooltip;
 
+  /// Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Show protein, carbs and fat for {item}'**
+  String editorItemShowMacros(String item);
+
+  /// Edit meal, an item's row while it is open: the tooltip and screen-reader label of the same button as editorItemShowMacros. It closes the row to its name and kcal; the hidden numbers are kept and still saved. The button's state is read out as expanded.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide protein, carbs and fat for {item}'**
+  String editorItemHideMacros(String item);
+
+  /// editorItemShowMacros for a row with no name yet. {n} is the row's position on screen, from 1, as in editorItemFieldProtein.
+  ///
+  /// In en, this message translates to:
+  /// **'Show protein, carbs and fat for item {n}'**
+  String editorItemShowMacrosNth(int n);
+
+  /// editorItemHideMacros for a row with no name yet. {n} is the row's position on screen, from 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide protein, carbs and fat for item {n}'**
+  String editorItemHideMacrosNth(int n);
+
   /// No description provided for @editorErrNotNumber.
   ///
   /// In en, this message translates to:

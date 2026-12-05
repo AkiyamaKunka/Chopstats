@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart';
+import '../support/editor_rows.dart';
 import 'fakes.dart';
 
 const _desc = 'Pan-fried dumplings with millet porridge';
@@ -622,35 +623,43 @@ void main() {
         locale: locale,
         scale: scale,
       );
-      final fields = _fields(tester);
-      expect(
-        fields.length,
-        greaterThanOrEqualTo(10),
-        reason: 'description, totals and two item rows',
-      );
-      final obstacles = <Rect>[
-        for (final f in fields) f.field,
-        for (final k in ['editorDateButton', 'editorTimeButton'])
-          tester.getRect(find.byKey(Key(k))),
-        for (final e in find.byType(Text).evaluate())
-          // Headers and the live total; field labels, button labels and
-          // the app bar are not obstacles.
-          if (e.findAncestorWidgetOfExactType<InputDecorator>() == null &&
-              e.findAncestorWidgetOfExactType<ButtonStyleButton>() == null &&
-              e.findAncestorWidgetOfExactType<AppBar>() == null &&
-              e.findAncestorWidgetOfExactType<FloatingActionButton>() == null)
-            _global(e.renderObject! as RenderBox),
-      ];
-      for (final f in fields) {
-        for (final o in obstacles) {
-          if (o == f.field) continue;
-          expect(
-            f.label.overlaps(o.deflate(0.5)),
-            isFalse,
-            reason: "'${f.text}' label ${f.label} covers $o",
-          );
+      void expectClear(int count, String what) {
+        final fields = _fields(tester);
+        expect(fields.length, count, reason: what);
+        final obstacles = <Rect>[
+          for (final f in fields) f.field,
+          for (final k in ['editorDateButton', 'editorTimeButton'])
+            tester.getRect(find.byKey(Key(k))),
+          for (final e in find.byType(Text).evaluate())
+            // Headers and the live total; field labels, button labels and
+            // the app bar are not obstacles.
+            if (e.findAncestorWidgetOfExactType<InputDecorator>() == null &&
+                e.findAncestorWidgetOfExactType<ButtonStyleButton>() == null &&
+                e.findAncestorWidgetOfExactType<AppBar>() == null &&
+                e.findAncestorWidgetOfExactType<FloatingActionButton>() ==
+                    null)
+              _global(e.renderObject! as RenderBox),
+        ];
+        for (final f in fields) {
+          for (final o in obstacles) {
+            if (o == f.field) continue;
+            expect(
+              f.label.overlaps(o.deflate(0.5)),
+              isFalse,
+              reason: "$what: '${f.text}' label ${f.label} covers $o",
+            );
+          }
         }
       }
+
+      // An item is one line, its name and kcal; open, it shows its
+      // protein, carbs and fat too. Both ways, with one row open over a
+      // closed one in between.
+      expectClear(9, 'description, totals and two closed item rows');
+      await openItemRow(tester, 0);
+      expectClear(12, 'the first item row open');
+      await openItemRow(tester, 1);
+      expectClear(15, 'description, totals and two open item rows');
     });
   }
 
@@ -789,8 +798,11 @@ void main() {
 
   testWidgets('at the default size the fields are one line, 8 pt apart, as '
       'before', (tester) async {
-    final dao = FakeDao()
-      ..seed(_mealWith(desc: 'Dumplings', name: 'Dumplings (8)'));
+    // An item's name shares its line with its kcal and the row's button
+    // (2026-12-05): 'Egg (2)' fits beside them in the test font too, where
+    // a glyph is as wide as it is high ('Dumplings (8)' fitted only while
+    // the name had the line to itself).
+    final dao = FakeDao()..seed(_mealWith(desc: 'Dumplings', name: 'Egg (2)'));
     await pumpApp(
       tester,
       MealEditorScreen(dao: dao, meal: dao.meals.first),
