@@ -177,6 +177,10 @@ enum LinkFlag {
 ///     empty and still hold none (blank or 0): there are no calories to
 ///     move, and the change alone would be a number that means nothing;
 ///   - everything else links fully.
+///
+/// In a group, a macro typed by hand and deleted again takes back the
+/// calories it filled, in the edit that typed it or in a later one
+/// ([linkGroup]). (A total left blank over items changes no item.)
 class LinkFlags {
   const LinkFlags({
     this.calories = LinkFlag.loaded,
@@ -281,6 +285,15 @@ class LinkFlags {
 /// number, negative or over 2000, and stay as they are when their own text
 /// or the typed field's baseline text is not a number (there is nothing to
 /// measure the change from).
+///
+/// One blank does move the calories. A macro the user typed by hand, left
+/// blank over calories that the links filled themselves, counts as 0 g:
+/// the calories give back what it added (baseline calories − baseline
+/// grams × 4 / 4 / 9), in whichever edit it is deleted. So macros typed
+/// first always add up to the calories written for them, and the macro
+/// typed again later is counted once. The user's own calories and a stored
+/// meal's are not touched by a blank, nor is anything by a blank macro the
+/// meal already had.
 ///
 /// The empty-field rule ([LinkFlags]) can hold a link back: see there.
 GroupLink linkGroup({
@@ -402,6 +415,22 @@ bool _macroMoves(LinkFlags flags, LinkField macro, {required bool noCalories}) {
   return !(flags.calories == LinkFlag.empty && noCalories);
 }
 
+/// Whether [macro] left blank counts as 0 g in a group, so that the
+/// calories give back what it added: the calories are still the links' own
+/// fill (they started empty and the user has not typed them), and the macro
+/// is not one the meal already had (its grams were never counted into that
+/// fill). Without this the calories went back to their baseline text, which
+/// held the deleted macro whenever it was deleted in a later edit than the
+/// one that typed it: macros typed first no longer added up to the calories
+/// the links had written for them.
+///
+/// Every other blank moves nothing: the user's own calories and a stored
+/// meal's go back to their baseline text.
+bool _blankIsZero(LinkFlags flags, LinkField macro) =>
+    macro != LinkField.calories &&
+    flags.calories == LinkFlag.empty &&
+    flags[macro] != LinkFlag.loaded;
+
 /// The flags of every row of [rows]: [given]'s and, where [given] is too
 /// short, what the row's texts record as a start.
 List<LinkFlags> _flagsOfRows(List<RowTexts> rows, List<LinkFlags> given) => [
@@ -414,7 +443,10 @@ GroupLink _linkGroup(
   final after = flags._typed(field, typed);
   final asTyped = base._with(field, typed);
   final unchanged = (texts: asTyped, flags: after);
-  final now = _read(typed, field).value;
+  final read = _read(typed, field);
+  // A macro typed by hand, now deleted, over calories the links filled:
+  // 0 g, so the calories give back what it added.
+  final now = read.blank && _blankIsZero(flags, field) ? _Q.zero : read.value;
   if (now == null) return unchanged;
 
   if (field == LinkField.calories) {

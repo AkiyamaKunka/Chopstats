@@ -215,6 +215,15 @@ const caloriesOnly = LinkFlags(
   fat: LinkFlag.empty,
 );
 
+/// Protein, carbs and fat typed by hand first: the links filled the
+/// calories, and the user has not typed them.
+const macrosFirst = LinkFlags(
+  calories: LinkFlag.empty,
+  protein: LinkFlag.typed,
+  carbs: LinkFlag.typed,
+  fat: LinkFlag.typed,
+);
+
 void main() {
   test('4 / 4 / 9 kcal per gram, and the macro bar still uses them', () {
     expect(kcalPerGramProtein, 4);
@@ -543,6 +552,85 @@ void main() {
       v.type(protein, ['3', '30', '3', '']);
       expect(v.texts, g('', '', '', ''));
       expect(v.flags, allEmpty);
+    });
+
+    test('a macro typed by hand and deleted in a later edit takes its '
+        'calories back too: the links wrote them', () {
+      // Protein 30 and carbs 10 typed first: the links filled 160 kcal.
+      const filled = LinkFlags(
+        calories: LinkFlag.empty,
+        protein: LinkFlag.typed,
+        carbs: LinkFlag.typed,
+        fat: LinkFlag.empty,
+      );
+      final base = g('160', '30', '10', '');
+      // Deleted, the protein counts as 0 g: 10 g of carbs is 40 kcal.
+      final gone =
+          linkGroup(base: base, flags: filled, field: protein, typed: '');
+      expect(gone.texts, g('40', '', '10', ''));
+      expect(
+          gone.flags,
+          const LinkFlags(
+            calories: LinkFlag.empty,
+            protein: LinkFlag.empty,
+            carbs: LinkFlag.typed,
+            fat: LinkFlag.empty,
+          ));
+      // Typed again in a later edit, it is counted once: 25 g and 10 g.
+      expect(type(gone.texts, protein, '25', flags: gone.flags),
+          g('140', '25', '10', ''));
+      // Spaces are a blank too.
+      expect(type(base, protein, '  ', flags: filled).calories, '40');
+      // In the edit that deletes it, every keystroke is still worked out
+      // from the baseline, and the old number typed back restores it.
+      expect(type(base, protein, '3', flags: filled).calories, '52');
+      expect(type(base, protein, '30', flags: filled), base);
+      // A text that is not a number is not a deleted one: nothing moves.
+      expect(type(base, protein, 'abc', flags: filled).calories, '160');
+      // Fat gives back 9 kcal a gram.
+      expect(type(g('205', '30', '10', '5'), fat, '', flags: macrosFirst),
+          g('160', '30', '10', ''));
+    });
+
+    test('the same across a visit: a number typed into the wrong field, '
+        'then deleted; the last macro deleted leaves 0 kcal', () {
+      // The carbs typed into Protein by mistake, typed where they belong,
+      // and the mistake deleted on a later visit to its field.
+      final v = Visit(g('', '', '', ''));
+      v.type(protein, ['6', '60']);
+      v.type(carbs, ['6', '60']);
+      expect(v.texts, g('480', '60', '60', ''));
+      v.type(protein, ['6', '']);
+      // 60 g of carbs is 240 kcal, not 480.
+      expect(v.texts, g('240', '', '60', ''));
+      // The carbs go too: nothing is left of what the links wrote. They
+      // read 0, as they would had the carbs been typed as 0.
+      v.type(carbs, ['']);
+      expect(v.texts, g('0', '', '', ''));
+      expect(v.flags, allEmpty);
+    });
+
+    test('a blank macro leaves calories the links did not fill from it: the '
+        'user\'s own, a stored meal\'s, and a macro the meal already had', () {
+      final base = g('160', '30', '10', '');
+      // The label's own calories, typed by hand.
+      expect(type(base, protein, '', flags: allTyped), g('160', '', '10', ''));
+      // A stored meal's calories (R1b): back at their baseline text.
+      expect(type(base, protein, ''), g('160', '', '10', ''));
+      // A macro the meal already had was never counted into calories the
+      // links filled: 40 g of carbs typed is the whole 160.
+      final v = Visit(g('', '30', '', ''));
+      v.type(carbs, ['40']);
+      expect(v.texts, g('160', '30', '40', ''));
+      v.type(protein, ['']);
+      expect(v.texts, g('160', '', '40', ''));
+      // Calories the user cleared hold nothing to give back.
+      final cleared = Visit(g('', '', '', ''));
+      cleared.type(kcal, ['320']);
+      cleared.type(protein, ['10']);
+      cleared.type(kcal, ['']);
+      cleared.type(protein, ['']);
+      expect(cleared.texts, g('', '', '', ''));
     });
 
     test('a stored meal with calories only: filling in the breakdown does not '
@@ -1580,6 +1668,7 @@ void main() {
       final rnd = Random(20261204);
       var scaled = 0; // calories typed moved a macro
       var moved = 0; // a macro typed moved the calories
+      var gaveBack = 0; // of those: a hand-typed macro deleted
       for (var n = 0; n < 6000; n++) {
         final base = g(pick(rnd), pick(rnd), pick(rnd), pick(rnd));
         final flags = n.isEven ? LinkFlags.fromTexts(base) : flagsOf(rnd);
@@ -1604,7 +1693,19 @@ void main() {
           // A link wrote this field.
           field == kcal ? scaled++ : moved++;
           expectWritten(out.texts[f], f, why);
-          expect(isNumber(typed, field), isTrue, reason: why);
+          // Only a number typed links. One blank does: a macro the user
+          // typed by hand, deleted over calories the links filled, counts
+          // as 0 g, and the calories give back what it added.
+          final deleted = typed.trim().isEmpty &&
+              field != kcal &&
+              flags.calories == LinkFlag.empty &&
+              flags[field] != LinkFlag.loaded;
+          expect(isNumber(typed, field) || deleted, isTrue, reason: why);
+          if (deleted) {
+            gaveBack++;
+            expect(read(out.texts[f], f), lessThan(read(base[f], f) ?? 0),
+                reason: why);
+          }
           expect(isInvalid(base[f], f), isFalse, reason: why);
           expect(read(out.texts[f], f), isNot(read(base[f], f) ?? 0),
               reason: why);
@@ -1639,9 +1740,11 @@ void main() {
         LinkFlags.fromTexts(out.texts);
       }
       // The links did fire, many times.
-      printOnFailure('scaled $scaled, moved $moved');
+      printOnFailure('scaled $scaled, moved $moved, gave back $gaveBack');
       expect(scaled, greaterThan(800));
       expect(moved, greaterThan(600));
+      // And a deleted macro gave its calories back at least once.
+      expect(gaveBack, greaterThan(0));
     });
 
     test('one group, plain numbers: the links are the rules\' arithmetic', () {
@@ -1679,6 +1782,19 @@ void main() {
             if (m != i) {
               expect(out[LinkField.values[m]], tenths(was[m]), reason: why);
             }
+          }
+          // The same macro, typed by hand, deleted over calories the links
+          // filled: 0 g, so all it added goes, down to 0 kcal at most.
+          final gone = type(base, field, '', flags: macrosFirst);
+          final left = was[0] - was[i] * perGram;
+          final expectedGone = was[i] == 0
+              ? tenths(was[0])
+              : '${left <= 0 ? 0 : half(left, 10).clamp(0, 20000)}';
+          expect(read(gone.calories, kcal), read(expectedGone, kcal),
+              reason: '$why, then deleted');
+          for (var m = 1; m < 4; m++) {
+            expect(gone[LinkField.values[m]], m == i ? '' : tenths(was[m]),
+                reason: '$why, then deleted');
           }
         }
       }

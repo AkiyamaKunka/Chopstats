@@ -711,6 +711,63 @@ void main() {
       expect(_totals(tester), ['220', '30', '10', '6']);
     });
 
+    testWidgets('a macro typed by hand and deleted on a later visit to its '
+        'field gives back the calories the links wrote for it',
+        (tester) async {
+      final dao = await _open(tester);
+      // The carbs, typed into Protein by mistake.
+      await _type(tester, 'editorProtein', ['6', '60']);
+      expect(_totals(tester), ['240', '60', '', '']);
+      // Typed where they belong.
+      await _type(tester, 'editorCarbs', ['6', '60']);
+      expect(_totals(tester), ['480', '60', '60', '']);
+      // Back in Protein, the mistake is deleted: 60 g of carbs is 240 kcal.
+      await _type(tester, 'editorProtein', ['6', '']);
+      expect(_totals(tester), ['240', '', '60', '']);
+      await _save(tester);
+      final a = dao.saved.single.analysis;
+      expect([
+        a['total_calories'],
+        a['total_protein_g'],
+        a['total_carbs_g'],
+        a['total_fat_g'],
+      ], [240, 0, 60, 0]);
+    });
+
+    testWidgets('deleted, another field visited, typed again: the macro is '
+        'counted once', (tester) async {
+      final dao = await _open(tester);
+      await _type(tester, 'editorProtein', ['30']);
+      await _type(tester, 'editorCarbs', ['10']);
+      expect(_totals(tester), ['160', '30', '10', '']);
+      await _type(tester, 'editorProtein', ['']);
+      expect(_totals(tester), ['40', '', '10', '']);
+      await tester.showKeyboard(_key('editorCarbs'));
+      await tester.pump();
+      // 25 g of protein and 10 g of carbs are 140 kcal.
+      await _type(tester, 'editorProtein', ['2', '25']);
+      expect(_totals(tester), ['140', '25', '10', '']);
+      await _save(tester);
+      final a = dao.saved.single.analysis;
+      expect([a['total_calories'], a['total_protein_g'], a['total_carbs_g']],
+          [140, 25, 10]);
+    });
+
+    testWidgets('the same in a row filled in by hand, and the totals follow',
+        (tester) async {
+      await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tester.enterText(_key('itemName0'), 'Egg');
+      await _type(tester, 'itemPro0', ['7']);
+      await _type(tester, 'itemFat0', ['5']);
+      expect(await _row(tester, 0), ['73', '7', '', '5']);
+      // The protein is deleted: 5 g of fat is 45 kcal.
+      await _type(tester, 'itemPro0', ['']);
+      expect(await _row(tester, 0), ['45', '', '', '5']);
+      expect(_totals(tester), ['45', '0', '0', '5']);
+    });
+
     testWidgets('a new row filled in by hand keeps its numbers, macros '
         'first or calories first', (tester) async {
       await _open(tester);
