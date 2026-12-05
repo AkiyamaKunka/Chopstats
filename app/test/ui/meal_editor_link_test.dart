@@ -11,7 +11,7 @@
 // arrived; only the user's typing links, never a write the editor makes
 // itself; and what Save stores.
 import 'dart:async';
-import 'dart:math' show Random;
+import 'dart:math' show Random, max;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/meal_correction.dart';
@@ -20,8 +20,11 @@ import 'package:calorie_tracker/services/usual/usual_foods.dart'
     show UsualChoices, UsualFoods, UsualOffer;
 import 'package:calorie_tracker/ui/meal_edit_logic.dart'
     show maxMacroGrams, maxMealCalories, parseNumberField;
+import 'package:calorie_tracker/ui/meal_link_logic.dart'
+    show LinkField, RowTexts, RowTextsByField, shareLackingTotals;
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/widgets/discard_guard.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -2004,9 +2007,10 @@ void main() {
       'editorFat',
     ];
     const rowKeys = ['itemCal', 'itemPro', 'itemCarb', 'itemFat'];
+    const fieldNames = ['calories', 'protein', 'carbs', 'fat'];
     // What a user can leave in a number field: whole numbers, decimals
     // with a point or a comma, nothing at all, and now and then what the
-    // form refuses.
+    // form refuses (not a number, negative, over the bound).
     const numbers = [
       '',
       '0',
@@ -2023,11 +2027,114 @@ void main() {
       ' 7 ',
     ];
     const refused = ['abc', '-3', '25000'];
+    const names = ['Rice', 'Egg', 'Toast (~2 slices)', '', ' '];
 
-    for (var seed = 1; seed <= 12; seed++) {
-      testWidgets('random edits, seed $seed: nothing throws; a meal with '
-          'items shows totals that are its items\' sums whenever no total is '
-          'being typed; and a field\'s old text typed back restores the form',
+    /// Meals to start from: the sample meal; stored totals that differ
+    /// from its items' sums; items that lack the breakdown the totals
+    /// hold; items that lack the calories; one item of zeros under a
+    /// label's totals; totals and no items; a new meal (null).
+    final starts = <Meal? Function()>[
+      _bowl,
+      () => _bowl(totals: [500, 52, 51, 5]),
+      _plate,
+      () => _meal([482, 50, 51, 5], [
+            {'name': _chicken, 'protein_g': 46, 'carbs_g': 0, 'fat_g': 5},
+            {'name': _rice, 'protein_g': 4, 'carbs_g': 51, 'fat_g': 0},
+          ]),
+      () => _meal([320, 10, 60, 3], [_item('Protein bar', 0, 0, 0, 0)]),
+      () => _meal([450, 50, 12, 22]),
+      () => null,
+    ];
+
+    /// [text] of total or item field [f] (0 kcal, 1 protein, 2 carbs, 3
+    /// fat) as the form reads it; null when blank or refused.
+    num? valueOf(String text, int f) {
+      final p = parseNumberField(text,
+          label: '', max: f == 0 ? maxMealCalories : maxMacroGrams);
+      return p.ok ? p.value : null;
+    }
+
+    /// The form's numbers: the four totals, and every row (rows opened to
+    /// read them).
+    Future<({List<String> totals, List<RowTexts> rows})> formOf(
+            WidgetTester tester) async =>
+        (
+          totals: _totals(tester),
+          rows: [
+            for (var i = 0; i < _rowCount(tester); i++)
+              await () async {
+                final n = await _row(tester, i);
+                return (
+                  name: _text(tester, 'itemName$i'),
+                  calories: n[0],
+                  protein: n[1],
+                  carbs: n[2],
+                  fat: n[3],
+                );
+              }(),
+          ],
+        );
+
+    /// Whether a number of [now] differs from [loaded]: a row's number,
+    /// a row added or removed, or a total's value. A total left blank over
+    /// items reads what it read before once its edit is over (and Save
+    /// ends it), so it is not one.
+    bool changedFrom(({List<String> totals, List<RowTexts> rows}) now,
+        ({List<String> totals, List<RowTexts> rows}) loaded) {
+      if (now.rows.length != loaded.rows.length) return true;
+      for (var i = 0; i < now.rows.length; i++) {
+        if (now.rows[i].numbers != loaded.rows[i].numbers) return true;
+      }
+      final items = now.rows.any((row) => !row.isBlank);
+      for (var f = 0; f < 4; f++) {
+        final text = now.totals[f];
+        if (text.trim().isEmpty && items) continue;
+        final a = valueOf(text, f);
+        final b = valueOf(loaded.totals[f], f);
+        if (a == null || b == null) {
+          if (text != loaded.totals[f]) return true;
+        } else if (a != b) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /// After a Save that went through: what it stored for [meal] (null: a
+    /// new one) is, once a number changed ([changed]), totals that are the
+    /// items' sums (with items), and otherwise the totals as stored
+    /// ([had]); and each total the meal had over 0 is still over 0 unless
+    /// the user touched it ([touched], by field). The meal as saved, to go
+    /// on with.
+    Meal checkSave(FakeDao dao, Meal? meal, List<num> had, Set<int> touched,
+        {required bool changed, required String why}) {
+      final saved = meal == null ? dao.meals.last : dao.byId(meal.id);
+      final a = saved.analysis;
+      if (changed) {
+        if ((a['food_items'] as List? ?? const []).isNotEmpty) {
+          _expectTotalsAreSums(a, reason: why);
+        }
+      } else if (meal != null) {
+        expect(_totalsOf(a), had, reason: '$why: as stored');
+      }
+      final now = _totalsOf(a);
+      for (var f = 0; f < 4; f++) {
+        if (had[f] > 0 && now[f] == 0) {
+          expect(touched, contains(f),
+              reason: '$why: the meal\'s ${fieldNames[f]} ${had[f]} lost, '
+                  'untouched');
+        }
+      }
+      return saved;
+    }
+
+    for (var seed = 1; seed <= 24; seed++) {
+      testWidgets('random edits, seed $seed: stored meals (their items '
+          'lacking totals too) and new ones, names, Add item, Remove, the '
+          'focus moving, refused Saves; nothing throws, the totals are the '
+          'items\' sums once a number changed, a field\'s old text typed '
+          'back restores the form, and every Save stores sums and keeps '
+          'each number the meal had that the user did not touch',
           (tester) async {
         final random = Random(seed);
         String text() => random.nextInt(20) == 0
@@ -2035,101 +2142,297 @@ void main() {
             : numbers[random.nextInt(numbers.length)];
         List<String> keystrokes() =>
             [for (var n = random.nextInt(3); n >= 0; n--) text()];
-        // The sample meal, or a new one.
-        final dao = await _open(tester, meal: seed.isOdd ? _bowl() : null);
-        // A total holds what was typed, not yet the items' sum, until its
-        // edit is over.
-        var typingTotal = false;
-        for (var step = 0; step < 30; step++) {
-          final rows = _rowCount(tester);
-          final what = random.nextInt(10);
-          var did = 'nothing';
-          if (what < 4) {
-            final key = totalKeys[random.nextInt(4)];
-            final typed = keystrokes();
-            did = '$typed typed in $key';
-            await _type(tester, key, typed);
-            typingTotal = true;
-          } else if (what < 7 && rows > 0) {
-            final i = random.nextInt(rows);
-            await openItemRow(tester, i);
-            final key = '${rowKeys[random.nextInt(4)]}$i';
-            final typed = keystrokes();
-            did = '$typed typed in $key';
-            await _type(tester, key, typed);
-            typingTotal = false;
-          } else if (what == 7 && rows < 4) {
-            did = 'Add item';
-            await tester.tap(_key('addItemRow'));
+
+        var dao = FakeDao();
+        Meal? meal;
+        var sequences = 0;
+        var saves = 0;
+        var lackingStarts = 0;
+        // Ten runs of edits, each ending in a Save. A run goes on with the
+        // meal the last one saved now and then; otherwise it starts again
+        // from one of the meals above.
+        for (var run = 0; run < 10; run++) {
+          if (run == 0 || random.nextInt(3) > 0) {
+            dao = FakeDao();
+            final start = starts[random.nextInt(starts.length)]();
+            if (start != null) dao.seed(start);
+            meal = start == null ? null : dao.byId(start.id);
+          }
+          await tester.pumpWidget(const SizedBox());
+          await pumpApp(
+              tester, MealEditorScreen(dao: dao, meal: meal, now: _clock),
+              size: const Size(390, 2400));
+          sequences++;
+          // What the meal had: its stored totals (a new meal, none).
+          final had = <num>[
+            for (final k in const [
+              'total_calories',
+              'total_protein_g',
+              'total_carbs_g',
+              'total_fat_g',
+            ])
+              (meal?.analysis[k] as num?) ?? 0,
+          ];
+          final loaded = await formOf(tester);
+          final asGroup = (
+            calories: loaded.totals[0],
+            protein: loaded.totals[1],
+            carbs: loaded.totals[2],
+            fat: loaded.totals[3],
+          );
+          if (!listEquals(
+              shareLackingTotals(totals: asGroup, rows: loaded.rows),
+              loaded.rows)) {
+            lackingStarts++;
+          }
+          // Which of the meal's numbers the user touched (0 kcal, 1
+          // protein, 2 carbs, 3 fat): typed into one (a total or an
+          // item's), typed a macro (the calories move), typed calories
+          // under half of what they were (the grams scale; a tenth of a
+          // gram may round away), or removed an item.
+          final touched = <int>{};
+          // The number field with the focus, and the most it read since the
+          // focus arrived (an edit goes on while the field keeps it).
+          String? focusKey;
+          num focusWas = 0;
+          // A total holds what was typed, not yet the items' sum, until
+          // its edit is over.
+          var typingTotal = false;
+          var saved = false;
+          var lastTotal = -1;
+
+          /// [typed] typed into the number field [key] of field [f].
+          Future<void> typeInto(String key, int f, List<String> typed) async {
+            await tester.showKeyboard(_key(key));
             await tester.pump();
-            if (random.nextBool()) {
-              did = 'Add item, named';
-              await tester.enterText(_key('itemName$rows'), 'Food $step');
-              await tester.pump();
+            var was = valueOf(_text(tester, key), f) ?? 0;
+            if (key == 'editorCalories') {
+              // Over items, the items scale from their own sum.
+              num sum = 0;
+              for (var i = 0; i < _rowCount(tester); i++) {
+                sum += valueOf(_text(tester, 'itemCal$i'), 0) ?? 0;
+              }
+              was = max(was, sum);
             }
-            typingTotal = false;
-          } else if (what == 8 && rows > 0) {
-            final i = random.nextInt(rows);
-            did = 'Remove row $i';
-            await tapRemoveItem(tester, i);
-            await tester.pump();
-            typingTotal = false;
-          } else if (rows > 0) {
-            final i = random.nextInt(rows);
-            did = 'row $i opened or closed';
-            if (itemRowIsOpen(tester, i)) {
-              await closeItemRow(tester, i);
+            if (focusKey == key) was = max(was, focusWas);
+            focusKey = key;
+            focusWas = was;
+            await _type(tester, key, typed);
+            touched.add(f);
+            if (f != 0) {
+              touched.add(0);
             } else {
-              await openItemRow(tester, i);
+              final v = valueOf(typed.last, 0);
+              if (v != null && was > 0 && v < was / 2) {
+                touched.addAll(const [1, 2, 3]);
+              }
             }
           }
-          final where = 'seed $seed, step $step ($did)';
-          expect(tester.takeException(), isNull, reason: where);
-          // Three times in four the focus leaves the field; otherwise the
-          // keyboard stays up over whatever comes next.
-          if (random.nextInt(4) > 0) {
-            await _leaveField(tester);
+
+          final steps = 3 + random.nextInt(6);
+          for (var step = 0; step < steps && !saved; step++) {
+            final rows = _rowCount(tester);
+            final what = random.nextInt(20);
+            var did = 'nothing';
+            if (what < 6) {
+              final f = lastTotal >= 0 && random.nextBool()
+                  ? lastTotal
+                  : random.nextInt(4);
+              lastTotal = f;
+              final typed = keystrokes();
+              did = '$typed typed in ${totalKeys[f]}';
+              await typeInto(totalKeys[f], f, typed);
+              typingTotal = true;
+            } else if (what < 11 && rows > 0) {
+              final i = random.nextInt(rows);
+              await openItemRow(tester, i);
+              final f = random.nextInt(4);
+              final typed = keystrokes();
+              did = '$typed typed in ${rowKeys[f]}$i';
+              await typeInto('${rowKeys[f]}$i', f, typed);
+              typingTotal = false;
+            } else if (what == 11 && rows > 0) {
+              final blank = [
+                for (var j = 0; j < rows; j++)
+                  if (_text(tester, 'itemName$j').trim().isEmpty) j
+              ];
+              final i = blank.isNotEmpty && random.nextBool()
+                  ? blank[random.nextInt(blank.length)]
+                  : random.nextInt(rows);
+              final name = names[random.nextInt(names.length)];
+              did = 'row $i named "$name"';
+              await tester.enterText(_key('itemName$i'), name);
+              await tester.pump();
+              focusKey = null;
+              typingTotal = false;
+            } else if (what == 12 && rows < 4) {
+              did = 'Add item';
+              await tester.tap(_key('addItemRow'));
+              await tester.pump();
+              if (random.nextBool()) {
+                did = 'Add item, named';
+                await tester.enterText(_key('itemName$rows'), 'Food $step');
+                await tester.pump();
+                focusKey = null;
+                typingTotal = false;
+              }
+            } else if (what == 13 && rows > 0) {
+              final i = random.nextInt(rows);
+              did = 'Remove row $i';
+              // What the items left hold once the totals they lack are
+              // shared (the rule alone says): a total none of them holds
+              // goes with the row.
+              final form = await formOf(tester);
+              final shared = shareLackingTotals(
+                  totals: (
+                    calories: form.totals[0],
+                    protein: form.totals[1],
+                    carbs: form.totals[2],
+                    fat: form.totals[3],
+                  ),
+                  rows: form.rows);
+              for (var f = 0; f < 4; f++) {
+                num left = 0;
+                for (var j = 0; j < shared.length; j++) {
+                  if (j == i) continue;
+                  left += valueOf(shared[j][LinkField.values[f]], f) ?? 0;
+                }
+                if (left == 0) touched.add(f);
+              }
+              await tapRemoveItem(tester, i);
+              await tester.pump();
+            } else if (what == 14 && rows > 0) {
+              final i = random.nextInt(rows);
+              did = 'row $i opened or closed';
+              if (itemRowIsOpen(tester, i)) {
+                await closeItemRow(tester, i);
+              } else {
+                await openItemRow(tester, i);
+              }
+            } else if (what == 15) {
+              // The focus moves, and nothing is typed.
+              final roll = random.nextInt(4);
+              var key = totalKeys[random.nextInt(4)];
+              if (roll == 0) {
+                key = 'editorDescription';
+              } else if (roll == 1 && rows > 0) {
+                key = 'itemCal${random.nextInt(rows)}';
+              }
+              did = '$key focused';
+              await tester.showKeyboard(_key(key));
+              await tester.pump();
+              if (key != focusKey) {
+                focusKey = null;
+                typingTotal = false;
+              }
+            } else if (what == 16) {
+              // Save refused for the description; the focus stays.
+              did = 'Save refused (description)';
+              final desc = _field(tester, 'editorDescription').controller!;
+              final was = desc.text;
+              final writes = dao.fieldUpdates.length + dao.saved.length;
+              desc.text = 'x' * 301;
+              await tester.pump();
+              await _save(tester);
+              expect(_key('editorErrors'), findsOneWidget, reason: did);
+              expect(dao.fieldUpdates.length + dao.saved.length, writes,
+                  reason: did);
+              desc.text = was;
+              await tester.pump();
+            } else if (what >= 17) {
+              // Save, wherever the keyboard is: refused while a number
+              // is one the form refuses.
+              did = 'Save';
+              final writes = dao.fieldUpdates.length + dao.saved.length;
+              final now = await formOf(tester);
+              await _save(tester);
+              saved = dao.fieldUpdates.length + dao.saved.length > writes;
+              if (saved) {
+                saves++;
+                meal = checkSave(dao, meal, had, touched,
+                    changed: changedFrom(now, loaded),
+                    why: 'seed $seed, run $run, step $step');
+              }
+            }
+            final where = 'seed $seed, run $run, step $step ($did)';
             expect(tester.takeException(), isNull, reason: where);
+            if (saved) break;
+            // Twice in three the focus leaves the field; otherwise the
+            // keyboard stays up over whatever comes next.
+            if (random.nextInt(3) > 0) {
+              await _leaveField(tester);
+              expect(tester.takeException(), isNull, reason: where);
+              typingTotal = false;
+              focusKey = null;
+            }
+            if (!typingTotal && changedFrom(await formOf(tester), loaded)) {
+              await _expectTotalsShowSums(tester, where);
+            }
+
+            // Now and then, there and back in one field: whatever is typed
+            // into it, its old text typed again restores the whole form.
+            if (random.nextInt(4) > 0) continue;
+            await _leaveField(tester);
             typingTotal = false;
+            focusKey = null;
+            final count = _rowCount(tester);
+            final inRow = count > 0 && random.nextBool();
+            var key = totalKeys[random.nextInt(4)];
+            if (inRow) {
+              final i = random.nextInt(count);
+              await openItemRow(tester, i);
+              key = '${rowKeys[random.nextInt(4)]}$i';
+            }
+            await tester.showKeyboard(_key(key));
+            await tester.pump();
+            final before = await _formTexts(tester, totals: true);
+            final old = _text(tester, key);
+            final typed = keystrokes();
+            await _type(tester, key, [...typed, old]);
+            expect(tester.takeException(), isNull, reason: where);
+            expect(await _formTexts(tester, totals: true), before,
+                reason: '$where, then $typed and "$old" again typed in $key');
+            await _leaveField(tester);
           }
-          if (!typingTotal) await _expectTotalsShowSums(tester, where);
+          if (saved) continue;
 
-          // Now and then, there and back in one field: whatever is typed
-          // into it, its old text typed again restores every field the
-          // edit could have moved (the row's own; for a total, the totals
-          // and every row).
-          if (random.nextInt(3) > 0) continue;
-          await _leaveField(tester);
-          typingTotal = false;
-          final count = _rowCount(tester);
-          final inRow = count > 0 && random.nextBool();
-          var key = totalKeys[random.nextInt(4)];
-          if (inRow) {
-            final i = random.nextInt(count);
-            await openItemRow(tester, i);
-            key = '${rowKeys[random.nextInt(4)]}$i';
+          // The run ends in a Save, wherever the keyboard is. Refused for
+          // a number the form refuses, the user types over it and saves.
+          final why = 'seed $seed, run $run, end';
+          var now = await formOf(tester);
+          var writes = dao.fieldUpdates.length + dao.saved.length;
+          await _save(tester);
+          if (dao.fieldUpdates.length + dao.saved.length == writes) {
+            expect(_key('editorErrors'), findsOneWidget, reason: why);
+            final fix = [
+              for (var f = 0; f < 4; f++) (totalKeys[f], f),
+              for (var i = 0; i < _rowCount(tester); i++)
+                for (var f = 0; f < 4; f++) ('${rowKeys[f]}$i', f),
+            ];
+            for (final (key, f) in fix) {
+              if (key.startsWith('item')) {
+                await openItemRow(tester, int.parse(key.substring(
+                    key.indexOf(RegExp(r'\d')))));
+              }
+              final t = _text(tester, key);
+              if (t.trim().isNotEmpty && valueOf(t, f) == null) {
+                await typeInto(key, f, ['1']);
+              }
+            }
+            now = await formOf(tester);
+            writes = dao.fieldUpdates.length + dao.saved.length;
+            await _save(tester);
           }
-          await tester.showKeyboard(_key(key));
-          await tester.pump();
-          final before = await _formTexts(tester, totals: !inRow);
-          final old = _text(tester, key);
-          final typed = keystrokes();
-          await _type(tester, key, [...typed, old]);
-          expect(tester.takeException(), isNull, reason: where);
-          expect(await _formTexts(tester, totals: !inRow), before,
-              reason: '$where, then $typed and "$old" again typed in $key');
+          expect(tester.takeException(), isNull, reason: why);
+          expect(dao.fieldUpdates.length + dao.saved.length, writes + 1,
+              reason: '$why: the Save went through');
+          saves++;
+          meal = checkSave(dao, meal, had, touched,
+              changed: changedFrom(now, loaded), why: why);
         }
-
-        // Save, wherever the keyboard is: unless a number stops it, what
-        // is stored for a meal with items is totals that are their sums.
-        await _save(tester);
-        expect(tester.takeException(), isNull);
-        if (_key('editorErrors').evaluate().isNotEmpty) return;
-        final stored =
-            seed.isOdd ? _saved(dao) : dao.saved.single.analysis;
-        if ((stored['food_items'] as List).isNotEmpty) {
-          _expectTotalsAreSums(stored, reason: 'seed $seed, saved');
-        }
+        printOnFailure('sequences $sequences, saves $saves, '
+            'lacking at the start $lackingStarts');
+        expect(saves, sequences);
       });
     }
   });
