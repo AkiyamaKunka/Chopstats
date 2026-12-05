@@ -29,8 +29,10 @@ Map<String, dynamic> _item(String name, num kcal, num p, num c, num f) => {
       'fat_g': f,
     };
 
+const _bowl = 'Chicken rice bowl with broccoli';
+
 /// A meal of [items] foods: with eight, taller than a phone's screen.
-Meal _meal({int items = 2}) => Meal(
+Meal _meal({int items = 2, String description = _bowl}) => Meal(
       id: 1,
       date: '2026-12-04',
       time: '10:04 AM',
@@ -39,7 +41,7 @@ Meal _meal({int items = 2}) => Meal(
       imageHash: 'h1',
       analysis: {
         'is_food': true,
-        'meal_description': 'Chicken rice bowl with broccoli',
+        'meal_description': description,
         'total_calories': 382 + 50 * items,
         'total_protein_g': 48 + items,
         'total_carbs_g': 41 + 5 * items,
@@ -63,8 +65,9 @@ Future<void> _open(
   Locale locale = const Locale('en'),
   double scale = 1.0,
   EdgeInsets padding = EdgeInsets.zero,
+  String description = _bowl,
 }) async {
-  final dao = FakeDao()..seed(_meal(items: items));
+  final dao = FakeDao()..seed(_meal(items: items, description: description));
   await pumpApp(
     tester,
     MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
@@ -288,5 +291,62 @@ void main() {
     await tester.pumpAndSettle();
     expectClear(tester, 'itemName5', phone,
         inset: keyboard, when: 'keyboard up');
+  });
+
+  // The fields at the top of the form ask for the same room. A small phone
+  // at 2.00x, with its keyboard up, has under 300 pt between the app bar
+  // and Save: the total Calories then lies under the keyboard.
+  testWidgets('at 2.00x on a small phone the total Calories clears Save',
+      (tester) async {
+    const keys = 260.0;
+    await _open(tester, scale: 2.0, size: small);
+    await tester.showKeyboard(_key('editorCalories'));
+    await tester.pumpAndSettle();
+    final before = _rect(tester, 'editorCalories');
+    tester.view.viewInsets = const FakeViewPadding(bottom: keys);
+    await tester.pumpAndSettle();
+    expect(before.bottom, greaterThan(_rect(tester, 'saveMealButton').top),
+        reason: 'left where it was, Calories would be under Save');
+    expectClear(tester, 'editorCalories', small,
+        inset: keys, when: 'keyboard up');
+  });
+
+  // A description of eight lines is taller than that room, so its first
+  // lines go under the app bar. The focus puts the caret at its end: the
+  // line being typed shows whole, and the field ends above Save.
+  testWidgets('at 2.00x on a small phone a long description ends above Save',
+      (tester) async {
+    const keys = 260.0;
+    await _open(tester,
+        scale: 2.0,
+        size: small,
+        description: 'Grilled chicken over steamed rice with broccoli, a '
+            'fried egg, pickled radish and a spoon of chili oil on the '
+            'side, from the canteen');
+    final before = _rect(tester, 'editorDescription');
+    await tester.showKeyboard(_key('editorDescription'));
+    tester.view.viewInsets = const FakeViewPadding(bottom: keys);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final save = _rect(tester, 'saveMealButton');
+    expect(save.bottom, lessThanOrEqualTo(small.height - keys + 0.01),
+        reason: 'Save floats over the keyboard');
+    expect(before.bottom, greaterThan(save.top),
+        reason: 'left where it was, the description would end under Save');
+    final field = _rect(tester, 'editorDescription');
+    expect(field.bottom, lessThanOrEqualTo(save.top + 0.01),
+        reason: 'Save covers the end of the description ($field under $save)');
+    // The caret's line, the last one.
+    final text = tester.state<EditableTextState>(find.descendant(
+        of: _key('editorDescription'), matching: find.byType(EditableText)));
+    final caret = text.renderEditable.getLocalRectForCaret(
+        TextPosition(offset: text.textEditingValue.text.length));
+    final line = MatrixUtils.transformRect(
+        text.renderEditable.getTransformTo(null), caret);
+    expect(line.top,
+        greaterThanOrEqualTo(tester.getRect(find.byType(AppBar)).bottom),
+        reason: 'the line being typed is under the app bar');
+    expect(line.bottom, lessThan(save.top),
+        reason: 'the line being typed is under Save');
   });
 }
