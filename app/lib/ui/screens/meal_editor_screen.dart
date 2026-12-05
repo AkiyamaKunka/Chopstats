@@ -252,8 +252,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// The number field being edited, with what its group held when the edit
   /// began (design R4): every keystroke is worked out from that, never
   /// from the keystroke before. From the focus arriving in the field
-  /// ([_numberFocus]) until it leaves. Null while no number field has the
-  /// focus: nothing links then.
+  /// ([_numberFocus]) until it leaves, or until it arrives in another
+  /// number field: a field taken off the page with the focus in it (its
+  /// row closed, or the form's cards changing above it) is gone before it
+  /// can say the focus left, and nothing can be typed into it any more.
+  /// Null before the first edit: nothing links without one.
   _LinkEdit? _linkEdit;
 
   /// A keystroke in a total is writing the items ([_numberTyped]): the
@@ -768,9 +771,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// totals are the only source of truth.
   ///
   /// Not while a total's own keystroke writes the items ([_linkingTotals]):
-  /// that keystroke writes the other totals itself. When this changes the
-  /// totals under an edit of one of them (the keyboard stays up over Add
-  /// item and Remove), the edit starts again from the new numbers
+  /// that keystroke writes the other totals itself. Add item and Remove,
+  /// which run this while a total may still have the focus (the keyboard
+  /// stays up over them), start that total's edit again afterwards
   /// ([_renewLinkEdit]).
   void _recomputeTotalsFromItems({bool afterRemoval = false}) {
     if (_linkingTotals) return;
@@ -792,17 +795,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _plain(t.fat.clamp(0, maxMacroGrams)),
     ];
     final ctrls = [_cal, _pro, _carb, _fat];
-    var wrote = false;
     for (var i = 0; i < ctrls.length; i++) {
       // Assign only on CHANGE: an unconditional write would move the
       // caret and re-enter through the controller's own listener.
-      if (ctrls[i].text != next[i]) {
-        ctrls[i].text = next[i];
-        wrote = true;
-      }
+      if (ctrls[i].text != next[i]) ctrls[i].text = next[i];
     }
-    final edit = _linkEdit;
-    if (wrote && edit != null && edit.row == null) _renewLinkEdit();
   }
 
   // ── Linked numbers (design R1-R5; the rules are ui/meal_link_logic.dart) ──
@@ -846,8 +843,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
 
   /// The number [field] of [row] (null: of the totals) gained or lost the
   /// focus. Gained: its edit begins, and whatever edit was under way is
-  /// over (the two notices of one move come in either order). Lost: its
-  /// edit is over.
+  /// over. (The two notices of one move come in either order, and a field
+  /// taken off the page with the focus in it sends none.) Lost: its edit
+  /// is over.
   void _numberFocus(_ItemFields? row, LinkField field, bool focused) {
     if (!mounted) return;
     if (focused) {
@@ -945,26 +943,26 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
   }
 
-  /// What [_endLinkEdit] puts right in the totals, for a total that keeps
-  /// the focus: Save, Correct with AI, Add item and Remove do not take it
-  /// from a field on a phone, and each reads the form ([_harvest]). When
-  /// that changed a total, the edit begins again from what the form shows
-  /// now; otherwise it goes on from its own baseline.
+  /// [_endLinkEdit] for a total that keeps the focus: Save, Correct with
+  /// AI, Add item and Remove do not take it from a field on a phone, and
+  /// each reads the form ([_harvest]). The edit ends as it would on leaving
+  /// the field, so the totals are put right, and a new one begins from
+  /// what the form shows now. (A total the editor rewrote under the caret
+  /// has it at its end: the text field's own rule.)
   void _settleLinkEdit() {
     final edit = _linkEdit;
     if (edit == null || edit.row != null) return;
-    final shown = _totalsTexts;
     _endLinkEdit();
-    _linkEdit = _totalsTexts == shown ? edit : _newLinkEdit(null, edit.field);
+    _linkEdit = _newLinkEdit(null, edit.field);
   }
 
   /// One of the editor's own writes changed what the form shows (design
-  /// R4): a newer meal or a note's answer shown, Undo, Add item, Remove,
-  /// the totals following the items. An edit of a total under way begins
-  /// again from the numbers and the rows shown now, so the next keystroke
-  /// is never worked out from the ones the write replaced. An edit in a
-  /// row goes on (none of these writes a row that stays), unless the row
-  /// is gone: then it is over.
+  /// R4): a newer meal or a note's answer shown, Undo, Add item, Remove
+  /// (with the totals following the items). An edit of a total under way
+  /// begins again from the numbers and the rows shown now, so the next
+  /// keystroke is never worked out from the ones the write replaced. An
+  /// edit in a row goes on (none of these writes a row that stays),
+  /// unless the row is gone: then it is over.
   void _renewLinkEdit() {
     final edit = _linkEdit;
     if (edit == null) return;
@@ -2524,10 +2522,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // The whole point of the report: removing a row must move the total —
     // including the last row, whose sum is zero.
     _recomputeTotalsFromItems(afterRemoval: true);
-    // With no row left the totals are typed by hand again, and the zeros
-    // the removal wrote are empty fields: what is typed into them is the
-    // user's (the empty-field rule), as on a new meal.
-    if (_draft.items.isEmpty) {
+    // With no item left (a row with nothing in it is not one) the totals
+    // are typed by hand again, and the zeros the removal wrote are empty
+    // fields: what is typed into them is the user's (the empty-field
+    // rule), as on a new meal.
+    if (_draft.items.every((it) => it.isBlank)) {
       _totalsFlags = LinkFlags.fromTexts(_totalsTexts);
     }
     // An edit in the removed row is over; one of a total begins again
@@ -2563,21 +2562,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// row itself, as [_removeItem] is; a row already gone changes nothing.
   /// Nothing the row holds changes, and the form may be locked: it is only
   /// what the page shows.
-  ///
-  /// Closing a row takes its protein, carbs and fat fields off the page.
-  /// One of them being edited loses the focus without saying so (it is
-  /// gone before it could): its edit ends here.
   void _toggleRow(MealItemDraft item) {
-    final i = _draft.items.indexOf(item);
-    if (i < 0) return;
-    final edit = _linkEdit;
-    if (_openRows.contains(item) &&
-        edit != null &&
-        i < _itemCtrls.length &&
-        identical(edit.row, _itemCtrls[i]) &&
-        edit.field != LinkField.calories) {
-      _endLinkEdit();
-    }
+    if (!_draft.items.contains(item)) return;
     setState(() {
       if (!_openRows.remove(item)) _openRows.add(item);
     });
@@ -2976,7 +2962,8 @@ class _NumberField extends StatefulWidget {
 
   /// The field gained the focus (true) or lost it (false); once for each
   /// change. A field taken off the page while it has the focus (its row
-  /// closed or removed) is gone before it could say so.
+  /// closed or removed, the form's cards changing above it) is gone before
+  /// it could say so.
   final ValueChanged<bool>? onFocusChange;
 
   @override

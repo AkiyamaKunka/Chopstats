@@ -102,6 +102,41 @@ void main() {
         reason: 'one kcal fix must not put the uneaten half\'s macros back');
   });
 
+  testWidgets('a total typed on a meal halved by a leftover photo scales '
+      'the eaten part of every item', (tester) async {
+    final phone = await Phone.boot(DateTime(2026, 11, 10, 12, 0));
+    addTearDown(phone.shutDown);
+    await pumpApp(tester, phone);
+    final id = await _halvedMeal(phone, tester, _half);
+
+    await _open(tester, phone, id);
+    expect(_field(tester, 'editorCalories'), '500');
+    // 500 → 550 kcal: the rice's eaten 300 kcal and 10 / 40 / 10 g and the
+    // chicken's 200 kcal and 10 / 20 / 10 g all scale by 550 / 500.
+    await tester.enterText(find.byKey(const Key('editorCalories')), '550');
+    await tester.pumpAndSettle();
+    await _save(tester);
+
+    final a = await phone.analysis(id);
+    expect(a['total_calories'], 550);
+    expect(_macros(a), [22, 66, 22],
+        reason: 'the eaten half scaled; the whole plate\'s would be 44 / 132 '
+            '/ 44');
+    expect([
+      for (final item in a['food_items'] as List)
+        [
+          item['estimated_calories'],
+          item['protein_g'],
+          item['carbs_g'],
+          item['fat_g'],
+        ],
+    ], [
+      [330, 11, 44, 11],
+      [220, 11, 22, 11],
+    ]);
+    expect(a['leftover'], isA<Map>(), reason: 'the deduction is still noted');
+  });
+
   testWidgets('Add item alone, or a removed row, keeps the eaten macros',
       (tester) async {
     final phone = await Phone.boot(DateTime(2026, 11, 10, 12, 0));
