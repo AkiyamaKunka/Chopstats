@@ -42,6 +42,11 @@
 ///     number on it: it is saved with no usual-foods mark while its numbers
 ///     are the AI's, and gains one once the user's differ. Rows the note did
 ///     not concern stay exactly as they were.
+///   - a row whose numbers changed only because the editor gave it a share
+///     of totals the items lacked ([MealItemDraft.shared]: Add item,
+///     Remove, another row's edit) is saved with those numbers, so the
+///     totals are the items' sums, and otherwise as it was: every key, its
+///     mark as it was, no mark for the share.
 ///   - the notes kept on the meal (`user_notes`, core/meal_correction.dart)
 ///     survive every save through the base merge; a save writes them only
 ///     when the user changed them ([MealDraft.toAnalysis] `notes`): the
@@ -145,6 +150,9 @@ String normalizeTypedNumber(String t) {
   return s.replaceFirst(',', '.');
 }
 
+/// The four number texts of an item row: calories, protein, carbs, fat.
+typedef ItemNumbers = (String, String, String, String);
+
 /// A food item row in the editor.
 class MealItemDraft {
   MealItemDraft({
@@ -157,7 +165,9 @@ class MealItemDraft {
         _seed = null,
         _loaded = null,
         _macroScale = null,
-        noteBefore = const {};
+        noteBefore = const {} {
+    _start = numbers;
+  }
 
   /// A row a note set ([MealDraft.withCorrection]): [item]'s name and
   /// numbers, which are the AI's — [_seed] holds them, so the row is the
@@ -173,7 +183,9 @@ class MealItemDraft {
         stored = null,
         _seed = List<num>.unmodifiable(item.numbers),
         _loaded = null,
-        _macroScale = null;
+        _macroScale = null {
+    _start = numbers;
+  }
 
   MealItemDraft._copyOf(MealItemDraft o)
       : name = o.name,
@@ -185,11 +197,15 @@ class MealItemDraft {
         _seed = o._seed,
         _loaded = o._loaded,
         _macroScale = o._macroScale,
-        noteBefore = o.noteBefore;
+        noteBefore = o.noteBefore,
+        shared = o.shared {
+    _start = o._start;
+  }
 
   /// This row as it is now, apart: the same fields, the same stored row,
-  /// seed, loaded texts and leftover share, so a copy of an untouched row
-  /// is still untouched.
+  /// seed, loaded texts, numbers it was made with, share and leftover
+  /// share, so a copy of an untouched row is still untouched, and one of a
+  /// row that holds a share still holds it.
   MealItemDraft copy() => MealItemDraft._copyOf(this);
 
   /// The first row "Add item" adds to a stored meal with no rows
@@ -205,7 +221,9 @@ class MealItemDraft {
         stored = null,
         _loaded = null,
         _macroScale = null,
-        noteBefore = const {};
+        noteBefore = const {} {
+    _start = numbers;
+  }
 
   MealItemDraft._fromStored(Map<String, dynamic> m, [this._macroScale])
       : name = (m['name'] ?? '').toString(),
@@ -218,6 +236,7 @@ class MealItemDraft {
         _loaded = null,
         noteBefore = const {} {
     _loaded = (name, calories, protein, carbs, fat);
+    _start = numbers;
   }
 
   String name;
@@ -238,6 +257,33 @@ class MealItemDraft {
 
   /// The five field texts as loaded, to tell an untouched row.
   (String, String, String, String, String)? _loaded;
+
+  /// The four number texts the row was made with: as loaded, as a note or
+  /// Add item set them, or blank.
+  late ItemNumbers _start;
+
+  /// The four number texts the editor last wrote into this row as its
+  /// share of totals the items lacked (Add item, Remove, another row's
+  /// edit, a total's edit that changed nothing else in it), while the row
+  /// held numbers that were not the user's: those it was made with, or an
+  /// earlier share (design P5: a share is the editor's write, never the
+  /// user's number). Null otherwise. While the row still holds exactly
+  /// these numbers, Save treats it as holding the ones it was made with
+  /// ([toStoredMap]). The editor keeps it.
+  ItemNumbers? shared;
+
+  /// The four number texts as they are now.
+  ItemNumbers get numbers => (calories, protein, carbs, fat);
+
+  /// The four number texts the row was made with ([_start]).
+  ItemNumbers get startNumbers => _start;
+
+  /// The row holds a share of totals the items lacked, and nothing of the
+  /// user's ([shared]).
+  bool get holdsShareOnly {
+    final share = shared;
+    return share != null && numbers == share && numbers != _start;
+  }
 
   /// The notes that set this row, by their step in the editor
   /// ([MealDraft.withCorrection]): each with the row's five field texts
@@ -331,7 +377,36 @@ class MealItemDraft {
   /// `user {set: true, at: typedAt, n, qty: 1}` when it taught that way
   /// (qty 1, not published, at least [kUsualMinKcal] kcal), so a save
   /// with the numbers as typed keeps them the user's.
+  ///
+  /// A row that holds a share of totals the items lacked and nothing of
+  /// the user's ([holdsShareOnly]: the editor wrote it, design P5) is
+  /// saved exactly as it would be with the numbers it was made with, then
+  /// with its four numbers written over: every key, its `user` mark as it
+  /// was (or the one [typedAt] gives the numbers as typed), and no mark
+  /// for the share. So the meal's totals are its items' sums, and the
+  /// share never becomes the user's numbers: a mark it keeps names the
+  /// numbers it was made with, and is void while the row holds the share
+  /// ([usualMarkValid]).
   Map<String, dynamic> toStoredMap([DateTime? now, String? typedAt]) {
+    if (holdsShareOnly) {
+      final made = copy()
+        ..calories = _start.$1
+        ..protein = _start.$2
+        ..carbs = _start.$3
+        ..fat = _start.$4
+        ..shared = null;
+      final out = made.toStoredMap(now, typedAt);
+      final share = toMap();
+      for (final key in const [
+        'estimated_calories',
+        'protein_g',
+        'carbs_g',
+        'fat_g',
+      ]) {
+        out[key] = share[key];
+      }
+      return out;
+    }
     final src = stored;
     if (src != null && untouched) {
       final out = {
@@ -588,15 +663,19 @@ class MealDraft {
   /// hand-typed meal; on a loaded meal only once one of its numbers
   /// differs from the totals the meal was loaded with, which are the AI's
   /// (or the stored meal's), never typed in this session.
-  MealItemDraft addItem() {
+  ///
+  /// [seed]: the totals the first row takes instead of the draft's (the
+  /// editor's, when a total's edit is under way: the totals it began
+  /// from).
+  MealItemDraft addItem({ItemNumbers? seed}) {
     final loaded = _loadedTotals;
+    final (c, p, cb, f) = seed ?? (calories, protein, carbs, fat);
     final it = items.isNotEmpty
         ? MealItemDraft()
         : loaded != null
             ? MealItemDraft._seeded(loaded,
-                calories: calories, protein: protein, carbs: carbs, fat: fat)
-            : MealItemDraft(
-                calories: calories, protein: protein, carbs: carbs, fat: fat);
+                calories: c, protein: p, carbs: cb, fat: f)
+            : MealItemDraft(calories: c, protein: p, carbs: cb, fat: f);
     items.add(it);
     return it;
   }
