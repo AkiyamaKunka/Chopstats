@@ -339,7 +339,18 @@ GroupLink linkGroup({
 ///     goes back to its baseline text. The same when the typed value
 ///     equals that total's baseline value, even when the stored total
 ///     differed from the items' sum. When the typed value equals the
-///     items' baseline sum, the items stay as they are.
+///     items' baseline sum, the items stay as they are (apart from the
+///     totals they lack, below).
+///
+/// A total the items lack is shared between them first
+/// ([shareLackingTotals]): one that holds a number over 0 while every item
+/// holds blank or 0 there, as a meal stored by hand in an older version or
+/// by a provider that gives each item's calories only can be. The edit
+/// makes the totals the items' sums, so without that its number was lost
+/// at the first total edit. The rules above then read each item as
+/// holding its share, exactly: a total edit gives what it would give had
+/// the items held those numbers all along, rounded once. A share that is
+/// scaled with the calories still adds up to the scaled total at 0.1 g.
 ///
 /// The empty-field rule over items. The edit is a statement about the whole
 /// meal, so the items' own flags never hold it back; the totals' [flags]
@@ -382,6 +393,39 @@ TotalsLink linkTotals({
         flags: flags,
         rowFlags: List<LinkFlags>.of(rowFlags),
       ),
+    );
+
+/// [rows] (every row, in screen order) with each total of [totals] that
+/// the items lack shared between them, as an edit of a total over items
+/// does before anything else ([linkTotals]). The items are the rows that
+/// are not blank.
+///
+/// The items lack a total that holds a number over 0 while every item
+/// holds blank or 0 there (a field that is not a number counts as 0, as it
+/// does in the sums). Such a total is shared between the items whose own
+/// text there is a number or blank:
+///   - the calories in equal parts;
+///   - protein, carbs or fat in proportion to the items' calories (the
+///     shared ones when the calories were lacking too), in equal parts
+///     when no item has calories.
+/// What is written looks like the form's numbers (whole kcal, grams to
+/// 0.1) and adds up to the total exactly (rounded when it has more
+/// decimals): each share is rounded down, and what is left goes to the
+/// largest remainders, the earlier row first when equal. A share of 0
+/// leaves the item's text as it was. Every other field, a blank row and a
+/// total the items already hold come back as given, byte for byte.
+List<RowTexts> shareLackingTotals({
+  required GroupTexts totals,
+  required List<RowTexts> rows,
+}) =>
+    _orUnchanged(
+      () {
+        final next = List<RowTexts>.of(rows);
+        final items = _itemsOf(rows);
+        if (items.isNotEmpty) _Items(totals, rows, items).writeShares(next);
+        return next;
+      },
+      () => List<RowTexts>.of(rows),
     );
 
 // ── The rules ──
@@ -481,14 +525,17 @@ GroupLink _linkGroup(
   );
 }
 
+/// The places in [rows] of the items: the rows that are not blank.
+List<int> _itemsOf(List<RowTexts> rows) => [
+      for (var i = 0; i < rows.length; i++)
+        if (!rows[i].isBlank) i
+    ];
+
 TotalsLink _linkTotals(GroupTexts totals, List<RowTexts> rows, LinkFlags flags,
     List<LinkFlags> rowFlags, LinkField field, String typed) {
   final next = List<RowTexts>.of(rows);
   final nextFlags = _flagsOfRows(rows, rowFlags);
-  final items = [
-    for (var i = 0; i < rows.length; i++)
-      if (!rows[i].isBlank) i
-  ];
+  final items = _itemsOf(rows);
   if (items.isEmpty) {
     final group = _linkGroup(totals, flags, field, typed);
     return (
@@ -508,10 +555,14 @@ TotalsLink _linkTotals(GroupTexts totals, List<RowTexts> rows, LinkFlags flags,
   if (now == null || now == _read(totals[field], field).value) {
     return (totals: asTyped, rows: next, flags: after, rowFlags: nextFlags);
   }
+  // The totals the items lack go to the items first, so the totals, the
+  // items' sums from here on, keep them; the edit reads the items as
+  // holding those shares, and writes over the shares it changes.
+  final base = _Items(totals, rows, items)..writeShares(next);
   if (field == LinkField.calories) {
-    _shareCalories(next, items, now, flags);
+    _shareCalories(base, next, now, flags);
   } else {
-    _shareMacro(next, items, field, now, flags);
+    _shareMacro(base, next, field, now, flags);
   }
   // A number written into a row's field that was empty takes the total's
   // flag for that field: calories the user's total gave an item are the
@@ -530,71 +581,176 @@ TotalsLink _linkTotals(GroupTexts totals, List<RowTexts> rows, LinkFlags flags,
   return (totals: shown, rows: next, flags: after, rowFlags: nextFlags);
 }
 
-/// [typed] kcal over the items [items] of [rows]: their kcal, and the
-/// protein, carbs and fat that scale with them ([flags], the totals', can
-/// keep a macro out: [_caloriesScale]).
+/// The items of a meal as an edit of a total over them reads them: each
+/// field's text as the form reads it ([_read]), except where they lack a
+/// total ([shareLackingTotals]). There each item that takes a share holds
+/// it, exactly: what the edit works out from it is rounded once, when it
+/// is written.
+class _Items {
+  /// [rows] as they were when the edit began, [items] the places of the
+  /// items among them, [totals] the totals then.
+  _Items(GroupTexts totals, this.rows, this.items)
+      : _read0 = [
+          for (final i in items)
+            [for (final f in LinkField.values) _read(rows[i][f], f)]
+        ] {
+    _values = [for (final r in _read0) List<_Read>.of(r)];
+    // The calories first: protein, carbs and fat are shared in proportion
+    // to them, the shared ones included.
+    for (final f in LinkField.values) {
+      final total = _read(totals[f], f).value;
+      if (total == null || total.isZero) continue;
+      if (_read0.any((r) => !r[f.index].orZero.isZero)) continue;
+      final takers = [
+        for (var j = 0; j < items.length; j++)
+          if (!_read0[j][f.index].invalid) j
+      ];
+      if (takers.isEmpty) continue;
+      var weights = [
+        for (final j in takers)
+          f == LinkField.calories
+              ? _Q.whole(1)
+              : _values[j][LinkField.calories.index].orZero
+      ];
+      if (weights.every((w) => w.isZero)) {
+        weights = [for (final _ in takers) _Q.whole(1)];
+      }
+      var all = _Q.zero;
+      for (final w in weights) {
+        all += w;
+      }
+      for (var k = 0; k < takers.length; k++) {
+        _values[takers[k]][f.index] = _Read(total * weights[k] / all);
+      }
+      _lacking[f] = takers;
+    }
+  }
+
+  /// Every row when the edit began, and the places of the items.
+  final List<RowTexts> rows;
+  final List<int> items;
+
+  /// Each item's four fields as their texts read ([_read0]), and as the
+  /// edit reads them, shares included ([_values]); by item, then field.
+  final List<List<_Read>> _read0;
+  late final List<List<_Read>> _values;
+
+  /// The totals the items lack, with the items (by their place in
+  /// [items]) that take a share of each.
+  final Map<LinkField, List<int>> _lacking = {};
+
+  /// Item [j]'s [field] as the edit reads it.
+  _Read value(int j, LinkField field) => _values[j][field.index];
+
+  /// Whether the items lacked the total [field], now shared between them.
+  bool lacks(LinkField field) => _lacking.containsKey(field);
+
+  /// Writes [units] (whole kcal, tenths of a gram) into item [j]'s [field]
+  /// in [next]: as [_written] writes into the text the field had when the
+  /// edit began, so a value that is what it was keeps that text.
+  void write(List<RowTexts> next, int j, LinkField field, int units) {
+    final i = items[j];
+    next[i] = next[i]._with(
+        field, _written(rows[i][field], _read0[j][field.index], field, units));
+  }
+
+  /// Writes every share of a total the items lack into [next], each total's
+  /// shares adding up to it ([_unitShares]).
+  void writeShares(List<RowTexts> next) {
+    for (final MapEntry(key: field, value: takers) in _lacking.entries) {
+      final units =
+          _unitShares(field, [for (final j in takers) value(j, field).orZero]);
+      for (var k = 0; k < takers.length; k++) {
+        write(next, takers[k], field, units[k]);
+      }
+    }
+  }
+}
+
+/// [exact] values of [field] as the units a link writes (whole kcal, tenths
+/// of a gram), each inside the form's bound, adding up to their rounded
+/// sum: each rounded down, then what is left to the largest remainders
+/// ([_wholeShares]).
+List<int> _unitShares(LinkField field, List<_Q> exact) {
+  final calories = field == LinkField.calories;
+  final scale = calories ? _Q.whole(1) : _Q.ten;
+  final cap = _Q.whole(calories ? _kcalCap : _tenthsCap);
+  return _wholeShares([for (final q in exact) (q * scale).clamp(_Q.zero, cap)]);
+}
+
+/// [typed] kcal over the items of [base], written into [rows]: their kcal,
+/// and the protein, carbs and fat that scale with them ([flags], the
+/// totals', can keep a macro out: [_caloriesScale]).
 void _shareCalories(
-    List<RowTexts> rows, List<int> items, _Q typed, LinkFlags flags) {
+    _Items base, List<RowTexts> rows, _Q typed, LinkFlags flags) {
   const kcalField = LinkField.calories;
-  final kcal = [for (final i in items) _read(rows[i].calories, kcalField)];
+  final count = base.items.length;
+  final kcal = [for (var j = 0; j < count; j++) base.value(j, kcalField)];
   var sum = _Q.zero;
   for (final k in kcal) {
     sum += k.orZero;
   }
   final total = _Q.whole(_units(typed.round(), _kcalCap));
-  void write(int j, int whole) {
-    final i = items[j];
-    rows[i] = rows[i]._with(
-        kcalField, _written(rows[i].calories, kcal[j], kcalField, whole));
-  }
 
   if (sum.isZero) {
     // Nothing to scale from: equal shares, and the grams stay.
     final takers = [
-      for (var j = 0; j < items.length; j++)
+      for (var j = 0; j < count; j++)
         if (!kcal[j].invalid) j
     ];
     final each = _Q.whole(takers.length);
     final shares = _wholeShares([for (final _ in takers) total / each]);
     for (var k = 0; k < takers.length; k++) {
-      write(takers[k], shares[k]);
+      base.write(rows, takers[k], kcalField, shares[k]);
     }
     return;
   }
   // The items already add up to it.
   if (sum == typed) return;
   final takers = [
-    for (var j = 0; j < items.length; j++)
+    for (var j = 0; j < count; j++)
       if (!kcal[j].orZero.isZero) j
   ];
   final shares =
       _wholeShares([for (final j in takers) total * kcal[j].orZero / sum]);
   for (var k = 0; k < takers.length; k++) {
-    write(takers[k], shares[k]);
+    base.write(rows, takers[k], kcalField, shares[k]);
   }
-  for (final i in items) {
-    for (final m in _macros) {
-      if (!_caloriesScale(flags, m)) continue;
-      final grams = _read(rows[i][m], m);
-      final g = grams.value;
+  for (final m in _macros) {
+    if (!_caloriesScale(flags, m)) continue;
+    final scaled = <int>[];
+    final grams = <_Q>[];
+    for (var j = 0; j < count; j++) {
+      final g = base.value(j, m).value;
       if (g == null) continue;
-      final tenths = _units((g * typed / sum * _Q.ten).round(), _tenthsCap);
-      rows[i] = rows[i]._with(m, _written(rows[i][m], grams, m, tenths));
+      scaled.add(j);
+      grams.add(g * typed / sum);
+    }
+    // A total the items lacked: their shares, scaled, still add up to it.
+    final units = base.lacks(m)
+        ? _unitShares(m, grams)
+        : [for (final g in grams) _units((g * _Q.ten).round(), _tenthsCap)];
+    for (var k = 0; k < scaled.length; k++) {
+      base.write(rows, scaled[k], m, units[k]);
     }
   }
 }
 
-/// [typed] grams of [macro] over the items [items] of [rows], and the kcal
-/// each item's own change moves ([flags], the totals', can keep the kcal
-/// out: [_macroMoves], the meal's calories being the items' kcal).
-void _shareMacro(List<RowTexts> rows, List<int> items, LinkField macro,
-    _Q typed, LinkFlags flags) {
-  final grams = [for (final i in items) _read(rows[i][macro], macro)];
+/// [typed] grams of [macro] over the items of [base], written into [rows],
+/// and the kcal each item's own change moves ([flags], the totals', can
+/// keep the kcal out: [_macroMoves], the meal's calories being the items'
+/// kcal).
+void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
+    LinkFlags flags) {
+  const kcalField = LinkField.calories;
+  final count = base.items.length;
+  final grams = [for (var j = 0; j < count; j++) base.value(j, macro)];
+  final kcal = [for (var j = 0; j < count; j++) base.value(j, kcalField)];
   var sum = _Q.zero;
   var kcalSum = _Q.zero;
-  for (var j = 0; j < items.length; j++) {
+  for (var j = 0; j < count; j++) {
     sum += grams[j].orZero;
-    kcalSum += _read(rows[items[j]].calories, LinkField.calories).orZero;
+    kcalSum += kcal[j].orZero;
   }
   final moves = _macroMoves(flags, macro, noCalories: kcalSum.isZero);
   final total = _Q.whole(_units((typed * _Q.ten).round(), _tenthsCap));
@@ -604,13 +760,10 @@ void _shareMacro(List<RowTexts> rows, List<int> items, LinkField macro,
     // Nothing to scale from: in proportion to the items' kcal, equally
     // when none has kcal.
     takers = [
-      for (var j = 0; j < items.length; j++)
+      for (var j = 0; j < count; j++)
         if (!grams[j].invalid) j
     ];
-    weights = [
-      for (final j in takers)
-        _read(rows[items[j]].calories, LinkField.calories).orZero
-    ];
+    weights = [for (final j in takers) kcal[j].orZero];
     if (weights.every((w) => w.isZero)) {
       weights = [for (final _ in takers) _Q.whole(1)];
     }
@@ -618,7 +771,7 @@ void _shareMacro(List<RowTexts> rows, List<int> items, LinkField macro,
     // The items already add up to it.
     if (sum == typed) return;
     takers = [
-      for (var j = 0; j < items.length; j++)
+      for (var j = 0; j < count; j++)
         if (!grams[j].orZero.isZero) j
     ];
     weights = [for (final j in takers) grams[j].orZero];
@@ -630,29 +783,30 @@ void _shareMacro(List<RowTexts> rows, List<int> items, LinkField macro,
   final shares = _wholeShares([for (final w in weights) total * w / all]);
 
   final perGram = _kcalPerGram(macro);
-  final cap = _Q.whole(_kcalCap);
-  final moved = <int>[];
-  final exact = <_Q>[];
+  final changes = <int, _Q>{};
   for (var k = 0; k < takers.length; k++) {
     final j = takers[k];
-    final i = items[j];
     final change = _unitsValue(macro, shares[k]) - grams[j].orZero;
     if (change.isZero) continue;
-    rows[i] = rows[i]._with(macro, _unitsText(macro, shares[k]));
-    if (!moves) continue;
-    final kcal = _read(rows[i].calories, LinkField.calories);
-    if (kcal.invalid) continue;
-    moved.add(i);
-    exact.add((kcal.orZero + change * perGram).clamp(_Q.zero, cap));
+    base.write(rows, j, macro, shares[k]);
+    if (moves && !kcal[j].invalid) changes[j] = change;
   }
-  final whole = _wholeShares(exact);
+  // Each item's kcal moves by its own change; they are whole and add up to
+  // the rounded sum. Calories the items lacked are written in every item
+  // (their shares), so all of them round together.
+  final moved = base.lacks(kcalField)
+      ? [
+          for (var j = 0; j < count; j++)
+            if (!kcal[j].invalid) j
+        ]
+      : changes.keys.toList();
+  final cap = _Q.whole(_kcalCap);
+  final whole = _wholeShares([
+    for (final j in moved)
+      (kcal[j].orZero + (changes[j] ?? _Q.zero) * perGram).clamp(_Q.zero, cap)
+  ]);
   for (var k = 0; k < moved.length; k++) {
-    final i = moved[k];
-    final was = rows[i].calories;
-    rows[i] = rows[i]._with(
-        LinkField.calories,
-        _written(
-            was, _read(was, LinkField.calories), LinkField.calories, whole[k]));
+    base.write(rows, moved[k], kcalField, whole[k]);
   }
 }
 

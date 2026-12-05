@@ -179,6 +179,17 @@ int tenthsOf(String text, LinkField field) =>
 /// [n] ÷ [d] as a whole number, a half going up ([n] at least 0).
 int half(int n, int d) => (2 * n + d) ~/ (2 * d);
 
+/// The totals of [totals] that the items of [rows] lack: a number over 0
+/// where every item holds blank or 0 (or a text that is not a number).
+Set<LinkField> lackingOf(GroupTexts totals, List<RowTexts> rows) => {
+      for (final f in LinkField.values)
+        if ((read(totals[f], f) ?? 0) > 0 &&
+            rows
+                .where((row) => !row.isBlank)
+                .every((row) => (read(row[f], f) ?? 0) == 0))
+          f,
+    };
+
 /// What a link writes: whole kcal; grams to 0.1 with ".0" dropped; "." for
 /// the decimal point; no separators.
 final wholeKcal = RegExp(r'^(0|[1-9]\d*)$');
@@ -1585,6 +1596,237 @@ void main() {
     });
   });
 
+  // Meals stored with totals over items that hold none of a number: hand
+  // entry in the App Store version, or a provider that gives each item's
+  // calories only. A total edit makes the totals the items' sums, so the
+  // totals the items lack are shared between them first (design P1).
+  group('a total the items lack is shared between them first', () {
+    /// Stored with 320 / 10 / 60 / 3 over one item of 0 / 0 / 0 / 0.
+    final label = g('320', '10', '60', '3');
+    final bar = [r('Protein bar', '0', '0', '0', '0')];
+
+    /// Stored with 600 kcal and 40 / 70 / 20 g over two items that have
+    /// their calories only.
+    final plate = g('600', '40', '70', '20');
+    final plateRows = [
+      r('Chicken', '350', '', '', ''),
+      r('Rice', '250', '', '', ''),
+    ];
+
+    test('the calories in equal parts, protein, carbs and fat in proportion '
+        'to the items\' calories, adding up to each total at 0.1 g', () {
+      expect(shareLackingTotals(totals: label, rows: bar),
+          [r('Protein bar', '320', '10', '60', '3')]);
+      // 40 × 350 / 600 is 23.33 and 40 × 250 / 600 is 16.67: 23.3 and
+      // 16.7 add up to 40; the tenth left over goes to the larger
+      // remainder.
+      expect(shareLackingTotals(totals: plate, rows: plateRows), [
+        r('Chicken', '350', '23.3', '40.8', '11.7'),
+        r('Rice', '250', '16.7', '29.2', '8.3'),
+      ]);
+      // Calories the items lack, with a breakdown they have.
+      expect(
+          shareLackingTotals(totals: g('500', '40', '50', '10'), rows: [
+            r('A', '0', '20', '25', '5'),
+            r('B', '', '20', '25', '5'),
+          ]),
+          [r('A', '250', '20', '25', '5'), r('B', '250', '20', '25', '5')]);
+    });
+
+    test('equal parts when no item has calories, the earlier row first; a '
+        'share of 0 leaves the text; a total of 0 or blank is no total',
+        () {
+      // 100 / 3 kcal each, and the protein in proportion to them: equal.
+      expect(
+          shareLackingTotals(totals: g('100', '10', '', '0'), rows: [
+            r('A', '', '', '', ''),
+            r('B', '0', '0', '0', '0'),
+            r('C', '', '', '', ''),
+          ]),
+          [
+            r('A', '34', '3.4', '', ''),
+            r('B', '33', '3.3', '0', '0'),
+            r('C', '33', '3.3', '', ''),
+          ]);
+      // An item with 0 kcal takes no protein, and keeps its blank.
+      expect(
+          shareLackingTotals(totals: g('300', '20', '', ''), rows: [
+            r('Soup', '200', '', '', ''),
+            r('Water', '0', '', '', ''),
+            r('Bread', '100', '', '', ''),
+          ]),
+          [
+            r('Soup', '200', '13.3', '', ''),
+            r('Water', '0', '', '', ''),
+            r('Bread', '100', '6.7', '', ''),
+          ]);
+      // No calories anywhere: the one item takes the macros whole.
+      expect(
+          shareLackingTotals(
+              totals: g('0', '10', '20', '5'),
+              rows: [r('Soup', '0', '', '', '')]),
+          [r('Soup', '0', '10', '20', '5')]);
+      // Totals of 0 or blank, or that the items hold: nothing to share.
+      for (final totals in [
+        g('0', '0', '0', '0'),
+        g('', '', '', ''),
+        mealTotals,
+        g('500', '52', '51', '5'),
+      ]) {
+        expect(shareLackingTotals(totals: totals, rows: mealRows), mealRows,
+            reason: '$totals');
+      }
+    });
+
+    test('an item whose text is not a number takes no share; blank rows, '
+        'names and the rows given stay as they were', () {
+      final rows = [
+        r('A', '200', 'abc', '', ''),
+        r('', '', '', '', ''),
+        r('B', '100', '', '', ''),
+      ];
+      final given = List<RowTexts>.of(rows);
+      expect(shareLackingTotals(totals: g('300', '20', '', ''), rows: rows), [
+        r('A', '200', 'abc', '', ''),
+        r('', '', '', '', ''),
+        r('B', '100', '20', '', ''),
+      ]);
+      expect(rows, given);
+      // No item can take it: nothing changes.
+      expect(
+          shareLackingTotals(
+              totals: g('300', '20', '', ''),
+              rows: [r('A', '300', 'x', '', '')]),
+          [r('A', '300', 'x', '', '')]);
+      // No item at all.
+      expect(shareLackingTotals(totals: label, rows: const []), isEmpty);
+      expect(
+          shareLackingTotals(totals: label, rows: [r(' ', '', '', '', '')]),
+          [r(' ', '', '', '', '')]);
+      // A row with a name only is an item.
+      expect(
+          shareLackingTotals(
+              totals: g('120', '', '', ''), rows: [r('Toast', '', '', '', '')]),
+          [r('Toast', '120', '', '', '')]);
+    });
+
+    test('a total with more decimals than a link writes: the shares add up '
+        'to it rounded', () {
+      expect(
+          shareLackingTotals(totals: g('100.5', '10.25', '', ''), rows: [
+            r('A', '', '', '', ''),
+            r('B', '', '', '', ''),
+          ]),
+          [r('A', '51', '5.2', '', ''), r('B', '50', '5.1', '', '')]);
+    });
+
+    test('calories typed: the item that lacked everything takes the stored '
+        'totals, then scales with them, nothing lost', () {
+      final out = typeTotal(label, bar, kcal, '330');
+      // 10 × 330 / 320 is 10.31, 60 × 330 / 320 is 61.88, 3 × 330 / 320
+      // is 3.09.
+      expect(out.rows, [r('Protein bar', '330', '10.3', '61.9', '3.1')]);
+      expect(out.totals, g('330', '10.3', '61.9', '3.1'));
+      // Keystroke by keystroke, each from the stored totals.
+      expect(typeTotal(label, bar, kcal, '33').rows,
+          [r('Protein bar', '33', '1', '6.2', '0.3')]);
+      // The stored total typed back: everything as it was.
+      final back = typeTotal(label, bar, kcal, '320');
+      expect(back.rows, bar);
+      expect(back.totals, label);
+      // The rows' flags: what the edit wrote into the row's empty fields
+      // takes the totals' flags; a stored meal links fully from then on.
+      expect(LinkFlags.fromTexts(bar.single.numbers), allEmpty);
+      expect(out.rowFlags, [LinkFlags.linked]);
+    });
+
+    test('calories typed over items with calories but no breakdown: each '
+        'macro total scales and is shared in proportion to the calories, '
+        'adding up to it exactly', () {
+      final out = typeTotal(plate, plateRows, kcal, '660');
+      // 44 g of protein over 385 and 275 kcal: 25.67 and 18.33.
+      expect(out.rows, [
+        r('Chicken', '385', '25.7', '44.9', '12.8'),
+        r('Rice', '275', '18.3', '32.1', '9.2'),
+      ]);
+      expect(out.totals, g('660', '44', '77', '22'));
+      // Three items of equal calories: 11 g, not 3.7 × 3.
+      final three = typeTotal(
+          g('300', '10', '', ''),
+          [
+            for (final name in ['A', 'B', 'C']) r(name, '100', '', '', ''),
+          ],
+          kcal,
+          '330');
+      expect([for (final row in three.rows) row.protein],
+          ['3.7', '3.7', '3.6']);
+      expect(three.totals, g('330', '11', '', ''));
+    });
+
+    test('a macro typed that the items lack: the change from the shares '
+        'moves the kcal, not the whole number typed', () {
+      final out = typeTotal(plate, plateRows, protein, '44');
+      // 25.7 and 18.3 g, 2.37 and 1.63 g more than the shares: 9.47 and
+      // 6.53 kcal more, whole and adding up to 600 + 4 × 4.
+      expect(out.rows, [
+        r('Chicken', '359', '25.7', '40.8', '11.7'),
+        r('Rice', '257', '18.3', '29.2', '8.3'),
+      ]);
+      expect(out.totals, g('616', '44', '70', '20'));
+      // With calories the item lacks too: 2 g more protein is 8 kcal more
+      // than the stored 320.
+      final bar12 = typeTotal(label, bar, protein, '12');
+      expect(bar12.rows, [r('Protein bar', '328', '12', '60', '3')]);
+      expect(bar12.totals, g('328', '12', '60', '3'));
+    });
+
+    test('calories the items lack, with a breakdown they have: the breakdown '
+        'scales with the calories typed', () {
+      final out = typeTotal(g('500', '40', '50', '10'),
+          [r('A', '0', '20', '25', '5'), r('B', '', '20', '25', '5')], kcal,
+          '600');
+      expect(out.rows,
+          [r('A', '300', '24', '30', '6'), r('B', '300', '24', '30', '6')]);
+      expect(out.totals, g('600', '48', '60', '12'));
+    });
+
+    test('the items\' own sum typed: the items keep their numbers and take '
+        'the totals they lack', () {
+      // The stored total says 340; the items add up to 330, and hold no
+      // protein.
+      final out = typeTotal(
+          g('340', '20', '', ''),
+          [r('A', '200', '', '', ''), r('B', '130', '', '', '')],
+          kcal,
+          '330');
+      expect(out.rows,
+          [r('A', '200', '12.1', '', ''), r('B', '130', '7.9', '', '')]);
+      expect(out.totals, g('330', '20', '', ''));
+    });
+
+    test('a total the user typed by hand is shared but not rescaled: the '
+        'label\'s numbers stay', () {
+      // Totals typed over a row that was blank, the row named afterwards.
+      final out = typeTotal(label, [r('Protein bar', '', '', '', '')], kcal,
+          '330',
+          flags: allTyped, rowFlags: [allEmpty]);
+      expect(out.rows, [r('Protein bar', '330', '10', '60', '3')]);
+      expect(out.totals, g('330', '10', '60', '3'));
+      expect(out.rowFlags, [allTyped]);
+    });
+
+    test('typed blank, not a number, or a total\'s own value: nothing is '
+        'shared', () {
+      for (final field in LinkField.values) {
+        for (final typed in ['', 'abc', label[field]]) {
+          final out = typeTotal(label, bar, field, typed);
+          expect(out.rows, bar, reason: '${field.name} "$typed"');
+          expect(out.rowFlags, [allEmpty], reason: '${field.name} "$typed"');
+        }
+      }
+    });
+  });
+
   group('whatever the input', () {
     // Field texts of every kind the form can hold.
     const messy = [
@@ -1948,10 +2190,13 @@ void main() {
 
         final out = typeTotal(totals, rows, field, typed, flags: flags);
         final full = typeTotal(totals, rows, field, typed);
+        // A total the items lack goes to them first, whatever the flags:
+        // the edit starts from the rows with those shares.
+        final shared = shareLackingTotals(totals: totals, rows: rows);
         // A macro typed moves the items' kcal as it would move a group's
         // calories, the meal's calories being the items' kcal.
         final noCalories =
-            rows.every((row) => tenthsOf(row.calories, kcal) == 0);
+            shared.every((row) => tenthsOf(row.calories, kcal) == 0);
         final moves = flags.calories != LinkFlag.typed &&
             (flags[field] == LinkFlag.loaded
                 ? !(flags.calories == LinkFlag.empty && noCalories)
@@ -1966,7 +2211,7 @@ void main() {
             for (final m in macros) {
               expect(
                   out.rows[k][m],
-                  flags[m] == LinkFlag.typed ? rows[k][m] : full.rows[k][m],
+                  flags[m] == LinkFlag.typed ? shared[k][m] : full.rows[k][m],
                   reason: why);
             }
           } else {
@@ -1975,7 +2220,7 @@ void main() {
               expect(out.rows[k][m], full.rows[k][m], reason: why);
             }
             expect(out.rows[k].calories,
-                moves ? full.rows[k].calories : rows[k].calories,
+                moves ? full.rows[k].calories : shared[k].calories,
                 reason: why);
           }
           if (out.rows[k] != full.rows[k]) kept++;
@@ -2084,6 +2329,9 @@ void main() {
                 : rnd.nextInt(2000) * 10);
         final typed = tenths(now);
         final why = '#$n $totals $rows ${field.name} $typed';
+        // A total the items lack is shared between them first: pinned by
+        // its own tests ('a total the items lack').
+        if (lackingOf(totals, rows).isNotEmpty) continue;
         final out = typeTotal(totals, rows, field, typed);
         final after = [
           for (final row in out.rows)
@@ -2167,6 +2415,132 @@ void main() {
       // Both kinds of edit were tried many times.
       expect(kcalCases, greaterThan(500));
       expect(macroCases, greaterThan(1500));
+    });
+
+    test('a total the items lack: the shares add up to it, in proportion to '
+        'the calories; a total edit then loses none of it', () {
+      final rnd = Random(1205);
+      var lackingCases = 0;
+      var kcalLacking = 0;
+      for (var n = 0; n < 3000; n++) {
+        final count = 1 + rnd.nextInt(4);
+        // For each field the items hold none (blank or 0), or some.
+        final none = [for (final _ in LinkField.values) rnd.nextBool()];
+        String held(int f) {
+          if (none[f]) return rnd.nextBool() ? '' : '0';
+          final some = rnd.nextInt(4) == 0 ? 0 : 1 + rnd.nextInt(800);
+          return f == 0 ? '$some' : tenths(some);
+        }
+
+        final rows = [
+          for (var i = 0; i < count; i++)
+            r('Food $i', held(0), held(1), held(2), held(3)),
+        ];
+        // Over 0 where the items hold none, now and then 0 or blank; the
+        // items' sum elsewhere.
+        String total(int f) {
+          final field = LinkField.values[f];
+          if (!none[f]) return editorSum(rows, field);
+          if (rnd.nextInt(5) == 0) return rnd.nextBool() ? '' : '0';
+          final some = 1 + rnd.nextInt(1500);
+          return f == 0 ? '$some' : tenths(some);
+        }
+
+        final totals = g(total(0), total(1), total(2), total(3));
+        final i = rnd.nextInt(4);
+        final field = LinkField.values[i];
+        final typed =
+            i == 0 ? '${rnd.nextInt(3000)}' : tenths(rnd.nextInt(3000));
+        final why = '#$n $totals $rows ${field.name} "$typed"';
+        final lacking = lackingOf(totals, rows);
+        if (lacking.isNotEmpty) lackingCases++;
+        if (lacking.contains(kcal)) kcalLacking++;
+
+        // The shares alone.
+        final shared = shareLackingTotals(totals: totals, rows: rows);
+        // What each item's calories weigh in a macro's shares.
+        final weights = [
+          for (final row in shared)
+            lacking.contains(kcal) ? 1 : tenthsOf(row.calories, kcal)
+        ];
+        final weightSum = weights.fold<int>(0, (a, b) => a + b);
+        for (final f in LinkField.values) {
+          if (!lacking.contains(f)) {
+            expect(shared.map((row) => row[f]), rows.map((row) => row[f]),
+                reason: why);
+            continue;
+          }
+          final want = tenthsOf(totals[f], f);
+          expect(shared.fold<int>(0, (a, row) => a + tenthsOf(row[f], f)),
+              want,
+              reason: '$why: ${f.name} adds up to its total');
+          for (var k = 0; k < count; k++) {
+            final exact = f == kcal || weightSum == 0
+                ? want / count
+                : want * weights[k] / weightSum;
+            final unit = f == kcal ? 10 : 1;
+            final got = tenthsOf(shared[k][f], f);
+            expect(
+                got,
+                inInclusiveRange((exact / unit).floor() * unit,
+                    (exact / unit).ceil() * unit),
+                reason: '$why: ${f.name} of item $k');
+            if (got != tenthsOf(rows[k][f], f)) {
+              expectWritten(shared[k][f], f, why);
+            } else {
+              expect(shared[k][f], rows[k][f], reason: why);
+            }
+          }
+        }
+
+        // A total edit from there.
+        final out = typeTotal(totals, rows, field, typed);
+        final now = tenthsOf(typed, field);
+        if (isNumber(totals[field], field) &&
+            now == tenthsOf(totals[field], field)) {
+          // The total's own value typed back: everything as it was.
+          expect(out.rows, rows, reason: why);
+          expect(out.totals, totals, reason: why);
+          continue;
+        }
+        int sum(LinkField f) =>
+            out.rows.fold<int>(0, (a, row) => a + tenthsOf(row[f], f));
+        int sharedSum(LinkField f) =>
+            shared.fold<int>(0, (a, row) => a + tenthsOf(row[f], f));
+        // What was typed is what the items add up to.
+        expect(sum(field), field == kcal ? half(now, 10) * 10 : now,
+            reason: '$why: the typed total');
+        for (final f in lacking) {
+          if (f == field) continue;
+          final want = tenthsOf(totals[f], f);
+          if (field == kcal) {
+            // Scaled with the calories, and still adding up to it.
+            final base = sharedSum(kcal);
+            final expected = base == 0 ? want : half(want * now, base);
+            if (out.rows.any((row) => tenthsOf(row[f], f) >= 20000)) continue;
+            expect(sum(f), expected, reason: '$why: ${f.name} scaled');
+          } else if (f != kcal) {
+            // Another macro's edit leaves its shares as they are.
+            expect(sum(f), want, reason: '$why: ${f.name} kept');
+          } else {
+            // The calories shared, moved by the typed macro's change.
+            final change = now - sharedSum(field);
+            if (change < 0) continue;
+            final perGram = field == fat ? 9 : 4;
+            expect(sum(kcal), half(want + change * perGram, 10) * 10,
+                reason: '$why: the calories moved');
+          }
+        }
+        // The other totals show the items' sums.
+        for (final f in LinkField.values) {
+          if (f == field) continue;
+          expect(read(out.totals[f], f) ?? 0, read(editorSum(out.rows, f), f),
+              reason: '$why: the total ${f.name}');
+        }
+      }
+      printOnFailure('lacking $lackingCases, calories lacking $kcalLacking');
+      expect(lackingCases, greaterThan(1500));
+      expect(kcalLacking, greaterThan(500));
     });
 
     test('very long texts and very many rows', () {
