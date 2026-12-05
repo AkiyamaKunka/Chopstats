@@ -791,6 +791,42 @@ void main() {
       expect(_totals(tester), ['200', '7', '22', '5']);
     });
 
+    // A row remembers which of its numbers are the user's across an edit of
+    // a total: the total hands each row what it remembers afterwards, and
+    // is given what each row remembered before.
+    testWidgets('calories a total gave a row with no numbers are the '
+        'user\'s there: protein typed into the row adds nothing to them',
+        (tester) async {
+      await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tester.enterText(_key('itemName0'), 'Egg');
+      await _type(tester, 'editorCalories', ['80']);
+      expect(await _row(tester, 0), ['80', '', '', '']);
+      // Not 80 + 7 × 4: the 80 was typed by hand, through the total.
+      await _type(tester, 'itemPro0', ['7']);
+      expect(await _row(tester, 0), ['80', '7', '', '']);
+      expect(_totals(tester), ['80', '7', '0', '0']);
+    });
+
+    testWidgets('a row filled in by hand is still the user\'s after a total '
+        'rescaled it: its calories typed again leave its carbs',
+        (tester) async {
+      await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      await tester.enterText(_key('itemName0'), 'Rice');
+      await _type(tester, 'itemCal0', ['200']);
+      await _type(tester, 'itemCarb0', ['44']);
+      // The total is about the whole meal: it rescales the row.
+      await _type(tester, 'editorCalories', ['400']);
+      expect(await _row(tester, 0), ['400', '', '88', '']);
+      // In the row the 88 g are the user's, as the 44 g were: not 66.
+      await _type(tester, 'itemCal0', ['300']);
+      expect(await _row(tester, 0), ['300', '', '88', '']);
+      expect(_totals(tester), ['300', '0', '88', '0']);
+    });
+
     testWidgets('a number deleted on the way to another one keeps hand '
         'entry: totals typed first, the row then corrected, a macro then '
         'typed in the totals', (tester) async {
