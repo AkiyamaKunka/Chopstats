@@ -404,7 +404,9 @@ TotalsLink linkTotals({
 /// holds blank or 0 there (a field that is not a number counts as 0, as it
 /// does in the sums). Such a total is shared between the items whose own
 /// text there is a number or blank:
-///   - the calories in equal parts;
+///   - the calories in proportion to what each item's protein, carbs and
+///     fat are worth (4 / 4 / 9 kcal a gram), in equal parts when no item
+///     has any of them;
 ///   - protein, carbs or fat in proportion to the items' calories (the
 ///     shared ones when the calories were lacking too), in equal parts
 ///     when no item has calories.
@@ -596,7 +598,8 @@ class _Items {
         ] {
     _values = [for (final r in _read0) List<_Read>.of(r)];
     // The calories first: protein, carbs and fat are shared in proportion
-    // to them, the shared ones included.
+    // to them, the shared ones included. The calories themselves go by
+    // what each item's own protein, carbs and fat are worth.
     for (final f in LinkField.values) {
       final total = _read(totals[f], f).value;
       if (total == null || total.isZero) continue;
@@ -609,7 +612,7 @@ class _Items {
       var weights = [
         for (final j in takers)
           f == LinkField.calories
-              ? _Q.whole(1)
+              ? _energy(_read0[j])
               : _values[j][LinkField.calories.index].orZero
       ];
       if (weights.every((w) => w.isZero)) {
@@ -624,6 +627,17 @@ class _Items {
       }
       _lacking[f] = takers;
     }
+  }
+
+  /// What an item's own protein, carbs and fat ([fields], one item's
+  /// reads by field) are worth: 4 / 4 / 9 kcal a gram, a field that is not
+  /// a number counting as 0.
+  static _Q _energy(List<_Read> fields) {
+    var kcal = _Q.zero;
+    for (final m in _macros) {
+      kcal += fields[m.index].orZero * _kcalPerGram(m);
+    }
+    return kcal;
   }
 
   /// Every row when the edit began, and the places of the items.

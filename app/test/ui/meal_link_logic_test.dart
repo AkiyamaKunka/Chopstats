@@ -1613,8 +1613,8 @@ void main() {
       r('Rice', '250', '', '', ''),
     ];
 
-    test('the calories in equal parts, protein, carbs and fat in proportion '
-        'to the items\' calories, adding up to each total at 0.1 g', () {
+    test('protein, carbs and fat in proportion to the items\' calories, '
+        'adding up to each total at 0.1 g', () {
       expect(shareLackingTotals(totals: label, rows: bar),
           [r('Protein bar', '320', '10', '60', '3')]);
       // 40 × 350 / 600 is 23.33 and 40 × 250 / 600 is 16.67: 23.3 and
@@ -1624,13 +1624,49 @@ void main() {
         r('Chicken', '350', '23.3', '40.8', '11.7'),
         r('Rice', '250', '16.7', '29.2', '8.3'),
       ]);
-      // Calories the items lack, with a breakdown they have.
+    });
+
+    test('the calories in proportion to what each item\'s protein, carbs and '
+        'fat are worth (4 / 4 / 9), in equal parts only when none has any', () {
+      // The same breakdown: equal parts.
       expect(
           shareLackingTotals(totals: g('500', '40', '50', '10'), rows: [
             r('A', '0', '20', '25', '5'),
             r('B', '', '20', '25', '5'),
           ]),
           [r('A', '250', '20', '25', '5'), r('B', '250', '20', '25', '5')]);
+      // Chicken: 46 × 4 + 5 × 9 is 229 kcal of its own; rice: 4 × 4 +
+      // 51 × 4 is 220. 482 × 229 / 449 is 245.8, 482 × 220 / 449 is 236.2.
+      expect(
+          shareLackingTotals(totals: g('482', '50', '51', '5'), rows: [
+            r('Chicken', '', '46', '0', '5'),
+            r('Rice', '', '4', '51', '0'),
+          ]),
+          [
+            r('Chicken', '246', '46', '0', '5'),
+            r('Rice', '236', '4', '51', '0'),
+          ]);
+      // An item with no breakdown takes none of them; fat counts 9 a gram:
+      // 10 g of fat is worth 90 kcal, 10 g of carbs 40. 260 × 90 / 130 is
+      // 180, 260 × 40 / 130 is 80.
+      expect(
+          shareLackingTotals(totals: g('260', '', '10', '10'), rows: [
+            r('Butter', '', '', '0', '10'),
+            r('Water', '', '', '', ''),
+            r('Bread', '0', '', '10', '0'),
+          ]),
+          [
+            r('Butter', '180', '', '0', '10'),
+            r('Water', '', '', '', ''),
+            r('Bread', '80', '', '10', '0'),
+          ]);
+      // A breakdown that is not a number counts as 0.
+      expect(
+          shareLackingTotals(totals: g('100', '', '', ''), rows: [
+            r('A', '', 'abc', '', ''),
+            r('B', '', '5', '', ''),
+          ]),
+          [r('A', '', 'abc', '', ''), r('B', '100', '5', '', '')]);
     });
 
     test('equal parts when no item has calories, the earlier row first; a '
@@ -1788,6 +1824,22 @@ void main() {
       expect(out.rows,
           [r('A', '300', '24', '30', '6'), r('B', '300', '24', '30', '6')]);
       expect(out.totals, g('600', '48', '60', '12'));
+      // Breakdowns worth 229 and 220 kcal: the calories typed go to the
+      // items in that proportion, 306.01 and 293.99, whole and adding up
+      // to 600, as if the items had held their shares of 482 all along.
+      final bowl = typeTotal(
+          g('482', '50', '51', '5'),
+          [
+            r('Chicken', '', '46', '0', '5'),
+            r('Rice', '', '4', '51', '0'),
+          ],
+          kcal,
+          '600');
+      expect(bowl.rows, [
+        r('Chicken', '306', '57.3', '0', '6.2'),
+        r('Rice', '294', '5', '63.5', '0'),
+      ]);
+      expect(bowl.totals, g('600', '62.3', '63.5', '6.2'));
     });
 
     test('the items\' own sum typed: the items keep their numbers and take '
@@ -2458,10 +2510,23 @@ void main() {
 
         // The shares alone.
         final shared = shareLackingTotals(totals: totals, rows: rows);
-        // What each item's calories weigh in a macro's shares.
+        // The calories the items lack go by what each item's protein,
+        // carbs and fat are worth (tenths of a kcal), in equal parts when
+        // none has any.
+        final energy = [
+          for (final row in rows)
+            4 * tenthsOf(row.protein, protein) +
+                4 * tenthsOf(row.carbs, carbs) +
+                9 * tenthsOf(row.fat, fat)
+        ];
+        final energySum = energy.fold<int>(0, (a, b) => a + b);
+        // What each item's calories weigh in a macro's shares: its own, or
+        // its share of the calories the items lacked.
         final weights = [
-          for (final row in shared)
-            lacking.contains(kcal) ? 1 : tenthsOf(row.calories, kcal)
+          for (var k = 0; k < count; k++)
+            lacking.contains(kcal)
+                ? (energySum == 0 ? 1 : energy[k])
+                : tenthsOf(shared[k].calories, kcal)
         ];
         final weightSum = weights.fold<int>(0, (a, b) => a + b);
         for (final f in LinkField.values) {
@@ -2475,9 +2540,11 @@ void main() {
               want,
               reason: '$why: ${f.name} adds up to its total');
           for (var k = 0; k < count; k++) {
-            final exact = f == kcal || weightSum == 0
-                ? want / count
-                : want * weights[k] / weightSum;
+            final exact = f == kcal
+                ? (energySum == 0 ? want / count : want * energy[k] / energySum)
+                : (weightSum == 0
+                    ? want / count
+                    : want * weights[k] / weightSum);
             final unit = f == kcal ? 10 : 1;
             final got = tenthsOf(shared[k][f], f);
             expect(
