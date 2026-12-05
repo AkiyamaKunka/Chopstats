@@ -242,6 +242,17 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   bool _saving = false;
   final ScrollController _scroll = ScrollController();
 
+  /// The form's list as laid out: its bottom edge is where the keyboard
+  /// (or the screen) ends ([_saveBand]).
+  final GlobalKey _listBox = GlobalKey();
+
+  /// How far the Save button reached up into the list when it was last
+  /// measured ([_measureSaveReach]): what a focused field's reveal keeps
+  /// clear ([_fieldReveal]). Until the first frame, a plain Save button
+  /// over its margin.
+  double _saveReach = kFloatingActionButtonMargin + 56;
+  bool _saveReachQueued = false;
+
   /// The stored meal the form shows (design R6a): [MealEditorScreen.meal]
   /// at first, the row as re-read after a reload. Null for a new meal.
   Meal? _meal;
@@ -1683,19 +1694,63 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// home indicator lifts Save by that inset too (50 pt in all), and so
   /// does a snack bar: a fixed margin left the 34 pt out, and an answer
   /// ending there went to the top with its last line under Save (iPhone
-  /// check at AX1, 2026-11-24).
+  /// check at AX1, 2026-11-24). Measured on the page itself, so the page
+  /// sliding or growing in as it opens reads the same.
   double _saveBand(RenderObject? list) {
     final save = _saveButtonBox.currentContext?.findRenderObject();
+    final page = context.findRenderObject();
     if (list is! RenderBox ||
         !list.attached ||
         !list.hasSize ||
         save is! RenderBox ||
         !save.attached ||
-        !save.hasSize) {
+        !save.hasSize ||
+        page == null ||
+        !page.attached) {
       return 0;
     }
-    final bottom = list.localToGlobal(Offset(0, list.size.height)).dy;
-    return max(0.0, bottom - save.localToGlobal(Offset.zero).dy);
+    final bottom =
+        list.localToGlobal(Offset(0, list.size.height), ancestor: page).dy;
+    return max(
+        0.0, bottom - save.localToGlobal(Offset.zero, ancestor: page).dy);
+  }
+
+  // ── Save never covers the field being typed (design L4) ──
+
+  /// What a focused field's reveal keeps in view around its caret's line
+  /// (TextField.scrollPadding), for every field of the form but the
+  /// note's: under it, the Save button where it floats and a little air.
+  /// The framework's own 20 pt brought the line just above the keyboard,
+  /// where Save floats: with the keyboard up, Save sat on an item's last
+  /// number field (iPhone simulator, 2026-12-04). Every reveal the
+  /// framework makes reads it: the focus arriving, the keyboard coming up,
+  /// each keystroke.
+  EdgeInsets get _fieldReveal =>
+      EdgeInsets.fromLTRB(20, 20, 20, _saveReach + _revealAir);
+
+  /// Under a revealed line: the field's own padding below its text (12 pt)
+  /// and a gap between the field and Save.
+  static const double _revealAir = 24;
+
+  /// Measures [_saveReach] once this frame is laid out, however many asked,
+  /// and builds again when it changed: the keyboard covering the home
+  /// indicator (Save then floats 16 pt over the keyboard, not 50 over the
+  /// screen's end), or a larger text size. Asked by every build and by
+  /// every change of the keyboard's height, so the measure is a frame old
+  /// at most when a reveal reads it; while the keyboard rises it only
+  /// shrinks, which leaves a field more room, never less.
+  void _measureSaveReach() {
+    if (_saveReachQueued) return;
+    _saveReachQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _saveReachQueued = false;
+      if (!mounted) return;
+      final reach = _saveBand(_listBox.currentContext?.findRenderObject());
+      // 0: not laid out (yet); the last measure stays.
+      if (reach > 0 && (reach - _saveReach).abs() > 0.5) {
+        setState(() => _saveReach = reach);
+      }
+    });
   }
 
   /// An answer that changed nothing, or a refusal: on the page, under the
@@ -1915,6 +1970,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // The keyboard coming up (frame by frame) on the note.
     if (inset > _lastBottomInset && _noteFocus.hasFocus) _scheduleNoteReveal();
     _lastBottomInset = inset;
+    // The keyboard moves Save with it.
+    _measureSaveReach();
   }
 
   /// [_revealNote] after the frame, once however many asked for it.
@@ -2293,6 +2350,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _shownNoteUndo = _noteUndoAvailable;
     final locked = _formLocked;
     final usualCard = _usualSection(_shownDirty);
+    // Where Save floats once this frame is laid out, for the next reveal.
+    _measureSaveReach();
+    final reveal = _fieldReveal;
     // Back asks first while something is unsaved; Save, Delete and the
     // conflict paths pop with Navigator.pop, which is never held.
     return DiscardChangesGuard(
@@ -2314,6 +2374,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           ],
         ),
         body: ListView(
+          key: _listBox,
           controller: _scroll,
           // Room for the first field's floated label at large text: it was
           // clipped under the app bar at AX5. At the end, Save's clearance
@@ -2365,6 +2426,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               key: const Key('editorDescription'),
               controller: _desc,
               readOnly: locked,
+              scrollPadding: reveal,
               textCapitalization: TextCapitalization.sentences,
               // Wraps at every text size instead of cutting off ('Pan-fried
               // du' at AX5; an AI description runs past one line at the
@@ -2415,6 +2477,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               fieldKey: const Key('editorCalories'),
               controller: _cal,
               readOnly: locked,
+              scrollPadding: reveal,
               label: context.l10n.editorCaloriesLabel,
               suffixText: context.l10n.editorKcalSuffix,
             ),
@@ -2436,18 +2499,21 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                     fieldKey: const Key('editorProtein'),
                     controller: _pro,
                     readOnly: locked,
+                    scrollPadding: reveal,
                     label: context.l10n.editorProteinLabel,
                     suffixText: context.l10n.editorGramsSuffix),
                 _NumberField(
                     fieldKey: const Key('editorCarbs'),
                     controller: _carb,
                     readOnly: locked,
+                    scrollPadding: reveal,
                     label: context.l10n.editorCarbsLabel,
                     suffixText: context.l10n.editorGramsSuffix),
                 _NumberField(
                     fieldKey: const Key('editorFat'),
                     controller: _fat,
                     readOnly: locked,
+                    scrollPadding: reveal,
                     label: context.l10n.editorFatLabel,
                     suffixText: context.l10n.editorGramsSuffix),
               ],
@@ -2500,6 +2566,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 ctrls: _itemCtrls[i],
                 locked: locked,
                 open: _openRows.contains(item),
+                scrollPadding: reveal,
                 onToggle: () => _toggleRow(item),
                 onRemove: () => _removeItem(item),
               ),
@@ -2624,6 +2691,7 @@ class _NumberField extends StatelessWidget {
     required this.fieldKey,
     required this.controller,
     required this.label,
+    required this.scrollPadding,
     this.suffixText,
     this.readOnly = false,
   });
@@ -2631,6 +2699,10 @@ class _NumberField extends StatelessWidget {
   final Key fieldKey;
   final TextEditingController controller;
   final String label;
+
+  /// What the field's reveal keeps in view around the line being typed
+  /// ([_MealEditorScreenState._fieldReveal]): Save never covers it.
+  final EdgeInsets scrollPadding;
 
   /// One of the editor's own writes is running ([_MealEditorScreenState
   /// ._formLocked]).
@@ -2644,6 +2716,7 @@ class _NumberField extends StatelessWidget {
         key: fieldKey,
         controller: controller,
         readOnly: readOnly,
+        scrollPadding: scrollPadding,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
           labelText: label,
@@ -2673,6 +2746,7 @@ class _ItemRow extends StatelessWidget {
     required this.index,
     required this.ctrls,
     required this.open,
+    required this.scrollPadding,
     required this.onToggle,
     required this.onRemove,
     this.locked = false,
@@ -2685,6 +2759,9 @@ class _ItemRow extends StatelessWidget {
 
   /// The row shows its protein, carbs and fat, and Remove.
   final bool open;
+
+  /// See [_NumberField.scrollPadding].
+  final EdgeInsets scrollPadding;
   final ({TextEditingController name, TextEditingController cal,
       TextEditingController pro, TextEditingController carb,
       TextEditingController fat}) ctrls;
@@ -2707,6 +2784,7 @@ class _ItemRow extends StatelessWidget {
       textInputAction: TextInputAction.done,
       inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
       readOnly: locked,
+      scrollPadding: scrollPadding,
       decoration: InputDecoration(
         labelText: l.editorItemLabel,
         border: const OutlineInputBorder(),
@@ -2718,6 +2796,7 @@ class _ItemRow extends StatelessWidget {
         fieldKey: Key('itemCal$index'),
         controller: ctrls.cal,
         readOnly: locked,
+        scrollPadding: scrollPadding,
         label: l.editorItemKcalLabel);
     final toggle = _ItemToggle(
         index: index, name: ctrls.name, open: open, onPressed: onToggle);
@@ -2731,6 +2810,7 @@ class _ItemRow extends StatelessWidget {
             fieldKey: Key('$key$index'),
             controller: controller,
             readOnly: locked,
+            scrollPadding: scrollPadding,
             label: '$short g'),
     ];
     // A minus in a ring, not the cross it was beside the name: under the
