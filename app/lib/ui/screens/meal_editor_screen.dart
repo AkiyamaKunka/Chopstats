@@ -52,6 +52,15 @@
 /// The notes of the corrections the saved form still holds are kept with
 /// the meal (analysis.user_notes) and listed here, each removable; a later
 /// note sends them again as already applied.
+///
+/// Linked numbers (owner 2026-12-04; the rules are ui/meal_link_logic.dart):
+/// typing calories scales protein, carbs and fat, and typing one of those
+/// moves the calories by 4 / 4 / 9 kcal a gram, in an item's row and in the
+/// totals. A total typed over items rewrites the items, so the totals are
+/// always the items' sums. Only the user's typing links (TextField
+/// .onChanged), never a write the editor makes itself, and every keystroke
+/// is worked out from what the fields held when the edit began
+/// ([_MealEditorScreenState._linkEdit]).
 library;
 
 import 'dart:convert' show jsonEncode;
@@ -59,6 +68,7 @@ import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:url_launcher/url_launcher.dart' as launcher;
@@ -95,6 +105,7 @@ import '../large_text.dart';
 import '../unit_text.dart';
 import '../meal_edit_logic.dart';
 import '../meal_in_use.dart';
+import '../meal_link_logic.dart';
 import '../photo_pipeline.dart' show unannouncedOutcome;
 import '../provider_names.dart' show providerDisplayLabel;
 import '../restaurant_assist_controls.dart';
@@ -226,9 +237,30 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   late final TextEditingController _pro;
   late final TextEditingController _carb;
   late final TextEditingController _fat;
-  final List<({TextEditingController name, TextEditingController cal,
-      TextEditingController pro, TextEditingController carb,
-      TextEditingController fat})> _itemCtrls = [];
+  final List<_ItemFields> _itemCtrls = [];
+
+  // ── Linked numbers (ui/meal_link_logic.dart) ──
+
+  /// What the empty-field rule remembers of the four totals ([LinkFlags]):
+  /// a number typed into a field that was empty is the user's, so a label
+  /// typed by hand keeps every number. Recorded when the form opens and
+  /// whenever a draft is shown ([_showDraft]), then kept as each keystroke
+  /// in a total answers ([_numberTyped]). Every item row keeps its own
+  /// ([_ItemFields.flags]).
+  LinkFlags _totalsFlags = LinkFlags.linked;
+
+  /// The number field being edited, with what its group held when the edit
+  /// began (design R4): every keystroke is worked out from that, never
+  /// from the keystroke before. From the focus arriving in the field
+  /// ([_numberFocus]) until it leaves. Null while no number field has the
+  /// focus: nothing links then.
+  _LinkEdit? _linkEdit;
+
+  /// A keystroke in a total is writing the items ([_numberTyped]): the
+  /// totals do not follow the items meanwhile
+  /// ([_recomputeTotalsFromItems]), or the total being typed would be
+  /// rewritten under the caret.
+  bool _linkingTotals = false;
 
   /// The item rows that are open (owner 2026-12-04: an item is one line,
   /// its name and kcal, that opens to show its protein, carbs and fat and
@@ -415,6 +447,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _pro = TextEditingController(text: _draft.protein);
     _carb = TextEditingController(text: _draft.carbs);
     _fat = TextEditingController(text: _draft.fat);
+    _totalsFlags = LinkFlags.fromTexts(_totalsTexts);
     for (final it in _draft.items) {
       _itemCtrls.add(_controllersFor(it));
     }
@@ -668,13 +701,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// ([_load]'s field half). The basis, the loaded signature and [_meal]
   /// stay: what it shows counts as unsaved typing. Its rows are new rows,
   /// so each starts closed, as a loaded row does ([_openRows]).
+  ///
+  /// Nothing here links (design P5): these are the editor's own writes.
+  /// The empty-field rule starts over from what the draft holds, and an
+  /// edit under way starts again from it ([_renewLinkEdit]).
   void _showDraft(MealDraft draft) {
     for (final row in _itemCtrls) {
-      row.name.dispose();
-      row.cal.dispose();
-      row.pro.dispose();
-      row.carb.dispose();
-      row.fat.dispose();
+      row.dispose();
     }
     _itemCtrls.clear();
     _openRows.clear();
@@ -694,21 +727,19 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _loading = false;
     }
     _draft = draft;
+    _totalsFlags = LinkFlags.fromTexts(_totalsTexts);
     for (final it in draft.items) {
       _itemCtrls.add(_controllersFor(it));
     }
+    _renewLinkEdit();
   }
 
-  ({TextEditingController name, TextEditingController cal,
-      TextEditingController pro, TextEditingController carb,
-      TextEditingController fat}) _controllersFor(MealItemDraft it) {
-    final row = (
-      name: TextEditingController(text: it.name)..addListener(_watchDirty),
-      cal: TextEditingController(text: it.calories),
-      pro: TextEditingController(text: it.protein),
-      carb: TextEditingController(text: it.carbs),
-      fat: TextEditingController(text: it.fat),
-    );
+  /// The fields of the row [it]. [flags]: what the empty-field rule
+  /// remembers of its numbers; null records it from the numbers the row
+  /// starts with ([LinkFlags.fromTexts]).
+  _ItemFields _controllersFor(MealItemDraft it, {LinkFlags? flags}) {
+    final row = _ItemFields(it, flags: flags);
+    row.name.addListener(_watchDirty);
     // Totals are DERIVED from the items (user decision 2026-08-06):
     // editing any item number moves the meal total in the same frame,
     // so a deleted or corrected row can never leave a stale total.
@@ -735,7 +766,14 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// item of a 350 kcal meal left the totals reading 350). The guard still
   /// protects a meal that never had an item breakdown, where hand-typed
   /// totals are the only source of truth.
+  ///
+  /// Not while a total's own keystroke writes the items ([_linkingTotals]):
+  /// that keystroke writes the other totals itself. When this changes the
+  /// totals under an edit of one of them (the keyboard stays up over Add
+  /// item and Remove), the edit starts again from the new numbers
+  /// ([_renewLinkEdit]).
   void _recomputeTotalsFromItems({bool afterRemoval = false}) {
+    if (_linkingTotals) return;
     if (!_totalsDerived && !afterRemoval) return;
     for (var i = 0; i < _draft.items.length && i < _itemCtrls.length; i++) {
       final c = _itemCtrls[i];
@@ -754,10 +792,187 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _plain(t.fat.clamp(0, maxMacroGrams)),
     ];
     final ctrls = [_cal, _pro, _carb, _fat];
+    var wrote = false;
     for (var i = 0; i < ctrls.length; i++) {
       // Assign only on CHANGE: an unconditional write would move the
       // caret and re-enter through the controller's own listener.
-      if (ctrls[i].text != next[i]) ctrls[i].text = next[i];
+      if (ctrls[i].text != next[i]) {
+        ctrls[i].text = next[i];
+        wrote = true;
+      }
+    }
+    final edit = _linkEdit;
+    if (wrote && edit != null && edit.row == null) _renewLinkEdit();
+  }
+
+  // ── Linked numbers (design R1-R5; the rules are ui/meal_link_logic.dart) ──
+
+  /// The four totals as the form shows them.
+  GroupTexts get _totalsTexts => (
+        calories: _cal.text,
+        protein: _pro.text,
+        carbs: _carb.text,
+        fat: _fat.text,
+      );
+
+  /// The controller of the total [field].
+  TextEditingController _totalField(LinkField field) => switch (field) {
+        LinkField.calories => _cal,
+        LinkField.protein => _pro,
+        LinkField.carbs => _carb,
+        LinkField.fat => _fat,
+      };
+
+  /// An edit of the number [field] of [row] (null: of the totals) that
+  /// begins now: what its group holds is the baseline. For a total, that
+  /// is every row too, in screen order: a total typed over items rewrites
+  /// them (design R3). Null for a row that is no longer in the form.
+  _LinkEdit? _newLinkEdit(_ItemFields? row, LinkField field) {
+    if (row != null) {
+      if (!_itemCtrls.contains(row)) return null;
+      return _LinkEdit(
+          row: row, field: field, texts: row.numbers, flags: row.flags);
+    }
+    return _LinkEdit(
+      row: null,
+      field: field,
+      texts: _totalsTexts,
+      flags: _totalsFlags,
+      rows: List.of(_itemCtrls),
+      rowTexts: [for (final r in _itemCtrls) r.texts],
+      rowFlags: [for (final r in _itemCtrls) r.flags],
+    );
+  }
+
+  /// The number [field] of [row] (null: of the totals) gained or lost the
+  /// focus. Gained: its edit begins, and whatever edit was under way is
+  /// over (the two notices of one move come in either order). Lost: its
+  /// edit is over.
+  void _numberFocus(_ItemFields? row, LinkField field, bool focused) {
+    if (!mounted) return;
+    if (focused) {
+      _endLinkEdit();
+      _linkEdit = _newLinkEdit(row, field);
+    } else if (_linkEdit?.isOf(row, field) ?? false) {
+      _endLinkEdit();
+    }
+  }
+
+  /// The user typed [text] into the number [field] of [row] (null: of the
+  /// totals). TextField.onChanged, so never one of the editor's own
+  /// writes: a load, a note's answer, Add item, Remove and the links'
+  /// writes do not come here (design P5).
+  ///
+  /// The rules answer with what every field of the group should read now,
+  /// worked out from the edit's baseline; the fields whose text differs
+  /// are written. In a row the totals then follow as they do for any item
+  /// edit. In a total, the items are written first, with the "totals
+  /// follow the items" rule held back, then the three other totals; the
+  /// field being typed is never written. With no edit begun for this
+  /// field, or over rows that are no longer the baseline's, nothing links.
+  void _numberTyped(_ItemFields? row, LinkField field, String text) {
+    final edit = _linkEdit;
+    if (edit == null || !edit.isOf(row, field)) return;
+    if (row != null) {
+      final out = linkGroup(
+          base: edit.texts, flags: edit.flags, field: field, typed: text);
+      row.flags = out.flags;
+      for (final f in LinkField.values) {
+        if (f != field) _write(row[f], out.texts[f]);
+      }
+      return;
+    }
+    final rows = edit.rows;
+    if (!listEquals(rows, _itemCtrls)) return;
+    final out = linkTotals(
+        totals: edit.texts,
+        rows: edit.rowTexts,
+        flags: edit.flags,
+        rowFlags: edit.rowFlags,
+        field: field,
+        typed: text);
+    if (out.rows.length != rows.length || out.rowFlags.length != rows.length) {
+      return;
+    }
+    _linkingTotals = true;
+    try {
+      for (var i = 0; i < rows.length; i++) {
+        rows[i].flags = out.rowFlags[i];
+        for (final f in LinkField.values) {
+          _write(rows[i][f], out.rows[i][f]);
+        }
+      }
+      for (final f in LinkField.values) {
+        if (f != field) _write(_totalField(f), out.totals[f]);
+      }
+    } finally {
+      _linkingTotals = false;
+    }
+    _totalsFlags = out.flags;
+    edit.movedItems = !listEquals(out.rows, edit.rowTexts);
+  }
+
+  /// Only when the text differs: a write moves the caret and tells the
+  /// field's listeners.
+  static void _write(TextEditingController field, String text) {
+    if (field.text != text) field.text = text;
+  }
+
+  /// The edit under way is over: the focus left its field or took another
+  /// one. Two things follow an edit of a total, so that a meal with items
+  /// never shows totals its items do not add up to (design P1):
+  ///   - it changed the items: the totals show the items' sums, the total
+  ///     typed too (601 for a typed 600.5, 60.3 g for 60.26);
+  ///   - the total was left blank over items, which changed none of them:
+  ///     it reads what it read before the edit. Left blank, Save would
+  ///     have stored 0 for a meal whose items say otherwise.
+  /// A total that changed no item otherwise stays as typed: one equal to
+  /// what it was (a stored total that differs from the items' sum stays,
+  /// and the form is unchanged), and one that is not a number, which Save
+  /// names.
+  void _endLinkEdit() {
+    final edit = _linkEdit;
+    _linkEdit = null;
+    if (edit == null || edit.row != null) return;
+    if (edit.movedItems) {
+      _recomputeTotalsFromItems();
+      return;
+    }
+    final typed = _totalField(edit.field);
+    final was = edit.texts[edit.field];
+    if (edit.overItems && typed.text.trim().isEmpty && was.trim().isNotEmpty) {
+      typed.text = was;
+    }
+  }
+
+  /// What [_endLinkEdit] puts right in the totals, for a total that keeps
+  /// the focus: Save, Correct with AI, Add item and Remove do not take it
+  /// from a field on a phone, and each reads the form ([_harvest]). When
+  /// that changed a total, the edit begins again from what the form shows
+  /// now; otherwise it goes on from its own baseline.
+  void _settleLinkEdit() {
+    final edit = _linkEdit;
+    if (edit == null || edit.row != null) return;
+    final shown = _totalsTexts;
+    _endLinkEdit();
+    _linkEdit = _totalsTexts == shown ? edit : _newLinkEdit(null, edit.field);
+  }
+
+  /// One of the editor's own writes changed what the form shows (design
+  /// R4): a newer meal or a note's answer shown, Undo, Add item, Remove,
+  /// the totals following the items. An edit of a total under way begins
+  /// again from the numbers and the rows shown now, so the next keystroke
+  /// is never worked out from the ones the write replaced. An edit in a
+  /// row goes on (none of these writes a row that stays), unless the row
+  /// is gone: then it is over.
+  void _renewLinkEdit() {
+    final edit = _linkEdit;
+    if (edit == null) return;
+    final row = edit.row;
+    if (row == null) {
+      _linkEdit = _newLinkEdit(null, edit.field);
+    } else if (!_itemCtrls.contains(row)) {
+      _linkEdit = null;
     }
   }
 
@@ -772,11 +987,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _noteFocus.dispose();
     WidgetsBinding.instance.removeObserver(this);
     for (final row in _itemCtrls) {
-      row.name.dispose();
-      row.cal.dispose();
-      row.pro.dispose();
-      row.carb.dispose();
-      row.fat.dispose();
+      row.dispose();
     }
     super.dispose();
   }
@@ -791,7 +1002,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     });
   }
 
+  /// The form's fields, copied into the draft: what a save validates and
+  /// writes, a note is sent with, and Add item and Remove start from. An
+  /// edit of a total still under way is put right first
+  /// ([_settleLinkEdit]), so what is read is a meal whose totals are its
+  /// items' sums.
   void _harvest() {
+    _settleLinkEdit();
     _draft.description = _desc.text;
     _draft.calories = _cal.text;
     _draft.protein = _pro.text;
@@ -2300,26 +2517,67 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     final i = _draft.items.indexOf(item);
     if (i < 0) return; // already gone (double tap)
     setState(() {
-      final row = _itemCtrls.removeAt(i);
-      row.name.dispose();
-      row.cal.dispose();
-      row.pro.dispose();
-      row.carb.dispose();
-      row.fat.dispose();
+      _itemCtrls.removeAt(i).dispose();
       _draft.items.removeAt(i);
       _openRows.remove(item);
     });
     // The whole point of the report: removing a row must move the total —
     // including the last row, whose sum is zero.
     _recomputeTotalsFromItems(afterRemoval: true);
+    // With no row left the totals are typed by hand again, and the zeros
+    // the removal wrote are empty fields: what is typed into them is the
+    // user's (the empty-field rule), as on a new meal.
+    if (_draft.items.isEmpty) {
+      _totalsFlags = LinkFlags.fromTexts(_totalsTexts);
+    }
+    // An edit in the removed row is over; one of a total begins again
+    // over the rows that are left (design R4).
+    _renewLinkEdit();
+  }
+
+  /// Add item: a new row at the end, open (it is filled in by hand). An
+  /// edit of a total under way begins again over the rows there are now
+  /// (design R4).
+  void _addItem() {
+    _harvest();
+    setState(() {
+      // The first row is seeded from the hand-typed totals
+      // (MealDraft.addItem), so the recompute below reproduces them
+      // instead of wiping them. It takes what the empty-field rule
+      // remembers of those totals too: numbers typed by hand stay the
+      // user's in the row. Every later row starts blank, with empty
+      // fields.
+      final seeded = _draft.items.isEmpty;
+      final item = _draft.addItem();
+      _itemCtrls
+          .add(_controllersFor(item, flags: seeded ? _totalsFlags : null));
+      // A row made here is filled in by hand: it starts open, every
+      // number at hand.
+      _openRows.add(item);
+    });
+    _recomputeTotalsFromItems();
+    _renewLinkEdit();
   }
 
   /// Opens a closed item row, or closes an open one ([_openRows]). By the
   /// row itself, as [_removeItem] is; a row already gone changes nothing.
   /// Nothing the row holds changes, and the form may be locked: it is only
   /// what the page shows.
+  ///
+  /// Closing a row takes its protein, carbs and fat fields off the page.
+  /// One of them being edited loses the focus without saying so (it is
+  /// gone before it could): its edit ends here.
   void _toggleRow(MealItemDraft item) {
-    if (!_draft.items.contains(item)) return;
+    final i = _draft.items.indexOf(item);
+    if (i < 0) return;
+    final edit = _linkEdit;
+    if (_openRows.contains(item) &&
+        edit != null &&
+        i < _itemCtrls.length &&
+        identical(edit.row, _itemCtrls[i]) &&
+        edit.field != LinkField.calories) {
+      _endLinkEdit();
+    }
     setState(() {
       if (!_openRows.remove(item)) _openRows.add(item);
     });
@@ -2480,6 +2738,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               scrollPadding: reveal,
               label: context.l10n.editorCaloriesLabel,
               suffixText: context.l10n.editorKcalSuffix,
+              onChanged: (text) =>
+                  _numberTyped(null, LinkField.calories, text),
+              onFocusChange: (focused) =>
+                  _numberFocus(null, LinkField.calories, focused),
             ),
             SizedBox(height: _gapAboveField(context, 8)),
             // At large text each macro field takes the full width, like
@@ -2495,27 +2757,25 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               gap: 8,
               runGap: _gapAboveField(context, 8),
               [
-                _NumberField(
-                    fieldKey: const Key('editorProtein'),
-                    controller: _pro,
-                    readOnly: locked,
-                    scrollPadding: reveal,
-                    label: context.l10n.editorProteinLabel,
-                    suffixText: context.l10n.editorGramsSuffix),
-                _NumberField(
-                    fieldKey: const Key('editorCarbs'),
-                    controller: _carb,
-                    readOnly: locked,
-                    scrollPadding: reveal,
-                    label: context.l10n.editorCarbsLabel,
-                    suffixText: context.l10n.editorGramsSuffix),
-                _NumberField(
-                    fieldKey: const Key('editorFat'),
-                    controller: _fat,
-                    readOnly: locked,
-                    scrollPadding: reveal,
-                    label: context.l10n.editorFatLabel,
-                    suffixText: context.l10n.editorGramsSuffix),
+                for (final (key, field, label) in [
+                  (
+                    'editorProtein',
+                    LinkField.protein,
+                    context.l10n.editorProteinLabel
+                  ),
+                  ('editorCarbs', LinkField.carbs, context.l10n.editorCarbsLabel),
+                  ('editorFat', LinkField.fat, context.l10n.editorFatLabel),
+                ])
+                  _NumberField(
+                      fieldKey: Key(key),
+                      controller: _totalField(field),
+                      readOnly: locked,
+                      scrollPadding: reveal,
+                      label: label,
+                      suffixText: context.l10n.editorGramsSuffix,
+                      onChanged: (text) => _numberTyped(null, field, text),
+                      onFocusChange: (focused) =>
+                          _numberFocus(null, field, focused)),
               ],
             ),
             const SizedBox(height: 16),
@@ -2569,25 +2829,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 scrollPadding: reveal,
                 onToggle: () => _toggleRow(item),
                 onRemove: () => _removeItem(item),
+                // The row's own fields go to the links, not its place in
+                // the list (the row hands them over itself).
+                onNumberTyped: _numberTyped,
+                onNumberFocus: _numberFocus,
               ),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 key: const Key('addItemRow'),
-                onPressed: locked ? null : () {
-                  _harvest();
-                  setState(() {
-                    // The first row is seeded from the hand-typed totals
-                    // (MealDraft.addItem), so the recompute below reproduces
-                    // them instead of wiping them.
-                    final item = _draft.addItem();
-                    _itemCtrls.add(_controllersFor(item));
-                    // A row made here is filled in by hand: it starts open,
-                    // every number at hand.
-                    _openRows.add(item);
-                  });
-                  _recomputeTotalsFromItems();
-                },
+                onPressed: locked ? null : _addItem,
                 icon: const Icon(Icons.add, size: 18),
                 label: Text(context.l10n.editorAddItem),
               ),
@@ -2686,7 +2937,13 @@ double _itemKcalWidth(BuildContext context) {
   return digits + 40;
 }
 
-class _NumberField extends StatelessWidget {
+/// One number field of the form: a total, or a number of an item's row.
+///
+/// It tells the editor two things the links need (design R4, P5): the
+/// focus arriving in the field and leaving it ([onFocusChange]: an edit
+/// begins and ends), and each change the USER makes to its text
+/// ([onChanged]).
+class _NumberField extends StatefulWidget {
   const _NumberField({
     required this.fieldKey,
     required this.controller,
@@ -2694,6 +2951,8 @@ class _NumberField extends StatelessWidget {
     required this.scrollPadding,
     this.suffixText,
     this.readOnly = false,
+    this.onChanged,
+    this.onFocusChange,
   });
 
   final Key fieldKey;
@@ -2711,20 +2970,175 @@ class _NumberField extends StatelessWidget {
   /// The unit, kept out of [label] where a third of the row can't hold it.
   final String? suffixText;
 
+  /// The user changed the text: typing, a paste, a cut (TextField
+  /// .onChanged). Never called for a write to [controller].
+  final ValueChanged<String>? onChanged;
+
+  /// The field gained the focus (true) or lost it (false); once for each
+  /// change. A field taken off the page while it has the focus (its row
+  /// closed or removed) is gone before it could say so.
+  final ValueChanged<bool>? onFocusChange;
+
+  @override
+  State<_NumberField> createState() => _NumberFieldState();
+}
+
+class _NumberFieldState extends State<_NumberField> {
+  final FocusNode _focus = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_watchFocus);
+  }
+
+  @override
+  void dispose() {
+    _focus
+      ..removeListener(_watchFocus)
+      ..dispose();
+    super.dispose();
+  }
+
+  /// A focus node tells its listeners more often than its focus changes.
+  void _watchFocus() {
+    final focused = _focus.hasFocus;
+    if (focused == _focused) return;
+    _focused = focused;
+    widget.onFocusChange?.call(focused);
+  }
+
   @override
   Widget build(BuildContext context) => TextField(
-        key: fieldKey,
-        controller: controller,
-        readOnly: readOnly,
-        scrollPadding: scrollPadding,
+        key: widget.fieldKey,
+        controller: widget.controller,
+        focusNode: _focus,
+        readOnly: widget.readOnly,
+        scrollPadding: widget.scrollPadding,
+        onChanged: widget.onChanged,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
-          labelText: label,
-          suffixText: suffixText,
+          labelText: widget.label,
+          suffixText: widget.suffixText,
           border: const OutlineInputBorder(),
           isDense: true,
         ),
       );
+}
+
+/// One item row's five fields in the form, with what the empty-field rule
+/// remembers of its four numbers ([flags]). The link state lives and dies
+/// with the controllers: a row made again (a newer meal, a note's answer,
+/// Undo) starts over.
+class _ItemFields {
+  _ItemFields(MealItemDraft it, {LinkFlags? flags})
+      : name = TextEditingController(text: it.name),
+        cal = TextEditingController(text: it.calories),
+        pro = TextEditingController(text: it.protein),
+        carb = TextEditingController(text: it.carbs),
+        fat = TextEditingController(text: it.fat) {
+    this.flags = flags ?? LinkFlags.fromTexts(numbers);
+  }
+
+  final TextEditingController name;
+  final TextEditingController cal;
+  final TextEditingController pro;
+  final TextEditingController carb;
+  final TextEditingController fat;
+
+  /// Which of the four numbers started empty, and which of those the user
+  /// has typed since ([LinkFlags]): recorded from the numbers the row
+  /// starts with, then kept as each keystroke answers. The first row Add
+  /// item makes takes the totals' instead (its numbers are theirs).
+  late LinkFlags flags;
+
+  /// The controller of the number [field].
+  TextEditingController operator [](LinkField field) => switch (field) {
+        LinkField.calories => cal,
+        LinkField.protein => pro,
+        LinkField.carbs => carb,
+        LinkField.fat => fat,
+      };
+
+  /// The row's four numbers as it shows them.
+  GroupTexts get numbers => (
+        calories: cal.text,
+        protein: pro.text,
+        carbs: carb.text,
+        fat: fat.text,
+      );
+
+  /// The row as it shows: its name and four numbers.
+  RowTexts get texts => (
+        name: name.text,
+        calories: cal.text,
+        protein: pro.text,
+        carbs: carb.text,
+        fat: fat.text,
+      );
+
+  void dispose() {
+    name.dispose();
+    cal.dispose();
+    pro.dispose();
+    carb.dispose();
+    fat.dispose();
+  }
+}
+
+/// One edit of a number field (design R4): the field, and what its group
+/// held when the focus arrived, the baseline. Every keystroke of the edit
+/// is worked out from the baseline, never from the keystroke before: "6",
+/// "60", "600" typed over 500 scale by 600 / 500 once, and the baseline
+/// typed back restores every text exactly.
+///
+/// For a field of an item's row the group is the row. For a total it is
+/// the totals and every row, in screen order: a total typed over items
+/// rewrites the items (design R3).
+class _LinkEdit {
+  _LinkEdit({
+    required this.row,
+    required this.field,
+    required this.texts,
+    required this.flags,
+    this.rows = const [],
+    this.rowTexts = const [],
+    this.rowFlags = const [],
+  });
+
+  /// The row the field is in; null for a total.
+  final _ItemFields? row;
+  final LinkField field;
+
+  /// The four numbers of the row, or the four totals, and what the
+  /// empty-field rule remembered of them, when the edit began.
+  final GroupTexts texts;
+  final LinkFlags flags;
+
+  /// For a total: the rows the form had when the edit began, with their
+  /// texts and flags then.
+  final List<_ItemFields> rows;
+  final List<RowTexts> rowTexts;
+  final List<LinkFlags> rowFlags;
+
+  /// For a total: its last keystroke left an item different from the
+  /// baseline, so the totals show the items' sums once the edit is over
+  /// ([_MealEditorScreenState._endLinkEdit]).
+  bool movedItems = false;
+
+  /// Whether this is the edit of [field] in [row] (null: of the totals).
+  bool isOf(_ItemFields? row, LinkField field) =>
+      identical(this.row, row) && this.field == field;
+
+  /// For a total: the meal had items when the edit began (a row with
+  /// nothing in any of its five fields is not one).
+  bool get overItems => rowTexts.any((r) =>
+      r.name.trim().isNotEmpty ||
+      r.calories.trim().isNotEmpty ||
+      r.protein.trim().isNotEmpty ||
+      r.carbs.trim().isNotEmpty ||
+      r.fat.trim().isNotEmpty);
 }
 
 /// One item of the meal: one line, its name, its kcal and the button that
@@ -2749,6 +3163,8 @@ class _ItemRow extends StatelessWidget {
     required this.scrollPadding,
     required this.onToggle,
     required this.onRemove,
+    required this.onNumberTyped,
+    required this.onNumberFocus,
     this.locked = false,
   });
 
@@ -2762,11 +3178,18 @@ class _ItemRow extends StatelessWidget {
 
   /// See [_NumberField.scrollPadding].
   final EdgeInsets scrollPadding;
-  final ({TextEditingController name, TextEditingController cal,
-      TextEditingController pro, TextEditingController carb,
-      TextEditingController fat}) ctrls;
+  final _ItemFields ctrls;
   final VoidCallback onToggle;
   final VoidCallback onRemove;
+
+  /// The user typed in one of the row's four number fields, or one gained
+  /// or lost the focus ([_NumberField.onChanged], [_NumberField
+  /// .onFocusChange]). Called with [ctrls], the row itself: its place in
+  /// the list changes when a row above it is removed.
+  final void Function(_ItemFields row, LinkField field, String text)
+      onNumberTyped;
+  final void Function(_ItemFields row, LinkField field, bool focused)
+      onNumberFocus;
 
   @override
   Widget build(BuildContext context) {
@@ -2791,27 +3214,24 @@ class _ItemRow extends StatelessWidget {
         isDense: true,
       ),
     );
+    // One of the row's four numbers, wired to the links by the row itself.
+    _NumberField number(String key, LinkField field, String label) =>
+        _NumberField(
+            fieldKey: Key('$key$index'),
+            controller: ctrls[field],
+            readOnly: locked,
+            scrollPadding: scrollPadding,
+            label: label,
+            onChanged: (text) => onNumberTyped(ctrls, field, text),
+            onFocusChange: (focused) => onNumberFocus(ctrls, field, focused));
     // Its label is its unit, as before: 'kcal' / '千卡'.
-    final kcal = _NumberField(
-        fieldKey: Key('itemCal$index'),
-        controller: ctrls.cal,
-        readOnly: locked,
-        scrollPadding: scrollPadding,
-        label: l.editorItemKcalLabel);
+    final kcal = number('itemCal', LinkField.calories, l.editorItemKcalLabel);
     final toggle = _ItemToggle(
         index: index, name: ctrls.name, open: open, onPressed: onToggle);
     final macros = [
-      for (final (key, controller, short) in [
-        ('itemPro', ctrls.pro, l.macroProteinShort),
-        ('itemCarb', ctrls.carb, l.macroCarbsShort),
-        ('itemFat', ctrls.fat, l.macroFatShort),
-      ])
-        _NumberField(
-            fieldKey: Key('$key$index'),
-            controller: controller,
-            readOnly: locked,
-            scrollPadding: scrollPadding,
-            label: '$short g'),
+      number('itemPro', LinkField.protein, '${l.macroProteinShort} g'),
+      number('itemCarb', LinkField.carbs, '${l.macroCarbsShort} g'),
+      number('itemFat', LinkField.fat, '${l.macroFatShort} g'),
     ];
     // A minus in a ring, not the cross it was beside the name: under the
     // button that closes the row, a cross would read as "close".
