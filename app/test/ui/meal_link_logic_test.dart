@@ -999,7 +999,8 @@ void main() {
       expect(out.totals, g('0', '0', '0', '0'));
     });
 
-    test('nothing to scale from (R3c): typed kcal is shared equally and the '
+    test('nothing to scale from (R3c): typed kcal is shared by what each '
+        'item\'s breakdown is worth, equally when none has one, and the '
         'grams stay', () {
       final rows = [
         r('Soup', '0', '10', '20', '5'),
@@ -1007,14 +1008,43 @@ void main() {
         r('', '', '', '', ''),
         r('Bread', '0.0', '', '', ''),
       ];
+      // Only the soup has a breakdown (165 kcal of it): it takes them all,
+      // and a share of 0 leaves the others' texts as they were.
       final out = typeTotal(g('0', '10', '20', '5'), rows, kcal, '100');
       expect(out.rows, [
-        r('Soup', '34', '10', '20', '5'),
-        r('Tea', '33', '0', '0', '0'),
+        r('Soup', '100', '10', '20', '5'),
+        r('Tea', '', '0', '0', '0'),
         r('', '', '', '', ''),
-        r('Bread', '33', '', '', ''),
+        r('Bread', '0.0', '', '', ''),
       ]);
       expect(out.totals, g('100', '10', '20', '5'));
+      // 46 g protein and 5 g fat (229 kcal) against 4 g protein and 51 g
+      // carbs (220): 245.8 and 236.2.
+      final bowl = typeTotal(
+          g('0', '50', '51', '5'),
+          [r('Chicken', '0', '46', '0', '5'), r('Rice', '', '4', '51', '0')],
+          kcal,
+          '482');
+      expect(bowl.rows, [
+        r('Chicken', '246', '46', '0', '5'),
+        r('Rice', '236', '4', '51', '0'),
+      ]);
+      expect(bowl.totals, g('482', '50', '51', '5'));
+      // No item has a breakdown: equal parts.
+      final plain = typeTotal(
+          g('0', '', '', ''),
+          [r('Tea', '0', '', '', ''), r('Toast', '', '0', '0', '0')],
+          kcal,
+          '101');
+      expect(plain.rows,
+          [r('Tea', '51', '', '', ''), r('Toast', '50', '0', '0', '0')]);
+      // A share of a total the items lacked counts: the 10 g of fat goes
+      // 5 g to each (no kcal to go by), so 165 kcal against 45.
+      final lacked = typeTotal(g('0', '30', '0', '10'),
+          [r('A', '0', '30', '', ''), r('B', '0', '', '', '')], kcal, '100');
+      expect(lacked.rows,
+          [r('A', '79', '30', '', '5'), r('B', '21', '', '', '5')]);
+      expect(lacked.totals, g('100', '30', '0', '10'));
       // A row whose kcal is not a number takes no share.
       final odd = typeTotal(
           g('0', '', '', ''),
@@ -1474,19 +1504,20 @@ void main() {
         r('Rice', '0', '4.8', '51', '0'),
       ]);
       expect(v.totals, g('0', '60', '51', '5'));
-      // Nothing to scale from: equal shares, and the grams stay.
+      // Nothing to scale from: shared by what each breakdown is worth
+      // (265.8 kcal and 223.2), and the grams stay.
       v.typeTotal(kcal, ['482']);
       expect(v.rows, [
-        r('Chicken', '241', '55.2', '0', '5'),
-        r('Rice', '241', '4.8', '51', '0'),
+        r('Chicken', '262', '55.2', '0', '5'),
+        r('Rice', '220', '4.8', '51', '0'),
       ]);
       expect(v.flags.calories, LinkFlag.typed);
       expect([for (final f in v.rowFlags) f.calories],
           [LinkFlag.typed, LinkFlag.typed]);
       v.typeTotal(protein, ['70']);
       expect(v.rows, [
-        r('Chicken', '241', '64.4', '0', '5'),
-        r('Rice', '241', '5.6', '51', '0'),
+        r('Chicken', '262', '64.4', '0', '5'),
+        r('Rice', '220', '5.6', '51', '0'),
       ]);
       expect(v.totals, g('482', '70', '51', '5'));
     });
@@ -2046,6 +2077,64 @@ void main() {
       final rows = [...plateRows, r('', '', '', '', '')];
       final out = typeItem(plate, rows, 2, kcal, '80');
       expect(out.rows, [...plateShares, r('', '80', '', '', '')]);
+    });
+
+    test('no item yet, totals typed by hand: the row typed into takes them '
+        'first, every field but its own, and keeps every number (P3)', () {
+      final label = g('320', '10', '60', '3');
+      final blank = [r('', '', '', '', '')];
+      // The label's calories typed into the row before it was named.
+      final out = typeItem(label, blank, 0, kcal, '320', flags: allTyped);
+      expect(out.rows, [r('', '320', '10', '60', '3')]);
+      expect(out.rowFlags, [allTyped]);
+      // Each keystroke from the baseline; the macros are the user's, so
+      // calories typed do not rescale them.
+      expect(typeItem(label, blank, 0, kcal, '3', flags: allTyped).rows,
+          [r('', '3', '10', '60', '3')]);
+      // A macro typed first: the calories typed by hand do not move.
+      final macro = typeItem(label, blank, 0, protein, '12', flags: allTyped);
+      expect(macro.rows, [r('', '320', '12', '60', '3')]);
+      expect(macro.rowFlags, [allTyped]);
+      // Typed back to blank: nothing taken, the row blank again.
+      final back = typeItem(label, blank, 0, kcal, '', flags: allTyped);
+      expect(back.rows, blank);
+      expect(back.rowFlags, [allEmpty]);
+      // Some totals typed, some not: each field takes its total's flag.
+      const half = LinkFlags(
+          calories: LinkFlag.typed,
+          protein: LinkFlag.empty,
+          carbs: LinkFlag.empty,
+          fat: LinkFlag.empty);
+      final some = typeItem(g('450', '', '', ''), [...blank, ...blank], 1,
+          fat, '5',
+          flags: half);
+      expect(some.rows, [r('', '', '', '', ''), r('', '450', '', '', '5')]);
+      expect(some.rowFlags[1],
+          const LinkFlags(calories: LinkFlag.typed, fat: LinkFlag.typed,
+              protein: LinkFlag.empty, carbs: LinkFlag.empty));
+    });
+
+    test('a row typed into takes nothing from totals that are not typed by '
+        'hand in this visit, that the form cannot read or that are all 0, '
+        'nor when the meal has an item', () {
+      final blank = [r('', '', '', '', '')];
+      final label = g('320', '10', '60', '3');
+      for (final (totals, flags, rows) in [
+        // A stored meal's totals, or a describe preview's.
+        (label, LinkFlags.linked, blank),
+        (label, caloriesOnly, blank),
+        // A total the form cannot read.
+        (g('320', 'abc', '60', '3'), allTyped, blank),
+        // Nothing but 0.
+        (g('0', '0', '', '0'), allTyped, blank),
+        // An item already: the totals are its sums.
+        (label, allTyped, [r('Toast', '', '', '', ''), ...blank]),
+      ]) {
+        final row = rows.length - 1;
+        final out = typeItem(totals, rows, row, kcal, '80', flags: flags);
+        expect(out.rows[row], r('', '80', '', '', ''),
+            reason: '$totals $flags $rows');
+      }
     });
   });
 
@@ -2794,6 +2883,7 @@ void main() {
           );
       var lackingCases = 0;
       var keptChecks = 0;
+      var takenCases = 0;
       for (var n = 0; n < 3000; n++) {
         final count = 1 + rnd.nextInt(4);
         // For each field the items hold none (blank or 0), or some; now
@@ -2860,9 +2950,26 @@ void main() {
               reason: why);
           continue;
         }
+        // No item yet, under totals typed by hand that the form reads, one
+        // not 0: the row typed into takes them first (their texts and
+        // flags), every field but its own.
+        final takes = rows.every((row) => row.isBlank) &&
+            LinkField.values.any((f) => flags[f] == LinkFlag.typed) &&
+            LinkField.values.every((f) => !isInvalid(totals[f], f)) &&
+            LinkField.values.any((f) => (read(totals[f], f) ?? 0) != 0);
+        if (takes) takenCases++;
+        final given = takes
+            ? (List.of(rows)
+              ..[row] = r(rows[row].name, totals.calories, totals.protein,
+                  totals.carbs, totals.fat))
+            : rows;
+        final givenFlags = takes
+            ? (List.of(rowFlags)
+              ..[row] = withFlag(flags, field, rowFlags[row][field]))
+            : rowFlags;
         final shared = shareLacking(
-            totals: totals, flags: flags, rows: rows, rowFlags: rowFlags);
-        expect(shared.rows, shareLackingTotals(totals: totals, rows: rows),
+            totals: totals, flags: flags, rows: given, rowFlags: givenFlags);
+        expect(shared.rows, shareLackingTotals(totals: totals, rows: given),
             reason: why);
         for (var i = 0; i < count; i++) {
           if (i == row) continue;
@@ -2899,9 +3006,11 @@ void main() {
               reason: '$why: ${f.name} kept');
         }
       }
-      printOnFailure('lacking $lackingCases, kept $keptChecks');
+      printOnFailure(
+          'lacking $lackingCases, kept $keptChecks, taken $takenCases');
       expect(lackingCases, greaterThan(1000));
       expect(keptChecks, greaterThan(1000));
+      expect(takenCases, greaterThan(5));
     });
 
     test('very long texts and very many rows', () {

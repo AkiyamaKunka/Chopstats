@@ -340,9 +340,11 @@ GroupLink linkGroup({
 ///     change × 4 / 4 / 9; the kcal written are whole and add up to the
 ///     rounded sum.
 ///   - Nothing to scale from (the items' baseline sum is 0): typed kcal is
-///     shared equally between the items and their grams stay; typed grams
-///     are shared in proportion to the items' kcal (equally when none has
-///     kcal), and each item's kcal moves by its own change × 4 / 4 / 9.
+///     shared between the items by what each one's protein, carbs and fat
+///     are worth (4 / 4 / 9 kcal a gram), in equal parts when no item has
+///     any of them, and their grams stay; typed grams are shared in
+///     proportion to the items' kcal (equally when none has kcal), and
+///     each item's kcal moves by its own change × 4 / 4 / 9.
 ///   - A whole number or a tenth left over by rounding goes to the items
 ///     with the largest remainders (the earlier row first when equal).
 ///   - A field whose text is not a number is left as typed and counts as
@@ -484,10 +486,19 @@ RowsLink shareLacking({
 /// field showed, so a number typed into a field that showed nothing is
 /// the user's, as ever).
 ///
-/// [typed] the field's own text when the edit began: nothing is shared,
-/// and every row comes back as given, the row being typed with the flags
-/// [linkGroup] answers. So the caller can show the totals as they were
-/// too, and the form is as it was (design P4).
+/// A row typed into while the meal has no item yet (every row blank), under
+/// totals typed by hand in this visit (one of [flags] is
+/// [LinkFlag.typed], the form reads every total and one is not 0), is the
+/// meal's first item, and those totals are its numbers: it takes their
+/// texts and flags, as a row named then does (the editor's name rule), in
+/// every field but the one being typed, which starts from its own text and
+/// flag. So a label typed into the totals, then into the row's calories,
+/// keeps every number (design P3).
+///
+/// [typed] the field's own text when the edit began: nothing is shared or
+/// taken, and every row comes back as given, the row being typed with the
+/// flags [linkGroup] answers. So the caller can show the totals as they
+/// were too, and the form is as it was (design P4).
 RowsLink linkItem({
   required GroupTexts totals,
   required LinkFlags flags,
@@ -633,17 +644,35 @@ RowsLink _shareLacking(GroupTexts totals, LinkFlags flags,
 
 RowsLink _linkItem(GroupTexts totals, LinkFlags flags, List<RowTexts> rows,
     List<LinkFlags> rowFlags, int row, LinkField field, String typed) {
-  final given = _flagsOfRows(rows, rowFlags);
+  var given = _flagsOfRows(rows, rowFlags);
   final base = rows[row];
-  // The field's own text typed back: nothing is shared, and the row links
-  // back to its baseline texts.
-  final out = typed == base[field]
+  // The field's own text typed back: nothing is shared or taken, and the
+  // row links back to its baseline texts.
+  final back = typed == base[field];
+  var from = rows;
+  if (!back && _takesTypedTotals(totals, flags, rows)) {
+    // The meal's first item, typed into before it was named: it holds the
+    // totals typed by hand above it, as a row named then does, every field
+    // but the one being typed.
+    final t = totals._with(field, base[field]);
+    from = List<RowTexts>.of(rows)
+      ..[row] = (
+        name: base.name,
+        calories: t.calories,
+        protein: t.protein,
+        carbs: t.carbs,
+        fat: t.fat,
+      );
+    given = List<LinkFlags>.of(given)
+      ..[row] = flags._with(field, given[row][field]);
+  }
+  final out = back
       ? (rows: List<RowTexts>.of(rows), rowFlags: List<LinkFlags>.of(given))
-      : _shareLacking(totals, flags, rows, given);
+      : _shareLacking(totals, flags, from, given);
   // The row links from its share, but the field being typed from the text
   // and the flag it had: what the user typed over.
-  final from = out.rows[row]._with(field, base[field]);
-  final group = _linkGroup(from.numbers,
+  final start = out.rows[row]._with(field, base[field]);
+  final group = _linkGroup(start.numbers,
       out.rowFlags[row]._with(field, given[row][field]), field, typed);
   final t = group.texts;
   out.rows[row] = (
@@ -655,6 +684,20 @@ RowsLink _linkItem(GroupTexts totals, LinkFlags flags, List<RowTexts> rows,
   );
   out.rowFlags[row] = group.flags;
   return out;
+}
+
+/// Whether a row typed into now takes the totals ([linkItem]): every row is
+/// blank (the meal has no item yet), the totals were typed by hand in this
+/// visit (one of [flags] says so), the form reads every total, and one is
+/// not 0. The same conditions as for a row named then (the editor's
+/// _nameTyped).
+bool _takesTypedTotals(
+    GroupTexts totals, LinkFlags flags, List<RowTexts> rows) {
+  if (!rows.every((r) => r.isBlank)) return false;
+  if (!LinkField.values.any((f) => flags[f] == LinkFlag.typed)) return false;
+  final read = [for (final f in LinkField.values) _read(totals[f], f)];
+  if (read.any((r) => r.invalid)) return false;
+  return read.any((r) => !r.orZero.isZero);
 }
 
 TotalsLink _linkTotals(GroupTexts totals, List<RowTexts> rows, LinkFlags flags,
@@ -831,13 +874,27 @@ void _shareCalories(
   final total = _Q.whole(_units(typed.round(), _kcalCap));
 
   if (sum.isZero) {
-    // Nothing to scale from: equal shares, and the grams stay.
+    // Nothing to scale from: shared by what each item's protein, carbs and
+    // fat are worth (4 / 4 / 9 kcal a gram, a share of a total they lacked
+    // included), as calories the items lack are; in equal parts when no
+    // item has any of them. The grams stay.
     final takers = [
       for (var j = 0; j < count; j++)
         if (!kcal[j].invalid) j
     ];
-    final each = _Q.whole(takers.length);
-    final shares = _wholeShares([for (final _ in takers) total / each]);
+    if (takers.isEmpty) return;
+    var weights = [
+      for (final j in takers)
+        _Items._energy([for (final f in LinkField.values) base.value(j, f)])
+    ];
+    if (weights.every((w) => w.isZero)) {
+      weights = [for (final _ in takers) _Q.whole(1)];
+    }
+    var all = _Q.zero;
+    for (final w in weights) {
+      all += w;
+    }
+    final shares = _wholeShares([for (final w in weights) total * w / all]);
     for (var k = 0; k < takers.length; k++) {
       base.write(rows, takers[k], kcalField, shares[k]);
     }
