@@ -1205,8 +1205,8 @@ step. Revisit if the app is ever published with a developer-run service.
 ## 6. Google Play
 
 Rewritten 2026-11-13 for the first Google Play release (planned then as
-Android 1.7.0, which went out on GitHub only, as 1.7.1, 1.7.2 and 1.8.0
-did after it; the first Play upload is the newest Android release's
+Android 1.7.0, which went out on GitHub only, as 1.7.1, 1.7.2, 1.8.0 and
+1.9.0 did after it; the first Play upload is the newest Android release's
 bundle at the time of that upload, § 6.3), from Google's pages as they
 read that day;
 each source below carries its read date. The console moves things
@@ -1243,7 +1243,9 @@ live next to the app in
    (§ 6.6). The first Play upload, still to come, is the bundle of the
    newest Android release at the time of that upload (§ 6.3). On
    2026-11-27 the tag `v1.8.0`'s run 15 put the same Android app on the
-   `v1.8.0` release as build 215 (§ 6.6), so that bundle is now run 15's.
+   `v1.8.0` release as build 215 (§ 6.6). On 2026-12-06 the tag
+   `v1.9.0`'s run 18 put Android 1.9.0 on the `v1.9.0` release as build
+   218 (§ 6.6), so that bundle is now run 18's.
    The iPhone 1.7.0, 1.7.1 and 1.7.2 never shipped (the App Store went
    from 1.6.0 to 1.8.0), and pubspec was 1.8.0 from PR #97 until PR #129,
    so the iPhone's next tag from `main` was `v1.8.0`, pushed on
@@ -1252,9 +1254,9 @@ live next to the app in
    released automatically when App Review approved it. So `main`'s next
    iPhone tag needed the next version bump first: pubspec is 1.9.0 since
    PR #129 (§ 6.6, *Pubspec and the versions the policy names*), so the
-   iPhone's next tag from `main` is `v1.9.0`, which builds Android 1.9.0
-   too. A 1.6.x hotfix is tagged on its own branch instead, and with 1.8.0
-   live it is moot (§ 6.6, *A 1.6.x hotfix*).
+   iPhone's next tag from `main` was `v1.9.0`, pushed on 2026-12-06, which
+   built Android 1.9.0 too. A 1.6.x hotfix is tagged on its own branch
+   instead, and with 1.8.0 live it is moot (§ 6.6, *A 1.6.x hotfix*).
 
 **The owner's decisions (2026-11-20):**
 
@@ -1612,49 +1614,47 @@ and build number GitHub users already have: an older bundle would be a
 downgrade for a phone moving from the GitHub APK (§ 6.6, *The friends
 and the GitHub APK*). That release is the newest GitHub release with an
 Android APK, a hand-made `android-v*` one or a `v*` tag's. Since the
-`v1.8.0` release went out on 2026-11-27, that is 1.8.0: the bundle of
-Release run 15 (the tag `v1.8.0`'s run, both lanes, from `main` at
-`7493b009`), build 215, the same build number as the GitHub APK on
-`v1.8.0` (same run, same signer; the bundle is the Play build, without
-Watch Camera Roll), in the artifact `android-1.8.0-215`, which GitHub
-keeps 90 days. Run 13's bundle (`android-1.8.0-213`, from the run of
-`android-v1.8.0`) would now be below the APK that `v1.8.0`'s users
-have. Run 15's bundle and APK are the same Android app as run 13's, with
-a higher build number (§ 6.6, *The iPhone tag `v1.8.0`*).
+`v1.9.0` release went out on 2026-12-06, that is 1.9.0: the bundle of
+Release run 18 (the tag `v1.9.0`'s run, both lanes, from `main` at
+`73176bde`), build 218, the same build number as the GitHub APK on
+`v1.9.0` (same run, same signer; the bundle is the Play build, without
+Watch Camera Roll), in the artifact `android-1.9.0-218`, which GitHub
+keeps 90 days.
 
 `android-v1.7.0` (build 207), `android-v1.7.1` (build 209),
 `android-v1.7.2` (build 210) and `android-v1.8.0` (build 213) went out on
-GitHub only: there is no Play account yet (§ 6.6). So did the APK of
-`v1.8.0` (build 215): its run's Play job was skipped, with no
-`PLAY_SERVICE_ACCOUNT_JSON` (§ 6.4). The steps name run 15; for a later
-release, take its run, artifact, build number and name instead.
+GitHub only: there is no Play account yet (§ 6.6). So did the APKs of
+`v1.8.0` (build 215) and `v1.9.0` (build 218): their runs' Play jobs were
+skipped, with no `PLAY_SERVICE_ACCOUNT_JSON` (§ 6.4). The steps name run
+18; for a later release, take its run, artifact, build number and name
+instead.
 
-1. Actions › Release › run 15. Its plan summary says build name `1.8.0`
-   and build number 215 (`BUILD_NUMBER_OFFSET` 200 + run 15), the build
-   number GitHub `v1.8.0` users have, above `android-v1.8.0`'s 213 (run
-   14 built only an iPhone build, for TestFlight). Never upload a Mac
-   hand build: it gets pubspec's `+13`, below 207. The run page keeps the
-   artifact 90 days (§ 8): GitHub deletes `android-1.8.0-215` at 22:29
-   UTC on 2027-02-25 (16:29 CST on 2027-02-25), and a later release's
+1. Actions › Release › run 18. Its plan summary says build name `1.9.0`
+   and build number 218 (`BUILD_NUMBER_OFFSET` 200 + run 18), the build
+   number GitHub `v1.9.0` users have, above `v1.8.0`'s 215 (runs 16 and
+   17 built only iPhone builds, for TestFlight). Never upload a Mac hand
+   build: it gets pubspec's `+13`, below 207. The run page keeps the
+   artifact 90 days (§ 8): GitHub deletes `android-1.9.0-218` at 17:38
+   UTC on 2027-03-06 (11:38 CST on 2027-03-06), and a later release's
    artifact 90 days after its run. If the artifact is gone, no run can
    make that bundle again, so make a new Android release (§ 6.6, steps 1
    to 5; a dispatch alone creates no tag and no GitHub Release) and
    upload its bundle: Run workflow › branch `main` › lane `play` builds
-   pubspec's version with a higher number. Until a GitHub release holds
-   1.9.0 (`v1.9.0`, or `android-v1.9.0` if Android goes first), that
-   version is 1.9.0. Once one does, bump pubspec first, with the owner's
-   OK (§ 6.6).
-2. Download the artifact `android-1.8.0-215` and take `app-release.aab`.
+   pubspec's version with a higher number. Once a GitHub release holds
+   pubspec's version, as `v1.9.0` holds 1.9.0, bump pubspec first, with
+   the owner's OK (§ 6.6).
+2. Download the artifact `android-1.9.0-218` and take `app-release.aab`.
 3. Play Console › *Test and release* › *Testing* › *Internal testing* ›
    *Create new release* › upload it. **Do not roll it out yet.** First
    change the signing key (above) and clear every App content alert
    (§ 6.5).
-4. Name the release `1.8.0 (215)`, paste the release notes from
+4. Name the release `1.9.0 (218)`, paste the release notes from
    `app/android/whatsnew/` as they are at that release's tag (at
-   `v1.8.0`, the first-release note, which PR #129 replaced on `main`
-   with 1.9.0's: `git show v1.8.0:app/android/whatsnew/whatsnew-en-US`,
-   and `whatsnew-zh-CN`), *Save* › *Review* › *Roll out*, and add testers
-   by email list.
+   `v1.9.0`, 1.9.0's list of changes; for a first release, the
+   first-release note at `v1.8.0` may suit better:
+   `git show v1.8.0:app/android/whatsnew/whatsnew-en-US`, and
+   `whatsnew-zh-CN`), *Save* › *Review* › *Roll out*, and add testers by
+   email list.
 
 The Play Developer API cannot create an app's first release (the
 `upload-google-play` action says to upload one by hand first), and until
@@ -1825,8 +1825,8 @@ read 2026-11-13):
   note ("Welcome to Chopstats on Google Play…", at the tag `v1.8.0`).
   It rides every upload, so rewrite it with each version bump. The
   first upload, by hand, takes the text at its release's tag (§ 6.3,
-  step 4); if that first upload is a 1.9.0 bundle, the first-release
-  note may suit it better than a list of changes.
+  step 4). That upload is a 1.9.0 bundle since `v1.9.0` went out, and
+  the first-release note may suit it better than a list of changes.
 
 ### 6.6 Testing tracks, production and the GitHub APK
 
@@ -1858,31 +1858,32 @@ run 9, GitHub only). Android 1.7.2 followed on 2026-11-24
 (`android-v1.7.2`, build 210 from run 10, GitHub only), pubspec's
 version from PR #93 until PR #97. Android 1.8.0 followed on 2026-11-25
 (`android-v1.8.0`, build 213 from run 13, GitHub only), pubspec's
-version from PR #97 until PR #129. The next one is 1.9.0, which the
-steps name: pubspec's version since PR #129 (*Pubspec and the versions
-the policy names*, below). It goes out on GitHub only while there is no
-Play account. The 1.9.0 release that PR #129 prepares is one `v1.9.0`
-tag for the iPhone and Android together (§ 8), which needs none of these
-steps: they are for an Android version that goes out before the
-iPhone's, as Android 1.7.0 to 1.8.0 did. Once a GitHub release holds
-1.9.0 either way, bump pubspec first for the next one, with the owner's
-OK, as for 1.9.0: a version that a GitHub release already holds is not
-built again under its name, and the bump also names `main`'s next
-iPhone version.
+version from PR #97 until PR #129. Android 1.9.0 needed none of these
+steps: it went out with the iPhone's tag `v1.9.0` on 2026-12-06 (build
+218 from run 18, GitHub only; *The tag `v1.9.0`*, below), pubspec's
+version since PR #129. The next one is pubspec's version at that time,
+bumped first (`X.Y.Z` in the steps): `v1.9.0` holds 1.9.0, and a version
+that a GitHub release already holds is not built again under its name.
+So, with the owner's OK, raise `version:` in `app/pubspec.yaml` and
+`kAppVersion` (`lib/services/backup/backup_files.dart`) above 1.9.0
+before the run, as PR #129 raised them from 1.8.0 to 1.9.0. The bump
+also names `main`'s next iPhone version (*Pubspec and the versions the
+policy names*, below). It goes out on GitHub only while there is no
+Play account.
 
 1. Actions › Release › Run workflow › `main` › lane **`play`**. The plan
-   summary says build name `1.9.0`, and the artifact `android-1.9.0-2xx`
+   summary says build name `X.Y.Z`, and the artifact `android-X.Y.Z-2xx`
    holds the bundle and the arm64 APK, with one build number
-   (`BUILD_NUMBER_OFFSET` 200 + the run's number, above `v1.8.0`'s 215,
+   (`BUILD_NUMBER_OFFSET` 200 + the run's number, above `v1.9.0`'s 218,
    the newest APK on GitHub) and one signer (the verify step checks
    both).
 2. The bundle goes to Play by hand (§ 6.3). Until the first Play
    upload, § 6.3 says which release's bundle that upload is.
 3. The APK goes on a GitHub Release made by hand: tag the run's commit
-   `android-v1.9.0` and push the tag (`git tag android-v1.9.0 <sha> &&
-   git push origin android-v1.9.0`), then GitHub › Releases › *Draft a new
-   release* › tag `android-v1.9.0` › title `Chopstats Android 1.9.0` ›
-   attach the APK renamed `Chopstats-v1.9.0-b2xx-arm64-v8a.apk` (the name
+   `android-vX.Y.Z` and push the tag (`git tag android-vX.Y.Z <sha> &&
+   git push origin android-vX.Y.Z`), then GitHub › Releases › *Draft a new
+   release* › tag `android-vX.Y.Z` › title `Chopstats Android X.Y.Z` ›
+   attach the APK renamed `Chopstats-vX.Y.Z-b2xx-arm64-v8a.apk` (the name
    release.yml's own releases use) › notes (below) › *Publish*.
    release.yml triggers only on tags matching `v*`, and an `android-v*`
    tag such as `android-v1.7.0` does not match it (pinned by
@@ -1892,13 +1893,13 @@ iPhone version.
 4. Notes: what changed for Android since the previous GitHub release (for
    1.7.0 that was 1.6.0, with PR #60's fix to shared photos; for 1.7.1 it
    was `android-v1.7.0`; for 1.7.2 it was `android-v1.7.1`, build 209;
-   for 1.8.0 it was `android-v1.7.2`, build 210; for 1.9.0 it is
+   for 1.8.0 it was `android-v1.7.2`, build 210; for 1.9.0 it was
    `v1.8.0`, build 215, the same Android app as `android-v1.8.0`, build
-   213); installing over a GitHub build from 1.5.0 or later keeps the
-   data. Say that the GitHub APK and the Play build can replace each
-   other **only after** the signing-key check of § 6.3 (*Play App
-   Signing*, step 3) has passed, and say that the Play build has no
-   Watch Camera Roll.
+   213; for the next one it is `v1.9.0`, build 218); installing over a
+   GitHub build from 1.5.0 or later keeps the data. Say that the GitHub
+   APK and the Play build can replace each other **only after** the
+   signing-key check of § 6.3 (*Play App Signing*, step 3) has passed,
+   and say that the Play build has no Watch Camera Roll.
 5. README: once the release is out, update the Android section of
    `README.md` and `README.zh-CN.md` in one commit, as README.md's
    maintainer notes say (*Lines tied to a release*, item 5): the release
@@ -1939,6 +1940,25 @@ version gets the same exception on the same terms: code that changes
 Android merges only after that tag (iPhone-only code may land before
 it), and the tag's release notes call its APK the same app as that
 release's.
+
+**The tag `v1.9.0` (2026-12-06).** `main` was tagged as usual with
+pubspec's version, `v1.9.0`, at `73176bde` (the merge of PR #129), for
+the iPhone and Android together: no Android-only release of 1.9.0 went
+first, so the exception above was not needed. Its run, Release run 18,
+built both lanes as build 218 (`BUILD_NUMBER_OFFSET` 200 + run 18). The
+iOS job uploaded 1.9.0 (218) to TestFlight, external-eligible (§ 4.1).
+The Android job passed every check of an Android run, as run 15's did
+(§ 6.3, *CI*). The Play job was skipped, since there is no
+`PLAY_SERVICE_ACCOUNT_JSON` (§ 6.4): no bundle reached Play. The GitHub
+Release job published *Chopstats v1.9.0* with that APK,
+`Chopstats-v1.9.0-b218-arm64-v8a.apk` (23,096,074 bytes), and it became
+the repository's Latest release in place of `v1.8.0`. It is the first
+release of Android 1.9.0, so the README's Android section moved to it
+(step 5 above), and § 6.3's first Play upload became its run's bundle.
+The release's notes were replaced with 1.9.0's: what is new on Android
+and on iPhone, in English and Chinese, how to move from an older or
+differently signed Android build, and that a Google Play build, without
+Watch Camera Roll, is coming.
 
 **Pubspec and the versions the policy names.** The privacy policy dates
 changes by version ("From version X.Y.Z"), and every build opens it from
@@ -1985,18 +2005,19 @@ tagged). A `v1.6.1` tag needs no § 11, since that branch has no iCloud
 entitlement, and it runs that branch's own `release.yml`: both lanes on
 a tag push, `BUILD_NUMBER_OFFSET` 100, and none of the checks added
 since 1.6.0 (the run floor and the `+N` tag check of § 5, the policy
-check above). So its build is numbered 100 + its run number (116 or
-more: run 15 built `v1.8.0`), inside § 11.2's 107–199: on a phone that
+check above). So its build is numbered 100 + its run number (119 or
+more: run 18 built `v1.9.0`), inside § 11.2's 107–199: on a phone that
 installs it, later device test builds go above it. It also puts an
 Android 1.6.1 APK with that number on a new GitHub Release, `v1.6.1`.
-That is below `v1.8.0`'s 215, `android-v1.8.0`'s 213, `android-v1.7.2`'s
-210, `android-v1.7.1`'s 209 and `android-v1.7.0`'s 207, so Android
-refuses it on a phone with 1.7.0, 1.7.1, 1.7.2 or 1.8.0: say so in that
-release's notes, and leave the README's Android section on the release
-it names. Keep that branch's own `release.yml`: `main`'s would
-stop its Android job (the branch has no `kRequireHttpsServer`), and its
-offset 200 would number the APK above 215, so Android would install 1.6.1
-(database schema 3) over 1.7.x or 1.8.0 (schema 4). All of this is moot
+That is below `v1.9.0`'s 218, `v1.8.0`'s 215, `android-v1.8.0`'s 213,
+`android-v1.7.2`'s 210, `android-v1.7.1`'s 209 and `android-v1.7.0`'s
+207, so Android refuses it on a phone with 1.7.0, 1.7.1, 1.7.2, 1.8.0 or
+1.9.0: say so in that release's notes, and leave the README's Android
+section on the release it names. Keep that branch's own `release.yml`:
+`main`'s would stop its Android job (the branch has no
+`kRequireHttpsServer`), and its offset 200 would number the APK above
+218, so Android would install 1.6.1 (database schema 3) over 1.7.x,
+1.8.0 (schema 4) or 1.9.0 (schema 5). All of this is moot
 since 1.8.0 went live in the App Store on 2026-11-30: a 1.6.x would be
 below the live version. What happens to `release/1.6.1` and PR #86 is
 the owner's call.
@@ -2115,9 +2136,9 @@ the screenshots:
    it and `kAppVersion` first, with the owner's OK (§ 6.6); release.yml's
    plan step refuses the Android lane until then.
 9. Run workflow › `main` › lane `play` (for the first upload, the run of
-   the newest Android release instead, § 6.3: run 15, build 215, which
-   built `v1.8.0`); check the plan summary's build name (pubspec's
-   version at the run's commit: 1.8.0 for run 15) and number, the
+   the newest Android release instead, § 6.3: run 18, build 218, which
+   built `v1.9.0`); check the plan summary's build name (pubspec's
+   version at the run's commit: 1.9.0 for run 18) and number, the
    bundle's permissions (§ 6.3), and that
    `app/lib/core/server_transport.dart` says `kRequireHttpsServer = true`
    at the run's commit (the Android job's *Check the app refuses plain-http
@@ -2129,17 +2150,19 @@ the screenshots:
     picker, a share, Describe a meal and the daily summary.
 12. Create the closed track, add at least 12 testers outside mainland
     China, roll out, share the opt-in link, and start the 14-day log.
-13. Done on 2026-11-25: run 13's GitHub APK went out by hand as
-    `android-v1.8.0` (build 213), before any Play upload, and the README's
-    Android section names it (§ 6.6, steps 1 to 5). It did not wait for
-    Play (decision 4). Before it, run 10's GitHub APK went out by hand as
-    `android-v1.7.2` (build 210) on 2026-11-24, before any Play upload.
-    Run 9's GitHub APK went out by hand as `android-v1.7.1` (build 209) on
-    2026-11-22, before any Play upload too. `android-v1.7.0` (build 207)
-    is already out, since 2026-11-19. On 2026-11-27 the tag `v1.8.0`'s
-    run 15 put the same Android app on the `v1.8.0` release as build 215
-    (§ 6.6), so step 9's run is run 15, not run 13, as long as that
-    release is the newest Android release (§ 6.3).
+13. Done on 2026-12-06: the tag `v1.9.0`'s run 18 put Android 1.9.0 on
+    the `v1.9.0` release as build 218 (§ 6.6), before any Play upload,
+    and the README's Android section names it (§ 6.6, step 5), so step
+    9's run is run 18 as long as that release is the newest Android
+    release (§ 6.3). It did not wait for Play (decision 4), and neither
+    did the releases before it. On 2026-11-27 the tag `v1.8.0`'s run 15
+    put the same Android app on the `v1.8.0` release as build 215
+    (§ 6.6). Before it, run 13's GitHub APK went out by hand as
+    `android-v1.8.0` (build 213) on 2026-11-25, before any Play upload
+    (§ 6.6, steps 1 to 5). Before that, run 10's GitHub APK went out by
+    hand as `android-v1.7.2` (build 210) on 2026-11-24. Run 9's GitHub
+    APK went out by hand as `android-v1.7.1` (build 209) on 2026-11-22.
+    `android-v1.7.0` (build 207) is already out, since 2026-11-19.
 
 Optional, only after the first manual rollout:
 

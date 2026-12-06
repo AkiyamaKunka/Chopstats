@@ -242,7 +242,7 @@ Rules for this file:
 
 ## Android
 
-筷拍没有上架 Google Play。最新的 Android 版本 1.8.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/android-v1.8.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.8.0-b213-arm64-v8a.apk`，约 22 MB。它由本仓库的发布流程从打上 `android-v1.8.0` 标签的提交构建并签名，和本页介绍的 App Store 上的 iPhone 版是同一个版本。
+筷拍没有上架 Google Play。最新的 Android 版本 1.9.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.9.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.9.0-b218-arm64-v8a.apk`，约 23 MB。它由本仓库的发布流程从打上 `v1.9.0` 标签的提交构建并签名，比本页介绍的 App Store 上的 iPhone 版更新：在它的「编辑这一餐」里，热量和蛋白质、碳水、脂肪会一起变；开启「监控相册」时，3 分钟内拍下的两张几乎相同的照片通常只记成一餐。
 
 - **只适用于 arm64 手机**：32 位处理器的手机会拒绝安装。
 - **需要你自己安装**：Android 会要求你允许从浏览器或文件管理器安装应用。应用不会自动更新，新版本发布后，请从 Releases 页面安装新的 APK。

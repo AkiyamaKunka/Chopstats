@@ -9,7 +9,13 @@ Roll, no Photo Coverage; decision 1, 2026-11-13: `flutter build apk
 § 6.3), never from a debug build (the DEBUG banner) and never from the
 iPhone sets, which Play refuses (1320×2868 and 1206×2622 are about
 2.17:1). Redo them the same way on each release candidate whose screens
-changed (1.9.0 next), and look at every PNG before committing it.
+changed, and look at every PNG before committing it. They were not redone
+for 1.9.0 (`v1.9.0`, 2026-12-06), whose Edit meal changed:
+`02_meal_editor.png`, in both languages, still shows the editor from
+before it, with each food's calories, protein, carbs and fat in boxes and
+grams in the legend, where 1.9.0 shows each food on one line and
+percentages only. Retake it before the first Play upload, whose bundle is
+1.9.0's since `v1.9.0` went out (`docs/RELEASING.md` § 6.3).
 
 ## What Play accepts
 
