@@ -1,5 +1,5 @@
 {
-  "about": "Captioned App Store screenshots for Chopstats 1.8.0 (the native iOS design). Rendered by render_store.py; rules and re-render steps in README.md. Coordinates in rings/touches/chips are SOURCE pixels of the 1320x2868 capture; crops are [x0, y0, x1, y1] in the same pixels. headline and sub are lists of explicit lines.",
+  "about": "Captioned App Store screenshots for Chopstats 1.8.0 (the native iOS design; frame 02 re-shot on main for the coming 1.9.0, whose Edit meal changed). Rendered by render_store.py; rules and re-render steps in README.md. Coordinates in rings/touches/chips are SOURCE pixels of the 1320x2868 capture; crops are [x0, y0, x1, y1] in the same pixels. headline and sub are lists of explicit lines.",
   "defaults": {
     "theme": "light",
     "headline_px": {
@@ -101,7 +101,7 @@
     },
     {
       "id": "02_correct_with_note",
-      "notes": "Correct with a note (new in 1.8.0; the caption does not say so). facts: Edit meal > Correct with a note sends the note with this meal's description, foods and numbers to the AI the user set up; the answer only fills the form and the card 'Changed from your note — not saved yet' lists the changes; nothing is written until Save (meal_editor_screen.dart). Two slices of ONE state of the editor (yesterday's Chicken curry with rice, demo data): the meal's new total, macro bar and items after the answer, then the card, scrolled. The footer between them names the recipient ('Claude (server)': the capture used a fake own server, never a real key), so it is left out and frame 03 can show Gemini. The answer came from a copy of the QA rig's fake own server (stdlib Python on 127.0.0.1, not in the repo) whose canned answer was reworded like a real model's (portion in the name, a plain reason line). Numbers: 640 -> 510 (curry 380 + rice 260 -> 130), P 33 -> 30.5, C 71 -> 42.5, F 23; rice ~200 g -> ~100 g. EN note typed 'only half the rice'; ZH note typed 米饭只吃了一半 (XCUITest typeText).",
+      "notes": "Correct with a note (new in 1.8.0; the caption does not say so). Re-shot on main f6ee3630 (the coming 1.9.0; pubspec still 1.8.0+12) on 2026-12-06: Edit meal's items are one line each (name and kcal; the arrow at the end opens protein, carbs, fat and Remove) and the legend under the color bar gives percentages only, so the 1.8.0 capture (per-item boxes, grams in the legend) no longer matched. facts: Edit meal > Correct with a note sends the note with this meal's description, foods and numbers to the AI the user set up; the answer only fills the form and the card 'Changed from your note — not saved yet' lists the changes; nothing is written until Save (meal_editor_screen.dart). Two slices of ONE state of the editor (Chicken curry with rice, demo data; the date row is cropped out): the meal's new totals, the ~kcal line, the macro bar and the items (both rows closed, as the answer leaves them), then the card, scrolled. The first slice starts at Totals, so the grams the legend no longer gives are still on screen. The footer between them names the recipient ('Claude (server)': the capture used a fake own server, never a real key), so it is left out and frame 03 can show Gemini. The answer came from a copy of the QA rig's fake own server (stdlib Python on 127.0.0.1, not in the repo) whose canned answer was reworded like a real model's (portion in the name, a plain reason line). Numbers: 640 -> 510 (curry 380 + rice 260 -> 130), P 33 -> 30.5, C 71 -> 42.5, F 23; legend 24 % / 34 % / 41 %; rice ~200 g -> ~100 g. EN note typed 'only half the rice'; ZH note typed 米饭只吃了一半 (XCUITest typeText); in ZH '260 → 130 千卡' now wraps before 130, never inside 千卡.",
       "en": {
         "headline": [
           "Not quite right?",
@@ -117,9 +117,9 @@
             "src": "screens/en/05b_meal_note_top.png",
             "crop": [
               0,
-              1140,
+              706,
               1320,
-              2178
+              1861
             ]
           },
           {
@@ -173,9 +173,9 @@
             "src": "screens/zh/05b_meal_note_top.png",
             "crop": [
               0,
-              1140,
+              706,
               1320,
-              2178
+              1861
             ]
           },
           {
