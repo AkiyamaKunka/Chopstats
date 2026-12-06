@@ -1,8 +1,10 @@
 # Captioned App Store screenshots (source)
 
 Seven captioned, slide-style screenshots per language for the App Store page of
-Chopstats · 筷拍, built from real **1.8.0** screens (demo data). The rendered
-PNGs live in `../screenshots-marketing/en-US/` and `../screenshots-marketing/zh-Hans/`.
+Chopstats · 筷拍, built from real **1.8.0** screens (demo data); frame `02`
+shows the coming 1.9.0's Edit meal (re-shot on 2026-12-06, see "Frame 02").
+The rendered PNGs live in `../screenshots-marketing/en-US/` and
+`../screenshots-marketing/zh-Hans/`.
 The plain screenshots in `../screenshots/` show 1.6.0 (the set of the 1.6.0
 listing, the App Store version until 2026-11-30) and are not for 1.8.0.
 
@@ -19,7 +21,8 @@ copies (1206×2622). That draft was renamed 1.8.0, and on the owner's OK
 API, with this folder's renders: `../screenshots-marketing/en-US/` (6.9-inch)
 and `../screenshots-marketing-medium/en-US/` (6.3-inch, made the `--medium`
 way from the same PNGs). 1.8.0 went live with them on 2026-11-30: the App
-Store page shows the seven frames below. The listing has only the en-US
+Store page shows the seven frames below, frame `02` as it was before its 1.9.0
+re-shoot (the re-shot one is not uploaded). The listing has only the en-US
 locale, so the zh-Hans set is not on the store. Upload only with the owner's
 OK.
 
@@ -32,10 +35,10 @@ provider). The iCloud Backup frame of the 1.8.0 plan is left out too: it needs
 a simulator signed in to iCloud (a dedicated test Apple Account, the owner's
 call).
 
-| File | Caption (en-US) | Caption (zh-Hans) | Picture (real 1.8.0 UI) |
+| File | Caption (en-US) | Caption (zh-Hans) | Picture (real 1.8.0 UI; `02`: 1.9.0) |
 |---|---|---|---|
 | `01_snap_get_numbers` | Snap a meal. / Get the numbers. — *Your AI estimates calories, protein, carbs and fat.* | 拍下这一餐 / 热量一目了然 — *你选的 AI 估算热量、蛋白质、碳水和脂肪* | Unsplash photo of the yogurt bowl → its meal card on Today (~388 kcal, P/C/F, portions) |
-| `02_correct_with_note` | Not quite right? / Say what changed. — *Type a note. Your AI fills in new numbers; you check them, then save.* | 估得不对？/ 一句话改好 — *写一句说明，AI 填好新数值，你核对后再保存* | Edit meal after the note "only half the rice" / 「米饭只吃了一半」: the meal's new total, macro bar and items (rice ~200 g → ~100 g), then the card "Changed from your note — not saved yet" with a ring and the label *Your note* / 「你的说明」 (two slices of one state; see "Frame 02") |
+| `02_correct_with_note` | Not quite right? / Say what changed. — *Type a note. Your AI fills in new numbers; you check them, then save.* | 估得不对？/ 一句话改好 — *写一句说明，AI 填好新数值，你核对后再保存* | 1.9.0's Edit meal after the note "only half the rice" / 「米饭只吃了一半」: the meal's new totals, macro bar and one-line items (rice ~200 g → ~100 g), then the card "Changed from your note — not saved yet" with a ring and the label *Your note* / 「你的说明」 (two slices of one state; see "Frame 02") |
 | `03_your_ai_your_key` | Your AI, / your choice — *Nine AI providers, or your own server. No Chopstats account.* | 你的 AI / 你来选 — *9 家 AI 服务任选，或用你自己的服务器；无需注册筷拍账户* | Settings › AI with Gemini picked (ring on the AI Provider row, label *Goes to the AI you pick* / 交给你选的 AI 服务), the AI Provider page's connection type rows, and three check rows: Nine AI services to choose from / Or your own server / Switch any time in Settings (9 家 AI 服务可选 / 也可以用你自己的服务器 / 随时在设置里切换) |
 | `04_usual_foods` | Your usual foods, / one tap away — *No photo, no AI, nothing sent.* | 常吃的 / 点一下就记 — *不用拍照，不用 AI，不发送任何内容* | My usual foods, touch point on the first row |
 | `06_trend` (dark) | See the trend, / not just today — *30 days of History. Weight and measurements in Body.* | 不只看今天 / 也看清趋势 — *「历史」回看 30 天，「身体」记录体重和围度* | History chart and Body cards, dark mode |
@@ -121,6 +124,22 @@ line, no "QA" text. The editor's footer between the items and the card names
 the recipient ("Claude (server)"), so the frame shows two slices of the same
 state, without the footer, and frame 03 can show Gemini. Nothing was saved:
 Undo, then Discard, so the demo data stays as imported.
+
+Re-shot on 2026-12-06 on `main` at f6ee3630 (the coming 1.9.0; its pubspec
+still said 1.8.0+12). 1.9.0's Edit meal gives each item one line, its name and
+kcal (the arrow at its end opens protein, carbs, fat and Remove), and the
+legend under the color bar gives percentages only; the 1.8.0 capture showed
+each item's kcal, P, C and F boxes with a ×, and grams in the legend. The
+first slice now starts at Totals, so the grams are still on screen, and both
+items are closed, as the answer leaves them. In Chinese the card's rice line
+now wraps before 「130 千卡」, never inside 千卡 (the 1.8.0 capture split it).
+The English capture used a one-meal English copy of the curry meal, imported
+for the shot and deleted after it; the Chinese one is the demo data's meal,
+left unsaved. The other six frames are 1.8.0 captures and still match 1.9.0
+(checked on 2026-12-06): Today's new photo-check row shows only while the
+automatic photo scan has photos to check (Watch Camera Roll is off in the demo
+setup), Settings › Photos' new switch is below frame 03's crop, Edit meal is on
+none of them, and no Chinese number on them is split from its unit.
 
 ## Privacy frame
 
