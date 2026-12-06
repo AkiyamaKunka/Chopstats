@@ -563,9 +563,12 @@ class Device:
             raise SystemExit(f"the emulator's clock reads {got!r}, not {at:%Y-%m-%d %H:%M}")
 
     def demo_mode(self) -> None:
+        """SystemUI demo mode, left and entered again: entered while the
+        emulator's Wi-Fi was still connecting after a boot, the status bar
+        later showed two Wi-Fi icons (2026-12-06); entered afresh, one."""
         self.sh("settings put global sysui_demo_allowed 1")
         demo = "am broadcast -a com.android.systemui.demo -e command"
-        for args in ("enter",
+        for args in ("exit", "enter",
                      f"clock -e hhmm {STATUS_CLOCK}",
                      "battery -e level 100 -e plugged false",
                      "network -e wifi show -e level 4 -e fully true",
@@ -787,9 +790,15 @@ def shot_today(device: Device, lang: str, out: Path) -> None:
 
 
 def shot_editor(device: Device, lang: str, out: Path) -> None:
+    """Today's lunch in Edit meal, unscrolled: the totals, the color bar
+    with percentages, its three foods one line each (closed) and Add item;
+    Correct with a note starts below the bottom edge. Since 1.9.0 a food
+    is one line, and the dinner's six ran past the bottom edge with Save
+    over the fourth one's calories; no scroll shows its totals and all six
+    with Save clear of them."""
     tab(device, lang, "today")
     scroll_to_top(device)
-    desc = TODAY_PHOTO_MEALS[3][3 if lang == "zh-CN" else 2]
+    desc = TODAY_PHOTO_MEALS[1][3 if lang == "zh-CN" else 2]
     for _ in range(6):
         if device.exists(rf"^{re.escape(desc)}"):
             break
@@ -893,8 +902,10 @@ def capture(device: Device, lang: str, apk: Path, only: set[str] | None) -> Path
             continue
         if only and num not in only:
             continue
+        # Before each shot: a SystemUI restart (dark mode) leaves demo mode,
+        # and Wi-Fi connecting after it was entered adds a second icon.
+        device.demo_mode()
         take(device, lang, out)
-        device.demo_mode()  # a SystemUI restart (dark mode) leaves demo mode
     device.sh("rm -f /sdcard/Download/chopstats-*.json", check=False)
     return out_dir
 

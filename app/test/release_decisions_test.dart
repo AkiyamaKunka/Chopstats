@@ -2484,9 +2484,13 @@ void main() {
     // from main at 1.9.0+13 the same day, for both phones, so main keeps
     // its version and +N until the next bump, like an android-v* release's.
     // 1.9.0's Edit meal changed and the Play shots were not redone, so
-    // since then the shot list says which shot shows the editor from
-    // before 1.9.0, and that it must be retaken before the first Play
-    // upload, 1.9.0's bundle (§ 6.3), instead of calling 1.9.0 next.
+    // the shot list then said which shot showed the editor from before
+    // 1.9.0, and that it must be retaken before the first Play upload,
+    // 1.9.0's bundle (§ 6.3), instead of calling 1.9.0 next. The same day
+    // 02_meal_editor.png was retaken on 1.9.0's Play release build, and
+    // the other shots, taken again on that build, matched the committed
+    // ones, so the shot list says they show 1.9.0 for the first Play
+    // upload and asks for no retake. The next bump names its version next.
     test("main builds 1.8.0 or later, and RELEASING gives pubspec's version "
         'and +N', () {
       final pubspec = _read('pubspec.yaml');
@@ -2551,8 +2555,10 @@ void main() {
             reason: '${latest.tag} is out');
         expect(
             shots,
-            contains("the first Play upload, whose bundle is $version's since "
-                '`${latest.tag}` went out'));
+            contains('They show $version for the first Play upload, whose '
+                "bundle is $version's since `${latest.tag}` went out"));
+        expect(shots, isNot(contains('Retake it')),
+            reason: 'the shots show $version');
       } else {
         expect(
             shots,
