@@ -1338,6 +1338,71 @@ void main() {
       ]);
     });
 
+    test('nothing to scale from over an item macro typed by hand into its '
+        'empty field under kcal that came with the meal, then left as a '
+        'typo: a breakdown typed over calories never moves them, nor did the '
+        'typo, so they may still hold its grams, and the item takes no share',
+        () {
+      // Stored 400 / 10 / 40 / 0 over A, 100 kcal with no breakdown, and B
+      // 300 / 10 / 40 / 0.
+      MealVisit stored() => MealVisit(g('400', '10', '40', '0'), [
+            r('A', '100', '', '', ''),
+            r('B', '300', '10', '40', '0'),
+          ]);
+      for (final (way, typo) in [
+        ('in one edit', stored()..typeRow(0, fat, ['3', '3.', '3..'])),
+        (
+          '3 left, then "3.." in a later edit',
+          stored()
+            ..typeRow(0, fat, ['3'])
+            ..typeRow(0, fat, ['3.', '3..'])
+        ),
+      ]) {
+        // The typo moved nothing: A's kcal stay 100.
+        expect(typo.rows[0], r('A', '100', '', '', '3..'), reason: way);
+        expect(typo.totals, g('400', '10', '40', '0'), reason: way);
+        typo.typeTotal(fat, ['8']);
+        // B takes all 8 g: not A 118 / 2 g (100 + 2 × 9) and B 354 / 6 g.
+        expect(
+            typo.rows,
+            [
+              r('A', '100', '', '', '3..'),
+              r('B', '372', '10', '40', '8'),
+            ],
+            reason: way);
+        expect(typo.totals, g('472', '10', '40', '8'), reason: way);
+      }
+      // 0 typed there is a number the user gave: A takes its share, 100 :
+      // 300, and its kcal move by it (a total edit is about the whole meal).
+      final zero = stored()..typeRow(0, fat, ['0']);
+      expect(zero.rows[0], r('A', '100', '', '', '0'));
+      zero.typeTotal(fat, ['8']);
+      expect(zero.rows, [
+        r('A', '118', '', '', '2'),
+        r('B', '354', '10', '40', '6'),
+      ]);
+      // Kcal the links filled from macros typed by hand into a row Add item
+      // made moved with the typo, as 0 typed: they hold none of its grams,
+      // so that item takes its share. Protein 10 (40 kcal), carbs 20 (120),
+      // then protein "1..": 80. B holds no protein: nothing to scale from.
+      final filled = MealVisit(g('300', '0', '40', '0'), [
+        r('A', '', '', '', ''),
+        r('B', '300', '0', '40', '0'),
+      ])
+        ..typeRow(0, protein, ['1', '10'])
+        ..typeRow(0, carbs, ['2', '20'])
+        ..typeRow(0, protein, ['1.', '1..']);
+      expect(filled.rows[0], r('A', '80', '1..', '20', ''));
+      expect(filled.totals, g('380', '0', '60', '0'));
+      filled.typeTotal(protein, ['19']);
+      // 19 g by kcal, 80 : 300: 4 and 15 g, 16 and 60 kcal more.
+      expect(filled.rows, [
+        r('A', '96', '4', '20', ''),
+        r('B', '360', '15', '40', '0'),
+      ]);
+      expect(filled.totals, g('456', '19', '60', '0'));
+    });
+
     test('a scaled item macro is clamped at 2000 g, and the totals show what '
         'the items hold, inside the form\'s bounds', () {
       final one = typeTotal(g('100', '300', '0', '0'),

@@ -382,11 +382,13 @@ GroupLink linkGroup({
 ///     what was typed (a share of 0 leaves it). Such a text holds 0 g, and
 ///     its item's kcal hold none of the grams it held before (the typo
 ///     moved them as 0 typed would), so they move from there. Unless the
-///     typo could not move them: kcal the user typed by hand into the
-///     item's empty field ([rowFlags]), or that the form cannot read, may
-///     still hold those grams. When the edit moves the items' kcal, such
-///     an item takes no share: its text stays as typed (it counts as 0, and
-///     Save names it), and the other items take the total.
+///     typo could not move them (the empty-field rule, [rowFlags]): kcal
+///     the user typed by hand into the item's empty field, kcal the meal
+///     had under the macro typed by hand into its empty field (a breakdown
+///     typed over calories), and kcal the form cannot read may still hold
+///     those grams. When the edit moves the items' kcal, such an item
+///     takes no share: its text stays as typed (it counts as 0, and Save
+///     names it), and the other items take the total.
 ///   - A whole number or a tenth left over by rounding goes to the items
 ///     with the largest remainders (the earlier row first when equal).
 ///   - Otherwise a field whose text is not a number is left as typed and
@@ -412,9 +414,10 @@ GroupLink linkGroup({
 /// scaled with the calories still adds up to the scaled total at 0.1 g.
 ///
 /// The empty-field rule over items. The edit is a statement about the whole
-/// meal, so the items' own flags never hold it back; the totals' [flags]
-/// do, exactly as a group's would ([LinkFlags]), so a meal's totals behave
-/// the same with and without items:
+/// meal, so the items' own flags never hold it back (they only tell what an
+/// item's kcal may still hold under a typo, above); the totals' [flags] do,
+/// exactly as a group's would ([LinkFlags]), so a meal's totals behave the
+/// same with and without items:
 ///   - calories typed do not rescale a macro whose total the user typed
 ///     into an empty field;
 ///   - a macro typed does not move the items' kcal when the user typed the
@@ -968,17 +971,24 @@ class _Items {
   /// Whether the items lacked the total [field], now shared between them.
   bool lacks(LinkField field) => _lacking.containsKey(field);
 
-  /// Whether item [j]'s kcal hold none of the old grams of a macro whose
-  /// text the form cannot read. A typo moved the kcal as 0 typed would
-  /// ([linkGroup]), so they hold none of them, unless the typo could not
-  /// move them: kcal the user typed by hand into the item's empty field
-  /// ([flags], the item's: macros typed never move those), or that the
-  /// form cannot read. Those may still hold the old grams, and how many
-  /// cannot be known. Kcal that hold nothing (blank or 0) hold none.
-  bool kcalHoldNoTypo(int j, LinkFlags flags) {
+  /// Whether item [j]'s kcal hold none of the old grams of its [macro],
+  /// whose text the form cannot read. A typo moved the kcal as 0 typed
+  /// would ([linkGroup]), so they hold none of them, unless the typo could
+  /// not move them. That is the empty-field rule's to say ([flags], the
+  /// item's: [_macroMoves], as for the number typed over the typo later),
+  /// and the form's when it cannot read the kcal:
+  ///   - kcal the user typed by hand into the item's empty field: macros
+  ///     typed never move those;
+  ///   - kcal the meal already had ([LinkFlag.loaded]) under the macro typed
+  ///     by hand into its empty field: a breakdown typed over calories
+  ///     never moves them (it would count them twice);
+  ///   - kcal that are not a number.
+  /// Those may still hold the old grams, and how many cannot be known.
+  /// Kcal that hold nothing (blank or 0) hold none.
+  bool kcalHoldNoTypo(int j, LinkFlags flags, LinkField macro) {
     final own = _read0[j][LinkField.calories.index];
     if (own.invalid) return false;
-    return own.held.isZero || flags.calories != LinkFlag.typed;
+    return own.held.isZero || _macroMoves(flags, macro, noCalories: false);
   }
 
   /// Writes [units] (whole kcal, tenths of a gram) into item [j]'s [field]
@@ -1119,15 +1129,16 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
     // its kcal (the typo moved them as 0 typed would), so they move from
     // there. Kept, a row's "3x" left the items short of the 3 g typed, and
     // the total went back to their sum once the edit was over. But not
-    // when the edit moves the items' kcal and this item's may still hold
-    // the old grams ([_Items.kcalHoldNoTypo]): how many cannot be known,
-    // and kcal moved by the share too counted them twice. The text stays
-    // as typed then (0 g), Save names it, and the others take the total.
+    // when the edit moves the items' kcal and the typo could not move this
+    // item's: they may still hold the old grams ([_Items.kcalHoldNoTypo]),
+    // how many cannot be known, and kcal moved by the share too counted
+    // them twice. The text stays as typed then (0 g), Save names it, and
+    // the others take the total.
     takers = [
       for (var j = 0; j < count; j++)
         if (!grams[j].invalid ||
             !moves ||
-            base.kcalHoldNoTypo(j, rowFlags[base.items[j]]))
+            base.kcalHoldNoTypo(j, rowFlags[base.items[j]], macro))
           j
     ];
     weights = [for (final j in takers) kcal[j].held];

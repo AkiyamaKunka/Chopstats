@@ -875,6 +875,67 @@ void main() {
       expect(_totalsOf(a), [472, 10, 40, 11]);
     });
 
+    testWidgets('an item macro typed by hand into its empty field under '
+        'calories that came with the meal, left as a typo: a breakdown typed '
+        'over calories never moves them, nor did the typo, so they may still '
+        'hold its grams. A total typed then gives it no share: Save names it, '
+        'and the other item takes the total', (tester) async {
+      for (final (way, edits) in [
+        (
+          'in one edit',
+          [
+            ['3', '3.', '3..'],
+          ]
+        ),
+        (
+          '3 left, then "3.." in a later edit',
+          [
+            ['3'],
+            ['3.', '3..'],
+          ]
+        ),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        final dao = await _open(tester,
+            meal: _meal([400, 10, 40, 0], [
+              {'name': 'A', 'estimated_calories': 100},
+              _item('B', 300, 10, 40, 0),
+            ]));
+        await openItemRow(tester, 0);
+        for (final keystrokes in edits) {
+          await _type(tester, 'itemFat0', keystrokes);
+          await _leaveField(tester);
+        }
+        // The typo moved nothing: A's calories stay 100.
+        expect(await _row(tester, 0), ['100', '', '', '3..'], reason: way);
+        expect(_totals(tester), ['400', '10', '40', '0'], reason: way);
+        await _type(tester, 'editorFat', ['8']);
+        // Not A 118 kcal over 2 g and B 354 over 6 g.
+        expect(await _row(tester, 0), ['100', '', '', '3..'], reason: way);
+        expect(await _row(tester, 1), ['372', '10', '40', '8'], reason: way);
+        expect(_totals(tester), ['472', '10', '40', '8'], reason: way);
+        await _leaveField(tester);
+        expect(_totals(tester), ['472', '10', '40', '8'], reason: way);
+        await _save(tester);
+        _expectNamed('Item 1 fat must be a number.');
+        expect(dao.fieldUpdates, isEmpty, reason: way);
+        // Put right, the fat is A's own again, and its calories stay.
+        await _type(tester, 'itemFat0', ['3']);
+        expect(await _row(tester, 0), ['100', '', '', '3'], reason: way);
+        await _leaveField(tester);
+        await _save(tester);
+        final a = _saved(dao);
+        expect(
+            _itemsOf(a),
+            [
+              ['A', 100, 0, 0, 3],
+              ['B', 372, 10, 40, 8],
+            ],
+            reason: way);
+        expect(_totalsOf(a), [472, 10, 40, 11], reason: way);
+      }
+    });
+
     testWidgets('edit after edit, through the totals and the rows: the '
         'totals are the items\' sums at every step', (tester) async {
       final dao = await _open(tester, meal: _bowl());
