@@ -2889,10 +2889,26 @@ void main() {
           // under half of what they were (the grams scale; a tenth of a
           // gram may round away), or removed an item.
           final touched = <int>{};
-          // The number field with the focus, and the most it read since the
-          // focus arrived (an edit goes on while the field keeps it).
+          // The number field whose edit is under way, and the most it read
+          // since that edit began (an edit goes on while the field keeps
+          // the focus, and when it gets it back without having lost it).
           String? focusKey;
           num focusWas = 0;
+
+          /// The focus goes from the number field [focusKey] to another
+          /// field that is not a number, or to none: its edit is over only
+          /// if the field still had the focus to lose. One a refused Save
+          /// drew anew without it (the errors go in above the totals)
+          /// could not say the focus left, and its edit goes on when the
+          /// focus comes back (design P4), from the baseline it had.
+          void focusLeaves() {
+            final key = focusKey;
+            if (key != null &&
+                _key(key).evaluate().isNotEmpty &&
+                _hasFocus(tester, key)) {
+              focusKey = null;
+            }
+          }
           // A total holds what was typed, not yet the items' sum, until
           // its edit is over.
           var typingTotal = false;
@@ -2960,10 +2976,10 @@ void main() {
                   : random.nextInt(rows);
               final name = names[random.nextInt(names.length)];
               did = 'row $i named "$name"';
+              focusLeaves();
               await tester.enterText(_key('itemName$i'), name);
               await tester.pump();
               userRows.add(ids[i]);
-              focusKey = null;
               typingTotal = false;
             } else if (what == 12 && rows < 4) {
               did = 'Add item';
@@ -2976,9 +2992,9 @@ void main() {
                   (await _row(tester, rows)).every((n) => n.trim().isEmpty);
               if (random.nextBool()) {
                 did = 'Add item, named';
+                focusLeaves();
                 await tester.enterText(_key('itemName$rows'), 'Food $step');
                 await tester.pump();
-                focusKey = null;
                 typingTotal = false;
               } else if (blank && random.nextBool()) {
                 // A blank row is no item: added and removed again, and the
@@ -3037,12 +3053,16 @@ void main() {
                 key = 'itemCal${random.nextInt(rows)}';
               }
               did = '$key focused';
-              await tester.showKeyboard(_key(key));
-              await tester.pump();
-              if (key != focusKey) {
+              if (key == 'editorDescription') {
+                focusLeaves();
+                typingTotal = false;
+              } else if (key != focusKey) {
+                // Another number field: its own edit begins.
                 focusKey = null;
                 typingTotal = false;
               }
+              await tester.showKeyboard(_key(key));
+              await tester.pump();
             } else if (what == 16) {
               // Save refused for the description; the focus stays.
               did = 'Save refused (description)';
@@ -3079,10 +3099,10 @@ void main() {
             // Twice in three the focus leaves the field; otherwise the
             // keyboard stays up over whatever comes next.
             if (random.nextInt(3) > 0) {
+              focusLeaves();
               await _leaveField(tester);
               expect(tester.takeException(), isNull, reason: where);
               typingTotal = false;
-              focusKey = null;
             }
             if (!typingTotal && changedFrom(await formOf(tester), loaded)) {
               await _expectTotalsShowSums(tester, where);
@@ -3091,9 +3111,9 @@ void main() {
             // Now and then, there and back in one field: whatever is typed
             // into it, its old text typed again restores the whole form.
             if (random.nextInt(4) > 0) continue;
+            focusLeaves();
             await _leaveField(tester);
             typingTotal = false;
-            focusKey = null;
             final count = _rowCount(tester);
             final inRow = count > 0 && random.nextBool();
             var key = totalKeys[random.nextInt(4)];
@@ -3112,7 +3132,10 @@ void main() {
             expect(tester.takeException(), isNull, reason: where);
             expect(await _formTexts(tester, totals: true), before,
                 reason: '$where, then $typed and "$old" again typed in $key');
+            // That field had the focus: its edit, the one under way now, is
+            // over.
             await _leaveField(tester);
+            focusKey = null;
           }
           if (saved) continue;
 
