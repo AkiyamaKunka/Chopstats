@@ -40,7 +40,7 @@ Identifiers that must match everywhere:
 | Apple team in `Runner.xcodeproj` today | `WLQB3YB22M` — the paid Apple Developer Program (Individual) since 2026-10-29; the Team ID did not change on enrolment (§ 1.2), so the keychain and the dev build carry over |
 | Android package / application id | `dev.calorietracker.calorie_tracker` (permanent once the Play app record exists: Create app asks for it, § 6.1) |
 | Display name | `Chopstats` (Info.plist `CFBundleDisplayName` and en `InfoPlist.strings`, both targets; 筷拍 under zh-Hans); store name `Chopstats · 筷拍` (owner decision R-F9, 2026-10-29; formerly BiteWise) |
-| Version | `app/pubspec.yaml` `version: 1.8.0+12` → `CFBundleShortVersionString` / `versionName` = `1.8.0`; the build number is stamped by CI (§ 5) |
+| Version | `app/pubspec.yaml` `version: 1.9.0+13` → `CFBundleShortVersionString` / `versionName` = `1.9.0`; the build number is stamped by CI (§ 5) |
 
 ---
 
@@ -583,7 +583,7 @@ All done; this is what each one is and where it lives.
 - `ITSAppUsesNonExemptEncryption = false` in `app/ios/Runner/Info.plist`
   (the app only uses OS TLS, the keychain and SHA hashing, which are exempt;
   without the key every build sits in "Missing Compliance" until answered).
-- `app/pubspec.yaml` is `1.8.0+12`; the ShareExtension takes its version from
+- `app/pubspec.yaml` is `1.9.0+13`; the ShareExtension takes its version from
   `$(FLUTTER_BUILD_NAME)` / `$(FLUTTER_BUILD_NUMBER)`.
 
 1. **Privacy manifests — done.** Both targets ship a
@@ -1114,7 +1114,7 @@ step. Revisit if the app is ever published with a developer-run service.
   offset keeps CI above the hand-built era. It was `+100` up to 1.6.0
   (build 106) and is `+200` from 1.7.0, so the iCloud device tests can use
   107–199 (§ 11). Never lower `BUILD_NUMBER_OFFSET` in `release.yml`. Hand
-  builds on the Mac use the `+N` from pubspec (currently 12; it goes up by
+  builds on the Mac use the `+N` from pubspec (currently 13; it goes up by
   one with each version bump, so a hand build installs over the last one);
   keep those below 200.
 - A tag may be pushed again only after deleting it on both sides; prefer a
@@ -1245,14 +1245,16 @@ live next to the app in
    2026-11-27 the tag `v1.8.0`'s run 15 put the same Android app on the
    `v1.8.0` release as build 215 (§ 6.6), so that bundle is now run 15's.
    The iPhone 1.7.0, 1.7.1 and 1.7.2 never shipped (the App Store went
-   from 1.6.0 to 1.8.0), and pubspec is 1.8.0 since PR #97, so the
-   iPhone's next tag from `main` was `v1.8.0`, pushed on 2026-11-27:
-   `v1.7.0`, `v1.7.1` and `v1.7.2` stay unused (§ 6.6). iPhone 1.8.0
-   (build 215) went live in the App Store on 2026-11-30, released
-   automatically when App Review approved it. So `main`'s next iPhone tag
-   needs the next version bump first (§ 6.6, *Pubspec and the versions the
-   policy names*). A 1.6.x hotfix is tagged on its own branch instead, and
-   with 1.8.0 live it is moot (§ 6.6, *A 1.6.x hotfix*).
+   from 1.6.0 to 1.8.0), and pubspec was 1.8.0 from PR #97 until PR #129,
+   so the iPhone's next tag from `main` was `v1.8.0`, pushed on
+   2026-11-27: `v1.7.0`, `v1.7.1` and `v1.7.2` stay unused (§ 6.6).
+   iPhone 1.8.0 (build 215) went live in the App Store on 2026-11-30,
+   released automatically when App Review approved it. So `main`'s next
+   iPhone tag needed the next version bump first: pubspec is 1.9.0 since
+   PR #129 (§ 6.6, *Pubspec and the versions the policy names*), so the
+   iPhone's next tag from `main` is `v1.9.0`, which builds Android 1.9.0
+   too. A 1.6.x hotfix is tagged on its own branch instead, and with 1.8.0
+   live it is moot (§ 6.6, *A 1.6.x hotfix*).
 
 **The owner's decisions (2026-11-20):**
 
@@ -1631,24 +1633,28 @@ release, take its run, artifact, build number and name instead.
    and build number 215 (`BUILD_NUMBER_OFFSET` 200 + run 15), the build
    number GitHub `v1.8.0` users have, above `android-v1.8.0`'s 213 (run
    14 built only an iPhone build, for TestFlight). Never upload a Mac
-   hand build: it gets pubspec's `+12`, below 207. The run page keeps the
+   hand build: it gets pubspec's `+13`, below 207. The run page keeps the
    artifact 90 days (§ 8): GitHub deletes `android-1.8.0-215` at 22:29
    UTC on 2027-02-25 (16:29 CST on 2027-02-25), and a later release's
    artifact 90 days after its run. If the artifact is gone, no run can
    make that bundle again, so make a new Android release (§ 6.6, steps 1
    to 5; a dispatch alone creates no tag and no GitHub Release) and
    upload its bundle: Run workflow › branch `main` › lane `play` builds
-   pubspec's version with a higher number. Once a GitHub release holds
-   pubspec's version, as `android-v1.8.0` holds 1.8.0, bump pubspec
-   first, with the owner's OK (§ 6.6).
+   pubspec's version with a higher number. Until a GitHub release holds
+   1.9.0 (`v1.9.0`, or `android-v1.9.0` if Android goes first), that
+   version is 1.9.0. Once one does, bump pubspec first, with the owner's
+   OK (§ 6.6).
 2. Download the artifact `android-1.8.0-215` and take `app-release.aab`.
 3. Play Console › *Test and release* › *Testing* › *Internal testing* ›
    *Create new release* › upload it. **Do not roll it out yet.** First
    change the signing key (above) and clear every App content alert
    (§ 6.5).
 4. Name the release `1.8.0 (215)`, paste the release notes from
-   `app/android/whatsnew/`, *Save* › *Review* › *Roll out*, and add
-   testers by email list.
+   `app/android/whatsnew/` as they are at that release's tag (at
+   `v1.8.0`, the first-release note, which PR #129 replaced on `main`
+   with 1.9.0's: `git show v1.8.0:app/android/whatsnew/whatsnew-en-US`,
+   and `whatsnew-zh-CN`), *Save* › *Review* › *Roll out*, and add testers
+   by email list.
 
 The Play Developer API cannot create an app's first release (the
 `upload-google-play` action says to upload one by hand first), and until
@@ -1812,9 +1818,15 @@ read 2026-11-13):
   capture, check); redo them on a release candidate whose screens
   changed. The iPhone sets are about 2.17:1, and Play refuses anything
   longer than 2:1.
-- **What's new:** `app/android/whatsnew/whatsnew-{en-US,zh-CN}`, the
-  first-release note (500 characters at most, no GitHub or APK pointers).
-  It rides every upload, so rewrite it before the next one.
+- **What's new:** `app/android/whatsnew/whatsnew-{en-US,zh-CN}`, what is
+  new in the Play build of pubspec's version (500 characters at most, no
+  GitHub or APK pointers, and nothing the Play build lacks, such as Watch
+  Camera Roll): 1.9.0's since PR #129, which replaced the first-release
+  note ("Welcome to Chopstats on Google Play…", at the tag `v1.8.0`).
+  It rides every upload, so rewrite it with each version bump. The
+  first upload, by hand, takes the text at its release's tag (§ 6.3,
+  step 4); if that first upload is a 1.9.0 bundle, the first-release
+  note may suit it better than a list of changes.
 
 ### 6.6 Testing tracks, production and the GitHub APK
 
@@ -1846,18 +1858,20 @@ run 9, GitHub only). Android 1.7.2 followed on 2026-11-24
 (`android-v1.7.2`, build 210 from run 10, GitHub only), pubspec's
 version from PR #93 until PR #97. Android 1.8.0 followed on 2026-11-25
 (`android-v1.8.0`, build 213 from run 13, GitHub only), pubspec's
-version since PR #97. The next one is pubspec's version at that time,
-bumped first (`X.Y.Z` in the steps): `android-v1.8.0` holds 1.8.0 (as
-does `v1.8.0`, below), and a version that a GitHub release already holds
-is not built again under its name. So, with the owner's OK, raise
-`version:` in `app/pubspec.yaml` and `kAppVersion`
-(`lib/services/backup/backup_files.dart`) above 1.8.0 before the run,
-as PR #97 raised them from 1.7.2 to 1.8.0. The bump also names `main`'s
-next iPhone version (*Pubspec and the versions the policy names*,
-below). It goes out on GitHub only while there is no Play account.
+version from PR #97 until PR #129. The next one is 1.9.0, which the
+steps name: pubspec's version since PR #129 (*Pubspec and the versions
+the policy names*, below). It goes out on GitHub only while there is no
+Play account. The 1.9.0 release that PR #129 prepares is one `v1.9.0`
+tag for the iPhone and Android together (§ 8), which needs none of these
+steps: they are for an Android version that goes out before the
+iPhone's, as Android 1.7.0 to 1.8.0 did. Once a GitHub release holds
+1.9.0 either way, bump pubspec first for the next one, with the owner's
+OK, as for 1.9.0: a version that a GitHub release already holds is not
+built again under its name, and the bump also names `main`'s next
+iPhone version.
 
 1. Actions › Release › Run workflow › `main` › lane **`play`**. The plan
-   summary says build name `X.Y.Z`, and the artifact `android-X.Y.Z-2xx`
+   summary says build name `1.9.0`, and the artifact `android-1.9.0-2xx`
    holds the bundle and the arm64 APK, with one build number
    (`BUILD_NUMBER_OFFSET` 200 + the run's number, above `v1.8.0`'s 215,
    the newest APK on GitHub) and one signer (the verify step checks
@@ -1865,10 +1879,10 @@ below). It goes out on GitHub only while there is no Play account.
 2. The bundle goes to Play by hand (§ 6.3). Until the first Play
    upload, § 6.3 says which release's bundle that upload is.
 3. The APK goes on a GitHub Release made by hand: tag the run's commit
-   `android-vX.Y.Z` and push the tag (`git tag android-vX.Y.Z <sha> &&
-   git push origin android-vX.Y.Z`), then GitHub › Releases › *Draft a new
-   release* › tag `android-vX.Y.Z` › title `Chopstats Android X.Y.Z` ›
-   attach the APK renamed `Chopstats-vX.Y.Z-b2xx-arm64-v8a.apk` (the name
+   `android-v1.9.0` and push the tag (`git tag android-v1.9.0 <sha> &&
+   git push origin android-v1.9.0`), then GitHub › Releases › *Draft a new
+   release* › tag `android-v1.9.0` › title `Chopstats Android 1.9.0` ›
+   attach the APK renamed `Chopstats-v1.9.0-b2xx-arm64-v8a.apk` (the name
    release.yml's own releases use) › notes (below) › *Publish*.
    release.yml triggers only on tags matching `v*`, and an `android-v*`
    tag such as `android-v1.7.0` does not match it (pinned by
@@ -1878,7 +1892,7 @@ below). It goes out on GitHub only while there is no Play account.
 4. Notes: what changed for Android since the previous GitHub release (for
    1.7.0 that was 1.6.0, with PR #60's fix to shared photos; for 1.7.1 it
    was `android-v1.7.0`; for 1.7.2 it was `android-v1.7.1`, build 209;
-   for 1.8.0 it was `android-v1.7.2`, build 210; for the next one it is
+   for 1.8.0 it was `android-v1.7.2`, build 210; for 1.9.0 it is
    `v1.8.0`, build 215, the same Android app as `android-v1.8.0`, build
    213); installing over a GitHub build from 1.5.0 or later keeps the
    data. Say that the GitHub APK and the Play build can replace each
@@ -1945,13 +1959,16 @@ version*, above). So `version:` was `1.7.2+11` and `kAppVersion` `1.7.2`
 from PR #93 on, decided on 2026-11-23 by Claude on the owner's
 delegation, which made `main`'s next iPhone release 1.7.2. Then
 `android-v1.7.2` (build 210) went out as 1.7.2 on 2026-11-24. So
-`version:` is `1.8.0+12` and `kAppVersion` `1.8.0` since PR #97,
-decided on 2026-11-24 by Claude on the owner's delegation: the 1.8.0
-bump is done, and it made `main`'s next iPhone release 1.8.0 too. That
-release is out: iPhone 1.8.0 (build 215) is in the App Store since
-2026-11-30, so the next iPhone release from `main` needs the next bump.
-The policy did not change for either bump: its newest *From version* is
-still 1.7.1, below pubspec. The rule stays for later
+`version:` was `1.8.0+12` and `kAppVersion` `1.8.0` from PR #97 on,
+decided on 2026-11-24 by Claude on the owner's delegation, which made
+`main`'s next iPhone release 1.8.0. That release is out: iPhone 1.8.0
+(build 215) is in the App Store since 2026-11-30, so the next iPhone
+release from `main` needed the next bump. So `version:` is `1.9.0+13`
+and `kAppVersion` `1.9.0` since PR #129, decided on 2026-12-06 by Claude
+on the owner's delegation: the 1.9.0 bump is done, and it makes `main`'s
+next iPhone release 1.9.0 too.
+The policy did not change for any of these bumps: its newest *From
+version* is still 1.7.1, below pubspec. The rule stays for later
 versions: when the policy dates a change from a version above pubspec's,
 set `version:` in `app/pubspec.yaml` and `kAppVersion`
 (`lib/services/backup/backup_files.dart`) to that version or later
@@ -2093,8 +2110,8 @@ the screenshots:
 7. Upload the screenshots (at least 4 per language) from
    `app/android/store/screenshots/en-US/` and `zh-CN/`, in file order.
 8. Before the run: `version:` in `app/pubspec.yaml` must not be below the
-   newest *From version X.Y.Z* in `docs/PRIVACY.md` (pubspec is 1.8.0
-   since PR #97; the policy's newest is 1.7.1). If it is, bump
+   newest *From version X.Y.Z* in `docs/PRIVACY.md` (pubspec is 1.9.0
+   since PR #129; the policy's newest is 1.7.1). If it is, bump
    it and `kAppVersion` first, with the owner's OK (§ 6.6); release.yml's
    plan step refuses the Android lane until then.
 9. Run workflow › `main` › lane `play` (for the first upload, the run of
@@ -2210,11 +2227,11 @@ slides' release lists it names. An Android-only version goes first
 without a `v*` tag: § 6.6.)
 
 ```bash
-# 1. in the shipping PR: app/pubspec.yaml  version: 1.8.0+12   (the +N is for hand builds only;
+# 1. in the shipping PR: app/pubspec.yaml  version: 1.9.0+13   (the +N is for hand builds only;
 #    x.y.z not below the newest "From version" in docs/PRIVACY.md, § 6.6)
 # 2. edit app/android/whatsnew/whatsnew-*.{en-US,zh-CN}
 # 3. merge to main, then
-git tag v1.8.0 && git push origin v1.8.0     # iOS + Android lanes, external-eligible TestFlight build, GitHub Release
+git tag v1.9.0 && git push origin v1.9.0     # iOS + Android lanes, external-eligible TestFlight build, GitHub Release
 # or: Actions → Release → Run workflow → lane testflight | play | both (internal-only TestFlight build;
 #     play_track internal | alpha picks the Play track when PLAY_SERVICE_ACCOUNT_JSON is set)
 # Android only (decision 4): Run workflow → lane play, then a hand-made GitHub Release

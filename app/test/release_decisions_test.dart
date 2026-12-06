@@ -269,7 +269,9 @@ String _pubspecVersion(String pubspec) =>
 /// was v1.8.0, a version the iPhone does not skip; it was pushed on
 /// 2026-11-27 (_kTagReleases), and its build went live in the App Store on
 /// 2026-11-30 (_kIphoneReleases), so the iPhone does not skip 1.8.0 after
-/// the next bump either.
+/// the next bump either. That bump is the 1.9.0 release (PR #129, decided
+/// on 2026-12-06 on the owner's delegation): main builds 1.9.0+13, and its
+/// next tag, v1.9.0, is for the iPhone and Android together.
 const _kAndroidReleases = [
   (version: '1.7.0', build: 207, day: '2026-11-19', plus: 9, sha: '610df6c6'),
   (version: '1.7.1', build: 209, day: '2026-11-22', plus: 10, sha: '189f34c6'),
@@ -2013,7 +2015,9 @@ void main() {
       // the iPhone skipped before it (pinned above, per tag). Release day
       // (2026-11-30): iPhone 1.8.0 went live, so decision 4 says the App
       // Store went from 1.6.0 to 1.8.0, and 1.8.0 stays out of the skipped
-      // versions after the next bump (_iphoneSkipped).
+      // versions after the next bump (_iphoneSkipped). That bump is 1.9.0
+      // (PR #129, 2026-12-06): main's next iPhone tag is v1.9.0, and the
+      // notes still say "1.7.0, 1.7.1 and 1.7.2".
       final skips = _iphoneSkips(version);
       expect(
           s6,
@@ -2052,20 +2056,24 @@ void main() {
         expect(said, isNotEmpty, reason: path);
         expect(said.toSet(), {skips}, reason: path);
       }
-      // release.yml's two iCloud comments name the iPhone's next version.
+      // release.yml's two iCloud comments name the iPhone version that
+      // brought iCloud Backup: main's next one until it shipped, and since
+      // 1.8.0 went live with it (2026-11-30), 1.8.0, the first App Store
+      // version with it. The 1.9.0 bump (PR #129) leaves them as they are.
+      final icloud = _kIphoneReleases.first.version;
       expect(
           workflow,
-          contains('# iCloud Backup (iPhone $version; the iPhone skips '
-              '$skips):'));
+          contains('# iCloud Backup (iPhone $icloud; the iPhone skips '
+              '${_iphoneSkips(icloud)}):'));
       expect(workflow,
-          contains('# iCloud Backup (iPhone $version): the signed Runner'));
+          contains('# iCloud Backup (iPhone $icloud): the signed Runner'));
       expect(
           {
             for (final m
                 in RegExp(r'iPhone (\d+\.\d+\.\d+)').allMatches(workflow))
               m.group(1)
           },
-          {version});
+          {icloud});
     });
 
     // Review of #77 (DT-2): android-v1.7.0 went out on 2026-11-19 in the
@@ -2088,7 +2096,10 @@ void main() {
     // (pushed at 16:29 CST, 22:29Z; its release published 16:36 CST,
     // 22:36Z): every dated mention of it gives that day, and the sentences
     // that still had the tag, the v1.8.0 release or run 13 as § 6.3's run
-    // to come are gone.
+    // to come are gone. The 1.9.0 bump (PR #129, decided on 2026-12-06 on
+    // the owner's delegation) is dated by its PR, the 1.8.0 bump is
+    // history, and the sentences that gave 1.8.0 as pubspec's version, or
+    // said the next iPhone tag still needs a bump, are gone.
     test('android-v1.7.0 is dated 2026-11-19, android-v1.7.1 2026-11-22, '
         'android-v1.7.2 2026-11-24 and android-v1.8.0 2026-11-25, each with '
         'its build, and each bump by its PR', () {
@@ -2168,25 +2179,37 @@ void main() {
               "pubspec's version from PR #93 until PR #97."));
       expect(
           flat,
-          contains('So `version:` is `1.8.0+12` and `kAppVersion` `1.8.0` '
-              'since PR #97, decided on 2026-11-24 by Claude on the '
-              "owner's delegation: the 1.8.0 bump is done"));
+          contains('So `version:` was `1.8.0+12` and `kAppVersion` `1.8.0` '
+              'from PR #97 on, decided on 2026-11-24 by Claude on the '
+              "owner's delegation, which made `main`'s next iPhone release "
+              '1.8.0.'));
       expect(
           flat,
-          contains('(pubspec is 1.8.0 since PR #97; the '
+          contains('So `version:` is `1.9.0+13` and `kAppVersion` `1.9.0` '
+              'since PR #129, decided on 2026-12-06 by Claude on the '
+              "owner's delegation: the 1.9.0 bump is done"));
+      expect(
+          flat,
+          contains('(pubspec is 1.9.0 since PR #129; the '
               "policy's newest is 1.7.1)"));
       // Decision 4 since the tag (2026-11-27): it was pushed. The day the
       // App Store had it (2026-11-30) is in a sentence of its own, pinned
-      // in the § 6 test above and dated just above.
+      // in the § 6 test above and dated just above. Since the 1.9.0 bump
+      // (PR #129), the next tag is v1.9.0.
       expect(
           flat,
-          contains('pubspec is 1.8.0 since PR #97, so the '
+          contains('pubspec was 1.8.0 from PR #97 until PR #129, so the '
               "iPhone's next tag from `main` was `v1.8.0`, pushed on "
               '2026-11-27:'));
       expect(
           flat,
+          contains('pubspec is 1.9.0 since PR #129 (§ 6.6, *Pubspec and the '
+              "versions the policy names*), so the iPhone's next tag from "
+              '`main` is `v1.9.0`'));
+      expect(
+          flat,
           contains('(`android-v1.8.0`, build 213 from run 13, GitHub only), '
-              "pubspec's version since PR #97."));
+              "pubspec's version from PR #97 until PR #129."));
       for (final stale in [
         'Android 1.7.1 goes out the same way',
         'and the next build of `main` is 1.7.1',
@@ -2264,6 +2287,15 @@ void main() {
         '1.6.0 in the store is build 106',
         'moot once 1.8.0 is in the App Store',
         "it makes `main`'s next iPhone release 1.8.0 too",
+        // Made stale by the 1.9.0 bump (PR #129, 2026-12-06).
+        'since PR #97',
+        'pubspec is 1.8.0',
+        '`version:` is `1.8.0+12`',
+        'the 1.8.0 bump is done',
+        "it made `main`'s next iPhone release 1.8.0 too",
+        'as `android-v1.8.0` holds 1.8.0',
+        'for the next one it is `v1.8.0`',
+        '`whatsnew-{en-US,zh-CN}`, the first-release note',
       ]) {
         expect(flat, isNot(contains(stale)), reason: stale);
       }
@@ -2332,7 +2364,8 @@ void main() {
     // +N until the next bump. The Play shot list names pubspec's version
     // next, 1.8.0, as it named 1.7.2 while android-v1.7.2 held pubspec's
     // 1.7.2 (#95): it moves with each bump (#93, #97), not with the first
-    // Play upload.
+    // Play upload. The 1.9.0 bump (PR #129, 2026-12-06): main builds
+    // 1.9.0+13, and the shot list names 1.9.0 next.
     test("main builds 1.8.0 or later, and RELEASING gives pubspec's version "
         'and +N', () {
       final pubspec = _read('pubspec.yaml');
@@ -2471,14 +2504,16 @@ void main() {
             'a new Android release (§ 6.6, steps 1 to 5; a dispatch alone '
             'creates no tag and no GitHub Release) and upload its bundle',
         // What a new release builds: pubspec's version, and once a GitHub
-        // release holds it, the next bump first.
+        // release holds it, the next bump first. Since the 1.9.0 bump (PR
+        // #129) that release can be the v* tag's as well as an android-v*
+        // one: 1.9.0 is planned as one v1.9.0 tag for both phones.
         held
             ? "Once a GitHub release holds pubspec's version, as "
                 "`android-v$version` holds $version, bump pubspec first, "
                 "with the owner's OK (§ 6.6)."
-            : 'Until `android-v$version` is out, that version is $version. '
-                "Once a GitHub release holds pubspec's version ($version, "
-                "after `android-v$version`), bump pubspec first, with the "
+            : 'Until a GitHub release holds $version (`v$version`, or '
+                '`android-v$version` if Android goes first), that version '
+                "is $version. Once one does, bump pubspec first, with the "
                 "owner's OK (§ 6.6).",
         // A v* tag's APK is on GitHub only too, while no Play account takes
         // its run's bundle (2026-11-27: v1.8.0's).
