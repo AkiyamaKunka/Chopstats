@@ -1126,6 +1126,76 @@ void main() {
       ]);
     });
 
+    testWidgets('Remove while another row\'s calories are half typed: a row '
+        'that took its share of what the items lacked, in the meal Remove '
+        'leaves, is stored as it was, with that share', (tester) async {
+      final dao = await _open(tester,
+          meal: _meal([700, 40, 70, 20], [
+            chicken(),
+            rice(),
+            {'name': 'Soup', 'estimated_calories': 100},
+          ]));
+      await _type(tester, 'itemCal1', ['3']);
+      // The keyboard stays up over Remove.
+      await tapRemoveItem(tester, 2);
+      await tester.pump();
+      await _type(tester, 'itemCal1', ['30', '300']);
+      expect(await _row(tester, 0), ['350', '20', '35', '10']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(_totalsOf(a), [650, 37.2, 65, 18.5]);
+      expect(a['food_items'], [
+        {...chicken(), 'protein_g': 20, 'carbs_g': 35, 'fat_g': 10},
+        {
+          ..._item('Rice', 300, 17.2, 30, 8.5),
+          'user': mark([300, 17.2, 30, 8.5]),
+        },
+      ]);
+    });
+
+    testWidgets('a total typed over a meal whose items lack calories: a row '
+        'the edit left at its share of them is stored as it was, with that '
+        'share', (tester) async {
+      final dao = await _open(tester,
+          meal: _meal([482, 50, 51, 5], [
+            {
+              'name': _chicken,
+              'protein_g': 46,
+              'carbs_g': 0,
+              'fat_g': 5,
+              'brand': 'B',
+            },
+            {'name': _rice, 'protein_g': 4, 'carbs_g': 51, 'fat_g': 0},
+          ]));
+      // Only the rice has carbs: they all go to it, and the chicken keeps
+      // its share of the 482 kcal.
+      await _type(tester, 'editorCarbs', ['6', '60']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(_totalsOf(a), [518, 50, 60, 5]);
+      expect(a['food_items'], [
+        {..._item(_chicken, 246, 46, 0, 5), 'brand': 'B'},
+        {..._item(_rice, 272, 4, 60, 0), 'user': mark([272, 4, 60, 0])},
+      ]);
+    });
+
+    testWidgets('a row that took its share, its calories typed and its share '
+        'typed back: stored as it was, with that share', (tester) async {
+      final dao = await _open(tester, meal: _plate([chicken(), rice()]));
+      await _type(tester, 'itemCal1', ['300']);
+      await _leaveField(tester);
+      await _type(tester, 'itemCal0', ['4', '40', '400', '350']);
+      expect(await _row(tester, 0), ['350', '23.3', '40.8', '11.7']);
+      await _leaveField(tester);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(_totalsOf(a), [650, 43.3, 75.8, 21.7]);
+      expect((a['food_items'] as List)[0],
+          {...chicken(), 'protein_g': 23.3, 'carbs_g': 40.8, 'fat_g': 11.7});
+    });
+
     testWidgets('calories the items lack: the row typed into is the user\'s; '
         'the other holds its share of them, every key kept, unmarked',
         (tester) async {
@@ -2559,6 +2629,77 @@ void main() {
       await _type(tester, 'itemCal0', ['250']);
       expect(await _row(tester, 0), ['250', '16.7', '29.2', '8.3']);
       expect(_totals(tester), ['250', '16.7', '29.2', '8.3']);
+    });
+
+    testWidgets('Add item while the calories of a meal with no item are half '
+        'typed: the first row holds the meal as the edit found it, and the '
+        'calories typed on scale it from there', (tester) async {
+      await _open(tester, meal: _meal([450, 30, 0, 0]));
+      await _type(tester, 'editorCalories', ['4']);
+      expect(_totals(tester), ['4', '0.3', '0', '0']);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      expect(_hasFocus(tester, 'editorCalories'), isTrue);
+      expect(await _row(tester, 0), ['4', '0.3', '0', '0']);
+      // 450 is what Add item first and 450 give, the meal as stored: not
+      // 450 / 4 times the half-typed 0.3 g.
+      await _type(tester, 'editorCalories', ['45', '450']);
+      expect(await _row(tester, 0), ['450', '30', '0', '0']);
+      expect(_totals(tester), ['450', '30', '0', '0']);
+    });
+
+    testWidgets('Remove while a row\'s calories the items lacked are half '
+        'typed: the field goes on from the blank it showed, not from the '
+        'share Remove alone gives it', (tester) async {
+      Meal noKcal() => _meal([482, 50, 51, 5], [
+            {'name': _chicken, 'protein_g': 46, 'carbs_g': 0, 'fat_g': 5},
+            {'name': _rice, 'protein_g': 4, 'carbs_g': 51, 'fat_g': 0},
+          ]);
+      // Remove alone: the rice holds its share of the 482 kcal, by what its
+      // protein, carbs and fat are worth.
+      await _open(tester, meal: noKcal());
+      await tapRemoveItem(tester, 0);
+      await tester.pump();
+      expect(await _row(tester, 0), ['236', '4', '51', '0']);
+
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: noKcal());
+      await _type(tester, 'itemCal1', ['2', '25']);
+      await tapRemoveItem(tester, 0);
+      await tester.pump();
+      expect(_hasFocus(tester, 'itemCal0'), isTrue);
+      await _type(tester, 'itemCal0', ['250']);
+      // Typed over a blank, the rice's grams stay (from 236 they would
+      // scale to 4.2 / 54).
+      expect(await _row(tester, 0), ['250', '4', '51', '0']);
+      expect(_totals(tester), ['250', '4', '51', '0']);
+      // Cleared back: the blank it showed, and the meal 0 kcal, where
+      // Remove alone gives 236 (design R4's one exception).
+      await _type(tester, 'itemCal0', ['']);
+      expect(await _row(tester, 0), ['', '4', '51', '0']);
+      expect(_totals(tester), ['0', '4', '51', '0']);
+    });
+
+    testWidgets('Remove while the last item\'s own calories are cleared: no '
+        'item is left, and the totals are typed by hand again',
+        (tester) async {
+      await _open(tester,
+          meal: _meal([350, 0, 0, 0], [
+            {'name': 'Toast', 'estimated_calories': 100},
+            {'name': 'Rice', 'estimated_calories': 250},
+          ]));
+      // The toast emptied, its calories last, the keyboard still up.
+      await tester.enterText(_key('itemName0'), '');
+      await tester.pump();
+      await _type(tester, 'itemCal0', ['']);
+      await tapRemoveItem(tester, 1);
+      await tester.pump();
+      expect(_hasFocus(tester, 'itemCal0'), isTrue);
+      expect(await _row(tester, 0), ['', '', '', '']);
+      expect(_totals(tester), ['0', '0', '0', '0']);
+      // A label typed over the zeros: the protein fills the calories.
+      await _type(tester, 'editorProtein', ['30']);
+      expect(_totals(tester), ['120', '30', '0', '0']);
     });
 
     testWidgets('a blank row added and removed under a focused total changes '
