@@ -265,8 +265,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
 
   /// The editor is writing several rows at once: a keystroke in a total
   /// or in a row ([_numberTyped]), a row named under totals typed by hand
-  /// ([_nameTyped]), the totals the items lack shared before Add item or
-  /// Remove ([_shareLacking]). The totals do not follow the items
+  /// ([_nameTyped]), the totals the items lack shared before Remove
+  /// ([_shareLacking]). The totals do not follow the items
   /// meanwhile ([_recomputeTotalsFromItems]), or the total being typed
   /// would be rewritten under the caret, and the totals the rows are
   /// filled from would be rewritten field by field while they are filled;
@@ -937,8 +937,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// text typed back, they read what they read when the edit began, as
   /// every row does (design P4: a stored total the items lack or do not
   /// add up to is the meal's again, and the form is as it was). Over rows
-  /// that are no longer the baseline's (Add item or Remove while the field
-  /// kept the focus), the row links alone.
+  /// that are no longer the baseline's (Add item and Remove carry the edit
+  /// over to the new rows, so only an edit they could not carry), the row
+  /// links alone.
   ///
   /// In a total ([linkTotals]), the items are written first, then the
   /// three other totals. With no edit begun for this field, or over rows
@@ -3591,9 +3592,10 @@ class _LinkEdit {
   /// Whether [now] (the form's rows) are still the rows of this edit, each
   /// an item or blank as it was. Only the editor's own writes change which
   /// rows there are, and they start an edit again ([_MealEditorScreenState
-  /// ._renewLinkEdit]); a name typed or cleared in the meantime turns a
-  /// blank row into an item or back, and the baseline no longer says which
-  /// rows the totals are the sums of.
+  /// ._renewLinkEdit]) or carry it over to the new rows (Add item, Remove:
+  /// [plus], [_MealEditorScreenState._baselineWithout]); a name typed or
+  /// cleared in the meantime turns a blank row into an item or back, and
+  /// the baseline no longer says which rows the totals are the sums of.
   bool covers(List<_ItemFields> now) {
     if (!listEquals(rows, now)) return false;
     for (var i = 0; i < now.length; i++) {
