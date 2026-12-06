@@ -404,24 +404,95 @@ void main() {
       expect(type(base, fat, '9.5').calories, '496'); // −4.5 → 495.5
     });
 
-    test('a blank, invalid, negative or over-bound typed value puts the '
-        'calories back at their baseline text; the other two never change',
-        () {
-      for (final typed in [
-        '',
-        '  ',
-        'abc',
-        '-5',
-        '2001',
-        '1,200',
-        '..',
-        'NaN',
-      ]) {
+    test('a blank typed value puts the calories back at their baseline text; '
+        'one the form cannot read (not a number, negative, over the bound) '
+        'holds 0 g, as 0 typed does; the other two never change', () {
+      for (final typed in ['', '  ']) {
         expect(type(base, protein, typed), g('500', typed, '50', '10'),
             reason: 'typed "$typed"');
         expect(type(base, fat, typed), g('500', '40', '50', typed),
             reason: 'typed "$typed"');
       }
+      for (final typed in [
+        'abc',
+        '-',
+        '-5',
+        '2001',
+        '1,200',
+        '..',
+        '5..5',
+        'NaN',
+      ]) {
+        // 40 g of protein gone is 160 kcal; 10 g of fat, 90.
+        expect(type(base, protein, typed), g('340', typed, '50', '10'),
+            reason: 'typed "$typed"');
+        expect(type(base, fat, typed), g('410', '40', '50', typed),
+            reason: 'typed "$typed"');
+        for (final m in macros) {
+          expect(type(base, m, typed).calories, type(base, m, '0').calories,
+              reason: '${m.name} "$typed" as 0');
+        }
+      }
+    });
+
+    test('a macro the form cannot read holds 0 g at every moment: the '
+        'calories show it while it stands, and the number typed over it in '
+        'a later edit is counted once', () {
+      // Stored 500 / 20 / 50 / 10: carbs "5..5" read 300 kcal while they
+      // stand; 55 typed then is 520 (it was 720: 500 kept, plus 55 g).
+      final stored = Visit(g('500', '20', '50', '10'));
+      stored.type(carbs, ['5', '5.', '5..', '5..5']);
+      expect(stored.texts, g('300', '20', '5..5', '10'));
+      stored.type(carbs, ['5', '55']);
+      expect(stored.texts, g('520', '20', '55', '10'));
+      // An item's row, Chicken 300 / 25 / 40 / 5: protein "-25", then 25
+      // typed is the item as stored.
+      final chicken = Visit(g('300', '25', '40', '5'));
+      chicken.type(protein, ['-', '-2', '-25']);
+      expect(chicken.texts, g('200', '-25', '40', '5'));
+      chicken.type(protein, ['2', '25']);
+      expect(chicken.texts, g('300', '25', '40', '5'));
+      // Hand entry: protein 10 (40 kcal), then "1..", then 12: 48, not 88.
+      final hand = Visit(g('', '', '', ''));
+      hand.type(protein, ['1', '10']);
+      expect(hand.texts, g('40', '10', '', ''));
+      hand.type(protein, ['1', '1.', '1..']);
+      expect(hand.texts, g('0', '1..', '', ''));
+      hand.type(protein, ['1', '12']);
+      expect(hand.texts, g('48', '12', '', ''));
+      expect(hand.flags.calories, LinkFlag.empty);
+      // Macros typed first, 10 / 60 / 3 (307 kcal): carbs "6..0", then 60
+      // again is 307.
+      final first = Visit(g('', '', '', ''));
+      first.type(protein, ['10']);
+      first.type(carbs, ['60']);
+      first.type(fat, ['3']);
+      expect(first.texts, g('307', '10', '60', '3'));
+      first.type(carbs, ['6', '6.', '6..', '6..0']);
+      expect(first.texts, g('67', '10', '6..0', '3'));
+      first.type(carbs, ['6', '60']);
+      expect(first.texts, g('307', '10', '60', '3'));
+      // Rice 300 / 5 / 60 / 1: carbs "6..0" read 60 kcal; 65 then is 320.
+      final rice = Visit(g('300', '5', '60', '1'));
+      rice.type(carbs, ['6..0']);
+      expect(rice.texts, g('60', '5', '6..0', '1'));
+      rice.type(carbs, ['65']);
+      expect(rice.texts, g('320', '5', '65', '1'));
+      // Over the bound: stored 500 / 25 / 50 / 10, protein "2500" reads
+      // 400 kcal; 25 then is the meal as stored, every text as it was.
+      final over = Visit(g('500', '25', '50', '10'));
+      over.type(protein, ['2', '25', '250', '2500']);
+      expect(over.texts, g('400', '2500', '50', '10'));
+      over.type(protein, ['2', '25']);
+      expect(over.texts, g('500', '25', '50', '10'));
+      // The calories typed by hand stay the user's: a typo moves nothing.
+      final label = Visit(g('', '', '', ''));
+      label.type(kcal, ['320']);
+      label.type(protein, ['10']);
+      label.type(protein, ['1..']);
+      expect(label.texts, g('320', '1..', '', ''));
+      label.type(protein, ['10']);
+      expect(label.texts, g('320', '10', '', ''));
     });
 
     test('a decimal, a comma decimal and native digits', () {
@@ -616,8 +687,8 @@ void main() {
       // from the baseline, and the old number typed back restores it.
       expect(type(base, protein, '3', flags: filled).calories, '52');
       expect(type(base, protein, '30', flags: filled), base);
-      // A text that is not a number is not a deleted one: nothing moves.
-      expect(type(base, protein, 'abc', flags: filled).calories, '160');
+      // A text that is not a number holds 0 g, as the deleted one does.
+      expect(type(base, protein, 'abc', flags: filled).calories, '40');
       // Fat gives back 9 kcal a gram.
       expect(type(g('205', '30', '10', '5'), fat, '', flags: macrosFirst),
           g('160', '30', '10', ''));
@@ -1180,6 +1251,91 @@ void main() {
           '30');
       expect(kept.rows,
           [r('A', '200', 'x', '', ''), r('B', '180', '30', '', '')]);
+    });
+
+    test('nothing to scale from (R3e) over an item macro the form cannot '
+        'read: it holds 0 g, and so do its kcal since the typo, so the share '
+        'moves them from there, as with 0 typed', () {
+      // Stored 400 / 10 / 40 / 3: A 100 / 0 / 0 / 3, B 300 / 10 / 40 / 0.
+      MealVisit stored() => MealVisit(g('400', '10', '40', '3'), [
+            r('A', '100', '0', '0', '3'),
+            r('B', '300', '10', '40', '0'),
+          ]);
+      final typo = stored()..typeRow(0, fat, ['3', '3.', '3..']);
+      // A's 3 g of fat go, and their 27 kcal with them.
+      expect(typo.rows[0], r('A', '73', '0', '0', '3..'));
+      expect(typo.totals, g('373', '10', '40', '0'));
+      typo.typeTotal(fat, ['8']);
+      // 8 g in proportion to the kcal, 73 : 300: 1.6 and 6.4 g, so 14.4
+      // and 57.6 kcal more. (It was 472: A kept its 100 kcal over the typo,
+      // then took 2 g more, 118.)
+      expect(typo.rows, [
+        r('A', '87', '0', '0', '1.6'),
+        r('B', '358', '10', '40', '6.4'),
+      ]);
+      expect(typo.totals, g('445', '10', '40', '8'));
+      // The same as with A's fat typed as 0.
+      final zero = stored()..typeRow(0, fat, ['0']);
+      expect(zero.rows[0], r('A', '73', '0', '0', '0'));
+      zero.typeTotal(fat, ['8']);
+      expect(zero.rows, typo.rows);
+      expect(zero.totals, typo.totals);
+    });
+
+    test('nothing to scale from over an item macro the form cannot read '
+        'whose kcal the typo could not move (typed by hand, or not a number): '
+        'they may still hold its old grams, so it takes no share of a total '
+        'that moves kcal, and the other items take it all', () {
+      // A's 100 kcal typed by hand into its empty field, then 3 g of fat,
+      // then "3..": macros typed never move such kcal, so they stayed 100.
+      const handKcal = LinkFlags(
+        calories: LinkFlag.typed,
+        protein: LinkFlag.empty,
+        carbs: LinkFlag.empty,
+        fat: LinkFlag.typed,
+      );
+      final rows = [
+        r('A', '100', '', '', '3..'),
+        r('B', '300', '10', '40', '0'),
+      ];
+      final hand = typeTotal(g('400', '10', '40', '0'), rows, fat, '8',
+          rowFlags: [handKcal, LinkFlags.linked]);
+      // Not A 118 / 2 g (100 + 2 × 9) and B 354 / 6 g.
+      expect(hand.rows, [
+        r('A', '100', '', '', '3..'),
+        r('B', '372', '10', '40', '8'),
+      ]);
+      expect(hand.totals, g('472', '10', '40', '8'));
+      // Kcal the form cannot read: with no kcal anywhere the shares were
+      // equal, half of them A's.
+      final odd = typeTotal(
+          g('0', '10', '40', '0'),
+          [r('A', 'abc', '0', '0', '3..'), r('B', '', '10', '40', '0')],
+          fat,
+          '8');
+      expect(odd.rows, [
+        r('A', 'abc', '0', '0', '3..'),
+        r('B', '72', '10', '40', '8'),
+      ]);
+      // Kcal that hold nothing hold no old grams: equal shares, A's too.
+      final none = typeTotal(
+          g('0', '10', '40', '0'),
+          [r('A', '0', '', '', '3..'), r('B', '0', '10', '40', '0')],
+          fat,
+          '8',
+          rowFlags: [handKcal, LinkFlags.linked]);
+      expect(none.rows, [
+        r('A', '36', '', '', '4'),
+        r('B', '36', '10', '40', '4'),
+      ]);
+      // A total that moves no kcal (the meal's calories typed by hand):
+      // every item takes its share, the typo's too, and no kcal move.
+      final label = typeTotal(g('400', '10', '40', '0'), rows, fat, '8',
+          flags: allTyped, rowFlags: [handKcal, LinkFlags.linked]);
+      expect(label.rows, [
+        r('A', '100', '', '', '2'),
+        r('B', '300', '10', '40', '6'),
+      ]);
     });
 
     test('a scaled item macro is clamped at 2000 g, and the totals show what '
@@ -2574,6 +2730,7 @@ void main() {
       var moved = 0; // a macro typed moved the calories
       var gaveBack = 0; // of those: a hand-typed macro deleted
       var filled = 0; // of those: blank calories the links filled
+      var typoMoved = 0; // a macro the form cannot read moved the calories
       for (var n = 0; n < 6000; n++) {
         final base = g(pick(rnd), pick(rnd), pick(rnd), pick(rnd));
         final flags = n.isEven ? LinkFlags.fromTexts(base) : flagsOf(rnd);
@@ -2598,14 +2755,17 @@ void main() {
           // A link wrote this field.
           field == kcal ? scaled++ : moved++;
           expectWritten(out.texts[f], f, why);
-          // Only a number typed links. One blank does: a macro the user
-          // typed by hand, deleted over calories the links filled, counts
-          // as 0 g, and the calories give back what it added.
+          // Only a number typed links, and a macro text that holds 0 g:
+          // one the form cannot read (below: as 0 typed), and one blank: a
+          // macro the user typed by hand, deleted over calories the links
+          // filled, so the calories give back what it added.
           final deleted = typed.trim().isEmpty &&
               field != kcal &&
               flags.calories == LinkFlag.empty &&
               flags[field] != LinkFlag.loaded;
-          expect(isNumber(typed, field) || deleted, isTrue, reason: why);
+          final unreadable = field != kcal && isInvalid(typed, field);
+          expect(isNumber(typed, field) || deleted || unreadable, isTrue,
+              reason: why);
           // Blank calories the links fill: 4 / 4 / 9 of the macros as they
           // stand after the keystroke (a deleted one at 0 g), the meal's
           // own macros left out, rounded once.
@@ -2655,6 +2815,19 @@ void main() {
             // 0 g: what is typed over it moves the calories.)
           }
         }
+        // A macro text the form cannot read links as 0 typed does: every
+        // other field and every flag the same.
+        if (field != kcal && isInvalid(typed, field)) {
+          final zero =
+              linkGroup(base: base, flags: flags, field: field, typed: '0');
+          for (final f in LinkField.values) {
+            if (f != field) {
+              expect(out.texts[f], zero.texts[f], reason: '$why, as "0"');
+            }
+          }
+          expect(out.flags, zero.flags, reason: '$why, as "0"');
+          if (out.texts.calories != base.calories) typoMoved++;
+        }
         // The baseline typed back.
         expect(
             linkGroup(
@@ -2667,13 +2840,14 @@ void main() {
       }
       // The links did fire, many times.
       printOnFailure('scaled $scaled, moved $moved, gave back $gaveBack, '
-          'filled $filled');
+          'filled $filled, typo moved $typoMoved');
       expect(scaled, greaterThan(800));
       expect(moved, greaterThan(600));
-      // And a deleted macro gave its calories back, and blank calories were
-      // filled, at least once.
+      // And a deleted macro gave its calories back, blank calories were
+      // filled, and a macro typo moved the calories, at least once.
       expect(gaveBack, greaterThan(0));
       expect(filled, greaterThan(0));
+      expect(typoMoved, greaterThan(0));
     });
 
     test('one group, plain numbers: the links are the rules\' arithmetic', () {

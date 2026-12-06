@@ -43,6 +43,12 @@
 /// between the items first. Add item and Remove do the same before the
 /// totals follow the items ([shareLacking]).
 ///
+/// What a field holds is read one way everywhere: its number, and 0 when
+/// it is blank or a text the form cannot read (not a number, negative,
+/// over the bound), as the form's sums read it. In a sum, as a baseline,
+/// and as typed: a protein, carbs or fat typo moves the calories as 0
+/// typed would, and the number typed over it later is all change.
+///
 /// What a link writes looks like the form's own numbers: kcal whole, grams
 /// to 0.1 with ".0" dropped, "." for the decimal point, no thousands
 /// separators, never over the form's bounds. A value equal to its baseline
@@ -307,17 +313,19 @@ class LinkFlags {
 /// blank, and one whose own text is not a number stays as typed.
 ///
 /// Protein, carbs or fat typed: the calories become baseline calories +
-/// (typed − baseline grams) × 4 / 4 / 9, a whole number from 0 to 20000;
-/// a blank baseline counts as 0, and so does a typed field whose baseline
-/// text is not a number (the form reads it as 0 in the sums, so what is
-/// typed over it is all change). The other two never change. The calories
-/// go back to their baseline text when the typed text is blank, not a
-/// number, negative or over 2000, and stay as they are when their own text
-/// is not a number (there is nothing to move). Blank calories the links
-/// fill ([LinkFlags]: never typed, or cleared) become 4 / 4 / 9 of the
-/// macros as they stand after the keystroke, the meal's own macros left
-/// out, rather than the change alone; the typed value equal to the
-/// baseline value still leaves them blank.
+/// (typed − baseline grams) × 4 / 4 / 9, a whole number from 0 to 20000.
+/// A macro text the form cannot read (not a number, negative, over 2000)
+/// holds 0 g, at every moment, as the form's sums read it: typed, it moves
+/// the calories as 0 typed would (stored 500 kcal over 50 g of carbs read
+/// 300 while "5..5" stands); as a baseline, what is typed over it is all
+/// change (55 typed then is 520). A blank baseline counts as 0 too. The
+/// other two never change. The calories go back to their baseline text
+/// when the typed text is blank (but see below), and stay as they are when
+/// their own text is not a number (there is nothing to move). Blank
+/// calories the links fill ([LinkFlags]: never typed, or cleared) become 4
+/// / 4 / 9 of the macros as they stand after the keystroke, the meal's own
+/// macros left out, rather than the change alone; the typed value equal to
+/// the baseline value still leaves them blank.
 ///
 /// One blank does move the calories. A macro the user typed by hand, left
 /// blank over calories that the links filled themselves, counts as 0 g:
@@ -371,7 +379,14 @@ GroupLink linkGroup({
 ///     own change × 4 / 4 / 9 (blank kcal the links fill: [LinkFlags]).
 ///     Every item takes its share, one whose text there is not a number
 ///     included: a share over 0 replaces that text, so the items add up to
-///     what was typed (a share of 0 leaves it).
+///     what was typed (a share of 0 leaves it). Such a text holds 0 g, and
+///     its item's kcal hold none of the grams it held before (the typo
+///     moved them as 0 typed would), so they move from there. Unless the
+///     typo could not move them: kcal the user typed by hand into the
+///     item's empty field ([rowFlags]), or that the form cannot read, may
+///     still hold those grams. When the edit moves the items' kcal, such
+///     an item takes no share: its text stays as typed (it counts as 0, and
+///     Save names it), and the other items take the total.
 ///   - A whole number or a tenth left over by rounding goes to the items
 ///     with the largest remainders (the earlier row first when equal).
 ///   - Otherwise a field whose text is not a number is left as typed and
@@ -581,7 +596,7 @@ bool totalsTypedByHand(GroupTexts totals, LinkFlags flags) => _orUnchanged(
         if (!LinkField.values.any((f) => flags[f] == LinkFlag.typed)) {
           return false;
         }
-        return LinkField.values.any((f) => !_read(totals[f], f).orZero.isZero);
+        return LinkField.values.any((f) => !_read(totals[f], f).held.isZero);
       },
       () => false,
     );
@@ -669,10 +684,7 @@ GroupLink _linkGroup(
   final after = flags._typed(field, typed);
   final asTyped = base._with(field, typed);
   final unchanged = (texts: asTyped, flags: after);
-  final read = _read(typed, field);
-  // A macro typed by hand, now deleted, over calories the links filled:
-  // 0 g, so the calories give back what it added.
-  final now = read.blank && _blankIsZero(flags, field) ? _Q.zero : read.value;
+  final now = _typedValue(_read(typed, field), flags, field);
   if (now == null) return unchanged;
 
   if (field == LinkField.calories) {
@@ -692,25 +704,41 @@ GroupLink _linkGroup(
 
   final kcal = _read(base.calories, LinkField.calories);
   final grams = _read(base[field], field);
-  if (!_macroMoves(flags, field, noCalories: kcal.orZero.isZero)) {
+  if (!_macroMoves(flags, field, noCalories: kcal.held.isZero)) {
     return unchanged;
   }
   // Calories the form cannot read: no number to move.
   if (kcal.invalid) return unchanged;
-  // A typed field whose text the form could not read counts as 0 g, as it
-  // does in the sums: what is typed over it is all change. (Its calories
-  // stayed when it was typed, as for any text that is not a number.)
-  final change = now - grams.orZero;
+  // A baseline the form could not read holds 0 g too: what is typed over
+  // it is all change. (Its calories moved as for 0 when it was typed.)
+  final change = now - grams.held;
   if (change.isZero) return unchanged;
   final exact = _fills(flags, kcal)
-      ? _filled(flags, (m) => m == field ? now : _read(base[m], m).orZero)
-      : kcal.orZero + change * _kcalPerGram(field);
+      ? _filled(flags, (m) => m == field ? now : _read(base[m], m).held)
+      : kcal.held + change * _kcalPerGram(field);
   final moved = _units(exact.round(), _kcalCap);
   return (
     texts: asTyped._with(LinkField.calories,
         _written(base.calories, kcal, LinkField.calories, moved)),
     flags: after,
   );
+}
+
+/// What the text [read], typed into [field] of a group with [flags], links
+/// as; null when it links nothing.
+_Q? _typedValue(_Read read, LinkFlags flags, LinkField field) {
+  // Calories the form cannot read scale nothing: the macros stay.
+  if (field == LinkField.calories) return read.value;
+  // A macro typed by hand, now deleted, over calories the links filled:
+  // 0 g, so the calories give back what it added. Any other blank moves
+  // nothing (the empty-field rule).
+  if (read.blank) return _blankIsZero(flags, field) ? _Q.zero : null;
+  // A macro the form cannot read holds 0 g ([_Read.held]), now as in the
+  // sums and as the baseline of a later edit: the calories move as for 0
+  // typed. Kept at their baseline while it stood, they held its old grams,
+  // and the number typed over it later counted them twice (500 kcal over
+  // 50 g of carbs, "5..5" left, then 55 typed: 720, not 520).
+  return read.held;
 }
 
 /// The places in [rows] of the items: the rows that are not blank, and the
@@ -845,7 +873,7 @@ TotalsLink _linkTotals(
   if (field == LinkField.calories) {
     _shareCalories(base, next, now, flags);
   } else {
-    _shareMacro(base, next, field, now, flags);
+    _shareMacro(base, next, field, now, flags, nextFlags);
   }
   // A number written into a row's field that was empty takes the total's
   // flag for that field: calories the user's total gave an item are the
@@ -884,7 +912,7 @@ class _Items {
     for (final f in LinkField.values) {
       final total = _read(totals[f], f).value;
       if (total == null || total.isZero) continue;
-      if (_read0.any((r) => !r[f.index].orZero.isZero)) continue;
+      if (_read0.any((r) => !r[f.index].held.isZero)) continue;
       final takers = [
         for (var j = 0; j < items.length; j++)
           if (!_read0[j][f.index].invalid) j
@@ -894,7 +922,7 @@ class _Items {
         for (final j in takers)
           f == LinkField.calories
               ? _energy(_read0[j])
-              : _values[j][LinkField.calories.index].orZero
+              : _values[j][LinkField.calories.index].held
       ];
       if (weights.every((w) => w.isZero)) {
         weights = [for (final _ in takers) _Q.whole(1)];
@@ -916,7 +944,7 @@ class _Items {
   static _Q _energy(List<_Read> fields) {
     var kcal = _Q.zero;
     for (final m in _macros) {
-      kcal += fields[m.index].orZero * _kcalPerGram(m);
+      kcal += fields[m.index].held * _kcalPerGram(m);
     }
     return kcal;
   }
@@ -940,6 +968,19 @@ class _Items {
   /// Whether the items lacked the total [field], now shared between them.
   bool lacks(LinkField field) => _lacking.containsKey(field);
 
+  /// Whether item [j]'s kcal hold none of the old grams of a macro whose
+  /// text the form cannot read. A typo moved the kcal as 0 typed would
+  /// ([linkGroup]), so they hold none of them, unless the typo could not
+  /// move them: kcal the user typed by hand into the item's empty field
+  /// ([flags], the item's: macros typed never move those), or that the
+  /// form cannot read. Those may still hold the old grams, and how many
+  /// cannot be known. Kcal that hold nothing (blank or 0) hold none.
+  bool kcalHoldNoTypo(int j, LinkFlags flags) {
+    final own = _read0[j][LinkField.calories.index];
+    if (own.invalid) return false;
+    return own.held.isZero || flags.calories != LinkFlag.typed;
+  }
+
   /// Writes [units] (whole kcal, tenths of a gram) into item [j]'s [field]
   /// in [next]: as [_written] writes into the text the field had when the
   /// edit began, so a value that is what it was keeps that text. [replace]:
@@ -961,7 +1002,7 @@ class _Items {
   void writeShares(List<RowTexts> next) {
     for (final MapEntry(key: field, value: takers) in _lacking.entries) {
       final units =
-          _unitShares(field, [for (final j in takers) value(j, field).orZero]);
+          _unitShares(field, [for (final j in takers) value(j, field).held]);
       for (var k = 0; k < takers.length; k++) {
         write(next, takers[k], field, units[k]);
       }
@@ -990,7 +1031,7 @@ void _shareCalories(
   final kcal = [for (var j = 0; j < count; j++) base.value(j, kcalField)];
   var sum = _Q.zero;
   for (final k in kcal) {
-    sum += k.orZero;
+    sum += k.held;
   }
   final total = _Q.whole(_units(typed.round(), _kcalCap));
 
@@ -1023,10 +1064,10 @@ void _shareCalories(
   if (sum == typed) return;
   final takers = [
     for (var j = 0; j < count; j++)
-      if (!kcal[j].orZero.isZero) j
+      if (!kcal[j].held.isZero) j
   ];
   final shares =
-      _wholeShares([for (final j in takers) total * kcal[j].orZero / sum]);
+      _wholeShares([for (final j in takers) total * kcal[j].held / sum]);
   for (var k = 0; k < takers.length; k++) {
     base.write(rows, takers[k], kcalField, shares[k]);
   }
@@ -1053,9 +1094,10 @@ void _shareCalories(
 /// [typed] grams of [macro] over the items of [base], written into [rows],
 /// and the kcal each item's own change moves ([flags], the totals', can
 /// keep the kcal out: [_macroMoves], the meal's calories being the items'
-/// kcal).
+/// kcal). [rowFlags]: every row's flags, as given (one per row of
+/// [_Items.rows]).
 void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
-    LinkFlags flags) {
+    LinkFlags flags, List<LinkFlags> rowFlags) {
   const kcalField = LinkField.calories;
   final count = base.items.length;
   final grams = [for (var j = 0; j < count; j++) base.value(j, macro)];
@@ -1063,8 +1105,8 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
   var sum = _Q.zero;
   var kcalSum = _Q.zero;
   for (var j = 0; j < count; j++) {
-    sum += grams[j].orZero;
-    kcalSum += kcal[j].orZero;
+    sum += grams[j].held;
+    kcalSum += kcal[j].held;
   }
   final moves = _macroMoves(flags, macro, noCalories: kcalSum.isZero);
   final total = _Q.whole(_units((typed * _Q.ten).round(), _tenthsCap));
@@ -1073,11 +1115,22 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
   if (sum.isZero) {
     // Nothing to scale from: in proportion to the items' kcal, equally
     // when none has kcal. Every item takes its share, one whose grams the
-    // form cannot read included (they counted as 0 in the sum): kept, a
-    // row's "3x" left the items short of the 3 g typed, and the total went
-    // back to their sum once the edit was over.
-    takers = [for (var j = 0; j < count; j++) j];
-    weights = [for (final j in takers) kcal[j].orZero];
+    // form cannot read included: they hold 0 g, as in the sum, and so do
+    // its kcal (the typo moved them as 0 typed would), so they move from
+    // there. Kept, a row's "3x" left the items short of the 3 g typed, and
+    // the total went back to their sum once the edit was over. But not
+    // when the edit moves the items' kcal and this item's may still hold
+    // the old grams ([_Items.kcalHoldNoTypo]): how many cannot be known,
+    // and kcal moved by the share too counted them twice. The text stays
+    // as typed then (0 g), Save names it, and the others take the total.
+    takers = [
+      for (var j = 0; j < count; j++)
+        if (!grams[j].invalid ||
+            !moves ||
+            base.kcalHoldNoTypo(j, rowFlags[base.items[j]]))
+          j
+    ];
+    weights = [for (final j in takers) kcal[j].held];
     if (weights.every((w) => w.isZero)) {
       weights = [for (final _ in takers) _Q.whole(1)];
     }
@@ -1086,9 +1139,9 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
     if (sum == typed) return;
     takers = [
       for (var j = 0; j < count; j++)
-        if (!grams[j].orZero.isZero) j
+        if (!grams[j].held.isZero) j
     ];
-    weights = [for (final j in takers) grams[j].orZero];
+    weights = [for (final j in takers) grams[j].held];
   }
   var all = _Q.zero;
   for (final w in weights) {
@@ -1100,7 +1153,7 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
   final changes = <int, _Q>{};
   for (var k = 0; k < takers.length; k++) {
     final j = takers[k];
-    final change = _unitsValue(macro, shares[k]) - grams[j].orZero;
+    final change = _unitsValue(macro, shares[k]) - grams[j].held;
     if (change.isZero) continue;
     base.write(rows, j, macro, shares[k], replace: sum.isZero);
     if (moves && !kcal[j].invalid) changes[j] = change;
@@ -1110,10 +1163,10 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
   // group's calories are ([linkGroup]).
   _Q kcalAfter(int j) {
     final change = changes[j];
-    if (change == null) return kcal[j].orZero;
-    if (!_fills(flags, kcal[j])) return kcal[j].orZero + change * perGram;
+    if (change == null) return kcal[j].held;
+    if (!_fills(flags, kcal[j])) return kcal[j].held + change * perGram;
     return _filled(flags,
-        (m) => m == macro ? grams[j].orZero + change : base.value(j, m).orZero);
+        (m) => m == macro ? grams[j].held + change : base.value(j, m).held);
   }
   // Each item's kcal moves by its own change; they are whole and add up to
   // the rounded sum. Calories the items lacked are written in every item
@@ -1185,8 +1238,15 @@ class _Read {
 
   bool get blank => value == null && !invalid;
 
-  /// What it counts as in a sum or a change: 0 when blank or invalid.
-  _Q get orZero => value ?? _Q.zero;
+  /// The grams (kcal for the calories) the field holds: its number, and 0
+  /// when it is blank or a text the form cannot read (not a number,
+  /// negative, over the bound). The one reading of a field everywhere:
+  /// in a sum, as a baseline, and as typed, during an edit and after it,
+  /// as the editor's own sums read it (MealDraft.itemTotals). So a macro
+  /// typo moves the calories as 0 typed would ([linkGroup]), and the
+  /// number typed over it later is all change. (Save refuses such a text
+  /// and names its field.)
+  _Q get held => value ?? _Q.zero;
 }
 
 _Read _read(String text, LinkField field) {
@@ -1223,7 +1283,7 @@ String _unitsText(LinkField field, int units) {
 /// it.
 String _written(String was, _Read before, LinkField field, int units) {
   if (before.invalid) return was;
-  if (_unitsValue(field, units) == before.orZero) return was;
+  if (_unitsValue(field, units) == before.held) return was;
   return _unitsText(field, units);
 }
 

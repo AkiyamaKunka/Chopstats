@@ -1069,6 +1069,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// afterwards rewrote the item from nothing.
   void _nameTyped(_ItemFields row, String text) {
     if (text.trim().isEmpty || !_itemCtrls.contains(row)) return;
+    // A row that came with the meal is never the first item to take the
+    // totals. Without this, a stored 500 kcal over a name-only Soup whose
+    // protein total was typed "1" and back to "0" (its flag then says
+    // typed, and 500 is a number other than 0) put 500 / 0 / 0 / 0 into
+    // Soup when it was renamed, saved as the user's own numbers.
     if (!row.item.fromAddItem) return;
     final numbers = row.numbers;
     if (LinkField.values.any((f) => numbers[f].trim().isNotEmpty)) return;
@@ -2710,10 +2715,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   ///
   /// The totals the items lack are shared between them first
   /// ([_shareLacking]): the row removed takes its share with it, and the
-  /// rows left keep theirs. The totals then follow the items left. A row
-  /// Add item made with nothing in it is no item: it goes, and nothing
-  /// else changes. (A row that came with the meal is an item, blank or
-  /// not: [MealItemDraft.fromAddItem].)
+  /// rows left keep theirs. The totals then follow the items left; when
+  /// they then hold no number, they are typed by hand again
+  /// ([_restartTotalsFlagsIfNoNumber]). A row Add item made with nothing
+  /// in it is no item: it goes, and nothing else changes. (A row that came
+  /// with the meal is an item, blank or not: [MealItemDraft.fromAddItem].)
   ///
   /// An edit of another field under way (the keyboard stays up over
   /// Remove) goes on as if the row had been removed before it began
@@ -2748,6 +2754,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (carried != null) {
       _linkEdit = carried;
       if (noItem) return;
+      // The totals' flags as Remove alone leaves them (a row's keystrokes
+      // never change them; a total's start from them).
+      _totalsFlags = carried.totalsFlags;
       _numberTyped(carried.row, carried.field, text);
       if (carried.row != null) _restartTotalsFlagsIfNoItem();
       return;
@@ -2756,7 +2765,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       // The whole point of the report: removing a row must move the total
       // — including the last row, whose sum is zero.
       _recomputeTotalsFromItems(afterRemoval: true);
-      _restartTotalsFlagsIfNoItem();
+      _restartTotalsFlagsIfNoNumber();
     }
     // An edit in the removed row is over; one in another field begins
     // again from what the form shows now (design R4).
@@ -2769,9 +2778,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// them ([shareLacking]), worked out on the baseline, but the field being
   /// typed keeps the text and the flag it had (what the user typed over);
   /// row [k] goes; the totals are the items' sums as the form shows them
-  /// ([_sumsOf]), empty to the empty-field rule when no item is left; and
-  /// each row keeps the share it holds ([_LinkEdit.shareAfter]). A row [k]
-  /// that was no item (blank, made by Add item) is no item: only it goes.
+  /// ([_sumsOf]), empty to the empty-field rule when they hold no number
+  /// (no item is left, or none left holds a number: Remove alone does the
+  /// same, [_restartTotalsFlagsIfNoNumber]); and each row keeps the share
+  /// it holds ([_LinkEdit.shareAfter]). A row [k] that was no item (blank,
+  /// made by Add item) is no item: only it goes.
   _LinkEdit _baselineWithout(_LinkEdit edit, int k) {
     final keep = [
       for (var i = 0; i < edit.rows.length; i++)
@@ -2803,10 +2814,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       ];
       final left = [for (final i in keep) rows[i]];
       totals = _sumsOf(left);
-      // No item left: only blank rows Add item made.
-      if (keep.every((i) => rows[i].isBlank && !edit.loaded.contains(i))) {
-        totalsFlags = LinkFlags.fromTexts(totals);
-      }
+      // No number left, as Remove alone leaves the totals
+      // ([_restartTotalsFlagsIfNoNumber]).
+      final start = LinkFlags.fromTexts(totals);
+      if (_holdsNoNumber(start)) totalsFlags = start;
     }
     return _LinkEdit(
       row: edit.row,
@@ -2970,18 +2981,38 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
   }
 
-  /// After Add item or Remove wrote the totals: with no item in the form
-  /// (a row Add item made with nothing in it is not one) the totals are
-  /// typed by hand again, and the zeros just written are empty fields to
-  /// the empty-field rule, as on a new meal. What is typed into them is the
-  /// user's ([_totalsFlags]). Not while a row is being typed: a number
-  /// deleted on the way to another one leaves its row empty for a moment,
-  /// and what was typed by hand before must stay the user's.
+  /// After Add item wrote the totals, or a row's edit carried over Remove
+  /// ([_removeItem]): with no item in the form (a row Add item made with
+  /// nothing in it is not one) the totals are typed by hand again, and the
+  /// zeros just written are empty fields to the empty-field rule, as on a
+  /// new meal. What is typed into them is the user's ([_totalsFlags]). Not
+  /// while a row is being typed: a number deleted on the way to another one
+  /// leaves its row empty for a moment, and what was typed by hand before
+  /// must stay the user's.
   void _restartTotalsFlagsIfNoItem() {
     if (_draft.items.every((it) => !it.isItem)) {
       _totalsFlags = LinkFlags.fromTexts(_totalsTexts);
     }
   }
+
+  /// After Remove wrote the totals: when they hold no number (each blank
+  /// or 0), the totals are typed by hand again, as with no item left
+  /// ([_restartTotalsFlagsIfNoItem]), whatever rows are left. A row that
+  /// came with the meal is still an item with nothing in it (a stored
+  /// item that has its name only, the name kept or cleared), but the
+  /// meal's numbers went with the rows removed: the totals no longer hold
+  /// one, so none is the meal's. Kept as the meal's, a label typed over
+  /// them moved the calories with every macro typed after them: 320 / 10
+  /// / 60 / 3 typed read 627 kcal.
+  void _restartTotalsFlagsIfNoNumber() {
+    final start = LinkFlags.fromTexts(_totalsTexts);
+    if (_holdsNoNumber(start)) _totalsFlags = start;
+  }
+
+  /// Whether totals that record [start] as theirs ([LinkFlags.fromTexts])
+  /// hold no number: each is blank or 0, so every field starts empty.
+  static bool _holdsNoNumber(LinkFlags start) =>
+      LinkField.values.every((f) => start[f] == LinkFlag.empty);
 
   /// Opens a closed item row, or closes an open one ([_openRows]). By the
   /// row itself, as [_removeItem] is; a row already gone changes nothing.
