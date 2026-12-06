@@ -2168,26 +2168,55 @@ void main() {
     });
 
     test('a row typed into takes nothing from totals that are not typed by '
-        'hand in this visit, that the form cannot read or that are all 0, '
-        'nor when the meal has an item', () {
+        'hand in this visit or that hold no number but 0, nor when the meal '
+        'has an item', () {
       final blank = [r('', '', '', '', '')];
       final label = g('320', '10', '60', '3');
-      for (final (totals, flags, rows) in [
+      for (final (totals, flags, rows, byHand) in [
         // A stored meal's totals, or a describe preview's.
-        (label, LinkFlags.linked, blank),
-        (label, caloriesOnly, blank),
-        // A total the form cannot read.
-        (g('320', 'abc', '60', '3'), allTyped, blank),
-        // Nothing but 0.
-        (g('0', '0', '', '0'), allTyped, blank),
+        (label, LinkFlags.linked, blank, false),
+        (label, caloriesOnly, blank, false),
+        // Nothing but 0, or nothing else the form can read.
+        (g('0', '0', '', '0'), allTyped, blank, false),
+        (g('abc', '0', '', '3x'), allTyped, blank, false),
         // An item already: the totals are its sums.
-        (label, allTyped, [r('Toast', '', '', '', ''), ...blank]),
+        (label, allTyped, [r('Toast', '', '', '', ''), ...blank], true),
       ]) {
         final row = rows.length - 1;
         final out = typeItem(totals, rows, row, kcal, '80', flags: flags);
         expect(out.rows[row], r('', '80', '', '', ''),
             reason: '$totals $flags $rows');
+        expect(totalsTypedByHand(totals, flags), byHand,
+            reason: '$totals $flags');
       }
+    });
+
+    test('no item yet: a total the form cannot read goes into the row typed '
+        'into as it is, with the readable ones, so none is lost', () {
+      final blank = [r('', '', '', '', '')];
+      final label = g('320', '10', '60', '3x');
+      expect(totalsTypedByHand(label, allTyped), isTrue);
+      final out = typeItem(label, blank, 0, kcal, '320', flags: allTyped);
+      expect(out.rows, [r('', '320', '10', '60', '3x')]);
+      expect(out.rowFlags, [allTyped]);
+      // Each keystroke from what the field took.
+      expect(typeItem(label, blank, 0, kcal, '3', flags: allTyped).rows,
+          [r('', '3', '10', '60', '3x')]);
+      // The unreadable field typed into: it is corrected in the row.
+      expect(typeItem(label, blank, 0, fat, '3', flags: allTyped).rows,
+          [r('', '320', '10', '60', '3')]);
+      // Typed back to blank: the row blank again, the totals as typed.
+      expect(typeItem(label, blank, 0, kcal, '', flags: allTyped).rows, blank);
+      // The row named first holds the same four texts: the same row.
+      final named = linkItem(
+          totals: label,
+          flags: allTyped,
+          rows: [r('Bar', '320', '10', '60', '3x')],
+          rowFlags: [allTyped],
+          row: 0,
+          field: kcal,
+          typed: '3');
+      expect(named.rows, [r('Bar', '3', '10', '60', '3x')]);
     });
   });
 
@@ -3003,12 +3032,11 @@ void main() {
               reason: why);
           continue;
         }
-        // No item yet, under totals typed by hand that the form reads, one
-        // not 0: the row typed into takes them first, all four texts and
-        // flags, its own field's included.
+        // No item yet, under totals typed by hand, one a number other than
+        // 0: the row typed into takes them first, all four texts (one the
+        // form cannot read as it is) and flags, its own field's included.
         final byHand =
             LinkField.values.any((f) => flags[f] == LinkFlag.typed) &&
-                LinkField.values.every((f) => !isInvalid(totals[f], f)) &&
                 LinkField.values.any((f) => (read(totals[f], f) ?? 0) != 0);
         expect(totalsTypedByHand(totals, flags), byHand, reason: why);
         final takes = rows.every((row) => row.isBlank) && byHand;
@@ -3074,6 +3102,7 @@ void main() {
         'total gives the same four numbers and flags', () {
       final rnd = Random(1208);
       var checked = 0;
+      var unreadable = 0;
       for (var n = 0; n < 4000; n++) {
         String total(int f) => switch (rnd.nextInt(6)) {
               0 => '',
@@ -3136,9 +3165,11 @@ void main() {
           expect(first.rowFlags[i], allEmpty, reason: why);
         }
         checked++;
+        if (LinkField.values.any((f) => isInvalid(totals[f], f))) unreadable++;
       }
-      printOnFailure('checked $checked');
+      printOnFailure('checked $checked, a total unreadable $unreadable');
       expect(checked, greaterThan(1500));
+      expect(unreadable, greaterThan(100));
     });
 
     test('very long texts and very many rows', () {

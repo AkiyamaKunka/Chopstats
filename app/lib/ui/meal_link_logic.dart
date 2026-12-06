@@ -496,7 +496,8 @@ RowsLink shareLacking({
 /// into the row's calories, keeps every number (design P3), and a macro
 /// typed into the row over calories the links filled counts once (Protein
 /// 10 typed fills the calories with 40; 12 g typed into the row is 48
-/// kcal).
+/// kcal). A total the form cannot read goes into the row as it is, so the
+/// readable ones are kept and Save names it in the row.
 ///
 /// [typed] the field's own text when the edit began: nothing is shared or
 /// taken, and every row comes back as given, the row being typed with the
@@ -526,17 +527,19 @@ RowsLink linkItem({
 /// Whether [totals] were typed by hand in this visit, so that the meal's
 /// first item takes them, typed into ([linkItem]) or named (the editor's
 /// name rule) before any of its numbers: one of [flags] is
-/// [LinkFlag.typed], the form reads every total, and one is not 0. A
-/// stored meal's totals and an AI preview's are never typed, so they never
-/// go into an item this way.
+/// [LinkFlag.typed], and one total is a number other than 0. With no total
+/// typed in this visit, a stored meal's totals and an AI preview's never go
+/// into an item this way.
+///
+/// A total the form cannot read does not stop it: the item takes the four
+/// texts as they are, so nothing readable is lost, and Save names the
+/// unreadable one in the item's row, where it is fixed.
 bool totalsTypedByHand(GroupTexts totals, LinkFlags flags) => _orUnchanged(
       () {
         if (!LinkField.values.any((f) => flags[f] == LinkFlag.typed)) {
           return false;
         }
-        final read = [for (final f in LinkField.values) _read(totals[f], f)];
-        if (read.any((r) => r.invalid)) return false;
-        return read.any((r) => !r.orZero.isZero);
+        return LinkField.values.any((f) => !_read(totals[f], f).orZero.isZero);
       },
       () => false,
     );

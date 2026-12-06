@@ -1042,16 +1042,20 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// empty-field rule remembers of them, as the first row Add item fills
   /// from them does ([_addItem]).
   ///
-  /// Only totals the user typed in this visit: at least one total says so
-  /// ([LinkFlag.typed]), and one holds a number other than 0. A stored
-  /// meal's or a describe preview's totals stay where they are, so a name
-  /// typed never turns the AI's numbers into the user's own (the item's
-  /// usual-foods mark at Save); a total edit ([linkTotals]), an item edit,
-  /// Add item and Remove ([shareLacking]) share them between the items.
-  /// And only numbers the form can read: with a total it cannot, the row
-  /// takes nothing (the unreadable text would follow into the item, and
-  /// Save would name it twice). A total edit then shares them, the one
-  /// corrected included.
+  /// Only totals the user typed in this visit ([totalsTypedByHand]): at
+  /// least one total says so ([LinkFlag.typed]), and one holds a number
+  /// other than 0. With no total typed in this visit, a stored meal's or a
+  /// describe preview's totals stay where they are, so a name typed never
+  /// turns the AI's numbers into the user's own (the item's usual-foods
+  /// mark at Save); a total edit ([linkTotals]), an item edit, Add item and
+  /// Remove ([shareLacking]) share them between the items.
+  ///
+  /// The four texts go in as they are, a total the form cannot read
+  /// included, and the totals then follow the item, as they do after a
+  /// number typed into the row first ([linkItem]): naming the row first or
+  /// typing into it first gives the same form. Every readable number is
+  /// kept, and the unreadable text is the item's alone (the total reads it
+  /// as 0), so Save names it once, in the row, which it opens.
   ///
   /// Without this, totals typed over a row Add item had just made (blank,
   /// so no item yet) stayed over an item that held none of them (design
@@ -1067,8 +1071,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     final totals = _totalsTexts;
     if (!totalsTypedByHand(totals, _totalsFlags)) return;
     row.flags = _totalsFlags;
-    // The totals already read these numbers: they stay as typed while the
-    // row is filled.
+    // The row is filled, every field, before the totals follow it once.
     _linkingTotals = true;
     try {
       for (final f in LinkField.values) {
@@ -1077,6 +1080,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     } finally {
       _linkingTotals = false;
     }
+    _recomputeTotalsFromItems();
     _renewLinkEdit();
   }
 

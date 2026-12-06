@@ -1770,35 +1770,60 @@ void main() {
       expect(_totalsOf(b), [500, 20, 30, 10]);
     });
 
-    testWidgets('a total that is not a number: the row named takes none of '
-        'them; the total corrected then gives the item all four',
+    testWidgets('a total that is not a number goes into the row as it is, '
+        'named first or typed into first: no readable number is lost, Save '
+        'names it once, in the row, which opens, and the row corrected saves',
         (tester) async {
-      final dao = await _open(tester);
-      await tester.tap(_key('addItemRow'));
-      await tester.pump();
-      for (final (k, v) in [
-        ('editorCalories', '320'),
-        ('editorProtein', '10'),
-        ('editorCarbs', '60'),
-        ('editorFat', '3x'),
-      ]) {
-        await _type(tester, k, [v]);
+      for (final way in ['named first', 'calories typed first']) {
+        await tester.pumpWidget(const SizedBox());
+        final dao = await _open(tester);
+        await tester.tap(_key('addItemRow'));
+        await tester.pump();
+        for (final (k, v) in [
+          ('editorCalories', '320'),
+          ('editorProtein', '10'),
+          ('editorCarbs', '60'),
+          ('editorFat', '3x'),
+        ]) {
+          await _type(tester, k, [v]);
+        }
+        if (way == 'calories typed first') {
+          // The label's calories typed again in the row before its name.
+          await _type(tester, 'itemCal0', ['3', '32', '320']);
+        }
+        await tester.enterText(_key('itemName0'), 'Bar');
+        await tester.pump();
+        // "3x" is the item's now; the total reads it as 0.
+        expect(await _row(tester, 0), ['320', '10', '60', '3x'], reason: way);
+        expect(_totals(tester), ['320', '10', '60', '0'], reason: way);
+        await closeItemRow(tester, 0);
+        await _leaveField(tester);
+        await _save(tester);
+        expect(dao.saved, isEmpty, reason: way);
+        final card = _key('editorErrors');
+        expect(
+            find.descendant(
+                of: card, matching: find.text('Item 1 fat must be a number.')),
+            findsOneWidget,
+            reason: way);
+        expect(
+            find.descendant(
+                of: card, matching: find.textContaining('must be a number')),
+            findsOneWidget,
+            reason: '$way: named once');
+        expect(itemRowIsOpen(tester, 0), isTrue,
+            reason: '$way: the field the error names is on the page');
+        await _type(tester, 'itemFat0', ['3']);
+        expect(await _row(tester, 0), ['320', '10', '60', '3'], reason: way);
+        expect(_totals(tester), ['320', '10', '60', '3'], reason: way);
+        await _leaveField(tester);
+        await _save(tester);
+        final a = dao.saved.single.analysis;
+        expect(_totalsOf(a), [320, 10, 60, 3], reason: way);
+        expect(_itemsOf(a), [
+          ['Bar', 320, 10, 60, 3]
+        ], reason: way);
       }
-      await tester.enterText(_key('itemName0'), 'Bar');
-      await tester.pump();
-      // "3x" never goes into the item: Save would name it twice.
-      expect(await _row(tester, 0), ['', '', '', '']);
-      expect(_totals(tester), ['320', '10', '60', '3x']);
-      await _type(tester, 'editorFat', ['3']);
-      expect(await _row(tester, 0), ['320', '10', '60', '3']);
-      expect(_totals(tester), ['320', '10', '60', '3']);
-      await _leaveField(tester);
-      await _save(tester);
-      final a = dao.saved.single.analysis;
-      expect(_totalsOf(a), [320, 10, 60, 3]);
-      expect(_itemsOf(a), [
-        ['Bar', 320, 10, 60, 3]
-      ]);
     });
 
     testWidgets('a number typed into the blank row before its name: the row '
