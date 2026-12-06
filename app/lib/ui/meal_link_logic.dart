@@ -15,7 +15,14 @@
 ///     typing the baseline back restores every text exactly;
 ///   - the FLAGS are the empty-field rule ([LinkFlags]): a number typed
 ///     into a field that was empty is the user's, so a label typed by hand
-///     keeps every number.
+///     keeps every number;
+///   - the ITEMS are the rows that hold something, and the rows that came
+///     with the meal (the callers' `loaded`: a stored meal's, a describe
+///     preview's, a note's answer's), which are items even with nothing in
+///     them. Only a row Add item made is no item while it is blank. So a
+///     stored item that has its name only, its name cleared, is still that
+///     item: a number typed into it, or a total typed over it, gives what
+///     it gives with the name kept.
 ///
 /// Two calls, one per keystroke, from a field's onChanged:
 ///   - [linkItem] for a field of an item row: the row is a group
@@ -71,6 +78,7 @@ typedef GroupTexts = ({
 
 /// One item row as the form shows it. The rules read the name only to tell
 /// a blank row (nothing in any of the five fields), and never change it.
+/// A blank row is no item unless it came with the meal (`loaded`).
 typedef RowTexts = ({
   String name,
   String calories,
@@ -138,7 +146,7 @@ extension RowTextsByField on RowTexts {
       );
 
   /// Nothing in any of the five fields (MealItemDraft.isBlank): the row is
-  /// not an item of the meal.
+  /// not an item of the meal, unless it came with the meal (`loaded`).
   bool get isBlank =>
       name.trim().isEmpty &&
       calories.trim().isEmpty &&
@@ -186,6 +194,13 @@ enum LinkFlag {
 ///     fill the calories with 4 / 4 / 9, a label typed calories first keeps
 ///     its calories, and on a stored meal with calories only, filling in
 ///     the breakdown does not count those calories twice;
+///   - calories that are blank when such a macro fills them (never typed,
+///     or cleared) are filled with 4 / 4 / 9 of the macros as they then
+///     stand, the meal's own macros left out ([LinkFlag.loaded]: they were
+///     never counted into a fill), not with the change alone. So a label
+///     typed by hand whose calories are then cleared gets them back from
+///     its protein, carbs and fat at the next macro typed: 10 g of protein
+///     typed as 12 over 60 g of carbs and 3 g of fat is 315 kcal, not 8;
 ///   - a macro the meal already had does not write calories that started
 ///     empty and still hold none (blank or 0): there are no calories to
 ///     move, and the change alone would be a number that means nothing;
@@ -293,11 +308,16 @@ class LinkFlags {
 ///
 /// Protein, carbs or fat typed: the calories become baseline calories +
 /// (typed − baseline grams) × 4 / 4 / 9, a whole number from 0 to 20000;
-/// a blank baseline counts as 0. The other two never change. The calories
+/// a blank baseline counts as 0, and so does a typed field whose baseline
+/// text is not a number (the form reads it as 0 in the sums, so what is
+/// typed over it is all change). The other two never change. The calories
 /// go back to their baseline text when the typed text is blank, not a
 /// number, negative or over 2000, and stay as they are when their own text
-/// or the typed field's baseline text is not a number (there is nothing to
-/// measure the change from).
+/// is not a number (there is nothing to move). Blank calories the links
+/// fill ([LinkFlags]: never typed, or cleared) become 4 / 4 / 9 of the
+/// macros as they stand after the keystroke, the meal's own macros left
+/// out, rather than the change alone; the typed value equal to the
+/// baseline value still leaves them blank.
 ///
 /// One blank does move the calories. A macro the user typed by hand, left
 /// blank over calories that the links filled themselves, counts as 0 g:
@@ -324,9 +344,12 @@ GroupLink linkGroup({
 ///
 /// [totals], [rows] (every row, in screen order), [flags] (the totals') and
 /// [rowFlags] (one per row) are as they were when the edit began; [field]
-/// is the total being typed and [typed] its text now. The items are the
-/// rows that are not blank. With no item the totals are a plain group:
-/// [linkGroup] answers, and the rows and their flags come back as given.
+/// is the total being typed and [typed] its text now. [loaded] holds the
+/// places in [rows] of the rows that came with the meal. The items are the
+/// rows that are not blank, and the rows in [loaded] (an item whose name
+/// was cleared is still an item). With no item the totals are a plain
+/// group: [linkGroup] answers, and the rows and their flags come back as
+/// given.
 ///
 /// With items, the items are rewritten so that their sums equal what was
 /// typed, and the other three totals show the items' sums.
@@ -339,17 +362,23 @@ GroupLink linkGroup({
 ///     exactly the typed total at 0.1 g. Each item's kcal moves by its own
 ///     change × 4 / 4 / 9; the kcal written are whole and add up to the
 ///     rounded sum.
-///   - Nothing to scale from (the items' baseline sum is 0): typed kcal is
-///     shared between the items by what each one's protein, carbs and fat
-///     are worth (4 / 4 / 9 kcal a gram), in equal parts when no item has
-///     any of them, and their grams stay; typed grams are shared in
-///     proportion to the items' kcal (equally when none has kcal), and
-///     each item's kcal moves by its own change × 4 / 4 / 9.
+///   - Nothing to scale from (the items' baseline sum is 0, a field that
+///     is not a number counting as 0): typed kcal is shared between the
+///     items by what each one's protein, carbs and fat are worth (4 / 4 /
+///     9 kcal a gram), in equal parts when no item has any of them, and
+///     their grams stay; typed grams are shared in proportion to the items'
+///     kcal (equally when none has kcal), and each item's kcal moves by its
+///     own change × 4 / 4 / 9 (blank kcal the links fill: [LinkFlags]).
+///     Every item takes its share, one whose text there is not a number
+///     included: a share over 0 replaces that text, so the items add up to
+///     what was typed (a share of 0 leaves it).
 ///   - A whole number or a tenth left over by rounding goes to the items
 ///     with the largest remainders (the earlier row first when equal).
-///   - A field whose text is not a number is left as typed and counts as
-///     0. A blank row stays blank. A value that would pass a bound is
-///     clamped, and the totals show what the items then hold.
+///   - Otherwise a field whose text is not a number is left as typed and
+///     counts as 0: the items whose text is a number take the whole
+///     change. A blank row that is no item stays blank. A value that would
+///     pass a bound is clamped, and the totals show what the items then
+///     hold.
 ///   - Typed blank, not a number, negative or over the bound: everything
 ///     goes back to its baseline text. The same when the typed value
 ///     equals that total's baseline value, even when the stored total
@@ -399,9 +428,10 @@ TotalsLink linkTotals({
   required List<LinkFlags> rowFlags,
   required LinkField field,
   required String typed,
+  Set<int> loaded = const {},
 }) =>
     _orUnchanged(
-      () => _linkTotals(totals, rows, flags, rowFlags, field, typed),
+      () => _linkTotals(totals, rows, flags, rowFlags, field, typed, loaded),
       () => (
         totals: totals._with(field, typed),
         rows: List<RowTexts>.of(rows),
@@ -413,7 +443,8 @@ TotalsLink linkTotals({
 /// [rows] (every row, in screen order) with each total of [totals] that
 /// the items lack shared between them, as an edit of a total over items
 /// does before anything else ([linkTotals]). The items are the rows that
-/// are not blank.
+/// are not blank, and the rows that came with the meal ([loaded], their
+/// places in [rows]).
 ///
 /// The items lack a total that holds a number over 0 while every item
 /// holds blank or 0 there (a field that is not a number counts as 0, as it
@@ -429,16 +460,18 @@ TotalsLink linkTotals({
 /// 0.1) and adds up to the total exactly (rounded when it has more
 /// decimals): each share is rounded down, and what is left goes to the
 /// largest remainders, the earlier row first when equal. A share of 0
-/// leaves the item's text as it was. Every other field, a blank row and a
-/// total the items already hold come back as given, byte for byte.
+/// leaves the item's text as it was. Every other field, a blank row that
+/// is no item and a total the items already hold come back as given, byte
+/// for byte.
 List<RowTexts> shareLackingTotals({
   required GroupTexts totals,
   required List<RowTexts> rows,
+  Set<int> loaded = const {},
 }) =>
     _orUnchanged(
       () {
         final next = List<RowTexts>.of(rows);
-        final items = _itemsOf(rows);
+        final items = _itemsOf(rows, loaded);
         if (items.isNotEmpty) _Items(totals, rows, items).writeShares(next);
         return next;
       },
@@ -450,7 +483,8 @@ List<RowTexts> shareLackingTotals({
 /// ([flags]), as a number a total edit writes there does ([linkTotals]).
 /// So a share of a stored meal's totals is the meal's number (the links
 /// rewrite it), and a share of totals the user typed by hand is the
-/// user's. [rowFlags] is one per row, as they are now.
+/// user's. [rowFlags] is one per row, as they are now; [loaded] as for
+/// [shareLackingTotals].
 ///
 /// What Add item and Remove run before the totals follow the items: the
 /// totals the items lack are then kept as the items' sums. Nothing to
@@ -460,9 +494,11 @@ RowsLink shareLacking({
   required LinkFlags flags,
   required List<RowTexts> rows,
   required List<LinkFlags> rowFlags,
+  Set<int> loaded = const {},
 }) =>
     _orUnchanged(
-      () => _shareLacking(totals, flags, rows, _flagsOfRows(rows, rowFlags)),
+      () => _shareLacking(
+          totals, flags, rows, _flagsOfRows(rows, rowFlags), loaded),
       () => (
         rows: List<RowTexts>.of(rows),
         rowFlags: _flagsOfRows(rows, rowFlags),
@@ -475,6 +511,9 @@ RowsLink shareLacking({
 /// [rowFlags] every row's (one per row, in screen order), all as they were
 /// when the edit began; [row] is the place in [rows] of the row being
 /// typed, [field] its field being typed and [typed] that field's text now.
+/// [loaded] holds the places of the rows that came with the meal: items
+/// even when blank ([linkTotals]), so a stored item typed into after its
+/// name was cleared takes its share as it does with the name kept.
 ///
 /// The row links as a group ([linkGroup]); every other row comes back as
 /// given. The caller's totals follow the items' sums, as for any item
@@ -486,8 +525,9 @@ RowsLink shareLacking({
 /// field showed, so a number typed into a field that showed nothing is
 /// the user's, as ever).
 ///
-/// A row typed into while the meal has no item yet (every row blank), under
-/// totals typed by hand in this visit ([totalsTypedByHand]), is the meal's
+/// A row typed into while the meal has no item yet (every row blank, none
+/// of them one that came with the meal), under totals typed by hand in
+/// this visit ([totalsTypedByHand]), is the meal's
 /// first item, and those totals are its numbers: it takes their four texts
 /// and flags, as a row named then does (the editor's name rule), the field
 /// being typed included. What is typed then changes the number that field
@@ -512,9 +552,11 @@ RowsLink linkItem({
   required int row,
   required LinkField field,
   required String typed,
+  Set<int> loaded = const {},
 }) =>
     _orUnchanged(
-      () => _linkItem(totals, flags, rows, rowFlags, row, field, typed),
+      () =>
+          _linkItem(totals, flags, rows, rowFlags, row, field, typed, loaded),
       () => (
         rows: [
           for (var i = 0; i < rows.length; i++)
@@ -591,6 +633,30 @@ bool _blankIsZero(LinkFlags flags, LinkField macro) =>
     flags.calories == LinkFlag.empty &&
     flags[macro] != LinkFlag.loaded;
 
+/// Whether calories read as [kcal] are blank ones the links fill when a
+/// macro moves them: blank, and empty to the empty-field rule (never typed
+/// in this visit, or cleared). They take [_filled], not the change alone:
+/// a label typed by hand whose calories were then cleared held 320 kcal
+/// over 10 g of protein, 60 of carbs and 3 of fat, and 12 g of protein
+/// typed gave 8 kcal (0 + 2 × 4).
+bool _fills(LinkFlags flags, _Read kcal) =>
+    kcal.blank && flags.calories == LinkFlag.empty;
+
+/// What the links fill blank calories with ([_fills]): 4 / 4 / 9 kcal a
+/// gram of the macros as they stand ([grams], by field, a text that is not
+/// a number counting as 0), the meal's own ([LinkFlag.loaded] in [flags])
+/// left out, as they were never counted into such calories ([_blankIsZero]).
+/// So macros typed first fill exactly what they did before: the first one
+/// typed over nothing is all there is.
+_Q _filled(LinkFlags flags, _Q Function(LinkField macro) grams) {
+  var kcal = _Q.zero;
+  for (final m in _macros) {
+    if (flags[m] == LinkFlag.loaded) continue;
+    kcal += grams(m) * _kcalPerGram(m);
+  }
+  return kcal;
+}
+
 /// The flags of every row of [rows]: [given]'s and, where [given] is too
 /// short, what the row's texts record as a start.
 List<LinkFlags> _flagsOfRows(List<RowTexts> rows, List<LinkFlags> given) => [
@@ -629,11 +695,17 @@ GroupLink _linkGroup(
   if (!_macroMoves(flags, field, noCalories: kcal.orZero.isZero)) {
     return unchanged;
   }
-  if (kcal.invalid || grams.invalid) return unchanged;
+  // Calories the form cannot read: no number to move.
+  if (kcal.invalid) return unchanged;
+  // A typed field whose text the form could not read counts as 0 g, as it
+  // does in the sums: what is typed over it is all change. (Its calories
+  // stayed when it was typed, as for any text that is not a number.)
   final change = now - grams.orZero;
   if (change.isZero) return unchanged;
-  final moved =
-      _units((kcal.orZero + change * _kcalPerGram(field)).round(), _kcalCap);
+  final exact = _fills(flags, kcal)
+      ? _filled(flags, (m) => m == field ? now : _read(base[m], m).orZero)
+      : kcal.orZero + change * _kcalPerGram(field);
+  final moved = _units(exact.round(), _kcalCap);
   return (
     texts: asTyped._with(LinkField.calories,
         _written(base.calories, kcal, LinkField.calories, moved)),
@@ -641,20 +713,21 @@ GroupLink _linkGroup(
   );
 }
 
-/// The places in [rows] of the items: the rows that are not blank.
-List<int> _itemsOf(List<RowTexts> rows) => [
+/// The places in [rows] of the items: the rows that are not blank, and the
+/// rows that came with the meal ([loaded]), blank or not.
+List<int> _itemsOf(List<RowTexts> rows, Set<int> loaded) => [
       for (var i = 0; i < rows.length; i++)
-        if (!rows[i].isBlank) i
+        if (!rows[i].isBlank || loaded.contains(i)) i
     ];
 
 /// [rows] with the totals the items lack shared between them, and
 /// [rowFlags] (one per row) with the totals' [flags] in each empty field a
 /// share was written into.
 RowsLink _shareLacking(GroupTexts totals, LinkFlags flags,
-    List<RowTexts> rows, List<LinkFlags> rowFlags) {
+    List<RowTexts> rows, List<LinkFlags> rowFlags, Set<int> loaded) {
   final next = List<RowTexts>.of(rows);
   final nextFlags = List<LinkFlags>.of(rowFlags);
-  final items = _itemsOf(rows);
+  final items = _itemsOf(rows, loaded);
   if (items.isEmpty) return (rows: next, rowFlags: nextFlags);
   _Items(totals, rows, items).writeShares(next);
   for (final i in items) {
@@ -667,8 +740,15 @@ RowsLink _shareLacking(GroupTexts totals, LinkFlags flags,
   return (rows: next, rowFlags: nextFlags);
 }
 
-RowsLink _linkItem(GroupTexts totals, LinkFlags flags, List<RowTexts> rows,
-    List<LinkFlags> rowFlags, int row, LinkField field, String typed) {
+RowsLink _linkItem(
+    GroupTexts totals,
+    LinkFlags flags,
+    List<RowTexts> rows,
+    List<LinkFlags> rowFlags,
+    int row,
+    LinkField field,
+    String typed,
+    Set<int> loaded) {
   var given = _flagsOfRows(rows, rowFlags);
   final base = rows[row];
   // The field's own text typed back: nothing is shared or taken, and the
@@ -679,7 +759,7 @@ RowsLink _linkItem(GroupTexts totals, LinkFlags flags, List<RowTexts> rows,
   // what the user typed over.
   var own = base[field];
   var ownFlag = given[row][field];
-  if (!back && _takesTypedTotals(totals, flags, rows)) {
+  if (!back && _takesTypedTotals(totals, flags, rows, loaded)) {
     // The meal's first item, typed into before it was named: it holds the
     // totals typed by hand above it, all four texts and flags, as a row
     // named then does. The field being typed holds its total too, so what
@@ -701,7 +781,7 @@ RowsLink _linkItem(GroupTexts totals, LinkFlags flags, List<RowTexts> rows,
   }
   final out = back
       ? (rows: List<RowTexts>.of(rows), rowFlags: List<LinkFlags>.of(given))
-      : _shareLacking(totals, flags, from, given);
+      : _shareLacking(totals, flags, from, given, loaded);
   // The row links from its share, but the field being typed from the text
   // and the flag it started from.
   final start = out.rows[row]._with(field, own);
@@ -719,19 +799,26 @@ RowsLink _linkItem(GroupTexts totals, LinkFlags flags, List<RowTexts> rows,
   return out;
 }
 
-/// Whether a row typed into now takes the totals ([linkItem]): every row is
-/// blank (the meal has no item yet), and the totals were typed by hand
+/// Whether a row typed into now takes the totals ([linkItem]): the meal
+/// has no item yet (every row blank, none of them one that came with the
+/// meal: [loaded]), and the totals were typed by hand
 /// ([totalsTypedByHand]), the condition for a row named then (the editor's
 /// name rule) too.
-bool _takesTypedTotals(
-        GroupTexts totals, LinkFlags flags, List<RowTexts> rows) =>
-    rows.every((r) => r.isBlank) && totalsTypedByHand(totals, flags);
+bool _takesTypedTotals(GroupTexts totals, LinkFlags flags,
+        List<RowTexts> rows, Set<int> loaded) =>
+    _itemsOf(rows, loaded).isEmpty && totalsTypedByHand(totals, flags);
 
-TotalsLink _linkTotals(GroupTexts totals, List<RowTexts> rows, LinkFlags flags,
-    List<LinkFlags> rowFlags, LinkField field, String typed) {
+TotalsLink _linkTotals(
+    GroupTexts totals,
+    List<RowTexts> rows,
+    LinkFlags flags,
+    List<LinkFlags> rowFlags,
+    LinkField field,
+    String typed,
+    Set<int> loaded) {
   final next = List<RowTexts>.of(rows);
   final nextFlags = _flagsOfRows(rows, rowFlags);
-  final items = _itemsOf(rows);
+  final items = _itemsOf(rows, loaded);
   if (items.isEmpty) {
     final group = _linkGroup(totals, flags, field, typed);
     return (
@@ -855,11 +942,18 @@ class _Items {
 
   /// Writes [units] (whole kcal, tenths of a gram) into item [j]'s [field]
   /// in [next]: as [_written] writes into the text the field had when the
-  /// edit began, so a value that is what it was keeps that text.
-  void write(List<RowTexts> next, int j, LinkField field, int units) {
+  /// edit began, so a value that is what it was keeps that text. [replace]:
+  /// a text that is not a number takes [units] too, unless they are 0 (a
+  /// share of 0 leaves the text as it was).
+  void write(List<RowTexts> next, int j, LinkField field, int units,
+      {bool replace = false}) {
     final i = items[j];
+    final before = _read0[j][field.index];
     next[i] = next[i]._with(
-        field, _written(rows[i][field], _read0[j][field.index], field, units));
+        field,
+        replace && before.invalid && units > 0
+            ? _unitsText(field, units)
+            : _written(rows[i][field], before, field, units));
   }
 
   /// Writes every share of a total the items lack into [next], each total's
@@ -904,26 +998,24 @@ void _shareCalories(
     // Nothing to scale from: shared by what each item's protein, carbs and
     // fat are worth (4 / 4 / 9 kcal a gram, a share of a total they lacked
     // included), as calories the items lack are; in equal parts when no
-    // item has any of them. The grams stay.
-    final takers = [
-      for (var j = 0; j < count; j++)
-        if (!kcal[j].invalid) j
-    ];
-    if (takers.isEmpty) return;
+    // item has any of them. The grams stay. Every item takes its share, one
+    // whose kcal the form cannot read included (it counted as 0 in the
+    // sum): kept, it left the items short of what was typed, and the total
+    // went back to their sum once the edit was over.
     var weights = [
-      for (final j in takers)
+      for (var j = 0; j < count; j++)
         _Items._energy([for (final f in LinkField.values) base.value(j, f)])
     ];
     if (weights.every((w) => w.isZero)) {
-      weights = [for (final _ in takers) _Q.whole(1)];
+      weights = [for (var j = 0; j < count; j++) _Q.whole(1)];
     }
     var all = _Q.zero;
     for (final w in weights) {
       all += w;
     }
     final shares = _wholeShares([for (final w in weights) total * w / all]);
-    for (var k = 0; k < takers.length; k++) {
-      base.write(rows, takers[k], kcalField, shares[k]);
+    for (var j = 0; j < count; j++) {
+      base.write(rows, j, kcalField, shares[j], replace: true);
     }
     return;
   }
@@ -980,11 +1072,11 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
   List<_Q> weights;
   if (sum.isZero) {
     // Nothing to scale from: in proportion to the items' kcal, equally
-    // when none has kcal.
-    takers = [
-      for (var j = 0; j < count; j++)
-        if (!grams[j].invalid) j
-    ];
+    // when none has kcal. Every item takes its share, one whose grams the
+    // form cannot read included (they counted as 0 in the sum): kept, a
+    // row's "3x" left the items short of the 3 g typed, and the total went
+    // back to their sum once the edit was over.
+    takers = [for (var j = 0; j < count; j++) j];
     weights = [for (final j in takers) kcal[j].orZero];
     if (weights.every((w) => w.isZero)) {
       weights = [for (final _ in takers) _Q.whole(1)];
@@ -1010,8 +1102,18 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
     final j = takers[k];
     final change = _unitsValue(macro, shares[k]) - grams[j].orZero;
     if (change.isZero) continue;
-    base.write(rows, j, macro, shares[k]);
+    base.write(rows, j, macro, shares[k], replace: sum.isZero);
     if (moves && !kcal[j].invalid) changes[j] = change;
+  }
+  // What item [j]'s kcal become: moved by its own change, or, blank ones
+  // the links fill, 4 / 4 / 9 of its macros as they now stand, as a
+  // group's calories are ([linkGroup]).
+  _Q kcalAfter(int j) {
+    final change = changes[j];
+    if (change == null) return kcal[j].orZero;
+    if (!_fills(flags, kcal[j])) return kcal[j].orZero + change * perGram;
+    return _filled(flags,
+        (m) => m == macro ? grams[j].orZero + change : base.value(j, m).orZero);
   }
   // Each item's kcal moves by its own change; they are whole and add up to
   // the rounded sum. Calories the items lacked are written in every item
@@ -1023,10 +1125,8 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
         ]
       : changes.keys.toList();
   final cap = _Q.whole(_kcalCap);
-  final whole = _wholeShares([
-    for (final j in moved)
-      (kcal[j].orZero + (changes[j] ?? _Q.zero) * perGram).clamp(_Q.zero, cap)
-  ]);
+  final whole = _wholeShares(
+      [for (final j in moved) kcalAfter(j).clamp(_Q.zero, cap)]);
   for (var k = 0; k < moved.length; k++) {
     base.write(rows, moved[k], kcalField, whole[k]);
   }

@@ -2156,6 +2156,325 @@ void main() {
       expect(await _row(tester, 0), ['600', '40', '', '15']);
       expect(_text(tester, 'editorCalories'), '600');
     });
+
+    testWidgets('protein 10 typed (40 kcal), carbs not a number, then 20 g of '
+        'carbs typed over it: 120 kcal, as from blank carbs (R1b)',
+        (tester) async {
+      await threeWays(
+        tester,
+        setUp: () async {
+          final dao = await _open(tester);
+          await tester.tap(_key('addItemRow'));
+          await tester.pump();
+          await _type(tester, 'editorProtein', ['10']);
+          await _type(tester, 'editorCarbs', ['x']);
+          expect(_totals(tester), ['40', '10', 'x', '']);
+          return dao;
+        },
+        field: 2,
+        keystrokes: ['2', '20'],
+        name: 'Shake',
+        row: ['120', '10', '20', ''],
+        stored: [120, 10, 20, 0],
+      );
+    });
+
+    testWidgets('a label typed by hand, its calories cleared, then protein 10 '
+        'typed as 12: the calories are filled from the macros as they stand, '
+        '315, and the old 10 typed back leaves them blank (R1c)',
+        (tester) async {
+      Future<FakeDao> label() async {
+        final dao = await _open(tester);
+        await tester.tap(_key('addItemRow'));
+        await tester.pump();
+        for (final (k, v) in [
+          ('editorCalories', '320'),
+          ('editorProtein', '10'),
+          ('editorCarbs', '60'),
+          ('editorFat', '3'),
+        ]) {
+          await _type(tester, k, [v]);
+        }
+        await _type(tester, 'editorCalories', ['']);
+        expect(_totals(tester), ['', '10', '60', '3']);
+        return dao;
+      }
+
+      // 12 × 4 + 60 × 4 + 3 × 9: not 0 + 2 × 4 = 8.
+      await threeWays(
+        tester,
+        setUp: label,
+        field: 1,
+        keystrokes: ['1', '12'],
+        row: ['315', '12', '60', '3'],
+        stored: [315, 12, 60, 3],
+      );
+      // Every keystroke from the baseline: the old text typed back leaves
+      // the calories as they were, blank.
+      await tester.pumpWidget(const SizedBox());
+      await label();
+      await _leaveField(tester);
+      await _type(tester, 'editorProtein', ['1', '12', '10']);
+      expect(_totals(tester), ['', '10', '60', '3']);
+    });
+  });
+
+  // A row that came with the meal (a stored meal's, a describe preview's)
+  // is an item while it is in the form, even with nothing in it: a stored
+  // item that has its name only, its name cleared, is still that item. A
+  // number typed into it, or a total typed over it, gives what it gives
+  // with the name kept, and Save stores the same. Only a row Add item made
+  // is no item while it is blank.
+  group('an item whose name is cleared is still the item', () {
+    /// The editor on a describe preview: [analysis] as the AI wrote it.
+    Future<FakeDao> preview(
+        WidgetTester tester, Map<String, dynamic> analysis) async {
+      await tester.pumpWidget(const SizedBox());
+      final dao = FakeDao();
+      await pumpApp(
+        tester,
+        MealEditorScreen(
+          dao: dao,
+          now: _clock,
+          newMealSource: MealSource.manualText,
+          initialAnalysis: analysis,
+        ),
+        size: const Size(390, 2400),
+      );
+      return dao;
+    }
+
+    /// The one item's mark of the user's numbers, as stored: null when
+    /// there is none.
+    Object? markOf(Map<String, dynamic> analysis) =>
+        ((analysis['food_items'] as List).first as Map)['user']?['n'];
+
+    testWidgets('a stored meal of 500 / 20 / 30 / 10 over a name-only item: '
+        'its calories typed as 450 give 450 / 20 / 30 / 10 with the name '
+        'cleared, as with it kept (was 450 / 0 / 0 / 0)', (tester) async {
+      final seen = <String, List<Object?>>{};
+      for (final way in ['cleared', 'kept']) {
+        await tester.pumpWidget(const SizedBox());
+        final dao = await _open(tester,
+            meal: _meal([500, 20, 30, 10], [
+              {'name': 'Soup'}
+            ]));
+        if (way == 'cleared') {
+          await tester.enterText(_key('itemName0'), '');
+          await tester.pump();
+        }
+        await _type(tester, 'itemCal0', ['4', '45', '450']);
+        expect(await _row(tester, 0), ['450', '20', '30', '10'], reason: way);
+        expect(_totals(tester), ['450', '20', '30', '10'], reason: way);
+        if (way == 'cleared') {
+          await tester.enterText(_key('itemName0'), 'Soup');
+          await tester.pump();
+        }
+        await _leaveField(tester);
+        await _save(tester);
+        final a = _saved(dao);
+        expect(_totalsOf(a), [450, 20, 30, 10], reason: way);
+        expect(_itemsOf(a), [
+          ['Soup', 450, 20, 30, 10]
+        ], reason: way);
+        expect(markOf(a), [450, 20, 30, 10], reason: way);
+        seen[way] = [_totalsOf(a), a['food_items']];
+      }
+      expect(seen['cleared'], seen['kept']);
+    });
+
+    testWidgets('two name-only items under 500 / 20 / 30: the first one\'s '
+        'name cleared, 300 typed into it: 550, as with the name kept (was '
+        '800)', (tester) async {
+      final seen = <String, List<Object?>>{};
+      for (final way in ['cleared', 'kept']) {
+        await tester.pumpWidget(const SizedBox());
+        final dao = await _open(tester,
+            meal: _meal([500, 20, 30, null], [
+              {'name': 'Soup'},
+              {'name': 'Bread'},
+            ]));
+        if (way == 'cleared') {
+          await tester.enterText(_key('itemName0'), '');
+          await tester.pump();
+        }
+        await _type(tester, 'itemCal0', ['3', '30', '300']);
+        expect(await _row(tester, 0), ['300', '10', '15', ''], reason: way);
+        expect(await _row(tester, 1), ['250', '10', '15', ''], reason: way);
+        expect(_totals(tester), ['550', '20', '30', '0'], reason: way);
+        if (way == 'cleared') {
+          await tester.enterText(_key('itemName0'), 'Soup');
+          await tester.pump();
+        }
+        await _leaveField(tester);
+        await _save(tester);
+        final a = _saved(dao);
+        expect(_totalsOf(a), [550, 20, 30, 0], reason: way);
+        expect(_itemsOf(a), [
+          ['Soup', 300, 10, 15, 0],
+          ['Bread', 250, 10, 15, 0],
+        ], reason: way);
+        seen[way] = [_totalsOf(a), a['food_items']];
+      }
+      expect(seen['cleared'], seen['kept']);
+    });
+
+    testWidgets('a describe preview of 600 / 25 / 70 / 20 over a name-only '
+        'item: its name cleared, 30 g of protein typed into it give 600 / '
+        '30 / 70 / 20, as with the name kept (was 120 / 30 / 0 / 0)',
+        (tester) async {
+      final seen = <String, List<Object?>>{};
+      for (final way in ['cleared', 'kept']) {
+        final dao = await preview(tester, {
+          'is_food': true,
+          'meal_description': 'Pizza',
+          'total_calories': 600,
+          'total_protein_g': 25,
+          'total_carbs_g': 70,
+          'total_fat_g': 20,
+          'food_items': [
+            {'name': 'Pizza'}
+          ],
+        });
+        if (way == 'cleared') {
+          await tester.enterText(_key('itemName0'), '');
+          await tester.pump();
+        }
+        await openItemRow(tester, 0);
+        await _type(tester, 'itemPro0', ['3', '30']);
+        // The protein typed into a field that showed nothing is the
+        // user's: the preview's calories stay (as hand entry's rule says).
+        expect(await _row(tester, 0), ['600', '30', '70', '20'], reason: way);
+        expect(_totals(tester), ['600', '30', '70', '20'], reason: way);
+        if (way == 'cleared') {
+          await tester.enterText(_key('itemName0'), 'Pizza');
+          await tester.pump();
+        }
+        await _leaveField(tester);
+        await _save(tester);
+        final a = dao.saved.single.analysis;
+        expect(_totalsOf(a), [600, 30, 70, 20], reason: way);
+        expect(_itemsOf(a), [
+          ['Pizza', 600, 30, 70, 20]
+        ], reason: way);
+        seen[way] = [_totalsOf(a), a['food_items']];
+      }
+      expect(seen['cleared'], seen['kept']);
+    });
+
+    testWidgets('a describe preview with no fat: its item\'s name cleared, '
+        'the fat typed into the total goes into the item at once, and the '
+        'protein typed into it then moves the calories: 620, as with the '
+        'name kept', (tester) async {
+      for (final way in ['cleared', 'kept']) {
+        final dao = await preview(tester, {
+          'is_food': true,
+          'meal_description': 'Pizza',
+          'total_calories': 600,
+          'total_protein_g': 25,
+          'total_carbs_g': 70,
+          'food_items': [
+            {'name': 'Pizza'}
+          ],
+        });
+        if (way == 'cleared') {
+          await tester.enterText(_key('itemName0'), '');
+          await tester.pump();
+        }
+        await _type(tester, 'editorFat', ['20']);
+        // The item takes the meal's numbers and the fat: it is the item.
+        expect(await _row(tester, 0), ['600', '25', '70', '20'], reason: way);
+        await _leaveField(tester);
+        await _type(tester, 'itemPro0', ['3', '30']);
+        expect(await _row(tester, 0), ['620', '30', '70', '20'], reason: way);
+        expect(_totals(tester), ['620', '30', '70', '20'], reason: way);
+        if (way == 'cleared') {
+          await tester.enterText(_key('itemName0'), 'Pizza');
+          await tester.pump();
+        }
+        await _leaveField(tester);
+        await _save(tester);
+        final a = dao.saved.single.analysis;
+        expect(_totalsOf(a), [620, 30, 70, 20], reason: way);
+        expect(_itemsOf(a), [
+          ['Pizza', 620, 30, 70, 20]
+        ], reason: way);
+      }
+    });
+
+    testWidgets('such an item left blank is still dropped at Save, and a '
+        'name cleared and typed back leaves the form as it was',
+        (tester) async {
+      final dao = await _open(tester,
+          meal: _meal([500, 20, 30, 10], [
+            {'name': 'Soup'},
+            _item('Bread', 100, 4, 20, 1),
+          ]));
+      await tester.enterText(_key('itemName0'), '');
+      await tester.pump();
+      expect(_unsaved(tester), isTrue);
+      await tester.enterText(_key('itemName0'), 'Soup');
+      await tester.pump();
+      expect(_unsaved(tester), isFalse);
+      expect(_totals(tester), ['500', '20', '30', '10']);
+      // Cleared and saved: the blank row goes, the meal's totals stay.
+      await tester.enterText(_key('itemName0'), '');
+      await tester.pump();
+      await _leaveField(tester);
+      await _save(tester);
+      final a = _saved(dao);
+      expect(_itemsOf(a), [
+        ['Bread', 100, 4, 20, 1]
+      ]);
+      expect(_totalsOf(a), [500, 20, 30, 10]);
+    });
+
+    testWidgets('a label whose fat is not a number went into the row; 3 g '
+        'typed into the total fat replace it, the total stays 3 once the '
+        'edit is over, and Save stores 3 (R3e)', (tester) async {
+      final dao = await _open(tester);
+      await tester.tap(_key('addItemRow'));
+      await tester.pump();
+      for (final (k, v) in [
+        ('editorCalories', '320'),
+        ('editorProtein', '10'),
+        ('editorCarbs', '60'),
+        ('editorFat', '3x'),
+      ]) {
+        await _type(tester, k, [v]);
+      }
+      await tester.enterText(_key('itemName0'), 'Bar');
+      await tester.pump();
+      expect(await _row(tester, 0), ['320', '10', '60', '3x']);
+      expect(_totals(tester), ['320', '10', '60', '0']);
+      await _type(tester, 'editorFat', ['3']);
+      expect(await _row(tester, 0), ['320', '10', '60', '3']);
+      expect(_totals(tester), ['320', '10', '60', '3']);
+      await _leaveField(tester);
+      expect(_totals(tester), ['320', '10', '60', '3']);
+      await _save(tester);
+      final a = dao.saved.single.analysis;
+      expect(_totalsOf(a), [320, 10, 60, 3]);
+      expect(_itemsOf(a), [
+        ['Bar', 320, 10, 60, 3]
+      ]);
+      // Calories with nothing to scale from: a row whose kcal is not a
+      // number takes its share too.
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester,
+          meal: _meal([0, 0, 0, 0], [
+            {'name': 'Soup'},
+            {'name': 'Bread'},
+          ]));
+      await openItemRow(tester, 1);
+      await _type(tester, 'itemCal1', ['abc']);
+      await _leaveField(tester);
+      await _type(tester, 'editorCalories', ['100']);
+      expect(await _row(tester, 0), ['50', '', '', '']);
+      expect(await _row(tester, 1), ['50', '', '', '']);
+      await _leaveField(tester);
+      expect(_totals(tester), ['100', '0', '0', '0']);
+    });
   });
 
   group('the editor\'s own writes never link, and an edit under way starts '
@@ -2684,15 +3003,22 @@ void main() {
         'item is left, and the totals are typed by hand again',
         (tester) async {
       await _open(tester,
-          meal: _meal([350, 0, 0, 0], [
-            {'name': 'Toast', 'estimated_calories': 100},
+          meal: _meal([250, 0, 0, 0], [
             {'name': 'Rice', 'estimated_calories': 250},
           ]));
-      // The toast emptied, its calories last, the keyboard still up.
-      await tester.enterText(_key('itemName0'), '');
+      // A toast added by hand, then emptied, its calories last, the
+      // keyboard still up.
+      await tester.tap(_key('addItemRow'));
       await tester.pump();
-      await _type(tester, 'itemCal0', ['']);
-      await tapRemoveItem(tester, 1);
+      await tester.enterText(_key('itemName1'), 'Toast');
+      await tester.pump();
+      await _type(tester, 'itemCal1', ['100']);
+      await _leaveField(tester);
+      expect(_totals(tester), ['350', '0', '0', '0']);
+      await tester.enterText(_key('itemName1'), '');
+      await tester.pump();
+      await _type(tester, 'itemCal1', ['']);
+      await tapRemoveItem(tester, 0);
       await tester.pump();
       expect(_hasFocus(tester, 'itemCal0'), isTrue);
       expect(await _row(tester, 0), ['', '', '', '']);
@@ -2700,6 +3026,29 @@ void main() {
       // A label typed over the zeros: the protein fills the calories.
       await _type(tester, 'editorProtein', ['30']);
       expect(_totals(tester), ['120', '30', '0', '0']);
+
+      // A stored item emptied the same way is still that item: it came
+      // with the meal. The totals stay the meal's, its sums, and the
+      // protein typed goes into it over the meal's own calories, as it
+      // does with the toast's name kept.
+      for (final name in ['', 'Toast']) {
+        await tester.pumpWidget(const SizedBox());
+        await _open(tester,
+            meal: _meal([350, 0, 0, 0], [
+              {'name': 'Toast', 'estimated_calories': 100},
+              {'name': 'Rice', 'estimated_calories': 250},
+            ]));
+        await tester.enterText(_key('itemName0'), name);
+        await tester.pump();
+        await _type(tester, 'itemCal0', ['']);
+        await tapRemoveItem(tester, 1);
+        await tester.pump();
+        expect(_hasFocus(tester, 'itemCal0'), isTrue, reason: '"$name"');
+        expect(_totals(tester), ['0', '0', '0', '0'], reason: '"$name"');
+        await _type(tester, 'editorProtein', ['30']);
+        expect(await _row(tester, 0), ['', '30', '', ''], reason: '"$name"');
+        expect(_totals(tester), ['0', '30', '0', '0'], reason: '"$name"');
+      }
     });
 
     testWidgets('a blank row added and removed under a focused total changes '
@@ -2787,8 +3136,9 @@ void main() {
     /// from its items' sums; items that lack the breakdown the totals
     /// hold (twice: the second time stored with keys of their own and a
     /// mark of the user's); items that lack the calories, with keys of
-    /// their own; one item of zeros under a label's totals; totals and no
-    /// items; a new meal (null).
+    /// their own; one item of zeros under a label's totals; items that
+    /// have their names only (a name cleared, the row is still the item);
+    /// totals and no items; a new meal (null).
     final starts = <Meal? Function()>[
       _bowl,
       () => _bowl(totals: [500, 52, 51, 5]),
@@ -2824,6 +3174,10 @@ void main() {
             {'name': _rice, 'protein_g': 4, 'carbs_g': 51, 'fat_g': 0, 'qty': 2},
           ]),
       () => _meal([320, 10, 60, 3], [_item('Protein bar', 0, 0, 0, 0)]),
+      () => _meal([500, 20, 30, 10], [
+            {'name': 'Soup'},
+            {'name': 'Bread', 'note': 'x'},
+          ]),
       () => _meal([450, 50, 12, 22]),
       () => null,
     ];
@@ -2860,11 +3214,14 @@ void main() {
 
     /// Whether a number of [now] differs from [loaded]: a row's number,
     /// a row with a number added or removed, or a total's value. A row
-    /// with no number is no item, so adding or removing one is not one. A
-    /// total left blank over items reads what it read before once its
-    /// edit is over (and Save ends it), so it is not one either.
+    /// with no number holds none, so adding or removing one is not one. A
+    /// total left blank over items (a row that came with the meal is one,
+    /// blank or not: [came] holds their places in [now]) reads what it
+    /// read before once its edit is over (and Save ends it), so it is not
+    /// one either.
     bool changedFrom(({List<String> totals, List<RowTexts> rows}) now,
-        ({List<String> totals, List<RowTexts> rows}) loaded) {
+        ({List<String> totals, List<RowTexts> rows}) loaded,
+        {required Set<int> came}) {
       List<GroupTexts> numbered(List<RowTexts> rows) => [
             for (final row in rows)
               if (!LinkField.values.every((f) => row[f].trim().isEmpty))
@@ -2873,7 +3230,7 @@ void main() {
       if (!listEquals(numbered(now.rows), numbered(loaded.rows))) {
         return true;
       }
-      final items = now.rows.any((row) => !row.isBlank);
+      final items = now.rows.any((row) => !row.isBlank) || came.isNotEmpty;
       for (var f = 0; f < 4; f++) {
         final text = now.totals[f];
         if (text.trim().isEmpty && items) continue;
@@ -2972,7 +3329,10 @@ void main() {
             fat: loaded.totals[3],
           );
           if (!listEquals(
-              shareLackingTotals(totals: asGroup, rows: loaded.rows),
+              shareLackingTotals(
+                  totals: asGroup,
+                  rows: loaded.rows,
+                  loaded: {for (var i = 0; i < loaded.rows.length; i++) i}),
               loaded.rows)) {
             lackingStarts++;
           }
@@ -2987,6 +3347,12 @@ void main() {
           ];
           expect(loaded.rows.length, storedRows.length);
           final ids = [for (var i = 0; i < storedRows.length; i++) i];
+          // The places of the form's rows that came with the meal: items,
+          // blank or not.
+          Set<int> came() => {
+                for (var j = 0; j < ids.length; j++)
+                  if (ids[j] >= 0) j
+              };
           final userRows = <int>{};
           void touch(String key) {
             if (key.startsWith('editor')) {
@@ -3164,7 +3530,8 @@ void main() {
                     carbs: form.totals[2],
                     fat: form.totals[3],
                   ),
-                  rows: form.rows);
+                  rows: form.rows,
+                  loaded: came());
               for (var f = 0; f < 4; f++) {
                 num left = 0;
                 for (var j = 0; j < shared.length; j++) {
@@ -3230,7 +3597,7 @@ void main() {
                 saves++;
                 final why = 'seed $seed, run $run, step $step';
                 meal = checkSave(dao, meal, had, touched,
-                    changed: changedFrom(now, loaded), why: why);
+                    changed: changedFrom(now, loaded, came: came()), why: why);
                 checkUntouched(meal.analysis, now.rows, why);
               }
             }
@@ -3245,7 +3612,8 @@ void main() {
               expect(tester.takeException(), isNull, reason: where);
               typingTotal = false;
             }
-            if (!typingTotal && changedFrom(await formOf(tester), loaded)) {
+            if (!typingTotal &&
+                changedFrom(await formOf(tester), loaded, came: came())) {
               await _expectTotalsShowSums(tester, where);
             }
 
@@ -3312,7 +3680,7 @@ void main() {
               reason: '$why: the Save went through');
           saves++;
           meal = checkSave(dao, meal, had, touched,
-              changed: changedFrom(now, loaded), why: why);
+              changed: changedFrom(now, loaded, came: came()), why: why);
           checkUntouched(meal.analysis, now.rows, why);
         }
         printOnFailure('sequences $sequences, saves $saves, '

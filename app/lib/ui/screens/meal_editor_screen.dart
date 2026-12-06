@@ -624,9 +624,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// Everything the form shows, as one string: unchanged while the user has
-  /// typed nothing since the last load. A row with nothing in it is no
-  /// item of the meal (Save drops it): added, or left blank again, it
-  /// changes nothing.
+  /// typed nothing since the last load. A row with nothing in it is not
+  /// saved (Save drops it): added, or left blank again, it changes nothing
+  /// here, whether or not the links still count it as an item (a row that
+  /// came with the meal: [MealItemDraft.fromAddItem]).
   String _signature() => [
         _desc.text,
         _cal.text,
@@ -973,7 +974,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           rowFlags: edit.rowFlags,
           row: edit.index,
           field: field,
-          typed: text);
+          typed: text,
+          loaded: edit.loaded);
       if (out.rows.length != rows.length ||
           out.rowFlags.length != rows.length) {
         return;
@@ -1009,7 +1011,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         flags: edit.flags,
         rowFlags: edit.rowFlags,
         field: field,
-        typed: text);
+        typed: text,
+        loaded: edit.loaded);
     if (out.rows.length != rows.length || out.rowFlags.length != rows.length) {
       return;
     }
@@ -1036,11 +1039,14 @@ class _MealEditorScreenState extends State<MealEditorScreen>
 
   /// The user typed [text] into the name of [row] (TextField.onChanged:
   /// only typing comes here, never one of the editor's own writes). A row
-  /// named while it holds no number, in a form where every other row is
-  /// blank, is the meal's first item, and the totals typed by hand above
-  /// it are its numbers: it takes the four totals' texts and what the
-  /// empty-field rule remembers of them, as the first row Add item fills
-  /// from them does ([_addItem]).
+  /// Add item made, named while it holds no number, in a form with no
+  /// other item (a blank row Add item made is none), is the meal's first
+  /// item, and the totals typed by hand above it are its numbers: it takes
+  /// the four totals' texts and what the empty-field rule remembers of
+  /// them, as the first row Add item fills from them does ([_addItem]).
+  /// A row that came with the meal is an item named or not
+  /// ([MealItemDraft.fromAddItem]): its name changes nothing here, and a
+  /// total the items lack reaches it as its share, as with its name kept.
   ///
   /// Only totals the user typed in this visit ([totalsTypedByHand]): at
   /// least one total says so ([LinkFlag.typed]), and one holds a number
@@ -1063,11 +1069,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// afterwards rewrote the item from nothing.
   void _nameTyped(_ItemFields row, String text) {
     if (text.trim().isEmpty || !_itemCtrls.contains(row)) return;
+    if (!row.item.fromAddItem) return;
     final numbers = row.numbers;
     if (LinkField.values.any((f) => numbers[f].trim().isNotEmpty)) return;
-    if (_itemCtrls.any((r) => !identical(r, row) && !r.texts.isBlank)) {
-      return;
-    }
+    if (_itemCtrls.any((r) => !identical(r, row) && r.isItem)) return;
     final totals = _totalsTexts;
     if (!totalsTypedByHand(totals, _totalsFlags)) return;
     row.flags = _totalsFlags;
@@ -2706,7 +2711,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// The totals the items lack are shared between them first
   /// ([_shareLacking]): the row removed takes its share with it, and the
   /// rows left keep theirs. The totals then follow the items left. A row
-  /// with nothing in it is no item: it goes, and nothing else changes.
+  /// Add item made with nothing in it is no item: it goes, and nothing
+  /// else changes. (A row that came with the meal is an item, blank or
+  /// not: [MealItemDraft.fromAddItem].)
   ///
   /// An edit of another field under way (the keyboard stays up over
   /// Remove) goes on as if the row had been removed before it began
@@ -2729,9 +2736,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     final text = goesOn ? _fieldOf(edit).text : '';
     final typed = goesOn && text != edit.texts[edit.field];
     _harvest(settle: !typed);
-    final blank = row.texts.isBlank;
-    final carried = goesOn && (blank || typed) ? _baselineWithout(edit, i) : null;
-    if (!blank && carried == null) _shareLacking();
+    final noItem = !row.isItem;
+    final carried =
+        goesOn && (noItem || typed) ? _baselineWithout(edit, i) : null;
+    if (!noItem && carried == null) _shareLacking();
     setState(() {
       _itemCtrls.removeAt(i).dispose();
       _draft.items.removeAt(i);
@@ -2739,12 +2747,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     });
     if (carried != null) {
       _linkEdit = carried;
-      if (blank) return;
+      if (noItem) return;
       _numberTyped(carried.row, carried.field, text);
       if (carried.row != null) _restartTotalsFlagsIfNoItem();
       return;
     }
-    if (!blank) {
+    if (!noItem) {
       // The whole point of the report: removing a row must move the total
       // — including the last row, whose sum is zero.
       _recomputeTotalsFromItems(afterRemoval: true);
@@ -2762,8 +2770,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// typed keeps the text and the flag it had (what the user typed over);
   /// row [k] goes; the totals are the items' sums as the form shows them
   /// ([_sumsOf]), empty to the empty-field rule when no item is left; and
-  /// each row keeps the share it holds ([_LinkEdit.shareAfter]). A blank
-  /// row [k] is no item: only it goes.
+  /// each row keeps the share it holds ([_LinkEdit.shareAfter]). A row [k]
+  /// that was no item (blank, made by Add item) is no item: only it goes.
   _LinkEdit _baselineWithout(_LinkEdit edit, int k) {
     final keep = [
       for (var i = 0; i < edit.rows.length; i++)
@@ -2774,12 +2782,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     var totals = edit.totals;
     var totalsFlags = edit.totalsFlags;
     var shares = edit.rowShares;
-    if (!edit.rowTexts[k].isBlank) {
+    if (edit.isItemAt(k)) {
       final out = shareLacking(
           totals: edit.totals,
           flags: edit.totalsFlags,
           rows: edit.rowTexts,
-          rowFlags: edit.rowFlags);
+          rowFlags: edit.rowFlags,
+          loaded: edit.loaded);
       rows = List.of(out.rows);
       flags = List.of(out.rowFlags);
       final t = edit.index;
@@ -2794,7 +2803,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       ];
       final left = [for (final i in keep) rows[i]];
       totals = _sumsOf(left);
-      if (left.every((r) => r.isBlank)) {
+      // No item left: only blank rows Add item made.
+      if (keep.every((i) => rows[i].isBlank && !edit.loaded.contains(i))) {
         totalsFlags = LinkFlags.fromTexts(totals);
       }
     }
@@ -2858,7 +2868,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       // number at hand.
       _openRows.add(item);
     });
-    if (row.texts.isBlank) {
+    if (!row.isItem) {
       if (goesOn) _linkEdit = edit.plus(row);
       return;
     }
@@ -2925,6 +2935,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       flags: _totalsFlags,
       rows: [for (final r in _itemCtrls) r.texts],
       rowFlags: [for (final r in _itemCtrls) r.flags],
+      loaded: {
+        for (var i = 0; i < _itemCtrls.length; i++)
+          if (!_itemCtrls[i].item.fromAddItem) i
+      },
     );
     if (out.rows.length != _itemCtrls.length ||
         out.rowFlags.length != _itemCtrls.length) {
@@ -2942,6 +2956,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         }
         final after = _LinkEdit._numbersOf(row.numbers);
         if (after == before) continue;
+        // Always the editor's numbers here, as the form goes: a share is
+        // written only while the items lack a total, and any keystroke
+        // shares such a total first (it is then the items' sum), so while
+        // one is lacking every row still holds the numbers it was made with
+        // or its share. Were the row the user's, a share would not make it
+        // the editor's.
         final editors = before == item.startNumbers || before == item.shared;
         item.shared = editors && after != item.startNumbers ? after : null;
       }
@@ -2951,14 +2971,14 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// After Add item or Remove wrote the totals: with no item in the form
-  /// (a row with nothing in it is not one) the totals are typed by hand
-  /// again, and the zeros just written are empty fields to the empty-field
-  /// rule, as on a new meal. What is typed into them is the user's
-  /// ([_totalsFlags]). Not while a row is being typed: a number deleted on
-  /// the way to another one leaves its row empty for a moment, and what
-  /// was typed by hand before must stay the user's.
+  /// (a row Add item made with nothing in it is not one) the totals are
+  /// typed by hand again, and the zeros just written are empty fields to
+  /// the empty-field rule, as on a new meal. What is typed into them is the
+  /// user's ([_totalsFlags]). Not while a row is being typed: a number
+  /// deleted on the way to another one leaves its row empty for a moment,
+  /// and what was typed by hand before must stay the user's.
   void _restartTotalsFlagsIfNoItem() {
-    if (_draft.items.every((it) => it.isBlank)) {
+    if (_draft.items.every((it) => !it.isItem)) {
       _totalsFlags = LinkFlags.fromTexts(_totalsTexts);
     }
   }
@@ -3480,6 +3500,11 @@ class _ItemFields {
         fat: fat.text,
       );
 
+  /// Whether the row is an item of the meal as it shows now: it holds
+  /// something, or it came with the meal ([MealItemDraft.isItem]). A row
+  /// Add item made is no item while it is blank.
+  bool get isItem => !texts.isBlank || !item.fromAddItem;
+
   void dispose() {
     name.dispose();
     cal.dispose();
@@ -3535,7 +3560,8 @@ class _LinkEdit {
 
   /// This edit over the rows there are after Add item put [added] at the
   /// end (design R4): the same baseline, with the new row as it was made
-  /// (a blank row is no item: the totals and every other row stay).
+  /// (a blank row Add item made is no item: the totals and every other row
+  /// stay).
   _LinkEdit plus(_ItemFields added, {GroupTexts? totals}) => _LinkEdit(
         row: row,
         field: field,
@@ -3559,6 +3585,13 @@ class _LinkEdit {
     if (after == before) return rowShares[i];
     final item = rows[i].item;
     final editors = before == item.startNumbers || before == rowShares[i];
+    // Changed by more than a share: the user's. Changed by a share while
+    // the row held numbers that were not the editor's: the form never gets
+    // here. A share is written only while the items lack a total, and any
+    // keystroke shares such a total first (it is then the items' sum), so
+    // while one is lacking every row still holds the numbers it was made
+    // with or its share. The check keeps the rule whole for a caller that
+    // does: a share never makes the user's numbers the editor's.
     if (!share || !editors) return null;
     return after == item.startNumbers ? null : after;
   }
@@ -3579,21 +3612,39 @@ class _LinkEdit {
   bool isOf(_ItemFields? row, LinkField field) =>
       identical(this.row, row) && this.field == field;
 
-  /// The meal had items when the edit began (a row with nothing in any of
-  /// its five fields is not one).
-  bool get overItems => rowTexts.any((r) => !r.isBlank);
+  /// The places in [rows] of the rows that came with the meal (not made by
+  /// Add item): items of the meal even with nothing in them
+  /// ([MealItemDraft.fromAddItem]). What the rules take as `loaded`.
+  late final Set<int> loaded = {
+    for (var i = 0; i < rows.length; i++)
+      if (!rows[i].item.fromAddItem) i
+  };
+
+  /// Whether row [i] was an item when the edit began: it held something,
+  /// or it came with the meal ([loaded]).
+  bool isItemAt(int i) => !rowTexts[i].isBlank || loaded.contains(i);
+
+  /// The meal had items when the edit began (a row Add item made, with
+  /// nothing in any of its five fields, is not one).
+  bool get overItems {
+    for (var i = 0; i < rowTexts.length; i++) {
+      if (isItemAt(i)) return true;
+    }
+    return false;
+  }
 
   /// Whether [now] (the form's rows) are still the rows of this edit, each
-  /// an item or blank as it was. Only the editor's own writes change which
+  /// an item or not as it was. Only the editor's own writes change which
   /// rows there are, and they start an edit again ([_MealEditorScreenState
   /// ._renewLinkEdit]) or carry it over to the new rows (Add item, Remove:
   /// [plus], [_MealEditorScreenState._baselineWithout]); a name typed or
-  /// cleared in the meantime turns a blank row into an item or back, and
-  /// the baseline no longer says which rows the totals are the sums of.
+  /// cleared in the meantime turns a blank row Add item made into an item
+  /// or back, and the baseline no longer says which rows the totals are
+  /// the sums of. (A row that came with the meal is an item either way.)
   bool covers(List<_ItemFields> now) {
     if (!listEquals(rows, now)) return false;
     for (var i = 0; i < now.length; i++) {
-      if (rowTexts[i].isBlank != now[i].texts.isBlank) return false;
+      if (isItemAt(i) != now[i].isItem) return false;
     }
     return true;
   }
@@ -3603,7 +3654,7 @@ class _LinkEdit {
   /// lacking. A row a total's keystroke leaves as this changed by a share
   /// alone.
   late final List<RowTexts> shares =
-      shareLackingTotals(totals: totals, rows: rowTexts);
+      shareLackingTotals(totals: totals, rows: rowTexts, loaded: loaded);
 
   /// The items lacked a total when the edit began ([shareLackingTotals]):
   /// the first keystroke in a row shares it between them.
