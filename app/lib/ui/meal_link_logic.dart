@@ -487,18 +487,22 @@ RowsLink shareLacking({
 /// the user's, as ever).
 ///
 /// A row typed into while the meal has no item yet (every row blank), under
-/// totals typed by hand in this visit (one of [flags] is
-/// [LinkFlag.typed], the form reads every total and one is not 0), is the
-/// meal's first item, and those totals are its numbers: it takes their
-/// texts and flags, as a row named then does (the editor's name rule), in
-/// every field but the one being typed, which starts from its own text and
-/// flag. So a label typed into the totals, then into the row's calories,
-/// keeps every number (design P3).
+/// totals typed by hand in this visit ([totalsTypedByHand]), is the meal's
+/// first item, and those totals are its numbers: it takes their four texts
+/// and flags, as a row named then does (the editor's name rule), the field
+/// being typed included. What is typed then changes the number that field
+/// took, exactly as typed into the total it would: the row's four numbers
+/// are what the totals would read. So a label typed into the totals, then
+/// into the row's calories, keeps every number (design P3), and a macro
+/// typed into the row over calories the links filled counts once (Protein
+/// 10 typed fills the calories with 40; 12 g typed into the row is 48
+/// kcal).
 ///
 /// [typed] the field's own text when the edit began: nothing is shared or
 /// taken, and every row comes back as given, the row being typed with the
 /// flags [linkGroup] answers. So the caller can show the totals as they
-/// were too, and the form is as it was (design P4).
+/// were too, and the form is as it was (design P4). A blank row's field
+/// cleared again is blank again, the totals as typed.
 RowsLink linkItem({
   required GroupTexts totals,
   required LinkFlags flags,
@@ -517,6 +521,24 @@ RowsLink linkItem({
         ],
         rowFlags: _flagsOfRows(rows, rowFlags),
       ),
+    );
+
+/// Whether [totals] were typed by hand in this visit, so that the meal's
+/// first item takes them, typed into ([linkItem]) or named (the editor's
+/// name rule) before any of its numbers: one of [flags] is
+/// [LinkFlag.typed], the form reads every total, and one is not 0. A
+/// stored meal's totals and an AI preview's are never typed, so they never
+/// go into an item this way.
+bool totalsTypedByHand(GroupTexts totals, LinkFlags flags) => _orUnchanged(
+      () {
+        if (!LinkField.values.any((f) => flags[f] == LinkFlag.typed)) {
+          return false;
+        }
+        final read = [for (final f in LinkField.values) _read(totals[f], f)];
+        if (read.any((r) => r.invalid)) return false;
+        return read.any((r) => !r.orZero.isZero);
+      },
+      () => false,
     );
 
 // ── The rules ──
@@ -650,30 +672,38 @@ RowsLink _linkItem(GroupTexts totals, LinkFlags flags, List<RowTexts> rows,
   // row links back to its baseline texts.
   final back = typed == base[field];
   var from = rows;
+  // What the field being typed starts from: the text and the flag it had,
+  // what the user typed over.
+  var own = base[field];
+  var ownFlag = given[row][field];
   if (!back && _takesTypedTotals(totals, flags, rows)) {
     // The meal's first item, typed into before it was named: it holds the
-    // totals typed by hand above it, as a row named then does, every field
-    // but the one being typed.
-    final t = totals._with(field, base[field]);
+    // totals typed by hand above it, all four texts and flags, as a row
+    // named then does. The field being typed holds its total too, so what
+    // is typed changes that total's number, as typed into the total it
+    // would: Protein 10 typed filled the calories with 40, and 12 typed
+    // into the row's protein is 2 g more, 48 kcal (from its own blank it
+    // was 12 g more: 88).
+    own = totals[field];
+    ownFlag = flags[field];
     from = List<RowTexts>.of(rows)
       ..[row] = (
         name: base.name,
-        calories: t.calories,
-        protein: t.protein,
-        carbs: t.carbs,
-        fat: t.fat,
+        calories: totals.calories,
+        protein: totals.protein,
+        carbs: totals.carbs,
+        fat: totals.fat,
       );
-    given = List<LinkFlags>.of(given)
-      ..[row] = flags._with(field, given[row][field]);
+    given = List<LinkFlags>.of(given)..[row] = flags;
   }
   final out = back
       ? (rows: List<RowTexts>.of(rows), rowFlags: List<LinkFlags>.of(given))
       : _shareLacking(totals, flags, from, given);
   // The row links from its share, but the field being typed from the text
-  // and the flag it had: what the user typed over.
-  final start = out.rows[row]._with(field, base[field]);
-  final group = _linkGroup(start.numbers,
-      out.rowFlags[row]._with(field, given[row][field]), field, typed);
+  // and the flag it started from.
+  final start = out.rows[row]._with(field, own);
+  final group = _linkGroup(
+      start.numbers, out.rowFlags[row]._with(field, ownFlag), field, typed);
   final t = group.texts;
   out.rows[row] = (
     name: base.name,
@@ -687,18 +717,12 @@ RowsLink _linkItem(GroupTexts totals, LinkFlags flags, List<RowTexts> rows,
 }
 
 /// Whether a row typed into now takes the totals ([linkItem]): every row is
-/// blank (the meal has no item yet), the totals were typed by hand in this
-/// visit (one of [flags] says so), the form reads every total, and one is
-/// not 0. The same conditions as for a row named then (the editor's
-/// _nameTyped).
+/// blank (the meal has no item yet), and the totals were typed by hand
+/// ([totalsTypedByHand]), the condition for a row named then (the editor's
+/// name rule) too.
 bool _takesTypedTotals(
-    GroupTexts totals, LinkFlags flags, List<RowTexts> rows) {
-  if (!rows.every((r) => r.isBlank)) return false;
-  if (!LinkField.values.any((f) => flags[f] == LinkFlag.typed)) return false;
-  final read = [for (final f in LinkField.values) _read(totals[f], f)];
-  if (read.any((r) => r.invalid)) return false;
-  return read.any((r) => !r.orZero.isZero);
-}
+        GroupTexts totals, LinkFlags flags, List<RowTexts> rows) =>
+    rows.every((r) => r.isBlank) && totalsTypedByHand(totals, flags);
 
 TotalsLink _linkTotals(GroupTexts totals, List<RowTexts> rows, LinkFlags flags,
     List<LinkFlags> rowFlags, LinkField field, String typed) {

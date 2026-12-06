@@ -2079,8 +2079,9 @@ void main() {
       expect(out.rows, [...plateShares, r('', '80', '', '', '')]);
     });
 
-    test('no item yet, totals typed by hand: the row typed into takes them '
-        'first, every field but its own, and keeps every number (P3)', () {
+    test('no item yet, totals typed by hand: the row typed into takes all '
+        'four first, its own field\'s included, and keeps every number (P3)',
+        () {
       final label = g('320', '10', '60', '3');
       final blank = [r('', '', '', '', '')];
       // The label's calories typed into the row before it was named.
@@ -2112,6 +2113,58 @@ void main() {
       expect(some.rowFlags[1],
           const LinkFlags(calories: LinkFlag.typed, fat: LinkFlag.typed,
               protein: LinkFlag.empty, carbs: LinkFlag.empty));
+    });
+
+    test('no item yet: a macro typed into the row over calories the links '
+        'filled from the totals counts once, as typed into the total', () {
+      final blank = [r('', '', '', '', '')];
+      // Protein 10 typed by hand filled the calories with 40.
+      const proteinTyped = LinkFlags(
+          calories: LinkFlag.empty,
+          protein: LinkFlag.typed,
+          carbs: LinkFlag.empty,
+          fat: LinkFlag.empty);
+      final shake = g('40', '10', '', '');
+      for (final (typed, row) in [
+        // 2 g more than the 10 it took: 48 kcal, not 40 + 12 × 4.
+        ('12', r('', '48', '12', '', '')),
+        ('1', r('', '4', '1', '', '')),
+        ('10', r('', '40', '10', '', '')),
+        // Deleted: the 10 g the calories hold for it go.
+        (' ', r('', '0', ' ', '', '')),
+      ]) {
+        final out = typeItem(shake, blank, 0, protein, typed,
+            flags: proteinTyped);
+        expect(out.rows, [row], reason: typed);
+        final total = linkGroup(
+            base: shake, flags: proteinTyped, field: protein, typed: typed);
+        expect(out.rows.single.numbers, total.texts, reason: typed);
+        expect(out.rowFlags.single, total.flags, reason: typed);
+      }
+      // Carbs typed after it: 120. 25 g typed into the row is 5 g more than
+      // the 20 it took, 140 kcal.
+      const twoTyped = LinkFlags(
+          calories: LinkFlag.empty,
+          protein: LinkFlag.typed,
+          carbs: LinkFlag.typed,
+          fat: LinkFlag.empty);
+      expect(
+          typeItem(g('120', '10', '20', ''), blank, 0, carbs, '25',
+                  flags: twoTyped)
+              .rows,
+          [r('', '140', '10', '25', '')]);
+      // A stored meal's breakdown under fat typed by hand: calories typed
+      // into the row rescale the meal's protein and carbs from 500, as
+      // typed into the total they would. The fat is the user's.
+      const fatTyped = LinkFlags(
+          calories: LinkFlag.loaded,
+          protein: LinkFlag.loaded,
+          carbs: LinkFlag.loaded,
+          fat: LinkFlag.typed);
+      final soup = typeItem(g('500', '20', '30', '10'), blank, 0, kcal, '450',
+          flags: fatTyped);
+      expect(soup.rows, [r('', '450', '18', '27', '10')]);
+      expect(soup.rowFlags, [fatTyped]);
     });
 
     test('a row typed into takes nothing from totals that are not typed by '
@@ -2951,22 +3004,21 @@ void main() {
           continue;
         }
         // No item yet, under totals typed by hand that the form reads, one
-        // not 0: the row typed into takes them first (their texts and
-        // flags), every field but its own.
-        final takes = rows.every((row) => row.isBlank) &&
+        // not 0: the row typed into takes them first, all four texts and
+        // flags, its own field's included.
+        final byHand =
             LinkField.values.any((f) => flags[f] == LinkFlag.typed) &&
-            LinkField.values.every((f) => !isInvalid(totals[f], f)) &&
-            LinkField.values.any((f) => (read(totals[f], f) ?? 0) != 0);
+                LinkField.values.every((f) => !isInvalid(totals[f], f)) &&
+                LinkField.values.any((f) => (read(totals[f], f) ?? 0) != 0);
+        expect(totalsTypedByHand(totals, flags), byHand, reason: why);
+        final takes = rows.every((row) => row.isBlank) && byHand;
         if (takes) takenCases++;
         final given = takes
             ? (List.of(rows)
               ..[row] = r(rows[row].name, totals.calories, totals.protein,
                   totals.carbs, totals.fat))
             : rows;
-        final givenFlags = takes
-            ? (List.of(rowFlags)
-              ..[row] = withFlag(flags, field, rowFlags[row][field]))
-            : rowFlags;
+        final givenFlags = takes ? (List.of(rowFlags)..[row] = flags) : rowFlags;
         final shared = shareLacking(
             totals: totals, flags: flags, rows: given, rowFlags: givenFlags);
         expect(shared.rows, shareLackingTotals(totals: totals, rows: given),
@@ -2976,15 +3028,19 @@ void main() {
           expect(out.rows[i], shared.rows[i], reason: why);
           expect(out.rowFlags[i], shared.rowFlags[i], reason: why);
         }
+        // The row links from its share, the field being typed from what it
+        // held: its own text and flag, or the total's it took.
         final from = shared.rows[row].numbers;
+        final ownText = takes ? totals[field] : rows[row][field];
+        final ownFlag = takes ? flags[field] : rowFlags[row][field];
         final group = linkGroup(
             base: (
-              calories: field == kcal ? rows[row].calories : from.calories,
-              protein: field == protein ? rows[row].protein : from.protein,
-              carbs: field == carbs ? rows[row].carbs : from.carbs,
-              fat: field == fat ? rows[row].fat : from.fat,
+              calories: field == kcal ? ownText : from.calories,
+              protein: field == protein ? ownText : from.protein,
+              carbs: field == carbs ? ownText : from.carbs,
+              fat: field == fat ? ownText : from.fat,
             ),
-            flags: withFlag(shared.rowFlags[row], field, rowFlags[row][field]),
+            flags: withFlag(shared.rowFlags[row], field, ownFlag),
             field: field,
             typed: typed);
         expect(out.rows[row].numbers, group.texts, reason: why);
@@ -3011,6 +3067,78 @@ void main() {
       expect(lackingCases, greaterThan(1000));
       expect(keptChecks, greaterThan(1000));
       expect(takenCases, greaterThan(5));
+    });
+
+    test('no item yet, totals typed by hand: a number typed into a blank row '
+        'before its name, into the row named first, or into the matching '
+        'total gives the same four numbers and flags', () {
+      final rnd = Random(1208);
+      var checked = 0;
+      for (var n = 0; n < 4000; n++) {
+        String total(int f) => switch (rnd.nextInt(6)) {
+              0 => '',
+              1 => pick(rnd),
+              _ => f == 0 ? '${rnd.nextInt(3000)}' : tenths(rnd.nextInt(3000)),
+            };
+        final totals = g(total(0), total(1), total(2), total(3));
+        final flags = flagsOf(rnd);
+        // Only totals typed by hand go into a row: the rest is pinned above.
+        if (!totalsTypedByHand(totals, flags)) continue;
+        final count = 1 + rnd.nextInt(3);
+        final blank = [for (var i = 0; i < count; i++) r('', '', '', '', '')];
+        final row = rnd.nextInt(count);
+        final field = LinkField.values[rnd.nextInt(4)];
+        final typed = pick(rnd);
+        // The blank field's own text: typed back, the row blank again.
+        if (typed.isEmpty) continue;
+        final why = '#$n $totals $flags row $row ${field.name} "$typed"';
+        final first = linkItem(
+            totals: totals,
+            flags: flags,
+            rows: blank,
+            rowFlags: startOf(blank),
+            row: row,
+            field: field,
+            typed: typed);
+        // Named first, the row holds the four totals and their flags (the
+        // editor's name rule).
+        final named = List.of(blank)
+          ..[row] = r('Bar', totals.calories, totals.protein, totals.carbs,
+              totals.fat);
+        final namedFirst = linkItem(
+            totals: totals,
+            flags: flags,
+            rows: named,
+            rowFlags: [
+              for (var i = 0; i < count; i++) i == row ? flags : allEmpty
+            ],
+            row: row,
+            field: field,
+            typed: typed);
+        // Typed into the total, over rows that are all blank.
+        final viaTotal = linkTotals(
+            totals: totals,
+            rows: blank,
+            flags: flags,
+            rowFlags: startOf(blank),
+            field: field,
+            typed: typed);
+        expect(viaTotal.rows, blank, reason: why);
+        expect(first.rows[row].numbers, viaTotal.totals, reason: why);
+        expect(namedFirst.rows[row].numbers, viaTotal.totals, reason: why);
+        expect(first.rowFlags[row], viaTotal.flags, reason: why);
+        expect(namedFirst.rowFlags[row], viaTotal.flags, reason: why);
+        expect(first.rows[row].name, '', reason: why);
+        for (var i = 0; i < count; i++) {
+          if (i == row) continue;
+          expect(first.rows[i], blank[i], reason: why);
+          expect(namedFirst.rows[i], blank[i], reason: why);
+          expect(first.rowFlags[i], allEmpty, reason: why);
+        }
+        checked++;
+      }
+      printOnFailure('checked $checked');
+      expect(checked, greaterThan(1500));
     });
 
     test('very long texts and very many rows', () {

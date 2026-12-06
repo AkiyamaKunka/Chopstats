@@ -1830,6 +1830,209 @@ void main() {
       ]);
     });
 
+    // The blank row typed into before its name takes all four totals typed
+    // by hand, its own field's included, so what is typed changes the
+    // number that field took: the row reads what the totals would have
+    // read had it been typed there, and what the row named first reads.
+    //
+    // [setUp] opens the form, with no item, and types the totals; the focus
+    // then leaves them. [keystrokes] go into the blank row's [field] (0
+    // kcal, 1 protein, 2 carbs, 3 fat) before it is named [name] ("row
+    // first"), into the same field after it is named ("named first"), or
+    // into the matching total, the row named after ("the total"). Each way
+    // gives the same row and Save stores the same: when given, the row
+    // reads [row], and [stored] is the meal's totals and its item's
+    // numbers.
+    Future<void> threeWays(
+      WidgetTester tester, {
+      required Future<FakeDao> Function() setUp,
+      required int field,
+      required List<String> keystrokes,
+      String name = 'Bar',
+      List<String>? row,
+      List<num>? stored,
+      String reason = '',
+    }) async {
+      final rowKey = '${['itemCal', 'itemPro', 'itemCarb', 'itemFat'][field]}0';
+      final totalKey = [
+        'editorCalories',
+        'editorProtein',
+        'editorCarbs',
+        'editorFat',
+      ][field];
+      Future<void> nameIt() async {
+        await tester.enterText(_key('itemName0'), name);
+        await tester.pump();
+      }
+
+      final seen = <String, List<Object?>>{};
+      for (final way in ['row first', 'named first', 'the total']) {
+        final why = '$reason $way';
+        await tester.pumpWidget(const SizedBox());
+        final dao = await setUp();
+        await _leaveField(tester);
+        if (way == 'named first') await nameIt();
+        if (way != 'the total') await openItemRow(tester, 0);
+        await _type(tester, way == 'the total' ? totalKey : rowKey, keystrokes);
+        if (way != 'named first') await nameIt();
+        final texts = await _row(tester, 0);
+        await _leaveField(tester);
+        await _save(tester);
+        final a = dao.fieldUpdates.isEmpty
+            ? dao.saved.single.analysis
+            : _saved(dao);
+        if (row != null) expect(texts, row, reason: why);
+        if (stored != null) {
+          expect(_totalsOf(a), stored, reason: why);
+          expect(_itemsOf(a), [
+            [name, ...stored]
+          ], reason: why);
+        }
+        seen[way] = [texts, _totalsOf(a), a['food_items']];
+      }
+      expect(seen['named first'], seen['row first'],
+          reason: '$reason named first');
+      expect(seen['the total'], seen['row first'], reason: '$reason the total');
+    }
+
+    testWidgets('protein typed into the totals, then 12 g into the blank row '
+        'before its name: 48 kcal, as typed into the total, not 40 + 48',
+        (tester) async {
+      await threeWays(
+        tester,
+        setUp: () async {
+          final dao = await _open(tester);
+          await tester.tap(_key('addItemRow'));
+          await tester.pump();
+          await _type(tester, 'editorProtein', ['10']);
+          // The links filled the calories: 10 g is 40 kcal.
+          expect(_totals(tester), ['40', '10', '', '']);
+          return dao;
+        },
+        field: 1,
+        keystrokes: ['1', '12'],
+        name: 'Shake',
+        row: ['48', '12', '', ''],
+        stored: [48, 12, 0, 0],
+      );
+    });
+
+    testWidgets('protein and carbs typed into the totals, then carbs into the '
+        'blank row: 25 g is 5 g more than the 20 it took, 140 kcal',
+        (tester) async {
+      await threeWays(
+        tester,
+        setUp: () async {
+          final dao = await _open(tester);
+          await tester.tap(_key('addItemRow'));
+          await tester.pump();
+          await _type(tester, 'editorProtein', ['10']);
+          await _type(tester, 'editorCarbs', ['20']);
+          expect(_totals(tester), ['120', '10', '20', '']);
+          return dao;
+        },
+        field: 2,
+        keystrokes: ['2', '25'],
+        row: ['140', '10', '25', ''],
+        stored: [140, 10, 25, 0],
+      );
+    });
+
+    testWidgets('a stored meal, its row with no numbers cleared, fat typed '
+        'into the totals: calories typed into the row rescale the meal\'s '
+        'protein and carbs from 500, as the total does', (tester) async {
+      await threeWays(
+        tester,
+        setUp: () async {
+          final dao = await _open(tester,
+              meal: _meal([500, 20, 30, null], [
+                {'name': 'Soup'}
+              ]));
+          await tester.enterText(_key('itemName0'), '');
+          await tester.pump();
+          await _type(tester, 'editorFat', ['10']);
+          expect(_totals(tester), ['500', '20', '30', '10']);
+          return dao;
+        },
+        field: 0,
+        keystrokes: ['4', '45', '450'],
+        name: 'Soup',
+        row: ['450', '18', '27', '10'],
+        stored: [450, 18, 27, 10],
+      );
+    });
+
+    testWidgets('random totals typed by hand over a blank row: a number typed '
+        'into the row, into the row named first, or into the total gives '
+        'the same row, and Save stores the same', (tester) async {
+      const totalKeys = [
+        'editorCalories',
+        'editorProtein',
+        'editorCarbs',
+        'editorFat',
+      ];
+      final rnd = Random(1209);
+      String number(int f) => f == 0
+          ? '${1 + rnd.nextInt(900)}'
+          : rnd.nextBool()
+              ? '${1 + rnd.nextInt(90)}'
+              : '${rnd.nextInt(90)}.${1 + rnd.nextInt(9)}';
+      for (var n = 0; n < 6; n++) {
+        final stored = rnd.nextBool();
+        // A total the meal has no number for: what is typed there is the
+        // user's, so the totals are typed by hand. (Numbers typed over a
+        // stored meal's are still the meal's: its totals never go into an
+        // item, and a row typed into is the meal's numbers.)
+        final empty = rnd.nextInt(4);
+        final mealTotals = [
+          for (var f = 0; f < 4; f++)
+            f == empty || rnd.nextInt(3) == 0
+                ? null
+                : f == 0
+                    ? 1 + rnd.nextInt(900)
+                    : rnd.nextInt(60),
+        ];
+        final others = [
+          for (var f = 0; f < 4; f++)
+            if (f != empty) f
+        ]..shuffle(rnd);
+        final typedTotals = [
+          for (final f in [empty, ...others.take(rnd.nextInt(4))]..shuffle(rnd))
+            (f, number(f))
+        ];
+        final field = rnd.nextInt(4);
+        final value = number(field);
+        await threeWays(
+          tester,
+          setUp: () async {
+            final dao = await _open(tester,
+                meal: stored
+                    ? _meal(mealTotals, [
+                        {'name': 'Soup'}
+                      ])
+                    : null);
+            if (stored) {
+              await tester.enterText(_key('itemName0'), '');
+              await tester.pump();
+            } else {
+              await tester.tap(_key('addItemRow'));
+              await tester.pump();
+            }
+            for (final (f, v) in typedTotals) {
+              await _type(tester, totalKeys[f], [v]);
+              await _leaveField(tester);
+            }
+            return dao;
+          },
+          field: field,
+          keystrokes: [if (value.length > 1) value.substring(0, 1), value],
+          name: 'Soup',
+          reason: '#$n ${stored ? mealTotals : 'new'} $typedTotals '
+              '$field "$value"',
+        );
+      }
+    });
+
     testWidgets('a stored meal with calories only: the breakdown filled in '
         'does not count those calories twice', (tester) async {
       // In the totals of a meal with no items.

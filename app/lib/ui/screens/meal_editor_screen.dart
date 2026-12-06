@@ -1064,18 +1064,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (_itemCtrls.any((r) => !identical(r, row) && !r.texts.isBlank)) {
       return;
     }
-    if (!LinkField.values.any((f) => _totalsFlags[f] == LinkFlag.typed)) {
-      return;
-    }
     final totals = _totalsTexts;
-    final read = [
-      for (final f in LinkField.values)
-        parseNumberField(totals[f],
-            label: '',
-            max: f == LinkField.calories ? maxMealCalories : maxMacroGrams),
-    ];
-    if (read.any((p) => !p.ok)) return;
-    if (read.every((p) => (p.value ?? 0) == 0)) return;
+    if (!totalsTypedByHand(totals, _totalsFlags)) return;
     row.flags = _totalsFlags;
     // The totals already read these numbers: they stay as typed while the
     // row is filled.
