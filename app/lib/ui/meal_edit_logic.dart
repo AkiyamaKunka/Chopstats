@@ -161,6 +161,7 @@ class MealItemDraft {
     this.protein = '',
     this.carbs = '',
     this.fat = '',
+    this.fromAddItem = false,
   })  : stored = null,
         _seed = null,
         _loaded = null,
@@ -183,7 +184,8 @@ class MealItemDraft {
         stored = null,
         _seed = List<num>.unmodifiable(item.numbers),
         _loaded = null,
-        _macroScale = null {
+        _macroScale = null,
+        fromAddItem = false {
     _start = numbers;
   }
 
@@ -198,14 +200,15 @@ class MealItemDraft {
         _loaded = o._loaded,
         _macroScale = o._macroScale,
         noteBefore = o.noteBefore,
+        fromAddItem = o.fromAddItem,
         shared = o.shared {
     _start = o._start;
   }
 
   /// This row as it is now, apart: the same fields, the same stored row,
-  /// seed, loaded texts, numbers it was made with, share and leftover
-  /// share, so a copy of an untouched row is still untouched, and one of a
-  /// row that holds a share still holds it.
+  /// seed, loaded texts, numbers it was made with, share, leftover share
+  /// and maker, so a copy of an untouched row is still untouched, and one
+  /// of a row that holds a share still holds it.
   MealItemDraft copy() => MealItemDraft._copyOf(this);
 
   /// The first row "Add item" adds to a stored meal with no rows
@@ -221,7 +224,8 @@ class MealItemDraft {
         stored = null,
         _loaded = null,
         _macroScale = null,
-        noteBefore = const {} {
+        noteBefore = const {},
+        fromAddItem = true {
     _start = numbers;
   }
 
@@ -234,7 +238,8 @@ class MealItemDraft {
         stored = m,
         _seed = null,
         _loaded = null,
-        noteBefore = const {} {
+        noteBefore = const {},
+        fromAddItem = false {
     _loaded = (name, calories, protein, carbs, fat);
     _start = numbers;
   }
@@ -248,6 +253,21 @@ class MealItemDraft {
   /// The stored item this row was loaded from; null for a row the user
   /// added.
   final Map<String, dynamic>? stored;
+
+  /// Made by Add item in this visit ([MealDraft.addItem]). Such a row is
+  /// an item of the meal only while something is in it ([isItem]). Every
+  /// other row came with the meal (a stored meal's, a describe preview's,
+  /// a note's answer's) and is an item while it is in the form, even with
+  /// nothing in it: a stored item that has its name only, its name cleared,
+  /// is still that item, and a number typed into it starts from its share
+  /// of the totals the items lack, as with its name kept. Save drops a row
+  /// with nothing in it either way ([MealDraft.toAnalysis]).
+  final bool fromAddItem;
+
+  /// Whether the editor counts this row as an item of the meal when it
+  /// links its numbers (ui/meal_link_logic.dart): it holds something, or
+  /// it came with the meal ([fromAddItem]).
+  bool get isItem => !isBlank || !fromAddItem;
 
   /// For the first row added to a STORED meal with no rows: the meal's
   /// stored totals (kcal, protein, carbs, fat) the row was seeded with —
@@ -671,11 +691,12 @@ class MealDraft {
     final loaded = _loadedTotals;
     final (c, p, cb, f) = seed ?? (calories, protein, carbs, fat);
     final it = items.isNotEmpty
-        ? MealItemDraft()
+        ? MealItemDraft(fromAddItem: true)
         : loaded != null
             ? MealItemDraft._seeded(loaded,
                 calories: c, protein: p, carbs: cb, fat: f)
-            : MealItemDraft(calories: c, protein: p, carbs: cb, fat: f);
+            : MealItemDraft(
+                calories: c, protein: p, carbs: cb, fat: f, fromAddItem: true);
     items.add(it);
     return it;
   }

@@ -404,24 +404,95 @@ void main() {
       expect(type(base, fat, '9.5').calories, '496'); // −4.5 → 495.5
     });
 
-    test('a blank, invalid, negative or over-bound typed value puts the '
-        'calories back at their baseline text; the other two never change',
-        () {
-      for (final typed in [
-        '',
-        '  ',
-        'abc',
-        '-5',
-        '2001',
-        '1,200',
-        '..',
-        'NaN',
-      ]) {
+    test('a blank typed value puts the calories back at their baseline text; '
+        'one the form cannot read (not a number, negative, over the bound) '
+        'holds 0 g, as 0 typed does; the other two never change', () {
+      for (final typed in ['', '  ']) {
         expect(type(base, protein, typed), g('500', typed, '50', '10'),
             reason: 'typed "$typed"');
         expect(type(base, fat, typed), g('500', '40', '50', typed),
             reason: 'typed "$typed"');
       }
+      for (final typed in [
+        'abc',
+        '-',
+        '-5',
+        '2001',
+        '1,200',
+        '..',
+        '5..5',
+        'NaN',
+      ]) {
+        // 40 g of protein gone is 160 kcal; 10 g of fat, 90.
+        expect(type(base, protein, typed), g('340', typed, '50', '10'),
+            reason: 'typed "$typed"');
+        expect(type(base, fat, typed), g('410', '40', '50', typed),
+            reason: 'typed "$typed"');
+        for (final m in macros) {
+          expect(type(base, m, typed).calories, type(base, m, '0').calories,
+              reason: '${m.name} "$typed" as 0');
+        }
+      }
+    });
+
+    test('a macro the form cannot read holds 0 g at every moment: the '
+        'calories show it while it stands, and the number typed over it in '
+        'a later edit is counted once', () {
+      // Stored 500 / 20 / 50 / 10: carbs "5..5" read 300 kcal while they
+      // stand; 55 typed then is 520 (it was 720: 500 kept, plus 55 g).
+      final stored = Visit(g('500', '20', '50', '10'));
+      stored.type(carbs, ['5', '5.', '5..', '5..5']);
+      expect(stored.texts, g('300', '20', '5..5', '10'));
+      stored.type(carbs, ['5', '55']);
+      expect(stored.texts, g('520', '20', '55', '10'));
+      // An item's row, Chicken 300 / 25 / 40 / 5: protein "-25", then 25
+      // typed is the item as stored.
+      final chicken = Visit(g('300', '25', '40', '5'));
+      chicken.type(protein, ['-', '-2', '-25']);
+      expect(chicken.texts, g('200', '-25', '40', '5'));
+      chicken.type(protein, ['2', '25']);
+      expect(chicken.texts, g('300', '25', '40', '5'));
+      // Hand entry: protein 10 (40 kcal), then "1..", then 12: 48, not 88.
+      final hand = Visit(g('', '', '', ''));
+      hand.type(protein, ['1', '10']);
+      expect(hand.texts, g('40', '10', '', ''));
+      hand.type(protein, ['1', '1.', '1..']);
+      expect(hand.texts, g('0', '1..', '', ''));
+      hand.type(protein, ['1', '12']);
+      expect(hand.texts, g('48', '12', '', ''));
+      expect(hand.flags.calories, LinkFlag.empty);
+      // Macros typed first, 10 / 60 / 3 (307 kcal): carbs "6..0", then 60
+      // again is 307.
+      final first = Visit(g('', '', '', ''));
+      first.type(protein, ['10']);
+      first.type(carbs, ['60']);
+      first.type(fat, ['3']);
+      expect(first.texts, g('307', '10', '60', '3'));
+      first.type(carbs, ['6', '6.', '6..', '6..0']);
+      expect(first.texts, g('67', '10', '6..0', '3'));
+      first.type(carbs, ['6', '60']);
+      expect(first.texts, g('307', '10', '60', '3'));
+      // Rice 300 / 5 / 60 / 1: carbs "6..0" read 60 kcal; 65 then is 320.
+      final rice = Visit(g('300', '5', '60', '1'));
+      rice.type(carbs, ['6..0']);
+      expect(rice.texts, g('60', '5', '6..0', '1'));
+      rice.type(carbs, ['65']);
+      expect(rice.texts, g('320', '5', '65', '1'));
+      // Over the bound: stored 500 / 25 / 50 / 10, protein "2500" reads
+      // 400 kcal; 25 then is the meal as stored, every text as it was.
+      final over = Visit(g('500', '25', '50', '10'));
+      over.type(protein, ['2', '25', '250', '2500']);
+      expect(over.texts, g('400', '2500', '50', '10'));
+      over.type(protein, ['2', '25']);
+      expect(over.texts, g('500', '25', '50', '10'));
+      // The calories typed by hand stay the user's: a typo moves nothing.
+      final label = Visit(g('', '', '', ''));
+      label.type(kcal, ['320']);
+      label.type(protein, ['10']);
+      label.type(protein, ['1..']);
+      expect(label.texts, g('320', '1..', '', ''));
+      label.type(protein, ['10']);
+      expect(label.texts, g('320', '10', '', ''));
     });
 
     test('a decimal, a comma decimal and native digits', () {
@@ -456,12 +527,32 @@ void main() {
           g('25000', '40', '50', '20'));
     });
 
-    test('a typed field whose baseline text is invalid moves nothing: there '
-        'is no number to measure the change from', () {
+    test('a typed field whose baseline text is invalid counts as 0 g, as it '
+        'does in the sums: what is typed over it is all change', () {
       expect(type(g('500', '5o', '50', '10'), protein, '50'),
-          g('500', '50', '50', '10'));
+          g('700', '50', '50', '10'));
       expect(type(g('500', '40', '50', '3000'), fat, '30'),
-          g('500', '40', '50', '30'));
+          g('770', '40', '50', '30'));
+      // Typed back, or typed as 0: nothing moves.
+      expect(type(g('500', '5o', '50', '10'), protein, '5o'),
+          g('500', '5o', '50', '10'));
+      expect(type(g('500', '5o', '50', '10'), protein, '0'),
+          g('500', '0', '50', '10'));
+    });
+
+    test('protein 10 typed by hand (40 kcal), carbs not a number, then 20 g '
+        'of carbs typed over it: 120 kcal, as from blank carbs', () {
+      final v = Visit(g('', '', '', ''));
+      v.type(protein, ['1', '10']);
+      v.type(carbs, ['x']);
+      expect(v.texts, g('40', '10', 'x', ''));
+      v.type(carbs, ['2', '20']);
+      expect(v.texts, g('120', '10', '20', ''));
+      // The same from blank carbs.
+      final blank = Visit(g('', '', '', ''));
+      blank.type(protein, ['10']);
+      blank.type(carbs, ['20']);
+      expect(blank.texts, v.texts);
     });
 
     test('the baseline typed back restores the calories text exactly', () {
@@ -596,8 +687,8 @@ void main() {
       // from the baseline, and the old number typed back restores it.
       expect(type(base, protein, '3', flags: filled).calories, '52');
       expect(type(base, protein, '30', flags: filled), base);
-      // A text that is not a number is not a deleted one: nothing moves.
-      expect(type(base, protein, 'abc', flags: filled).calories, '160');
+      // A text that is not a number holds 0 g, as the deleted one does.
+      expect(type(base, protein, 'abc', flags: filled).calories, '40');
       // Fat gives back 9 kcal a gram.
       expect(type(g('205', '30', '10', '5'), fat, '', flags: macrosFirst),
           g('160', '30', '10', ''));
@@ -745,6 +836,55 @@ void main() {
       expect(v.texts, g('160', '30', '40', ''));
       v.type(protein, ['35']);
       expect(v.texts, g('180', '35', '40', ''));
+    });
+
+    test('blank calories the links fill take 4 / 4 / 9 of the macros as they '
+        'stand: a label whose calories were cleared gets them back', () {
+      final v = Visit(g('', '', '', ''));
+      v.type(kcal, ['3', '32', '320']);
+      v.type(protein, ['10']);
+      v.type(carbs, ['60']);
+      v.type(fat, ['3']);
+      expect(v.texts, g('320', '10', '60', '3'));
+      v.type(kcal, ['']);
+      expect(v.texts, g('', '10', '60', '3'));
+      expect(v.flags, macrosFirst);
+      final base = v.texts;
+      // 12 × 4 + 60 × 4 + 3 × 9 is 315: not 0 + 2 × 4.
+      v.type(protein, ['1', '12']);
+      expect(v.texts, g('315', '12', '60', '3'));
+      // Every keystroke from the baseline: the old text typed back leaves
+      // the calories blank, exactly.
+      expect(type(base, protein, '12', flags: macrosFirst),
+          g('315', '12', '60', '3'));
+      expect(type(base, protein, '10', flags: macrosFirst), base);
+      expect(type(base, protein, '10.0', flags: macrosFirst),
+          g('', '10.0', '60', '3'));
+      // Deleted, the protein is 0 g: what the carbs and fat are worth.
+      expect(type(base, protein, '', flags: macrosFirst),
+          g('267', '', '60', '3'));
+      // Fat: 4 × 10 + 4 × 60 + 9 × 5.
+      expect(type(base, fat, '5', flags: macrosFirst),
+          g('325', '10', '60', '5'));
+      // A macro the meal already had is left out of the fill, as it is out
+      // of calories macros typed first filled: 40 g of carbs typed is 160.
+      const ownProtein = LinkFlags(
+        calories: LinkFlag.empty,
+        carbs: LinkFlag.empty,
+        fat: LinkFlag.empty,
+      );
+      expect(type(g('', '30', '', ''), carbs, '40', flags: ownProtein),
+          g('160', '30', '40', ''));
+      // Macros typed first fill what they always did: the first one typed
+      // over nothing is all there is.
+      final first = Visit(g('', '', '', ''));
+      first.type(protein, ['30']);
+      first.type(carbs, ['10']);
+      expect(first.texts, g('160', '30', '10', ''));
+      // Only calories empty to the rule are filled: with flags that say the
+      // calories are the meal's, a blank moves by the change alone.
+      expect(type(g('', '10', '60', '3'), protein, '12'),
+          g('8', '12', '60', '3'));
     });
 
     test('the first row Add item seeds from hand-typed totals takes their '
@@ -1045,19 +1185,222 @@ void main() {
       expect(lacked.rows,
           [r('A', '79', '30', '', '5'), r('B', '21', '', '', '5')]);
       expect(lacked.totals, g('100', '30', '0', '10'));
-      // A row whose kcal is not a number takes no share.
+      // A row whose kcal is not a number counts as 0 in the sum, and takes
+      // its share like the others: its text is replaced (R3c).
       final odd = typeTotal(
           g('0', '', '', ''),
           [r('Soup', '', '', '', ''), r('Bread', 'abc', '', '', '')],
           kcal,
           '100');
       expect(odd.rows,
-          [r('Soup', '100', '', '', ''), r('Bread', 'abc', '', '', '')]);
-      // No row can take it: nothing changes.
+          [r('Soup', '50', '', '', ''), r('Bread', '50', '', '', '')]);
+      expect(odd.totals, g('100', '', '', ''));
+      // The only row, not a number: it takes all of it.
       final none = typeTotal(
           g('', '', '', ''), [r('Bread', 'abc', '', '', '')], kcal, '100');
-      expect(none.rows, [r('Bread', 'abc', '', '', '')]);
+      expect(none.rows, [r('Bread', '100', '', '', '')]);
       expect(none.totals, g('100', '', '', ''));
+      // A share of 0 leaves such a text as it was: here the soup's
+      // breakdown takes every kcal.
+      final zero = typeTotal(
+          g('0', '10', '', ''),
+          [r('Soup', '', '10', '', ''), r('Bread', 'abc', '', '', '')],
+          kcal,
+          '100');
+      expect(zero.rows,
+          [r('Soup', '100', '10', '', ''), r('Bread', 'abc', '', '', '')]);
+      // With kcal to scale from, a text that is not a number stays, and
+      // the items whose kcal are numbers take the whole change.
+      final scaled = typeTotal(
+          g('50', '', '', ''),
+          [r('Soup', '50', '', '', ''), r('Bread', 'abc', '', '', '')],
+          kcal,
+          '100');
+      expect(scaled.rows,
+          [r('Soup', '100', '', '', ''), r('Bread', 'abc', '', '', '')]);
+    });
+
+    test('nothing to scale from (R3e): typed grams replace a text that is not '
+        'a number, so the items add up to them', () {
+      // A label's "3x" fat that went into the row, then 3 g typed into the
+      // total: the row holds 3, and so does the total once the edit is
+      // over (the items' sum).
+      final out = typeTotal(g('320', '10', '60', '0'),
+          [r('Bar', '320', '10', '60', '3x')], fat, '3',
+          flags: allTyped, rowFlags: [allTyped]);
+      expect(out.rows, [r('Bar', '320', '10', '60', '3')]);
+      expect(out.totals, g('320', '10', '60', '3'));
+      expect(editorSum(out.rows, fat), '3');
+      // Shared in proportion to the kcal, the unreadable one included; the
+      // kcal move by each one's change.
+      final two = typeTotal(
+          g('300', '', '', ''),
+          [r('A', '200', 'x', '', ''), r('B', '100', '', '', '')],
+          protein,
+          '30');
+      expect(two.rows,
+          [r('A', '280', '20', '', ''), r('B', '140', '10', '', '')]);
+      expect(two.totals, g('420', '30', '', ''));
+      // With grams to scale from, the unreadable text stays and the others
+      // take the whole total (as pinned above: 'an item whose kcal is
+      // invalid keeps it; one whose macro is invalid takes no share').
+      final kept = typeTotal(
+          g('300', '10', '', ''),
+          [r('A', '200', 'x', '', ''), r('B', '100', '10', '', '')],
+          protein,
+          '30');
+      expect(kept.rows,
+          [r('A', '200', 'x', '', ''), r('B', '180', '30', '', '')]);
+    });
+
+    test('nothing to scale from (R3e) over an item macro the form cannot '
+        'read: it holds 0 g, and so do its kcal since the typo, so the share '
+        'moves them from there, as with 0 typed', () {
+      // Stored 400 / 10 / 40 / 3: A 100 / 0 / 0 / 3, B 300 / 10 / 40 / 0.
+      MealVisit stored() => MealVisit(g('400', '10', '40', '3'), [
+            r('A', '100', '0', '0', '3'),
+            r('B', '300', '10', '40', '0'),
+          ]);
+      final typo = stored()..typeRow(0, fat, ['3', '3.', '3..']);
+      // A's 3 g of fat go, and their 27 kcal with them.
+      expect(typo.rows[0], r('A', '73', '0', '0', '3..'));
+      expect(typo.totals, g('373', '10', '40', '0'));
+      typo.typeTotal(fat, ['8']);
+      // 8 g in proportion to the kcal, 73 : 300: 1.6 and 6.4 g, so 14.4
+      // and 57.6 kcal more. (It was 472: A kept its 100 kcal over the typo,
+      // then took 2 g more, 118.)
+      expect(typo.rows, [
+        r('A', '87', '0', '0', '1.6'),
+        r('B', '358', '10', '40', '6.4'),
+      ]);
+      expect(typo.totals, g('445', '10', '40', '8'));
+      // The same as with A's fat typed as 0.
+      final zero = stored()..typeRow(0, fat, ['0']);
+      expect(zero.rows[0], r('A', '73', '0', '0', '0'));
+      zero.typeTotal(fat, ['8']);
+      expect(zero.rows, typo.rows);
+      expect(zero.totals, typo.totals);
+    });
+
+    test('nothing to scale from over an item macro the form cannot read '
+        'whose kcal the typo could not move (typed by hand, or not a number): '
+        'they may still hold its old grams, so it takes no share of a total '
+        'that moves kcal, and the other items take it all', () {
+      // A's 100 kcal typed by hand into its empty field, then 3 g of fat,
+      // then "3..": macros typed never move such kcal, so they stayed 100.
+      const handKcal = LinkFlags(
+        calories: LinkFlag.typed,
+        protein: LinkFlag.empty,
+        carbs: LinkFlag.empty,
+        fat: LinkFlag.typed,
+      );
+      final rows = [
+        r('A', '100', '', '', '3..'),
+        r('B', '300', '10', '40', '0'),
+      ];
+      final hand = typeTotal(g('400', '10', '40', '0'), rows, fat, '8',
+          rowFlags: [handKcal, LinkFlags.linked]);
+      // Not A 118 / 2 g (100 + 2 × 9) and B 354 / 6 g.
+      expect(hand.rows, [
+        r('A', '100', '', '', '3..'),
+        r('B', '372', '10', '40', '8'),
+      ]);
+      expect(hand.totals, g('472', '10', '40', '8'));
+      // Kcal the form cannot read: with no kcal anywhere the shares were
+      // equal, half of them A's.
+      final odd = typeTotal(
+          g('0', '10', '40', '0'),
+          [r('A', 'abc', '0', '0', '3..'), r('B', '', '10', '40', '0')],
+          fat,
+          '8');
+      expect(odd.rows, [
+        r('A', 'abc', '0', '0', '3..'),
+        r('B', '72', '10', '40', '8'),
+      ]);
+      // Kcal that hold nothing hold no old grams: equal shares, A's too.
+      final none = typeTotal(
+          g('0', '10', '40', '0'),
+          [r('A', '0', '', '', '3..'), r('B', '0', '10', '40', '0')],
+          fat,
+          '8',
+          rowFlags: [handKcal, LinkFlags.linked]);
+      expect(none.rows, [
+        r('A', '36', '', '', '4'),
+        r('B', '36', '10', '40', '4'),
+      ]);
+      // A total that moves no kcal (the meal's calories typed by hand):
+      // every item takes its share, the typo's too, and no kcal move.
+      final label = typeTotal(g('400', '10', '40', '0'), rows, fat, '8',
+          flags: allTyped, rowFlags: [handKcal, LinkFlags.linked]);
+      expect(label.rows, [
+        r('A', '100', '', '', '2'),
+        r('B', '300', '10', '40', '6'),
+      ]);
+    });
+
+    test('nothing to scale from over an item macro typed by hand into its '
+        'empty field under kcal that came with the meal, then left as a '
+        'typo: a breakdown typed over calories never moves them, nor did the '
+        'typo, so they may still hold its grams, and the item takes no share',
+        () {
+      // Stored 400 / 10 / 40 / 0 over A, 100 kcal with no breakdown, and B
+      // 300 / 10 / 40 / 0.
+      MealVisit stored() => MealVisit(g('400', '10', '40', '0'), [
+            r('A', '100', '', '', ''),
+            r('B', '300', '10', '40', '0'),
+          ]);
+      for (final (way, typo) in [
+        ('in one edit', stored()..typeRow(0, fat, ['3', '3.', '3..'])),
+        (
+          '3 left, then "3.." in a later edit',
+          stored()
+            ..typeRow(0, fat, ['3'])
+            ..typeRow(0, fat, ['3.', '3..'])
+        ),
+      ]) {
+        // The typo moved nothing: A's kcal stay 100.
+        expect(typo.rows[0], r('A', '100', '', '', '3..'), reason: way);
+        expect(typo.totals, g('400', '10', '40', '0'), reason: way);
+        typo.typeTotal(fat, ['8']);
+        // B takes all 8 g: not A 118 / 2 g (100 + 2 × 9) and B 354 / 6 g.
+        expect(
+            typo.rows,
+            [
+              r('A', '100', '', '', '3..'),
+              r('B', '372', '10', '40', '8'),
+            ],
+            reason: way);
+        expect(typo.totals, g('472', '10', '40', '8'), reason: way);
+      }
+      // 0 typed there is a number the user gave: A takes its share, 100 :
+      // 300, and its kcal move by it (a total edit is about the whole meal).
+      final zero = stored()..typeRow(0, fat, ['0']);
+      expect(zero.rows[0], r('A', '100', '', '', '0'));
+      zero.typeTotal(fat, ['8']);
+      expect(zero.rows, [
+        r('A', '118', '', '', '2'),
+        r('B', '354', '10', '40', '6'),
+      ]);
+      // Kcal the links filled from macros typed by hand into a row Add item
+      // made moved with the typo, as 0 typed: they hold none of its grams,
+      // so that item takes its share. Protein 10 (40 kcal), carbs 20 (120),
+      // then protein "1..": 80. B holds no protein: nothing to scale from.
+      final filled = MealVisit(g('300', '0', '40', '0'), [
+        r('A', '', '', '', ''),
+        r('B', '300', '0', '40', '0'),
+      ])
+        ..typeRow(0, protein, ['1', '10'])
+        ..typeRow(0, carbs, ['2', '20'])
+        ..typeRow(0, protein, ['1.', '1..']);
+      expect(filled.rows[0], r('A', '80', '1..', '20', ''));
+      expect(filled.totals, g('380', '0', '60', '0'));
+      filled.typeTotal(protein, ['19']);
+      // 19 g by kcal, 80 : 300: 4 and 15 g, 16 and 60 kcal more.
+      expect(filled.rows, [
+        r('A', '96', '4', '20', ''),
+        r('B', '360', '15', '40', '0'),
+      ]);
+      expect(filled.totals, g('456', '19', '60', '0'));
     });
 
     test('a scaled item macro is clamped at 2000 g, and the totals show what '
@@ -1488,6 +1831,30 @@ void main() {
       v.typeRow(1, carbs, ['2', '20']);
       expect(v.rows[1], r('Rice', '140', '15', '20', ''));
       expect(v.totals, g('200', '30', '20', '0'));
+    });
+
+    test('blank item kcal the links fill take 4 / 4 / 9 of the item\'s own '
+        'macros as they stand, as a group\'s calories do', () {
+      // A label typed into the totals, its calories cleared, over the row
+      // that took it: 12 g of protein typed into the total.
+      final one = typeTotal(g('', '10', '60', '3'),
+          [r('Bar', '', '10', '60', '3')], protein, '12',
+          flags: macrosFirst, rowFlags: [macrosFirst]);
+      expect(one.rows, [r('Bar', '315', '12', '60', '3')]);
+      expect(one.totals, g('315', '12', '60', '3'));
+      expect(type(g('', '10', '60', '3'), protein, '12', flags: macrosFirst),
+          one.totals);
+      // Two items: each one's protein share and its own carbs.
+      final two = typeTotal(
+          g('', '20', '40', ''),
+          [r('A', '', '10', '40', ''), r('B', '', '10', '', '')],
+          protein,
+          '30',
+          flags: macrosFirst,
+          rowFlags: [macrosFirst, macrosFirst]);
+      expect(two.rows,
+          [r('A', '220', '15', '40', ''), r('B', '60', '15', '', '')]);
+      expect(two.totals, g('280', '30', '40', ''));
     });
 
     test('a breakdown with no calories anywhere: a total macro has no '
@@ -2220,6 +2587,129 @@ void main() {
     });
   });
 
+  // A row that came with the meal (a stored meal's, a describe preview's, a
+  // note's answer's) is an item while it is in the form, even blank: a
+  // stored item that has its name only, its name cleared, is still that
+  // item. Only a row Add item made is no item while it is blank.
+  group('a row that came with the meal is an item, blank or not', () {
+    /// A stored meal of 500 / 20 / 30 / 10 over one item that has its name
+    /// only: the name cleared, and kept.
+    final soup = g('500', '20', '30', '10');
+    final cleared = [r('', '', '', '', '')];
+    final kept = [r('Soup', '', '', '', '')];
+
+    RowsLink typeItem(GroupTexts totals, List<RowTexts> rows, int row,
+            LinkField field, String typed,
+            {Set<int> loaded = const {}}) =>
+        linkItem(
+            totals: totals,
+            flags: LinkFlags.fromTexts(totals),
+            rows: rows,
+            rowFlags: startOf(rows),
+            row: row,
+            field: field,
+            typed: typed,
+            loaded: loaded);
+
+    test('its calories typed: it takes its share of the meal first, as with '
+        'its name kept (was 450 / 0 / 0 / 0)', () {
+      final out = typeItem(soup, cleared, 0, kcal, '450', loaded: {0});
+      expect(out.rows, [r('', '450', '20', '30', '10')]);
+      final named = typeItem(soup, kept, 0, kcal, '450');
+      expect(named.rows, [r('Soup', '450', '20', '30', '10')]);
+      expect(out.rowFlags, named.rowFlags);
+      // A blank row Add item made is no item: it links alone.
+      expect(typeItem(soup, cleared, 0, kcal, '450').rows,
+          [r('', '450', '', '', '')]);
+    });
+
+    test('two items, one name cleared, its calories typed: both take their '
+        'shares, as with the name kept (was 800 kcal over 500 + 300)', () {
+      final totals = g('500', '20', '30', '');
+      final rows = [r('', '', '', '', ''), r('Bread', '', '', '', '')];
+      final out = typeItem(totals, rows, 0, kcal, '300', loaded: {0, 1});
+      expect(out.rows, [
+        r('', '300', '10', '15', ''),
+        r('Bread', '250', '10', '15', ''),
+      ]);
+      final named = typeItem(
+          totals, [r('Soup', '', '', '', ''), rows[1]], 0, kcal, '300');
+      expect([for (final row in named.rows) row.numbers],
+          [for (final row in out.rows) row.numbers]);
+      // The totals then follow the items: 550.
+      expect(editorSum(out.rows, kcal), '550');
+    });
+
+    test('a describe preview\'s item, its name cleared, its protein typed: '
+        'its share first, the protein the user\'s (was 120 / 30 / 0 / 0)', () {
+      final preview = g('600', '25', '70', '20');
+      final out = typeItem(preview, cleared, 0, protein, '30', loaded: {0});
+      expect(out.rows, [r('', '600', '30', '70', '20')]);
+      expect(typeItem(preview, [r('Pizza', '', '', '', '')], 0, protein, '30')
+          .rows
+          .single
+          .numbers, out.rows.single.numbers);
+    });
+
+    test('a total typed over it rewrites it, as with its name kept; with no '
+        'item the totals are a plain group', () {
+      final out = linkTotals(
+          totals: soup,
+          rows: cleared,
+          flags: LinkFlags.linked,
+          rowFlags: startOf(cleared),
+          field: kcal,
+          typed: '600',
+          loaded: {0});
+      expect(out.rows, [r('', '600', '24', '36', '12')]);
+      expect(out.totals, g('600', '24', '36', '12'));
+      final named = typeTotal(soup, kept, kcal, '600');
+      expect(named.rows, [r('Soup', '600', '24', '36', '12')]);
+      // A blank row Add item made: the totals scale alone.
+      final alone = typeTotal(soup, cleared, kcal, '600');
+      expect(alone.rows, cleared);
+      expect(alone.totals, g('600', '24', '36', '12'));
+    });
+
+    test('Add item and Remove share the totals it lacks with it too', () {
+      final out = shareLacking(
+          totals: soup,
+          flags: LinkFlags.linked,
+          rows: [...cleared, r('Bread', '100', '', '', '')],
+          rowFlags: startOf([...cleared, r('Bread', '100', '', '', '')]),
+          loaded: {0});
+      // The calories are the items' (100): nothing lacking there. The
+      // grams go by the kcal: all to the bread.
+      expect(out.rows,
+          [r('', '', '', '', ''), r('Bread', '100', '20', '30', '10')]);
+      expect(
+          shareLackingTotals(totals: soup, rows: cleared, loaded: {0}),
+          [r('', '500', '20', '30', '10')]);
+      expect(shareLackingTotals(totals: soup, rows: cleared), cleared);
+    });
+
+    test('a meal whose only rows came with it has items: a row typed into '
+        'takes no totals typed by hand as its own four numbers', () {
+      // Totals typed by hand over a blank row Add item made: that row is
+      // the meal's first item, and takes them (pinned above). Over a blank
+      // row that came with the meal, the totals are already the items':
+      // the row takes its share, and the field typed starts from its own
+      // text.
+      final label = g('320', '10', '60', '3');
+      final out = linkItem(
+          totals: label,
+          flags: allTyped,
+          rows: cleared,
+          rowFlags: startOf(cleared),
+          row: 0,
+          field: protein,
+          typed: '12',
+          loaded: {0});
+      expect(out.rows, [r('', '320', '12', '60', '3')]);
+      expect(out.rowFlags, [allTyped]);
+    });
+  });
+
   group('whatever the input', () {
     // Field texts of every kind the form can hold.
     const messy = [
@@ -2304,6 +2794,8 @@ void main() {
       var scaled = 0; // calories typed moved a macro
       var moved = 0; // a macro typed moved the calories
       var gaveBack = 0; // of those: a hand-typed macro deleted
+      var filled = 0; // of those: blank calories the links filled
+      var typoMoved = 0; // a macro the form cannot read moved the calories
       for (var n = 0; n < 6000; n++) {
         final base = g(pick(rnd), pick(rnd), pick(rnd), pick(rnd));
         final flags = n.isEven ? LinkFlags.fromTexts(base) : flagsOf(rnd);
@@ -2328,15 +2820,38 @@ void main() {
           // A link wrote this field.
           field == kcal ? scaled++ : moved++;
           expectWritten(out.texts[f], f, why);
-          // Only a number typed links. One blank does: a macro the user
-          // typed by hand, deleted over calories the links filled, counts
-          // as 0 g, and the calories give back what it added.
+          // Only a number typed links, and a macro text that holds 0 g:
+          // one the form cannot read (below: as 0 typed), and one blank: a
+          // macro the user typed by hand, deleted over calories the links
+          // filled, so the calories give back what it added.
           final deleted = typed.trim().isEmpty &&
               field != kcal &&
               flags.calories == LinkFlag.empty &&
               flags[field] != LinkFlag.loaded;
-          expect(isNumber(typed, field) || deleted, isTrue, reason: why);
-          if (deleted) {
+          final unreadable = field != kcal && isInvalid(typed, field);
+          expect(isNumber(typed, field) || deleted || unreadable, isTrue,
+              reason: why);
+          // Blank calories the links fill: 4 / 4 / 9 of the macros as they
+          // stand after the keystroke (a deleted one at 0 g), the meal's
+          // own macros left out, rounded once.
+          final fills = field != kcal &&
+              base.calories.trim().isEmpty &&
+              flags.calories == LinkFlag.empty;
+          if (fills) {
+            filled++;
+            var exact = 0.0;
+            for (final m in macros) {
+              if (flags[m] == LinkFlag.loaded) continue;
+              final grams = m == field
+                  ? (read(typed, m) ?? 0)
+                  : (isInvalid(base[m], m) ? 0 : read(base[m], m) ?? 0);
+              exact += grams * (m == fat ? 9 : 4);
+            }
+            expect(
+                (read(out.texts[f], f)! - exact.clamp(0, 20000)).abs(),
+                lessThanOrEqualTo(0.5 + 1e-6),
+                reason: why);
+          } else if (deleted) {
             gaveBack++;
             expect(read(out.texts[f], f), lessThan(read(base[f], f) ?? 0),
                 reason: why);
@@ -2361,8 +2876,22 @@ void main() {
               expect(read(base.calories, kcal) ?? 0, greaterThan(0),
                   reason: why);
             }
-            expect(isInvalid(base[field], field), isFalse, reason: why);
+            // (A typed field whose baseline text is not a number counts as
+            // 0 g: what is typed over it moves the calories.)
           }
+        }
+        // A macro text the form cannot read links as 0 typed does: every
+        // other field and every flag the same.
+        if (field != kcal && isInvalid(typed, field)) {
+          final zero =
+              linkGroup(base: base, flags: flags, field: field, typed: '0');
+          for (final f in LinkField.values) {
+            if (f != field) {
+              expect(out.texts[f], zero.texts[f], reason: '$why, as "0"');
+            }
+          }
+          expect(out.flags, zero.flags, reason: '$why, as "0"');
+          if (out.texts.calories != base.calories) typoMoved++;
         }
         // The baseline typed back.
         expect(
@@ -2375,11 +2904,15 @@ void main() {
         LinkFlags.fromTexts(out.texts);
       }
       // The links did fire, many times.
-      printOnFailure('scaled $scaled, moved $moved, gave back $gaveBack');
+      printOnFailure('scaled $scaled, moved $moved, gave back $gaveBack, '
+          'filled $filled, typo moved $typoMoved');
       expect(scaled, greaterThan(800));
       expect(moved, greaterThan(600));
-      // And a deleted macro gave its calories back at least once.
+      // And a deleted macro gave its calories back, blank calories were
+      // filled, and a macro typo moved the calories, at least once.
       expect(gaveBack, greaterThan(0));
+      expect(filled, greaterThan(0));
+      expect(typoMoved, greaterThan(0));
     });
 
     test('one group, plain numbers: the links are the rules\' arithmetic', () {
@@ -2444,6 +2977,7 @@ void main() {
       var rewrote = 0; // a total edit changed an item
       var plain = 0; // no item: the totals as a plain group
       var taken = 0; // a row's empty field took the total's flag
+      var replaced = 0; // a share replaced a text that is not a number
       for (var n = 0; n < 3000; n++) {
         final count = n % 97 == 0 ? 40 + rnd.nextInt(30) : rnd.nextInt(6);
         final rows = [
@@ -2481,6 +3015,12 @@ void main() {
             row.name.trim().isEmpty &&
             LinkField.values.every((f) => row[f].trim().isEmpty);
         final hasItems = rows.any((row) => !blank(row));
+        // The items with their shares of the totals they lack: what the
+        // edit reads.
+        final shared = shareLackingTotals(totals: totals, rows: rows);
+        final nothingToScale = shared
+            .where((row) => !blank(row))
+            .every((row) => (read(row[field], field) ?? 0) == 0);
         // The totals' flags: only the typed field's can change. Over items
         // a cleared total keeps its flag.
         for (final f in LinkField.values) {
@@ -2508,7 +3048,13 @@ void main() {
             if (!wrote) continue;
             changed = true;
             expectWritten(out.rows[i][f], f, why);
-            expect(isInvalid(rows[i][f], f), isFalse, reason: why);
+            if (isInvalid(rows[i][f], f)) {
+              // Only the typed field, with nothing to scale from: every
+              // item takes its share there, this one too (R3c, R3e).
+              replaced++;
+              expect(f, field, reason: why);
+              expect(nothingToScale, isTrue, reason: why);
+            }
             expect(read(out.rows[i][f], f), isNot(read(rows[i][f], f) ?? 0),
                 reason: why);
           }
@@ -2551,10 +3097,12 @@ void main() {
         expect(back.rowFlags, rowFlags, reason: why);
       }
       // Every path was taken, many times.
-      printOnFailure('rewrote $rewrote, plain $plain, taken $taken');
+      printOnFailure(
+          'rewrote $rewrote, plain $plain, taken $taken, replaced $replaced');
       expect(rewrote, greaterThan(900));
       expect(plain, greaterThan(300));
       expect(taken, greaterThan(300));
+      expect(replaced, greaterThan(20));
     });
 
     test('a total over items: the totals\' flags only ever hold a link back; '
@@ -3170,6 +3718,110 @@ void main() {
       printOnFailure('checked $checked, a total unreadable $unreadable');
       expect(checked, greaterThan(1500));
       expect(unreadable, greaterThan(100));
+    });
+
+    test('a row that came with the meal is an item, blank or not: every rule '
+        'gives what it gives with a name in that row', () {
+      final rnd = Random(1209);
+      var blankLoaded = 0; // a blank row that came with the meal
+      List<GroupTexts> numbers(List<RowTexts> rows) =>
+          [for (final row in rows) row.numbers];
+      List<String> names(List<RowTexts> rows) =>
+          [for (final row in rows) row.name];
+      for (var n = 0; n < 3000; n++) {
+        final count = 1 + rnd.nextInt(4);
+        final rows = [
+          for (var i = 0; i < count; i++)
+            rnd.nextInt(3) == 0
+                ? r(rnd.nextBool() ? '' : ' ', '', '', '', '')
+                : r(rnd.nextBool() ? 'Food $i' : '', pick(rnd), pick(rnd),
+                    pick(rnd), pick(rnd)),
+        ];
+        final loaded = {
+          for (var i = 0; i < count; i++)
+            if (rnd.nextBool()) i
+        };
+        // The same rows, each blank one that came with the meal named.
+        final named = [
+          for (var i = 0; i < count; i++)
+            loaded.contains(i) && rows[i].isBlank
+                ? r('Named', '', '', '', '')
+                : rows[i],
+        ];
+        blankLoaded += [
+          for (var i = 0; i < count; i++)
+            if (loaded.contains(i) && rows[i].isBlank) i
+        ].length;
+        final totals = g(pick(rnd), pick(rnd), pick(rnd), pick(rnd));
+        final flags = flagsOf(rnd);
+        final rowFlags = [for (final _ in rows) flagsOf(rnd)];
+        final field = LinkField.values[rnd.nextInt(4)];
+        final typed = rnd.nextInt(6) == 0 ? '' : pick(rnd);
+        final row = rnd.nextInt(count);
+        final why = '#$n $totals $rows $loaded $flags $rowFlags '
+            'row $row ${field.name} "$typed"';
+
+        final total = linkTotals(
+            totals: totals,
+            rows: rows,
+            flags: flags,
+            rowFlags: rowFlags,
+            field: field,
+            typed: typed,
+            loaded: loaded);
+        final totalNamed = linkTotals(
+            totals: totals,
+            rows: named,
+            flags: flags,
+            rowFlags: rowFlags,
+            field: field,
+            typed: typed);
+        expect(total.totals, totalNamed.totals, reason: why);
+        expect(numbers(total.rows), numbers(totalNamed.rows), reason: why);
+        expect(names(total.rows), names(rows), reason: why);
+        expect(total.flags, totalNamed.flags, reason: why);
+        expect(total.rowFlags, totalNamed.rowFlags, reason: why);
+
+        final item = linkItem(
+            totals: totals,
+            flags: flags,
+            rows: rows,
+            rowFlags: rowFlags,
+            row: row,
+            field: field,
+            typed: typed,
+            loaded: loaded);
+        final itemNamed = linkItem(
+            totals: totals,
+            flags: flags,
+            rows: named,
+            rowFlags: rowFlags,
+            row: row,
+            field: field,
+            typed: typed);
+        expect(numbers(item.rows), numbers(itemNamed.rows), reason: why);
+        expect(names(item.rows), names(rows), reason: why);
+        expect(item.rowFlags, itemNamed.rowFlags, reason: why);
+
+        final share = shareLacking(
+            totals: totals,
+            flags: flags,
+            rows: rows,
+            rowFlags: rowFlags,
+            loaded: loaded);
+        final shareNamed = shareLacking(
+            totals: totals, flags: flags, rows: named, rowFlags: rowFlags);
+        expect(numbers(share.rows), numbers(shareNamed.rows), reason: why);
+        expect(names(share.rows), names(rows), reason: why);
+        expect(share.rowFlags, shareNamed.rowFlags, reason: why);
+        expect(
+            numbers(shareLackingTotals(
+                totals: totals, rows: rows, loaded: loaded)),
+            numbers(share.rows),
+            reason: why);
+      }
+      printOnFailure('blank rows that came with the meal: $blankLoaded');
+      expect(blankLoaded, greaterThan(1000));
     });
 
     test('very long texts and very many rows', () {
