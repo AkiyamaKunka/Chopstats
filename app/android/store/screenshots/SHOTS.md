@@ -1,21 +1,22 @@
 # Google Play phone screenshots: the shot list
 
 The shots in `en-US/` (01 to 07, in Play order) and `zh-CN/` (the same
-without 06) were captured on 2026-11-20 with
+without 06) were captured with
 [`scripts/play_screenshots.py`](../../../../scripts/play_screenshots.py)
-from the **release build of the Play variant** (1.7.0; no Watch Camera
-Roll, no Photo Coverage; decision 1, 2026-11-13: `flutter build apk
---release --dart-define=CHOPSTATS_CHANNEL=play`, `docs/RELEASING.md`
-§ 6.3), never from a debug build (the DEBUG banner) and never from the
-iPhone sets, which Play refuses (1320×2868 and 1206×2622 are about
-2.17:1). Redo them the same way on each release candidate whose screens
-changed, and look at every PNG before committing it. They were not redone
-for 1.9.0 (`v1.9.0`, 2026-12-06), whose Edit meal changed:
-`02_meal_editor.png`, in both languages, still shows the editor from
-before it, with each food's calories, protein, carbs and fat in boxes and
-grams in the legend, where 1.9.0 shows each food on one line and
-percentages only. Retake it before the first Play upload, whose bundle is
-1.9.0's since `v1.9.0` went out (`docs/RELEASING.md` § 6.3).
+from the **release build of the Play variant** (no Watch Camera Roll, no
+Photo Coverage; decision 1, 2026-11-13: `flutter build apk --release
+--dart-define=CHOPSTATS_CHANNEL=play`, `docs/RELEASING.md` § 6.3), never
+from a debug build (the DEBUG banner) and never from the iPhone sets,
+which Play refuses (1320×2868 and 1206×2622 are about 2.17:1). Redo them
+the same way on each release candidate whose screens changed, and look at
+every PNG before committing it. They show 1.9.0 for the first Play upload,
+whose bundle is 1.9.0's since `v1.9.0` went out (`docs/RELEASING.md`
+§ 6.3). `02_meal_editor.png` was retaken in both languages on 2026-12-06
+on 1.9.0's Play release build, whose Edit meal shows each food on one line
+and percentages only under the color bar. The others were captured on
+2026-11-20 on 1.7.0, and they still show 1.9.0's screens: on 2026-12-06
+the script took all of them again on that build, and every one matched
+the committed PNG pixel for pixel.
 
 ## What Play accepts
 
@@ -71,12 +72,14 @@ how to do it by hand:
   shot's language (`adb root`, `adb shell setprop persist.sys.locale
   zh-CN`, `adb reboot`), the status bar clean (`adb shell settings put
   global sysui_demo_allowed 1` and the `com.android.systemui.demo`
-  broadcasts: 20:45, full Wi-Fi and battery, no notification icons),
-  notifications denied to the app, so nothing pops up over a shot, and
-  the clock set to Friday 2026-11-20, 20:30 with automatic time off
-  (`adb shell settings put global auto_time 0`, then as root `adb shell
-  date 112020302026.00`), after the language's reboot, which takes the
-  host's time again.
+  broadcasts: 20:45, full Wi-Fi and battery, no notification icons;
+  before each shot it leaves demo mode and enters it again, since entered
+  while Wi-Fi was still connecting after a boot, the bar later showed two
+  Wi-Fi icons), notifications denied to the app, so nothing pops up over
+  a shot, and the clock set to Friday 2026-11-20, 20:30 with automatic
+  time off (`adb shell settings put global auto_time 0`, then as root
+  `adb shell date 112020302026.00`), after the language's reboot, which
+  takes the host's time again.
 - **The app.** A fresh install of the APK, which the script first checks
   is the Play variant's release build (not debuggable, no
   `READ_MEDIA_IMAGES`). No API key is entered (the key field on 06 is
@@ -120,11 +123,11 @@ kind of thumbnail (160 px, JPEG quality 70) made from:
 - yogurt-bowl.jpg: Natalie Behn, https://unsplash.com/photos/qj_zfYm-sdI
   (breakfast; in view on 01 and 07)
 - chicken-salad.jpg: Katka Pavlickova, https://unsplash.com/photos/_QUVNqu3WKQ
-  (lunch; in view on 01 and 07)
+  (lunch, the meal open on 02; in view on 01 and 07, its picture not on 02)
 - iced-latte.jpg: Demi DeHerrera, https://unsplash.com/photos/L-sm1B4L1Ns
   (snack; in the file, not in view)
 - burrito-bowl.jpg: Andrew Relf, https://unsplash.com/photos/iku1zhSNRU8
-  (dinner, the meal open on 02; in the file, its picture not in view)
+  (dinner; in the file, not in view)
 
 `dumplings.jpg` is not used.
 
@@ -133,7 +136,7 @@ kind of thumbnail (160 px, JPEG quality 70) made from:
 | # | File | Screen | Shows |
 |---|---|---|---|
 | 1 | `01_today.png` | Today, its large title collapsed | The day's calories and macros (1,896 kcal, 4 meals, typical day ~1,860) and the first two meal cards with their photos |
-| 2 | `02_meal_editor.png` | Today's dinner, a photo meal, open in the editor | The totals, then the food items with the portion the AI assumed and their editable numbers |
+| 2 | `02_meal_editor.png` | Today's lunch, a photo meal, open in Edit meal, unscrolled | The totals and the color bar with percentages, then its three foods, each on one line (closed) with the portion the AI assumed and its calories, and Add item; Correct with a note is below the bottom edge |
 | 3 | `03_log_sheet.png` | The Log sheet over Today | From recent photos, My usual foods, Leftovers, Describe a meal, Enter manually, Fix or delete a meal |
 | 4 | `04_history.png` | History, its large title collapsed | The 30-day chart with its average, and six days' totals |
 | 5 | `05_body.png` | Body, unscrolled | The weight trend and the measurements |
