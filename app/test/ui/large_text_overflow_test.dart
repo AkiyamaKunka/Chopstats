@@ -14,8 +14,11 @@
 //   - Day detail meal row: the clock beside the title squeezed a Chinese
 //     title to ~2 glyphs a line; the clock now sits under the title.
 //   - Meal editor: the date pill wrapped and the number-field labels were
-//     cut ('Pr…', 'k…'); date/time and the total macros take a row each,
-//     the item fields a 2x2 grid. Normal text keeps the one-row layout.
+//     cut ('Pr…', 'k…'); date/time and the total macros take a row each.
+//     An item's name takes a line of its own with its kcal under it, and
+//     an open item's protein, carbs and fat a line each (2026-12-05; a 2x2
+//     grid while every item showed all four numbers). Normal text keeps
+//     the one-row layout.
 //   - Settings rows (2026-10-10): GroupedRow kept its one-line title beside
 //     a 170 pt value at every size, so the root Settings read '后…  系统已关闭'
 //     and 'AI…  Claud…' — the row names and the last-scan time unreadable.
@@ -61,6 +64,7 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/assist_fixtures.dart';
+import '../support/editor_rows.dart';
 import 'fakes.dart';
 
 const sfPath = '/System/Library/Fonts/SFNS.ttf';
@@ -395,6 +399,9 @@ void main() {
             'itemCarb0',
             'itemFat0',
           ]) {
+            // An item's protein, carbs and fat show in its open row (the
+            // row is built: its kcal was just brought into view).
+            if (k == 'itemPro0') await openItemRow(tester, 0);
             final field = find.byKey(Key(k));
             await tester.scrollUntilVisible(field, 200, scrollable: scrollable);
             await tester.pumpAndSettle();
@@ -515,8 +522,17 @@ void main() {
           expect(top('editorTimeButton'), top('editorDateButton'));
           expect(top('editorCarbs'), top('editorProtein'));
           expect(top('editorFat'), top('editorProtein'));
-          expect(top('itemPro0'), top('itemCal0'));
-          expect(top('itemFat0'), top('itemCal0'));
+          // An item is one line, its name, its kcal and the button that
+          // opens it; open, its protein, carbs and fat share the line
+          // under it.
+          double bottom(String k) => tester.getRect(find.byKey(Key(k))).bottom;
+          expect(top('itemCal0'), top('itemName0'));
+          expect(top('itemToggle0'), top('itemName0'));
+          await openItemRow(tester, 0);
+          expect(top('itemCal0'), top('itemName0'));
+          expect(top('itemPro0'), greaterThanOrEqualTo(bottom('itemName0')));
+          expect(top('itemCarb0'), top('itemPro0'));
+          expect(top('itemFat0'), top('itemPro0'));
 
           await pumpAt(
             tester,

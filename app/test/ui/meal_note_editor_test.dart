@@ -18,6 +18,7 @@ import 'package:flutter/rendering.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import '../support/editor_rows.dart';
 import 'fakes.dart';
 
 DateTime _clock() => DateTime(2026, 11, 24, 19, 5);
@@ -352,6 +353,8 @@ void main() {
       expect(tester.widget<ButtonStyleButton>(_key('mealNoteSend')).onPressed,
           isNull);
       // Typing in the form first: what is sent is what the form shows.
+      // 400 → 380 kcal scales the pork's protein, carbs and fat with it
+      // (27, 13 and 25.5 g × 0.95, to 0.1 g), and the totals follow.
       await tester.enterText(_key('itemCal1'), '380');
       await tester.pump();
       await _type(tester, '  only half   the rice ');
@@ -365,9 +368,9 @@ void main() {
       expect(input.description, 'Braised pork with rice');
       expect([for (final i in input.items) [i.name, ...i.numbers]], [
         ['Steamed rice (~200 g)', 260, 5, 57, 0.5],
-        ['Braised pork (~120 g)', 380, 27, 13, 25.5],
+        ['Braised pork (~120 g)', 380, 25.7, 12.4, 24.2],
       ]);
-      expect(input.totals.numbers, [640, 32, 70, 26]);
+      expect(input.totals.numbers, [640, 30.7, 69.4, 24.7]);
       expect(input.earlierNotes, isEmpty);
       expect(rig.dao.fieldUpdates, isEmpty);
     });
@@ -453,6 +456,10 @@ void main() {
       rig.executor
         ..onCorrect = (() => gate.future)
         ..nextNoteOutcome = _halfRice;
+      // Both rows open: an item's protein, carbs and fat and its Remove
+      // show only then, and they lock with the rest.
+      await openItemRow(tester, 0);
+      await openItemRow(tester, 1);
       final saveColor = _saveColor(tester);
       await tester.showKeyboard(_key('mealNoteField'));
       await _type(tester, 'only half the rice');
@@ -668,6 +675,9 @@ void main() {
 
       expect(_field(tester, 'itemName0'), 'Steamed rice (~100 g)');
       expect(_field(tester, 'itemCal0'), '130');
+      // The answer's rows are new rows: closed, like a loaded meal's.
+      expect(itemRowIsOpen(tester, 0), isFalse);
+      await openItemRow(tester, 0);
       expect(_field(tester, 'itemPro0'), '2.5');
       expect(_field(tester, 'itemName1'), 'Braised pork (~120 g)');
       expect(_field(tester, 'editorCalories'), '530');
@@ -785,13 +795,15 @@ void main() {
       rig.executor.nextNoteOutcome = _halfRice;
       await _type(tester, 'only half the rice');
       await _send(tester);
+      // 130 → 125 kcal: the row's protein and carbs scale with it (2.5 and
+      // 28.5 g × 125 / 130, to 0.1 g); 0.3 g of fat is still 0.3.
       await tester.enterText(_key('itemCal0'), '125');
       await tester.pump();
       await _save(tester);
       final analysis = rig.dao.fieldUpdates.single.$2!;
       final rice = (analysis['food_items'] as List)[0] as Map;
       expect(rice['estimated_calories'], 125);
-      expect((rice['user'] as Map)['n'], [125, 2.5, 28.5, 0.3]);
+      expect((rice['user'] as Map)['n'], [125, 2.4, 27.4, 0.3]);
       expect(analysis[kUserNotesKey], hasLength(1));
     });
 
@@ -1027,7 +1039,7 @@ void main() {
       rig.executor.nextNoteOutcome = _egg;
       await _type(tester, 'add a fried egg');
       await _send(tester);
-      await tester.tap(_key('removeItem2'));
+      await tapRemoveItem(tester, 2);
       await tester.pumpAndSettle();
       await _save(tester);
       final analysis = rig.dao.fieldUpdates.single.$2!;
@@ -1041,16 +1053,19 @@ void main() {
       rig.executor.nextNoteOutcome = _halfRice;
       await _type(tester, 'only half the rice');
       await _send(tester);
+      await openItemRow(tester, 0);
       await tester.enterText(_key('itemName0'), 'Steamed rice (~200 g)');
-      for (final (k, v) in [
-        ('itemCal0', '260'),
-        ('itemPro0', '5'),
-        ('itemCarb0', '57'),
-        ('itemFat0', '0.50'),
-      ]) {
-        await tester.enterText(_key(k), v);
-      }
+      // The numbers move together now. The AI wrote the halved fat as 0.3 g
+      // (0.25, rounded), so the fat goes back to 0.25 first: too little to
+      // move a whole kcal. Then the calories typed back double the protein,
+      // carbs and fat to what they were.
+      await tester.enterText(_key('itemFat0'), '0.25');
+      expect(_field(tester, 'itemCal0'), '130');
+      await tester.enterText(_key('itemCal0'), '260');
       await tester.pump();
+      expect(_field(tester, 'itemPro0'), '5');
+      expect(_field(tester, 'itemCarb0'), '57');
+      expect(_field(tester, 'itemFat0'), '0.5');
       await _save(tester);
       expect(rig.dao.fieldUpdates.single.$2!.containsKey(kUserNotesKey),
           isFalse);
@@ -1197,7 +1212,7 @@ void main() {
       rig.executor.nextNoteOutcome = _egg;
       await _type(tester, 'add a fried egg');
       await _send(tester);
-      await tester.tap(_key('removeItem2'));
+      await tapRemoveItem(tester, 2);
       await tester.pumpAndSettle();
       rig.executor.nextNoteOutcome = _halfRice;
       await _type(tester, 'only half the rice');

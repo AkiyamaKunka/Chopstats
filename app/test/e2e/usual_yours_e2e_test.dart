@@ -22,6 +22,10 @@
 //
 // (The two Edit meal note rows are their own shorter story, below.)
 //
+// A number changed in the editor moves the food's other numbers with it
+// (owner 2026-12-04): calories typed scale its protein, carbs and fat. The
+// mark then holds all four as the row shows them, and Use writes all four.
+//
 // Then the whole log is exported and imported onto a second, empty phone:
 // the marks and the re-logs arrive, and nothing is trusted there that was
 // not trusted here.
@@ -129,9 +133,11 @@ void main() {
       foodItem('Toast', 120, p: 4, c: 22, f: 2),
     ], description: 'Breakfast'));
     await openEditor(breakfast, 'Breakfast');
-    // (1) a number changed: the yogurt is 180.
+    // (1) a number changed: the yogurt is 180. Its protein, carbs and fat
+    // scale with it: 15, 8 and 4 g × 180 / 150.
     await tester.enterText(find.byKey(const Key('itemCal0')), '180');
-    // (2) a rename with a number: it was an oat milk latte, 190.
+    // (2) a rename with a number: it was an oat milk latte, 190 (8, 12 and
+    // 6 g × 190 / 150, to 0.1 g).
     await tester.enterText(find.byKey(const Key('itemName1')), 'Oat milk latte');
     await tester.enterText(find.byKey(const Key('itemCal1')), '190');
     // (3) a rename alone: the toast is sourdough.
@@ -142,13 +148,13 @@ void main() {
     expect((await phone.item(breakfast, 0))['user'], {
       'set': true,
       'at': day1Stamp,
-      'n': [180, 15, 8, 4],
+      'n': [180, 18, 9.6, 4.8],
       'qty': 1,
     });
     expect((await phone.item(breakfast, 1))['user'], {
       'set': true,
       'at': day1Stamp,
-      'n': [190, 8, 12, 6],
+      'n': [190, 10.1, 15.2, 7.6],
       'qty': 1,
       'ai_name': 'Latte',
     });
@@ -207,6 +213,7 @@ void main() {
           newMealSource: MealSource.manualText,
           now: phone.clock,
         ));
+    // 600 → 650 kcal: the pho's 32, 70 and 20 g scale by 650 / 600.
     await tester.enterText(find.byKey(const Key('itemCal0')), '650');
     await tester.pump();
     await save();
@@ -216,13 +223,13 @@ void main() {
     expect(await phone.item(pho, 0), {
       'name': 'Beef pho',
       'estimated_calories': 650,
-      'protein_g': 32,
-      'carbs_g': 70,
-      'fat_g': 20,
+      'protein_g': 34.7,
+      'carbs_g': 75.8,
+      'fat_g': 21.7,
       'user': {
         'set': true,
         'at': usualStamp(phone.now),
-        'n': [650, 32, 70, 20],
+        'n': [650, 34.7, 75.8, 21.7],
         'qty': 1,
       },
     });
@@ -231,6 +238,9 @@ void main() {
         reason: "the model's mark is gone, and an unedited row gets none");
 
     // 13:00 Typed in by hand: a protein shake, every number the owner's.
+    // Typed into empty fields, the four numbers stay as typed (a label's
+    // 220 kcal over 30 / 10 / 5 g, which 4 / 4 / 9 would make 205), in the
+    // totals and in the row Add item fills from them.
     await at(DateTime(2026, 10, 5, 13, 0));
     await pushFromLog(
         tester, MealEditorScreen(dao: phone.dao, now: phone.clock));
@@ -470,19 +480,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l.usualUsedSnack('290', '370')), findsOneWidget);
     final day3Stamp = usualStamp(phone.now);
+    // All four of the owner's numbers are written: the calories typed on
+    // Monday and Tuesday, and the protein, carbs and fat they moved.
     expect(await phone.item(breakfast3, 0), {
-      ...foodItem('Latte', 190, p: 8, c: 12, f: 6),
+      ...foodItem('Latte', 190, p: 10.1, c: 15.2, f: 7.6),
       'user': {
         'set': true,
         'at': day3Stamp,
-        'n': [190, 8, 12, 6],
+        'n': [190, 10.1, 15.2, 7.6],
         'qty': 1,
       },
     });
     expect((await phone.item(breakfast3, 1))['user'], {
       'set': true,
       'at': day3Stamp,
-      'n': [180, 15, 8, 4],
+      'n': [180, 18, 9.6, 4.8],
       'qty': 1,
     });
     expect((await phone.analysis(breakfast3))['total_calories'], 370);
@@ -760,13 +772,14 @@ void main() {
         },
       ],
     });
+    // 500 → 520 kcal: the note's 22, 50 and 20 g scale by 520 / 500.
     await tester.enterText(find.byKey(const Key('itemCal0')), '520');
     await tester.pump();
     await save();
     expect((await phone.item(dumplings))['user'], {
       'set': true,
       'at': usualStamp(phone.now),
-      'n': [520, 22, 50, 20],
+      'n': [520, 22.9, 52, 20.8],
       'qty': 1,
     });
 

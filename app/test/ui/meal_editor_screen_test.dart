@@ -29,6 +29,7 @@ import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/assist_fixtures.dart';
+import '../support/editor_rows.dart';
 import 'fakes.dart';
 
 Meal meal({
@@ -75,6 +76,9 @@ void main() {
     await tester.pumpWidget(host(
         MealEditorScreen(dao: dao, meal: dao.meals.first, now: clock)));
 
+    // The numbers move together (owner 2026-12-04). 450 → 520 kcal scales
+    // protein, carbs and fat by 520 / 450: 57.8, 13.9, 25.4. Then protein
+    // 57.8 → 55 takes 2.8 g × 4 kcal off the calories: 508.8, so 509.
     await tester.enterText(find.byKey(const Key('editorCalories')), '520');
     await tester.enterText(find.byKey(const Key('editorProtein')), '55');
     await tester.tap(find.byKey(const Key('saveMealButton')));
@@ -83,9 +87,11 @@ void main() {
     expect(dao.fieldUpdates, hasLength(1));
     final (id, analysis, date, time) = dao.fieldUpdates.single;
     expect(id, 1);
-    expect(analysis!['total_calories'], 520);
+    expect(analysis!['total_calories'], 509);
     expect(analysis['total_protein_g'], 55);
-    expect(analysis['total_carbs_g'], 12); // untouched field survives
+    // Scaled with the calories; the protein edit leaves the other two.
+    expect(analysis['total_carbs_g'], 13.9);
+    expect(analysis['total_fat_g'], 25.4);
     expect(analysis['meal_description'], 'Chicken salad');
     expect(date, '2026-07-24');
     expect(time, '01:30 PM');
@@ -433,13 +439,27 @@ void main() {
               .controller!
               .text,
           '610');
+      expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('editorCalories')))
+              .focusNode!
+              .hasFocus,
+          isTrue,
+          reason: 'the dialog gave the focus back to the field before the '
+              'newer meal was read');
 
-      // Edited again on the fresh form, the save lands.
+      // Edited again on the fresh form, the save lands. The field kept the
+      // focus through the reload: the protein, carbs and fat still scale
+      // from the meal shown now (600 / 610 of 50, 12 and 22), never from
+      // what the form held before the reload (520 over 57.8, 13.9, 25.4).
       await tester.enterText(find.byKey(const Key('editorCalories')), '600');
       await tester.tap(find.byKey(const Key('saveMealButton')));
       await tester.pumpAndSettle();
       expect(dao.fieldUpdates, hasLength(1));
       expect(dao.byId(1).analysis['total_calories'], 600);
+      expect(dao.byId(1).analysis['total_protein_g'], 49.2);
+      expect(dao.byId(1).analysis['total_carbs_g'], 11.8);
+      expect(dao.byId(1).analysis['total_fat_g'], 21.6);
       expect(dao.byId(1).corrected, isTrue);
     });
 
@@ -458,12 +478,16 @@ void main() {
               .text,
           '610');
 
+      // The edit starts from the meal as stored now: 10 g more protein
+      // moves the 610 kcal by 40, never the 450 the list had.
       await tester.enterText(find.byKey(const Key('editorProtein')), '60');
       await tester.tap(find.byKey(const Key('saveMealButton')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('editorSaveConflict')), findsNothing);
-      expect(dao.byId(1).analysis['total_calories'], 610);
+      expect(dao.byId(1).analysis['total_calories'], 650);
       expect(dao.byId(1).analysis['total_protein_g'], 60);
+      expect(dao.byId(1).analysis['total_carbs_g'], 12);
+      expect(dao.byId(1).analysis['total_fat_g'], 22);
     });
 
     testWidgets('typing over an older copy before the re-read lands is a '
@@ -612,12 +636,18 @@ void main() {
     expect(items[0].containsKey('published'), isFalse);
     expect(items[0]['estimated_calories'], 1050);
     // Changed here: the user's numbers, stamped with the editor's clock.
+    // All four are the user's: 200 → 250 kcal scaled the chips' protein,
+    // carbs and fat by 250 / 200 (3.75, 31.25 and 12.5 g, to 0.1 g).
     final user = items[1]['user'] as Map;
     expect(user['set'], isTrue);
-    expect(user['n'], [250, 3, 25, 10]);
+    expect(user['n'], [250, 3.8, 31.3, 12.5]);
     expect(user['at'], usualStamp(clock()));
     expect(user['qty'], 1);
     expect(saved['total_calories'], 1300);
+    // The totals follow the items: 40 + 3.8, 120 + 31.3, 30 + 12.5.
+    expect(saved['total_protein_g'], 43.8);
+    expect(saved['total_carbs_g'], 151.3);
+    expect(saved['total_fat_g'], 42.5);
   });
 
   testWidgets('a hand-typed meal\'s rows are saved as the user\'s numbers, '
@@ -644,13 +674,15 @@ void main() {
     await tester.pumpWidget(host(
         MealEditorScreen(dao: dao, meal: dao.meals.first, now: clock)));
     await tester.pumpAndSettle();
+    // 300 → 350 kcal scales the row's protein, carbs and fat by 350 / 300,
+    // and the mark holds all four numbers as the row now shows them.
     await tester.enterText(find.byKey(const Key('itemCal0')), '350');
     await tester.tap(find.byKey(const Key('saveMealButton')));
     await tester.pumpAndSettle();
     final (_, analysis, _, _) = dao.fieldUpdates.single;
     final user = (analysis!['food_items'] as List).single['user'] as Map;
     expect(user['set'], isTrue);
-    expect(user['n'], [350, 10, 50, 6]);
+    expect(user['n'], [350, 11.7, 58.3, 7]);
     expect(user['at'], usualStamp(clock()));
   });
 
@@ -1541,6 +1573,10 @@ void main() {
       bool iconEnabled(String key) =>
           tester.widget<IconButton>(find.byKey(Key(key))).onPressed != null;
 
+      // The item's protein, carbs and fat and its Remove show only in an
+      // open row.
+      await openItemRow(tester, 0);
+
       // A field focused before the lookup: its keyboard goes with it.
       await tester.tap(find.byKey(const Key('editorDescription')));
       await tester.pump();
@@ -1564,8 +1600,11 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       expect(calls, 3);
-      // The result shows, and the form is open again.
+      // The result shows, and the form is open again. It shows the newer
+      // meal, whose rows start closed, as every loaded row does.
       expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
+      expect(itemRowIsOpen(tester, 0), isFalse);
+      await openItemRow(tester, 0);
       for (final k in fields) {
         expect(readOnly(k), isFalse, reason: '$k stayed read-only');
       }

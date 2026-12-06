@@ -221,8 +221,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (2026-11-30): Settings' Skip near-copy photos
 /// (settingsRowSkipNearCopies), and Edit meal's similar photos not counted
 /// and its Log as a separate meal (editorSimilarPhotos,
-/// editorSimilarLogSeparately).
-const _keyCount = 1033;
+/// editorSimilarLogSeparately); and the Edit meal linked numbers lane's 4
+/// (2026-12-05): what the button that opens or closes an item's row is
+/// called, by the item's name or, with no name yet, by its place
+/// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
+/// editorItemHideMacrosNth).
+const _keyCount = 1037;
 
 Directory _appRoot() {
   var dir = Directory.current;

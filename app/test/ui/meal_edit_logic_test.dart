@@ -176,6 +176,42 @@ void main() {
       // message points at the right field.
       expect(errors.single, contains('Item 2 calories'));
     });
+
+    // The editor shows an item as one line, its name and kcal, and opens a
+    // row whose hidden protein, carbs or fat stops the save. The row says
+    // so exactly when validate names one of those three.
+    test('hasMacroError: a row whose protein, carbs or fat validate rejects',
+        () {
+      bool named(MealItemDraft row) => (good()..items = [row])
+          .validate()
+          .any((e) => RegExp(r'Item 1 (protein|carbs|fat)').hasMatch(e));
+      final rows = [
+        MealItemDraft(),
+        MealItemDraft(name: 'Rice'),
+        MealItemDraft(name: 'Rice', calories: '200', carbs: '44'),
+        MealItemDraft(name: 'Rice', protein: '4,5', carbs: '٤٤', fat: ' 0 '),
+        MealItemDraft(name: 'Rice', protein: '2000'),
+        MealItemDraft(name: 'Rice', calories: 'abc'),
+        MealItemDraft(name: 'Rice', calories: '-1', carbs: '44'),
+        MealItemDraft(name: 'Rice', protein: 'abc'),
+        MealItemDraft(name: 'Rice', carbs: '-1'),
+        MealItemDraft(name: 'Rice', fat: '2000.5'),
+        MealItemDraft(name: 'Rice', carbs: '1,200'),
+        MealItemDraft(name: 'Rice', protein: 'NaN'),
+        MealItemDraft(fat: 'x'),
+        MealItemDraft(carbs: ' '),
+      ];
+      for (final row in rows) {
+        expect(row.hasMacroError, named(row), reason: '${row.texts}');
+      }
+      // What that list says, spelled out.
+      expect([for (final row in rows) row.hasMacroError], [
+        false, false, false, false, false, // blank, or every number fine
+        false, false, // only kcal is wrong: the field that always shows
+        true, true, true, true, true, true, // protein, carbs or fat
+        false, // a space is blank: the row is blank
+      ]);
+    });
   });
 
   group('toAnalysis', () {

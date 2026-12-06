@@ -1875,6 +1875,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorRemoveItemTooltip => '移除';
 
   @override
+  String editorItemShowMacros(String item) {
+    return '显示「$item」的蛋白质、碳水和脂肪';
+  }
+
+  @override
+  String editorItemHideMacros(String item) {
+    return '收起「$item」的蛋白质、碳水和脂肪';
+  }
+
+  @override
+  String editorItemShowMacrosNth(int n) {
+    return '显示第 $n 项食物的蛋白质、碳水和脂肪';
+  }
+
+  @override
+  String editorItemHideMacrosNth(int n) {
+    return '收起第 $n 项食物的蛋白质、碳水和脂肪';
+  }
+
+  @override
   String editorErrNotNumber(String label) {
     return '$label必须是数字。';
   }
