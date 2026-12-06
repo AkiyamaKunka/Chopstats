@@ -31,15 +31,15 @@ Lines tied to a release. Re-read them when a new App Store version ships:
    because the policy on main may already describe the next version.
 5. "Android" names the newest Android version's GitHub release, its APK
    file and its size. Update them with each release (docs/RELEASING.md
-   § 6.6, step 5). Today that is android-v1.8.0. Its Meta glasses
-   sentence is true from 1.7.1, the first version in which the switch
-   starts off on Android. The tag v1.8.0's release (2026-11-27, build
-   215) is newer and the repository's Latest, but its APK is the same
-   Android app, so the section keeps android-v1.8.0 (build 213) until
-   someone decides to switch it. It also says how that release compares
-   with the App Store version (the same version since iPhone 1.8.0; newer
-   once an Android-only version is out), and its list of differences
-   names iCloud Backup, which Android lacks.
+   § 6.6, step 5). Today that is v1.9.0 (2026-12-06, build 218): the tag
+   that built the iPhone 1.9.0 built Android 1.9.0 with it, and no
+   Android-only release of 1.9.0 went first. Its Meta glasses sentence is
+   true from 1.7.1, the first version in which the switch starts off on
+   Android. It also says how that release compares with the App Store
+   version: newer while the App Store has 1.8.0, with two things 1.9.0
+   adds (linked numbers in Edit meal, near-identical photos logged once).
+   When iPhone 1.9.0 is live, say it is the same version and drop those
+   two. Its list of differences names iCloud Backup, which Android lacks.
 6. "For developers" names the tag the App Store version was built from. Its
    two test counts are dated lower bounds.
 7. "What it costs": the sentence about Gemini's free tier and what Google may
@@ -282,7 +282,7 @@ Export your data to a file at any time. The [privacy policy](docs/PRIVACY.md) ha
 
 ## Android
 
-Chopstats is not on Google Play. The newest Android version, 1.8.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/android-v1.8.0) as an APK, the Android install file: `Chopstats-v1.8.0-b213-arm64-v8a.apk`, about 22 MB. This repository's release workflow built and signed it from the commit tagged `android-v1.8.0`. It is the same version as the iPhone app in the App Store, which this page describes.
+Chopstats is not on Google Play. The newest Android version, 1.9.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.9.0) as an APK, the Android install file: `Chopstats-v1.9.0-b218-arm64-v8a.apk`, about 23 MB. This repository's release workflow built and signed it from the commit tagged `v1.9.0`. It is newer than the iPhone app in the App Store, which this page describes: in its Edit meal, calories and protein, carbs and fat move together, and with Watch Camera Roll on, two near-identical photos taken within 3 minutes of each other are usually logged as one meal.
 
 - **arm64 phones only.** A phone with a 32-bit processor refuses it.
 - **You install it yourself.** Android asks you to allow installs from your browser or file manager. The app does not update itself: install the next APK from the Releases page when one comes out.
