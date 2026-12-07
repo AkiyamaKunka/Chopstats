@@ -5,20 +5,25 @@ This page opens with four slides (hero, how it works, numbers you control,
 privacy), then a short feature list ("What else it does") and the reference
 sections. On 2026-11-13 the owner found the page too much like a slide deck
 and asked for fewer slides; four were kept. Add new features to the list,
-not as new slides. It describes the App Store version, 1.8.0. Merge a change that names a new version only
+not as new slides. It describes the App Store version, 1.9.0. Merge a change that names a new version only
 once that version is live on the App Store. "Android" is the exception: it
 describes the newest Android version's GitHub release (item 5 below).
 
 Lines tied to a release. Re-read them when a new App Store version ships:
 1. The hero has no "New in" line. 1.6 had one, with "new in 1.6" in the
-   tags in "What else it does"; both went when 1.8.0 shipped, and 1.8.0's
-   features lead that list without a version tag. If a "New in" line comes
-   back, drop it and its tags when that version is no longer the newest.
+   tags in "What else it does"; both went when 1.8.0 shipped. New features
+   lead that list without a version tag: 1.9.0's linked numbers in Edit
+   meal come first, then 1.8.0's iCloud Backup and Correct with a note;
+   1.9.0's near-identical photos are in the Watch Camera Roll bullet. If a
+   "New in" line comes back, drop it and its tags when that version is no
+   longer the newest.
 2. The caption under the hero slide names the version the screens show:
    1.8, since the slides were shot again from 1.8.0 (docs/readme/src/
    README.md, "Slides tied to a release"). When a version changes the look
    before the slides are shot again, the caption keeps the old version and
-   says the new one looks different.
+   says the new one looks different. 1.9.0 changed Edit meal (02-how and
+   03-control show it), so the caption says 1.9's Edit meal looks
+   different until those slides are shot again.
 3. "Coming next" listed what was on main but not in the App Store version.
    1.8.0 shipped all three of its items (the native iOS look, iCloud Backup
    and Correct with a note): they moved into "What else it does" and "More
@@ -36,10 +41,10 @@ Lines tied to a release. Re-read them when a new App Store version ships:
    Android-only release of 1.9.0 went first. Its Meta glasses sentence is
    true from 1.7.1, the first version in which the switch starts off on
    Android. It also says how that release compares with the App Store
-   version: newer while the App Store has 1.8.0, with two things 1.9.0
-   adds (linked numbers in Edit meal, near-identical photos logged once).
-   When iPhone 1.9.0 is live, say it is the same version and drop those
-   two. Its list of differences names iCloud Backup, which Android lacks.
+   version: the same version since iPhone 1.9.0 went live (2026-12-07).
+   When an Android version is out before the App Store has it, say it is
+   newer and name what it adds, as on 2026-12-06. Its list of differences
+   names iCloud Backup, which Android lacks.
 6. "For developers" names the tag the App Store version was built from. Its
    two test counts are dated lower bounds.
 7. "What it costs": the sentence about Gemini's free tier and what Google may
@@ -55,11 +60,13 @@ The slides:
    rendered slides stay in the folders, unused here.
 2. Every phone on these four slides is a screenshot of version 1.8.0 with
    demo data (the App Store screenshots' demo file), its status bar left
-   out. Since iCloud Backup copies the log to the user's own iCloud Drive,
-   no slide says the log stays on the phone: 01-hero's chip says the
-   developer never sees your log, and 10-privacy's diagram includes iCloud
-   Drive (docs/readme/src/README.md, "Slides tied to a release"). The other
-   rendered slides still show 1.6.0.
+   out. Of what they show, 1.9.0 changed only Edit meal (02-how,
+   03-control): each food takes one line, and the legend under the color
+   bar gives percentages only. Since iCloud Backup copies the log to the
+   user's own iCloud Drive, no slide says the log stays on the phone:
+   01-hero's chip says the developer never sees your log, and 10-privacy's
+   diagram includes iCloud Drive (docs/readme/src/README.md, "Slides tied
+   to a release"). The other rendered slides still show 1.6.0.
 3. Under each slide: a heading, one or two sentences and its fine print, so
    the page still reads without the pictures. Keep the slide headings
    unique, because they become anchors. These anchors are linked: get-started,
@@ -106,7 +113,7 @@ You need a key from the AI service you choose. Google Gemini, the default, has a
 
 [Get started](#get-started) · [What it costs](#what-it-costs) · [Privacy](#privacy) · [Android](#android)
 
-<sub>Screens of version 1.8, with demo data. Food photos from Unsplash, credited at the end.</sub>
+<sub>Screens of version 1.8, with demo data; Edit meal looks different in 1.9. Food photos from Unsplash, credited at the end.</sub>
 
 </div>
 
@@ -162,11 +169,12 @@ Your meals, weight and settings stay on your phone, and the developer receives n
 
 ## What else it does
 
+- **Calories and macros that move together.** In Edit meal, change the calories and the protein, carbs and fat follow in proportion; change the protein, carbs or fat and the calories move with it, by 4 kcal for each gram of protein or carbs and 9 for each gram of fat. Each food takes one line, with its name and calories, and opens to show its protein, carbs and fat.
 - **iCloud Backup** (on by default, after a notice). Everything an export holds, meal pictures included, is copied to a Chopstats folder in your own iCloud Drive, so they come back after a reinstall or on a new iPhone signed in to the same iCloud account. Nothing is uploaded until you answer the notice. API keys are never in it, and the developer receives nothing. Turn it off under Settings › Your Data.
 - **Correct a meal with a note.** In Edit meal, tell your AI what was different, such as "only half the rice" or "add a fried egg", and tap Correct with AI. The answer fills in the foods and numbers, and nothing is saved until you tap Save. Your note goes with that meal's description, foods, numbers and earlier notes, never its photo, and it stays with the meal.
 - **My usual foods.** Meals you logged on at least 2 of the last 90 days wait under Today › Log › My usual foods. Tap one to log it again: no photo, no AI, nothing sent. If you set a food's numbers yourself, the app may offer them as Your usual numbers on later photos of it; nothing changes until you tap Use my numbers.
 - **Restaurant nutrition** (off by default). For a meal photo from a US chain restaurant, your AI can look up the nutrition the chain publishes and use it in place of its own estimate. The meal names its source, and you can undo the change or tap Wrong restaurant. US meals only, from a built-in list of 403 chains. Needs an Anthropic or OpenRouter key, or your own server on the Claude plan; not available with Gemini yet. Your AI's numbers are replaced only when the chain's own website publishes them and the match is clear; otherwise, and always with your own server, you get a suggestion. The published serving may not match what you ate.
-- **Watch Camera Roll** (off by default). New food photos are logged without opening the app. While it is on, every new photo, food or not, goes to your AI, which decides whether it shows a meal. iOS decides when background scans run, so a photo is not always logged right away; opening the app catches up. Needs full photo access and Background App Refresh. Switching it on also sends recent photos, as far back as the Backfill Lookback setting says (2 days by default).
+- **Watch Camera Roll** (off by default). New food photos are logged without opening the app. While it is on, every new photo, food or not, goes to your AI, which decides whether it shows a meal. Of two near-identical photos taken within 3 minutes of each other, usually only one is sent, so the meal is logged once; Settings › Photos › Skip near-copy photos turns this off. iOS decides when background scans run, so a photo is not always logged right away; opening the app catches up, and a line on Today counts the photos it is checking. Needs full photo access and Background App Refresh. Switching it on also sends recent photos, as far back as the Backfill Lookback setting says (2 days by default).
 - **Meta glasses photos.** With Watch Camera Roll on, photos that the Meta AI app saves from your glasses to your library are checked for food on your iPhone first. Photos with food go to your AI and are logged; photos without food are not sent. Chopstats does not connect to the glasses. The check can be wrong, and if it cannot run, the photo is sent like any other. Switch it off under Settings › Photos › Meta glasses photos; photos you pick or share are still sent.
 - **No photo needed.** Describe a meal in words, such as "two eggs and toast with butter", in any language your AI reads; that sends your text and today's date. Or enter the numbers yourself: no AI, no key, and it works offline.
 - **Your day and your trend.** Today shows what you ate next to your typical day, which comes from your previous 7 days. History charts the last 30 days, and Body tracks your weight along with your waist, chest and hip. If you set a daily calorie goal, the daily summary notification compares your day with it.
@@ -204,6 +212,7 @@ Everything here is in the App Store version.
 - **The photo's own date.** A meal lands on the day its photo was taken, if that day is within the last 45 days. A photo from Saturday that you log on Monday lands on Saturday.
 - **Thumbnails that stay.** Each meal logged from a photo keeps a small thumbnail in the app, even after you delete the photo from your photo library.
 - **Photo Coverage.** A screen that lists recent photos, shows which were logged, and can retry the rest.
+- **Near-identical photos.** When Watch Camera Roll leaves out a near-copy of a meal's photo, **Edit meal** shows "+1 similar photo, not counted". If it was a second serving, **Log as a separate meal** logs it too. Photos you pick or share are never held back.
 
 **Your day and your trend**
 
@@ -251,7 +260,7 @@ The photos and text that the AI analyzes go to your AI provider, or to your own 
 
 - **iCloud Backup goes to your own iCloud Drive.** It is on by default, after a notice: nothing is uploaded until you answer it. It holds what an export holds, meal pictures included, and never your API keys or settings. Apple keeps it in your iCloud account, and the developer cannot see it. Turn it off under **Settings › Your Data**, and keep the copy or delete it.
 - **Photos travel without location.** The copy the app sends has no location or other hidden details (metadata).
-- **Watch Camera Roll sends every new photo while it is on.** That includes photos that are not food. On iPhone, Meta glasses photos are checked for food on the phone first, and one with no food in it is not sent.
+- **Watch Camera Roll sends every new photo while it is on.** That includes photos that are not food. On iPhone, Meta glasses photos are checked for food on the phone first, and one with no food in it is not sent. Of two near-identical photos taken within 3 minutes of each other, usually only one is sent.
 - **Restaurant nutrition has its own recipients.** It is off by default and asks permission on its own screen, which names who receives lookups.
 - **The app asks first.** Before it first sends anything to a provider, a dialog names the company and lists what is sent. When that list changes, the app asks again.
 - **You can stop it.** In Settings, **Stop Sharing** ends all sending to your current provider, including photos still waiting to be sent and its restaurant lookups, and turns Watch Camera Roll off.
@@ -263,7 +272,7 @@ The photos and text that the AI analyzes go to your AI provider, or to your own 
 This list covers the App Store version. Apart from Restaurant nutrition and iCloud Backup, the recipient is always the AI provider you chose, or your own server. Two of them pass the data on: OpenRouter sends it to the maker of the model you picked, and your own server sends it to the AI plan signed in on it.
 
 - **You log a photo:** a smaller copy of it, without its location or other metadata. With it go your dietary profile, if you wrote one, and a short summary of up to five other meals from that day (for a photo taken before 4 a.m., the day before's too).
-- **You turn on Watch Camera Roll:** the same, for every new photo in your photo library, food or not. Switching it on also sends recent photos, as far back as the **Backfill Lookback** setting says.
+- **You turn on Watch Camera Roll:** the same, for every new photo in your photo library, food or not; of two near-identical photos taken within 3 minutes of each other, usually only one is sent. Switching it on also sends recent photos, as far back as the **Backfill Lookback** setting says.
 - **Watch Camera Roll meets a Meta glasses photo:** the app recognizes photos that the Meta AI app saved to your library. On iPhone, Apple's built-in image classifier first checks each one for food, on the phone, and a photo with no food in it is not sent. If the check cannot run, the photo is sent like any other. On Android there is no such check. Switch **Meta glasses photos** off to stop logging these photos automatically.
 - **You log leftovers:** the leftover photo and the meal you picked.
 - **You describe a meal:** your text and today's date.
@@ -282,7 +291,7 @@ Export your data to a file at any time. The [privacy policy](docs/PRIVACY.md) ha
 
 ## Android
 
-Chopstats is not on Google Play. The newest Android version, 1.9.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.9.0) as an APK, the Android install file: `Chopstats-v1.9.0-b218-arm64-v8a.apk`, about 23 MB. This repository's release workflow built and signed it from the commit tagged `v1.9.0`. It is newer than the iPhone app in the App Store, which this page describes: in its Edit meal, calories and protein, carbs and fat move together, and with Watch Camera Roll on, two near-identical photos taken within 3 minutes of each other are usually logged as one meal.
+Chopstats is not on Google Play. The newest Android version, 1.9.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.9.0) as an APK, the Android install file: `Chopstats-v1.9.0-b218-arm64-v8a.apk`, about 23 MB. This repository's release workflow built and signed it from the commit tagged `v1.9.0`. It is the same version as the iPhone app in the App Store, which this page describes.
 
 - **arm64 phones only.** A phone with a 32-bit processor refuses it.
 - **You install it yourself.** Android asks you to allow installs from your browser or file manager. The app does not update itself: install the next APK from the Releases page when one comes out.
@@ -309,7 +318,7 @@ The preference for printed numbers is an [instruction to the AI](shared/prompts/
 
 Yes, with Watch Camera Roll on. It needs an API key, full access to your photos, and Background App Refresh switched on.
 
-On iPhone, iOS decides when the app may scan for new photos in the background, so a new photo is not always logged right away. If you swipe the app away, scanning stops until you open it again. Opening it catches up on the photos you took in between. If you allow notifications, one tells you when the app logged a meal in the background.
+On iPhone, iOS decides when the app may scan for new photos in the background, so a new photo is not always logged right away. Each background scan checks the photos you just took first. If you swipe the app away, scanning stops until you open it again. Opening it catches up on the photos you took in between. If **Settings › Photos › Background scan** says *Not scheduled*, iOS has no background scan scheduled for the app; the app asks again each time you open or leave it. If you allow notifications, one tells you when the app logged a meal in the background, and tapping it opens that meal.
 
 </details>
 
@@ -330,7 +339,7 @@ Something not working? Start with **Settings › AI Provider › Test This Provi
 
 ## For developers
 
-Chopstats is a Flutter app for iPhone and Android in `app/`, with an optional self-hosted Python server at the repository root. The App Store version, 1.8.0, was built from the tag [`v1.8.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.8.0), so you can check this page against the code that shipped. `main` may already be ahead of it.
+Chopstats is a Flutter app for iPhone and Android in `app/`, with an optional self-hosted Python server at the repository root. The App Store version, 1.9.0, was built from the tag [`v1.9.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.9.0), so you can check this page against the code that shipped. `main` may already be ahead of it.
 
 <p>
   <a href="https://apps.apple.com/app/id6828989410"><img src="https://img.shields.io/itunes/v/6828989410?label=version" width="96" alt="Current App Store version"></a>

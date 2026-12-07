@@ -1002,6 +1002,14 @@ step. Revisit if the app is ever published with a developer-run service.
   frequency is asked — Apple's definition names calorie tracking);
   everything else None/No (no web view, no user-generated content, chat or
   ads); do not tick *Made for Kids*. Expected result: **9+**, not 4+.
+  On 2026-12-06, for 1.9.0, **Shared Location** and **Dating and
+  Relationships** were answered **No**: the app never asks for the
+  device's location (with *Use photo location* on, an iPhone photo's own
+  location goes only to Apple Maps, for the restaurant search; the copy
+  of a photo sent to the AI has no GPS data), and it has no dating
+  feature. The other answers stayed, and so did the rating: 9+ on iOS 26
+  and later (12+ in Vietnam, 10+ in Brazil, All Ages in Korea), 4+ on
+  earlier iOS. These answers went live with 1.9.0.
 - **Export compliance**: answered by `ITSAppUsesNonExemptEncryption=false`;
   the version page asks nothing. (Apple notes exempt apps may still owe a
   yearly self-classification report to the US government; see Apple's
@@ -1255,8 +1263,11 @@ live next to the app in
    iPhone tag needed the next version bump first: pubspec is 1.9.0 since
    PR #129 (§ 6.6, *Pubspec and the versions the policy names*), so the
    iPhone's next tag from `main` was `v1.9.0`, pushed on 2026-12-06, which
-   built Android 1.9.0 too. A 1.6.x hotfix is tagged on its own branch
-   instead, and with 1.8.0 live it is moot (§ 6.6, *A 1.6.x hotfix*).
+   built Android 1.9.0 too. iPhone 1.9.0 (build 218) went live in the App
+   Store on 2026-12-07, released automatically when App Review approved
+   it. So `main`'s next iPhone tag needs the next version bump first. A
+   1.6.x hotfix is tagged on its own branch instead, and since 1.8.0 went
+   live it is moot (§ 6.6, *A 1.6.x hotfix*).
 
 **The owner's decisions (2026-11-20):**
 
@@ -1958,7 +1969,15 @@ release of Android 1.9.0, so the README's Android section moved to it
 The release's notes were replaced with 1.9.0's: what is new on Android
 and on iPhone, in English and Chinese, how to move from an older or
 differently signed Android build, and that a Google Play build, without
-Watch Camera Roll, is coming.
+Watch Camera Roll, is coming. The iOS build went to App Review through
+the App Store Connect API at 11:54 CST on 2026-12-06, with the review
+notes for 1.9.0 attached as a PDF (§ 4.4 has the age rating answers,
+saved that evening while it waited for review). It was in review at
+08:26 CST on 2026-12-07 and passed on that first submission, with no
+message or question. App Review approved that iOS build, so the App
+Store's 1.9.0 is build 218 (decision 4), and the notes' "App Store /
+TestFlight build 1.9.0 (218)" needs no edit. It went live on 2026-12-07,
+at 08:41 CST, released automatically on approval.
 
 **Pubspec and the versions the policy names.** The privacy policy dates
 changes by version ("From version X.Y.Z"), and every build opens it from
@@ -1982,11 +2001,13 @@ delegation, which made `main`'s next iPhone release 1.7.2. Then
 `version:` was `1.8.0+12` and `kAppVersion` `1.8.0` from PR #97 on,
 decided on 2026-11-24 by Claude on the owner's delegation, which made
 `main`'s next iPhone release 1.8.0. That release is out: iPhone 1.8.0
-(build 215) is in the App Store since 2026-11-30, so the next iPhone
+(build 215) went live in the App Store on 2026-11-30, so the next iPhone
 release from `main` needed the next bump. So `version:` is `1.9.0+13`
 and `kAppVersion` `1.9.0` since PR #129, decided on 2026-12-06 by Claude
-on the owner's delegation: the 1.9.0 bump is done, and it makes `main`'s
-next iPhone release 1.9.0 too.
+on the owner's delegation: the 1.9.0 bump is done, and it made `main`'s
+next iPhone release 1.9.0 too. That release is out: iPhone 1.9.0 (build
+218) is in the App Store since 2026-12-07, so the next iPhone release
+from `main` needs the next bump.
 The policy did not change for any of these bumps: its newest *From
 version* is still 1.7.1, below pubspec. The rule stays for later
 versions: when the policy dates a change from a version above pubspec's,
@@ -2130,6 +2151,9 @@ the screenshots:
 
 7. Upload the screenshots (at least 4 per language) from
    `app/android/store/screenshots/en-US/` and `zh-CN/`, in file order.
+   Their shot list, `app/android/store/screenshots/SHOTS.md`, says which
+   version they show (1.9.0 since PR #132) and how to take them again
+   when a release changes the screens.
 8. Before the run: `version:` in `app/pubspec.yaml` must not be below the
    newest *From version X.Y.Z* in `docs/PRIVACY.md` (pubspec is 1.9.0
    since PR #129; the policy's newest is 1.7.1). If it is, bump
@@ -2213,12 +2237,15 @@ starts allowing Android and Google Play):
    backup and device transfer leave out". <!-- gated: release_decisions_test (the FlutterSecureStorage exclusions in res/xml) -->
 5. **Troubleshooting › Watch Camera Roll misses photos:** add that the
    Google Play version has no Watch Camera Roll.
-6. **Your data:** under **Export Data…**, add "on Android, **Save to
+6. **Troubleshooting › Two photos became one meal:** add "(iPhone; not
+   in the Google Play version)", as step 3 does for Watch Camera Roll:
+   only Watch Camera Roll holds back a near-copy.
+7. **Your data:** under **Export Data…**, add "on Android, **Save to
    Device…** saves the file to a folder you pick"; under Delete
    everything, add that on Android uninstalling removes the API keys too
    (unlike the iOS Keychain), and that Android may offer to keep the
    app's data.
-7. **Contact:** keep GitHub issues; add "or the developer email shown on
+8. **Contact:** keep GitHub issues; add "or the developer email shown on
    Chopstats' Google Play page".
 
 Check every label against `app_en.arb` on the day; the zh labels are for
@@ -2235,6 +2262,10 @@ the README, not this page.
   before the first submission (choosing "All countries" selects it). The app
   itself is unaffected: a mainland user with a non-China Apple ID installs
   normally, and the Qwen / Doubao / GLM providers work without a VPN.
+  App Store Connect's notices for apps on the China mainland storefront
+  (a declaration for AI-generated content services and a Security
+  Assessment, to be done by 2027-01-31) do not apply: China mainland has
+  been left out since launch, for want of an ICP filing.
 - **Google Play** is not available in mainland China at all; the friends
   there stay on the GitHub Release APK (§ 6.6).
 
@@ -2468,8 +2499,9 @@ health information in iCloud". It sits in 5.1.3 (*Health and Health
 Research*); Chopstats uses no HealthKit, and the review notes say so
 (§ 4.4). 1.8.0 (build 215), the first App Store version with iCloud
 Backup, passed App Review on 2026-11-30 with no question about
-5.1.3(ii), and iCloud Backup shipped on by default. What was found on
-2026-11-25, before that review (Apple's pages and archives, the
+5.1.3(ii), and iCloud Backup shipped on by default; 1.9.0 (build 218)
+passed on 2026-12-07 with no question either. What was found on
+2026-11-25, before the 1.8.0 review (Apple's pages and archives, the
 developer forums, App Store listings):
 
 - The literal rule reaches Chopstats. Since the 2016 rewrite the sentence
@@ -2541,10 +2573,11 @@ last one it saw. So:
 - give every device test build a higher number than the last one on that
   phone: `flutter build ios --config-only --build-number 107` (then 108,
   109 …) before the register-and-build recipe; stay within **107–199**
-  (1.6.0 was build 106, and CI starts at 201 now). The App Store's 1.8.0
-  is build 215, above that range: a phone that has had it has already
-  seen a higher number than any device test build, which matters only
-  if the `NSUbiquitousContainers` block changes (next item);
+  (1.6.0 was build 106, and CI starts at 201 now). The App Store's 1.9.0
+  is build 218 (1.8.0 was 215), above that range: a phone that has had
+  either has already seen a higher number than any device test build,
+  which matters only if the `NSUbiquitousContainers` block changes (next
+  item);
 - do not change the `NSUbiquitousContainers` block after the first device
   test (a changed name may not show until the next higher build);
 - the folder appears in iCloud Drive only after the app has written a
@@ -2616,10 +2649,19 @@ the page has it since. That is iCloud Backup (in the intro, as a bullet
 after *Export* and under *Delete everything*), the meal pictures in an
 export and **Choose File…** for an import, **Remove this key** for an
 upload key *Saved without its server address*, and *Correct with a note*,
-with how to remove a note. `app/test/ui/copy_consistency_test.dart`
-checks that the page names these controls as `app_en.arb` spells them,
-that its export list names every table an export holds, and that its
-iCloud Backup bullet says the backup copies everything an export holds.
+with how to remove a note. For 1.9.0, live since 2026-12-07, the page
+also says how **Edit meal** moves the calories and the protein, carbs and
+fat together; that of two photos that look the same and were taken
+within 3 minutes of each other, Watch Camera Roll normally sends only one
+(*Two photos became one meal*, with **Log as a separate meal** and
+**Skip near-copy photos**); and, under *Watch Camera Roll misses
+photos*, that each background scan checks the photos just taken first,
+and what **Background scan** reading *Not scheduled*, Today's count of
+photos not checked yet with **Retry**, and *Recent background scans*
+mean. `app/test/ui/copy_consistency_test.dart` checks that the page names
+these controls as `app_en.arb` spells them, that its export list names
+every table an export holds, and that its iCloud Backup bullet says the
+backup copies everything an export holds.
 
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides

@@ -14,9 +14,9 @@
 ///   iPhone always loses the meals;
 /// - the support page (docs/SUPPORT.md, the store listings' support URL)
 ///   describes the App Store version: since 1.8.0 it names that version's
-///   controls as the app does and says a backup holds what an export does,
-///   and docs/RELEASING.md § 12 names the README's and the slides' release
-///   lists by their headings.
+///   controls as the app does (1.9.0's too since 2026-12-07) and says a
+///   backup holds what an export does, and docs/RELEASING.md § 12 names the
+///   README's and the slides' release lists by their headings.
 library;
 
 import 'dart:convert';
@@ -335,6 +335,47 @@ void main() {
       expect(support, contains('*Saved without its server address*'));
       expect(support, contains('Uninstalling does not delete it'));
       expect(support, contains('iCloud Drive › Chopstats'));
+    });
+
+    // iPhone 1.9.0 went live on 2026-12-07, and the page took what it
+    // added that a user may ask about: Edit meal's calories and protein,
+    // carbs and fat that move together, near-copy photos sent once (and
+    // how to log one anyway or turn the rule off), the background scan
+    // that checks the photos just taken first, its Not scheduled, Today's
+    // count of photos not checked, with Retry, and the test page's Recent
+    // background scans.
+    test("names 1.9.0's controls as the app does", () {
+      for (final label in [
+        en.settingsRowSkipNearCopies,
+        en.editorSimilarLogSeparately,
+        en.editorSimilarPhotos(1),
+        en.settingsRowBackgroundScan,
+        en.backgroundScanNotScheduled,
+        en.retry,
+        en.diagBgRunsTitle,
+        en.testProvider,
+        en.settingsRowCoverage,
+        en.settingsRowWatch,
+        en.editorTitleEdit,
+      ]) {
+        expect(support, contains(label), reason: label);
+      }
+      // The paths to them, as the page writes them: "Photos" alone is on
+      // the page anyway (iOS Settings › Privacy & Security › Photos).
+      for (final path in [
+        'Settings › ${en.settingsSectionPhotos} › '
+            '**${en.settingsRowSkipNearCopies}**',
+        'Settings › ${en.settingsSectionPhotos} › '
+            '**${en.settingsRowBackgroundScan}** reads '
+            '*${en.backgroundScanNotScheduled}*',
+        '**${en.testProvider}** › *${en.diagBgRunsTitle}*',
+      ]) {
+        expect(support, contains(path), reason: path);
+      }
+      expect(support, contains('4 kcal for each gram of protein or carbs, 9 '
+          'for each gram of fat'));
+      expect(support, contains('within 3 minutes of each other'));
+      expect(support, contains('checks the photos you just took first'));
     });
 
     // Review r171, second pass: § 12's iCloud Backup bullet said the backup
