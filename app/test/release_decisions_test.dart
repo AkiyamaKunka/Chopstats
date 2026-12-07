@@ -298,7 +298,9 @@ const _kAndroidReleases = [
 /// main at 1.9.0+13 (the merge of PR #129) for both phones, and the newest
 /// GitHub release with an Android APK, so § 6.3's first Play upload is run
 /// 18's bundle since, and the READMEs' Android section names it
-/// (_kAndroidVersions). Its iOS build, 1.9.0 (218), went to TestFlight.
+/// (_kAndroidVersions). Its iOS build, 1.9.0 (218), went to TestFlight,
+/// and App Review approved it: the App Store's 1.9.0 is that build, 218
+/// (_kIphoneReleases).
 const _kTagReleases = [
   (version: '1.8.0', build: 215, day: '2026-11-27', plus: 12, sha: '7493b009'),
   (version: '1.9.0', build: 218, day: '2026-12-06', plus: 13, sha: '73176bde'),
@@ -365,14 +367,18 @@ const _kVersionBumps = {'1.7.1': 77, '1.7.2': 93, '1.8.0': 97, '1.9.0': 129};
 /// (in the repo's local time). 1.8.0 (build 215, from the tag v1.8.0's
 /// run 15) was released automatically on approval, at 13:47 CST on
 /// 2026-11-30 (19:47Z). 1.6.0 (build 106) was the App Store version before
-/// it, and the iPhone skipped 1.7.0, 1.7.1 and 1.7.2.
+/// it, and the iPhone skipped 1.7.0, 1.7.1 and 1.7.2. 1.9.0 (build 218,
+/// from the tag v1.9.0's run 18) was released automatically on approval
+/// too, at 08:41 CST on 2026-12-07 (14:41Z).
 const _kIphoneReleases = [
   (version: '1.8.0', build: 215, day: '2026-11-30'),
+  (version: '1.9.0', build: 218, day: '2026-12-07'),
 ];
 
 /// The iPhone version in the App Store, which the READMEs and
-/// docs/SUPPORT.md describe: the newest of _kIphoneReleases, 1.8.0 since
-/// its release day, when the docs PR that says so merged.
+/// docs/SUPPORT.md describe: the newest of _kIphoneReleases, from its
+/// release day, when the docs PR that says so merged (1.8.0 on 2026-11-30,
+/// 1.9.0 on 2026-12-07).
 final _kAppStoreVersion = _kIphoneReleases.last.version;
 
 /// "a", "a and b", "a, b and c".
@@ -384,7 +390,8 @@ String _andList(List<String> items) => items.length == 1
 /// iPhone version, pubspec's [version], that never reached the App Store.
 /// One that holds pubspec's own version is not skipped: main's next iPhone
 /// tag is that version until the next bump. Nor is one the App Store has
-/// (1.8.0 since 2026-11-30), after the next bump too.
+/// had (1.8.0 since 2026-11-30, 1.9.0 since 2026-12-07), after the next
+/// bump too.
 List<String> _iphoneSkipped(String version) => [
       for (final r in _kAndroidReleases)
         if (_compareVersions(r.version, version) < 0 &&
@@ -1759,10 +1766,10 @@ void main() {
               ? "the iPhone's next tag from `main` is `v$version`"
               : "the iPhone's next tag from `main` was `v$version`, pushed "
                   'on ${tagged.single.day}'));
-      // Release day (2026-11-30): once the App Store has pubspec's version,
-      // decision 4 says which build went live and when, in a sentence of
-      // its own (the tag's dates stay the tag's), and that main's next
-      // iPhone tag needs the next bump.
+      // Release day (2026-11-30 for 1.8.0, 2026-12-07 for 1.9.0): once the
+      // App Store has pubspec's version, decision 4 says which build went
+      // live and when, in a sentence of its own (the tag's dates stay the
+      // tag's), and that main's next iPhone tag needs the next bump.
       final live = [
         for (final i in _kIphoneReleases)
           if (i.version == version) i,
@@ -1933,8 +1940,9 @@ void main() {
       // whether or not a GitHub release holds pubspec's version (one did at
       // #93 and at #95 alike). No test held it, at 1.7.2 or at 1.8.0
       // (review of #97). Once that release is in the App Store (1.8.0 since
-      // 2026-11-30), the record says it made that release, which is out,
-      // and that the next iPhone release needs the next bump.
+      // 2026-11-30, 1.9.0 since 2026-12-07), the record says it made that
+      // release, which is out, and that the next iPhone release needs the
+      // next bump.
       final inStore = [
         for (final i in _kIphoneReleases)
           if (i.version == version) i,
@@ -1962,7 +1970,9 @@ void main() {
       // skipped before it, and that its APK is the same Android app as the
       // android-v* release of its version, with notes that say so. v1.9.0's
       // (2026-12-06) says that no Android-only release of 1.9.0 went first,
-      // so it is that version's first release.
+      // so it is that version's first release. Once App Review approved a
+      // tag's iOS build (v1.8.0's, live on 2026-11-30; v1.9.0's, live on
+      // 2026-12-07), its record says the App Store has that build.
       expect(s6, isNot(contains('Later, when the iPhone version is ready')));
       for (final t in _kTagReleases) {
         final run = t.build - 200;
@@ -1975,7 +1985,7 @@ void main() {
         ];
         expect(same.length, _rebuilt(t.version, t.build) ? 1 : 0,
             reason: 'v${t.version}');
-        for (final fact in [
+        for (final Pattern fact in [
           'Its run, Release run $run, built both lanes as build ${t.build} '
               '(`BUILD_NUMBER_OFFSET` 200 + run $run).',
           'The iOS job uploaded ${t.version} (${t.build}) to TestFlight',
@@ -1983,6 +1993,10 @@ void main() {
               'that APK, `Chopstats-v${t.version}-b${t.build}-arm64-v8a.apk`',
           "and it became the repository's Latest release in place of "
               '`${before.tag}`.',
+          for (final i in _kIphoneReleases)
+            if (i.version == t.version && i.build == t.build)
+              "App Review approved that iOS build, so the App Store's "
+                  '${t.version} is build ${t.build} (decision 4)',
           for (final android in same) ...[
             '**The iPhone tag `v${t.version}` (${t.day}).** `main` was tagged '
                 "as usual with pubspec's version, `v${t.version}`, at "
@@ -1996,18 +2010,22 @@ void main() {
                 'built again with build number ${t.build}.',
           ],
           if (same.isEmpty) ...[
-            '**The tag `v${t.version}` (${t.day}).** `main` was tagged as '
-                "usual with pubspec's version, `v${t.version}`, at "
-                '`${t.sha}` (the merge of PR #${_kVersionBumps[t.version]}), '
-                'for the iPhone and Android together: no Android-only '
-                'release of ${t.version} went first, so the exception above '
-                'was not needed.',
+            // The tagged commit by its sha, and what that commit is, if
+            // the record says (v1.9.0's: "(the merge of PR #129)", its
+            // bump; a later tag need not be on its bump's merge).
+            RegExp(RegExp.escape('**The tag `v${t.version}` (${t.day}).** '
+                    "`main` was tagged as usual with pubspec's version, "
+                    '`v${t.version}`, at `${t.sha}`') +
+                r'(?: \([^()]*\))?' +
+                RegExp.escape(', for the iPhone and Android together: no '
+                    'Android-only release of ${t.version} went first, so the '
+                    'exception above was not needed.')),
             'It is the first release of Android ${t.version}, so the '
                 "README's Android section moved to it (step 5 above), and "
                 "§ 6.3's first Play upload became its run's bundle.",
           ],
         ]) {
-          expect(s6, contains(fact), reason: fact);
+          expect(s6, contains(fact), reason: '$fact');
         }
       }
       // The exception's terms outlive the 1.8.0 record (review of
@@ -2189,7 +2207,11 @@ void main() {
     // (run 18) went out on 2026-12-06 (pushed at 11:38 CST, 17:38Z; its
     // release published 11:46 CST, 17:46Z): every dated mention of it gives
     // that day, and the sentences that still had v1.9.0 to come, or run 15
-    // as § 6.3's run, are gone.
+    // as § 6.3's run, are gone. iPhone 1.9.0 (build 218) went live on
+    // 2026-12-07 (08:41 CST, 14:41Z): every sentence that names its build
+    // with a date gives that day, and those that had the 1.9.0 bump still
+    // making main's next iPhone release, or 1.8.0 as the live version, are
+    // gone.
     test('android-v1.7.0 is dated 2026-11-19, android-v1.7.1 2026-11-22, '
         'android-v1.7.2 2026-11-24, android-v1.8.0 2026-11-25, each with its '
         'build, v1.8.0 2026-11-27 and v1.9.0 2026-12-06, and each bump by its '
@@ -2287,7 +2309,8 @@ void main() {
       // App Store had it (2026-11-30) is in a sentence of its own, pinned
       // in the § 6 test above and dated just above. Since the 1.9.0 bump
       // (PR #129), the next tag was v1.9.0, pushed on 2026-12-06, which
-      // built Android 1.9.0 too.
+      // built Android 1.9.0 too; the day the App Store had 1.9.0
+      // (2026-12-07) is in a sentence of its own as well.
       expect(
           flat,
           contains('pubspec was 1.8.0 from PR #97 until PR #129, so the '
@@ -2411,6 +2434,10 @@ void main() {
         '(116 or more: run 15 built',
         'number the APK above 215',
         'over 1.7.x or 1.8.0 (schema 4)',
+        // Made stale by iPhone 1.9.0 in the App Store (2026-12-07).
+        "it makes `main`'s next iPhone release 1.9.0 too",
+        'with 1.8.0 live it is moot',
+        "The App Store's 1.8.0 is build 215, above that range",
       ]) {
         expect(flat, isNot(contains(stale)), reason: stale);
       }
@@ -2603,8 +2630,8 @@ void main() {
     // of the newest Android version. So § 6.3's first upload is run 18's
     // (artifact android-1.9.0-218, release 1.9.0 (218)), the store pack
     // says 1.9.0 since v1.9.0 went out, and the READMEs' Android section
-    // names v1.9.0, its APK and its size, newer than the App Store's 1.8.0
-    // until iPhone 1.9.0 is live.
+    // names v1.9.0, its APK and its size: newer than the App Store's 1.8.0
+    // until iPhone 1.9.0 went live on 2026-12-07, the same version since.
     test("the first Play upload is the newest Android release's bundle, "
         "1.9.0's since v1.9.0 went out, and nothing says a later version is "
         'out', () {
@@ -2861,12 +2888,13 @@ void main() {
       // has it, so the feature moved into What else it does, Coming next
       // (which listed nothing else) went, the sentence and its link went
       // with them, and README.md's maintainer note 5 no longer keeps their
-      // rule. While the newest Android version is the App Store version,
-      // the section calls it the same version, not a newer one, and once
-      // it is newer (1.9.0 from 2026-12-06, until iPhone 1.9.0 is live) it
-      // says so, not that it is the same; and it names iCloud Backup among
-      // the things Android lacks, now that the page describes it. A link
-      // to Coming next needs the section.
+      // rule. While the newest Android version is the App Store version
+      // (1.8.0 until 2026-12-06, 1.9.0 since iPhone 1.9.0 went live on
+      // 2026-12-07), the section calls it the same version, not a newer
+      // one, and while it is newer (1.9.0 on 2026-12-06) it says so, not
+      // that it is the same; and it names iCloud Backup among the things
+      // Android lacks, now that the page describes it. A link to Coming
+      // next needs the section.
       for (final (path, text, sentence, anchor, heading, same, newer, backup)
           in [
         (
@@ -2932,8 +2960,9 @@ void main() {
       // 2026-11-25, nothing said 1.8.0 was; until 2026-12-06, nothing said
       // 1.9.0 was): every build number, date, APK name, "went out" or
       // release link these pages give a version belongs to a release out,
-      // with that release's build, and an android-v* release link names
-      // the newest android-v* release. An APK name may also be a v* tag's
+      // with that release's build, and a release link, android-v* or v*,
+      // names the newest Android version's release (v1.9.0 since
+      // 2026-12-06, _kAndroidVersions). An APK name may also be a v* tag's
       // release's (v1.8.0's Chopstats-v1.8.0-b215-arm64-v8a.apk, the same
       // Android app as android-v1.8.0's b213, since 2026-11-27; v1.9.0's
       // Chopstats-v1.9.0-b218-arm64-v8a.apk since 2026-12-06).

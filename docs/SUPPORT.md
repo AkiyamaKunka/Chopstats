@@ -13,12 +13,18 @@ iCloud Drive). Privacy details are in the [privacy policy](PRIVACY.md).
   (*Describe a meal*), or by typing the numbers yourself.
 - **Watch Camera Roll** (Settings, optional): new food photos are logged
   for you. Every new photo, including ones that are not food, is sent to
-  your AI provider so it can tell whether it is a meal.
-- **Fix anything**: open a meal to edit its items and numbers, or, under
-  **Correct with a note**, tell your AI what was different (such as "only
-  half the rice") and tap **Correct with AI**; the answer fills in the
-  numbers, and nothing is saved until you tap **Save**. Or use *Fix or
-  delete a meal* and type something like "the noodles were roast duck rice".
+  your AI provider so it can tell whether it is a meal. When two photos
+  taken within 3 minutes of each other look the same, normally only one
+  is sent, so the meal is logged once.
+- **Fix anything**: open a meal to edit its items and numbers. In
+  **Edit meal**, change the calories and the protein, carbs and fat follow
+  in proportion; change the protein, carbs or fat and the calories move
+  with it (4 kcal for each gram of protein or carbs, 9 for each gram of
+  fat). Or, under **Correct with a note**, tell your AI what was different
+  (such as "only half the rice") and tap **Correct with AI**; the answer
+  fills in the numbers, and nothing is saved until you tap **Save**. Or
+  use *Fix or delete a meal* and type something like "the noodles were
+  roast duck rice".
 - **Leftovers**: photograph what is left and the meal shrinks to what you
   ate.
 - Today, a 30-day history, weight and body measurements, and an optional
@@ -78,8 +84,21 @@ people who run the open-source server from the app's GitHub repository
   Settings › Privacy & Security › Photos › Chopstats › *Full Access*) and
   Background App Refresh (iOS Settings › General › Background App
   Refresh). iOS decides when background scans run; opening Chopstats
-  catches up. Settings › **Photo Coverage** shows which recent photos were
+  catches up, and Today shows the photos it is checking. When Settings ›
+  Photos › **Background scan** reads *Not scheduled*, iOS has no
+  background scan scheduled for Chopstats: the app asks again each time
+  you open or leave it, and until then new photos are logged when you
+  open it. Photos that a network or service problem left unchecked are
+  counted on Today, with **Retry**. Settings › AI Provider › **Test This
+  Provider** › *Recent background scans* says why a scan left photos for
+  later. Settings › **Photo Coverage** shows which recent photos were
   logged and can retry the rest.
+- **Two photos became one meal.** With Watch Camera Roll on, a photo that
+  looks the same as one taken within 3 minutes of it is normally not
+  sent. Open that meal: **Edit meal** shows *+1 similar photo, not
+  counted*, and **Log as a separate meal** logs it too, for a real second
+  serving. Settings › Photos › **Skip near-copy photos** turns this off.
+  Photos you pick or share are never held back.
 - **A number looks wrong.** Open the meal and edit it, or use *Fix or
   delete a meal*.
 

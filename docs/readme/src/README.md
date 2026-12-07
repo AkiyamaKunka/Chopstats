@@ -113,17 +113,23 @@ Since 2026-11-13 the README shows only `01-hero`, `02-how`, `03-control` and
 `09-glasses` matter only if one of those slides goes back on the page.
 
 - `01-hero`, `02-how`, `03-control` and `10-privacy` (in both languages)
-  and the social preview (English only) show 1.8.0, the App Store
-  version, in its native iOS look: the Today screen's large title and
-  meal cards (`01-hero`, `02-how`, the social preview), Edit meal
-  (`02-how`, `03-control`) and the Settings rows that `10-privacy` crops,
-  shot as described under Screenshots. Neither the tab bar nor the
-  **+ Log** button is in frame. The four slides' footer says
-  "Version 1.8 · demo data" (`deck.json`'s default `note`, and
-  `01-hero`'s own `cnote`); the social preview's says "Demo data", and
-  the README's hero caption names 1.8. When an App Store version changes
-  the look, all five need new captures, and the four footers and the
-  caption the new version.
+  and the social preview (English only) show 1.8.0 in its native iOS
+  look: the Today screen's large title and meal cards (`01-hero`,
+  `02-how`, the social preview), Edit meal (`02-how`, `03-control`) and
+  the Settings rows that `10-privacy` crops, shot as described under
+  Screenshots. Neither the tab bar nor the **+ Log** button is in frame.
+  The four slides' footer says "Version 1.8 · demo data" (`deck.json`'s
+  default `note`, and `01-hero`'s own `cnote`); the social preview's says
+  "Demo data", and the README's hero caption names 1.8. When an App Store
+  version changes the look, all five need new captures, and the four
+  footers and the caption the new version. 1.9.0, the App Store version
+  since 2026-12-07, changed only Edit meal of what they show: each food
+  takes one line, and the legend under the color bar gives percentages
+  only. Today and the Settings rows look the same in 1.9.0 (its new
+  photo-check row on Today shows only while photos are being checked).
+  Until the slides are shot again, the hero caption in both READMEs keeps
+  1.8 and says Edit meal looks different in 1.9 (README.md's maintainer
+  notes, *Lines tied to a release*).
 - iCloud Backup (on by default in 1.8.0, after a notice) copies the log to
   the user's own iCloud Drive, so no slide says the log stays on the
   phone. `01-hero`'s chip says "Developer never sees your log"
@@ -137,10 +143,10 @@ Since 2026-11-13 the README shows only `01-hero`, `02-how`, `03-control` and
   docs/PRIVACY.md (*What is sent, and to whom*, *iCloud Backup*): check
   them again when a release changes what leaves the phone.
 - The other slides in `deck.json` are off the page and their rendered
-  JPEGs still show 1.6.0. Before one comes back it needs 1.8.0 captures
-  (its screen names are listed under Screenshots) and, where it sets its
-  own `note` (`04-trend`, `09-glasses`, `11-cost`), a footer naming the
-  version it shows.
+  JPEGs still show 1.6.0. Before one comes back it needs captures of the
+  App Store version (its screen names are listed under Screenshots) and,
+  where it sets its own `note` (`04-trend`, `09-glasses`, `11-cost`), a
+  footer naming the version it shows.
 - `06-usual`, `07-restaurant` and `09-glasses` carry the "New in 1.6" pill,
   which goes if one of them comes back: 1.6 is no longer the newest
   version.

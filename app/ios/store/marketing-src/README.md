@@ -2,16 +2,18 @@
 
 Seven captioned, slide-style screenshots per language for the App Store page of
 Chopstats · 筷拍, built from real **1.8.0** screens (demo data); frame `02`
-shows the coming 1.9.0's Edit meal (re-shot on 2026-12-06, see "Frame 02").
+shows 1.9.0's Edit meal (re-shot on 2026-12-06, see "Frame 02").
 The rendered PNGs live in `../screenshots-marketing/en-US/` and
 `../screenshots-marketing/zh-Hans/`.
 The plain screenshots in `../screenshots/` show 1.6.0 (the set of the 1.6.0
-listing, the App Store version until 2026-11-30) and are not for 1.8.0.
+listing, the App Store version until 2026-11-30) and are not for 1.8.0 or
+later.
 
 This set shows **1.8.0** (the native iOS design; the iPhone skips 1.7.0,
-1.7.1 and 1.7.2). It replaces the 1.6 set, which matched only the 1.6 look
-(1.6.0, 1.6.1): App Review guideline 2.3 wants screenshots that match the
-current version, so a release with a new look needs new captures first.
+1.7.1 and 1.7.2). Its frame `02` shows 1.9.0, and the other six match 1.9.0
+too (see "Frame 02"). It replaces the 1.6 set, which matched only the 1.6
+look (1.6.0, 1.6.1): App Review guideline 2.3 wants screenshots that match
+the current version, so a release with a new look needs new captures first.
 
 This set is on the store. On the owner's OK (2026-11-12) the 1.6 set's en-US
 frames had gone to App Store version **1.6.1** through the App Store Connect
@@ -20,11 +22,12 @@ copies (1206×2622). That draft was renamed 1.8.0, and on the owner's OK
 (2026-11-27) both 1.6-look sets were deleted and replaced, through the same
 API, with this folder's renders: `../screenshots-marketing/en-US/` (6.9-inch)
 and `../screenshots-marketing-medium/en-US/` (6.3-inch, made the `--medium`
-way from the same PNGs). 1.8.0 went live with them on 2026-11-30: the App
-Store page shows the seven frames below, frame `02` as it was before its 1.9.0
-re-shoot (the re-shot one is not uploaded). The listing has only the en-US
-locale, so the zh-Hans set is not on the store. Upload only with the owner's
-OK.
+way from the same PNGs). 1.8.0 went live with them on 2026-11-30, frame `02`
+as it was before its 1.9.0 re-shoot. For 1.9.0 the re-shot frame `02` of
+PR #130 took the old one's place, and 1.9.0 went live with that set on
+2026-12-07: the App Store page shows the seven frames below. The listing has
+only the en-US locale, so the zh-Hans set is not on the store. Upload only
+with the owner's OK.
 
 ## The frames
 
@@ -125,21 +128,23 @@ the recipient ("Claude (server)"), so the frame shows two slices of the same
 state, without the footer, and frame 03 can show Gemini. Nothing was saved:
 Undo, then Discard, so the demo data stays as imported.
 
-Re-shot on 2026-12-06 on `main` at f6ee3630 (the coming 1.9.0; its pubspec
-still said 1.8.0+12). 1.9.0's Edit meal gives each item one line, its name and
-kcal (the arrow at its end opens protein, carbs, fat and Remove), and the
-legend under the color bar gives percentages only; the 1.8.0 capture showed
-each item's kcal, P, C and F boxes with a ×, and grams in the legend. The
-first slice now starts at Totals, so the grams are still on screen, and both
-items are closed, as the answer leaves them. In Chinese the card's rice line
-now wraps before 「130 千卡」, never inside 千卡 (the 1.8.0 capture split it).
-The English capture used a one-meal English copy of the curry meal, imported
-for the shot and deleted after it; the Chinese one is the demo data's meal,
-left unsaved. The other six frames are 1.8.0 captures and still match 1.9.0
-(checked on 2026-12-06): Today's new photo-check row shows only while the
-automatic photo scan has photos to check (Watch Camera Roll is off in the demo
-setup), Settings › Photos' new switch is below frame 03's crop, Edit meal is on
-none of them, and no Chinese number on them is split from its unit.
+Re-shot on 2026-12-06 on `main` at f6ee3630 (1.9.0's Edit meal, before the
+1.9.0 bump: its pubspec still said 1.8.0+12), for the 1.9.0 listing, which
+went live with it on 2026-12-07. 1.9.0's Edit meal gives each item one
+line, its name and kcal (the arrow at its end opens protein, carbs, fat and
+Remove), and the legend under the color bar gives percentages only; the
+1.8.0 capture showed each item's kcal, P, C and F boxes with a ×, and grams
+in the legend. The first slice now starts at Totals, so the grams are still
+on screen, and both items are closed, as the answer leaves them. In Chinese
+the card's rice line now wraps before 「130 千卡」, never inside 千卡 (the
+1.8.0 capture split it). The English capture used a one-meal English copy of
+the curry meal, imported for the shot and deleted after it; the Chinese one
+is the demo data's meal, left unsaved. The other six frames are 1.8.0
+captures and still match 1.9.0 (checked on 2026-12-06): Today's new
+photo-check row shows only while the automatic photo scan has photos to
+check (Watch Camera Roll is off in the demo setup), Settings › Photos' new
+switch is below frame 03's crop, Edit meal is on none of them, and no
+Chinese number on them is split from its unit.
 
 ## Privacy frame
 
