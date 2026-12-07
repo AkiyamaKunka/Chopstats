@@ -24,10 +24,11 @@ API, with this folder's renders: `../screenshots-marketing/en-US/` (6.9-inch)
 and `../screenshots-marketing-medium/en-US/` (6.3-inch, made the `--medium`
 way from the same PNGs). 1.8.0 went live with them on 2026-11-30, frame `02`
 as it was before its 1.9.0 re-shoot. For 1.9.0 the re-shot frame `02` of
-PR #130 took the old one's place, and 1.9.0 went live with that set on
-2026-12-07: the App Store page shows the seven frames below. The listing has
-only the en-US locale, so the zh-Hans set is not on the store. Upload only
-with the owner's OK.
+PR #130 took the old one's place in both size classes (6.9-inch and
+6.3-inch) on 2026-12-06, through the same API, and 1.9.0 went live with
+that set on 2026-12-07: the App Store page shows the seven frames below.
+The listing has only the en-US locale, so the zh-Hans set is not on the
+store. Upload only with the owner's OK.
 
 ## The frames
 
@@ -100,10 +101,11 @@ platforms or stores (2.3.10); no third-party logos (5.2.1); no Apple device
 art: the app sits in plain rounded "screen cards", no bezels, no Dynamic
 Island, no buttons; status bars are cropped out.
 
-Copy: only claims the 1.8.0 build and `docs/PRIVACY.md` back up. Never in
-added text: free / no subscription / in-app purchase / any price; best, #1,
-first, only (as a ranking), unique; accurate, precise, instant, in seconds;
-ratings, reviews, user counts, awards, press; Android, APK, Google Play,
+Copy: only claims the build the listing carries (1.9.0 since 2026-12-07)
+and `docs/PRIVACY.md` back up. Never in added text: free / no
+subscription / in-app purchase / any price; best, #1, first, only (as a
+ranking), unique; accurate, precise, instant, in seconds; ratings,
+reviews, user counts, awards, press; Android, APK, Google Play,
 GitHub, any URL; "Data Not Collected", "nothing leaves your phone", offline,
 encrypted; Meta or glasses; Apple Health, Watch, widgets, barcode; weight-loss
 promises; iPhone, iCloud (the backup is "your own cloud drive" in added text;

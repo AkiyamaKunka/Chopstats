@@ -1971,11 +1971,13 @@ and on iPhone, in English and Chinese, how to move from an older or
 differently signed Android build, and that a Google Play build, without
 Watch Camera Roll, is coming. The iOS build went to App Review through
 the App Store Connect API at 11:54 CST on 2026-12-06, with the review
-notes for 1.9.0 attached as a PDF (§ 4.4 has the age rating answers it
-went with), and was approved the first time, with no message or
-question. App Review approved that iOS build, so the App Store's 1.9.0
-is build 218 (decision 4): iPhone 1.9.0 (build 218) went live in the App
-Store on 2026-12-07, at 08:41 CST, released automatically on approval.
+notes for 1.9.0 attached as a PDF (§ 4.4 has the age rating answers,
+saved that evening while it waited for review). It was in review at
+08:26 CST on 2026-12-07 and passed on that first submission, with no
+message or question. App Review approved that iOS build, so the App
+Store's 1.9.0 is build 218 (decision 4), and the notes' "App Store /
+TestFlight build 1.9.0 (218)" needs no edit. It went live on 2026-12-07,
+at 08:41 CST, released automatically on approval.
 
 **Pubspec and the versions the policy names.** The privacy policy dates
 changes by version ("From version X.Y.Z"), and every build opens it from
@@ -2235,12 +2237,15 @@ starts allowing Android and Google Play):
    backup and device transfer leave out". <!-- gated: release_decisions_test (the FlutterSecureStorage exclusions in res/xml) -->
 5. **Troubleshooting › Watch Camera Roll misses photos:** add that the
    Google Play version has no Watch Camera Roll.
-6. **Your data:** under **Export Data…**, add "on Android, **Save to
+6. **Troubleshooting › Two photos became one meal:** add "(iPhone; not
+   in the Google Play version)", as step 3 does for Watch Camera Roll:
+   only Watch Camera Roll holds back a near-copy.
+7. **Your data:** under **Export Data…**, add "on Android, **Save to
    Device…** saves the file to a folder you pick"; under Delete
    everything, add that on Android uninstalling removes the API keys too
    (unlike the iOS Keychain), and that Android may offer to keep the
    app's data.
-7. **Contact:** keep GitHub issues; add "or the developer email shown on
+8. **Contact:** keep GitHub issues; add "or the developer email shown on
    Chopstats' Google Play page".
 
 Check every label against `app_en.arb` on the day; the zh labels are for
@@ -2650,7 +2655,8 @@ fat together; that of two photos that look the same and were taken
 within 3 minutes of each other, Watch Camera Roll normally sends only one
 (*Two photos became one meal*, with **Log as a separate meal** and
 **Skip near-copy photos**); and, under *Watch Camera Roll misses
-photos*, what **Background scan** › *Not scheduled*, Today's count of
+photos*, that each background scan checks the photos just taken first,
+and what **Background scan** reading *Not scheduled*, Today's count of
 photos not checked yet with **Retry**, and *Recent background scans*
 mean. `app/test/ui/copy_consistency_test.dart` checks that the page names
 these controls as `app_en.arb` spells them, that its export list names

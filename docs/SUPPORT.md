@@ -83,8 +83,9 @@ people who run the open-source server from the app's GitHub repository
 - **Watch Camera Roll misses photos.** It needs full photo access (iOS
   Settings › Privacy & Security › Photos › Chopstats › *Full Access*) and
   Background App Refresh (iOS Settings › General › Background App
-  Refresh). iOS decides when background scans run; opening Chopstats
-  catches up, and Today shows the photos it is checking. When Settings ›
+  Refresh). iOS decides when background scans run, and each one checks
+  the photos you just took first; opening Chopstats catches up, and Today
+  shows the photos it is checking. When Settings ›
   Photos › **Background scan** reads *Not scheduled*, iOS has no
   background scan scheduled for Chopstats: the app asks again each time
   you open or leave it, and until then new photos are logged when you

@@ -260,7 +260,7 @@ The photos and text that the AI analyzes go to your AI provider, or to your own 
 
 - **iCloud Backup goes to your own iCloud Drive.** It is on by default, after a notice: nothing is uploaded until you answer it. It holds what an export holds, meal pictures included, and never your API keys or settings. Apple keeps it in your iCloud account, and the developer cannot see it. Turn it off under **Settings › Your Data**, and keep the copy or delete it.
 - **Photos travel without location.** The copy the app sends has no location or other hidden details (metadata).
-- **Watch Camera Roll sends every new photo while it is on.** That includes photos that are not food. On iPhone, Meta glasses photos are checked for food on the phone first, and one with no food in it is not sent.
+- **Watch Camera Roll sends every new photo while it is on.** That includes photos that are not food. On iPhone, Meta glasses photos are checked for food on the phone first, and one with no food in it is not sent. Of two near-identical photos taken within 3 minutes of each other, usually only one is sent.
 - **Restaurant nutrition has its own recipients.** It is off by default and asks permission on its own screen, which names who receives lookups.
 - **The app asks first.** Before it first sends anything to a provider, a dialog names the company and lists what is sent. When that list changes, the app asks again.
 - **You can stop it.** In Settings, **Stop Sharing** ends all sending to your current provider, including photos still waiting to be sent and its restaurant lookups, and turns Watch Camera Roll off.
@@ -318,7 +318,7 @@ The preference for printed numbers is an [instruction to the AI](shared/prompts/
 
 Yes, with Watch Camera Roll on. It needs an API key, full access to your photos, and Background App Refresh switched on.
 
-On iPhone, iOS decides when the app may scan for new photos in the background, so a new photo is not always logged right away. If you swipe the app away, scanning stops until you open it again. Opening it catches up on the photos you took in between. If **Settings › Photos › Background scan** says *Not scheduled*, iOS has no background scan scheduled for the app; the app asks again each time you open or leave it. If you allow notifications, one tells you when the app logged a meal in the background, and tapping it opens that meal.
+On iPhone, iOS decides when the app may scan for new photos in the background, so a new photo is not always logged right away. Each background scan checks the photos you just took first. If you swipe the app away, scanning stops until you open it again. Opening it catches up on the photos you took in between. If **Settings › Photos › Background scan** says *Not scheduled*, iOS has no background scan scheduled for the app; the app asks again each time you open or leave it. If you allow notifications, one tells you when the app logged a meal in the background, and tapping it opens that meal.
 
 </details>
 

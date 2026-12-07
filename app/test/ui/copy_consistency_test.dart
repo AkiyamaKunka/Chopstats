@@ -340,9 +340,10 @@ void main() {
     // iPhone 1.9.0 went live on 2026-12-07, and the page took what it
     // added that a user may ask about: Edit meal's calories and protein,
     // carbs and fat that move together, near-copy photos sent once (and
-    // how to log one anyway or turn the rule off), and the background
-    // scan's Not scheduled, Today's count of photos not checked, with
-    // Retry, and the test page's Recent background scans.
+    // how to log one anyway or turn the rule off), the background scan
+    // that checks the photos just taken first, its Not scheduled, Today's
+    // count of photos not checked, with Retry, and the test page's Recent
+    // background scans.
     test("names 1.9.0's controls as the app does", () {
       for (final label in [
         en.settingsRowSkipNearCopies,
@@ -353,16 +354,28 @@ void main() {
         en.retry,
         en.diagBgRunsTitle,
         en.testProvider,
-        en.settingsSectionPhotos,
         en.settingsRowCoverage,
         en.settingsRowWatch,
         en.editorTitleEdit,
       ]) {
         expect(support, contains(label), reason: label);
       }
+      // The paths to them, as the page writes them: "Photos" alone is on
+      // the page anyway (iOS Settings › Privacy & Security › Photos).
+      for (final path in [
+        'Settings › ${en.settingsSectionPhotos} › '
+            '**${en.settingsRowSkipNearCopies}**',
+        'Settings › ${en.settingsSectionPhotos} › '
+            '**${en.settingsRowBackgroundScan}** reads '
+            '*${en.backgroundScanNotScheduled}*',
+        '**${en.testProvider}** › *${en.diagBgRunsTitle}*',
+      ]) {
+        expect(support, contains(path), reason: path);
+      }
       expect(support, contains('4 kcal for each gram of protein or carbs, 9 '
           'for each gram of fat'));
       expect(support, contains('within 3 minutes of each other'));
+      expect(support, contains('checks the photos you just took first'));
     });
 
     // Review r171, second pass: § 12's iCloud Backup bullet said the backup

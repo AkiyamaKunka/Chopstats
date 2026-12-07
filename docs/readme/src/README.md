@@ -125,9 +125,11 @@ Since 2026-11-13 the README shows only `01-hero`, `02-how`, `03-control` and
   footers and the caption the new version. 1.9.0, the App Store version
   since 2026-12-07, changed only Edit meal of what they show: each food
   takes one line, and the legend under the color bar gives percentages
-  only. Today and the Settings rows look the same in 1.9.0 (its new
-  photo-check row on Today shows only while photos are being checked).
-  Until the slides are shot again, the hero caption in both READMEs keeps
+  only. Today and the Settings rows look the same in 1.9.0: its new
+  photo-check row on Today shows only while Watch Camera Roll is checking
+  photos, for 3 seconds after, or while photos it left unchecked wait for
+  Retry, and Watch Camera Roll is off in the demo setup. Until the slides
+  are shot again, the hero caption in both READMEs keeps
   1.8 and says Edit meal looks different in 1.9 (README.md's maintainer
   notes, *Lines tied to a release*).
 - iCloud Backup (on by default in 1.8.0, after a notice) copies the log to

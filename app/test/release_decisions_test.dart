@@ -283,9 +283,11 @@ const _kAndroidReleases = [
 /// The v* GitHub Releases from 1.8.0 on that a tag's Release run made from
 /// main, with that run's Android APK, oldest first: each one's version,
 /// build number (200 + its run), the day it went out (in the repo's local
-/// time), the hand-build `+N` pubspec had at its commit (§ 5) and that
+/// time), the hand-build `+N` pubspec had at its commit (§ 5), that
 /// commit, where its tag is (docs/RELEASING.md § 6.6, *The iPhone tag*
-/// and *The tag*). Neither is an Android-only version, so
+/// and *The tag*), and the PR whose merge it is (v1.8.0 is on PR #110's,
+/// not on its bump's; v1.9.0 on its bump's, PR #129's). Neither is an
+/// Android-only version, so
 /// _kAndroidReleases and _iphoneSkipped leave them out. This list holds
 /// the tags' GitHub Releases, not the App Store's builds.
 /// v1.8.0 (run 15, published 2026-11-27 at 16:36 CST, 22:36Z) built
@@ -302,8 +304,22 @@ const _kAndroidReleases = [
 /// and App Review approved it: the App Store's 1.9.0 is that build, 218
 /// (_kIphoneReleases).
 const _kTagReleases = [
-  (version: '1.8.0', build: 215, day: '2026-11-27', plus: 12, sha: '7493b009'),
-  (version: '1.9.0', build: 218, day: '2026-12-06', plus: 13, sha: '73176bde'),
+  (
+    version: '1.8.0',
+    build: 215,
+    day: '2026-11-27',
+    plus: 12,
+    sha: '7493b009',
+    pr: 110,
+  ),
+  (
+    version: '1.9.0',
+    build: 218,
+    day: '2026-12-06',
+    plus: 13,
+    sha: '73176bde',
+    pr: 129,
+  ),
 ];
 
 /// Every GitHub release since android-v1.7.0 that holds an Android APK
@@ -378,7 +394,9 @@ const _kIphoneReleases = [
 /// The iPhone version in the App Store, which the READMEs and
 /// docs/SUPPORT.md describe: the newest of _kIphoneReleases, from its
 /// release day, when the docs PR that says so merged (1.8.0 on 2026-11-30,
-/// 1.9.0 on 2026-12-07).
+/// 1.9.0 on 2026-12-07). The READMEs name it with the tag it was built
+/// from, and RELEASING § 11.2 with its build (group 'the App Store
+/// version').
 final _kAppStoreVersion = _kIphoneReleases.last.version;
 
 /// "a", "a and b", "a, b and c".
@@ -1755,13 +1773,21 @@ void main() {
       expect(s6, contains('`android-v1.7.0` (build 207) is already out'));
       // Decision 4 says main's iPhone tag is pubspec's version: next until
       // a tag holds it, and since the tag v1.8.0 (2026-11-27), the day it
-      // was pushed.
+      // was pushed. These pins read decision 4's own item, since § 6.6's
+      // record of a tag may repeat its words (review of the iPhone 1.9.0
+      // docs: while v1.9.0's record repeated the went-live sentence, the
+      // pin passed with that sentence gone from decision 4).
+      const d4From = '4. **Android 1.7.0 ships Android-only:**';
+      const d4To = "**The owner's decisions (2026-11-20):**";
+      expect(s6, contains(d4From));
+      expect(s6, contains(d4To));
+      final d4 = s6.substring(s6.indexOf(d4From), s6.indexOf(d4To));
       final tagged = [
         for (final t in _kTagReleases)
           if (t.version == version) t,
       ];
       expect(
-          s6,
+          d4,
           contains(tagged.isEmpty
               ? "the iPhone's next tag from `main` is `v$version`"
               : "the iPhone's next tag from `main` was `v$version`, pushed "
@@ -1776,11 +1802,11 @@ void main() {
       ];
       if (live.isNotEmpty) {
         expect(
-            s6,
+            d4,
             contains('iPhone $version (build ${live.single.build}) went live '
                 'in the App Store on ${live.single.day}'));
         expect(
-            s6,
+            d4,
             contains("So `main`'s next iPhone tag needs the next version bump "
                 'first'));
       }
@@ -1972,7 +1998,8 @@ void main() {
       // (2026-12-06) says that no Android-only release of 1.9.0 went first,
       // so it is that version's first release. Once App Review approved a
       // tag's iOS build (v1.8.0's, live on 2026-11-30; v1.9.0's, live on
-      // 2026-12-07), its record says the App Store has that build.
+      // 2026-12-07), its record says the App Store has that build, so the
+      // release notes' "App Store / TestFlight build" line holds.
       expect(s6, isNot(contains('Later, when the iPhone version is ready')));
       for (final t in _kTagReleases) {
         final run = t.build - 200;
@@ -1996,7 +2023,9 @@ void main() {
           for (final i in _kIphoneReleases)
             if (i.version == t.version && i.build == t.build)
               "App Review approved that iOS build, so the App Store's "
-                  '${t.version} is build ${t.build} (decision 4)',
+                  '${t.version} is build ${t.build} (decision 4), and the '
+                  'notes\' "App Store / TestFlight build ${t.version} '
+                  '(${t.build})" needs no edit.',
           for (final android in same) ...[
             '**The iPhone tag `v${t.version}` (${t.day}).** `main` was tagged '
                 "as usual with pubspec's version, `v${t.version}`, at "
@@ -2010,16 +2039,17 @@ void main() {
                 'built again with build number ${t.build}.',
           ],
           if (same.isEmpty) ...[
-            // The tagged commit by its sha, and what that commit is, if
-            // the record says (v1.9.0's: "(the merge of PR #129)", its
-            // bump; a later tag need not be on its bump's merge).
-            RegExp(RegExp.escape('**The tag `v${t.version}` (${t.day}).** '
+            // The tagged commit by its sha, and, if the record says what
+            // that commit is, the PR whose merge it is (v1.9.0's: "(the
+            // merge of PR #129)", its bump; a later tag need not be on its
+            // bump's merge, as v1.8.0 was not). Any other bracket fails.
+            RegExp('${RegExp.escape('**The tag `v${t.version}` (${t.day}).** '
                     "`main` was tagged as usual with pubspec's version, "
-                    '`v${t.version}`, at `${t.sha}`') +
-                r'(?: \([^()]*\))?' +
-                RegExp.escape(', for the iPhone and Android together: no '
+                    '`v${t.version}`, at `${t.sha}`')}'
+                '(?:${RegExp.escape(' (the merge of PR #${t.pr})')})?'
+                '${RegExp.escape(', for the iPhone and Android together: no '
                     'Android-only release of ${t.version} went first, so the '
-                    'exception above was not needed.')),
+                    'exception above was not needed.')}'),
             'It is the first release of Android ${t.version}, so the '
                 "README's Android section moved to it (step 5 above), and "
                 "§ 6.3's first Play upload became its run's bundle.",
@@ -3149,6 +3179,64 @@ void main() {
       ]) {
         expect(s69, contains(label), reason: label);
       }
+      // Every troubleshooting bullet of the page that holds only with
+      // Watch Camera Roll, which the Play build leaves out, has a step
+      // (review of the iPhone 1.9.0 docs: *Two photos became one meal*
+      // had none).
+      final support =
+          _readRepo('docs/SUPPORT.md').replaceAll(RegExp(r'\s+'), ' ');
+      final trouble = support.substring(support.indexOf('## Troubleshooting'),
+          support.indexOf('## Your data'));
+      final titles = [
+        for (final bullet in trouble.split(' - **').skip(1))
+          if (bullet.contains(en.settingsRowWatch))
+            bullet
+                .substring(0, bullet.indexOf('**'))
+                .replaceFirst(RegExp(r'\.$'), ''),
+      ];
+      expect(
+          titles,
+          containsAll(
+              ['Watch Camera Roll misses photos', 'Two photos became one meal']));
+      for (final title in titles) {
+        expect(s69, contains('**Troubleshooting › $title:**'), reason: title);
+      }
+    });
+  });
+  // iPhone 1.9.0 went live on 2026-12-07, and its docs PR moved every line
+  // that names the App Store version. Nothing held those lines, then or for
+  // 1.8.0 (#107): README.md's intro and For developers, README.zh-CN.md's
+  // 写给开发者 and § 11.2 could have kept the old version with every test
+  // passing (review of the iPhone 1.9.0 docs).
+  group('the App Store version', () {
+    test('the READMEs name it and the tag it was built from, and § 11.2 '
+        'its build', () {
+      final v = _kAppStoreVersion;
+      final build = _kIphoneReleases.last.build;
+      final tree = 'https://github.com/AkiyamaKunka/Chopstats/tree/v$v';
+      final en = _readRepo('README.md').replaceAll(RegExp(r'\s+'), ' ');
+      final zh = _readRepo('README.zh-CN.md').replaceAll(RegExp(r'\s+'), ' ');
+      expect(en, contains('It describes the App Store version, $v.'));
+      expect(
+          en,
+          contains('The App Store version, $v, was built from the tag '
+              '[`v$v`]($tree)'));
+      expect(zh, contains('App Store 上的 $v 版由 [`v$v`]($tree) 标签构建'));
+      for (final (path, text) in [('README.md', en), ('README.zh-CN.md', zh)]) {
+        final tags = {
+          for (final m
+              in RegExp(r'/tree/(v\d+\.\d+\.\d+)').allMatches(text))
+            m.group(1),
+        };
+        expect(tags, {'v$v'}, reason: path);
+      }
+      final releasing =
+          _readRepo('docs/RELEASING.md').replaceAll(RegExp(r'\s+'), ' ');
+      const from = '### 11.2 The build-number trap';
+      expect(releasing, contains(from));
+      final s112 = releasing.substring(
+          releasing.indexOf(from), releasing.indexOf('### 11.3 '));
+      expect(s112, contains("The App Store's $v is build $build"));
     });
   });
   // Review finding M1: the policy, the listing and § 6 state facts that
