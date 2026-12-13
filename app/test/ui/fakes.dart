@@ -17,6 +17,7 @@ import 'package:calorie_tracker/core/meal_correction.dart'
 import 'package:calorie_tracker/core/server_transport.dart'
     show
         serverAddressRefused,
+        serverAddressUnusable,
         serverKeyForOtherHost,
         serverKeyHostOf,
         serverKeyShownAt;
@@ -180,6 +181,8 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
       autoScanBlockedKind == null &&
       // As AppSettings.autoAnalysisNeedsHttps.
       !(provider == 'server' && serverAddressRefused(serverBaseUrl)) &&
+      // As AppSettings.autoAnalysisBadAddress.
+      !(provider == 'server' && serverAddressUnusable(serverBaseUrl)) &&
       // As AppSettings.serverKeyForOtherAddress.
       !(provider == 'server' &&
           serverKeyForOtherHost(serverKeyHost, serverBaseUrl));
