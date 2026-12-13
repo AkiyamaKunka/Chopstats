@@ -18,6 +18,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+import pytest
+
 import claude_analyzer
 import meal_relay
 import telegram_bot
@@ -191,6 +193,48 @@ def test_past_the_cap_a_connection_is_closed_at_once_and_the_key_gets_in_later(
                 break
             time.sleep(0.1)
     assert answer.startswith(b"HTTP/1.1 200"), answer[:120]
+
+
+def _stalled_body(port, path, body, wait_s=10):
+    """A keyed POST whose body stops half way and never goes on: the head
+    and half the body, then silence. Returns the server's whole answer."""
+    payload = json.dumps(body).encode("utf-8")
+    head = (f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            "Content-Type: application/json\r\n"
+            f"X-API-Key: {KEY}\r\n"
+            f"Content-Length: {len(payload)}\r\nConnection: close\r\n\r\n"
+            ).encode("ascii")
+    s = socket.create_connection(("127.0.0.1", port), timeout=wait_s)
+    try:
+        s.sendall(head + payload[:len(payload) // 2])
+        answer = b""
+        while chunk := s.recv(65536):
+            answer += chunk
+        return answer
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/api/text_intent", {"prompt": "a bowl of rice " * 50}),
+    ("/api/analyze_photo", {"image_b64": "A" * 4000, "dietary_profile": ""}),
+])
+def test_a_keyed_body_that_stops_part_way_gets_a_503_the_app_retries(
+        client, monkeypatch, path, body):
+    """A phone whose upload stalls past the socket timeout (a lift, a
+    tunnel) used to get werkzeug's HTML '400 BAD REQUEST': the app reads
+    a 400 as "this request is wrong, never retry" and gave the photo up
+    for good. A 503 with no reason is what it keeps and tries again (its
+    generic 'HTTP 503', transient); a reason would be shown verbatim, in
+    English, in the Chinese UI."""
+    monkeypatch.setattr(claude_analyzer, "backend_available",
+                        lambda *a, **k: True)
+    with _api_server(client, monkeypatch, timeout_s=1) as server:
+        answer = _stalled_body(server.port, path, body)
+    assert answer.startswith(b"HTTP/1.1 503"), answer[:200]
+    head, _, payload = answer.partition(b"\r\n\r\n")
+    assert b"application/json" in head.lower()
+    assert json.loads(payload) == {"error": "upload_incomplete"}
 
 
 def test_serve_api_serves_what_make_api_server_builds(monkeypatch):

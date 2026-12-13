@@ -42,6 +42,7 @@ from typing import Dict, List, Optional
 
 import threading
 from flask import Flask, request, jsonify
+from werkzeug.exceptions import ClientDisconnected
 from werkzeug.serving import ThreadedWSGIServer, WSGIRequestHandler
 
 import requests
@@ -5007,6 +5008,22 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
     @app.errorhandler(413)
     def payload_too_large(error):
         return jsonify({"error": "Photo too large"}), 413
+
+    @app.errorhandler(ClientDisconnected)
+    def upload_incomplete(error):
+        """The body stopped part way: the phone hung up, or its network
+        stalled past _API_SOCKET_TIMEOUT_S and the read timed out (a lift,
+        a tunnel). werkzeug answers that with an HTML 400, which the app
+        reads as "this request is wrong, never retry": the photo was given
+        up for good over a network hiccup. A 503 without a reason is what
+        it keeps and tries again; a reason would be shown verbatim, in
+        English, in the Chinese UI. Only a keyed request reads its body.
+        """
+        log.warning(
+            f"{request.endpoint} body stopped part way (answered 503, the "
+            f"app tries again); client="
+            f"{request.headers.get('X-Client-Platform') or 'unknown'}.")
+        return jsonify({"error": "upload_incomplete"}), 503
 
     def _api_bad_request(endpoint, code):
         """A 400 the app can act on — and LOGGED. These branches used to
