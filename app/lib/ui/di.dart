@@ -349,8 +349,10 @@ class AppServices {
         // Open screens re-query instead of showing pre-save data (the
         // signal also asks for the notification permission, below).
         onMealSaved: signalMealsChanged,
-        // A rejected key / blocked region parks the automatic scan.
-        latch: autoScanLatchFor(settings),
+        // A rejected key / blocked region parks the automatic scan. A
+        // notice of it given on screen is the only one: the background
+        // run's card is for a pause said nowhere the user could see.
+        latch: autoScanLatchFor(settings, onScreen: appEngineInForeground),
         // B14's previous-night candidates, under the consent that says so.
         previousDayContext: () => settings.previousDayLeftoverContext,
         // The AI consent, read again at each send: a photo still queued
@@ -559,8 +561,10 @@ class AppServices {
           !appEngineInForeground()) {
         return;
       }
+      // As at the launch: a photo of it that pauses the scan ends it.
       await foregroundCatchUp(photoIntake,
               shouldContinue: () =>
+                  settings.canAutoAnalyze &&
                   appEngineInForeground() &&
                   !(cloudBackup?.holdsCatchUpNow ?? false))
           .then((_) {}, onError: (Object _) {});
@@ -756,12 +760,16 @@ class AppServices {
         catchingUp = true;
         Future<void> launchCatchUp() async {
           if (await cloudBackup?.holdsCatchUp() ?? false) return;
+          // A photo of it that pauses the scan (a rejected key, a region
+          // or balance refused) ends it: the rest of the window was read
+          // in full only for the pause to let each photo go (h4 review).
           await foregroundCatchUp(photoIntake,
               shouldContinue: Platform.isIOS
                   ? () =>
+                      settings.canAutoAnalyze &&
                       appEngineInForeground() &&
                       !(cloudBackup?.holdsCatchUpNow ?? false)
-                  : null);
+                  : () => settings.canAutoAnalyze);
         }
 
         // The assist looks once the catch-up's photos are in (design R6b).

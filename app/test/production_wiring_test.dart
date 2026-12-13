@@ -207,6 +207,26 @@ void main() {
       );
     });
 
+    // Review of h4 r4scan-3: a pause notice the app engine gives with the
+    // app on screen is recorded with its pause, and the background run
+    // posts no card for that pause; one given with the app in the
+    // background (Android analyzes there) is the run's card to say. The
+    // run's own latch records nothing (auto_scan_latch_test pins it).
+    test('the latch records a pause notice given with the app on screen',
+        () {
+      expect(
+        init(),
+        _wired(
+          r'latch: autoScanLatchFor\(settings, onScreen: '
+          r'appEngineInForeground\)',
+        ),
+      );
+      expect(
+        _source('lib/ui/background_glue.dart'),
+        isNot(contains('onScreen:')),
+      );
+    });
+
     test(
       'a verdict here forgets a photo the background run kept deferring',
       () {
@@ -221,17 +241,23 @@ void main() {
       },
     );
 
+    // h4 review: and at a photo of it that pauses the scan, on both
+    // phones; the rest of the window was read only to be let go.
     test('the launch catch-up is foregroundCatchUp (it moves the background '
-        'watermark), stopping on iOS once the app is left', () {
+        'watermark), stopping on iOS once the app is left, and at a photo '
+        'that pauses the scan', () {
       expect(
         init(),
         _wired(
           // iCloud Backup: held while a restore offer or a restore is open,
           // asked inside the catch-up and again before each photo.
           r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'(//[^\n]*\n\s*)*'
           r'await foregroundCatchUp\(photoIntake, shouldContinue: '
-          r'Platform\.isIOS \? \(\) => appEngineInForeground\(\) && '
-          r'!\(cloudBackup\?\.holdsCatchUpNow \?\? false\) : null\)',
+          r'Platform\.isIOS \? \(\) => settings\.canAutoAnalyze && '
+          r'appEngineInForeground\(\) && '
+          r'!\(cloudBackup\?\.holdsCatchUpNow \?\? false\) '
+          r': \(\) => settings\.canAutoAnalyze\)',
         ),
       );
       expect(
@@ -273,7 +299,7 @@ void main() {
         after,
         _wired(
           r'await foregroundCatchUp\(photoIntake, shouldContinue: \(\) => '
-          r'appEngineInForeground\(\) && '
+          r'settings\.canAutoAnalyze && appEngineInForeground\(\) && '
           r'!\(cloudBackup\?\.holdsCatchUpNow \?\? false\)\)',
         ),
       );
@@ -932,8 +958,22 @@ void main() {
     });
   });
 
+  // h4 review: the switch's sweep stops at a photo that pauses the scan,
+  // as every catch-up does.
+  test('the Watch Camera Roll switch sweep stops at a photo that pauses '
+      'the scan', () {
+    expect(
+      _source('lib/ui/screens/settings_screen.dart'),
+      _wired(
+        r'\?\.backfillScan\(shouldContinue: \(\) => '
+        r'settings\.canAutoAnalyze\)',
+      ),
+    );
+  });
+
   group('lib/ui/app.dart (the resume catch-up)', () {
-    test('is foregroundCatchUp, stopping on iOS once the app is left', () {
+    test('is foregroundCatchUp, stopping on iOS once the app is left, and '
+        'at a photo that pauses the scan', () {
       final resume = _body(
         _source('lib/ui/app.dart'),
         'Future<void> _resumeCatchUp() async {',
@@ -943,9 +983,13 @@ void main() {
         resume,
         _wired(
           r'if \(await backup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'(//[^\n]*\n\s*)*'
+          r'final settings = s\.settings; '
           r'await foregroundCatchUp\(intake, shouldContinue: '
-          r'Platform\.isIOS \? \(\) => appEngineInForeground\(\) && '
-          r'!\(backup\?\.holdsCatchUpNow \?\? false\) : null\)',
+          r'Platform\.isIOS \? \(\) => settings\.canAutoAnalyze && '
+          r'appEngineInForeground\(\) && '
+          r'!\(backup\?\.holdsCatchUpNow \?\? false\) '
+          r': \(\) => settings\.canAutoAnalyze\)',
         ),
       );
       expect(resume, isNot(contains('.backfillScan(')));
@@ -2213,14 +2257,27 @@ void main() {
       // automatic analysis could succeed (canAutoAnalyze), like every
       // other automatic trigger.
       final gate = ios.liveLateShouldContinue!;
-      expect(settings.canAutoAnalyze, isFalse, reason: 'no key yet');
-      expect(gate(), isFalse);
-      await settings.setGeminiApiKey('test-key');
-      expect(settings.canAutoAnalyze, isTrue);
-      expect(gate(), isTrue);
+      // h4 r4scan-1: the scan after each change has the same gate, on
+      // both platforms.
+      final scan = ios.liveScanShouldContinue!;
       final android =
           createPhotoIntake(settings, loggedAssetIds: logged, isIOS: false)
               as LibraryPhotoIntake;
+      final androidScan = android.liveScanShouldContinue!;
+      expect(settings.canAutoAnalyze, isFalse, reason: 'no key yet');
+      expect(gate(), isFalse);
+      expect(scan(), isFalse);
+      expect(androidScan(), isFalse);
+      await settings.setGeminiApiKey('test-key');
+      expect(settings.canAutoAnalyze, isTrue);
+      expect(gate(), isTrue);
+      expect(scan(), isTrue);
+      expect(androidScan(), isTrue);
+      await settings.blockAutomaticAnalysis('rejectedKey');
+      expect(settings.canAutoAnalyze, isFalse, reason: 'the latch');
+      expect(scan(), isFalse);
+      expect(androidScan(), isFalse);
+      await settings.clearAnalysisBlock();
       expect(android.lateImports, isNull);
       expect(android.onLateImportPass, isNull);
       expect(android.metaAlbumIds, isNull);
@@ -2230,8 +2287,8 @@ void main() {
   );
 
   testWidgets(
-    'the live late-import gate is closed while the app is in the '
-    'background, even with a key',
+    'the live late-import gate, and on iOS the live scan\'s, is closed '
+    'while the app is in the background, even with a key',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await AppSettings.load(
@@ -2239,15 +2296,26 @@ void main() {
         keyStore: _Keys(),
       );
       await settings.setGeminiApiKey('test-key');
-      final gate =
-          (createPhotoIntake(settings, isIOS: true) as LibraryPhotoIntake)
-              .liveLateShouldContinue!;
+      final ios =
+          createPhotoIntake(settings, isIOS: true) as LibraryPhotoIntake;
+      final gate = ios.liveLateShouldContinue!;
+      // h4 r4scan-1: on iOS the live scan too, where the pipeline lets an
+      // automatic photo go in the background; Android analyzes there.
+      final scan = ios.liveScanShouldContinue!;
+      final androidScan =
+          (createPhotoIntake(settings, isIOS: false) as LibraryPhotoIntake)
+              .liveScanShouldContinue!;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(gate(), isTrue);
+      expect(scan(), isTrue);
+      expect(androidScan(), isTrue);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       expect(gate(), isFalse);
+      expect(scan(), isFalse);
+      expect(androidScan(), isTrue, reason: 'Android scans in the background');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(gate(), isTrue);
+      expect(scan(), isTrue);
     },
   );
 }
