@@ -69,7 +69,12 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:http/http.dart' as http;
 
 import '../../../core/server_transport.dart'
-    show serverAddressRefused, serverAddressUnusable, serverKeyForOtherHost;
+    show
+        kServerKeyUnsendableMessage,
+        serverAddressRefused,
+        serverAddressUnusable,
+        serverKeyForOtherHost,
+        serverKeySendable;
 import '../../server_http_client.dart' show HttpsOnlyServerClient;
 import '../../settings/app_settings.dart';
 import 'http_lookup_client.dart' show LookupAbort, countOf, dedupe, redactRaw;
@@ -216,6 +221,7 @@ class ServerLookupClient implements LookupClient {
     if (serverKeyForOtherHost(_settings.serverKeyHost, server.base)) {
       return _local(_keyElsewhere);
     }
+    if (!serverKeySendable(key)) return _local(_keyUnsendable);
     if (cancel?.isCancelled ?? false) return _local(_cancelled);
     // The https gate: over http, only chains that printed text names.
     // Then the server gate's reading: a name or unit it would refuse as a
@@ -255,6 +261,16 @@ class ServerLookupClient implements LookupClient {
       message: 'The server upload key was saved for another server address '
           '— check it in Settings.');
 
+  /// A saved upload key no request header can carry (serverKeySendable,
+  /// ServerAnalyzer's rule): dart:io refused it before anything left the
+  /// phone, and the error read as a dropped connection, transient, counted
+  /// against the day and asked again. Refused like a rejected key, with
+  /// zero calls and a line that never quotes the key.
+  static const LookupFailure _keyUnsendable = LookupFailure(
+      LookupFailureCode.auth,
+      transient: false,
+      message: kServerKeyUnsendableMessage);
+
   /// Sends only the job id. A job id the server could never have issued is
   /// a resubmit with zero calls.
   @override
@@ -271,6 +287,7 @@ class ServerLookupClient implements LookupClient {
     if (serverKeyForOtherHost(_settings.serverKeyHost, server.base)) {
       return _local(_keyElsewhere);
     }
+    if (!serverKeySendable(key)) return _local(_keyUnsendable);
     // The job's request is not known here (a poll can follow a restart):
     // item_index is bounded by the request cap. The server already bounded
     // it by the job's own request, and lane B judges every match against
