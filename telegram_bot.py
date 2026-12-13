@@ -1507,17 +1507,35 @@ def _finish_api_upload_processing(image_hash: str):
 _parse_boolish = parse_boolish
 
 
+# What _request_json_body gives for a body nested too deeply to read.
+_JSON_TOO_DEEP = object()
+
+
+def _request_json_body():
+    """request.get_json(silent=True): the parsed JSON body, or None when
+    there is none or it does not parse. A body nested deeper than Python's
+    JSON reader can follow ('[' * 100000 ...) is _JSON_TOO_DEEP, which is
+    no object: get_json(silent=True) swallows only ValueError, and the
+    reader's RecursionError escaped every route as a 500 with a traceback
+    (2026-12-12)."""
+    try:
+        return request.get_json(silent=True)
+    except RecursionError:
+        return _JSON_TOO_DEEP
+
+
 def _request_json_object() -> Optional[Dict]:
     """The request's JSON body as an object for callers that .get() from it.
 
     {} when there is no JSON body, it does not parse, or it is JSON null
     (each caller's missing-field answer covers that); None when it parsed
     to an array, a string, a number or a boolean, the falsy ones ([], "",
-    0, false) included. .get on those raised, and an authenticated caller
-    got a 500 with a traceback where a 400 belongs: callers answer None
-    with 400 bad_request_shape (or, for optional hints, read it as {}).
+    0, false) included, or nests too deeply to read (_request_json_body).
+    .get on those raised, and an authenticated caller got a 500 with a
+    traceback where a 400 belongs: callers answer None with 400
+    bad_request_shape (or, for optional hints, read it as {}).
     """
-    payload = request.get_json(silent=True)
+    payload = _request_json_body()
     if payload is None:
         return {}
     return payload if isinstance(payload, dict) else None
@@ -5464,7 +5482,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         """
         if not lookup_jobs.is_enabled():
             return _lookup_refused(403, "disabled")
-        payload = request.get_json(silent=True)
+        payload = _request_json_body()
         try:
             lookup_request = lookup_contract.sanitize_request(payload)
         except lookup_contract.RequestRejected as rejected:
@@ -5494,7 +5512,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         unknown = never seen, expired, or lost in a restart: resubmit."""
         if not lookup_jobs.is_enabled():
             return _lookup_refused(403, "disabled")
-        payload = request.get_json(silent=True)
+        payload = _request_json_body()
         job_id = payload.get("job_id") if isinstance(payload, dict) else None
         if not isinstance(job_id, str) or not re.fullmatch(
                 r"[A-Za-z0-9_-]{8,64}", job_id):

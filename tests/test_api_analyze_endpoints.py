@@ -1186,3 +1186,67 @@ def test_a_text_reply_number_json_cannot_carry_goes_out_as_null(
     assert resp.status_code == 200
     assert _strict_json(resp)["result"] == [
         {"action": "update", "total_calories": None, "items": [None, 2.5]}]
+
+
+# ─── A JSON body nested too deeply to read (2026-12-12) ────────────────
+#
+# get_json(silent=True) swallows only ValueError. Python's JSON reader
+# gives up on a body nested deeper than its recursion limit with a
+# RecursionError, which escaped every route that reads a JSON body: an
+# authenticated caller got a 500 with a traceback where a 400 belongs.
+# 200 KB, well under MAX_CONTENT_LENGTH.
+
+_TOO_DEEP_BODIES = {
+    "array": "[" * 100000 + "]" * 100000,
+    "object": '{"a":' * 100000 + "1" + "}" * 100000,
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_TOO_DEEP_BODIES))
+@pytest.mark.parametrize("path", _JSON_OBJECT_ENDPOINTS)
+def test_a_json_body_too_deep_to_read_is_a_400_not_a_500(client, monkeypatch,
+                                                         path, shape):
+    """Refused as no object, like any other JSON body that is not one:
+    nothing behind it runs (no CLI, no heartbeat)."""
+    import garmin
+    import claude_auth
+
+    monkeypatch.setattr(telegram_bot, "maybe_warn_android_vpn_inactive",
+                        _REAL_VPN_WARN)
+    monkeypatch.setattr(garmin, "is_configured", lambda: True)
+    monkeypatch.setattr(claude_analyzer, "is_configured", lambda: True)
+    ran = []
+    for module, name in ((garmin, "fetch_daily_activity"),
+                         (claude_auth, "complete_session"),
+                         (claude_analyzer, "analyze_food_photo"),
+                         (claude_analyzer, "analyze_leftover_photo"),
+                         (claude_analyzer, "analyze_text_prompt"),
+                         (telegram_bot.database, "update_android_heartbeat"),
+                         (telegram_bot.database, "get_today_hashes")):
+        monkeypatch.setattr(module, name,
+                            lambda *a, _n=name, **k: ran.append(_n))
+    resp = client.http.post(path, headers={"X-API-Key": "secret-key"},
+                            data=_TOO_DEEP_BODIES[shape],
+                            content_type="application/json")
+    assert resp.status_code == 400, (path, resp.status_code)
+    assert resp.get_json()["error"] == "bad_request_shape"
+    assert ran == []
+
+
+@pytest.mark.parametrize("shape", sorted(_TOO_DEEP_BODIES))
+def test_a_lookup_body_too_deep_to_read_is_a_400_not_a_500(client, monkeypatch,
+                                                           shape):
+    monkeypatch.setenv("CLAUDE_LOOKUP_ENABLED", "1")
+    h = {"X-API-Key": "secret-key"}
+    resp = client.http.post("/api/restaurant_lookup", headers=h,
+                            data=_TOO_DEEP_BODIES[shape],
+                            content_type="application/json")
+    assert resp.status_code == 400
+    assert resp.get_json() == {"error": "bad_request", "reason": "bad_request",
+                               "field": "body"}
+    resp = client.http.post("/api/restaurant_lookup/status", headers=h,
+                            data=_TOO_DEEP_BODIES[shape],
+                            content_type="application/json")
+    assert resp.status_code == 400
+    assert resp.get_json() == {"error": "bad_request", "reason": "bad_request",
+                               "field": "job_id"}
