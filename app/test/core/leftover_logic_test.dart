@@ -42,7 +42,7 @@ void main() {
         appliedAtIso: '2026-08-05T12:00:00')!;
     // eaten = 285*0.5 + 380*1.0 + 300*0.0 = 142.5+380 = 522.5 of 965
     expect(r.adjusted['total_calories'], 523);
-    expect(r.deductedKcal, 965 - 523);
+    expect(r.changeKcal, 965 - 523);
     expect(r.sameMeal, isTrue);
     // Macros scale by the SAME eaten fraction as the calories.
     final frac = 522.5 / 965;
@@ -131,9 +131,10 @@ void main() {
     expect(second.adjusted['leftover']['original']['total_calories'], 965);
   });
 
-  // h1212 r2reports-1: deductedKcal is measured from the original, so a
+  // h1212 r2reports-1: the cut was measured from the original, so a
   // second photo of a meal already cut said "−150 kcal" on a meal that
   // went from 665 UP to 815, and "−482" on one it left at 483.
+  // changeKcal is the one change a result reports.
   group('changeKcal is the change to the meal as passed in', () {
     Map<String, dynamic> tray() => {
           'meal_description': 'Cafeteria tray',
@@ -155,11 +156,10 @@ void main() {
             leftoverPhotoMd5: 'aa',
             appliedAtIso: 't')!;
 
-    test('a first application: the cut, as deductedKcal', () {
+    test('a first application: the cut', () {
       final first = apply(tray(), 1.0, 0.0);
       expect(first.adjusted['total_calories'], 665);
       expect(first.changeKcal, 300);
-      expect(first.deductedKcal, 300);
     });
 
     test('more eaten since a cut: the meal goes UP', () {
@@ -167,7 +167,6 @@ void main() {
       final second = apply(first.adjusted, 0.5, 0.0);
       expect(second.adjusted['total_calories'], 815);
       expect(second.changeKcal, -150);
-      expect(second.deductedKcal, 150, reason: 'of the original 965');
     });
 
     test('the same remains again: no change', () {
@@ -177,7 +176,6 @@ void main() {
           leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
       expect(again.adjusted['total_calories'], 483);
       expect(again.changeKcal, 0);
-      expect(again.deductedKcal, 482);
     });
 
     test('less left than the first cut said: the further cut', () {
@@ -215,7 +213,7 @@ void main() {
         appliedAtIso: 't')!;
     final total = r.adjusted['total_calories'] as int;
     expect(total, inInclusiveRange(0, 965));
-    expect(r.deductedKcal, inInclusiveRange(0, 965));
+    expect(r.changeKcal, 965 - total);
   });
 
   test('a reply with no usable fraction returns null (never guesses)', () {
@@ -300,7 +298,8 @@ void main() {
     final r = applyLeftover({'total_calories': -100}, {'leftover_fraction': 0.5},
         leftoverPhotoMd5: 'aa', appliedAtIso: 't');
     expect(r, isNotNull); // and no throw
-    expect(r!.deductedKcal, 0);
+    expect(r!.changeKcal, -100 - (r.adjusted['total_calories'] as num),
+        reason: 'the change to the meal as it was, whatever its total');
   });
 
   test("a string left_fraction falls back to the overall, never 'eaten'",
@@ -435,7 +434,7 @@ void main() {
         ],
       }, leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
       expect(r.adjusted['total_calories'], 700);
-      expect(r.deductedKcal, 300);
+      expect(r.changeKcal, 300);
       expect(
           [
             for (final row in r.adjusted['food_items'] as List)
