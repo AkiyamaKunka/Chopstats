@@ -155,6 +155,39 @@ void main() {
             ['Mon: 700 kcal', 'Tue: 0 kcal']);
       });
 
+      // Hunt 2026-12-12 (notif-1): a meal can be dated ahead — the editor
+      // allows tomorrow; an import or a camera clock set ahead, any day —
+      // and the nights ahead were built empty without reading it: with
+      // the app not opened, Saturday's card said 'Sat: 0 kcal, Nothing
+      // logged that day' over a 650 kcal breakfast.
+      test('a meal already dated ahead is in its night\'s card', () async {
+        dao.seed(_meal('2026-11-13', 900));
+        dao.seed(_meal('2026-11-14', 650)); // Saturday, logged on Friday
+        dao.seed(_meal('2026-11-17', 300)); // Tuesday, imported
+        await arm(await settingsAt(), fri19);
+        expect(os.pending[_id]!.title, 'Fri: 900 kcal');
+        expect(os.pending[_id + 1]!.title, 'Sat: 650 kcal');
+        expect(os.pending[_id + 1]!.body,
+            isNot(startsWith('Nothing logged that day.')));
+        expect(os.pending[_id + 2]!.title, 'Sun: 0 kcal');
+        expect(os.pending[_id + 4]!.title, 'Tue: 300 kcal');
+        expect(os.pending[_id + 5]!.title, 'Wed: 0 kcal');
+        os.deliverDue(DateTime(2026, 11, 14, 23, 0)); // app never opened
+        expect(os.delivered.map((c) => c.title),
+            ['Fri: 900 kcal', 'Sat: 650 kcal']);
+      });
+
+      test('a night slot: the card about the day dated ahead carries it',
+          () async {
+        dao.seed(_meal('2026-11-14', 650)); // Saturday, logged on Friday
+        await arm(await settingsAt(reportTime: '01:00'), fri19);
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 14, 1, 0));
+        expect(os.pending[_id]!.title, 'Fri: 0 kcal');
+        expect(os.pending[_id + 1]!.when, DateTime(2026, 11, 15, 1, 0));
+        expect(os.pending[_id + 1]!.title, 'Sat: 650 kcal');
+        expect(os.pending[_id + 2]!.title, 'Sun: 0 kcal');
+      });
+
       test('switching the summary off withdraws the whole set', () async {
         await arm(await settingsAt(), fri19);
         await arm(await settingsAt(summary: false), fri19);

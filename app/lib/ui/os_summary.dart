@@ -19,10 +19,11 @@
 ///
 /// Android, besides ([armOsDailySummary]'s `android`):
 ///   * the 7 nights after the next one are armed too, on their own ids,
-///     with the empty-day text — with Watch Camera Roll off there is no
-///     background job, and a day the app is not opened would otherwise
-///     have no summary (main posted one every night). Any arm rebuilds
-///     the whole set; switching the summary off withdraws it;
+///     with the empty-day text unless a meal is already dated that day —
+///     with Watch Camera Roll off there is no background job, and a day
+///     the app is not opened would otherwise have no summary (main posted
+///     one every night). Any arm rebuilds the whole set; switching the
+///     summary off withdraws it;
 ///   * titles name the day ('Thu: 1,850 kcal'), since a card can come late;
 ///   * a card still pending past its slot (a late inexact alarm, or one a
 ///     force stop took) is posted before the set replaces it — once, by
@@ -46,7 +47,7 @@ import '../services/report/daily_summary.dart';
 import '../services/report/notifications.dart';
 import '../services/settings/app_settings.dart';
 import 'coach_strings.dart';
-import 'format.dart' show isoDate;
+import 'format.dart' show isFoodMeal, isoDate;
 
 /// The slot (UTC instant) of the last daily card the app posted itself —
 /// an overdue one, today's when the time is moved to before now, or the
@@ -181,13 +182,16 @@ Future<void> _armOnce({
 
   // 2. The cards to arm: the next slot with the day as it stands, and on
   //    Android the 7 after it with the empty-day text — for a day not
-  //    begun yet (no meal can be in it; logging re-arms and rebuilds
-  //    them). A slot before 04:00 armed between midnight and the slot
-  //    describes on its next night the day already begun: built as it
-  //    stands too (review 2026-11-19). On Android a day whose card this
-  //    app has posted itself is not armed again: the time moved to before
-  //    now, then later again that evening, would say it twice. The set
-  //    starts the night after — one card a day.
+  //    begun yet, built without reading it (logging re-arms and rebuilds
+  //    them). A day not begun can hold a meal dated ahead, though: the
+  //    editor dates one as late as tomorrow, an import or a camera clock
+  //    set ahead any day (hunt 2026-12-12). One read finds those days,
+  //    built as they stand. A slot before 04:00 armed between midnight
+  //    and the slot describes on its next night the day already begun:
+  //    built as it stands too (review 2026-11-19). On Android a day whose
+  //    card this app has posted itself is not armed again: the time moved
+  //    to before now, then later again that evening, would say it twice.
+  //    The set starts the night after — one card a day.
   final today = DateTime(at.year, at.month, at.day);
   final next = ReportNotifier.nextDailyOccurrence(time, at);
   final first =
@@ -206,12 +210,21 @@ Future<void> _armOnce({
               return DateTime(d.year, d.month, d.day, time.hour, time.minute);
             })(),
   ];
+  // The day each card DESCRIBES is the day it fires on, or for a slot
+  // before 04:00 the day that just ended (C16/C40).
+  final days = [
+    for (final slot in slots) summaryDayFor(slot, slotHour: time.hour),
+  ];
+  final datedAhead = slots.length > 1
+      ? await _foodDates(dao, addCalendarDays(today, 1), days.last)
+      : const <String>{};
   final cards = <({DateTime slot, DateTime day, CoachSummary card})>[];
   for (final (k, slot) in slots.indexed) {
-    // The day the card DESCRIBES is the day it fires on, or for a slot
-    // before 04:00 the day that just ended (C16/C40).
-    final day = summaryDayFor(slot, slotHour: time.hour);
-    final card = k == 0 || calendarDaysBetween(day, today) >= 0
+    final day = days[k];
+    final card =
+        k == 0 ||
+            calendarDaysBetween(day, today) >= 0 ||
+            datedAhead.contains(isoDate(day))
         ? await summaryForDay(
             dao: dao,
             day: day,
@@ -266,6 +279,17 @@ Future<void> _armOnce({
       await (await prefs()).setBool(summaryOsSchemePrefsKey, true);
     } catch (_) {}
   }
+}
+
+/// The dates from [from] to [to] that already hold a food meal, as
+/// [isoDate] writes them: on the days ahead, meals dated ahead. Empty when
+/// [to] is before [from].
+Future<Set<String>> _foodDates(MealsDao dao, DateTime from, DateTime to) async {
+  if (calendarDaysBetween(from, to) < 0) return const {};
+  return {
+    for (final m in await dao.mealsBetween(isoDate(from), isoDate(to)))
+      if (isFoodMeal(m)) m.date,
+  };
 }
 
 Future<SharedPreferences?> _freshPrefs(
