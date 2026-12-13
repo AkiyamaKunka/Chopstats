@@ -515,6 +515,49 @@ void main() {
     expect(line(en, 'regionBlocked'), contains('Log › From recent photos'));
   });
 
+  // r171 C22: paused for a dietary profile too long for the own server.
+  // The line names where to shorten it, and the path that resumes the
+  // scan at once (a photo added by hand, whose analysis lifts the pause).
+  // A passing Test This Provider proves nothing about the profile, so it
+  // is not offered.
+  test('the profile pause names where to shorten it and what resumes it',
+      () {
+    final until = DateTime(2026, 12, 12, 15);
+    final now = DateTime(2026, 12, 12, 9);
+    String line(AppLocalizations l) => autoScanPausedLine(l,
+        kind: 'profileTooLong',
+        until: until,
+        provider: 'server',
+        serverBackend: 'claude',
+        now: now)!;
+    expect(line(zh), startsWith('监控相册已暂停：'));
+    expect(line(zh), contains('「设置 › 饮食偏好」'));
+    expect(line(zh), contains('「记录 › 从最近照片选择」'));
+    expect(line(zh), contains(dayTimeLabel(zh, until, now: now)));
+    expect(line(en), startsWith('Watch Camera Roll is paused:'));
+    expect(line(en), contains('Settings › Dietary Profile'));
+    expect(line(en), contains('Log › From recent photos'));
+    expect(line(en), contains(dayTimeLabel(en, until, now: now)));
+    for (final l in [en, zh]) {
+      expect(line(l), isNot(contains(l.testProvider)),
+          reason: 'a key test does not check the profile');
+    }
+  });
+
+  test('a profile too long for the own server is said in the app language, '
+      'English word for word', () {
+    const line = 'Your dietary profile is too long for your server: shorten '
+        'it in Settings › Dietary Profile, then retry the photo.';
+    const o = PhotoOutcome(PhotoOutcomeKind.failed, line,
+        errorKind: AnalysisErrorKind.profileTooLong, detail: line);
+    expect(outcomeBody(en, o), line);
+    expect(en.errProfileTooLong, line);
+    expect(outcomeBody(zh, o), zh.errProfileTooLong);
+    expect(outcomeSnackbar(zh, o), contains(zh.errProfileTooLong));
+    expect(retryReason(zh, o), isNull,
+        reason: 'no "later": the same profile is refused again');
+  });
+
   // These pin the DAY count, so the clock is fixed at 24-hour (the label
   // follows the phone's 12/24-hour setting since the Android push; that is
   // pinned in clock_format_test.dart).

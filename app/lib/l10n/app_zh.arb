@@ -1155,5 +1155,7 @@
   "mealNoteSavedHeader": "这一餐的说明",
   "mealNoteRemoveLabel": "删除这条说明",
   "aiConsentUpdateLeadMealNote": "新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。",
-  "leftoverPhotoBusy": "这张照片还在分析中，所以没有扣除。请稍后再试。"
+  "leftoverPhotoBusy": "这张照片还在分析中，所以没有扣除。请稍后再试。",
+  "errProfileTooLong": "你的饮食偏好太长，你的服务器不接受：请在「设置 › 饮食偏好」里缩短后，再重试这张照片。",
+  "autoScanPausedProfile": "监控相册已暂停：你的饮食偏好太长，你的服务器不接受。照片都会保留 —— 在「设置 › 饮食偏好」里缩短后，在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。"
 }

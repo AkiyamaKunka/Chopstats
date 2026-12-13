@@ -129,6 +129,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
             ? l.errServerRejected(rejectionCode(o.message))
             : l.errServerRejectedPlay(rejectionCode(o.message)),
         AnalysisErrorKind.leftoverUnsure => l.errLeftoverUnsure,
+        AnalysisErrorKind.profileTooLong => l.errProfileTooLong,
         AnalysisErrorKind.none || AnalysisErrorKind.unknown => o.message,
       };
   }
@@ -452,5 +453,8 @@ String? autoScanPausedLine(AppLocalizations l,
       'billing' => l.autoScanPausedBilling(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now)),
+      // A dietary profile too long for the own server (r171 C22).
+      'profileTooLong' =>
+        l.autoScanPausedProfile(dayTimeLabel(l, until, now: now)),
       _ => null,
     };

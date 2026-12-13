@@ -258,8 +258,9 @@ String? glassesCheckOutcome(PhotoOutcome o) => switch (o.kind) {
 /// preview or allowance, the AI consent, a leftover conflict, a photo this
 /// engine could not decode with its GPU off). And the pauses and settings
 /// every photo shares (the daily quota, a rejected key, a blocked region,
-/// an empty balance, a missing key or server address): no catch-up runs
-/// while one holds, so a Retry could do nothing, and Settings says why.
+/// an empty balance, a dietary profile too long for the own server, a
+/// missing key or server address): no catch-up runs while one holds, so a
+/// Retry could do nothing, and Settings says why.
 ScanVerdict scanVerdictOf(PhotoOutcome o) => switch (o.kind) {
       PhotoOutcomeKind.saved ||
       PhotoOutcomeKind.leftoverApplied =>
@@ -379,8 +380,10 @@ class AutoScanLatch {
   final Future<void> Function()? refresh;
 
   /// The armed latch's kind ([AnalysisErrorKind.rejectedKey],
-  /// [AnalysisErrorKind.regionBlocked] or [AnalysisErrorKind.billing]);
-  /// null while automatic analysis may run.
+  /// [AnalysisErrorKind.regionBlocked], [AnalysisErrorKind.billing], or
+  /// [AnalysisErrorKind.profileTooLong] once the store knows it); null
+  /// while automatic analysis may run. Read right after [block] to learn
+  /// whether the arm held.
   final AnalysisErrorKind? Function() blockedKind;
 
   /// The credentials revision, read BEFORE an analysis and handed back to
@@ -703,11 +706,15 @@ class PhotoPipeline {
   /// would come back the same way until the user's setup changes. An empty
   /// balance too (402 / insufficient_quota / Arrearage …): released
   /// silently, it re-uploaded the whole lookback window on every catch-up
-  /// and never said why logging stopped (run 7, B6).
+  /// and never said why logging stopped (run 7, B6). And a dietary profile
+  /// too long for the own server (413 profile_too_large, r171 C22): each
+  /// automatic photo was uploaded, burned to 'failed' and announced, one
+  /// by one, until the profile was shortened.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
       k == AnalysisErrorKind.regionBlocked ||
-      k == AnalysisErrorKind.billing;
+      k == AnalysisErrorKind.billing ||
+      k == AnalysisErrorKind.profileTooLong;
 
   /// Wire the watcher intake with BACKPRESSURE: the intake awaits each
   /// photo's turn through the same global FIFO the share stream uses, so
@@ -1593,6 +1600,20 @@ class PhotoPipeline {
     }
   }
 
+  /// Arms the latch for [kind] with the credentials [revision] read before
+  /// the analysis; whether it now holds [kind]. Never throws: no latch
+  /// (tests, the add flow's own instance) or a refused arm is false.
+  Future<bool> _armLatch(AnalysisErrorKind kind, int? revision) async {
+    final gate = latch;
+    if (gate == null || revision == null) return false;
+    try {
+      await gate.block(kind, revision);
+      return gate.blockedKind() == kind;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// The analyzer gave [outcome] and no analysis. A refusal that every
   /// automatic photo would get releases the photo and arms the latch; a
   /// transient failure, or a photo this engine should leave to one with
@@ -1607,7 +1628,17 @@ class PhotoPipeline {
   }) async {
     final why = outcome.error ?? 'Analysis failed.';
     final errorKind = classifyAnalysisError(outcome.error);
-    if (!photo.deliberate && _refusesEveryPhoto(errorKind)) {
+    // A profile too long for the own server is let go only once the latch
+    // holds it, so the latch is armed first. Let go with nothing to hold
+    // the next scan back, each photo would be uploaded again on every
+    // catch-up; a latch that cannot hold the kind leaves the photo the
+    // permanent verdict below, the one it always got.
+    final latchFirst = errorKind == AnalysisErrorKind.profileTooLong;
+    final held =
+        latchFirst && !photo.deliberate && await _armLatch(errorKind, revision);
+    if (!photo.deliberate &&
+        _refusesEveryPhoto(errorKind) &&
+        (!latchFirst || held)) {
       // A rejected key (or a region the provider does not serve) is
       // the USER's state, like a missing key: every photo of the
       // automatic scan would fail the same way. Burning each to
@@ -1622,11 +1653,7 @@ class PhotoPipeline {
       await dao.releasePhotoHash(hash, ownerStamp: stamp);
       final released = PhotoOutcome(PhotoOutcomeKind.failed, why,
           retryable: true, errorKind: errorKind, detail: why);
-      if (latch != null && revision != null) {
-        try {
-          await latch!.block(errorKind, revision);
-        } catch (_) {}
-      }
+      if (!latchFirst) await _armLatch(errorKind, revision);
       final now = _clock();
       final last = _lastRejectedKeyNotice;
       if (last == null ||
@@ -2013,8 +2040,8 @@ class PhotoPipeline {
 
   static const _latchedMessage =
       'Automatic analysis is paused: the AI service refused the last '
-      'photo for a reason every photo shares (API key, network region or '
-      'account balance).';
+      'photo for a reason every photo shares (API key, network region, '
+      'account balance or dietary profile).';
 
   /// A leftover-shaped reply nothing could be applied from: kept as failed
   /// (no scan offers it again; a retry or the Leftovers flow can). English

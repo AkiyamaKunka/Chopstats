@@ -4361,4 +4361,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get leftoverPhotoBusy =>
       'This photo is still being analyzed, so nothing was deducted. Try again in a moment.';
+
+  @override
+  String get errProfileTooLong =>
+      'Your dietary profile is too long for your server: shorten it in Settings › Dietary Profile, then retry the photo.';
+
+  @override
+  String autoScanPausedProfile(String time) {
+    return 'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: $time).';
+  }
 }
