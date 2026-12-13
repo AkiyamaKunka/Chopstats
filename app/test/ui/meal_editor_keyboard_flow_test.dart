@@ -12,7 +12,13 @@
 // - the first group: what the editor did before that the change keeps;
 // - the second group: what the change adds. A blank new meal opens on the
 //   description; Next there goes on to Calories, the keyboard staying up;
-//   a drag of the form or of a grouped sheet puts the keyboard away.
+//   a drag of the form or of a grouped sheet puts the keyboard away;
+// - the third group: a refused Save. The error card goes in above the
+//   form and the totals are made again under it. Calories now holds the
+//   form's focus node (Next goes there) and still gives the focus up as it
+//   did with a node of its own, as Protein does: back to the field focused
+//   before it, or to none. Never a field drawn focused with no keyboard
+//   and no caret (review of the change, 2026-12-12).
 // With it, meal_editor_large_text_test pins the description's Return as
 // Next (Return still never adds a line), and large_text_overflow_test's
 // 'new meal number labels rest uncut' takes the focus away before it
@@ -58,6 +64,28 @@ Future<void> _dragForm(WidgetTester tester, Offset by) async {
   final list = find.byType(ListView).first;
   await tester.dragFrom(tester.getTopLeft(list) + const Offset(4, 300), by);
   await tester.pumpAndSettle();
+}
+
+/// An open meal ('Chicken salad', 450 kcal), nothing focused.
+Future<void> _openMeal(WidgetTester tester) async {
+  useTallSurface(tester);
+  final dao = FakeDao()..seed(meal());
+  await tester.pumpWidget(
+      _app(MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock)));
+  await tester.pumpAndSettle();
+}
+
+/// 99999 typed into the total [key], over its cap, and Save, which refuses
+/// it: the error card goes in first in the form.
+Future<void> _refusedSave(WidgetTester tester, String key) async {
+  final field = find.byKey(Key(key));
+  await tester.showKeyboard(field);
+  await tester.enterText(field, '99999');
+  await tester.pump();
+  await tester.tap(find.byKey(const Key('saveMealButton')));
+  await tester.pumpAndSettle();
+  expect(find.byKey(const Key('editorErrors')), findsOneWidget);
+  expect(_textOf(tester, key), '99999');
 }
 
 void main() {
@@ -191,6 +219,58 @@ void main() {
       expect(tester.testTextInput.isVisible, isFalse);
       expect(title, findsOneWidget);
       expect(_textOf(tester, 'bodyWeightField'), '81.2');
+    }, variant: _iPhone);
+  });
+
+  // Protein's node is its own, as Calories' was before the change: these
+  // pin what Calories must still do with the form's node.
+  group('a refused Save: the totals are made again under the error card',
+      () {
+    for (final total in const ['editorCalories', 'editorProtein']) {
+      testWidgets('$total, the only field used: no field keeps the focus, '
+          'the keyboard goes', (tester) async {
+        await _openMeal(tester);
+        await _refusedSave(tester, total);
+        expect(_focusOf(tester, total).hasFocus, isFalse,
+            reason: 'drawn focused, with no keyboard and no caret');
+        expect(_focusOf(tester, 'editorDescription').hasFocus, isFalse);
+        expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+        expect(tester.testTextInput.isVisible, isFalse);
+      }, variant: _iPhone);
+
+      testWidgets('$total after the description: the description takes the '
+          'focus back, and the keyboard types there', (tester) async {
+        await _openMeal(tester);
+        await tester.showKeyboard(find.byKey(const Key('editorDescription')));
+        await _refusedSave(tester, total);
+        expect(_focusOf(tester, total).hasFocus, isFalse);
+        expect(_focusOf(tester, 'editorDescription').hasPrimaryFocus, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        tester.testTextInput.enterText('Chicken soup');
+        await tester.pump();
+        expect(_textOf(tester, 'editorDescription'), 'Chicken soup');
+        expect(_textOf(tester, total), '99999');
+      }, variant: _iPhone);
+    }
+
+    testWidgets('a new meal, Next on to Calories: the description takes the '
+        'focus back, and the keyboard types there', (tester) async {
+      useTallSurface(tester);
+      await tester.pumpWidget(_app(MealEditorScreen(
+          dao: FakeDao(), initialDate: '2026-07-20', now: _clock)));
+      await tester.pumpAndSettle();
+      tester.testTextInput.enterText('Soup');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      expect(_focusOf(tester, 'editorCalories').hasPrimaryFocus, isTrue);
+      await _refusedSave(tester, 'editorCalories');
+      expect(_focusOf(tester, 'editorCalories').hasFocus, isFalse);
+      expect(_focusOf(tester, 'editorDescription').hasPrimaryFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('Pea soup');
+      await tester.pump();
+      expect(_textOf(tester, 'editorDescription'), 'Pea soup');
+      expect(_textOf(tester, 'editorCalories'), '99999');
     }, variant: _iPhone);
   });
 

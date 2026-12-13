@@ -3586,6 +3586,14 @@ class _NumberFieldState extends State<_NumberField> {
   @override
   void dispose() {
     _focus.removeListener(_watchFocus);
+    // The form's node outlives the field. A field made again (the error
+    // card or another card going in above it) takes the node over still
+    // focused, with no keyboard and no caret. So the field gives the focus
+    // up as it goes, as a node of its own does (FocusAttachment.detach):
+    // back to the field focused before it, or to none.
+    if (_ownFocus == null && _focus.hasPrimaryFocus) {
+      _focus.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+    }
     _ownFocus?.dispose();
     super.dispose();
   }
