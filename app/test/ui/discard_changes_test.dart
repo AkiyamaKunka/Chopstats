@@ -7,6 +7,7 @@
 // before. System back is driven through the binding, as Android's back
 // gesture and button arrive.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart'
@@ -17,6 +18,7 @@ import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings/profile_page.dart';
 import 'package:calorie_tracker/ui/theme/app_theme.dart';
 import 'package:calorie_tracker/ui/widgets/discard_guard.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
@@ -401,6 +403,48 @@ void main() {
       expect(find.byKey(_open), findsOneWidget);
       expect(dao.byId(1).analysis['total_calories'], 500,
           reason: 'the newer meal is left alone');
+    });
+
+    // And a photo typed in by hand that a scan logged meanwhile: its
+    // "already logged" pop would take the screen below.
+    testWidgets('a pop past the guard during a photo save that finds the '
+        'photo logged: the screen below stays', (tester) async {
+      final bytes = Uint8List.fromList([1, 2, 3, 4]);
+      final dao = _GatedWriteDao()
+        ..seed(Meal(
+          id: 7,
+          date: '2026-07-24',
+          time: '12:00 PM',
+          timestamp: '2026-07-24T12:00:00.000',
+          source: 'app_watch',
+          imageHash: md5.convert(bytes).toString(),
+          analysis: const {'is_food': true, 'total_calories': 500},
+        ));
+      await _push(
+          tester,
+          MealEditorScreen(
+              dao: dao,
+              fromPhoto:
+                  IntakePhoto(bytes, 'asset-7', 'IMG_7.JPG', deliberate: true),
+              now: _clock));
+      await tester.enterText(
+          find.byKey(const Key('editorDescription')), 'Noodles');
+      await tester.enterText(find.byKey(const Key('editorCalories')), '321');
+      final gate = Completer<void>();
+      dao.insertGate = gate;
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pump();
+      Navigator.of(tester.element(find.byType(MealEditorScreen)))
+          .popUntil((route) => route.isFirst);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(MealEditorScreen), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(_open), findsOneWidget);
+      expect(dao.meals.single.analysis['total_calories'], 500);
     });
 
     // h3-life review: after "changed while you edited" the editor reads
@@ -1399,6 +1443,18 @@ class _GatedWriteDao extends FakeDao {
 
   /// Every meal read waits for this while it is set.
   Completer<void>? snapshotGate;
+
+  /// A new meal's save waits for this while it is set.
+  Completer<void>? insertGate;
+
+  @override
+  Future<MealSaveResult> saveMealWithOutcome(Meal meal,
+      {IngestionStatus? markStatus, String? ownerStamp}) async {
+    final g = insertGate;
+    if (g != null) await g.future;
+    return super.saveMealWithOutcome(meal,
+        markStatus: markStatus, ownerStamp: ownerStamp);
+  }
 
   @override
   Future<MealSnapshot?> mealSnapshot(int mealId) async {
