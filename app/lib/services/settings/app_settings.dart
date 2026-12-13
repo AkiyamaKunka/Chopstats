@@ -16,6 +16,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/ai_consent.dart';
+import '../../core/app_locales.dart' show systemAppLanguage;
 import '../../core/server_transport.dart'
     show
         serverAddressRefused,
@@ -1465,20 +1466,23 @@ class AppSettings extends ChangeNotifier {
   /// App-only (spec §9 localization row) — never a wire value.
   String get appLanguage => _appLanguage;
 
-  /// Whether the EFFECTIVE UI language is Chinese: 'zh', or 'system' on a
-  /// Chinese phone (resolved as localizationsFor does). The analyzers ask
-  /// the model to name meals in it (the server path sends lang: zh).
+  /// Whether the EFFECTIVE UI language is Chinese: 'zh', or 'system' where
+  /// the UI shows Chinese (resolved as localizationsFor does). The
+  /// analyzers ask the model to name meals in it (the server path sends
+  /// lang: zh).
   bool get repliesInChinese => switch (_appLanguage) {
         'zh' => true,
         'en' => false,
         _ => systemLanguageCode().toLowerCase() == 'zh',
       };
 
-  /// The phone's language code, as 'system' resolves it. A seam because
+  /// The app's language on 'system': the one the UI shows, chosen over the
+  /// phone's whole language list as MaterialApp chooses it
+  /// (core/app_locales.dart systemAppLanguage; a phone set to [ja-JP,
+  /// zh-Hans-CN] gets the Chinese app, hunt r2setup-1). A seam because
   /// PlatformDispatcher.instance ignores a widget test's locale.
   @visibleForTesting
-  static String Function() systemLanguageCode =
-      () => PlatformDispatcher.instance.locale.languageCode;
+  static String Function() systemLanguageCode = () => systemAppLanguage();
 
   Future<void> setAppLanguage(String value) async {
     final v = const {'system', 'en', 'zh'}.contains(value)
