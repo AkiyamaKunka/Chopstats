@@ -190,6 +190,44 @@ def test_generate_report_seven_day_average_and_delta(monkeypatch):
     assert "Today vs avg: +500 kcal (+20%)" in report
 
 
+def test_generate_report_totals_and_delta_carry_no_float_noise(monkeypatch):
+    """Summed one-decimal values printed the binary noise of the sum:
+    'Carbs: 0.30000000000000004g' and 'Today vs avg: +120.29999999999995
+    kcal' (h1213 review of r4math-1/2). A sum or difference drops only the
+    noise; its own decimals stay as stored (12.25)."""
+    today = [
+        _meal(calories=300.1, protein=23.7, carbs=0.1, fat=12.25),
+        _meal(calories=200.2, protein=69.4, carbs=0.2, fat=0),
+        _meal(calories=100, protein=14.9, carbs=0, fat=0),
+    ]
+    prior = [_meal(calories=480, date="2026-06-18"), _meal(calories=480, date="2026-06-19")]
+    _patch_meals(monkeypatch, today, prior_meals=prior)
+
+    report = daily_report.generate_report("2026-06-20")
+
+    assert "🔥 <b>Total Calories: ~600.3 kcal</b>" in report
+    assert "🥩 <b>Protein:</b> 108.0g" in report
+    assert "🍞 <b>Carbs:</b> 0.3g" in report
+    assert "🧈 <b>Fat:</b> 12.25g" in report
+    assert "📈 <b>7-day avg:</b> ~480 kcal" in report
+    assert "    Today vs avg: +120.3 kcal (+25%)" in report
+
+
+def test_report_number_drops_only_float_noise():
+    """The report's number cleaner (utils.report_number), pinned with the
+    same values as the app's reportNumber (builders_test.dart)."""
+    from utils import report_number
+    assert repr(report_number(23.7 + 69.4 + 14.9)) == "108.0"
+    assert repr(report_number(0.1 + 0.2)) == "0.3"
+    assert repr(report_number(600.3 - 480)) == "120.3"
+    assert repr(report_number(12.25)) == "12.25"
+    assert repr(report_number(550.0)) == "550.0"
+    # A noise-sized negative is zero, never '-0.0' (f"{-0.0:+,}" is '-0.0').
+    assert repr(report_number(479.99999999999994 - 480)) == "0.0"
+    assert report_number(550) == 550 and isinstance(report_number(550), int)
+    assert report_number(-12) == -12
+
+
 def test_generate_report_seven_day_average_suppressed_for_single_day(monkeypatch):
     prior = [
         _meal(calories=1800, date="2026-06-19"),

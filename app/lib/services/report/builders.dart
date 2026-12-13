@@ -53,6 +53,22 @@ String commaFmt(num value) {
   return '$sign$grouped$rest';
 }
 
+/// A report's sum or difference as it prints (utils.report_number): a
+/// double without the binary noise its arithmetic left, so 23.7 + 69.4 +
+/// 14.9 reads 108.0, not 108.00000000000001 (h1213 review of r4math-1/2).
+///
+/// Rounds a finite double to 6 decimals: far finer than any stored value
+/// and far coarser than the noise of a day's sums, and never an exact
+/// binary tie, so Python's round(x, 6) gives the same value. A noise-sized
+/// negative becomes 0.0, not -0.0. An int or a non-finite double is
+/// returned as it is.
+num reportNumber(num value) {
+  if (value is double && value.isFinite) {
+    return double.parse(value.toStringAsFixed(6)) + 0.0;
+  }
+  return value;
+}
+
 /// Python `{:+,}`: always-signed thousands-separated.
 String signedCommaFmt(num value) =>
     value < 0 ? commaFmt(value) : '+${commaFmt(value)}';
@@ -348,12 +364,14 @@ class ReportBuilderImpl implements ReportBuilder {
       lines.add('   ~$cal kcal | P:${p}g C:${c}g F:${f}g');
     }
 
+    // reportNumber: a sum of one-decimal values printed its binary noise,
+    // 'Carbs: 0.30000000000000004g' (h1213 review of r4math-1/2).
     lines
       ..add('')
-      ..add('🔥 ${commaFmt(totalCal)} kcal')
-      ..add('🥩 Protein: ${totalP}g')
-      ..add('🍞 Carbs: ${totalC}g')
-      ..add('🧈 Fat: ${totalF}g')
+      ..add('🔥 ${commaFmt(reportNumber(totalCal))} kcal')
+      ..add('🥩 Protein: ${reportNumber(totalP)}g')
+      ..add('🍞 Carbs: ${reportNumber(totalC)}g')
+      ..add('🧈 Fat: ${reportNumber(totalF)}g')
       ..add('📸 Meals: ${meals.length}');
 
     // Net line only with a real burn today; a distance/steps-only session
@@ -384,10 +402,11 @@ class ReportBuilderImpl implements ReportBuilder {
         ..add('')
         ..add('📊 Typical day: ~${commaFmt(typical)} kcal');
       if (totalCal <= typical) {
-        lines.add(
-            '⏳ ~${commaFmt(typical - totalCal)} kcal headroom vs typical');
+        lines.add('⏳ ~${commaFmt(reportNumber(typical - totalCal))} kcal '
+            'headroom vs typical');
       } else {
-        lines.add('📈 ~${commaFmt(totalCal - typical)} kcal above typical');
+        lines.add('📈 ~${commaFmt(reportNumber(totalCal - typical))} kcal '
+            'above typical');
       }
     }
     return lines.join('\n');
@@ -417,7 +436,8 @@ class ReportBuilderImpl implements ReportBuilder {
         friendly = '${_weekdays[parsed.weekday - 1]}, '
             '${_monthsAbbr[parsed.month - 1]} ${_two(parsed.day)}';
       }
-      lines.add('• $friendly: ~${totals[d]} kcal');
+      // reportNumber: a day's sum printed its binary noise (h1213).
+      lines.add('• $friendly: ~${reportNumber(totals[d]!)} kcal');
     }
 
     // Averaged over days that HAVE data, not the whole window; int() truncates.
@@ -519,10 +539,12 @@ class ReportBuilderImpl implements ReportBuilder {
       ..add('━━━━━━━━━━━━━━━━━━')
       ..add('📊 Daily Summary')
       ..add('')
-      ..add('🔥 Total Calories: ~${commaFmt(grandCal)} kcal')
-      ..add('🥩 Protein: ${grandP}g')
-      ..add('🍞 Carbs: ${grandC}g')
-      ..add('🧈 Fat: ${grandF}g')
+      // reportNumber: a sum of one-decimal values printed its binary
+      // noise, 'Carbs: 0.30000000000000004g' (h1213 review of r4math-1/2).
+      ..add('🔥 Total Calories: ~${commaFmt(reportNumber(grandCal))} kcal')
+      ..add('🥩 Protein: ${reportNumber(grandP)}g')
+      ..add('🍞 Carbs: ${reportNumber(grandC)}g')
+      ..add('🧈 Fat: ${reportNumber(grandF)}g')
       ..add('📸 Meals logged: ${foodMeals.length}');
 
     // 7-day average over the prior window [date-7, date-1] — pure formula in
@@ -538,7 +560,8 @@ class ReportBuilderImpl implements ReportBuilder {
     if (avg != null) {
       lines.add('📈 7-day avg: ~${commaFmt(avg)} kcal');
       final delta = grandCal - avg;
-      var deltaLine = '    Today vs avg: ${signedCommaFmt(delta)} kcal';
+      var deltaLine =
+          '    Today vs avg: ${signedCommaFmt(reportNumber(delta))} kcal';
       if (avg != 0) {
         deltaLine += ' (${_signedPct(delta / avg * 100)}%)';
       }

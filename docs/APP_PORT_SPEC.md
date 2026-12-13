@@ -808,7 +808,10 @@ Otherwise:
 
 - Totals: `total_cal/p/c/f = Σ safe_number(analysis.total_*)` (no negative clamp here).
 - Lines: `🔥 {total_cal:,} kcal`, `Protein: {p}g`, `Carbs: {c}g`, `Fat: {f}g`,
-  `Meals: {count}`.
+  `Meals: {count}`. Each printed sum, and the typical-day gap below, goes through
+  `report_number` / `reportNumber`: a float is rounded to 6 decimals, so a sum drops its binary
+  noise (`0.3g`, never `0.30000000000000004g`) and keeps its own decimals (`12.25g`); a
+  noise-sized negative prints `0.0`; an int is unchanged (h1213 review of r4math-1/2).
 - Activity: `(burned, steps, km) = _activity_totals(today's activities)`
   (`telegram_bot.py:3097-3110`: burned = Σ safe_number(active_calories); steps = Σ
   safe_number(raw.steps) over map-typed `raw`; km = Σ safe_number(distance_km)).
@@ -832,13 +835,14 @@ Otherwise:
 
 Numbered from 1. Per meal: `**{desc}** ({time})[ ✏️ if corrected]` then
 `~{cal} kcal | P:{p}g C:{c}g F:{f}g` (each via `safe_number`). Footer:
-`🔥 Total: ~{Σcal:,} kcal ({n} meals)`.
+`🔥 Total: ~{Σcal:,} kcal ({n} meals)` (the sum through `report_number`, §5.1).
 
 ### 5.3 History — `/history [days]` (`format_history`, `telegram_bot.py:3926-3950`)
 
 `days` defaults 7, user-clamped to [1, 60] (`telegram_bot.py:5549-5552`); the app's 30-day view is
 this with days=30. Window is inclusive: `[today − (days−1), today]`. Empty → "No meals logged in
-the past {days} days." Per day (sorted descending): `• {friendly}: ~{kcal} kcal` where friendly is
+the past {days} days." Per day (sorted descending): `• {friendly}: ~{kcal} kcal` (the day's sum
+through `report_number`, §5.1) where friendly is
 `Today` for today, else `strftime("%A, %b %d")` (e.g. `Tuesday, Jul 15`). Footer:
 `📊 Average: ~{int(sum/len)} kcal / day` — averaged over **days that have data**, not the whole
 window.
@@ -852,7 +856,8 @@ description header; per item (via `safe_food_items`): `• {name}: ~{cal} kcal` 
 warning** when `meal_calorie_mismatch` fires: "Item calories sum to ~{item_sum} kcal but the meal
 total is ~{total} kcal — reply with a correction if this looks wrong."; then the running daily
 totals block (`format_daily_totals`, `telegram_bot.py:2922-2938`:
-`Today's Total ({n} meals): / {Σmax(0,cal):,} kcal / P|C|F` with per-meal negative clamps).
+`Today's Total ({n} meals): / {Σmax(0,cal):,} kcal / P|C|F` with per-meal negative clamps; each
+sum printed through `report_number`, §5.1).
 
 ### 5.5 Daily report (`daily_report.py:347-494`)
 
@@ -871,13 +876,15 @@ Structure, in order:
      non-empty string, else the tuple `(str(time), str(meal_description), str(total_calories))`;
      a repeated key → "Possible duplicate of meal {first_index}." (`daily_report.py:426-437`).
 4. **Daily Summary**: `Total Calories: ~{Σ:,} kcal`, Protein/Carbs/Fat grams, `Meals logged: {n}`
-   (sums via `safe_number`, no negative clamp on this path — `daily_report.py:392-399`).
+   (sums via `safe_number`, no negative clamp on this path — `daily_report.py:392-399`; printed
+   through `report_number`, as in §5.1).
 5. **7-day average**: prior window `[date−7, date−1]`; per-day totals counting only food meals
    whose raw `total_calories or 0` is a non-bool number with `0 < cal < 1e9` (note: *strictly
    positive*, and deliberately not `math.isfinite`, which overflows on huge ints —
    `daily_report.py:450-470`). Only when ≥ 2 prior days have data:
    `📈 7-day avg: ~{round(mean):,} kcal` and `Today vs avg: {delta:+,} kcal ({delta/avg*100:+.0f}%)`
-   (percentage only when avg ≠ 0).
+   (percentage only when avg ≠ 0; the printed delta goes through `report_number`, the percentage
+   is computed from the raw delta).
 6. **Macro Split**: kcal-weighted percentages `P×4 / C×4 / F×9` of `total_macro_cal`, each
    `round()`ed, only when `total_macro_cal > 0` (`daily_report.py:481-490`).
 7. **Fitness sections** (`_fitness_sections`, `daily_report.py:273-344`) — each individually

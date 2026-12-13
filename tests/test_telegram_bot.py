@@ -547,6 +547,81 @@ def test_today_summary_flags_calories_above_typical(mock_db, monkeypatch):
     assert "headroom" not in summary
 
 
+def _seed_macro_meal(chat_id, date_str, cal, p, c, f, image_hash):
+    database.save_meal(
+        chat_id, date_str, "12:00 PM", datetime.now().isoformat(), "test", image_hash, "file",
+        {"is_food": True, "meal_description": "Meal", "total_calories": cal,
+         "total_protein_g": p, "total_carbs_g": c, "total_fat_g": f},
+    )
+
+
+def test_today_summary_totals_and_typical_gap_carry_no_float_noise(mock_db, monkeypatch):
+    """Summed one-decimal values printed the binary noise of the sum:
+    'Carbs: 0.30000000000000004g' and '~120.29999999999995 kcal above
+    typical' (h1213 review of r4math-1/2). A sum or difference drops only
+    the noise; its own decimals stay as stored (12.25)."""
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_macro_meal(12345, today.isoformat(), 300.1, 23.7, 0.1, 12.25, "h-t1")
+    _seed_macro_meal(12345, today.isoformat(), 200.2, 69.4, 0.2, 0, "h-t2")
+    _seed_macro_meal(12345, today.isoformat(), 100, 14.9, 0, 0, "h-t3")
+    _seed_food_meal(12345, (today - timedelta(days=1)).isoformat(), 480, "h-d1")
+    _seed_food_meal(12345, (today - timedelta(days=2)).isoformat(), 480, "h-d2")
+
+    summary = telegram_bot.format_today_summary(12345)
+
+    assert "🔥 <b>600.3 kcal</b>" in summary
+    assert "🥩 Protein: 108.0g" in summary
+    assert "🍞 Carbs: 0.3g" in summary
+    assert "🧈 Fat: 12.25g" in summary
+    assert "📊 Typical day: ~480 kcal" in summary
+    assert "📈 ~120.3 kcal above typical" in summary
+
+
+def test_today_summary_headroom_carries_no_float_noise(mock_db, monkeypatch):
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_food_meal(12345, today.isoformat(), 360.3, "h-t1")
+    _seed_food_meal(12345, (today - timedelta(days=1)).isoformat(), 480, "h-d1")
+    _seed_food_meal(12345, (today - timedelta(days=2)).isoformat(), 480, "h-d2")
+
+    summary = telegram_bot.format_today_summary(12345)
+
+    # 480 - 360.3 is 119.69999999999999 in binary.
+    assert "⏳ ~119.7 kcal headroom vs typical" in summary
+
+
+def test_history_and_meals_list_day_totals_carry_no_float_noise(mock_db, monkeypatch):
+    """A day's summed kcal printed its binary noise: 612.4 + 300.2 read
+    '~912.5999999999999 kcal' in /history and in the /meals total (h1213
+    review of r4math-1/2)."""
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_food_meal(12345, today.isoformat(), 612.4, "h-t1")
+    _seed_food_meal(12345, today.isoformat(), 300.2, "h-t2")
+    _seed_food_meal(12345, (today - timedelta(days=1)).isoformat(), 12.25, "h-d1")
+
+    history = telegram_bot.format_history(12345)
+    assert "• Today: <b>~912.6 kcal</b>" in history
+    assert ": <b>~12.25 kcal</b>" in history
+    assert "🔥 <b>Total: ~912.6 kcal</b> (2 meals)" in telegram_bot.format_meals_list(12345)
+
+
+def test_running_daily_totals_carry_no_float_noise(mock_db, monkeypatch):
+    """The totals block under every logged meal printed a sum's binary
+    noise: 'C: 0.30000000000000004g' (h1213 review of r4math-1/2)."""
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_macro_meal(12345, today.isoformat(), 612.4, 23.7, 0.1, 12.25, "h-t1")
+    _seed_macro_meal(12345, today.isoformat(), 300.2, 69.4, 0.2, 0, "h-t2")
+    _seed_macro_meal(12345, today.isoformat(), 0, 14.9, 0, 0, "h-t3")
+
+    block = telegram_bot.format_daily_totals(12345)
+
+    assert "🔥 912.6 kcal" in block
+    assert "🥩 P: 108.0g | 🍞 C: 0.3g | 🧈 F: 12.25g" in block
+
+
 def test_today_summary_hides_typical_day_with_sparse_history(mock_db, monkeypatch):
     """Fewer than 2 prior days with data suppresses the typical-day block."""
     monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")

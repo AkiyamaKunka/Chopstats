@@ -188,6 +188,22 @@ def safe_number(value, default=0):
     return default if number is None else number
 
 
+def report_number(value):
+    """A report's sum or difference as it prints: a float without the
+    binary noise its arithmetic left, so 23.7 + 69.4 + 14.9 reads 108.0,
+    not 108.00000000000001 (h1213 review of r4math-1/2).
+
+    Rounds a finite float to 6 decimals: far finer than any stored value
+    and far coarser than the noise of a day's sums, and never an exact
+    binary tie, so the app's reportNumber (builders.dart) gives the same
+    value. A noise-sized negative becomes 0.0, not -0.0. Anything else
+    (an int, a non-finite float) is returned as it is.
+    """
+    if isinstance(value, float) and math.isfinite(value):
+        return round(value, 6) + 0.0
+    return value
+
+
 def safe_food_items(analysis):
     """The analysis's food_items as a list of dicts, tolerating any shape.
 
