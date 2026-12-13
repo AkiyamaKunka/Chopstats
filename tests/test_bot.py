@@ -35,6 +35,21 @@ def test_parse_ai_json_accepts_wrapped_json():
 
     assert result == {"is_food": True}
 
+
+# Nested deeper than json.loads goes (a RecursionError: past about 1,000
+# levels on Python 3.9 and 3.10, about 100,000 on 3.12). The app's
+# jsonDecode has no such limit. Built here, not a shared vector (200 KB).
+_TOO_DEEP = "[" * 100_000 + "]" * 100_000
+
+
+def test_parse_ai_json_skips_a_closed_span_too_deep_to_decode():
+    """A closed span is skipped whole, decoded or not (spec §3.4), one
+    json.loads cannot decode included: the reply's one object is the
+    answer, as the app reads it. '{x}' fails the whole reply and its cut
+    at once, so only the lone-value scan meets the deep span."""
+    assert parse_ai_json(f'Note {{x}} {_TOO_DEEP} {{"is_food": true}}') == {
+        "is_food": True}
+
 def test_format_food_result_escapes_dynamic_html(monkeypatch):
     monkeypatch.setattr(telegram_bot, "format_daily_totals", lambda chat_id: "")
     analysis = {
