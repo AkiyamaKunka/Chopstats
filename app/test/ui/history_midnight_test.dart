@@ -11,8 +11,6 @@
 //
 // The clocks here run with the test's fake time, so the roll's timer fires
 // at the wall time it was armed for.
-import 'dart:async';
-
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/screens/history_screen.dart';
