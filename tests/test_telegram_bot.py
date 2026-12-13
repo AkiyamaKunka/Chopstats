@@ -2009,6 +2009,14 @@ def test_nl_unhashable_or_nonstring_intent_falls_back_to_chat(mock_db, monkeypat
     "burned 450 kcal on today's run",
     "log my run today: 9.2km",
     "chicken salad wrap, trying to hit my macros",
+    # A food logged in other words, with a question: answered with the
+    # macro card, the food was never saved (hunt r2nlchat-6).
+    "drank a protein shake, how's my protein now?",
+    "just finished a protein bar - how are my macros?",
+    "snacked on almonds, macros so far?",
+    "eating a salad now, how are my macros?",
+    "having a protein shake, how's my protein?",
+    "chicken salad wrap, how are my macros?",
 ])
 def test_fitness_fastpath_ignores_logging_shaped_messages(mock_db, monkeypatch, text):
     """Meal/activity LOGGING sentences that merely contain 'today's run' or
@@ -2044,6 +2052,59 @@ def test_fitness_fastpath_still_answers_plain_questions(mock_db, monkeypatch):
     assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, "what should I run today?") is True
     assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, "how's my protein?") is True
     assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, "what's this week's plan?") is True
+
+
+@pytest.mark.parametrize("text", [
+    "today's run?", "how are my macros?", "macros so far?", "my macros",
+    "how are my macros looking today?", "what are my macros?",
+    "hey, how's my protein looking?", "what's my run today?",
+    "my training plan this week?", "this week's run plan",
+    "how's my protein intake?", "How are my macros going so far?",
+    # Phone keyboards type a curly apostrophe.
+    "how\u2019s my macros?", "what\u2019s my run today?",
+])
+def test_fitness_fastpath_answers_a_question_that_is_the_whole_message(
+        mock_db, monkeypatch, text):
+    _stable_tz(monkeypatch)
+    bot = FakeBot()
+    assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, text) is True
+    assert len(bot.sent) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "how's my fat loss going this month?",
+    "what's my running pace been lately?",
+])
+def test_fitness_fastpath_leaves_other_questions_to_the_model(mock_db, monkeypatch, text):
+    """A question that only starts like a macro or run one is not that
+    question: the macro or run card was the wrong answer (hunt r2nlchat-6)."""
+    _stable_tz(monkeypatch)
+    bot = FakeBot()
+    assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, text) is False
+    assert bot.sent == []
+
+
+def test_fitness_fastpath_food_logged_with_a_question_is_saved(mock_db, monkeypatch):
+    """End to end: the shake goes through exactly one Gemini call and is
+    saved, instead of a macro card saying "describe a meal" right after the
+    user did (hunt r2nlchat-6)."""
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    client, calls = _counting_client({
+        "intent": "new_meal",
+        "analysis": {"is_food": True, "meal_description": "Protein shake",
+                     "food_items": [{"name": "Protein shake", "estimated_calories": 160,
+                                     "protein_g": 30, "carbs_g": 6, "fat_g": 2}],
+                     "total_calories": 160, "total_protein_g": 30,
+                     "total_carbs_g": 6, "total_fat_g": 2},
+    })
+    bot = FakeBot()
+    telegram_bot.handle_text_message(client, bot, CHAT,
+                                     "drank a protein shake, how's my protein now?")
+    assert len(calls) == 1
+    rows = database.get_meals(CHAT, "1970-01-01", "9999-12-31")
+    assert [r["analysis"]["meal_description"] for r in rows] == ["Protein shake"]
 
 
 @pytest.mark.parametrize("captured_at,expect_capture_dating", [

@@ -3071,20 +3071,33 @@ WEIGHT_TREND_WINDOW_DAYS = 7
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-# Deterministic read-only fitness questions answered with ZERO Gemini spend.
+# Deterministic read-only fitness questions answered with ZERO Gemini spend,
+# only when the question IS the whole message: an optional greeting before
+# it, a few filler words and punctuation after. Matched anywhere, "drank a
+# protein shake, how's my protein now?" got the macro card and the shake was
+# never logged, and "how's my fat loss going?" got the macro card too (hunt
+# r2nlchat-6). ’ is the apostrophe phone keyboards type.
+_QUERY_HEAD = r"^\W*(?:(?:hey|hi|ok(?:ay)?|so)\b\W*)?"
+_QUERY_TAIL = r"(?:\s+(?:today|now|so\s+far|looking|doing|going|intake))*\W*$"
 _RUN_QUERY_RE = re.compile(
-    r"(what\s+(?:should|do)\s+i\s+run|today'?s\s+run|todays\s+run|"
-    r"what'?s\s+my\s+run|my\s+run\s+today)",
+    _QUERY_HEAD
+    + r"(?:what\s+(?:should|do)\s+i\s+run|(?:what['’]?s\s+)?today['’]?s\s+run|"
+    r"(?:what['’]?s\s+)?todays\s+run|what['’]?s\s+my\s+run|(?:what['’]?s\s+)?my\s+run\s+today)"
+    + _QUERY_TAIL,
     re.IGNORECASE,
 )
 _MACRO_QUERY_RE = re.compile(
-    r"(how(?:'s|s|\s+is|\s+are)\s+my\s+(?:protein|macros?|carbs?|fat)|"
-    r"macros?\s+(?:today|so\s+far)|my\s+macros)",
+    _QUERY_HEAD
+    + r"(?:how(?:['’]s|s|\s+is|\s+are)\s+my\s+(?:protein|macros?|carbs?|fat)|"
+    r"(?:(?:what\s+are\s+)?my\s+)?macros?(?:\s+(?:today|so\s+far))?)"
+    + _QUERY_TAIL,
     re.IGNORECASE,
 )
 _PLAN_QUERY_RE = re.compile(
-    r"(this\s+week'?s\s+(?:run\s+)?plan|week'?s\s+plan|"
-    r"my\s+(?:training\s+)?plan\s+this\s+week)",
+    _QUERY_HEAD
+    + r"(?:(?:what['’]?s\s+)?this\s+week['’]?s\s+(?:run\s+)?plan|(?:what['’]?s\s+)?week['’]?s\s+plan|"
+    r"(?:what['’]?s\s+)?my\s+(?:training\s+)?plan\s+this\s+week)"
+    + _QUERY_TAIL,
     re.IGNORECASE,
 )
 # Logging-shaped messages (any number, or an ate/had/burned/log/weigh/hit
@@ -3907,10 +3920,13 @@ def _maybe_answer_fitness_query(bot: TelegramBot, chat_id: int, text: str) -> bo
     """
     if not isinstance(text, str) or not text.strip():
         return False
-    # A message that looks like it LOGS something (numbers, eating/burning/
-    # logging verbs) must reach the NL pipeline so the meal/activity is saved;
-    # answering it here would silently drop the log. Worst case a wordy
-    # question falls through to Gemini and is still answered — just not free.
+    # Free answers are for a question that is the whole message (the query
+    # regexes are anchored); anything else (a food, an activity, a longer
+    # question) must reach the NL pipeline so the meal/activity is saved;
+    # answering it here would silently drop the log. The guard below (a
+    # number or a logging verb) is a second line of defence. Worst case a
+    # wordy question falls through to Gemini and is still answered — just
+    # not free.
     if _FITNESS_LOG_GUARD_RE.search(text):
         return False
     if _RUN_QUERY_RE.search(text):
