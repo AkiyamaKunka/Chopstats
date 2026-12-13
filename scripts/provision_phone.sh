@@ -39,6 +39,14 @@ esac
 # (app/lib/core/setup_link.dart), and the phone can only say "not valid".
 # Refused here instead, where the line can be named; the key is never echoed.
 HOSTPORT="${SERVER_URL#https://}"; HOSTPORT="${HOSTPORT%%/*}"
+# The app refuses a host holding a space or anything but printable ASCII
+# (a zero-width space, a full-width ：．１ from a copy): Dart's Uri escapes
+# it and no request can reach the result (serverAddressUnusable in
+# app/lib/core/server_transport.dart). Bytewise, as the key's check is.
+HOST_REST="$(printf '%s' "$HOSTPORT" | LC_ALL=C tr -d '!-~'; echo x)"
+if [[ "$HOST_REST" != x ]]; then
+  echo "SERVER_URL in $ENV_FILE has a space or a character that is not plain ASCII in its address (often an invisible or full-width one from a copy) — type the address again" >&2; exit 1
+fi
 case "$HOSTPORT" in
   \[*\]:*) PORT="${HOSTPORT##*\]:}" ;;
   \[*\]) PORT="" ;;

@@ -168,6 +168,35 @@ def test_a_usable_port_or_none_still_gives_the_link(tmp_path, server, encoded):
     )
 
 
+@requires_bash
+@pytest.mark.parametrize(
+    "server",
+    [
+        "https://h.exa\u200bmple",  # a zero-width space, from a copy
+        "https://h.example\u200b/",  # one at the host's end
+        "https://h .example",  # a space
+        "https://h.example\uff1a8443",  # a full-width colon
+        "https://h\uff0eexample",  # a full-width stop
+        "https://h\uff11.example",  # a full-width digit in the host
+        "https://h.example:\uff18\uff14\uff14\uff13",  # and in the port
+        "https://h.example\u00a0",  # a no-break space
+        "https://b\u00fccher.example",  # an accented letter
+        "https://h.ex\tample",  # a tab
+    ],
+)
+def test_a_host_the_app_refuses_is_refused_on_the_mac(tmp_path, server):
+    """The app refuses a link whose host holds a space or anything but
+    printable ASCII (app/lib/core/server_transport.dart's
+    serverAddressUnusable, #184): Dart's Uri escapes it and no request can
+    reach the result, so the phone said only "not valid"."""
+    run = _run(tmp_path, None, server_line=f'SERVER_URL="{server}"')
+    assert run.returncode != 0
+    assert run.stdout == "", "no link is printed"
+    assert "SERVER_URL" in run.stderr
+    assert "plain ASCII" in run.stderr
+    assert FAKE_KEY not in run.stderr, "the key is never echoed"
+
+
 BAD_KEYS = [
     "fakeKEY12345\u200b67890",  # a zero-width space, from a copy
     "fakeKEY1234567890\u00e9",  # an accented letter
