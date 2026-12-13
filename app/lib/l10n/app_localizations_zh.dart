@@ -3937,4 +3937,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String usualUnhideNamed(String name) {
     return '重新显示「$name」';
   }
+
+  @override
+  String get autoScanBadServerAddress =>
+      '自动记录没有运行：你的服务器地址不是有效的网址，筷拍不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」只填写服务器地址，例如 https://your.server。';
+
+  @override
+  String get diagBgStopBadAddress => '没有运行：服务器地址不是有效的网址。';
 }

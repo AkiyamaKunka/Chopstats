@@ -4440,4 +4440,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String usualUnhideNamed(String name) {
     return 'Show again: $name';
   }
+
+  @override
+  String get autoScanBadServerAddress =>
+      'Automatic logging is not running: your server address is not a valid web address, and Chopstats sends nothing to it. Enter just the server\'s address, like https://your.server, in AI Provider › Your own server.';
+
+  @override
+  String get diagBgStopBadAddress =>
+      'Not run: the server address is not a valid web address.';
 }
