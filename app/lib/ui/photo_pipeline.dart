@@ -9,7 +9,7 @@ import 'dart:async';
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
@@ -218,6 +218,14 @@ const String nearCopyWaitReason = 'near_copy_wait';
 /// that lost its row ([PhotoOutcomeKind.inFlight]: the next scan finds the
 /// photo settled), but nothing is left to wait for.
 const String settledElsewhereReason = 'settled_elsewhere';
+
+/// [PhotoOutcome.reason] of a photo whose intake threw on this phone: the
+/// meal's write, the reservation or the duplicate check (a full disk, a
+/// locked database), or any other unexpected throw the outer catch
+/// contains. Its message carries the exception for the logs only: the
+/// exception's text (sqflite's names the statement and the meal's values)
+/// is never shown; outcome_text.dart says a fixed sentence instead.
+const String intakeFailedReason = 'intake_failed';
 
 /// The Glasses check card's outcome (glasses_check.dart) for [o], or null
 /// for a verdict that is not this photo's own: already logged, being
@@ -1615,9 +1623,14 @@ class PhotoPipeline {
               ownerStamp: stamp);
         } catch (_) {}
       }
+      // The type only: a DatabaseException's text names the statement and
+      // the meal's values.
+      debugPrint('Photo intake failed: ${e.runtimeType}');
+      // Said as a fixed sentence (intakeFailedReason), never the
+      // exception's text.
       return PhotoOutcome(PhotoOutcomeKind.failed, 'Photo intake failed: $e',
           retryable: !reserved, errorKind: AnalysisErrorKind.unknown,
-          detail: '$e');
+          detail: '$e', reason: intakeFailedReason);
     }
   }
 

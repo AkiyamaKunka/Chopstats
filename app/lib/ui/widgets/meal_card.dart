@@ -103,6 +103,10 @@ class MealCard extends StatelessWidget {
             // each macro's full name and unit ('Protein 53 g'), as Today's
             // macro trio reads. Read aloud, 'P: 53g' named nothing, and in
             // Chinese 蛋 alone is 'egg' and 碳 'carbon' (C31).
+            //
+            // Drawn as the chat prints a macro (nlMacroAmount): 'P: 53g' in
+            // English, '蛋 53g' in Chinese, which had an ASCII colon glued
+            // onto the label here ('蛋: 53g').
             Wrap(
               spacing: 6,
               runSpacing: 4,
@@ -110,13 +114,22 @@ class MealCard extends StatelessWidget {
                 _chip(context,
                     '~${context.l10n.kcalAmount(displayTotalCalories(a))}',
                     emphasized: true),
-                _chip(context, '${context.l10n.macroProteinShort}: ${displayMacro(a, 'total_protein_g')}g',
+                _chip(
+                    context,
+                    context.l10n.nlMacroAmount(context.l10n.macroProteinShort,
+                        displayMacro(a, 'total_protein_g')),
                     spoken: '${context.l10n.macroProtein} ${displayMacro(a, 'total_protein_g')} g',
                     tint: MacroPalette.of(context).protein),
-                _chip(context, '${context.l10n.macroCarbsShort}: ${displayMacro(a, 'total_carbs_g')}g',
+                _chip(
+                    context,
+                    context.l10n.nlMacroAmount(context.l10n.macroCarbsShort,
+                        displayMacro(a, 'total_carbs_g')),
                     spoken: '${context.l10n.macroCarbs} ${displayMacro(a, 'total_carbs_g')} g',
                     tint: MacroPalette.of(context).carbs),
-                _chip(context, '${context.l10n.macroFatShort}: ${displayMacro(a, 'total_fat_g')}g',
+                _chip(
+                    context,
+                    context.l10n.nlMacroAmount(context.l10n.macroFatShort,
+                        displayMacro(a, 'total_fat_g')),
                     spoken: '${context.l10n.macroFat} ${displayMacro(a, 'total_fat_g')} g',
                     tint: MacroPalette.of(context).fat),
                 // Taken with Meta glasses (design G2a): where the photo

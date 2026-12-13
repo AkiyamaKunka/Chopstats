@@ -51,10 +51,10 @@ String _addPhotoScreenProbe(WidgetTester tester) {
   mark(find.text('Recent photos'), 'Recent photos screen shown');
   mark(find.text('No recent photos found.'), 'empty-grid message');
   mark(find.byType(CircularProgressIndicator), 'spinner');
-  final err = find.textContaining('Could not load photos');
-  if (err.evaluate().isNotEmpty) {
-    markers.add('error="${tester.widget<Text>(err.first).data}"');
-  }
+  // The screen shows a fixed sentence there, not the error; the app's
+  // debug log names the error's type.
+  mark(find.byKey(const Key('addPhotosLoadError')),
+      'recent photos could not be listed (see the debug log for its type)');
   final outcomeTitles = [
     'Meal logged',
     'No food detected',
