@@ -42,6 +42,8 @@ from typing import Dict, List, Optional
 
 import threading
 from flask import Flask, request, jsonify
+from werkzeug.exceptions import ClientDisconnected
+from werkzeug.serving import ThreadedWSGIServer, WSGIRequestHandler
 
 import requests
 from google import genai
@@ -75,8 +77,11 @@ from config import (
     ANDROID_API_KEY_RETIRING,
     REPORTS_DIR,
     SUPPORTED_EXTENSIONS,
+    is_placeholder_secret,
 )
 from utils import (
+    ConnectionCapMixIn,
+    ConnectionDeadlineMixIn,
     build_recent_meals_block,
     compact_leftover_original,
     compact_recent_meals,
@@ -1560,9 +1565,15 @@ def _vpn_status_from_request() -> tuple[Optional[bool], str]:
 
 def _authorized_api_request() -> bool:
     """Check phone upload API auth without leaking timing detail."""
-    if not ANDROID_API_KEY:
+    return _api_key_accepted(request.headers.get("X-API-Key", ""))
+
+
+def _api_key_accepted(provided) -> bool:
+    """Whether an X-API-Key value [provided] is an accepted upload key
+    (_authorized_api_request's check, also the API server's deadline)."""
+    # No key, or still the docs' public example key: no entry (r3ssec-3).
+    if not ANDROID_API_KEY or is_placeholder_secret(ANDROID_API_KEY):
         return False
-    provided = request.headers.get("X-API-Key", "")
     # BYTES, not str: hmac.compare_digest raises TypeError on non-ASCII
     # str arguments, and Werkzeug decodes headers as latin-1 — so a key
     # pasted with a smart quote or an accented character made EVERY
@@ -1576,8 +1587,11 @@ def _authorized_api_request() -> bool:
     provided_b = str(provided).encode("utf-8")
     ok_current = hmac.compare_digest(
         provided_b, str(ANDROID_API_KEY).encode("utf-8"))
-    ok_retiring = bool(ANDROID_API_KEY_RETIRING) and hmac.compare_digest(
-        provided_b, str(ANDROID_API_KEY_RETIRING).encode("utf-8"))
+    ok_retiring = (
+        bool(ANDROID_API_KEY_RETIRING)
+        and not is_placeholder_secret(ANDROID_API_KEY_RETIRING)
+        and hmac.compare_digest(
+            provided_b, str(ANDROID_API_KEY_RETIRING).encode("utf-8")))
     return ok_current or ok_retiring
 
 
@@ -4988,6 +5002,50 @@ def _api_bind_host() -> str:
         return "0.0.0.0"
 
 
+# The API's connection limits (r3ssec-1). Flask's app.run served it with
+# werkzeug's threaded server: a thread per connection, no socket timeout and
+# no cap. A connection that never finished its request (a probe, a phone
+# gone from the network mid-upload) held its thread and file descriptor
+# forever, before the key gate could run; about a thousand from anywhere
+# used up the process's descriptors (sqlite, Telegram, the CLI spawn).
+# _API_SOCKET_TIMEOUT_S bounds each socket read or write, and also the
+# request line and headers in all, and a request without the key in all
+# (answer and werkzeug's read-out of its unread body included): one sent a
+# byte at a time no longer keeps its slot. A keyed request is bounded per
+# read only: a slow upload, or a run of several minutes that touches no
+# socket, still gets its answer; werkzeug closes every connection after
+# its one answer (no keep-alive to cut short). The cap protects the
+# descriptors with room to spare under the usual limit of 1024.
+_API_SOCKET_TIMEOUT_S = 30
+_API_MAX_CONNECTIONS = 256
+
+
+class _ApiServer(ConnectionCapMixIn, ThreadedWSGIServer):
+    """werkzeug's threaded server, as app.run builds it, with a cap."""
+
+
+def _make_api_server(app, host: str, port: int) -> _ApiServer:
+    """The phone API's server: what app.run(threaded=True) served, plus a
+    socket timeout, a deadline and a connection cap (all read here, at
+    build time)."""
+
+    class _ApiRequestHandler(ConnectionDeadlineMixIn, WSGIRequestHandler):
+        timeout = _API_SOCKET_TIMEOUT_S
+
+        def may_stay(self) -> bool:
+            # The key gate's own check, on the same header.
+            return _api_key_accepted(self.headers.get("X-API-Key", ""))
+
+    return _ApiServer(host, port, app, handler=_ApiRequestHandler,
+                      max_connections=_API_MAX_CONNECTIONS,
+                      deadline_s=_API_SOCKET_TIMEOUT_S)
+
+
+def _serve_api(app, host: str, port: int) -> None:
+    """Serve the phone API until the process ends (main()'s API thread)."""
+    _make_api_server(app, host, port).serve_forever()
+
+
 # ─── Flask REST API ───────────────────────────────────────────────
 
 # date -> (monotonic stamp, DailyActivity|None). Shared across requests;
@@ -5003,6 +5061,22 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
     @app.errorhandler(413)
     def payload_too_large(error):
         return jsonify({"error": "Photo too large"}), 413
+
+    @app.errorhandler(ClientDisconnected)
+    def upload_incomplete(error):
+        """The body stopped part way: the phone hung up, or its network
+        stalled past _API_SOCKET_TIMEOUT_S and the read timed out (a lift,
+        a tunnel). werkzeug answers that with an HTML 400, which the app
+        reads as "this request is wrong, never retry": the photo was given
+        up for good over a network hiccup. A 503 without a reason is what
+        it keeps and tries again; a reason would be shown verbatim, in
+        English, in the Chinese UI. Only a keyed request reads its body.
+        """
+        log.warning(
+            f"{request.endpoint} body stopped part way (answered 503, the "
+            f"app tries again); client="
+            f"{request.headers.get('X-Client-Platform') or 'unknown'}.")
+        return jsonify({"error": "upload_incomplete"}), 503
 
     def _api_bad_request(endpoint, code):
         """A 400 the app can act on — and LOGGED. These branches used to
@@ -6562,6 +6636,14 @@ def main():
             "Generate a random value and set it on both the server and phone clients."
         )
         sys.exit(1)
+    if is_placeholder_secret(ANDROID_API_KEY):
+        # The docs' example value is public: a server on it is open to
+        # anyone who read the repo. Never print it (or any key).
+        log.error(
+            "ANDROID_API_KEY is still the example value from the docs. "
+            "Generate a random value and set it on both the server and phone clients."
+        )
+        sys.exit(1)
 
     # Initialize
     bot = TelegramBot(BOT_TOKEN)
@@ -6606,7 +6688,8 @@ def main():
 
     # Start Flask in a background thread
     bind_host = _api_bind_host()
-    threading.Thread(target=lambda: app.run(host=bind_host, port=5000, debug=False, use_reloader=False), daemon=True).start()
+    threading.Thread(target=lambda: _serve_api(app, bind_host, 5000),
+                     daemon=True).start()
     log.info("🚀 Flask REST API started on port 5000"
              + (" (loopback only)" if ipaddress.ip_address(bind_host).is_loopback else ""))
 

@@ -6157,7 +6157,10 @@ def test_main_boot_order_heartbeat_ready_alert_and_stopping(monkeypatch):
     monkeypatch.setattr(telegram_bot, "_sweep_stranded_pending_uploads",
                         lambda bot: order.append("sweep"))
     monkeypatch.setattr(telegram_bot, "_build_api_app",
-                        lambda bot, client: SimpleNamespace(run=lambda **kw: None))
+                        lambda bot, client: SimpleNamespace())
+    # Never a real server on :5000 from a test.
+    monkeypatch.setattr(telegram_bot, "_serve_api",
+                        lambda app, host, port: None)
     monkeypatch.setattr(telegram_bot, "_record_clean_shutdown",
                         lambda: order.append("clean-shutdown"))
 
@@ -6170,6 +6173,41 @@ def test_main_boot_order_heartbeat_ready_alert_and_stopping(monkeypatch):
     assert order.index("boot-alert") < order.index("sweep"), \
         "the tripwire must record the boot before the sweep can crash it"
     assert order[-2:] == ["STOPPING=1", "clean-shutdown"]
+
+
+@pytest.mark.parametrize("key", [
+    "replace-with-random-upload-api-key",   # docs/SERVER.md, .env.example
+    "Replace-With-Random-Upload-API-Key"])
+def test_main_refuses_to_start_on_the_documented_placeholder_key(
+        monkeypatch, caplog, key):
+    """A server whose ANDROID_API_KEY is still the docs' example value would
+    let anyone who read the public repo in (r3ssec-3): main() stops as it
+    does for an unset key, before anything starts, and says what to do
+    without printing the key."""
+    built = []
+    monkeypatch.setattr(telegram_bot, "TelegramBot",
+                        lambda token: built.append(token))
+    monkeypatch.setattr(telegram_bot, "BOT_TOKEN", "tok")
+    monkeypatch.setattr(telegram_bot, "GEMINI_API_KEY", "key")
+    monkeypatch.setattr(telegram_bot, "ALLOWED_CHAT_ID", 1)
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY", key)
+    monkeypatch.setattr(telegram_bot, "_serve_api",
+                        lambda app, host, port: built.append("api"))
+    monkeypatch.setattr(telegram_bot, "_start_watchdog_heartbeat",
+                        lambda: built.append("heartbeat"))
+    monkeypatch.setattr(telegram_bot, "_sd_notify",
+                        lambda state: built.append(state))
+    monkeypatch.delenv("TELEGRAM_POLLING", raising=False)
+
+    with caplog.at_level("INFO", logger="calorie_bot"):
+        with pytest.raises(SystemExit) as stopped:
+            telegram_bot.main()
+
+    assert stopped.value.code == 1
+    assert built == [], "nothing may start on the placeholder key"
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Generate a random value" in logged
+    assert key.lower() not in logged.lower()
 
 
 def test_poll_outage_alert_fires_wechat_first_then_chat_once(monkeypatch):
@@ -6300,8 +6338,57 @@ def _stub_main_boot(monkeypatch, bot_cls):
                         lambda bot: None)
     monkeypatch.setattr(telegram_bot, "_failed_upload_items", lambda: [])
     monkeypatch.setattr(telegram_bot, "_build_api_app",
-                        lambda bot, client: SimpleNamespace(run=lambda **kw: None))
+                        lambda bot, client: SimpleNamespace())
+    # Never a real server on :5000 from a test.
+    monkeypatch.setattr(telegram_bot, "_serve_api",
+                        lambda app, host, port: None)
     monkeypatch.setattr(telegram_bot, "_record_clean_shutdown", lambda: None)
+
+
+class _ApiServeRecorder:
+    """main()'s _serve_api, recorded: it runs on main()'s own thread."""
+
+    def __init__(self, monkeypatch):
+        import threading as real_threading
+        self.calls = []
+        self.done = real_threading.Event()
+        monkeypatch.setattr(telegram_bot, "_serve_api", self)
+
+    def __call__(self, app, host, port):
+        self.calls.append((app, host, port))
+        self.done.set()
+
+
+class _FirstPollStops:
+    def __init__(self, token):
+        pass
+
+    def get_updates(self, timeout=30):
+        raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize("bind_env, host", [
+    (None, "0.0.0.0"), ("127.0.0.1", "127.0.0.1")])
+def test_main_serves_the_api_through_serve_api_on_port_5000(
+        monkeypatch, bind_env, host):
+    """main() serves the API with _serve_api, the server that times out an
+    idle connection and caps how many it holds (r3ssec-1); Flask's own
+    app.run had neither. API_BIND_HOST still picks the address."""
+    _stub_main_boot(monkeypatch, _FirstPollStops)
+    monkeypatch.delenv("TELEGRAM_POLLING", raising=False)
+    app = SimpleNamespace()  # no run(): app.run is not how it is served
+    monkeypatch.setattr(telegram_bot, "_build_api_app",
+                        lambda bot, client: app)
+    if bind_env is None:
+        monkeypatch.delenv("API_BIND_HOST", raising=False)
+    else:
+        monkeypatch.setenv("API_BIND_HOST", bind_env)
+    served = _ApiServeRecorder(monkeypatch)
+
+    telegram_bot.main()
+
+    assert served.done.wait(5), "main() did not start the API"
+    assert served.calls == [(app, host, 5000)]
 
 
 def _run_main_for_ticks(monkeypatch, ticks):

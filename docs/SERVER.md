@@ -124,11 +124,13 @@ VPN_REMOTE_CIDRS=
 VPN_OFF_REMOTE_CIDRS=
 ```
 
-Generate the upload key:
+Generate the upload key and put it in `ANDROID_API_KEY`:
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
+
+The server refuses to start while `ANDROID_API_KEY` is still the `replace-with-…` example above: everyone who has read this page knows that value.
 
 Optional dietary context:
 
