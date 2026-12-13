@@ -3891,4 +3891,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get assistAcceptNothing => '这些公布的数值无法用于这一餐，所以没有改动。';
+
+  @override
+  String get assistWhyLeftover => '这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。';
 }

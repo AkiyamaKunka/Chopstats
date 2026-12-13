@@ -11,6 +11,7 @@ import 'package:calorie_tracker/core/restaurant_assist_logic.dart'
     show
         AssistDecision,
         AssistReason,
+        AssistStatus,
         acceptAssistSuggestion,
         recordAssistDecision;
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -2209,8 +2210,8 @@ void main() {
     // writes nothing (a published range alone, a leftover deduction
     // since), and the tap did nothing and said nothing.
     testWidgets('a suggestion accepting cannot write: no Use published '
-        'numbers, so no confirm; a range says why, a leftover since is '
-        'stale', (tester) async {
+        'numbers, so no confirm; a range says why, and so does a leftover '
+        'since', (tester) async {
       for (final a in [suggestedBigMacRange(), suggestedBigMacMealRange()]) {
         final (dao, assist) = await open(tester, a);
         final reason = '${(a['assist'] as Map)['reason']}';
@@ -2234,13 +2235,32 @@ void main() {
         expect(dao.rawOf(dao.meals.first), dao.rawOf(assistMeal(a)));
       }
 
-      final (_, assist) = await open(tester, suggestedBigMacThenLeftover());
+      // A leftover deduction since: why, and none of Look up (the editor
+      // could look up this meal, but the answer can only be has_leftover,
+      // written over the suggestion; review of r2assist-1). Not from a
+      // restaurant still turns the suggestion down, and sends nothing.
+      final (dao, assist) =
+          await open(tester, suggestedBigMacThenLeftover());
       expect(find.byKey(const Key('assistUsePublished')), findsNothing);
       expect(
-        find.text('This meal was changed after this suggestion.'),
+        find.text(
+          'Leftovers were deducted from this meal — the published number is '
+          "one whole serving, so it can't be used here.",
+        ),
         findsOneWidget,
       );
+      expect(find.byKey(const Key('assistStale')), findsNothing);
+      expect(find.byKey(const Key('assistLookUp')), findsNothing);
+      expect(find.byKey(const Key('assistWrongRestaurant')), findsOneWidget);
       expect(assist.acts, isEmpty);
+      await tester.tap(find.byKey(const Key('assistNotRestaurant')));
+      await tester.pumpAndSettle();
+      expect(assist.acts.single.action, AssistUserAction.notFromRestaurant);
+      final block = dao.meals.first.analysis['assist'] as Map;
+      expect(block['status'], AssistStatus.declined);
+      expect(dao.meals.first.analysis['total_calories'], 700);
+      expect(dao.meals.first.analysis['leftover'], isA<Map>());
+      expect(assist.lookups, isEmpty);
     });
 
     testWidgets('Use published numbers that writes nothing says so, and the '

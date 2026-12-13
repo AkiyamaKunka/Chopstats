@@ -230,11 +230,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
 /// editorItemFieldNamed, editorItemFieldNth), less the one it left unused
 /// (editorRemoveItemTooltip, the same 'Remove item' in every row); and the
-/// assist lane's 2 (2026-12-12): the restaurant source card's line under a
-/// suggestion published only as a range (assistWhyRange), and what Edit
-/// meal says when Use published numbers wrote nothing
+/// assist lane's 3 (2026-12-12): the restaurant source card's lines under a
+/// suggestion published only as a range (assistWhyRange) and under one on
+/// a meal whose leftovers were deducted since (assistWhyLeftover), and what
+/// Edit meal says when Use published numbers wrote nothing
 /// (assistAcceptNothing).
-const _keyCount = 1042;
+const _keyCount = 1043;
 
 Directory _appRoot() {
   var dir = Directory.current;

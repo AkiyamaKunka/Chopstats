@@ -36,11 +36,11 @@ enum AssistViewKind {
   appliedStale,
 
   /// A one-tap suggestion the meal can still take (where it has a single
-  /// number to use: [AssistView.canAccept]).
+  /// number to use and no leftover deduction stands:
+  /// [AssistView.canAccept]).
   suggested,
 
-  /// A suggestion made for numbers the meal no longer has, or on a meal a
-  /// leftover deduction changed since.
+  /// A suggestion made for numbers the meal no longer has.
   suggestedStale,
 
   /// A lookup that found nothing usable (context_only, not_published,
@@ -138,6 +138,7 @@ final class AssistView {
     this.evidence,
     this.reason = '',
     this.canAccept = false,
+    this.hasLeftover = false,
   });
 
   static const AssistView none = AssistView._(kind: AssistViewKind.none);
@@ -190,6 +191,15 @@ final class AssistView {
   /// can; elsewhere the button would do nothing.
   final bool canAccept;
 
+  /// A leftover deduction stands on the meal (its 'leftover' map): it
+  /// counts what was eaten, which published whole-serving numbers would
+  /// wipe. A suggestion there stays one (Wrong restaurant and Not from a
+  /// restaurant still answer it) with nothing to accept, no chip, and a
+  /// line saying why ([whyText]). Not stale: the stale card offers Look up,
+  /// whose answer on such a meal can only be has_leftover (review of hunt
+  /// r2assist-1).
+  final bool hasLeftover;
+
   /// The place step named the chain at the photo's spot (evidence location
   /// or location_confirmed): only then can 'Correct' teach the spot.
   bool get namedByPlace =>
@@ -204,9 +214,10 @@ final class AssistView {
       assistConfirmReasons.contains(reason);
 
   /// The meal card shows a chip (design R7b: only while the stamps still
-  /// hold).
+  /// hold; a suggestion, not on a meal with a leftover deduction).
   bool get showsChip =>
-      kind == AssistViewKind.applied || kind == AssistViewKind.suggested;
+      kind == AssistViewKind.applied ||
+      (kind == AssistViewKind.suggested && !hasLeftover);
 
   /// A block that names a chain and its numbers (applied or suggested,
   /// current or stale).
@@ -235,11 +246,8 @@ final class AssistView {
         assistStampValid(analysis)
             ? AssistViewKind.applied
             : AssistViewKind.appliedStale,
-      // A leftover deduction since counts what was eaten, which published
-      // whole-serving numbers would wipe: the suggestion is stale (no
-      // chip), even where the covered items' numbers are as stamped.
       AssistStatus.suggested =>
-        assistStampValid(analysis) && analysis['leftover'] is! Map
+        assistStampValid(analysis)
             ? AssistViewKind.suggested
             : AssistViewKind.suggestedStale,
       AssistStatus.contextOnly ||
@@ -316,6 +324,7 @@ final class AssistView {
       reason: reason is String && _reasonRe.hasMatch(reason) ? reason : '',
       canAccept:
           kind == AssistViewKind.suggested && assistSuggestionUsable(analysis),
+      hasLeftover: analysis['leftover'] is Map,
     );
   }
 
@@ -355,6 +364,8 @@ final class AssistView {
       case AssistViewKind.applied:
         return l.assistChipApplied(brandLabel(l), items.length);
       case AssistViewKind.suggested:
+        // Nothing to review into a meal a leftover deduction counts.
+        if (hasLeftover) return null;
         final kcal = publishedKcalText;
         if (kcal == null) return null;
         // A shared or partly eaten plate: the number is one whole serving,
@@ -369,11 +380,12 @@ final class AssistView {
 
   /// Why a suggestion was not used by itself, in a line the user can act
   /// on, or null for a reason with nothing to add (the grounding line and
-  /// the source already say the rest). Covered items that publish only a
-  /// range leave no number to use, whatever the reason: that comes first,
-  /// with no number picked from the range.
+  /// the source already say the rest). A leftover deduction, then covered
+  /// items that publish only a range, leave no number to use, whatever the
+  /// reason: those come first, with no number picked from a range.
   String? whyText(AppLocalizations l) {
     if (kind != AssistViewKind.suggested) return null;
+    if (hasLeftover) return l.assistWhyLeftover;
     if (!canAccept &&
         items.isNotEmpty &&
         items.every((i) => i.calories == null && i.caloriesRange != null)) {

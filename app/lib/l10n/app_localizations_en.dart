@@ -4390,4 +4390,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get assistAcceptNothing =>
       'These published numbers can\'t be used on this meal, so nothing was changed.';
+
+  @override
+  String get assistWhyLeftover =>
+      'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.';
 }

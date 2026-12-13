@@ -1069,15 +1069,22 @@ void main() {
 
   // Hunt r2assist-1: 'Use published numbers' was offered on suggestions
   // accepting writes nothing for (a published range alone, a leftover
-  // deduction since), and the tap did nothing and said nothing.
+  // deduction since), and the tap did nothing and said nothing. A leftover
+  // deduction keeps the suggestion's other answers and offers no lookup
+  // (its review: shown stale, the card offered only Look up, which on such
+  // a meal can only answer has_leftover).
   group('a suggestion accepting cannot write (hunt r2assist-1)', () {
     const rangeEn =
         'Published as a range, not one number, so there is nothing to use '
         'as is. You can type the calories yourself.';
     const rangeZh = '公布的是热量范围，不是单个数值，无法直接采用。你可以自己输入热量。';
+    const leftoverEn =
+        'Leftovers were deducted from this meal — the published number is '
+        "one whole serving, so it can't be used here.";
+    const leftoverZh = '这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。';
 
     test('AssistView.canAccept is the write\'s own rule; a range says why in '
-        'place of its reason and asks nothing; a leftover since is stale', () {
+        'place of its reason and asks nothing; so does a leftover since', () {
       expect(AssistView.of(suggestedBigMac()).canAccept, isTrue);
       expect(AssistView.of(suggestedSharedBigMac()).canAccept, isTrue);
 
@@ -1112,14 +1119,39 @@ void main() {
         isTrue,
         reason: 'the Big Mac is as stamped',
       );
-      final stale = AssistView.of(eaten);
-      expect(stale.kind, AssistViewKind.suggestedStale);
-      expect(stale.canAccept, isFalse);
-      expect(stale.showsChip, isFalse);
-      expect(stale.chipText(_en), isNull);
-      expect(stale.whyText(_en), isNull);
-      expect(stale.hasSource, isTrue);
-      expect(stale.items.single.calories, 590);
+      // Still a suggestion, which Wrong restaurant and Not from a
+      // restaurant answer (review of r2assist-1: shown stale, the card
+      // offered only Look up, which can only answer has_leftover), with
+      // nothing to accept, no chip, and a line saying why.
+      final left = AssistView.of(eaten);
+      expect(left.kind, AssistViewKind.suggested);
+      expect(left.canAccept, isFalse);
+      expect(left.acceptNeedsConfirm, isFalse);
+      expect(left.showsChip, isFalse);
+      expect(left.chipText(_en), isNull);
+      expect(left.chipText(_zh), isNull);
+      expect(left.whyText(_en), leftoverEn);
+      expect(left.whyText(_zh), leftoverZh);
+      expect(left.hasSource, isTrue);
+      expect(left.items.single.calories, 590);
+      // The deduction comes first, whatever the reason or a range says.
+      for (final a in [suggestedSharedBigMac(), suggestedBigMacMealRange()]) {
+        final v = AssistView.of({...a, 'leftover': eaten['leftover']});
+        expect(v.kind, AssistViewKind.suggested);
+        expect(v.canAccept, isFalse);
+        expect(v.acceptNeedsConfirm, isFalse);
+        expect(v.chipText(_en), isNull);
+        expect(v.whyText(_en), leftoverEn);
+      }
+      // A suggestion whose numbers changed since stays stale, leftover or
+      // not.
+      expect(
+        AssistView.of({
+          ...editedFirstItem(suggestedBigMac(), 600),
+          'leftover': eaten['leftover'],
+        }).kind,
+        AssistViewKind.suggestedStale,
+      );
 
       // An imported block naming a chain outside the table: shown, with
       // nothing to accept.
@@ -1180,29 +1212,36 @@ void main() {
       expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
     });
 
-    testWidgets('a leftover deduction since: the stale line and Look up, no '
-        'Use published numbers', (tester) async {
-      await tester.pumpWidget(
-        _app(
-          AssistSourceCard(
-            view: AssistView.of(suggestedBigMacThenLeftover()),
-            onAccept: () {},
-            onWrongRestaurant: () {},
-            onLookUp: () {},
+    testWidgets('a leftover deduction since: a line says why (en, zh), no '
+        'Use published numbers and no Look up; Wrong restaurant and Not '
+        'from a restaurant still answer it', (tester) async {
+      for (final (lang, why) in [('en', leftoverEn), ('zh', leftoverZh)]) {
+        await tester.pumpWidget(
+          _app(
+            AssistSourceCard(
+              view: AssistView.of(suggestedBigMacThenLeftover()),
+              onAccept: () {},
+              onWrongRestaurant: () {},
+              onNotRestaurant: () {},
+              onLookUp: () {},
+            ),
+            lang: lang,
           ),
-        ),
-      );
-      expect(
-        find.text('This meal was changed after this suggestion.'),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('assistUsePublished')), findsNothing);
-      expect(find.byKey(const Key('assistWrongRestaurant')), findsNothing);
-      expect(find.byKey(const Key('assistLookUp')), findsOneWidget);
+        );
+        expect(find.byKey(const Key('assistWhy')), findsOneWidget);
+        expect(find.text(why), findsOneWidget, reason: lang);
+        expect(find.byKey(const Key('assistStale')), findsNothing);
+        expect(find.byKey(const Key('assistUsePublished')), findsNothing);
+        // A lookup on a meal with a leftover deduction can only answer
+        // has_leftover (and would write that over the suggestion).
+        expect(find.byKey(const Key('assistLookUp')), findsNothing);
+        expect(find.byKey(const Key('assistWrongRestaurant')), findsOneWidget);
+        expect(find.byKey(const Key('assistNotRestaurant')), findsOneWidget);
+      }
     });
 
-    testWidgets('the meal card: no chip once a leftover deduction made the '
-        'suggestion stale; a range keeps its chip', (tester) async {
+    testWidgets('the meal card: no chip once a leftover deduction left the '
+        'suggestion nothing to use; a range keeps its chip', (tester) async {
       await tester.pumpWidget(
         _app(MealCard(meal: assistMeal(suggestedBigMacThenLeftover()))),
       );

@@ -10,8 +10,10 @@
 //
 // Now a range keeps its Today chip (it shows what was published) and the
 // editor's card says why there is nothing to use, with no button; after a
-// Leftovers deduction the suggestion is stale: no chip, no button, and the
-// card says the meal changed. A plain suggestion still takes one tap.
+// Leftovers deduction there is no chip, the card says why, with no Use
+// button and no Look up (a lookup there can only answer has_leftover), and
+// Wrong restaurant and Not from a restaurant still answer the suggestion.
+// A plain suggestion still takes one tap.
 //
 // End to end (harness.dart): the real MealAssist with its local state, the
 // real SQLite DAO, RestaurantAssistControls (act: MealAssist.act), the
@@ -33,6 +35,10 @@ const String _title = 'A Big Mac in its box';
 const String _rangeWhy =
     'Published as a range, not one number, so there is nothing to use as '
     'is. You can type the calories yourself.';
+
+const String _leftoverWhy =
+    'Leftovers were deducted from this meal — the published number is one '
+    "whole serving, so it can't be used here.";
 
 /// McDonald's Big Mac as a published range only (no single value).
 Map<String, dynamic> _rangeFound() {
@@ -250,7 +256,7 @@ void main() {
   });
 
   testWidgets('B: a Leftovers deduction after the suggestion: no chip, and '
-      'the card says the meal changed, with no button', (tester) async {
+      'the card says why, with no Use and no Look up', (tester) async {
     await story(
       tester,
       photo: _bigMacAndFries(),
@@ -294,12 +300,16 @@ void main() {
         expect(card(id), findsOneWidget);
         expect(chip(id), findsNothing);
         await openEditor(tester, id);
-        expect(
-          find.text('This meal was changed after this suggestion.'),
-          findsOneWidget,
-        );
+        expect(find.text(_leftoverWhy), findsOneWidget);
+        expect(find.byKey(const Key('assistStale')), findsNothing);
+        // No lookup to spend: on this meal it can only answer has_leftover,
+        // written over the suggestion (review of r2assist-1).
+        expect(find.byKey(const Key('assistLookUp')), findsNothing);
+        expect(find.byKey(const Key('assistWrongRestaurant')), findsOneWidget);
+        expect(find.byKey(const Key('assistNotRestaurant')), findsOneWidget);
         await nothingToAccept(phone, id);
         expect((await phone.analysis(id))['total_calories'], 700);
+        expect(phone.lookups.submits, hasLength(1));
       },
     );
   });
