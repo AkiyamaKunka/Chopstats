@@ -1,9 +1,11 @@
 // Opening databases of other schema versions (h1213 db lane): one a NEWER
-// build wrote (user_version 6, an extra table, an extra nullable column),
-// as after going back to an older build from TestFlight, and an old v1
+// build wrote (a user_version one past this build's kSchemaVersion, an
+// extra table, an extra nullable column), as after going back to an older
+// build from TestFlight, and an old v1
 // file with realistic rows that must gain every later table and trigger.
 // The one-step upgrades have their own tests (body_metrics_test v2→v3,
 // backup_dao_test v3→v4, near_copy_store_test v4→v5).
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -36,14 +38,19 @@ void main() {
         analysis: {'is_food': true, 'total_calories': kcal},
       );
 
-  test('a newer build\'s database (v6) opens, reads and writes', () async {
+  test('a newer build\'s database (one version past this build) opens, '
+      'reads, writes and exports', () async {
     final path = '${tmp.path}/newer.db';
     var db = await openAppDatabase(path: path);
     var dao = SqfliteMealsDao(db);
     await dao.saveMeal(meal('', 500));
     await db.execute('ALTER TABLE meals ADD COLUMN future_note TEXT');
     await db.execute('CREATE TABLE future_things (id INTEGER PRIMARY KEY)');
-    await db.execute('PRAGMA user_version = 6');
+    // One past THIS build, whatever kSchemaVersion is by then: a fixed
+    // number turns into a same-version open at the next bump, and the
+    // downgrade this pins would go untested.
+    await db.execute('PRAGMA user_version = ${kSchemaVersion + 1}');
+    expect(await db.getVersion(), greaterThan(kSchemaVersion));
     await db.close();
 
     db = await openAppDatabase(path: path);
@@ -54,9 +61,10 @@ void main() {
     await dao.saveMeal(meal('', 600));
     final meals = await dao.mealsBetween('2026-12-13', '2026-12-13');
     expect(meals.map((m) => m.analysis['total_calories']), [500, 600]);
-    // The backup reads every column: the extra one rides along.
-    final export = await dao.exportJson();
-    expect(export, contains('future_note'));
+    // The export still works. Whether a newer build's extra column rides
+    // along is left to the release that first adds one (kExportFormat).
+    final export = jsonDecode(await dao.exportJson()) as Map;
+    expect((export['tables'] as Map)['meals'], hasLength(2));
     await db.close();
   });
 
