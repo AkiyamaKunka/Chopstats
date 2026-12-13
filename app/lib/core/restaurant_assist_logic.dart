@@ -50,11 +50,12 @@
 ///
 /// Writes keep the user's numbers safe ([applyAssist], [revertAssist]):
 /// only the covered items' four numbers change (names and
-/// meal_description never do), totals move by the same delta, and the
-/// assist block stamps each covered item's before and applied values plus
-/// the totals, so a revert restores EXACTLY — and refuses (null) once
-/// anything changed after the application. A re-application starts from
-/// the stamped before values, never from already-replaced numbers.
+/// meal_description never do), totals move by the same delta (never below
+/// 0), and the assist block stamps each covered item's before and applied
+/// values plus the totals, so a revert restores EXACTLY — and refuses
+/// (null) once anything changed after the application. A re-application
+/// starts from the stamped before values, never from already-replaced
+/// numbers.
 library;
 
 import 'chain_match.dart';
@@ -2362,6 +2363,16 @@ Map<String, Object?> _header(AssistDecision d, String status) => {
 /// The four numbers [applyAssist] writes onto the covered item of [d].
 AssistNumbers _appliedNumbers(AssistItemDecision d) => d.proposed;
 
+/// The sum of [analysis]'s items' [itemKey] (a non-number reads as 0):
+/// what [applyAssist] moves a missing total from.
+num _itemsSum(Map analysis, String itemKey) {
+  num sum = 0;
+  for (final item in safeFoodItems(analysis)) {
+    sum += safeNumber(item[itemKey]);
+  }
+  return sum;
+}
+
 /// The sum of the kcal [applyAssist] would write for [d]'s covered items
 /// (usual foods §2.4: the editor's "found {kcal} kcal for these items").
 num assistDecisionItemsKcal(AssistDecision d) =>
@@ -2422,8 +2433,9 @@ Map<String, Object?> _sourceJson(AssistDecision d) => {
 /// numbers the decision compared against. Only the covered items' four
 /// numbers change and they gain `published: true` (any other item loses a
 /// stale flag); names, meal_description and every other key stay
-/// byte-identical; totals move by the covered items' delta. The block
-/// stamps before/applied per item and the totals, for [revertAssist].
+/// byte-identical; totals move by the covered items' delta (a missing one
+/// from its items' sum, never below 0). The block stamps before/applied
+/// per item and the totals, for [revertAssist].
 Map<String, dynamic>? applyAssist(
   Map<String, dynamic> analysis,
   AssistDecision decision,
@@ -2465,17 +2477,24 @@ Map<String, dynamic>? applyAssist(
     df += (applied.fatG ?? 0) - (d.before.fatG ?? 0);
   }
   final before = AssistNumbers.ofTotals(base);
-  num? moved(num? total, num delta, {bool whole = false}) {
+  // As usual foods' Use moves them (r171 C41): a total the reply left out
+  // (or that is no number) moves from its items' sum in [base], so it
+  // ends as their sum, and no total goes below 0. Moved from 0, a meal
+  // with items but no total got the change itself as its total (-110
+  // kcal), and a total far below its items went negative.
+  num? moved(num? total, String itemKey, num delta, {bool whole = false}) {
     if (total == null && delta.abs() < _eps) return null;
-    final v = (total ?? 0) + delta;
+    var v = (total ?? _itemsSum(base, itemKey)) + delta;
+    if (v < 0) v = 0;
     return whole ? v.round() : _round1(v);
   }
 
   final after = AssistNumbers(
-    calories: moved(before.calories, dk, whole: true) ?? 0,
-    proteinG: moved(before.proteinG, dp),
-    carbsG: moved(before.carbsG, dc),
-    fatG: moved(before.fatG, df),
+    calories:
+        moved(before.calories, 'estimated_calories', dk, whole: true) ?? 0,
+    proteinG: moved(before.proteinG, 'protein_g', dp),
+    carbsG: moved(before.carbsG, 'carbs_g', dc),
+    fatG: moved(before.fatG, 'fat_g', df),
   );
   final out = Map<String, dynamic>.from(base)..['food_items'] = items;
   _writeNumbers(out, after.toTotalsJson());

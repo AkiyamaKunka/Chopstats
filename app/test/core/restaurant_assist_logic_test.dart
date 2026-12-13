@@ -2743,6 +2743,52 @@ void main() {
       expect((out['assist'] as Map)['reason'], AssistReason.userAccepted);
       expect((out['assist'] as Map)['source']['type'], 'third_party');
     });
+
+    // r171 C41, as usual foods' Use moves totals: moved from 0, a meal with
+    // items but no total got the change itself as its total (-110 kcal),
+    // and a total far below its items went negative.
+    group('totals the reply left out or set too low (r171 C41)', () {
+      // The bowl's published numbers sit under the model's 900/50/90/35.
+      final lower = result(
+        matches: [
+          match(options: [option(kcal: 790, p: 44, c: 80, f: 30)]),
+        ],
+      );
+
+      test('a missing total moves from its items\' sum', () {
+        final a = analysis()
+          ..remove('total_calories')
+          ..remove('total_protein_g')
+          ..remove('total_carbs_g')
+          ..remove('total_fat_g');
+        final d = decide(a: a, r: lower);
+        expect(d.outcome, AssistOutcome.apply);
+        final out = applyAssist(a, d)!;
+        expect(out['total_calories'], 790);
+        expect(out['total_protein_g'], 44);
+        expect(out['total_carbs_g'], 80);
+        expect(out['total_fat_g'], 30);
+        expect((out['assist'] as Map)['applied_total'], 790);
+        // The revert still restores the meal exactly: no totals.
+        final reverted = revertAssist(out)!..remove('assist');
+        expect(jsonEncode(reverted), jsonEncode(a));
+      });
+
+      test('a total below its items stops at 0', () {
+        final a = {
+          ...analysis(),
+          'total_calories': 50,
+          'total_protein_g': 2,
+        };
+        final out = applyAssist(a, decide(a: a, r: lower))!;
+        expect(out['total_calories'], 0);
+        expect(out['total_protein_g'], 0);
+        expect(out['total_carbs_g'], 80, reason: '90 - 10: a stored total');
+        expect(out['total_fat_g'], 30);
+        final reverted = revertAssist(out)!..remove('assist');
+        expect(jsonEncode(reverted), jsonEncode(a));
+      });
+    });
   });
 
   group('stamps and revert', () {
