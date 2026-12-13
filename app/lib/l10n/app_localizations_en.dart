@@ -1954,18 +1954,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This meal was just updated — please review.';
 
   @override
-  String editorSaveFailed(String error) {
-    return 'Could not save: $error';
-  }
+  String get editorSaveFailed => 'Couldn\'t save this meal. Try again.';
 
   @override
   String get editorPhotoAlreadyLogged =>
       'This photo was already logged — your numbers were not saved; open that meal from Today to edit it.';
 
   @override
-  String editorDeleteFailed(String error) {
-    return 'Could not delete: $error';
-  }
+  String get editorDeleteFailed => 'Couldn\'t delete this meal. Try again.';
 
   @override
   String get editorDeleteTitle => 'Delete this meal?';
@@ -2636,14 +2632,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String importFailed(String error) {
-    return 'Import failed: $error';
-  }
+  String get importFailed => 'Import failed. Try again.';
 
   @override
-  String exportFailed(String error) {
-    return 'Export failed: $error';
-  }
+  String get exportFailed => 'Export failed. Try again.';
 
   @override
   String get exportShareSubject => 'Chopstats data export';
@@ -4448,6 +4440,23 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagBgStopBadAddress =>
       'Not run: the server address is not a valid web address.';
+
+  @override
+  String mealNoteRemoveNamed(String start) {
+    return 'Remove note: $start';
+  }
+
+  @override
+  String get assistWhyRange =>
+      'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.';
+
+  @override
+  String get assistAcceptNothing =>
+      'These published numbers can\'t be used on this meal, so nothing was changed.';
+
+  @override
+  String get assistWhyLeftover =>
+      'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.';
 
   @override
   String get errServerKeyUnsendable =>

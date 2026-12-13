@@ -86,9 +86,12 @@ FakeSettings _customModelOn(String provider) {
 
 void main() {
   group('quota-pause banner on the AI Provider page', () {
-    FakeSettings paused({DateTime? until}) => FakeSettings(apiKey: 'k')
-      ..isQuotaPaused = true
-      ..quotaPauseUntil = until;
+    // Watch Camera Roll on: with it off nothing keeps a photo for later,
+    // and the banner says so (play_channel_test).
+    FakeSettings paused({DateTime? until}) =>
+        FakeSettings(apiKey: 'k', watcherEnabled: true)
+          ..isQuotaPaused = true
+          ..quotaPauseUntil = until;
 
     /// The page's clock, pinned: the banner names the day the pause lifts
     /// against it (ui-4), and read from the wall clock a run that crossed

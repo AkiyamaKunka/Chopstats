@@ -3132,11 +3132,11 @@ abstract class AppLocalizations {
   /// **'This meal was just updated — please review.'**
   String get editorSaveConflict;
 
-  /// No description provided for @editorSaveFailed.
+  /// Edit meal's error card when Save fails (the database refused the write), or when a meal changed meanwhile could not be read again after editorSaveConflict. The form keeps what was typed and Save can be tapped again (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Could not save: {error}'**
-  String editorSaveFailed(String error);
+  /// **'Couldn\'t save this meal. Try again.'**
+  String get editorSaveFailed;
 
   /// No description provided for @editorPhotoAlreadyLogged.
   ///
@@ -3144,11 +3144,11 @@ abstract class AppLocalizations {
   /// **'This photo was already logged — your numbers were not saved; open that meal from Today to edit it.'**
   String get editorPhotoAlreadyLogged;
 
-  /// No description provided for @editorDeleteFailed.
+  /// Edit meal's error card when deleting the meal fails; the editor stays open and Delete can be tapped again (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Could not delete: {error}'**
-  String editorDeleteFailed(String error);
+  /// **'Couldn\'t delete this meal. Try again.'**
+  String get editorDeleteFailed;
 
   /// No description provided for @editorDeleteTitle.
   ///
@@ -3966,17 +3966,17 @@ abstract class AppLocalizations {
   /// **'Imported {meals, plural, =1{1 meal} other{{meals} meals}} ({rows, plural, =1{1 row} other{{rows} rows}} total); {kept} already here.'**
   String importDoneKept(int meals, int rows, int kept);
 
-  /// No description provided for @importFailed.
+  /// Settings › Your Data › Import when the import stops on an error that is not one of the parser's refusals (importErr*): the clipboard could not be read (shown in the import dialog), or a chosen file could not be read or the database refused the rows (a snackbar, after the line for what the files before it imported). Importing again adds nothing twice (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Import failed: {error}'**
-  String importFailed(String error);
+  /// **'Import failed. Try again.'**
+  String get importFailed;
 
-  /// No description provided for @exportFailed.
+  /// Settings › Your Data › Export snackbar when the export file could not be read from the database, written (a full disk) or handed to the share sheet (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Export failed: {error}'**
-  String exportFailed(String error);
+  /// **'Export failed. Try again.'**
+  String get exportFailed;
 
   /// No description provided for @exportShareSubject.
   ///
@@ -5945,55 +5945,55 @@ abstract class AppLocalizations {
   /// **'Your server rejected this request ({code}). Update the app and the server to matching versions, then log the photo again.'**
   String errServerRejectedPlay(String code);
 
-  /// Google Play build: coachEmpty without 'it lands here automatically' — the Play version has no automatic camera-roll logging.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmpty without 'it lands here automatically', which is not so then.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged today. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyPlay;
 
-  /// Google Play build: coachEmptyYesterday without 'it lands here automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyYesterday without 'it lands here automatically'.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged yesterday. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyYesterdayPlay;
 
-  /// Google Play build: coachEmptyOnDay without 'it lands here automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged that day. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyOnDayPlay;
 
-  /// Google Play build: settingsAiFooterPaused without 'New photos are kept and retried automatically'. The Play version has no Watch Camera Roll, catch-up or Photo Coverage, so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg).
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. settingsAiFooterPaused without 'New photos are kept and retried automatically'. Then no scan or catch-up runs (and the Play version has no Photo Coverage either), so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg).
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.'**
   String get settingsAiFooterPausedPlay;
 
-  /// Google Play build: providerQuotaPaused (the banner on the AI Provider page itself) without 'New photos are kept and retried automatically', which the Play version does not do.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. providerQuotaPaused (the banner on the AI Provider page itself) without 'New photos are kept and retried automatically', which nothing does then.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPausedPlay;
 
-  /// Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String providerQuotaPausedUntilPlay(String time);
 
-  /// Google Play build: diagFixWaitRateLimit (Test This Provider, the fix line under a rate-limited key) without 'photos are kept and retried automatically', which the Play version does not do.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixWaitRateLimit (Test This Provider, the fix line under a rate-limited key) without 'photos are kept and retried automatically', which nothing does then.
   ///
   /// In en, this message translates to:
   /// **'Wait a minute and re-run. A photo added meanwhile may not be analyzed: add it again afterwards.'**
   String get diagFixWaitRateLimitPlay;
 
-  /// Google Play build: diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'.
   ///
   /// In en, this message translates to:
   /// **'Usually a rate limit or a busy server — re-run in a minute, and add again any photo that was not analyzed.'**
   String get diagFixPhotoTempPlay;
 
-  /// Google Play build: diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'.
   ///
   /// In en, this message translates to:
   /// **'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.'**
@@ -6322,7 +6322,7 @@ abstract class AppLocalizations {
   /// **'Notes on this meal'**
   String get mealNoteSavedHeader;
 
-  /// Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal. Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.
+  /// What the button beside a note kept on a meal was called beside every note, before each was named by its note (mealNoteRemoveNamed, C33). No screen shows it now: docs/SUPPORT.md quotes it for the App Store version, and copy_consistency_test checks the page against it, until a version with mealNoteRemoveNamed is live; then the page names the button as mealNoteRemoveNamed does, and this key can go.
   ///
   /// In en, this message translates to:
   /// **'Remove this note'**
@@ -6459,6 +6459,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not run: the server address is not a valid web address.'**
   String get diagBgStopBadAddress;
+
+  /// Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' (mealNoteRemoveLabel) beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove note: {start}'**
+  String mealNoteRemoveNamed(String start);
+
+  /// Source card line under a restaurant suggestion whose covered items publish only a calorie range, no single value: 'Use published numbers' is not offered, since there is nothing to use as is. Shown in place of the reason's own line. Never picks or averages a number from the range.
+  ///
+  /// In en, this message translates to:
+  /// **'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.'**
+  String get assistWhyRange;
+
+  /// Meal editor snackbar when 'Use published numbers' wrote nothing (the stored meal's suggestion could not be used, or the write failed). The form then shows the meal as stored.
+  ///
+  /// In en, this message translates to:
+  /// **'These published numbers can\'t be used on this meal, so nothing was changed.'**
+  String get assistAcceptNothing;
+
+  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.'**
+  String get assistWhyLeftover;
 
   /// A photo was not analyzed (added, shared, retried in Photo Coverage or scanned automatically), or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server). Also the {reason} of outcomeShareFixAddressMsg for a shared photo.
   ///

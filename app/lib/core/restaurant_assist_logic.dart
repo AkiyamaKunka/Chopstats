@@ -2245,7 +2245,11 @@ List<({int index, Map stamp, Map before})>? _stamps(
 /// applied stamps and the totals equal the applied totals; for a
 /// SUGGESTED block, every covered item still equals its before stamp. Any
 /// edit, leftover or correction since makes it false — the chip, the
-/// Undo and the revert exist only while this holds.
+/// Undo and the revert exist only while this holds — except a leftover
+/// deduction that left every stamped number as it was (a suggestion's
+/// covered items eaten whole, say): the stamps still hold then, so
+/// [assistSuggestionUsable] and the screen's view (ui/assist_view.dart)
+/// read the leftover themselves.
 bool assistStampValid(dynamic analysis) {
   final block = _block(analysis);
   if (block == null) return false;
@@ -2662,29 +2666,51 @@ Map<String, dynamic>? declineAssistSuggestion(
     );
 }
 
+/// True when 'Use published numbers' can write [analysis]'s assist block:
+/// exactly when [acceptAssistSuggestion] returns a meal, which reads this
+/// as its gate, so the editor's button and the write keep one rule (hunt
+/// r2assist-1: the button showed where the write refused, and the tap did
+/// nothing and said nothing). An intact SUGGESTED block
+/// ([assistStampValid]) naming a chain of the app's table, on a meal with
+/// no leftover deduction (published whole-serving numbers would wipe it,
+/// so [applyAssist] refuses it), where at least one covered item
+/// publishes a single calorie value (a range has nothing to use as is).
+bool assistSuggestionUsable(dynamic analysis) {
+  final block = _block(analysis);
+  if (block == null ||
+      block['status'] != AssistStatus.suggested ||
+      !assistStampValid(analysis)) {
+    return false;
+  }
+  final key = block['chain_key'];
+  if (key is! String || chainByKey(key) == null) return false;
+  if ((analysis as Map)['leftover'] is Map) return false;
+  // assistStampValid read every match as a map.
+  return (block['matches'] as List).any((m) {
+    final pub = (m as Map)['published'];
+    return publishedKcal((pub is Map ? pub : const {})['calories']) != null;
+  });
+}
+
 /// 'Use published numbers' (stage R7b): the SUGGESTED block of [analysis]
 /// applied as the user accepted it, through [applyAssist] — the same
 /// stamps, deltas and exact revert as an automatic application, reason
 /// user_accepted, decided on [now]'s date. Every value is re-read from the
 /// block as untrusted (an imported meal can carry anything): a covered
 /// item counts only with a single published calorie value (a range has
-/// nothing to use) and while it still holds its before stamp. Null —
-/// write nothing — when the block is not an intact suggestion, names a
-/// chain outside the table, has nothing usable, or the meal carries a
-/// leftover deduction.
+/// nothing to use; the others are still used) and while it still holds
+/// its before stamp. Null — write nothing — exactly when
+/// [assistSuggestionUsable] is false: the block is not an intact
+/// suggestion, names a chain outside the table, has nothing usable, or
+/// the meal carries a leftover deduction.
 Map<String, dynamic>? acceptAssistSuggestion(
   Map<String, dynamic> analysis, {
   required DateTime now,
 }) {
-  final block = _block(analysis);
-  if (block == null ||
-      block['status'] != AssistStatus.suggested ||
-      !assistStampValid(analysis)) {
-    return null;
-  }
-  final key = block['chain_key'];
-  final chain = key is String ? chainByKey(key) : null;
-  if (chain == null) return null;
+  if (!assistSuggestionUsable(analysis)) return null;
+  final block = _block(analysis)!;
+  final key = block['chain_key'] as String;
+  final chain = chainByKey(key)!;
   final raw = analysis['food_items'] as List;
   final grounded = block['grounded'] == true;
   final items = <AssistItemDecision>[];
@@ -2757,7 +2783,7 @@ Map<String, dynamic>? acceptAssistSuggestion(
       provider: _code(block['provider'], _providerRe),
       decidedOn: isoDate(now),
       evidence: AssistEvidenceKind.fromWire(block['evidence']),
-      chainKey: key as String,
+      chainKey: key,
       brandName: sanitizeAssistText(chain.name, kAssistBrandNameMax),
       items: List.unmodifiable(items),
       source: url == null

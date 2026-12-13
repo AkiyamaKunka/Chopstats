@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1058 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1062 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -344,7 +344,8 @@ When merging #22 after this PR:
   background-scan robustness lane, Today's photo-scan row, the iPhone
   background runs lane, the duplicate photos lane, the Edit meal
   linked numbers lane, the a11y lane, the a11y-2 lane, the h1212 flows
-  lane, the settings lane, the h1212 latch lane and the h1212 setup lane
+  lane, the settings lane, the h1212 latch lane, the h1212 editor-2
+  lane, the h1212 restaurant lane and the h1212 setup lane
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -399,10 +400,15 @@ When merging #22 after this PR:
   provider's `diagFixServerAddress` and `diagServerKeyNotChecked`), the h1212 latch lane's 2
   (`autoScanBadServerAddress` and `diagBgStopBadAddress`, an automatic
   scan stopped by an own-server address no request can be built on,
-  said in Settings and in Recent background scans), the h1212 setup
-  lane's 2 (`errServerKeyUnsendable` and `reasonServerKeyUnsendable`:
-  a saved upload key with a character no request can carry), none
-  shared;
+  said in Settings and in Recent background scans), the h1212 editor-2
+  lane's 1 (`mealNoteRemoveNamed`: each kept note's Remove in Edit
+  meal, named by the note's first words), the h1212 restaurant lane's
+  3 (`assistWhyRange`, `assistWhyLeftover` and `assistAcceptNothing`:
+  why a restaurant suggestion cannot be used, a published range or a
+  leftover deduction since, and the line for a Use published numbers
+  that wrote nothing), the h1212 setup lane's 2
+  (`errServerKeyUnsendable` and `reasonServerKeyUnsendable`: a saved
+  upload key with a character no request can carry), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more, and
@@ -2682,6 +2688,16 @@ mean. `app/test/ui/copy_consistency_test.dart` checks that the page names
 these controls as `app_en.arb` spells them, that its export list names
 every table an export holds, and that its iCloud Backup bullet says the
 backup copies everything an export holds.
+
+Waiting now, for the first App Store version after 1.9.0: **Edit meal**
+names the × beside each note kept on a meal by how the note starts,
+*Remove note: …* (删除说明「…」, `mealNoteRemoveNamed`), where 1.9.0 says
+**Remove this note** beside every note (`mealNoteRemoveLabel`). On the
+day that version is live, the page's *Delete a meal* bullet says VoiceOver
+names the button by the note's first words, as in *Remove note: the pork
+was lean*; `copy_consistency_test.dart` then checks the page against
+`mealNoteRemoveNamed`, and `mealNoteRemoveLabel`, which no screen shows
+and which stays only for that check, is deleted with this paragraph.
 
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides
