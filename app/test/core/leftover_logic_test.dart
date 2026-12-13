@@ -24,6 +24,22 @@ Map<String, dynamic> meal() => {
       ],
     };
 
+Map<String, dynamic> riceAndPork() => {
+      'is_food': true,
+      'meal_description': 'Rice and pork',
+      'total_calories': 700,
+      'total_protein_g': 40,
+      'total_carbs_g': 80,
+      'total_fat_g': 20,
+      'food_items': [
+        {'name': 'Rice', 'estimated_calories': 300},
+        {'name': 'Pork', 'estimated_calories': 400},
+      ],
+    };
+
+List<Map> rowsOf(LeftoverResult r) =>
+    (r.adjusted['food_items'] as List).cast<Map>();
+
 void main() {
   test('per-item fractions deduct deterministically', () {
     final r = applyLeftover(
@@ -234,20 +250,6 @@ void main() {
   });
 
   group('one food\'s fraction outside 0..1 is clamped on its own row', () {
-    Map<String, dynamic> riceAndPork() => {
-          'is_food': true,
-          'meal_description': 'Rice and pork',
-          'total_calories': 700,
-          'total_protein_g': 40,
-          'total_carbs_g': 80,
-          'total_fat_g': 20,
-          'food_items': [
-            {'name': 'Rice', 'estimated_calories': 300},
-            {'name': 'Pork', 'estimated_calories': 400},
-          ],
-        };
-    List<Map> rowsOf(LeftoverResult r) =>
-        (r.adjusted['food_items'] as List).cast<Map>();
 
     test('50 (a percentage) reads as all of it left, never a negative row',
         () {
@@ -290,6 +292,28 @@ void main() {
       expect(r.adjusted['total_calories'], 300);
       expect(r.changeKcal, 400);
     });
+  });
+
+  // Models omit the overall fraction, and the server sends a NaN one as
+  // null with the items kept. Both prompts say "items not visible count
+  // as eaten".
+  test('a reply with item fractions only: a food it does not name counts '
+      'as eaten', () {
+    final r = applyLeftover(
+        riceAndPork(),
+        {
+          'items': [
+            {'name': 'Rice', 'left_fraction': 1.0},
+          ],
+        },
+        leftoverPhotoMd5: 'aa',
+        appliedAtIso: 't')!;
+    final rows = rowsOf(r);
+    expect(rows[0]['estimated_calories'], 0);
+    expect(rows[1]['estimated_calories'], 400,
+        reason: 'the pork it does not name was eaten, not left');
+    expect(r.adjusted['total_calories'], 400);
+    expect(r.changeKcal, 300);
   });
 
   test('a reply with no usable fraction returns null (never guesses)', () {
@@ -765,6 +789,15 @@ void main() {
               candidateCount: 2),
           1,
           reason: 'a whole double names its meal');
+    });
+
+    test('item fractions with no leftover_fraction are enough', () {
+      final itemsOnly = reply(0.9)
+        ..remove('leftover_fraction')
+        ..['items'] = [
+          {'name': 'Rice', 'left_fraction': 1.0},
+        ];
+      expect(autoLeftoverIndex(itemsOnly, candidateCount: 1), 0);
     });
   });
 }

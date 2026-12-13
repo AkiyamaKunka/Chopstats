@@ -305,6 +305,29 @@ void main() {
     expect(dao.meals.single.analysis['total_calories'], 665);
   });
 
+  // Models omit the overall fraction, and the server sends a NaN one as
+  // null with the items kept: the rows alone are the answer, and a food
+  // the reply does not name was eaten ("items not visible count as eaten").
+  test('a reply with item fractions only is applied; a food it does not '
+      'name was eaten', () async {
+    dao.put(_meal(1, '01:34 PM', 965));
+    final reply = Map<String, dynamic>.of(_leftoverReply())
+      ..remove('leftover_fraction')
+      ..['items'] = [
+        {'name': 'Rice (~200 g)', 'left_fraction': 1.0},
+      ];
+    analyzer.nextPhotoOutcome =
+        AnalysisOutcome(analysis: reply, isFood: true, wall: Duration.zero);
+    final out = await pipeline.process(photo());
+    expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+    expect(dao.meals, hasLength(1), reason: 'no double-count row');
+    final adjusted = dao.meals.single.analysis;
+    expect(adjusted['total_calories'], 665);
+    final rows = (adjusted['food_items'] as List).cast<Map>();
+    expect(rows[0]['estimated_calories'], 0, reason: 'the rice was left');
+    expect(rows[1]['estimated_calories'], 665, reason: 'the pork was eaten');
+  });
+
   test('the save and the deduction snackbars say 千卡 in Chinese, English '
       'word for word as before', () async {
     // The summary was English inside the zh frame: '已记录：… — ~485 kcal'
