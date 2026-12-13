@@ -1153,17 +1153,21 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
       for (final table in kExportTables) {
         final rows = tables[table];
         if (rows == null) continue;
+        final columns = await _columnNames(txn, table);
         var a = 0, s = 0;
         for (final raw in rows) {
-          final row = Map<String, Object?>.from(raw);
+          final copy = Map<String, Object?>.from(raw);
           // The row's own id must NOT be reused: this DB has its own
           // autoincrement sequence, and a colliding id would either fail
           // or overwrite a real meal. meal_id references are dropped for
           // the same reason (the ledger row still records the status);
           // the links are rebuilt from chat_id + image_hash below.
-          row.remove('id');
-          if (table == 'photo_ingestions') row['meal_id'] = null;
+          copy.remove('id');
+          if (table == 'photo_ingestions') copy['meal_id'] = null;
           try {
+            // Only the columns this schema has: a file from a newer
+            // version still imports (kExportFormat).
+            final row = importableRow(copy, columns);
             if (await _importRowExists(txn, table, row)) {
               s++;
               continue;
@@ -1242,6 +1246,15 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         mealsSkippedDeleted: mealsSkippedDeleted,
         noMatchingMeals: onlyPictures && thumbsMatched == 0);
   }
+
+  /// [table]'s column names in this schema, in lower case (PRAGMA
+  /// table_info). [table] is one of kExportTables, never file text.
+  static Future<Set<String>> _columnNames(
+          DatabaseExecutor txn, String table) async =>
+      {
+        for (final c in await txn.rawQuery('PRAGMA table_info($table)'))
+          '${c['name']}'.toLowerCase(),
+      };
 
   /// Whether [row] is a photo meal this phone deleted: its ledger row for
   /// the photo says 'deleted' and no meal of that photo is left (a

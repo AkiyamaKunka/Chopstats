@@ -186,9 +186,10 @@ Map<String, dynamic> buildExportEnvelope(
     };
 
 /// The export format the importer accepts. Bump-tolerant on purpose: a
-/// file from a NEWER app version still imports (unknown tables/columns are
-/// skipped row-by-row), because refusing outright would strand a user
-/// moving between devices mid-upgrade.
+/// file from a NEWER app version still imports (unknown tables are
+/// skipped, unknown columns left out of each row: [importableRow]),
+/// because refusing outright would strand a user moving between devices
+/// mid-upgrade.
 const String kExportFormat = 'calorie_tracker_export';
 
 /// 2 since 1.7.0 (iCloud Backup): a backup file adds a `backup` header
@@ -196,6 +197,23 @@ const String kExportFormat = 'calorie_tracker_export';
 /// (services/backup/backup_format.dart). 1.6.0's importer already accepts
 /// it: any version from 1 up, and only the tables it knows are read.
 const int kExportVersion = 2;
+
+/// One row of an import file ([row], its own `id` already removed) with
+/// only the columns this schema has. [columns] holds the table's column
+/// names in lower case (PRAGMA table_info); SQLite matches column names
+/// without regard to case, so a key keeps its own spelling.
+///
+/// A file from a newer app version carries the columns that version
+/// added, and SQLite refused the whole row for the one name it did not
+/// know: such a file imported nothing (2026-12-12). A row left without
+/// a column it needs is still refused at the insert (NOT NULL) and
+/// counted as skipped.
+Map<String, Object?> importableRow(
+        Map<String, Object?> row, Set<String> columns) =>
+    {
+      for (final e in row.entries)
+        if (columns.contains(e.key.toLowerCase())) e.key: e.value,
+    };
 
 /// A parsed export: the per-table rows plus the stamp for the UI.
 class ParsedExport {

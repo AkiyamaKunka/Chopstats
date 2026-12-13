@@ -304,6 +304,18 @@ void main() {
     });
   });
 
+  group('importableRow: what one row of an import file writes (2026-12-12)',
+      () {
+    test('a column this schema lacks is dropped; a known one stays, '
+        'whatever the case of its name', () {
+      expect(
+          importableRow(
+              {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'},
+              {'chat_id', 'date'}),
+          {'chat_id': 1, 'Date': '2026-07-30'});
+    });
+  });
+
   group('parseExportEnvelope refusals carry WHY (2026-10-07)', () {
     // The settings screen maps each ExportRefusal to a sentence in the
     // user's language; the English message stays for logs and for the
