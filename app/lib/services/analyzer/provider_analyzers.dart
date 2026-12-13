@@ -383,10 +383,12 @@ abstract class _HttpVisionAnalyzer
     throw _ProviderException('HTTP $status',
         transient: _isTransientStatus(status),
         quotaClass: status == 429,
-        // Every direct provider now explains its 404 via notFoundMessage
-        // above; a bare 404 reaches here only from ServerAnalyzer (a
-        // wrong server path), which overrides probeKey, the only reader
-        // of this flag.
+        // Every analyzer the app builds explains its 404 via
+        // notFoundMessage above: a direct provider's names the model, and
+        // ServerAnalyzer's the address (7e7864be). A bare 404 reaches here
+        // only from a compat provider built without a notFoundHint, where
+        // probeKey, the only reader of this flag, still reads it as the
+        // model, never as a rejected key.
         modelError: status == 404);
   }
 

@@ -4473,4 +4473,38 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get nlCorrectionMealDeleted =>
       '❌ That meal was deleted while I was working on your fix, so nothing was changed.';
+
+  @override
+  String get errServerCertificate =>
+      'Your server\'s https certificate could not be verified: it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong. The photo is kept and retried later.';
+
+  @override
+  String get errServerNotHttps =>
+      'No https answer came from your server: the address may lead to its http port, or a Wi-Fi sign-in page may be answering. The photo is kept and retried later.';
+
+  @override
+  String get reasonServerCertificate =>
+      'the server\'s https certificate could not be verified';
+
+  @override
+  String get reasonServerNotHttps => 'no https answer came from the server';
+
+  @override
+  String get reasonBadServerAddress =>
+      'the server address is not a valid web address';
+
+  @override
+  String get diagServerCertificate =>
+      'Your server\'s https certificate could not be verified.';
+
+  @override
+  String get diagFixServerCertificate =>
+      'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.';
+
+  @override
+  String get diagServerNotHttps => 'No https answer came from your server.';
+
+  @override
+  String get diagFixServerNotHttps =>
+      'In Settings › AI Provider › Your own server, check that the address leads to the server\'s https port, not its http port (such as :5000), and sign in to the Wi-Fi if it asks you to. Then re-run.';
 }

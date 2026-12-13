@@ -20,7 +20,8 @@ import 'dart:async' show Timer, unawaited;
 import 'package:flutter/material.dart';
 
 import '../../../core/ai_consent.dart' show aiConsentRoute;
-import '../../../core/server_transport.dart' show serverAddressRefused;
+import '../../../core/server_transport.dart'
+    show serverAddressRefused, serverAddressUnusable;
 import '../../../services/assist/clients/lookup_client.dart'
     show LookupRecipient, LookupSupport, LookupUnsupportedReason;
 import '../../../services/assist/meal_assist.dart' show AssistWhereNow;
@@ -362,10 +363,13 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
     if (copy == null) {
       lines.add(support.reason == LookupUnsupportedReason.noServerAddress
           // An address is saved, but nothing is sent to it: not https://
-          // while the https switch is on (core/server_transport.dart).
+          // while the https switch is on, or no request can be built on it
+          // (core/server_transport.dart). Never "add an address" for it.
           ? serverAddressRefused(_s.serverBaseUrl)
               ? l.errServerNeedsHttps
-              : l.restaurantNeedsServerAddress
+              : serverAddressUnusable(_s.serverBaseUrl)
+                  ? l.errBadServerAddress
+                  : l.restaurantNeedsServerAddress
           : l.restaurantUnsupported(
               providerDisplayLabel(l, _s.provider, _s.serverBackend)));
       return lines;

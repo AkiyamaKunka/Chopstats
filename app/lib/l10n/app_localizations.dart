@@ -6507,6 +6507,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'❌ That meal was deleted while I was working on your fix, so nothing was changed.'**
   String get nlCorrectionMealDeleted;
+
+  /// A photo was not analyzed because the https certificate of the user's own server failed verification: it expired, it is not from an authority the phone trusts (a server's own local CA), it names another host, or the phone's date is wrong. Nothing was analyzed; the photo is kept and the automatic scan tries it again. Shown where errNetwork was shown for it before.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified: it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong. The photo is kept and retried later.'**
+  String get errServerCertificate;
+
+  /// A photo was not analyzed because what answered at the own server's https:// address does not speak https at all: the address leads to the server's plain http port (such as :5000), or a Wi-Fi sign-in page answered in plain text. Nothing was analyzed; the photo is kept and the automatic scan tries it again. Shown where errNetwork was shown for it before.
+  ///
+  /// In en, this message translates to:
+  /// **'No https answer came from your server: the address may lead to its http port, or a Wi-Fi sign-in page may be answering. The photo is kept and retried later.'**
+  String get errServerNotHttps;
+
+  /// Short reason inside parentheses, like reasonNetwork: the own server's https certificate failed verification (errServerCertificate), so the photo was not analyzed this time.
+  ///
+  /// In en, this message translates to:
+  /// **'the server\'s https certificate could not be verified'**
+  String get reasonServerCertificate;
+
+  /// Short reason inside parentheses, like reasonNetwork: what answered at the own server's https:// address does not speak https (errServerNotHttps: its http port, or a Wi-Fi sign-in page), so the photo was not analyzed this time.
+  ///
+  /// In en, this message translates to:
+  /// **'no https answer came from the server'**
+  String get reasonServerNotHttps;
+
+  /// Short reason inside parentheses, like reasonNoServerKey: the own server's address IS saved, but no request can be built on it (it does not parse, or carries a query or a fragment), or the server answered 404 there (errBadServerAddress). Must not say that the address is missing.
+  ///
+  /// In en, this message translates to:
+  /// **'the server address is not a valid web address'**
+  String get reasonBadServerAddress;
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server, Endpoint reachability stage (a failure; the checks stop): the server answered, but its https certificate failed verification (expired, not from an authority the phone trusts, for another host, or the phone's date is wrong). Must not say the server could not be reached. Shown with diagFixServerCertificate and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified.'**
+  String get diagServerCertificate;
+
+  /// Test AI provider page, own server: the fix under diagServerCertificate. The certificate is fixed on the server (renewed, or one from a public authority); a phone whose date is wrong fails every certificate check, so the phone's date and time are named too.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.'**
+  String get diagFixServerCertificate;
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server, Endpoint reachability stage (a failure; the checks stop): something answered at the saved https:// address, but not in https: the address leads to the server's plain http port (such as :5000), or a Wi-Fi sign-in page answered in plain text. The same failure as errServerNotHttps on a photo. Must not say the server could not be reached. Shown with diagFixServerNotHttps and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'No https answer came from your server.'**
+  String get diagServerNotHttps;
+
+  /// Test AI provider page, own server: the fix under diagServerNotHttps. The address is corrected in the Settings page named ('AI Provider' and 'Your own server' are the Settings row and page names); ':5000' is the server's usual plain http port, not translated. A Wi-Fi that wants a sign-in answers in plain text, so signing in is the other fix.
+  ///
+  /// In en, this message translates to:
+  /// **'In Settings › AI Provider › Your own server, check that the address leads to the server\'s https port, not its http port (such as :5000), and sign in to the Wi-Fi if it asks you to. Then re-run.'**
+  String get diagFixServerNotHttps;
 }
 
 class _AppLocalizationsDelegate

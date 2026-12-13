@@ -262,8 +262,16 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (errServerKeyUnsendable, reasonServerKeyUnsendable); and the Fix meals
 /// compare-and-set fix's 2 (2026-12-12): a chat fix not applied because the
 /// meal changed or was deleted while the request was out
-/// (nlCorrectionMealChanged, nlCorrectionMealDeleted).
-const _keyCount = 1064;
+/// (nlCorrectionMealChanged, nlCorrectionMealDeleted); and the h1212
+/// address lane's 9 (2026-12-12): the own server's failed handshake, a
+/// certificate that fails verification or an answer that is not https, said
+/// for a photo in full and as a short reason (errServerCertificate,
+/// errServerNotHttps, reasonServerCertificate, reasonServerNotHttps), a
+/// saved address no request can be built on as a short reason
+/// (reasonBadServerAddress), and Test AI provider's certificate and not-
+/// https lines and their fixes (diagServerCertificate,
+/// diagFixServerCertificate, diagServerNotHttps, diagFixServerNotHttps).
+const _keyCount = 1073;
 
 Directory _appRoot() {
   var dir = Directory.current;

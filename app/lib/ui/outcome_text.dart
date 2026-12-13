@@ -17,6 +17,7 @@ import '../core/contracts.dart' show RefusedShareFiles, ShareRefusal;
 import '../core/outcome_kind.dart';
 import '../core/server_transport.dart'
     show
+        isServerCertificateMessage,
         isServerKeyOtherHostMessage,
         isServerKeyUnsendableMessage,
         isServerNeedsHttpsMessage;
@@ -117,7 +118,13 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
         AnalysisErrorKind.quotaPaused => l.errQuotaPaused,
         AnalysisErrorKind.billing => l.errBilling,
-        AnalysisErrorKind.network => l.errNetwork,
+        // The own server's failed handshake is kept like any request that
+        // did not get through, but it is not the network's doing.
+        AnalysisErrorKind.network => isServerCertificateMessage(o.message)
+            ? l.errServerCertificate
+            : isServerNotHttpsMessage(o.message)
+                ? l.errServerNotHttps
+                : l.errNetwork,
         AnalysisErrorKind.badModel => badModelText(l, o.message),
         AnalysisErrorKind.badResponse => l.errBadResponse,
         AnalysisErrorKind.badPhoto => l.errBadPhoto,
@@ -282,6 +289,12 @@ String _possessive(String name) {
 /// A short "why" for a released (retryable) failure, for the lines that
 /// wrap it in parentheses; null for a kind without one (the caller falls
 /// back to its own wording).
+///
+/// Said by the line where the kind covers several: the own server's
+/// failed handshake is network (kept, waiting) but not the network's
+/// doing, and a saved address no request can be built on is noServerKey
+/// but no missing address. Today's "not checked yet" row passes the kind
+/// alone, so it keeps the kind's words.
 String? retryReason(AppLocalizations l, PhotoOutcome o) {
   // Analyzed, but the meal its leftovers belong to changed (design R6a).
   if (o.reason == leftoverConflictReason) return l.reasonLeftoverConflict;
@@ -291,7 +304,11 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
     AnalysisErrorKind.rateLimited => l.reasonRateLimited,
     AnalysisErrorKind.quotaPaused => l.reasonQuotaPaused,
     AnalysisErrorKind.billing => l.reasonBilling,
-    AnalysisErrorKind.network => l.reasonNetwork,
+    AnalysisErrorKind.network => isServerCertificateMessage(o.message)
+        ? l.reasonServerCertificate
+        : isServerNotHttpsMessage(o.message)
+            ? l.reasonServerNotHttps
+            : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
     AnalysisErrorKind.serverError => l.reasonServerFailed,
     AnalysisErrorKind.noApiKey => l.reasonNoApiKey,
@@ -299,9 +316,11 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
         ? l.reasonServerKeyOtherHost
         : isServerNeedsHttpsMessage(o.message)
             ? l.reasonServerNeedsHttps
-            : isServerKeyUnsendableMessage(o.message)
-                ? l.reasonServerKeyUnsendable
-                : l.reasonNoServerKey,
+            : isBadServerAddress(o.message)
+                ? l.reasonBadServerAddress
+                : isServerKeyUnsendableMessage(o.message)
+                    ? l.reasonServerKeyUnsendable
+                    : l.reasonNoServerKey,
     AnalysisErrorKind.regionBlocked =>
       l.reasonRegionBlocked(regionProvider(l, o.message)),
     _ => null,
@@ -313,6 +332,14 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
 /// send the user looking for a missing field (run 7, B2).
 bool isBadServerAddress(String message) =>
     message.contains('not a valid web address');
+
+/// The own server's "No https answer came from `host` …"
+/// (core/server_transport.dart serverNotHttpsMessage): what answers at its
+/// https:// address does not speak https at all, the server's http port or
+/// a Wi-Fi sign-in page. Its twin for a certificate that fails verification
+/// is isServerCertificateMessage there.
+bool isServerNotHttpsMessage(String message) =>
+    message.contains('No https answer came from');
 
 /// The saved server address is set but nothing is sent to it: it does not
 /// parse ([isBadServerAddress]), it is not https:// while the https
