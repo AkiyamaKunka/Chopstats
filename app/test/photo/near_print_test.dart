@@ -99,6 +99,40 @@ class _Scores {
   double get closest => both.reduce((a, b) => a < b ? a : b);
 }
 
+/// A stopwatch the test moves by hand ([move]): LibraryNearLooks measures
+/// its totalLimit on it. Like a new Stopwatch, it is stopped until start(),
+/// and time that passes while it is stopped is not counted, so a budget
+/// whose clock was never started never runs out here either (review,
+/// 2026-12-12).
+class _HandStopwatch implements Stopwatch {
+  Duration _elapsed = Duration.zero;
+  bool _running = false;
+
+  /// [by] passes: counted if the stopwatch is running.
+  void move(Duration by) {
+    if (_running) _elapsed += by;
+  }
+
+  @override
+  Duration get elapsed => _elapsed;
+  @override
+  int get elapsedMicroseconds => _elapsed.inMicroseconds;
+  @override
+  int get elapsedMilliseconds => _elapsed.inMilliseconds;
+  @override
+  int get elapsedTicks => _elapsed.inMicroseconds;
+  @override
+  int get frequency => Duration.microsecondsPerSecond;
+  @override
+  bool get isRunning => _running;
+  @override
+  void reset() => _elapsed = Duration.zero;
+  @override
+  void start() => _running = true;
+  @override
+  void stop() => _running = false;
+}
+
 /// The corpus at [light] of its light: each scene's second shots and other
 /// photos against its first shot, all at that light, both ways round, kind
 /// by kind. [pairs], when given, gets the looks of half the scenes' pairs.
@@ -369,20 +403,69 @@ void main() {
           [false, true]);
     });
 
+    test('either picture that looks like the photo makes it a near-copy, '
+        'whichever of the two is read last', () async {
+      // Bug hunt, 2026-12-12 (mut-3): only "the library picture far, the
+      // stored one near" was pinned, so letting the last picture decide
+      // survived. A burst of shots: the plate (a meal), its near-copy
+      // (whose stored picture is the plate's meal thumbnail), then a shot
+      // that drifted, near the near-copy's library picture and far from the
+      // meal's: with the last picture deciding, it was logged as a second
+      // meal.
+      const near = nearCopyMaxScore - 4, far = nearCopyMaxScore + 20;
+      final pic = Uint8List.fromList([1, 2, 3]);
+      // The scores of the neighbour's library picture and its stored one,
+      // in the order they are read.
+      Future<bool?> one(double? library, double? stored) async {
+        final looks = LibraryNearLooks((id) async => pic,
+            scorer: (job) async => [library, stored]);
+        return (await looks
+                .compare('photo', [NearOther('meal', stored: () async => pic)]))
+            .single;
+      }
+      expect(await one(near, far), isTrue);
+      expect(await one(far, near), isTrue);
+      expect(await one(near, near), isTrue);
+      expect(await one(far, far), isFalse);
+      // A picture that cannot be compared tells nothing either way.
+      expect(await one(near, null), isTrue);
+      expect(await one(null, near), isTrue);
+      expect(await one(far, null), isFalse);
+      expect(await one(null, far), isFalse);
+      expect(await one(null, null), isNull);
+      // The threshold itself is near, in either place.
+      expect(await one(nearCopyMaxScore, far), isTrue);
+      expect(await one(far, nearCopyMaxScore), isTrue);
+    });
+
     test('all the reads together get at most totalLimit: past it nothing more '
         'is read, and what was compared still counts', () async {
       // Review, 2026-11-30: eight neighbours whose reads each stalled for
       // their 3 s took longer than an iPhone background run lasts (~22 s).
+      // The budget runs on a stopwatch the test moves, so a busy machine
+      // cannot change what is read (CI, 2026-12-12: with real delays, slow4
+      // was read). A VM timer counts whole milliseconds, so the timeout of
+      // a stalled read can fire up to one before the budget's end: slow3's
+      // fires 0.4 ms short of it, and what is left must start no read.
+      final clock = _HandStopwatch();
+      final own = thumbOf(1);
       final reads = <String>[];
-      final looks = LibraryNearLooks((id) async {
+      final looks = LibraryNearLooks((id) {
         reads.add(id);
-        if (id.startsWith('slow')) {
-          await Future<void>.delayed(const Duration(milliseconds: 120));
+        switch (id) {
+          case 'slow1' || 'slow2':
+            clock.move(const Duration(milliseconds: 120));
+          case 'slow3':
+            // From 240 ms to 0.4 ms short of the budget's end.
+            clock.move(const Duration(milliseconds: 60) -
+                const Duration(microseconds: 400));
+            return Completer<Uint8List?>().future;
         }
-        return id == 'a' ? thumbOf(1) : again;
+        return Future.value(id == 'a' ? own : again);
       },
           readLimit: const Duration(milliseconds: 200),
           totalLimit: const Duration(milliseconds: 300),
+          stopwatch: () => clock,
           scorer: (job) async => nearCopyScores(job));
       final out = await looks.compare('a', [
         const NearOther('near'),
@@ -392,10 +475,34 @@ void main() {
         const NearOther('slow4'),
         const NearOther('late'),
       ]);
-      expect(out.first, isTrue);
-      expect(out.last, isNull);
-      expect(reads, isNot(contains('late')));
-      expect(reads, isNot(contains('slow4')));
+      expect(out, [true, true, true, null, null, null]);
+      expect(reads, ['a', 'near', 'slow1', 'slow2', 'slow3']);
+    });
+
+    test('the budget runs on a real clock started with each comparison: '
+        'reads that never answer stop at totalLimit', () async {
+      // Review, 2026-12-12: the test above moves its own clock, so a
+      // comparison whose stopwatch was never started (a new one counts
+      // nothing until then, and the budget never ran out) passed it. Eight
+      // stalled iCloud reads would then take 8 × readLimit, longer than an
+      // iPhone background run lasts. Only what load cannot change is
+      // checked: a busy machine fires the timeouts late, which reads less,
+      // never more.
+      final pic = Uint8List.fromList([1, 2, 3]);
+      final reads = <String>[];
+      final looks = LibraryNearLooks((id) {
+        reads.add(id);
+        return id == 'a' ? Future.value(pic) : Completer<Uint8List?>().future;
+      },
+          readLimit: const Duration(milliseconds: 200),
+          totalLimit: const Duration(milliseconds: 300),
+          scorer: (job) async => List<double?>.filled(job.$2.length, null));
+      final out = await looks
+          .compare('a', [for (var i = 1; i <= 5; i++) NearOther('stall$i')]);
+      expect(out, List<bool?>.filled(5, null));
+      expect(reads, contains('stall1'));
+      expect(reads, isNot(contains('stall4')));
+      expect(reads, isNot(contains('stall5')));
     });
 
     test('a meal\'s stored thumbnail is read before the other library '

@@ -186,8 +186,11 @@ class SystemPhotoPicker {
     final rawName = item['name'];
     final named = rawName is String ? fileBaseName(rawName) : '';
     final name = named.isEmpty ? fileBaseName(path) : named;
+    // Only a date a DateTime can hold: a provider may report DATE_TAKEN in
+    // micro- or nanoseconds, and reading that threw out of pick() (h1212
+    // share-4).
     final ms = item['dateTakenMs'];
-    final taken = ms is num && ms > 0
+    final taken = ms is num && ms > 0 && ms <= _maxDateMs
         ? DateTime.fromMillisecondsSinceEpoch(ms.toInt())
         : null;
     // The grid's rules (§6.3 dating from the file name, then the photo's
@@ -210,6 +213,9 @@ class _Read {
 }
 
 int _count(Object? n) => n is num && n > 0 ? n.toInt() : 0;
+
+/// The latest date a DateTime holds, in ms since the epoch.
+const int _maxDateMs = 8640000000000000;
 
 Future<Uint8List?> _readFile(String path) => File(path).readAsBytes();
 

@@ -486,7 +486,7 @@ abstract class AppLocalizations {
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPaused;
 
-  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is the local clock time the pause lifts.
+  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
@@ -2982,11 +2982,11 @@ abstract class AppLocalizations {
   /// **'Your calorie summary, at the time you set'**
   String get notificationChannelDescription;
 
-  /// No description provided for @dayLoadFailed.
+  /// A day's page (opened from History) error state when reading that day's meals fails; shown with a Retry button (the raw error goes to the debug log only).
   ///
   /// In en, this message translates to:
-  /// **'Could not load this day: {error}'**
-  String dayLoadFailed(String error);
+  /// **'Couldn\'t load this day\'s meals.'**
+  String get dayLoadFailed;
 
   /// Today tab error state when the meals query fails; shown with a Retry button (the raw error goes to the debug log only).
   ///
@@ -3240,12 +3240,6 @@ abstract class AppLocalizations {
   /// **'Item'**
   String get editorItemLabel;
 
-  /// No description provided for @editorRemoveItemTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove item'**
-  String get editorRemoveItemTooltip;
-
   /// Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.
   ///
   /// In en, this message translates to:
@@ -3360,11 +3354,11 @@ abstract class AppLocalizations {
   /// **'Photo permission is required for the check.'**
   String get covPermissionRequired;
 
-  /// No description provided for @covCheckFailed.
+  /// Photo Coverage error line when the check itself fails (reading the photo library or the log); Run check runs it again (the raw error goes to the debug log only).
   ///
   /// In en, this message translates to:
-  /// **'Check failed: {error}'**
-  String covCheckFailed(String error);
+  /// **'Couldn\'t check your photos. Try again.'**
+  String get covCheckFailed;
 
   /// No description provided for @covNoAnalysis.
   ///
@@ -5087,12 +5081,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t load your usual foods.'**
   String get usualListFailed;
 
-  /// Screen-reader label of the more button at the end of a My usual foods row.
-  ///
-  /// In en, this message translates to:
-  /// **'More actions'**
-  String get usualMoreActions;
-
   /// The only item in a My usual foods row's more menu.
   ///
   /// In en, this message translates to:
@@ -5987,7 +5975,7 @@ abstract class AppLocalizations {
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPausedPlay;
 
-  /// Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is the local clock time the pause lifts.
+  /// Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
@@ -6345,6 +6333,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
+
+  /// Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {item}'**
+  String editorRemoveItemNamed(String item);
+
+  /// editorRemoveItemNamed for a row with no name yet. {n} is the row's position on screen, from 1, as in editorItemShowMacrosNth.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove item {n}'**
+  String editorRemoveItemNth(int n);
+
+  /// Edit meal, a number field of an item row: what a screen reader calls it (never drawn). {label} is the field's visible label (editorItemKcalLabel, or macroProteinShort / macroCarbsShort / macroFatShort with ' g'), kept first because Voice Control users say what they see. Then which number it is, {field} being calories, protein, carbs or fat (fat is the select's other case), and for which item, by its name as the form shows it. With no name yet, editorItemFieldNth.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}'**
+  String editorItemFieldNamed(String label, String field, String item);
+
+  /// editorItemFieldNamed for a row with no name yet. {n} is the row's position on screen, from 1.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for item {n}'**
+  String editorItemFieldNth(String label, String field, int n);
+
+  /// A photo was not analyzed because the user's own server refused their dietary profile as longer than it accepts (HTTP 413 profile_too_large). The same profile is refused for every photo until it is shortened in Settings › Dietary Profile. English must stay word for word ServerAnalyzer's own line, which the pipeline's message carries.
+  ///
+  /// In en, this message translates to:
+  /// **'Your dietary profile is too long for your server: shorten it in Settings › Dietary Profile, then retry the photo.'**
+  String get errProfileTooLong;
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused their dietary profile as too long (r171 C22). A photo added by hand whose analysis succeeds lifts the pause. Test This Provider is not offered: its key check never sends the profile (only its photo stage does), so a passing key check proves nothing about it.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
+  String autoScanPausedProfile(String time);
+
+  /// Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit the field refuses, which is not saved (core/server_transport.dart serverAddressFieldRefuses: a path naming the API such as /api or /api/auth_check — the docs' curl URL pasted —, a query ?…, a fragment #…, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under such an address saved before. The example is the field's hint text, not translated.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter just the server\'s address, like https://your.server, with nothing after it such as /api'**
+  String get serverAddressInvalidField;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when no answer came back (no connection, a dropped one, or no answer in time). Not for a server that answered with an error (connectServerAnswered).
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach your server. Check its address and that it is running.'**
+  String get connectUnreachable;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server answered with nothing to go on: an error page (a crash, or the proxy in front of a stopped server), or a server too old for Connect Claude. {status} is the HTTP status, e.g. 502.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s answer could not be used (HTTP {status}). Check that it is running and up to date.'**
+  String connectServerAnswered(String status);
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server refused the upload key (its own 401).
+  ///
+  /// In en, this message translates to:
+  /// **'Your server did not accept the upload key. Check it above, or copy it again from your server\'s setup.'**
+  String get connectKeyRejected;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server has no Claude CLI to sign in with (claude_cli_missing).
+  ///
+  /// In en, this message translates to:
+  /// **'The Claude command-line tool is not installed on your server. Install it there, then try again.'**
+  String get connectCliMissing;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in the code was for is over: it expired, a newer one replaced it, or none is in progress. 'Connect Claude' is the button's label (connectClaude).
+  ///
+  /// In en, this message translates to:
+  /// **'This sign-in expired or was replaced by a newer one. Tap Connect Claude to start again.'**
+  String get connectExpired;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the pasted code was refused. Each sign-in takes one code, so the user starts again. 'Connect Claude' is the button's label (connectClaude).
+  ///
+  /// In en, this message translates to:
+  /// **'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.'**
+  String get connectCodeRejected;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server's https certificate failed verification (expired, or not from an authority the phone trusts). Nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified. Check the server\'s https setup.'**
+  String get connectCertificateFailed;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server gave a reason the app has no line for. {reason} is the server's own words, in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not connect Claude. Your server said: {reason}'**
+  String connectFailedReason(String reason);
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server: the fix under errBadServerAddress when the saved server address is the problem, not the key: no request can be built on it (a query ?…, a fragment #…, or it does not parse), or the server answered 404 (an address with /api after it, saved by an older app, or another web server there). 'AI Provider' and 'Your own server' are the Settings row and page names; the example is the address field's hint text, not translated.
+  ///
+  /// In en, this message translates to:
+  /// **'In Settings › AI Provider › Your own server, enter just the server\'s address, like https://your.server, then re-run.'**
+  String get diagFixServerAddress;
+
+  /// Test AI provider page, own server, Authentication stage (a warning; the checks go on): the server's key check reached no verdict on the upload key — the proxy in front of a stopped server answered an error (502), no answer came in time, the connection dropped, the https handshake failed, or a Wi-Fi sign-in page answered. Must not say the key works or that anything is rate-limited: nobody checked. Shown with diagFixServerUnreachable and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'The upload key could not be checked: no usable answer came from your server.'**
+  String get diagServerKeyNotChecked;
+
+  /// My usual foods, the more button (⋯) at the end of a row, whose menu holds usualHide: its tooltip and screen-reader label, naming the row's meal as the row shows it, as editorRemoveItemNamed does. It was the same 'More actions' on every row, so a ⋯ reached by touch, or in a screen reader's list of buttons, did not say which meal it acts on.
+  ///
+  /// In en, this message translates to:
+  /// **'More actions for {name}'**
+  String usualMoreActionsNamed(String name);
+
+  /// The hidden foods sheet (usualHiddenRow): what a screen reader calls a meal's Show again button, naming the meal as the sheet shows it. The button still draws usualUnhide, kept first here because Voice Control users say what they see. Every meal's button was the same 'Show again'.
+  ///
+  /// In en, this message translates to:
+  /// **'Show again: {name}'**
+  String usualUnhideNamed(String name);
 
   /// Fix or delete a meal: the reply when the meal a correction was for changed (an Edit meal save, a leftover deduction, another fix) while the request was out. The correction is not applied: the AI built it from the meal as it was before. Nothing about the meal is changed by this reply. A meal deleted meanwhile has its own line, nlCorrectionMealDeleted.
   ///

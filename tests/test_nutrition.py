@@ -10,7 +10,6 @@ from nutrition import (
     diet_targets,
     format_macro_report,
     parse_weight_kg,
-    report_line,
 )
 
 
@@ -255,7 +254,7 @@ def test_analyze_macros_small_protein_shortfalls_pick_smaller_foods():
     assert "an egg" in " ".join(result["suggestions"])
 
 
-# ── format_macro_report / report_line ─────────────────────────────────────
+# ── format_macro_report ───────────────────────────────────────────────────
 
 def test_format_macro_report_has_disclaimer_once():
     targets = diet_targets("keto", weight_kg=70, calorie_target=2000)
@@ -278,20 +277,6 @@ def test_format_macro_report_tolerates_empty_inputs():
 def test_format_macro_report_unknown_mode_labelled_balanced():
     report = format_macro_report({}, {}, "zzz")
     assert "Balanced" in report
-
-
-def test_report_line_is_compact_and_flags_status():
-    targets = diet_targets("keto", weight_kg=70, calorie_target=2000)
-    result = analyze_macros([_meal(total_protein_g=112, total_carbs_g=68,
-                                    total_fat_g=150, total_calories=2000)], targets)
-    line = report_line(result, targets, "keto")
-    assert "\n" not in line
-    assert "Keto" in line
-    assert "carbs over" in line
-
-
-def test_report_line_tolerates_junk():
-    assert isinstance(report_line(None, None, "nonsense"), str)
 
 
 # ── parse_weight_kg ───────────────────────────────────────────────────────
@@ -502,18 +487,6 @@ def test_real_day_high_protein_runner_numbers_match_hand_calculation():
     assert "Protein: 124g / 144g ⬇️" in report
 
 
-def test_report_line_flags_protein_first_when_multiple_macros_off():
-    # Protein outranks carbs/fat in the one-liner — the signal a
-    # high-protein user acts on first.
-    targets = {"target_protein_g": 144, "target_carbs_g": 100, "target_fat_g": 60}
-    result = analyze_macros(
-        [_meal(total_protein_g=50, total_carbs_g=200, total_fat_g=60)], targets
-    )
-    line = report_line(result, targets, "high_protein")
-    assert "— protein short" in line
-    assert "carbs" not in line
-
-
 # ── HTML injection / rendering safety ─────────────────────────────────────
 
 def test_format_macro_report_escapes_hostile_suggestion_strings():
@@ -546,9 +519,6 @@ def test_hostile_mode_strings_never_reach_rendered_output(hostile_mode):
     report = format_macro_report({}, {}, hostile_mode)
     assert hostile_mode not in report
     assert "Balanced" in report
-    line = report_line({}, {}, hostile_mode)
-    assert hostile_mode not in line
-    assert "<" not in line
 
 
 def test_format_macro_report_junk_macro_status_and_values_render_safely():
@@ -589,7 +559,6 @@ def test_analyze_macros_negative_grams_never_raise_and_still_render():
     )
     report = format_macro_report(result, targets, "keto")
     assert DISCLAIMER in report
-    assert isinstance(report_line(result, targets, "keto"), str)
 
 
 def test_actual_split_percentages_stay_within_zero_and_hundred():

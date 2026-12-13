@@ -12,6 +12,7 @@ import 'package:calorie_tracker/data/meals_logic.dart' show localChatId;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../support/fake_meals_dao.dart' show BaseFakeDao;
 import '../support/shipped_schemas.dart';
 
 void main() {
@@ -458,6 +459,358 @@ void main() {
         ownerStamp: r.stamp,
         deliberate: true));
     expect(await dao.nearCopiesOfMeal(meal), isEmpty);
+  });
+
+  group('a photo is never a near-copy of itself', () {
+    // Bug hunt, 2026-12-12 (photo-1): the first shot lost its ledger row
+    // (a deliberate re-add whose send failed, or one the app was killed
+    // in), the next scan offered it, its own near-copy looked like it and
+    // read as a verdict, and the transaction recorded it as a near-copy of
+    // ITSELF: its ledger row 'skipped', never sent, never logged.
+    for (final how in ['let go after its send failed', 'swept at launch']) {
+      test('the first shot, its meal deleted, picked again and $how: the '
+          'scan sends it, and its near-copy follows its new meal', () async {
+        final meal = await logged('orig', taken);
+        final s = await reserve('copy');
+        expect(
+            (await dao.claimNearCopy(NearCopyClaim(
+                    imageHash: 'copy',
+                    assetId: 'asset-copy',
+                    takenAt: taken.add(const Duration(seconds: 5)),
+                    ownerStamp: s,
+                    looksNear: const {'orig': true})))
+                .of,
+            'orig');
+        await dao.deleteMeal(meal);
+        now = now.add(const Duration(minutes: 1));
+        final picked = await dao.reservePhotoHash('orig',
+            source: MealSource.appPhoto, reclaimDeliberate: true);
+        expect(picked.kind, PhotoReservation.reserved);
+        expect(
+            await dao.claimNearCopy(NearCopyClaim(
+                imageHash: 'orig',
+                assetId: 'asset-orig',
+                takenAt: taken,
+                ownerStamp: picked.stamp,
+                deliberate: true)),
+            nearCopySend);
+        if (how.startsWith('let go')) {
+          await dao.releasePhotoHash('orig', ownerStamp: picked.stamp);
+        } else {
+          await dao.reclaimStaleProcessing();
+        }
+        expect(await dao.photoStatus('orig'), isNull);
+        // The next session's scan offers it as an automatic photo: its
+        // only neighbour is its own near-copy, which of course looks like
+        // it.
+        now = now.add(const Duration(minutes: 40));
+        final stamp = await reserve('orig');
+        final d = await dao.claimNearCopy(NearCopyClaim(
+            imageHash: 'orig',
+            assetId: 'asset-orig',
+            takenAt: taken,
+            ownerStamp: stamp,
+            looksNear: const {'copy': true}));
+        expect(d, nearCopySend);
+        expect(
+            (await db.query('near_copy_photos',
+                    where: 'image_hash = ?', whereArgs: ['orig']))
+                .single['copy_of'],
+            isNull);
+        expect(await dao.nearCopyOriginalOf('orig'), isNull);
+        expect(
+            (await dao.photoStatus('orig'))?.status, IngestionStatus.processing,
+            reason: 'still its reservation: the pipeline sends it');
+        // Logged: its near-copy is that meal's similar photo again.
+        final again = await dao.saveMeal(
+            Meal(
+                id: 0,
+                date: '2026-11-30',
+                time: '11:58 AM',
+                timestamp: now.toIso8601String(),
+                source: MealSource.appWatch,
+                imageHash: 'orig',
+                fileId: 'asset-orig',
+                analysis: const {'is_food': true}),
+            markStatus: IngestionStatus.saved,
+            ownerStamp: stamp);
+        expect([for (final p in await dao.nearCopiesOfMeal(again)) p.imageHash],
+            ['copy']);
+      });
+    }
+  });
+
+  test('a near-copy stands for the photo it copies: it holds another photo '
+      'as that photo would, never with a verdict that photo no longer has',
+      () async {
+    // Bug hunt, 2026-12-12 (photo-1): a near-copy read as a verdict from
+    // its own 'skipped' row, so while the photo it copies was being
+    // analyzed again, or had been let go for a retry, a third shot became
+    // a near-copy of a photo with no verdict: never sent, never logged.
+    final meal = await logged('orig', taken);
+    final s = await reserve('copy');
+    await dao.claimNearCopy(NearCopyClaim(
+        imageHash: 'copy',
+        assetId: 'asset-copy',
+        takenAt: taken.add(const Duration(seconds: 60)),
+        ownerStamp: s,
+        looksNear: const {'orig': true}));
+    // Inside the near-copy's window, beyond the first photo's.
+    final at = taken.add(const Duration(minutes: 3, seconds: 30));
+    Future<NearCopyNeighbour> copy() async =>
+        (await dao.nearCopyNeighbours('third', at)).single;
+    expect((await copy()).imageHash, 'copy');
+    expect((await copy()).copyOf, 'orig');
+    expect((await copy()).state, NearCopyState.decided);
+    expect((await copy()).mealId, meal);
+    await dao.deleteMeal(meal);
+    expect((await copy()).state, NearCopyState.decided,
+        reason: 'a meal the user deleted is a verdict');
+    expect((await copy()).mealId, isNull);
+    // Picked again: being analyzed, so the third photo waits for it.
+    now = now.add(const Duration(minutes: 1));
+    final picked = await dao.reservePhotoHash('orig',
+        source: MealSource.appPhoto, reclaimDeliberate: true);
+    await dao.claimNearCopy(NearCopyClaim(
+        imageHash: 'orig',
+        assetId: 'asset-orig',
+        takenAt: taken,
+        ownerStamp: picked.stamp,
+        deliberate: true));
+    expect((await copy()).state, NearCopyState.pending);
+    final s3 = await reserve('third');
+    final d = await dao.claimNearCopy(NearCopyClaim(
+        imageHash: 'third',
+        assetId: 'asset-third',
+        takenAt: at,
+        ownerStamp: s3,
+        looksNear: const {'copy': true}));
+    expect(d.action, NearCopyAction.wait);
+    expect(d.of, 'copy');
+    await dao.releasePhotoHash('third', ownerStamp: s3);
+    // Its send failed: let go for a retry, waited for 30 minutes from its
+    // claim, as the first photo itself is, then no longer.
+    await dao.releasePhotoHash('orig', ownerStamp: picked.stamp);
+    expect((await copy()).state, NearCopyState.pending);
+    now = now.add(const Duration(minutes: 31));
+    expect((await copy()).state, NearCopyState.free);
+    final s4 = await reserve('third');
+    expect(
+        await dao.claimNearCopy(NearCopyClaim(
+            imageHash: 'third',
+            assetId: 'asset-third',
+            takenAt: at,
+            ownerStamp: s4,
+            looksNear: const {})),
+        nearCopySend);
+    await dao.releasePhotoHash('third', ownerStamp: s4);
+    // A failure kept as failed holds nothing either; a meal again is a
+    // verdict, and the near-copy stands for it.
+    final failed = await dao.reservePhotoHash('orig',
+        source: MealSource.appPhoto, reclaimDeliberate: true);
+    await dao.markPhotoHash('orig', IngestionStatus.failed,
+        ownerStamp: failed.stamp);
+    expect((await copy()).state, NearCopyState.free);
+    final logged2 = await dao.reservePhotoHash('orig',
+        source: MealSource.appPhoto, reclaimDeliberate: true);
+    final again = await dao.saveMeal(
+        Meal(
+            id: 0,
+            date: '2026-11-30',
+            time: '11:58 AM',
+            timestamp: now.toIso8601String(),
+            source: MealSource.appPhoto,
+            imageHash: 'orig',
+            fileId: 'asset-orig',
+            analysis: const {'is_food': true}),
+        markStatus: IngestionStatus.saved,
+        ownerStamp: logged2.stamp);
+    expect((await copy()).state, NearCopyState.decided);
+    expect((await copy()).mealId, again);
+  });
+
+  group('a near-copy recorded hours before the photo it copies lost its '
+      'verdict waits as that photo does now, not by its own old stamps', () {
+    // Review, 2026-12-12: in the test above the near-copy is recorded a
+    // minute before the photo it copies is picked again, so its own claim
+    // and its own 'skipped' stamp gave the same answers as that photo's,
+    // and reading them passed every test. Read so, a third shot of the
+    // plate was sent while the first was still waiting for its answer,
+    // and the plate was logged twice when that answer came.
+    final at = taken.add(const Duration(minutes: 3, seconds: 30));
+    Future<NearCopyNeighbour> copy() async =>
+        (await dao.nearCopyNeighbours('third', at)).single;
+
+    /// The third shot, offered now; it looks like the near-copy only.
+    Future<NearCopyDecision> third() async {
+      final s = await reserve('third');
+      final d = await dao.claimNearCopy(NearCopyClaim(
+          imageHash: 'third',
+          assetId: 'asset-third',
+          takenAt: at,
+          ownerStamp: s,
+          looksNear: const {'copy': true}));
+      if (d.action == NearCopyAction.wait) {
+        await dao.releasePhotoHash('third', ownerStamp: s);
+      }
+      return d;
+    }
+
+    setUp(() async {
+      final meal = await logged('orig', taken);
+      final s = await reserve('copy');
+      await dao.claimNearCopy(NearCopyClaim(
+          imageHash: 'copy',
+          assetId: 'asset-copy',
+          takenAt: taken.add(const Duration(seconds: 60)),
+          ownerStamp: s,
+          looksNear: const {'orig': true}));
+      // Two hours on, the user deletes the meal to log the photo again.
+      now = now.add(const Duration(hours: 2));
+      await dao.deleteMeal(meal);
+    });
+
+    test('picked again, sent, and let go when the send failed: the '
+        'near-copy waits 30 minutes from that claim', () async {
+      final picked = await dao.reservePhotoHash('orig',
+          source: MealSource.appPhoto, reclaimDeliberate: true);
+      expect(
+          await dao.claimNearCopy(NearCopyClaim(
+              imageHash: 'orig',
+              assetId: 'asset-orig',
+              takenAt: taken,
+              ownerStamp: picked.stamp,
+              deliberate: true)),
+          nearCopySend);
+      await dao.releasePhotoHash('orig', ownerStamp: picked.stamp);
+      expect(await dao.photoStatus('orig'), isNull);
+      now = now.add(const Duration(minutes: 1));
+      expect((await copy()).state, NearCopyState.pending);
+      expect(await third(),
+          (action: NearCopyAction.wait, of: 'copy', mealId: null));
+      now = now.add(const Duration(minutes: 30));
+      expect((await copy()).state, NearCopyState.free);
+    });
+
+    test('shared from Photos (no claim): the near-copy waits while that '
+        'photo is being analyzed', () async {
+      final shared = await dao.reservePhotoHash('orig',
+          source: MealSource.appPhoto, reclaimDeliberate: true);
+      expect(shared.kind, PhotoReservation.reserved);
+      now = now.add(const Duration(minutes: 1));
+      expect((await copy()).state, NearCopyState.pending);
+      expect(await third(),
+          (action: NearCopyAction.wait, of: 'copy', mealId: null));
+      // No answer 30 minutes on: somebody's abandoned run.
+      now = now.add(const Duration(minutes: 30));
+      expect((await copy()).state, NearCopyState.free);
+    });
+  });
+
+  test('a row that names a photo it no longer copies (logged as a meal of '
+      'its own, shared from Photos, so no claim rewrote it) stands for '
+      'itself', () async {
+    // A shared photo has no library id and gets no claim: its row still
+    // names the photo it copied while its own ledger row says 'saved'.
+    final first = await logged('orig', taken);
+    final s = await reserve('copy');
+    await dao.claimNearCopy(NearCopyClaim(
+        imageHash: 'copy',
+        assetId: 'asset-copy',
+        takenAt: taken.add(const Duration(seconds: 5)),
+        ownerStamp: s,
+        looksNear: const {'orig': true}));
+    final shared = await dao.reservePhotoHash('copy',
+        source: MealSource.appPhoto, reclaimDeliberate: true);
+    final own = await dao.saveMeal(
+        Meal(
+            id: 0,
+            date: '2026-11-30',
+            time: '11:58 AM',
+            timestamp: now.toIso8601String(),
+            source: MealSource.appPhoto,
+            imageHash: 'copy',
+            fileId: '',
+            analysis: const {'is_food': true}),
+        markStatus: IngestionStatus.saved,
+        ownerStamp: shared.stamp);
+    expect(own, isNot(first));
+    final n = (await dao.nearCopyNeighbours(
+            'new', taken.add(const Duration(minutes: 3, seconds: 4))))
+        .single;
+    expect(n.imageHash, 'copy');
+    expect(n.copyOf, isNull, reason: 'no near-copy any more');
+    expect(n.state, NearCopyState.decided);
+    expect(n.mealId, own);
+    // A photo that looks like it is ITS near-copy, standing for its meal.
+    final s2 = await reserve('new');
+    final d = await dao.claimNearCopy(NearCopyClaim(
+        imageHash: 'new',
+        assetId: 'asset-new',
+        takenAt: taken.add(const Duration(minutes: 3, seconds: 4)),
+        ownerStamp: s2,
+        looksNear: const {'copy': true}));
+    expect(d.action, NearCopyAction.copy);
+    expect(d.of, 'copy');
+    expect(d.mealId, own);
+    expect([for (final p in await dao.nearCopiesOfMeal(own)) p.imageHash],
+        ['new']);
+  });
+
+  test('the in-memory fake (support/fake_meals_dao.dart) reads a near-copy '
+      'as this store does, and never makes a photo its own near-copy',
+      () async {
+    final fake = BaseFakeDao()..nearClock = () => now;
+    fake.meals.add(Meal(
+        id: 5,
+        date: '2026-11-30',
+        time: '11:58 AM',
+        timestamp: now.toIso8601String(),
+        source: MealSource.appWatch,
+        imageHash: 'orig',
+        fileId: 'asset-orig',
+        analysis: const {'is_food': true}));
+    fake.ledger['orig'] = IngestionStatus.saved;
+    fake.ledger['copy'] = IngestionStatus.skipped;
+    fake.nearRows['orig'] =
+        (assetId: 'asset-orig', takenAt: taken, claimedAt: now, copyOf: null);
+    fake.nearRows['copy'] = (
+      assetId: 'asset-copy',
+      takenAt: taken.add(const Duration(seconds: 60)),
+      claimedAt: now.subtract(const Duration(hours: 2)),
+      copyOf: 'orig',
+    );
+    final at = taken.add(const Duration(minutes: 3, seconds: 30));
+    Future<NearCopyNeighbour> copy() async =>
+        (await fake.nearCopyNeighbours('third', at)).single;
+    expect((await copy()).state, NearCopyState.decided);
+    expect((await copy()).mealId, 5);
+    expect((await copy()).copyOf, 'orig');
+    fake.ledger['orig'] = IngestionStatus.processing;
+    expect((await copy()).state, NearCopyState.pending);
+    expect((await copy()).mealId, isNull);
+    fake.ledger.remove('orig');
+    expect((await copy()).state, NearCopyState.pending,
+        reason: 'let go less than 30 minutes after its own claim');
+    now = now.add(const Duration(minutes: 31));
+    expect((await copy()).state, NearCopyState.free);
+    fake.ledger['orig'] = IngestionStatus.failed;
+    expect((await copy()).state, NearCopyState.free);
+    // Logged as a meal of its own with no claim: it stands for itself.
+    fake.ledger['copy'] = IngestionStatus.saved;
+    expect((await copy()).copyOf, isNull);
+    expect((await copy()).state, NearCopyState.decided);
+    // The first shot offered again: its own near-copy counts for nothing.
+    fake.ledger['copy'] = IngestionStatus.skipped;
+    fake.ledger['orig'] = IngestionStatus.processing;
+    expect(
+        await fake.claimNearCopy(NearCopyClaim(
+            imageHash: 'orig',
+            assetId: 'asset-orig',
+            takenAt: taken,
+            looksNear: const {'copy': true})),
+        nearCopySend);
+    expect(fake.nearRows['orig']!.copyOf, isNull);
   });
 
   test('the rows are never exported, backed up or counted as a change',

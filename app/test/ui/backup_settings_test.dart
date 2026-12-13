@@ -37,6 +37,23 @@ class _Picker implements FilePicker {
   Future<PickedFiles> pickJsonFiles() async => PickedFiles(paths);
 }
 
+/// Back Up Now's answers, so a test looks once the row's handler has one.
+class _BackUpNowSpy extends BackupCoordinator {
+  _BackUpNowSpy(
+      {required super.dao,
+      required super.transport,
+      required super.prefs,
+      required super.tempDir,
+      super.gatherWait});
+  final List<BackupState> returned = [];
+  @override
+  Future<BackupState> backUpNow() async {
+    final s = await super.backUpNow();
+    returned.add(s);
+    return s;
+  }
+}
+
 /// A pick that answers when the test says (Android answers only once the
 /// picked files are copied).
 class _SlowPicker implements FilePicker {
@@ -491,6 +508,134 @@ void main() {
         reason: 'unanswered: it comes back at the next launch');
   });
 
+  group('Back Up Now that wrote nothing says why (r2backup-4)', () {
+    /// One meal to back up, and another iPhone's backup in iCloud.
+    FakeCloudTransport otherPhonesBackup() {
+      dao.seed(const Meal(
+          id: 0,
+          date: '2026-12-12',
+          time: '12:00 PM',
+          timestamp: '2026-12-12T12:00:00.000',
+          source: MealSource.manualText,
+          analysis: {'is_food': true, 'total_calories': 500}));
+      final ok = FakeCloudTransport();
+      final h = BackupHeader(
+          kind: BackupKind.records, installId: _other, seq: 5, meals: 40,
+          exportedAt: '2026-11-01T08:00:00.000Z');
+      ok.put(kRecordsFileName,
+          '${h.envelopePrefix(DateTime.utc(2026, 11, 1))}{"meals":[]}}');
+      return ok;
+    }
+
+    _BackUpNowSpy spyOn(FakeCloudTransport ok) {
+      final b = _BackUpNowSpy(
+          dao: dao,
+          transport: ok,
+          prefs: prefs,
+          tempDir: () async => Directory.systemTemp,
+          gatherWait: Duration.zero);
+      addTearDown(b.stop);
+      return b;
+    }
+
+    /// The launch raised the restore offer and it was swiped away: Not
+    /// Now for this launch only, so the offer is still unanswered.
+    Future<void> offerSwipedAway(
+        WidgetTester tester, BackupCoordinator b) async {
+      await tester.runAsync(() => b.launchCheckForTest());
+      expect(b.prompt.value, isA<RestoreOfferPrompt>());
+      await tester.runAsync(b.dismissOffer);
+      expect(prefs.getStringList(BackupPrefs.kOffersAnswered), isNull);
+    }
+
+    /// Until Back Up Now answered [n] times, then its sheet or snackbar.
+    Future<void> answered(
+        WidgetTester tester, _BackUpNowSpy b, int n) async {
+      for (var i = 0; i < 100 && b.returned.length < n; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(b.returned, hasLength(n));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('another iPhone\'s backup not answered yet: the offer is '
+        'asked, and Not Now backs up as far as it can', (tester) async {
+      await prefs.setBool(BackupPrefs.kNoticeSeen, true);
+      await prefs.setBool(BackupPrefs.kEnabled, true);
+      final ok = otherPhonesBackup();
+      final b = spyOn(ok);
+      await offerSwipedAway(tester, b);
+      await pump(tester, b: b);
+      await tester.tap(find.byKey(const Key('backupNowRow')));
+      await answered(tester, b, 1);
+      expect(b.returned, [BackupState.never], reason: 'G4: no write yet');
+      expect(find.text(_en.backupRestoreTitle), findsOneWidget);
+      expect(find.textContaining('40 meals'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('backupNotNow')));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text(_en.backupRestoreTitle), findsNothing);
+      expect(prefs.getStringList(BackupPrefs.kOffersAnswered), [_other]);
+      expect(b.status.value.state, BackupState.otherDevice,
+          reason: 'past G4: the file is the other iPhone\'s (G3)');
+      expect(ok.log, isEmpty, reason: 'nothing written over it');
+    });
+
+    testWidgets('after a reinstall: the notice, Keep On, then the offer',
+        (tester) async {
+      final ok = otherPhonesBackup();
+      final b = spyOn(ok);
+      await offerSwipedAway(tester, b);
+      await pump(tester, b: b);
+      await tester.tap(find.byKey(const Key('backupNowRow')));
+      await answered(tester, b, 1);
+      expect(find.text(_en.backupNoticeTitle), findsOneWidget);
+      await tester.tap(find.byKey(const Key('backupNoticeKeep')));
+      await answered(tester, b, 2);
+      expect(b.returned, [BackupState.needsNotice, BackupState.never]);
+      expect(find.text(_en.backupRestoreTitle), findsOneWidget);
+      await tester.tap(find.byKey(const Key('backupNotNow')));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(ok.log, isEmpty);
+    });
+
+    testWidgets('iCloud not checked in time: "That did not work"; with '
+        'nothing to back up, nothing is said', (tester) async {
+      await prefs.setBool(BackupPrefs.kNoticeSeen, true);
+      await prefs.setBool(BackupPrefs.kEnabled, true);
+      final ok = FakeCloudTransport()
+        ..watching = true
+        ..gathered = false;
+      final b = spyOn(ok);
+      await pump(tester, b: b);
+      // Nothing to back up (G2).
+      await tester.tap(find.byKey(const Key('backupNowRow')));
+      await answered(tester, b, 1);
+      expect(b.returned, [BackupState.never]);
+      expect(find.byType(SnackBar), findsNothing);
+      // A meal to back up; the folder never gathered (G4).
+      dao.seed(const Meal(
+          id: 0,
+          date: '2026-12-12',
+          time: '12:00 PM',
+          timestamp: '2026-12-12T12:00:00.000',
+          source: MealSource.manualText,
+          analysis: {'is_food': true, 'total_calories': 500}));
+      await tester.tap(find.byKey(const Key('backupNowRow')));
+      await answered(tester, b, 2);
+      expect(b.returned.last, BackupState.never);
+      expect(find.text(_en.backupRestoreTitle), findsNothing);
+      expect(find.widgetWithText(SnackBar, _en.backupActionFailed),
+          findsOneWidget);
+      expect(ok.log, isEmpty);
+    });
+  });
+
   testWidgets('with iCloud Backup off, the restore offer says nothing about '
       'taking the backup over', (tester) async {
     // Nothing would write over it, and its iPhone goes on backing up.
@@ -633,6 +778,97 @@ void main() {
     await chooseFile();
     expect(open.calls, 1);
     expect(find.byType(SmallSpinner), findsNothing);
+  });
+
+  // r2native-2 (2026-12-12): a pick that meets an earlier one still holding
+  // the system's file window answered "busy", which read as "Files could
+  // not be opened here" and sent the user to paste the file instead (a
+  // full export is tens of MB). On iOS a picker that left the screen
+  // without a word kept every later pick busy until the app was quit. The
+  // macOS test host takes PlatformFilePicker's files-channel branch for
+  // either row; the iPhone's branch reads the same answers alike
+  // (file_pick_channel_test.dart).
+  group('Choose File… after an earlier pick', () {
+    const channel = MethodChannel(filesChannelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    Future<void> chooseFile(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('importButton')));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const Key('importChooseFile')));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    String snackbar(WidgetTester tester) => tester
+        .widgetList<Text>(find.descendant(
+            of: find.byType(SnackBar), matching: find.byType(Text)))
+        .map((t) => t.data ?? '')
+        .join();
+
+    for (final platform in ['ios', 'android']) {
+      testWidgets('$platform: a busy answer says another file window is '
+          'open, never that files cannot be opened here', (tester) async {
+        messenger.setMockMethodCallHandler(channel,
+            (call) async => call.method == 'pickFiles' ? {'status': 'busy'} : null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await pump(tester,
+            picker: const PlatformFilePicker(), platform: platform);
+        await chooseFile(tester);
+        expect(snackbar(tester), _en.exportSaveBusy);
+        expect(find.text(_en.importPickUnavailable), findsNothing);
+        expect(find.byType(SmallSpinner), findsNothing);
+        expect(dao.imported, isEmpty);
+      });
+    }
+
+    // What CloudBackupPlugin.swift does now when the earlier picker is no
+    // longer on screen: its call is answered cancelled, and the new pick
+    // goes on. The row stays usable on iOS for this (above); the earlier
+    // call then ends without a word, and the new one imports.
+    testWidgets('ios: a pick that never answered ends cancelled when the '
+        'next one opens, silently, and the next one imports', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('ct_pick_again');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final h = BackupHeader(
+          kind: BackupKind.records, installId: _other, seq: 1);
+      final copy = File('${dir.path}/r.json')
+        ..writeAsStringSync(
+            '${h.envelopePrefix(DateTime.utc(2026))}{"meals":[]}}');
+      final silent = Completer<Object?>();
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) {
+        if (call.method != 'pickFiles') return Future.value(null);
+        if (++calls == 1) return silent.future;
+        silent.complete({'status': 'cancelled'});
+        return Future.value({
+          'status': 'ok',
+          'paths': [copy.path],
+        });
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await pump(tester, picker: const PlatformFilePicker());
+
+      await chooseFile(tester);
+      expect(calls, 1);
+      expect(snackbar(tester), isEmpty);
+      expect(find.byType(SmallSpinner), findsNothing);
+
+      await chooseFile(tester);
+      expect(calls, 2);
+      // Real file I/O: each await needs the real event loop, then a pump
+      // for the continuation in the test's zone.
+      for (var i = 0; i < 40 && copy.existsSync(); i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(dao.imported, hasLength(1));
+      expect(copy.existsSync(), isFalse, reason: 'the copy is deleted');
+      expect(snackbar(tester), isNot(contains(_en.importPickUnavailable)));
+      expect(snackbar(tester), isNot(contains(_en.exportSaveBusy)));
+    });
   });
 
   testWidgets('the import dialog says to choose the file first, and to paste '

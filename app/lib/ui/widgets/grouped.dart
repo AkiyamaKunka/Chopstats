@@ -13,6 +13,7 @@
 /// design tokens (theme/tokens.dart).
 library;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
@@ -118,30 +119,24 @@ class GroupedSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final colors = AppColors.of(context);
-    final hairline = hairlineWidth(context);
+    // The header, each row and the footer are each a semantics node of
+    // their own (container), in the order they are drawn. Inside a list
+    // item (Settings, Body, Usual foods, the Leftover picker), whatever did
+    // not conflict merged into the item's node: one row with the header and
+    // the footer was ONE heading-button ('Profile, Dietary Profile, Not
+    // set'), and the footer was read inside the heading, before the rows
+    // (C29). A row's container takes in its own semantics (a custom action
+    // around it), so they stay that row's. It carries the row's key, so a
+    // keyed row is still moved, not built again, when a row before it
+    // goes or comes.
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           kGroupInset, AppSpace.sectionTop, kGroupInset, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (header != null)
-            Padding(
-              padding: const EdgeInsets.only(
-                  left: AppSpace.rowH, bottom: AppSpace.headerToCells),
-              // iOS 26 dropped the all-caps footnote headers: sentence
-              // case, a size up, semibold.
-              child: Semantics(
-                header: true,
-                child: Text(
-                  header!,
-                  style: theme.textTheme.titleSmall
-                      ?.copyWith(color: colors.secondaryLabel),
-                ),
-              ),
-            ),
+          if (header != null) _sectionHeader(context, header!),
           if (children.isNotEmpty)
             Material(
               color: colors.cell,
@@ -150,41 +145,197 @@ class GroupedSection extends StatelessWidget {
               child: Column(
                 children: [
                   for (var i = 0; i < children.length; i++) ...[
-                    if (i > 0)
-                      Padding(
-                        // Separator inset aligns with the label, past the
-                        // icon badge (16 + 29 + 12).
-                        padding: EdgeInsets.only(left: separatorInset),
-                        child: Divider(
-                            height: hairline,
-                            thickness: hairline,
-                            color: colors.separator),
-                      ),
-                    children[i],
+                    if (i > 0) _separator(context, separatorInset),
+                    Semantics(
+                        key: _rowKey(children[i]),
+                        container: true,
+                        child: children[i]),
                   ],
                 ],
               ),
             ),
           if (footer != null)
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                  AppSpace.footerSide,
-                  children.isEmpty && header == null
-                      ? 0
-                      : AppSpace.cellsToFooter,
-                  AppSpace.footerSide,
-                  0),
-              child: unitText(
-                context.l10n,
-                footer!,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: colors.secondaryLabel),
-              ),
-            ),
+            _sectionFooter(context, footer!,
+                alone: children.isEmpty && header == null),
         ],
       ),
     );
   }
+}
+
+/// A section's header, as [GroupedSection] and [SliverGroupedSection]
+/// draw it.
+Widget _sectionHeader(BuildContext context, String header) {
+  final theme = Theme.of(context);
+  final colors = AppColors.of(context);
+  return Padding(
+    padding: const EdgeInsets.only(
+        left: AppSpace.rowH, bottom: AppSpace.headerToCells),
+    // iOS 26 dropped the all-caps footnote headers: sentence
+    // case, a size up, semibold.
+    child: Semantics(
+      header: true,
+      container: true,
+      child: Text(
+        header,
+        style: theme.textTheme.titleSmall
+            ?.copyWith(color: colors.secondaryLabel),
+      ),
+    ),
+  );
+}
+
+/// The hairline between two rows of a section.
+Widget _separator(BuildContext context, double inset) {
+  final hairline = hairlineWidth(context);
+  return Padding(
+    // Separator inset aligns with the label, past the
+    // icon badge (16 + 29 + 12).
+    padding: EdgeInsets.only(left: inset),
+    child: Divider(
+        height: hairline,
+        thickness: hairline,
+        color: AppColors.of(context).separator),
+  );
+}
+
+/// A section's footer; [alone] when it has no header and no rows.
+Widget _sectionFooter(BuildContext context, String footer,
+    {required bool alone}) {
+  final theme = Theme.of(context);
+  final colors = AppColors.of(context);
+  return Padding(
+    padding: EdgeInsets.fromLTRB(AppSpace.footerSide,
+        alone ? 0 : AppSpace.cellsToFooter, AppSpace.footerSide, 0),
+    child: Semantics(
+      container: true,
+      child: unitText(
+        context.l10n,
+        footer,
+        style:
+            theme.textTheme.bodySmall?.copyWith(color: colors.secondaryLabel),
+      ),
+    ),
+  );
+}
+
+/// [GroupedSection] as a sliver whose rows are built as they scroll into
+/// view, for a list without a bound: Body's history (a row per day
+/// logged) sat in one Column, so every reload and tab tap built and laid
+/// out every row — hundreds after a year — for the three on screen (C1).
+///
+/// It draws and reads the same: the header, the rows on one rounded cell
+/// with hairlines between them, the footer, each a stop of its own (C29).
+/// The cell is painted once behind the rows; each row clips its swipe and
+/// its ink to its part of the cell's shape, as the one cell clipped them.
+class SliverGroupedSection extends StatelessWidget {
+  const SliverGroupedSection({
+    super.key,
+    this.header,
+    this.footer,
+    this.separatorInset = AppSpace.separatorInsetBadge,
+    required this.itemCount,
+    required this.itemBuilder,
+    this.findItemIndex,
+    this.semanticIndexOffset = 0,
+  });
+
+  final String? header;
+  final String? footer;
+
+  /// As [GroupedSection.separatorInset].
+  final double separatorInset;
+
+  final int itemCount;
+
+  /// Row [index]; built when it nears the screen.
+  final IndexedWidgetBuilder itemBuilder;
+
+  /// A row's index from the key [itemBuilder] gave it (null: gone): a row
+  /// keeps its state when rows before it come or go, as a keyed Column's
+  /// children do.
+  final int? Function(Key key)? findItemIndex;
+
+  /// The rows' first semantic index: the list items before the section.
+  final int semanticIndexOffset;
+
+  @override
+  Widget build(BuildContext context) {
+    final find = findItemIndex;
+    // Aligned to the start: the Column's start alignment, which gave the
+    // header and footer their own width.
+    Widget atStart(Widget child) => SliverToBoxAdapter(
+        child: Align(alignment: AlignmentDirectional.centerStart, child: child));
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(
+          kGroupInset, AppSpace.sectionTop, kGroupInset, 0),
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          if (header != null) atStart(_sectionHeader(context, header!)),
+          if (itemCount > 0)
+            DecoratedSliver(
+              decoration: BoxDecoration(
+                color: AppColors.of(context).cell,
+                borderRadius: BorderRadius.circular(kCellRadius),
+              ),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  _cell,
+                  childCount: itemCount,
+                  findChildIndexCallback: find == null
+                      ? null
+                      : (key) => key is _RowKey ? find(key.value) : null,
+                  semanticIndexOffset: semanticIndexOffset,
+                  // The rows paint in the cell's layer, as in the Column:
+                  // a layer of their own each moved them half a pixel off
+                  // the cell at some scroll offsets.
+                  addRepaintBoundaries: false,
+                ),
+              ),
+            ),
+          if (footer != null)
+            atStart(_sectionFooter(context, footer!,
+                alone: itemCount == 0 && header == null)),
+        ],
+      ),
+    );
+  }
+
+  Widget _cell(BuildContext context, int i) {
+    final row = itemBuilder(context, i);
+    const corner = Radius.circular(kCellRadius);
+    return Column(
+      key: _rowKey(row),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (i > 0) _separator(context, separatorInset),
+        // The ink surface, clipped to this row's part of the cell.
+        Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.vertical(
+            top: i == 0 ? corner : Radius.zero,
+            bottom: i == itemCount - 1 ? corner : Radius.zero,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Semantics(container: true, child: row),
+        ),
+      ],
+    );
+  }
+}
+
+/// A row's key, on what a section wraps it in: [GroupedSection]'s
+/// semantics container, [SliverGroupedSection]'s cell. A key of its own,
+/// so a GlobalKey is never used twice.
+class _RowKey extends ValueKey<Key> {
+  const _RowKey(super.value);
+}
+
+/// The key for what wraps [row]; null when [row] has none.
+Key? _rowKey(Widget row) {
+  final key = row.key;
+  return key == null ? null : _RowKey(key);
 }
 
 /// The 29pt rounded-square icon badge every iOS Settings row leads with.
@@ -617,6 +768,13 @@ class GroupedPage extends StatelessWidget {
 /// title never wraps: a title too wide for the screen shrinks to fit, as a
 /// wrapped second line pushed the first up under the clip ("Your own
 /// server" on a 375-402 pt iPhone at large text lost half its first line).
+///
+/// The title is a heading (and, on Android, the page's name) wherever it
+/// shows. Flutter marks only the toolbar's copy so, and at rest that copy
+/// is at opacity 0 and reads nothing: VoiceOver got the large 'Today' as
+/// plain text, the Headings rotor found no page title until the bar had
+/// collapsed, and TalkBack named a pushed page with nothing (C32). Once
+/// collapsed, the large copy is clipped away and the toolbar's reads.
 Widget appLargeTitleBar(
   BuildContext context, {
   Key? key,
@@ -630,9 +788,21 @@ Widget appLargeTitleBar(
       (MediaQuery.textScalerOf(context).scale(34) / 34).clamp(1.0, 1.34);
   return SliverAppBar.large(
     key: key,
-    title: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(title, maxLines: 1, softWrap: false)),
+    title: Semantics(
+      header: true,
+      // As AppBar names a route: Android names the page, iOS does not.
+      namesRoute: switch (defaultTargetPlatform) {
+        TargetPlatform.android ||
+        TargetPlatform.fuchsia ||
+        TargetPlatform.linux ||
+        TargetPlatform.windows =>
+          true,
+        TargetPlatform.iOS || TargetPlatform.macOS => null,
+      },
+      child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(title, maxLines: 1, softWrap: false)),
+    ),
     leading: leading,
     actions: actions,
     toolbarHeight: AppSpace.toolbarHeight,
@@ -759,6 +929,9 @@ class GroupedSheet extends StatelessWidget {
     final type = AppTypography.of(context);
     final inSheet = colors.inSheet();
     final scroll = SingleChildScrollView(
+      // A sheet's decimal pad has no Return key (Log body): a drag of the
+      // sheet puts the keyboard away.
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

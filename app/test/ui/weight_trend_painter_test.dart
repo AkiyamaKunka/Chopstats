@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 class _Recorder implements Canvas {
   final labels = <Rect>[];
   final lines = <(Offset, Offset)>[];
+  final circles = <Offset>[];
 
   @override
   void drawParagraph(ui.Paragraph paragraph, Offset offset) =>
@@ -21,6 +22,9 @@ class _Recorder implements Canvas {
 
   @override
   void drawLine(Offset p1, Offset p2, Paint paint) => lines.add((p1, p2));
+
+  @override
+  void drawCircle(Offset c, double radius, Paint paint) => circles.add(c);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -231,6 +235,67 @@ void main() {
       painter(entries: four.sublist(3))
           .paint(Canvas(recorder), const Size(311, 160));
       recorder.endRecording().dispose();
+    });
+  });
+
+  // C17: Body passes every stored weigh-in, and an import stores any date
+  // text. The painter parsed each one strictly on every paint, so a
+  // hand-edited '2026-11-1' threw FormatException each frame, and
+  // '2026-11-00' rolled over to Oct 31 and was drawn there. Only calendar
+  // days in isoDate's own form are charted now.
+  group('dates that are not calendar days (C17)', () {
+    const style = TextStyle(fontSize: 11);
+    final size = Size(
+        311, WeightTrendPainter.preferredHeight(style, TextScaler.noScaling));
+    // A dot's reach (radius 3 + ring 1.5) insets the plot on both sides.
+    const left = 4.5;
+    final right = size.width - 4.5;
+
+    /// The dots' centres, once each (the ring and the dot share one).
+    List<Offset> dots(List<WeightEntry> entries) {
+      final canvas = _Recorder();
+      painter(entries: entries).paint(canvas, size);
+      return canvas.circles.toSet().toList()
+        ..sort((a, b) => a.dx.compareTo(b.dx));
+    }
+
+    test("an imported '2026-11-1' weight is left off; the rest still paints",
+        () {
+      // The DAO's string order: '2026-11-1' sorts before '2026-11-10'.
+      final shown = dots(const [
+        WeightEntry('2026-10-24', 72.0, source: 'manual'),
+        WeightEntry('2026-10-26', 72.0, source: 'manual'),
+        WeightEntry('2026-11-1', 90.0, source: 'manual'),
+        WeightEntry('2026-11-10', 71.6, source: 'manual'),
+      ]);
+      expect(shown, hasLength(3));
+      expect(shown.first.dx, closeTo(left, 0.01));
+      expect(shown[1].dx, closeTo(left + 2 / 17 * (right - left), 0.01),
+          reason: 'Oct 26 is 2 of the 17 days from Oct 24 to Nov 10');
+      expect(shown.last.dx, closeTo(right, 0.01));
+      // The skipped 90 kg is not in the value domain either: the real
+      // 0.4 kg range keeps its height instead of a 2-px sliver.
+      expect(shown.last.dy - shown.first.dy, greaterThan(30));
+    });
+
+    test("'2026-11-00' is not drawn at Oct 31", () {
+      final shown = dots(const [
+        WeightEntry('2026-10-30', 72.0, source: 'manual'),
+        WeightEntry('2026-11-00', 71.0, source: 'manual'),
+        WeightEntry('2026-11-02', 72.0, source: 'manual'),
+      ]);
+      expect([for (final d in shown) d.dx],
+          [closeTo(left, 0.01), closeTo(right, 0.01)]);
+    });
+
+    test('one calendar day among two weigh-ins paints nothing', () {
+      final canvas = _Recorder();
+      painter(entries: const [
+        WeightEntry('2026-11-1', 72.0, source: 'manual'),
+        WeightEntry('2026-11-05', 71.0, source: 'manual'),
+      ]).paint(canvas, size);
+      expect(canvas.circles, isEmpty);
+      expect(canvas.lines, isEmpty);
     });
   });
 }

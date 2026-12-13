@@ -18,6 +18,7 @@ import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:photo_manager/photo_manager.dart' show AssetEntity, AssetType;
 
 import '../ui/fakes.dart' show FakeDao;
 
@@ -27,7 +28,7 @@ const _channel = MethodChannel('com.fluttercandies/photo_manager');
 
 /// One MediaStore image row.
 class _Row {
-  _Row(this.id, {required this.added, this.taken});
+  _Row(this.id, {required this.added, this.taken, this.takenMs});
   final String id;
 
   /// DATE_ADDED: when the file joined the library.
@@ -36,12 +37,16 @@ class _Row {
   /// DATE_TAKEN: when it was taken; null when the file says nothing.
   final DateTime? taken;
 
+  /// DATE_TAKEN in ms as the row holds it, for a value no date can be.
+  final int? takenMs;
+
   int get addedSec => added.millisecondsSinceEpoch ~/ 1000;
 
-  /// What photo_manager reports as createDateTime, in seconds.
+  /// What photo_manager reports as createDateTime, in seconds: DATE_TAKEN
+  /// / 1000, else DATE_ADDED.
   int get createDt {
     final t = taken;
-    final s = t == null ? 0 : t.millisecondsSinceEpoch ~/ 1000;
+    final s = (takenMs ?? (t == null ? 0 : t.millisecondsSinceEpoch)) ~/ 1000;
     return s == 0 ? addedSec : s;
   }
 }
@@ -514,6 +519,99 @@ void main() {
       await pumpEventQueue(times: 50);
       expect(offered.map((p) => p.assetId), ['snack', 'breakfast']);
       await intake.stop();
+    });
+  });
+
+  // h1212 share-4, review: photo_manager hands on DATE_TAKEN / 1000 as an
+  // asset's createDateSecond, unchecked (CursorExtensions.kt), and its
+  // createDateTime threw a RangeError for one past what a date can hold:
+  // a DATE_TAKEN written in nanoseconds (an app's, below Android 11), or
+  // one from an EXIF year past 275,760. The listing filters on DATE_ADDED,
+  // so such a photo was in every scan while it was in the window, and
+  // each of them failed: no other photo was offered either, and the
+  // recent photos did not list. The picker reads its DATE_TAKEN as no
+  // date (system_photo_picker_test).
+  group('a photo whose date taken is past what a date can hold', () {
+    // Added at 11:55 today; DATE_TAKEN 11:55 in nanoseconds.
+    _Row nanoseconds() => _Row('odd_ns',
+        added: DateTime(2026, 7, 17, 11, 55, 1),
+        takenMs:
+            DateTime(2026, 7, 17, 11, 55).millisecondsSinceEpoch * 1000000);
+    final noDate = DateTime.fromMillisecondsSinceEpoch(0);
+
+    test('reads as a photo with no date: the epoch, as photo_manager gives '
+        'one', () {
+      DateTime createDate(int? seconds) => libraryAssetOf(AssetEntity(
+              id: 'asset',
+              typeInt: AssetType.image.index,
+              width: 4032,
+              height: 3024,
+              createDateSecond: seconds))
+          .createDateTime;
+      expect(createDate(nanoseconds().createDt), noDate);
+      expect(createDate(8640000000001), noDate);
+      expect(createDate(-8640000000001), noDate);
+      expect(createDate(null), noDate);
+      // Any date there can be is read as it is.
+      expect(createDate(lunch().createDt), DateTime(2026, 7, 17, 12, 0, 3));
+      expect(createDate(8640000000000),
+          DateTime.fromMillisecondsSinceEpoch(8640000000000000));
+      expect(createDate(-8640000000000),
+          DateTime.fromMillisecondsSinceEpoch(-8640000000000000));
+    });
+
+    test('Android: the listing leaves it out, as one taken before the '
+        'window, and keeps the others', () async {
+      _answerLikeAndroid([lunch(), nanoseconds()]);
+      final listed = await PhotoManagerLibrary(isAndroid: true)
+          .imagesCreatedAfter(today, limit: 2000);
+      expect(listed.map((a) => a.id), ['lunch']);
+      expect(listedCount(listed), 2);
+    });
+
+    test('the catch-up offers the window\'s other photos', () async {
+      _answerLikeAndroid([lunch(), dinner(), nanoseconds()]);
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2,
+          library: _ReadableLibrary(PhotoManagerLibrary(isAndroid: true)),
+          clock: () => now);
+      final offered = <IntakePhoto>[];
+      intake.photos.listen(offered.add);
+      final frontier = await intake.backfillScan();
+      await pumpEventQueue();
+      expect(offered.map((p) => p.assetId), ['dinner', 'lunch']);
+      expect(frontier, DateTime(2026, 7, 17, 12, 0, 3));
+    });
+
+    test('the live watcher offers a photo taken after it started', () async {
+      final rows = <_Row>[];
+      _answerLikeAndroid(rows);
+      final library = _ReadableLibrary(PhotoManagerLibrary(isAndroid: true));
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2, library: library, clock: () => now);
+      final offered = <IntakePhoto>[];
+      intake.photos.listen(offered.add);
+      await intake.start();
+      rows.addAll([
+        _Row('odd_ns_live',
+            added: now.add(const Duration(seconds: 10)),
+            takenMs: now.millisecondsSinceEpoch * 1000000),
+        _Row('snack',
+            added: now.add(const Duration(seconds: 21)),
+            taken: now.add(const Duration(seconds: 20))),
+      ]);
+      library.onChange!();
+      await pumpEventQueue(times: 50);
+      expect(offered.map((p) => p.assetId), ['snack']);
+      await intake.stop();
+    });
+
+    test('the recent photos list, that one with no date', () async {
+      _answerLikeAndroid([lunch(), nanoseconds()]);
+      final recent =
+          await PhotoManagerLibrary(isAndroid: true).recentImages(30);
+      expect({for (final a in recent) a.id: a.createDateTime},
+          {'lunch': DateTime(2026, 7, 17, 12, 0, 3), 'odd_ns': noDate});
     });
   });
 }

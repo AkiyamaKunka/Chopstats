@@ -20,6 +20,7 @@ import 'package:calorie_tracker/services/photo/share_intake.dart'
         androidRefusalTokens,
         androidRefusedSharePath,
         androidRefusedShareType,
+        androidShareFolderName,
         refusedPhotoExtensions;
 import 'package:calorie_tracker/services/places/places.dart'
     show placesChannelName;
@@ -920,6 +921,55 @@ void main() {
       expect(manifest, isNot(contains(permission)),
           reason: 'v1 reads no location on Android');
     }
+  });
+
+  // Import › Choose File… on iOS (r2native-2, 2026-12-12). pickFiles
+  // answered busy while any earlier call was open, and only the picker's
+  // two delegate callbacks closed one: a picker that left the screen
+  // without either (a present() UIKit dropped while another sheet was
+  // leaving, or a dismissal its delegate never heard) kept every later
+  // pick busy until the app was quit. No simulator runs here, so the
+  // source is pinned: busy only while the picker is on screen, a silent
+  // one's call answered cancelled, and each answer the current picker's
+  // (a late one from an earlier picker answers nothing). The picker's
+  // presentation controller is left alone (review, 2026-12-12): iOS
+  // 26.2's UIDocumentPickerViewController makes itself its delegate in
+  // viewDidLoad, which present() runs after any delegate set before it,
+  // and reports a swipe down as documentPickerWasCancelled.
+  test('iOS Choose File…: busy only while the picker is on screen, and a '
+      'picker that left without a word is answered cancelled', () {
+    final swift = _kotlinCode(
+        File('${_appRoot().path}/ios/Runner/CloudBackupPlugin.swift')
+            .readAsStringSync());
+    expect(
+        swift,
+        contains('final class CloudBackupPlugin: NSObject, FlutterPlugin, '
+            'UIDocumentPickerDelegate {'));
+    expect(swift, isNot(contains('presentationController')),
+        reason: 'the picker keeps its own presentation delegate');
+    expect(
+        _kotlinFunction(swift, 'private func pickFiles('),
+        '{ if pickerReply != nil { guard picker?.presentingViewController == '
+        'nil else { reply(["status": "busy"]) return } '
+        'finishPicking(["status": "cancelled"]) } guard let presenter = '
+        'CloudBackupPlugin.topViewController() else { '
+        'reply(["status": "unavailable"]) return } let picker = '
+        'UIDocumentPickerViewController(forOpeningContentTypes: [.json], '
+        'asCopy: true) picker.allowsMultipleSelection = true '
+        'picker.delegate = self self.picker = picker pickerReply = reply '
+        'presenter.present(picker, animated: true) }');
+    expect(
+        _kotlinFunction(swift, 'func documentPicker('),
+        r'{ guard controller === picker else { return } '
+        r'finishPicking(["status": "ok", "paths": urls.map { $0.path }]) }');
+    expect(
+        _kotlinFunction(swift, 'func documentPickerWasCancelled('),
+        '{ guard controller === picker else { return } '
+        'finishPicking(["status": "cancelled"]) }');
+    expect(
+        _kotlinFunction(swift, 'private func finishPicking('),
+        '{ let reply = pickerReply pickerReply = nil picker = nil '
+        'reply?(value) }');
   });
 
   // The iOS background run counts its time budgets from the moment
@@ -2341,9 +2391,11 @@ void main() {
         reason: 'the copies first, then each refused item with its type');
     expect(
         _kotlinFunction(code, 'private fun copyShare('),
-        contains('val copied = copyAtMost(uri, out, MAX_SHARE_BYTES) if '
-            '(copied == Copied.OK) return out to copied out.delete() '
-            'dir.delete() return null to copied }'),
+        contains('val copied = copyAtMost(uri, out, MAX_SHARE_BYTES) val dir '
+            '= File(File(cacheDir, SHARE_FOLDER), id) if (copied == '
+            'Copied.OK && IntakeRules.moveIn(staged, dir)) return File(dir, '
+            'out.name) to copied out.delete() staged.delete() return null to '
+            'if (copied == Copied.OK) Copied.FAILED else copied }'),
         reason: 'over 25 MB (TOO_BIG) is told from a failed copy');
     // The same reasons, type and path as share_intake.dart reads.
     final rules = _kotlinCode(_intakeRules());
@@ -2432,6 +2484,104 @@ void main() {
             'return uri.path }'));
   });
 
+  // Share intake takes every file in the share folder as a whole photo
+  // (its start-up sweep: any copy older than a few seconds). MainActivity
+  // wrote each shared image straight under its final name there, so an
+  // app stopped mid-copy (swiped away, killed) left a cut-off photo that
+  // the next start sent to the AI as a whole one, or said could not be
+  // read (h1212 share-3). A copy is now written in a folder of its own
+  // outside the share folder, and that folder is moved in, one rename on
+  // the same disk, only once the copy is whole; what a stopped copy left
+  // there goes when the activity next starts.
+  test('a shared image reaches the share folder only once its copy is whole',
+      () {
+    final code = _kotlinCode(_mainActivity());
+    final staging = RegExp(r'const val SHARE_STAGING_FOLDER = "([^"]*)"')
+        .firstMatch(code)
+        ?.group(1);
+    expect(staging, isNotNull);
+    // Beside the share folder in the cache, never in it: the sweep lists
+    // every file under it.
+    expect(staging, matches(RegExp(r'^[a-z_]+$')));
+    expect(staging, isNot(androidShareFolderName));
+    expect(code, contains('const val SHARE_FOLDER = "$androidShareFolderName"'));
+    expect(
+        _kotlinFunction(code, 'private fun copyShare('),
+        '{ if (isOwnFile(uri)) return null to Copied.FAILED val id = '
+        'UUID.randomUUID().toString() val staged = File(File(cacheDir, '
+        'SHARE_STAGING_FOLDER), id) if (!staged.mkdirs()) return null to '
+        'Copied.FAILED val out = File(staged, IntakeRules.fittedName(name)) '
+        'val copied = '
+        'copyAtMost(uri, out, MAX_SHARE_BYTES) val dir = File(File(cacheDir, '
+        'SHARE_FOLDER), id) if (copied == Copied.OK && IntakeRules.moveIn('
+        'staged, dir)) return File(dir, out.name) to copied out.delete() '
+        'staged.delete() return null to if (copied == Copied.OK) '
+        'Copied.FAILED else copied }');
+    expect(
+        _kotlinFunction(code, 'override fun onCreate('),
+        startsWith('{ IntakeRules.clearPickFolders(File(cacheDir, '
+            'PICKED_PHOTO_FOLDER)) IntakeRules.clearPickFolders(File('
+            'cacheDir, SHARE_STAGING_FOLDER)) '),
+        reason: 'what a copy cut off with its app left goes at the next '
+            'start, before any share of this one is copied');
+    final rules = _kotlinCode(_intakeRules());
+    expect(
+        _kotlinFunction(rules, 'fun moveIn('),
+        isEmpty,
+        reason: 'an expression body, pinned below');
+    expect(
+        rules,
+        contains('fun moveIn(staged: File, dir: File): Boolean = try { val '
+            'shares = dir.parentFile !dir.exists() && (shares == null || '
+            'shares.isDirectory || shares.mkdirs()) && staged.renameTo(dir) '
+            '} catch (e: Exception) { false }'));
+    _expectJvmTests([
+      'aWholeCopysFolderIsMovedIntoTheShareFolder',
+      'aCopyIsNeverMovedOverAnotherOrWhereNoShareFolderCanBe',
+      'IntakeRules.moveIn(',
+      'startingClearsEveryCopyEarlierPicksLeftButNotTheFolder',
+    ]);
+  });
+
+  // A provider may show a name longer than a file name can be (255 bytes:
+  // a cloud drive's caption of 85 or more Chinese characters), and no
+  // copy of that name could be made: a normal JPEG, shared or picked, was
+  // refused as one that could not be read (h1212 share-5). Each copy is
+  // now made under a name cut to fit (IntakeRules.fittedName), which keeps
+  // the start of its name, where a camera's stamp is, and its extension,
+  // by which share intake takes it; a shared one with no extension gets
+  // its type's, as a shorter one does (IntakeRules.copyName), and so does
+  // one that only grows too long with it: kept whole, that had none and
+  // was refused (review). A pick still tells Dart the name its provider
+  // shows.
+  test('a copy whose name is longer than a file name can be is made under '
+      'one cut to fit', () {
+    final code = _kotlinCode(_mainActivity());
+    expect(_kotlinFunction(code, 'private fun copyShare('),
+        contains('val out = File(staged, IntakeRules.fittedName(name))'));
+    final picked = _kotlinFunction(code, 'private fun onPhotosPicked(');
+    expect(
+        picked,
+        contains('val out = File(dir, IntakeRules.fittedName(name)) when '
+            '(copyAtMost(uri, out, MAX_SHARE_BYTES)) { Copied.OK -> { val '
+            'item = mutableMapOf<String, Any>("path" to out.absolutePath, '
+            '"name" to name)'));
+    expect(RegExp(r'File\((staged|dir), name\)').allMatches(code), isEmpty,
+        reason: 'no copy is made under the name its provider shows');
+    final rules = _kotlinCode(_intakeRules());
+    expect(
+        rules,
+        contains('val named = if (name.endsWith(\'.\')) name + ext else '
+            '"\$name.\$ext" return fittedName(named) }'));
+    _expectJvmTests([
+      'aNameThatFitsIsKept',
+      'aLongerNameIsCutToFitKeepingItsStartAndItsExtension',
+      'aLongerNameWithNoExtensionIsCopiedUnderACutOneWithItsTypesExtension',
+      'aNameThatWouldGrowPastTheLongestFileNameIsCutToTakeItsTypesExtension',
+      'IntakeRules.fittedName(',
+    ]);
+  });
+
   // Share intake (Dart) takes a copy by its name's type. A provider can
   // show an image's name without an extension (IMG_1731500000000, "Lunch
   // with.Sarah"), and MainActivity copied it under that name, so a JPEG
@@ -2475,7 +2625,7 @@ void main() {
       'aNameWithNoExtensionGetsTheOneItsTypeGives',
       'aNameWithAKnownExtensionIsKeptAndItsTypeNotAskedFor',
       'aTypeThatGivesNoPlainExtensionLeavesTheNameAsItIs',
-      'aNameThatWouldGrowPastTheLongestFileNameIsKept',
+      'aNameThatWouldGrowPastTheLongestFileNameIsCutToTakeItsTypesExtension',
       'IntakeRules.copyName(',
     ]);
   });

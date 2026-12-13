@@ -40,6 +40,7 @@ through events.
 """
 import ast
 import base64
+import errno
 import hashlib
 import inspect
 import json
@@ -451,11 +452,39 @@ def _empty_object(cmd, kwargs):
     return _stream_reply("{}")
 
 
+def _api_refused(status, text):
+    """The CLI's result line for an API that turned the run away, exit 1
+    (test_api_no_answer_verdict.py has the cases)."""
+    def run(cmd, kwargs):
+        return SimpleNamespace(returncode=1, stderr="", stdout=json.dumps({
+            "type": "result", "is_error": True, "api_error_status": status,
+            "result": text}))
+    return run
+
+
+def _killed(cmd, kwargs):
+    return SimpleNamespace(returncode=-9, stderr="", stdout="")
+
+
+def _cannot_start(cmd, kwargs):
+    raise OSError(errno.ENOMEM, "Cannot allocate memory")
+
+
+def _no_result(cmd, kwargs):
+    return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+
 # failure -> (how the CLI behaves, None for "busy"; the reply's "retry")
 _FAILURES = {
     "busy": (None, True),
     "plan refused": (_plan_refused, "later"),
     "timed out": (_timed_out, "later"),
+    "signed out": (_api_refused(401, "OAuth token has expired."), "later"),
+    "overloaded": (_api_refused(529, "API Error: 529 Overloaded"), "later"),
+    "killed": (_killed, "later"),
+    "cannot start": (_cannot_start, "later"),
+    "no result": (_no_result, "later"),
+    "bad image": (_api_refused(400, "Could not process image"), False),
     "junk reply": (_junk, False),
     "empty reply": (_empty_object, False),
 }
@@ -465,8 +494,9 @@ _FAILURES = {
 @pytest.mark.parametrize("path,body,field,word", ENDPOINTS, ids=ENDPOINT_IDS)
 def test_a_failed_request_is_not_kept(client, monkeypatch, path, body, field,
                                       word, failure):
-    """A busy, refused, timed-out or empty answer is never kept: the same
-    request afterwards is analyzed, and that success is kept."""
+    """A busy, refused, timed-out, unanswered or empty answer is never
+    kept: the same request afterwards is analyzed, and that success is
+    kept."""
     cli = _fake_cli(monkeypatch)
     behaviour, retry = _FAILURES[failure]
     if behaviour is None:

@@ -17,19 +17,25 @@
 /// hour of the slot on Android 12+ — later in Doze or battery saver — with
 /// no network needed; the user's battery 'Restricted' setting blocks it.
 ///
+/// One card a day, on both phones: a day already said — its card
+/// delivered by the OS, or posted by the app — is not armed again when
+/// the time is moved later that evening (hunt 2026-12-12). Today's card,
+/// armed for a later time, is posted when the time is moved to before
+/// now, which the card for the new time would replace before it came —
+/// once, by whichever engine gets there first (iOS too since the hunt of
+/// 2026-12-12; there on an id of its own, [ReportNotifier.iosDailyPostId]).
+///
 /// Android, besides ([armOsDailySummary]'s `android`):
 ///   * the 7 nights after the next one are armed too, on their own ids,
-///     with the empty-day text — with Watch Camera Roll off there is no
-///     background job, and a day the app is not opened would otherwise
-///     have no summary (main posted one every night). Any arm rebuilds
-///     the whole set; switching the summary off withdraws it;
+///     with the empty-day text unless a meal is already dated that day —
+///     with Watch Camera Roll off there is no background job, and a day
+///     the app is not opened would otherwise have no summary (main posted
+///     one every night). Any arm rebuilds the whole set; switching the
+///     summary off withdraws it;
 ///   * titles name the day ('Thu: 1,850 kcal'), since a card can come late;
 ///   * a card still pending past its slot (a late inexact alarm, or one a
 ///     force stop took) is posted before the set replaces it — once, by
-///     whichever engine gets there first; so is today's card when the time
-///     is moved to before now, which the set for the new time would
-///     replace before it came. A day whose card the app posted is not
-///     armed again (the time moved later that evening);
+///     whichever engine gets there first;
 ///   * the first arm after the update posts the last slot's summary if it
 ///     passed within the grace window and the old scheme had not posted
 ///     it.
@@ -46,14 +52,35 @@ import '../services/report/daily_summary.dart';
 import '../services/report/notifications.dart';
 import '../services/settings/app_settings.dart';
 import 'coach_strings.dart';
-import 'format.dart' show isoDate;
+import 'format.dart' show isFoodMeal, isoDate;
 
 /// The slot (UTC instant) of the last daily card the app posted itself —
 /// an overdue one, today's when the time is moved to before now, or the
-/// update day's. Both engines read it fresh before posting and write it
-/// first, so the two never post the same slot; an arm does not arm that
-/// card's day again.
+/// update day's — and, after an '@', the day it described ([_markOf]).
+/// Both engines read it fresh before posting and write it first, so the
+/// two never post the same slot ([_claim], its only writer); an arm does
+/// not arm that card's day again.
 const String summaryLastPostedSlotPrefsKey = 'summary.last_posted_slot';
+
+/// The cards the last arm handed the OS, each marked like
+/// [summaryLastPostedSlotPrefsKey]: the next slot's and, on Android, the 7
+/// after it. The next arm takes those whose slot has passed and that the
+/// OS no longer holds for delivered, and records the latest
+/// ([summaryLastDeliveredSlotPrefsKey]): a card the OS delivered on time
+/// used to be recorded nowhere, so the time moved later that evening armed
+/// its day again (hunt 2026-12-12). Dropped whenever the cards are
+/// withdrawn, by whoever withdraws them
+/// ([ReportNotifier.cancelPendingDaily]): they were not delivered.
+const String summaryArmedSlotsPrefsKey = ReportNotifier.armedDailyNotePrefsKey;
+
+/// The latest card of an arm's note ([summaryArmedSlotsPrefsKey]) that the
+/// OS delivered, marked like [summaryLastPostedSlotPrefsKey]: an arm does
+/// not arm its day again either. Kept apart from the posts' record, which
+/// only [_claim] writes: recorded there from what the arm had read as it
+/// began, it could put an older card back over one the other engine had
+/// just claimed, and both engines posted that card (w2 review, hunt
+/// 2026-12-12).
+const String summaryLastDeliveredSlotPrefsKey = 'summary.last_delivered_slot';
 
 /// Set by the first Android arm of this scheme; until then the update-day
 /// catch-up may run ([armOsDailySummary]).
@@ -104,7 +131,7 @@ class _ArmSerial {
 ///
 /// [android]: the Android extras (the week armed ahead, day-named titles,
 /// the overdue post, the update-day post). iOS passes false and arms one
-/// card, as before.
+/// card.
 Future<void> armOsDailySummary({
   required MealsDao dao,
   required AppSettings settings,
@@ -134,7 +161,8 @@ Future<void> _armOnce({
   if (!settings.summaryEnabled) {
     // Switched off in Settings: nothing may fire. Withdraw whatever is
     // still armed — every lifecycle transition lands here, so a card that
-    // outlived the toggle's own cancel is caught on the next one.
+    // outlived the toggle's own cancel is caught on the next one. The
+    // note of the cards goes with them: withdrawn, not delivered.
     notifier.cancelDaily();
     await notifier.cancelPendingDaily();
     return;
@@ -143,17 +171,30 @@ Future<void> _armOnce({
   // permission dialog is answered — arming before that is a card the OS
   // drops silently.
   await notifier.init();
-  final strings = coachStringsFor(settings.appLanguage);
-  final naming = android ? summaryDayNamingFor(settings.appLanguage) : null;
+  // The empty-day line promises automatic logging only where it happens:
+  // with Watch Camera Roll on (hunt 2026-12-12).
+  final strings = coachStringsFor(
+    settings.appLanguage,
+    watcherEnabled: settings.watcherEnabled,
+  );
+  final naming = android
+      ? summaryDayNamingFor(
+          settings.appLanguage,
+          watcherEnabled: settings.watcherEnabled,
+        )
+      : null;
   final time = ReportNotifier.parseHhmm(settings.reportTime);
   final at = now();
 
-  // 1. A card for a slot that has passed, to post: the update day's, or
-  //    one the OS still holds past its time. Built, not posted yet.
+  // 0. The cards of the last arm the OS has delivered since are said.
+  final p = await _freshPrefs(prefs);
+  await _noteDelivered(p, notifier, at);
+
+  // 1. A card to post: on Android the update day's, or one the OS still
+  //    holds past its time; on both phones today's, armed for a later
+  //    time than the new one. Built, not posted yet.
   ({DateTime slot, PendingDailyCard? pending, CoachSummary card})? toPost;
-  SharedPreferences? p;
   if (android) {
-    p = await _freshPrefs(prefs);
     if (p != null && !(p.getBool(summaryOsSchemePrefsKey) ?? false)) {
       toPost = await _updateDayCard(dao, settings, strings, naming!, time, at);
     }
@@ -167,31 +208,34 @@ Future<void> _armOnce({
       at,
       p,
     );
-    toPost ??= await _unsaidCard(
-      dao,
-      settings,
-      notifier,
-      strings,
-      naming!,
-      time,
-      at,
-      p,
-    );
   }
+  toPost ??= await _unsaidCard(
+    dao,
+    settings,
+    notifier,
+    strings,
+    naming,
+    time,
+    at,
+    p,
+  );
 
   // 2. The cards to arm: the next slot with the day as it stands, and on
   //    Android the 7 after it with the empty-day text — for a day not
-  //    begun yet (no meal can be in it; logging re-arms and rebuilds
-  //    them). A slot before 04:00 armed between midnight and the slot
-  //    describes on its next night the day already begun: built as it
-  //    stands too (review 2026-11-19). On Android a day whose card this
-  //    app has posted itself is not armed again: the time moved to before
-  //    now, then later again that evening, would say it twice. The set
-  //    starts the night after — one card a day.
+  //    begun yet, built without reading it (logging re-arms and rebuilds
+  //    them). A day not begun can hold a meal dated ahead, though: the
+  //    editor dates one as late as tomorrow, an import or a camera clock
+  //    set ahead any day (hunt 2026-12-12). One read finds those days,
+  //    built as they stand. A slot before 04:00 armed between midnight
+  //    and the slot describes on its next night the day already begun:
+  //    built as it stands too (review 2026-11-19). A day already said is
+  //    not armed again: its card posted by this app (the time moved to
+  //    before now, then later again that evening) or delivered by the OS
+  //    (the time moved later after it came, hunt 2026-12-12) would come
+  //    twice. The set starts the night after — one card a day.
   final today = DateTime(at.year, at.month, at.day);
   final next = ReportNotifier.nextDailyOccurrence(time, at);
-  final first =
-      android && _postedDay(p, summaryDayFor(next, slotHour: time.hour))
+  final first = _postedDay(p, summaryDayFor(next, slotHour: time.hour))
       ? (() {
           final d = addCalendarDays(next, 1);
           return DateTime(d.year, d.month, d.day, time.hour, time.minute);
@@ -206,12 +250,21 @@ Future<void> _armOnce({
               return DateTime(d.year, d.month, d.day, time.hour, time.minute);
             })(),
   ];
+  // The day each card DESCRIBES is the day it fires on, or for a slot
+  // before 04:00 the day that just ended (C16/C40).
+  final days = [
+    for (final slot in slots) summaryDayFor(slot, slotHour: time.hour),
+  ];
+  final datedAhead = slots.length > 1
+      ? await _foodDates(dao, addCalendarDays(today, 1), days.last)
+      : const <String>{};
   final cards = <({DateTime slot, DateTime day, CoachSummary card})>[];
   for (final (k, slot) in slots.indexed) {
-    // The day the card DESCRIBES is the day it fires on, or for a slot
-    // before 04:00 the day that just ended (C16/C40).
-    final day = summaryDayFor(slot, slotHour: time.hour);
-    final card = k == 0 || calendarDaysBetween(day, today) >= 0
+    final day = days[k];
+    final card =
+        k == 0 ||
+            calendarDaysBetween(day, today) >= 0 ||
+            datedAhead.contains(isoDate(day))
         ? await summaryForDay(
             dao: dao,
             day: day,
@@ -246,6 +299,9 @@ Future<void> _armOnce({
   // Belt and braces: a live in-process Timer must never coexist with the
   // OS card (it would re-post the same slot at the next resume).
   notifier.cancelDaily();
+  // Noted before the OS is handed them: an arm cut short leaves a card
+  // the next arm may say again, never one it takes for delivered.
+  await _noteArmed(p, cards);
   for (final (k, c) in cards.indexed) {
     await notifier.scheduleDailyAt(
       id: ReportNotifier.dailyReportNotificationId + k,
@@ -259,13 +315,30 @@ Future<void> _armOnce({
   // 5. Post (claimed in step 1, so once across both engines).
   final post = toPost;
   if (post != null) {
-    await notifier.showDailySummary(post.card.title, post.card.body);
+    await notifier.showDailySummary(
+      post.card.title,
+      post.card.body,
+      id: android
+          ? ReportNotifier.dailyReportNotificationId
+          : ReportNotifier.iosDailyPostId,
+    );
   }
   if (android) {
     try {
       await (await prefs()).setBool(summaryOsSchemePrefsKey, true);
     } catch (_) {}
   }
+}
+
+/// The dates from [from] to [to] that already hold a food meal, as
+/// [isoDate] writes them: on the days ahead, meals dated ahead. Empty when
+/// [to] is before [from].
+Future<Set<String>> _foodDates(MealsDao dao, DateTime from, DateTime to) async {
+  if (calendarDaysBetween(from, to) < 0) return const {};
+  return {
+    for (final m in await dao.mealsBetween(isoDate(from), isoDate(to)))
+      if (isFoodMeal(m)) m.date,
+  };
 }
 
 Future<SharedPreferences?> _freshPrefs(
@@ -301,8 +374,8 @@ _overdueCard(
   ];
   if (due.isEmpty) return null;
   final card = due.last; // the most recent slot
-  if (!await _claim(p, card.slot)) return null;
   final day = card.day ?? summaryDayFor(card.slot, slotHour: time.hour);
+  if (!await _claim(p, card.slot, day)) return null;
   return (
     slot: card.slot,
     pending: card,
@@ -322,14 +395,16 @@ _overdueCard(
 /// card of a day still unsaid — today's, armed for the old, later time.
 /// The old scheme's 30-minute job posted the passed slot that evening
 /// (review 2026-11-19); it is posted now, claimed like an overdue card,
-/// with the day's meals as they stand.
+/// with the day's meals as they stand. iOS too (hunt 2026-12-12): there
+/// the day had no summary at all. [naming]: Android's; null on iOS, whose
+/// title says Today or Yesterday as it is posted.
 Future<({DateTime slot, PendingDailyCard? pending, CoachSummary card})?>
 _unsaidCard(
   MealsDao dao,
   AppSettings settings,
   ReportNotifier notifier,
   CoachStrings strings,
-  SummaryDayNaming naming,
+  SummaryDayNaming? naming,
   ({int hour, int minute}) time,
   DateTime at,
   SharedPreferences? p,
@@ -345,7 +420,7 @@ _unsaidCard(
   ];
   if (unsaid.isEmpty) return null;
   final card = unsaid.last; // the latest day
-  if (!await _claim(p, card.slot)) return null;
+  if (!await _claim(p, card.slot, dayOf(card))) return null;
   return (
     slot: card.slot,
     pending: card,
@@ -354,6 +429,7 @@ _unsaidCard(
       day: dayOf(card),
       calorieGoal: settings.calorieGoal,
       strings: strings,
+      forYesterday: summaryIsAboutYesterday(dayOf(card), at),
       onDay: naming,
     ),
   );
@@ -393,7 +469,7 @@ _updateDayCard(
   if (isoDate(slot) == posted) return null;
   final day = summaryDayFor(slot, slotHour: time.hour);
   final p = await _freshPrefs(SharedPreferences.getInstance);
-  if (!await _claim(p, slot)) return null;
+  if (!await _claim(p, slot, day)) return null;
   try {
     await settings.markSummaryPosted(isoDate(slot));
   } catch (_) {}
@@ -410,28 +486,110 @@ _updateDayCard(
   );
 }
 
-/// Whether [day] is the one the card this app last posted itself (either
-/// engine, [_claim]) described: the claimed slot read as its card's day.
-bool _postedDay(SharedPreferences? p, DateTime day) {
-  final mark = p?.getString(summaryLastPostedSlotPrefsKey);
-  final slot = mark == null ? null : DateTime.tryParse(mark)?.toLocal();
-  return slot != null && calendarDaysBetween(summaryDayFor(slot), day) == 0;
+/// Records ([summaryLastDeliveredSlotPrefsKey]) the latest card of the
+/// last arm ([summaryArmedSlotsPrefsKey]) that the OS has delivered since:
+/// its slot has passed and the OS no longer holds it. One the OS still
+/// holds past its slot was not delivered (a late alarm, or one a force
+/// stop took): the overdue rule's. Each arm notes cards after its own
+/// time only, so a card recorded here is the latest yet.
+Future<void> _noteDelivered(
+  SharedPreferences? p,
+  ReportNotifier notifier,
+  DateTime at,
+) async {
+  final armed = p?.getStringList(summaryArmedSlotsPrefsKey);
+  if (p == null || armed == null || armed.isEmpty) return;
+  final held = {
+    for (final c in await notifier.pendingDailyCards())
+      c.slot.millisecondsSinceEpoch,
+  };
+  String? latest;
+  DateTime? latestSlot;
+  for (final mark in armed) {
+    final slot = _readMark(mark)?.slot;
+    if (slot == null ||
+        slot.isAfter(at) ||
+        held.contains(slot.millisecondsSinceEpoch)) {
+      continue;
+    }
+    if (latestSlot == null || slot.isAfter(latestSlot)) {
+      latest = mark;
+      latestSlot = slot;
+    }
+  }
+  if (latest == null) return;
+  try {
+    await p.setString(summaryLastDeliveredSlotPrefsKey, latest);
+  } catch (_) {}
 }
 
-/// Claims [slot] for this engine's post: false when either engine already
-/// has. Read fresh and written in one step, as soon as the post is
-/// decided, so the other engine's window is the store's own round trip
-/// (a claimed post later dropped — the OS fired it meanwhile — loses
-/// nothing: the OS delivered it). Without a store, true.
-Future<bool> _claim(SharedPreferences? p, DateTime slot) async {
+/// Notes the cards this arm hands the OS ([summaryArmedSlotsPrefsKey]).
+Future<void> _noteArmed(
+  SharedPreferences? p,
+  List<({DateTime slot, DateTime day, CoachSummary card})> cards,
+) async {
+  try {
+    await p?.setStringList(summaryArmedSlotsPrefsKey, [
+      for (final c in cards) _markOf(c.slot, c.day),
+    ]);
+  } catch (_) {}
+}
+
+/// Whether a card already said [day]: the last one this app posted itself
+/// (either engine, [_claim]) or the latest the OS delivered
+/// ([_noteDelivered]).
+bool _postedDay(SharedPreferences? p, DateTime day) {
+  for (final key in [
+    summaryLastPostedSlotPrefsKey,
+    summaryLastDeliveredSlotPrefsKey,
+  ]) {
+    final said = _readMark(p?.getString(key));
+    if (said != null && calendarDaysBetween(said.day, day) == 0) return true;
+  }
+  return false;
+}
+
+/// A card's mark ([summaryLastPostedSlotPrefsKey]): its slot, a UTC
+/// instant, and the day it describes, as its payload keeps them
+/// ([ReportNotifier.dailySlotPayload]). The day is not worked out from
+/// the slot again: on the night DST starts where clocks jump at 03:00
+/// (Europe/Athens) a 03:30 slot normalises to 04:30, whose own hour says
+/// 'not a night slot', and the day after the one it described was taken
+/// for said and never armed (wave-1 review, hunt 2026-12-12).
+String _markOf(DateTime slot, DateTime day) =>
+    '${slot.toUtc().toIso8601String()}@${isoDate(day)}';
+
+/// A mark read back ([_markOf]): the slot, local, and the day. A mark
+/// written before it kept the day (1.9.0 and earlier) is the slot alone:
+/// the slot's own day then.
+({DateTime slot, DateTime day})? _readMark(String? mark) {
+  if (mark == null) return null;
+  final parts = mark.split('@');
+  final slot = DateTime.tryParse(parts.first)?.toLocal();
+  if (slot == null) return null;
+  final day = parts.length > 1 ? DateTime.tryParse(parts[1]) : null;
+  return (
+    slot: slot,
+    day: day == null
+        ? summaryDayFor(slot)
+        : DateTime(day.year, day.month, day.day),
+  );
+}
+
+/// Claims [slot], which describes [day], for this engine's post: false
+/// when either engine already has. Read fresh and written in one step, as
+/// soon as the post is decided, so the other engine's window is the
+/// store's own round trip (a claimed post later dropped — the OS fired it
+/// meanwhile — loses nothing: the OS delivered it). Without a store, true.
+Future<bool> _claim(SharedPreferences? p, DateTime slot, DateTime day) async {
   if (p == null) return true;
-  final mark = slot.toUtc().toIso8601String();
   try {
     await p.reload();
   } catch (_) {}
-  if (p.getString(summaryLastPostedSlotPrefsKey) == mark) return false;
+  final said = _readMark(p.getString(summaryLastPostedSlotPrefsKey));
+  if (said != null && said.slot.isAtSameMomentAs(slot)) return false;
   try {
-    await p.setString(summaryLastPostedSlotPrefsKey, mark);
+    await p.setString(summaryLastPostedSlotPrefsKey, _markOf(slot, day));
   } catch (_) {}
   return true;
 }

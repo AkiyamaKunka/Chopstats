@@ -4,6 +4,7 @@
 // eat data), validation on the SHARED weight bounds, and delete confirm.
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -27,6 +28,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
         inMemoryDatabasePath,
         sqfliteFfiInit;
 
+import '../support/spoken_order.dart';
 import 'fakes.dart';
 
 void main() {
@@ -301,6 +303,64 @@ void main() {
     expect(find.textContaining('W\u00A084'), findsNothing);
   });
 
+  // The row's short labels are for the eye: VoiceOver read 'W 84, C 100,
+  // H 98', and C is Carbs on Today but Chest here (C31). It hears each
+  // girth's name and unit.
+  testWidgets('VoiceOver reads a history row by full names, with units (C31)',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(tester, weights: {
+      '2026-08-02': 81.6
+    }, measurements: [
+      const BodyMeasurements('2026-08-02', waistCm: 84, chestCm: 100, hipCm: 98),
+    ]);
+    expect(find.text('81.6 kg  ·  W\u00A084  ·  C\u00A0100  ·  H\u00A098'),
+        findsOneWidget,
+        reason: 'drawn as before');
+    expect(
+        tester
+            .getSemantics(find.byKey(const Key('bodyDay2026-08-02')))
+            .getSemanticsData()
+            .label,
+        'Aug 2\n81.6 kg  ·  Waist 84 cm  ·  Chest 100 cm  ·  Hip 98 cm');
+    handle.dispose();
+  });
+
+  // The number and unit were a MergeSemantics of their own inside the
+  // card, and a screen reader reads a node's own label before its
+  // children: "Weight, ▼ 0.8 kg, on Aug 2", and only then "81.6 kg" — the
+  // change and the date before the weight they describe (C34). One stop,
+  // in the order drawn, at every text size.
+  for (final scale in const [1.0, 2.0]) {
+    testWidgets('VoiceOver reads the weight card in the order drawn, the '
+        'weight first (C34, text ${scale}x)', (tester) async {
+      final handle = tester.ensureSemantics();
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final weights in [
+        {'2026-08-02': 81.6},
+        {'2026-07-28': 82.4, '2026-08-02': 81.6},
+      ]) {
+        await pump(tester, weights: weights);
+        final card = [
+          for (final label in spokenLabels(tester))
+            if (label.contains('Weight')) label,
+        ];
+        expect(
+            card,
+            [
+              weights.length == 1
+                  ? 'Weight | 81.6 | kg | on Aug 2'
+                  : 'Weight | 81.6 | kg | ▼ 0.8 kg | on Aug 2',
+            ],
+            reason: '${weights.length} weigh-in(s)');
+        expect(spokenLabels(tester), isNot(contains('81.6 | kg')),
+            reason: 'not a stop of its own after the date');
+      }
+      handle.dispose();
+    });
+  }
+
   testWidgets('dates read short everywhere: card, rows, footnote, sheet and '
       'confirm (no ISO dates on screen)', (tester) async {
     await pump(tester,
@@ -425,6 +485,28 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('VoiceOver: with one weigh-in the History heading is a heading '
+      "of its own, not the day's button (C29)", (tester) async {
+    // The section sits in a list item, and the lone row merged into it:
+    // 'History, Aug 2, 81.6 kg' was one heading-button.
+    final handle = tester.ensureSemantics();
+    await pump(tester, weights: {'2026-08-02': 81.6});
+    final heading = tester
+        .getSemantics(find.text('History'))
+        .getSemanticsData();
+    expect(heading.label, 'History');
+    expect(heading.flagsCollection.isHeader, isTrue);
+    expect(heading.flagsCollection.isButton, isFalse);
+    expect(heading.hasAction(SemanticsAction.tap), isFalse);
+    final row = tester
+        .getSemantics(find.byKey(const Key('bodyDay2026-08-02')))
+        .getSemanticsData();
+    expect(row.label, startsWith('Aug 2'));
+    expect(row.flagsCollection.isHeader, isFalse);
+    expect(row.flagsCollection.isButton, isTrue);
+    handle.dispose();
+  });
+
   testWidgets('editing a day offers Delete in the sheet: it asks, removes '
       'the day and closes the sheet', (tester) async {
     final dao = await pump(tester,
@@ -482,15 +564,50 @@ void main() {
     expect(after.shouldRepaint(before), isTrue);
   });
 
-  testWidgets('a year of weigh-ins: one row per date, newest first, and an '
-      'older day edits and deletes only itself (P2)', (tester) async {
+  /// Every history row's date, top to bottom: the page scrolled through
+  /// (the rows are built as they near the screen), then back to the top.
+  Future<List<String>> allRowDates(WidgetTester tester) async {
+    final position =
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    final seen = <String>[];
+    Future<void> collect() async {
+      await tester.pump();
+      // In the list's order: built rows are one run of it.
+      for (final e in find
+          .byWidgetPredicate((w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('bodyDay'))
+          .evaluate()) {
+        final date =
+            (e.widget.key! as ValueKey<String>).value.substring('bodyDay'.length);
+        if (!seen.contains(date)) seen.add(date);
+      }
+    }
+
+    position.jumpTo(0);
+    await collect();
+    while (position.pixels < position.maxScrollExtent) {
+      position.jumpTo(min(position.pixels + position.viewportDimension / 2,
+          position.maxScrollExtent));
+      await collect();
+    }
+    position.jumpTo(0);
+    await tester.pump();
+    return seen;
+  }
+
+  testWidgets('a year of weigh-ins: one row per date, newest first, built as '
+      'they near the screen (C1), and an older day edits and deletes only '
+      'itself (P2)', (tester) async {
     final weights = <String, double>{};
     final measurements = <BodyMeasurements>[];
+    final dates = <String>[];
     for (var i = 0; i < 365; i++) {
       // UTC: a local-time subtraction crosses DST and repeats a date.
       final d = DateTime.utc(2026, 8, 2).subtract(Duration(days: i));
       final iso = '${d.year}-${d.month.toString().padLeft(2, '0')}-'
           '${d.day.toString().padLeft(2, '0')}';
+      dates.add(iso);
       weights[iso] = 80 + (i % 10) / 10;
       if (i % 7 == 0) {
         measurements.add(BodyMeasurements(iso, waistCm: 84 + i % 3, hipCm: 97));
@@ -501,9 +618,12 @@ void main() {
     final rows = find.byWidgetPredicate((w) =>
         w.key is ValueKey<String> &&
         (w.key! as ValueKey<String>).value.startsWith('bodyDay'));
-    expect(rows, findsNWidgets(365));
+    // One Column built all 365 on every reload and tab tap (C1).
+    expect(rows.evaluate().length, lessThan(100),
+        reason: 'only the rows near the screen are built');
     expect(tester.widget(rows.first).key, const Key('bodyDay2026-08-02'));
     expect(tester.widget(rows.at(1)).key, const Key('bodyDay2026-08-01'));
+    expect(await allRowDates(tester), dates);
 
     final row = find.byKey(const Key('bodyDay2026-07-26')); // i = 7
     await tester.ensureVisible(row);
@@ -528,7 +648,8 @@ void main() {
     expect(dao.measurementsByDate.containsKey('2026-07-26'), isFalse);
     expect(dao.weightsByDate, hasLength(364));
     expect(dao.measurementsByDate, hasLength(measurements.length - 1));
-    expect(rows, findsNWidgets(364));
+    expect(await allRowDates(tester),
+        [for (final d in dates) if (d != '2026-07-26') d]);
   });
 
   // Review 1.7.1: the page and its sheet had no failure path. A failed

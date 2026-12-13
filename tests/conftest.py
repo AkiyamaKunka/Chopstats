@@ -1,7 +1,27 @@
-import sys
+import atexit
 import os
+import shutil
+import site
+import sys
+import tempfile
+from pathlib import Path
 
 import pytest
+
+# A home folder of the suite's own, before anything imports a server module
+# (2026-12-12). database.py runs init_db() on
+# Path.home()/CalorieTracker/meals.db when it is imported, and config,
+# service_health and telegram_bot fix their files under Path.home() at
+# import: collection created or migrated the developer's real meals.db,
+# tests with no database of their own read it, and config read the real
+# dietary profile. Children inherit this HOME too; PYTHONUSERBASE keeps
+# the packages `pip install --user` put in place where Python found them
+# (it looks for them through HOME otherwise). tests/test_suite_home.py.
+REAL_HOME = str(Path.home())
+os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())
+TEST_HOME = tempfile.mkdtemp(prefix="ct_test_home_")
+os.environ["HOME"] = TEST_HOME
+atexit.register(shutil.rmtree, TEST_HOME, ignore_errors=True)
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 

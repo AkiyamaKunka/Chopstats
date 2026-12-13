@@ -80,6 +80,7 @@ from utils import (
     build_recent_meals_block,
     compact_leftover_original,
     compact_recent_meals,
+    finite_for_json,
     meal_calorie_mismatch,
     parse_ai_json,
     parse_boolish,
@@ -1506,17 +1507,35 @@ def _finish_api_upload_processing(image_hash: str):
 _parse_boolish = parse_boolish
 
 
+# What _request_json_body gives for a body nested too deeply to read.
+_JSON_TOO_DEEP = object()
+
+
+def _request_json_body():
+    """request.get_json(silent=True): the parsed JSON body, or None when
+    there is none or it does not parse. A body nested deeper than Python's
+    JSON reader can follow ('[' * 100000 ...) is _JSON_TOO_DEEP, which is
+    no object: get_json(silent=True) swallows only ValueError, and the
+    reader's RecursionError escaped every route as a 500 with a traceback
+    (2026-12-12)."""
+    try:
+        return request.get_json(silent=True)
+    except RecursionError:
+        return _JSON_TOO_DEEP
+
+
 def _request_json_object() -> Optional[Dict]:
     """The request's JSON body as an object for callers that .get() from it.
 
     {} when there is no JSON body, it does not parse, or it is JSON null
     (each caller's missing-field answer covers that); None when it parsed
     to an array, a string, a number or a boolean, the falsy ones ([], "",
-    0, false) included. .get on those raised, and an authenticated caller
-    got a 500 with a traceback where a 400 belongs: callers answer None
-    with 400 bad_request_shape (or, for optional hints, read it as {}).
+    0, false) included, or nests too deeply to read (_request_json_body).
+    .get on those raised, and an authenticated caller got a 500 with a
+    traceback where a 400 belongs: callers answer None with 400
+    bad_request_shape (or, for optional hints, read it as {}).
     """
-    payload = request.get_json(silent=True)
+    payload = _request_json_body()
     if payload is None:
         return {}
     return payload if isinstance(payload, dict) else None
@@ -5139,7 +5158,8 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
 
     def _api_come_back_later(reason):
         """503 for a TEMPORARY refusal: the plan's closed usage window, a
-        CLI timeout. "retry": "later" is deliberately NOT a bool.
+        CLI timeout, a run that no model answered (AnalyzerUnavailable).
+        "retry": "later" is deliberately NOT a bool.
 
         The installed app's ServerAnalyzer.unavailableRetry accepts bools
         only, so a non-bool lands on its "no verdict" branch: the photo
@@ -5244,8 +5264,16 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                           run and not a verdict on the photo; an immediate
                           re-run meets the same slow model and spends
                           another full CLI limit.
+          AnalyzerUnavailable
+                          retry "later": no model answered either (the
+                          plan's sign-in or key was refused, the API
+                          failed or was overloaded, the CLI could not
+                          start or was killed). Its reason says which;
+                          until 2026-12-12 these were the empty result
+                          below, and the app burned every such photo.
           empty result    retry False: the run HAPPENED and failed (a reply
-                          that broke the contract, a blind GLM run).
+                          that broke the contract, a blind GLM run, a
+                          request the API refused as such: 400, 413).
                           Retrying spends another full CLI run (up to 120 s
                           of the subscription) on a request that already
                           answered, so the app stops at one.
@@ -5262,6 +5290,8 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             return None, _api_plan_refused(refusal)
         except claude_analyzer.AnalyzerTimeout as timeout:
             return None, _api_come_back_later(timeout.reason)
+        except claude_analyzer.AnalyzerUnavailable as unavailable:
+            return None, _api_come_back_later(unavailable.reason)
         if not result:
             return None, (jsonify({"error": "claude_unavailable",
                                    "reason": empty_reason,
@@ -5354,7 +5384,9 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             empty_reason="the analysis ran but produced no usable result")
         if refused is not None:
             return refused
-        return jsonify({"ok": True, "analysis": analysis,
+        # A model's NaN or 1e400 goes out as null: JSON has no such
+        # number, and the app refused the whole reply (finite_for_json).
+        return jsonify({"ok": True, "analysis": finite_for_json(analysis),
                         "analyzed_by": backend})
 
     @app.route('/api/analyze_leftover', methods=['POST'])
@@ -5414,7 +5446,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             empty_reason="the estimation ran but produced no usable result")
         if refused is not None:
             return refused
-        return jsonify({"ok": True, "leftover": leftover,
+        return jsonify({"ok": True, "leftover": finite_for_json(leftover),
                         "analyzed_by": backend})
 
     @app.route('/api/text_intent', methods=['POST'])
@@ -5451,7 +5483,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             empty_reason="the analysis ran but produced no usable result")
         if refused is not None:
             return refused
-        return jsonify({"ok": True, "result": out["result"],
+        return jsonify({"ok": True, "result": finite_for_json(out["result"]),
                         "analyzed_by": backend})
 
     def _lookup_refused(status, code, retry=None, field=None):
@@ -5486,7 +5518,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         """
         if not lookup_jobs.is_enabled():
             return _lookup_refused(403, "disabled")
-        payload = request.get_json(silent=True)
+        payload = _request_json_body()
         try:
             lookup_request = lookup_contract.sanitize_request(payload)
         except lookup_contract.RequestRejected as rejected:
@@ -5516,7 +5548,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         unknown = never seen, expired, or lost in a restart: resubmit."""
         if not lookup_jobs.is_enabled():
             return _lookup_refused(403, "disabled")
-        payload = request.get_json(silent=True)
+        payload = _request_json_body()
         job_id = payload.get("job_id") if isinstance(payload, dict) else None
         if not isinstance(job_id, str) or not re.fullmatch(
                 r"[A-Za-z0-9_-]{8,64}", job_id):

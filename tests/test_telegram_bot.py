@@ -5690,14 +5690,28 @@ def test_photo_fanout_concurrency_is_capped(monkeypatch):
         for i in range(10):
             telegram_bot.handle_photo_message(
                 object(), bot, 12345, {"photo": [{"file_id": f"album{i}"}]})
-        # Wait for the fan-out to settle: either all 10 enter (today's
-        # unbounded behavior) or a capped pool stalls the rest at the gate.
-        _wait_until(lambda: state["entered"] == 10, deadline_seconds=3.0)
-        peak = state["peak"]
+        # Wait for the fan-out to settle. A photo takes its slot before its
+        # thread is spawned, and one denied a slot is turned away there and
+        # then: once the loop is done, [spawned] holds every photo let in
+        # (all 10 unbounded, the cap's 3 bounded), and the fan-out is done
+        # when each has entered the analyzer. Waiting for all 10 to enter
+        # sat out the whole deadline whenever the cap held (2026-12-12).
+        settled = _wait_until(
+            lambda: bool(spawned) and state["entered"] == len(spawned),
+            deadline_seconds=10.0)
+        peak, entered = state["peak"], state["entered"]
     finally:
         gate.set()
         for t in spawned:
             t.join(timeout=10)
+    # The wait counts on the rig seeing each worker start. A worker
+    # started any other way leaves [spawned] empty, and the wait would be
+    # over at once, before enough photos are in flight to show that the
+    # cap is gone (review, 2026-12-12).
+    assert spawned, "no photo worker was started through telegram_bot.threading"
+    assert settled, (
+        f"only {entered} of the {len(spawned)} photos let in reached the "
+        f"analyzer")
     assert not any(t.is_alive() for t in spawned)
     assert peak <= 4, (
         f"{peak} photo analyses were in flight at once, each pinning its full "

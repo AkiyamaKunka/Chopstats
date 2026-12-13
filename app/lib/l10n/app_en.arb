@@ -236,7 +236,7 @@
   "providerQuotaPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "providerQuotaPausedUntil": "Analyses are paused until {time} — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedUntil": {
-    "description": "Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is the local clock time the pause lifts.",
+    "description": "Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.",
     "placeholders": {
       "time": {
         "type": "String"
@@ -1435,13 +1435,9 @@
   "@notificationChannelDescription": {
     "description": "The daily summary channel's description, shown under its name in the system notification settings."
   },
-  "dayLoadFailed": "Could not load this day: {error}",
+  "dayLoadFailed": "Couldn't load this day's meals.",
   "@dayLoadFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "A day's page (opened from History) error state when reading that day's meals fails; shown with a Retry button (the raw error goes to the debug log only)."
   },
   "todayLoadFailed": "Couldn't load today's meals.",
   "@todayLoadFailed": {
@@ -1584,7 +1580,6 @@
   },
   "editorAdd": "Add",
   "editorItemLabel": "Item",
-  "editorRemoveItemTooltip": "Remove item",
   "editorItemShowMacros": "Show protein, carbs and fat for {item}",
   "@editorItemShowMacros": {
     "description": "Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.",
@@ -1709,13 +1704,9 @@
   },
   "editorItemKcalLabel": "kcal",
   "covPermissionRequired": "Photo permission is required for the check.",
-  "covCheckFailed": "Check failed: {error}",
+  "covCheckFailed": "Couldn't check your photos. Try again.",
   "@covCheckFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Photo Coverage error line when the check itself fails (reading the photo library or the log); Run check runs it again (the raw error goes to the debug log only)."
   },
   "covNoAnalysis": "No analysis is possible right now — add a key for the selected provider, or wait for the quota pause to end.",
   "covBulkTitle": "{verb} {count, plural, =1{1 photo} other{{count} photos}}?",
@@ -3225,10 +3216,6 @@
   "@usualListFailed": {
     "description": "My usual foods error state, shown above Retry."
   },
-  "usualMoreActions": "More actions",
-  "@usualMoreActions": {
-    "description": "Screen-reader label of the more button at the end of a My usual foods row."
-  },
   "usualHide": "Hide from this list",
   "@usualHide": {
     "description": "The only item in a My usual foods row's more menu."
@@ -3989,7 +3976,7 @@
   },
   "providerQuotaPausedUntilPlay": "Analyses are paused until {time} — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedUntilPlay": {
-    "description": "Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is the local clock time the pause lifts.",
+    "description": "Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.",
     "placeholders": {
       "time": {
         "type": "String"
@@ -4416,6 +4403,141 @@
   "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.",
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
+  },
+  "editorRemoveItemNamed": "Remove {item}",
+  "@editorRemoveItemNamed": {
+    "description": "Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.",
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "editorRemoveItemNth": "Remove item {n}",
+  "@editorRemoveItemNth": {
+    "description": "editorRemoveItemNamed for a row with no name yet. {n} is the row's position on screen, from 1, as in editorItemShowMacrosNth.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "editorItemFieldNamed": "{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}",
+  "@editorItemFieldNamed": {
+    "description": "Edit meal, a number field of an item row: what a screen reader calls it (never drawn). {label} is the field's visible label (editorItemKcalLabel, or macroProteinShort / macroCarbsShort / macroFatShort with ' g'), kept first because Voice Control users say what they see. Then which number it is, {field} being calories, protein, carbs or fat (fat is the select's other case), and for which item, by its name as the form shows it. With no name yet, editorItemFieldNth.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "field": {
+        "type": "String"
+      },
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "editorItemFieldNth": "{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for item {n}",
+  "@editorItemFieldNth": {
+    "description": "editorItemFieldNamed for a row with no name yet. {n} is the row's position on screen, from 1.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "field": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "errProfileTooLong": "Your dietary profile is too long for your server: shorten it in Settings › Dietary Profile, then retry the photo.",
+  "@errProfileTooLong": {
+    "description": "A photo was not analyzed because the user's own server refused their dietary profile as longer than it accepts (HTTP 413 profile_too_large). The same profile is refused for every photo until it is shortened in Settings › Dietary Profile. English must stay word for word ServerAnalyzer's own line, which the pipeline's message carries."
+  },
+  "autoScanPausedProfile": "Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).",
+  "@autoScanPausedProfile": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused their dietary profile as too long (r171 C22). A photo added by hand whose analysis succeeds lifts the pause. Test This Provider is not offered: its key check never sends the profile (only its photo stage does), so a passing key check proves nothing about it.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "serverAddressInvalidField": "Enter just the server's address, like https://your.server, with nothing after it such as /api",
+  "@serverAddressInvalidField": {
+    "description": "Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit the field refuses, which is not saved (core/server_transport.dart serverAddressFieldRefuses: a path naming the API such as /api or /api/auth_check — the docs' curl URL pasted —, a query ?…, a fragment #…, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under such an address saved before. The example is the field's hint text, not translated."
+  },
+  "connectUnreachable": "Could not reach your server. Check its address and that it is running.",
+  "@connectUnreachable": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when no answer came back (no connection, a dropped one, or no answer in time). Not for a server that answered with an error (connectServerAnswered)."
+  },
+  "connectServerAnswered": "Your server's answer could not be used (HTTP {status}). Check that it is running and up to date.",
+  "@connectServerAnswered": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server answered with nothing to go on: an error page (a crash, or the proxy in front of a stopped server), or a server too old for Connect Claude. {status} is the HTTP status, e.g. 502.",
+    "placeholders": {
+      "status": {
+        "type": "String",
+        "example": "502"
+      }
+    }
+  },
+  "connectKeyRejected": "Your server did not accept the upload key. Check it above, or copy it again from your server's setup.",
+  "@connectKeyRejected": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server refused the upload key (its own 401)."
+  },
+  "connectCliMissing": "The Claude command-line tool is not installed on your server. Install it there, then try again.",
+  "@connectCliMissing": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server has no Claude CLI to sign in with (claude_cli_missing)."
+  },
+  "connectExpired": "This sign-in expired or was replaced by a newer one. Tap Connect Claude to start again.",
+  "@connectExpired": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in the code was for is over: it expired, a newer one replaced it, or none is in progress. 'Connect Claude' is the button's label (connectClaude)."
+  },
+  "connectCodeRejected": "The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.",
+  "@connectCodeRejected": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the pasted code was refused. Each sign-in takes one code, so the user starts again. 'Connect Claude' is the button's label (connectClaude)."
+  },
+  "connectCertificateFailed": "Your server's https certificate could not be verified. Check the server's https setup.",
+  "@connectCertificateFailed": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server's https certificate failed verification (expired, or not from an authority the phone trusts). Nothing was sent."
+  },
+  "connectFailedReason": "Could not connect Claude. Your server said: {reason}",
+  "@connectFailedReason": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server gave a reason the app has no line for. {reason} is the server's own words, in English.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "the CLI did not produce a sign-in URL"
+      }
+    }
+  },
+  "diagFixServerAddress": "In Settings › AI Provider › Your own server, enter just the server's address, like https://your.server, then re-run.",
+  "@diagFixServerAddress": {
+    "description": "Test AI provider page (Settings › AI Provider › Test AI provider), own server: the fix under errBadServerAddress when the saved server address is the problem, not the key: no request can be built on it (a query ?…, a fragment #…, or it does not parse), or the server answered 404 (an address with /api after it, saved by an older app, or another web server there). 'AI Provider' and 'Your own server' are the Settings row and page names; the example is the address field's hint text, not translated."
+  },
+  "diagServerKeyNotChecked": "The upload key could not be checked: no usable answer came from your server.",
+  "@diagServerKeyNotChecked": {
+    "description": "Test AI provider page, own server, Authentication stage (a warning; the checks go on): the server's key check reached no verdict on the upload key — the proxy in front of a stopped server answered an error (502), no answer came in time, the connection dropped, the https handshake failed, or a Wi-Fi sign-in page answered. Must not say the key works or that anything is rate-limited: nobody checked. Shown with diagFixServerUnreachable and the evidence in English below."
+  },
+  "usualMoreActionsNamed": "More actions for {name}",
+  "@usualMoreActionsNamed": {
+    "description": "My usual foods, the more button (⋯) at the end of a row, whose menu holds usualHide: its tooltip and screen-reader label, naming the row's meal as the row shows it, as editorRemoveItemNamed does. It was the same 'More actions' on every row, so a ⋯ reached by touch, or in a screen reader's list of buttons, did not say which meal it acts on.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "usualUnhideNamed": "Show again: {name}",
+  "@usualUnhideNamed": {
+    "description": "The hidden foods sheet (usualHiddenRow): what a screen reader calls a meal's Show again button, naming the meal as the sheet shows it. The button still draws usualUnhide, kept first here because Voice Control users say what they see. Every meal's button was the same 'Show again'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "nlCorrectionMealChanged": "❌ That meal changed while I was working on your fix, so I left it as it is. Please send the fix again.",
   "@nlCorrectionMealChanged": {
