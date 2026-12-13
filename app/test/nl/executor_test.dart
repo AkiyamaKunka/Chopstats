@@ -772,18 +772,28 @@ void main() {
         expect(dao.byId(lunchId).analysis.containsKey('assist'), isFalse);
       });
 
-      test('a new_meal keeps no capture or assist block a model wrote',
-          () async {
+      test('a new_meal keeps no capture, leftover or assist block a model '
+          'wrote', () async {
         await exec.executeParsed({
           'intent': 'new_meal',
           'analysis': {
             ...forged,
             'capture': {'device': metaGlassesDevice, 'has_gps': true},
+            // A text meal was never photographed half-eaten: a leftover
+            // record read it as eaten in part everywhere (no lookup, no
+            // Log again), and a later cut started from its 'original'.
+            'leftover': {
+              'leftover_photo_md5': 'h9',
+              'applied_total': forged['total_calories'],
+              'original': {'is_food': true, 'total_calories': 5000},
+            },
           },
         }, 'I had roast duck rice', const []);
         final saved = dao.saved.single.analysis;
         expect(saved.containsKey('assist'), isFalse);
         expect(saved.containsKey('capture'), isFalse);
+        expect(saved.containsKey('leftover'), isFalse);
+        expect(leftoverBase(saved)['total_calories'], forged['total_calories']);
         expect((saved['food_items'] as List).single.containsKey('published'),
             isFalse);
       });

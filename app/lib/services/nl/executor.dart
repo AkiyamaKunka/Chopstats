@@ -683,7 +683,10 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
     // A text meal has no photo and no lookup behind it: a capture or
     // assist block the model wrote is not evidence of either (design R6a).
+    // Nor was it photographed half-eaten: a leftover record is the
+    // leftover flow's, never a model's (as in _correction).
     sanitized.remove('capture');
+    sanitized.remove('leftover');
     dropAssistClaims(sanitized);
     await dao.saveMeal(Meal(
       id: 0, // assigned by the DAO
