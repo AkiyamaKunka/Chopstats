@@ -102,12 +102,22 @@ class BackupFileWriter {
     // awaited between opening and the first write.
     final rows = <String>[];
     var skipped = 0;
+    // Nothing is open yet, so the event loop may run between pictures (a
+    // frame is drawn): a turn's share at a time, as rows are written.
+    var turnRows = 0;
+    var turnChars = 0;
     for (final t in await dao.thumbsForMonth(month)) {
       final row = _thumbRow(t);
       if (row == null) {
         skipped++;
       } else {
         rows.add(row);
+        turnChars += row.length;
+      }
+      if (++turnRows >= _kTurnRows || turnChars >= _kTurnBytes) {
+        turnRows = 0;
+        turnChars = 0;
+        await Future<void>.delayed(Duration.zero);
       }
     }
     final out = _HashingFile(path);
@@ -127,6 +137,8 @@ class BackupFileWriter {
       for (var i = 0; i < rows.length; i++) {
         if (i > 0) out.write(',');
         out.write(rows[i]);
+        // After the first write: the sink's errors have a listener.
+        if (out.countRow()) await out.yieldTurn();
       }
       out.write(']}}');
       return await out.finish(header);
@@ -172,6 +184,7 @@ class BackupFileWriter {
           if (!first) out.write(',');
           first = false;
           out.write(row);
+          if (out.countRow()) await out.yieldTurn();
         }
       }
       out.write(']}}');

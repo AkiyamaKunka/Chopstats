@@ -13,10 +13,12 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/data/meals_logic.dart' show parseExportEnvelope;
 import 'package:calorie_tracker/services/backup/backup_files.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 
 const _me = '0123456789abcdef0123456789abcdef';
@@ -48,9 +50,10 @@ class _CountingRow extends MapBase<String, Object?> {
 }
 
 class _Dao implements MealsDao {
-  _Dao(this.tables, {this.months = const {}});
+  _Dao(this.tables, {this.months = const {}, this.pictures = const {}});
   final Map<String, List<Map<String, Object?>>> tables;
   final Map<String, ThumbMonthPrint> months;
+  final Map<String, List<BackupThumb>> pictures;
 
   /// How many months of pictures were read.
   int monthsRead = 0;
@@ -67,7 +70,7 @@ class _Dao implements MealsDao {
     monthsRead++;
     // A real query is a round trip to sqflite: event-loop turns pass.
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    return const [];
+    return pictures[month] ?? const [];
   }
 
   @override
@@ -192,6 +195,31 @@ Map<String, List<Map<String, Object?>>> _bigMeals(int meals) => {
           })
       ],
     };
+
+/// A picture that notes the ticker turn in which the writer reads it to
+/// strip and encode it.
+class _CountingThumb implements BackupThumb {
+  _CountingThumb(this.chatId, this.imageHash, this._jpeg);
+  @override
+  final int chatId;
+  @override
+  final String imageHash;
+  final Uint8List _jpeg;
+  @override
+  Uint8List get jpeg {
+    _rowsInTurn[_turn] = (_rowsInTurn[_turn] ?? 0) + 1;
+    return _jpeg;
+  }
+}
+
+/// A JPEG of about 30 KB the strip keeps whole: a frame, then a scan of
+/// entropy-coded bytes (none of them 0xFF).
+Uint8List _picture(int tag) => Uint8List.fromList([
+      0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x04, 1, 1, 0xFF, 0xC0, 0x00, 0x04, //
+      1, 1, 0xFF, 0xDA, 0x00, 0x04, 0, 0,
+      for (var i = 0; i < 30 * 1024; i++) (i * 7 + tag) % 0xFF,
+      0xFF, 0xD9,
+    ]);
 
 /// A disk that fills up: the sink takes [room] bytes, then fails. As a
 /// real IOSink does while no flush waits, it says so only through `done`,
@@ -455,6 +483,82 @@ void main() {
               'full after about 60');
       expect(dao.monthsRead, 0,
           reason: 'no month of pictures is read after the disk was full');
+    });
+  });
+
+  group('a month of pictures is encoded about 128 KB per turn, not in one',
+      () {
+    // 300 pictures of about 30 KB (40 KB of base64 each): stripped,
+    // encoded and hashed in one turn of the UI isolate before (h4-perf
+    // handoff).
+    const month = '2026-11';
+    BackupFileWriter writer() => BackupFileWriter(
+        dao: _Dao(_history(0),
+            months: const {month: ThumbMonthPrint(300, 300 * 30720, 300)},
+            pictures: {
+              month: [
+                for (var i = 0; i < 300; i++)
+                  _CountingThumb(i + 1, 'hash-$i', _picture(i)),
+              ],
+            }),
+        platform: 'ios',
+        clock: () => DateTime.utc(2026, 12, 13, 9));
+
+    Future<void> expectWhole(WrittenBackupFile f) async {
+      // The yields change no byte: the size and hash are those on disk,
+      // and every picture is in it.
+      final bytes = await File(f.path).readAsBytes();
+      expect(f.bytes, bytes.length);
+      expect(f.sha256, sha256.convert(bytes).toString());
+      expect('"image_hash":'.allMatches(utf8.decode(bytes)), hasLength(300));
+    }
+
+    test('an iCloud month file', () async {
+      late WrittenBackupFile f;
+      final (most, all) = await _rowsPerTurn(() async => f = await writer()
+          .writePictures('${tmp.path}/pictures.json',
+              installId: _me, seq: 2, month: month));
+      expect(all, 300);
+      expect(most, lessThanOrEqualTo(5),
+          reason: '$most of $all pictures were encoded in one turn of the '
+              'UI isolate');
+      await expectWhole(f);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('Settings › Export', () async {
+      late WrittenBackupFile f;
+      final (most, all) = await _rowsPerTurn(() async => f = await writer()
+          .writeFull('${tmp.path}/chopstats.json', installId: _me));
+      expect(all, 300);
+      expect(most, lessThanOrEqualTo(5),
+          reason: '$most of $all pictures were encoded in one turn of the '
+              'UI isolate');
+      await expectWhole(f);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('a file that cannot be written ends in the error, not a hang',
+        () async {
+      for (final write in <Future<WrittenBackupFile> Function(String)>[
+        (path) => writer()
+            .writePictures(path, installId: _me, seq: 2, month: month),
+        (path) => writer().writeFull(path, installId: _me),
+      ]) {
+        final (thrown, uncaught) = await _failing(write);
+        expect(thrown, isA<FileSystemException>());
+        expect(uncaught, isEmpty);
+      }
+    });
+
+    test('a disk that fills part-way ends in the error, not a hang',
+        () async {
+      for (final write in <Future<WrittenBackupFile> Function(String)>[
+        (path) => writer()
+            .writePictures(path, installId: _me, seq: 2, month: month),
+        (path) => writer().writeFull(path, installId: _me),
+      ]) {
+        final (thrown, _) = await _onFullDisk(tmp.path, write);
+        expect(thrown, isA<FileSystemException>());
+      }
     });
   });
 }
