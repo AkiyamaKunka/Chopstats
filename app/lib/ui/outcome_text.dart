@@ -7,7 +7,11 @@
 /// share's files that gave no photo, whose line adds why: see
 /// [refusedFilesLine]), so every test that pins that prose keeps holding;
 /// anything the classifier does not recognise falls back to the raw message
-/// rather than a wrong guess.
+/// rather than a wrong guess. Except a photo whose intake threw on this
+/// phone ([intakeFailedReason]): its message carries the exception's text
+/// (sqflite's names the SQL and the meal's values), so it gets a fixed
+/// sentence ([AppLocalizations.errPhotoNotSaved],
+/// [AppLocalizations.reasonPhotoNotSaved]) in both languages.
 library;
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
@@ -71,6 +75,12 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
   // asks first.
   if (o.kind == PhotoOutcomeKind.failed && o.reason == notAllowedReason) {
     return l.errNotAllowed;
+  }
+  // The intake threw on this phone (a full disk, a locked database): a
+  // fixed sentence, never the exception's text, which names the SQL and
+  // the meal's values (photo_pipeline.dart's outer catch).
+  if (o.kind == PhotoOutcomeKind.failed && o.reason == intakeFailedReason) {
+    return l.errPhotoNotSaved;
   }
   switch (o.kind) {
     case PhotoOutcomeKind.saved:
@@ -325,6 +335,8 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
   if (o.reason == leftoverConflictReason) return l.reasonLeftoverConflict;
   // Not sent: the AI recipient was not allowed at the photo's turn.
   if (o.reason == notAllowedReason) return l.reasonNotAllowed;
+  // The intake threw on this phone: never the exception's text.
+  if (o.reason == intakeFailedReason) return l.reasonPhotoNotSaved;
   return switch (o.errorKind) {
     AnalysisErrorKind.rateLimited => l.reasonRateLimited,
     AnalysisErrorKind.quotaPaused => l.reasonQuotaPaused,

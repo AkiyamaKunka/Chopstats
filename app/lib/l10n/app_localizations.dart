@@ -2628,11 +2628,11 @@ abstract class AppLocalizations {
   /// **'That photo could not be read (too large or removed).'**
   String get addPhotoUnreadable;
 
-  /// No description provided for @addPhotosLoadFailed.
+  /// Log › From recent photos when the photo library could not be listed (a PhotoKit or MediaStore error), above a Retry, like dayLoadFailed and todayLoadFailed. A fixed sentence: the error's own text goes to the debug log only (it used to append the error itself, a raw PlatformException in English; round 3, r3l10n-2).
   ///
   /// In en, this message translates to:
-  /// **'Could not load photos: {error}'**
-  String addPhotosLoadFailed(String error);
+  /// **'Couldn\'t load your photos.'**
+  String get addPhotosLoadFailed;
 
   /// Screen-reader label of one recent-photo grid cell; {when} is the day and clock the photo was taken.
   ///
@@ -4140,7 +4140,7 @@ abstract class AppLocalizations {
   /// **'📊 This meal: ~{kcal}'**
   String nlThisMeal(String kcal);
 
-  /// One macro on the added-meal card, e.g. 'P: 25g'. label is macroProteinShort / macroCarbsShort / macroFatShort.
+  /// One macro, e.g. 'P: 25g' (Chinese '蛋 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.
   ///
   /// In en, this message translates to:
   /// **'{label}: {grams}g'**
@@ -6633,6 +6633,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy the key again from {site}, paste it in Settings, then re-run.'**
   String diagFixRecopyKeyFrom(String site);
+
+  /// A photo whose intake failed on the phone itself (outcome_text.dart, intakeFailedReason): the meal's write, the reservation or the duplicate check threw (a full disk, a locked database). The add flow's dialog under outcomeFailed, Photo Coverage's stop line (covStoppedBecause, covStoppedLast) and the kept-for-retry snackbar (outcomeFailedKeptMsg). It replaces the exception's raw text, which named the SQL statement and the meal's values (round 3, r3l10n-1). Paired with reasonPhotoNotSaved, the same in the lines that ask for the photo again.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats couldn\'t save this photo\'s meal on this phone.'**
+  String get errPhotoNotSaved;
+
+  /// The short why of errPhotoNotSaved, inside the parentheses of outcomeRetryLaterMsg, outcomeShareRetryMsg and outcomePickRetryMsg: a photo released because its reservation or the duplicate check failed on the phone (a full disk, a locked database), asked for again. Lower case, no full stop, like the other reason* lines.
+  ///
+  /// In en, this message translates to:
+  /// **'it couldn\'t be saved on this phone'**
+  String get reasonPhotoNotSaved;
 
   /// Added to the consent dialog for OpenRouter whatever the model (core/ai_consent.dart aiRoutesMaybeInMainlandChina; sweep C14): OpenRouter hands a request to one of the services that host the model picked, and for a DeepSeek or Qwen model that can be DeepSeek's or Alibaba Cloud's own, in mainland China. Hedged ('may'): most requests go elsewhere, and the model can change without a new question. The company names are aiConsentCompany's. A processing-location disclosure like aiConsentChinaNote, which R-F11 keeps in English.
   ///

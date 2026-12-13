@@ -354,9 +354,9 @@ void main() {
           find.descendant(
               of: row,
               matching: find.text('${l.kcalAmount('360')} · '
-                  '${l.macroProteinShort}: 11.8g · '
-                  '${l.macroCarbsShort}: 53.1g · '
-                  '${l.macroFatShort}: 9.4g')),
+                  '${l.nlMacroAmount(l.macroProteinShort, '11.8')} · '
+                  '${l.nlMacroAmount(l.macroCarbsShort, '53.1')} · '
+                  '${l.nlMacroAmount(l.macroFatShort, '9.4')}')),
           findsOneWidget);
       // (The Log sheet's screen labels days with the device clock; no
       // story day is ever the device's today, so the label is the same.)

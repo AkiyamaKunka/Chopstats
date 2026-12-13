@@ -441,7 +441,7 @@
   "diagDurationDays": "{n} 天",
   "addPhotosTitle": "最近照片",
   "addPhotoUnreadable": "无法读取这张照片（太大或已被删除）。",
-  "addPhotosLoadFailed": "无法加载照片：{error}",
+  "addPhotosLoadFailed": "无法加载照片。",
   "photoCellLabel": "第 {n}/{total} 张照片，{when}",
   "photoPermissionDenied": "筷拍没有获得访问照片的权限。",
   "openSystemSettings": "打开系统设置",
@@ -1203,6 +1203,8 @@
   "outcomeUndoLeftoverUpdateDone": "已撤销更新，之前那一餐已恢复原样。",
   "diagKeyUnsendable": "保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），所以没有用它发送任何内容。",
   "diagFixRecopyKeyFrom": "从 {site} 重新复制 Key，粘贴到设置里，然后重新测试。",
+  "errPhotoNotSaved": "筷拍没能把这张照片的记录保存到手机上。",
+  "reasonPhotoNotSaved": "无法保存到手机上",
   "aiConsentRelayChinaNote": "根据你所选的模型，OpenRouter 可能会把这些内容转交给在中国大陆的服务器上处理它们的公司，例如深度求索（DeepSeek）或阿里云（通义千问）。",
   "restaurantConsentRelayChinaNote": "根据你所选的模型，OpenRouter 可能会把你的查询转交给在中国大陆的服务器上处理它们的公司，例如深度求索（DeepSeek）或阿里云（通义千问）。"
 }

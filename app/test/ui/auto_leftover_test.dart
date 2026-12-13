@@ -9,6 +9,8 @@ import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/analyzer/model_reply.dart'
+    show photoOutcomeFromReply;
 import 'package:calorie_tracker/ui/background_glue.dart' show mealCardBody;
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
@@ -290,6 +292,44 @@ void main() {
     expect(out.message, 'Meal logged: Fried rice — ~520 kcal');
   });
 
+  // docs/ARCHITECTURE.md: applied "only when the model's confidence is at
+  // least 0.75". 0.74 is refused in 'a leftover reply nothing could be
+  // applied from' below.
+  test('a confidence of exactly 0.75 is applied', () async {
+    dao.put(_meal(1, '01:34 PM', 965));
+    analyzer.nextPhotoOutcome = AnalysisOutcome(
+        analysis: _leftoverReply(confidence: 0.75),
+        isFood: true,
+        wall: Duration.zero);
+    final out = await pipeline.process(photo());
+    expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+    expect(dao.meals, hasLength(1));
+    expect(dao.meals.single.analysis['total_calories'], 665);
+  });
+
+  // Models omit the overall fraction, and the server sends a NaN one as
+  // null with the items kept: the rows alone are the answer, and a food
+  // the reply does not name was eaten ("items not visible count as eaten").
+  test('a reply with item fractions only is applied; a food it does not '
+      'name was eaten', () async {
+    dao.put(_meal(1, '01:34 PM', 965));
+    final reply = Map<String, dynamic>.of(_leftoverReply())
+      ..remove('leftover_fraction')
+      ..['items'] = [
+        {'name': 'Rice (~200 g)', 'left_fraction': 1.0},
+      ];
+    analyzer.nextPhotoOutcome =
+        AnalysisOutcome(analysis: reply, isFood: true, wall: Duration.zero);
+    final out = await pipeline.process(photo());
+    expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+    expect(dao.meals, hasLength(1), reason: 'no double-count row');
+    final adjusted = dao.meals.single.analysis;
+    expect(adjusted['total_calories'], 665);
+    final rows = (adjusted['food_items'] as List).cast<Map>();
+    expect(rows[0]['estimated_calories'], 0, reason: 'the rice was left');
+    expect(rows[1]['estimated_calories'], 665, reason: 'the pork was eaten');
+  });
+
   test('the save and the deduction snackbars say 千卡 in Chinese, English '
       'word for word as before', () async {
     // The summary was English inside the zh frame: '已记录：… — ~485 kcal'
@@ -456,6 +496,30 @@ void main() {
     expect(out.kind, PhotoOutcomeKind.saved);
     expect(dao.meals, hasLength(2));
     expect(dao.meals.last.analysis['total_calories'], 520);
+  });
+
+  // A direct provider's reply is decoded on the phone, where a literal
+  // 1e999 reads as Infinity. The gate threw on it: the photo failed with
+  // 'Photo intake failed: Unsupported operation: …' and the reply's own
+  // meal was never logged.
+  test('an index no number can be falls through to a normal meal', () async {
+    dao.put(_meal(1, '01:34 PM', 965));
+    analyzer.nextPhotoOutcome = photoOutcomeFromReply(
+        '{"is_food": true, "leftover_of": 1e999, "confidence": 0.9, '
+        '"leftover_fraction": 0.4, "meal_description": "Fried rice", '
+        '"total_calories": 520, "food_items": [{"name": "Fried rice '
+        '(~300 g)", "estimated_calories": 520}]}',
+        Stopwatch());
+    expect(analyzer.nextPhotoOutcome.analysis!['leftover_of'],
+        double.infinity);
+    final out = await pipeline.process(photo());
+    expect(out.kind, PhotoOutcomeKind.saved);
+    expect(dao.meals, hasLength(2));
+    expect(dao.meals.first.analysis['total_calories'], 965,
+        reason: 'the original is untouched');
+    expect(dao.meals.last.analysis['meal_description'], 'Fried rice');
+    expect(out.message, 'Meal logged: Fried rice — ~520 kcal');
+    expect(dao.ledger['leftover-hash-1'], IngestionStatus.saved);
   });
 
   test('an empty day sends no candidates and a leftover_of reply cannot '
@@ -1135,8 +1199,11 @@ void main() {
   group('a leftover reply nothing could be applied from', () {
     final refused = <String, Map<String, dynamic>>{
       'low confidence': _leftoverReply(confidence: 0.4),
+      'confidence just under the line': _leftoverReply(confidence: 0.74),
       'an index outside the list': _leftoverReply(index: 7),
       'a 1-based index for the only meal': _leftoverReply(index: 1),
+      // A direct provider's literal 1e999 decodes to Infinity.
+      'an index no number can be': _leftoverReply(index: double.infinity),
       'a confidence given as text': {..._leftoverReply(), 'confidence': '0.9'},
       'fractions applyLeftover cannot use': {
         ..._leftoverReply(),

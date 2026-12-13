@@ -877,6 +877,181 @@ void main() {
     });
   });
 
+  // Hunt r3import-1 (2026-12-13). sqflite writes each key of an insert's
+  // map into the statement as it is (it quotes only SQL keywords), and a
+  // key with no column used to reach the insert, for SQLite to refuse. A
+  // key is SQL text there: one crafted row in a file copied or rewrote
+  // every meal on the phone. And a key matched its column whatever its
+  // case, while the id scrub matched 'id' exactly: 'ID' chose the meal's
+  // id (at the int64 maximum no meal could be saved again, for good:
+  // AUTOINCREMENT keeps it), and 'MEAL_ID' a ledger row's meal link.
+  group("a file's keys never become SQL (hunt r3import-1)", () {
+    String file(String table, List<Map<String, Object?>> rows) => jsonEncode({
+          'format': kExportFormat,
+          'version': kExportVersion,
+          'exported_at': '2026-07-31T10:00:00.000',
+          'tables': {table: rows},
+        });
+
+    Future<List<num>> calories() async => [
+          for (final m in await daoB.mealsBetween('2026-07-01', '2026-07-31'))
+            m.analysis['total_calories'] as num,
+        ]..sort();
+
+    Map<String, Object?> textMeal(int cal) => {
+          'chat_id': localChatId,
+          'date': '2026-07-29',
+          'time': '12:00 PM',
+          'timestamp': '2026-07-29T12:00:00.000',
+          'source': 'app_manual',
+          'analysis': '{"is_food":true,"total_calories":$cal}',
+        };
+
+    setUp(() async {
+      await seed(daoB, date: '2026-07-30', cal: 640, hash: 'h1');
+      await seed(daoB, date: '2026-07-30', time: '01:00 PM', cal: 300);
+    });
+
+    test('a key that is SQL does not copy the meals here', () async {
+      const key = 'chat_id, date, time, timestamp, analysis) '
+          'SELECT chat_id, date, time, timestamp, analysis FROM meals '
+          'WHERE ? --';
+      final summary = await daoB.importJson(file('meals', [
+        {key: 1}
+      ]));
+      expect(await calories(), [300, 640],
+          reason: 'every meal here was copied: the day counted twice');
+      expect(summary.added['meals'], 0);
+      expect(summary.skipped['meals'], 1);
+    });
+
+    test('a key that is SQL does not rewrite the meals here', () async {
+      const key = 'chat_id, date, time, timestamp, analysis, id) '
+          'SELECT chat_id, date, time, timestamp, ?, id FROM meals '
+          'WHERE true ON CONFLICT(id) DO UPDATE SET '
+          'analysis = excluded.analysis --';
+      final summary = await daoB.importJson(file('meals', [
+        {key: '{"is_food":true,"total_calories":0}'}
+      ]));
+      expect(await calories(), [300, 640],
+          reason: 'the import set every meal here to 0 kcal');
+      expect(summary.skipped['meals'], 1);
+    });
+
+    test("an 'ID' key never sets the meal's id, and meals can still be "
+        'saved afterwards', () async {
+      const int64Max = 9223372036854775807;
+      final summary = await daoB.importJson(file('meals', [
+        {'ID': int64Max, ...textMeal(100)},
+      ]));
+      expect(summary.added['meals'], 1,
+          reason: 'the id is dropped as "id" is; the meal lands');
+      final ids = [for (final r in await dbB.query('meals')) r['id']];
+      expect(ids, isNot(contains(int64Max)));
+      // At the int64 maximum every later save failed with SQLITE_FULL.
+      await seed(daoB, date: '2026-07-31', cal: 200);
+      expect(await calories(), [100, 200, 300, 640]);
+    });
+
+    test("a 'MEAL_ID' key never links a photo to the file's meal id",
+        () async {
+      // The ledger row comes before the scrub's own 'meal_id' key, so
+      // SQLite took the file's 999 (it keeps the first of two).
+      final payload = jsonEncode({
+        'format': kExportFormat,
+        'version': kExportVersion,
+        'exported_at': '2026-07-31T10:00:00.000',
+        'tables': {
+          'meals': [
+            {...textMeal(410), 'image_hash': 'h9', 'source': 'app_photo'},
+          ],
+          'photo_ingestions': [
+            {
+              'MEAL_ID': 999,
+              'chat_id': localChatId,
+              'image_hash': 'h9',
+              'first_seen_at': '2026-07-29T12:00:00.000',
+              'last_seen_at': '2026-07-29T12:00:00.000',
+              'source': 'app_photo',
+              'status': 'saved',
+            }
+          ],
+        },
+      });
+      await daoB.importJson(payload);
+      final local = await dbB
+          .query('meals', where: 'image_hash = ?', whereArgs: ['h9']);
+      final ledger = await dbB.query('photo_ingestions',
+          where: 'image_hash = ?', whereArgs: ['h9']);
+      expect(ledger.single['meal_id'], local.single['id'],
+          reason: 'the link is the LOCAL meal, never the 999 of the file');
+    });
+
+    test('a key that is a column only with a space or a quote, or a row '
+        'that names a column twice, is skipped', () async {
+      final summary = await daoB.importJson(file('meals', [
+        {' id': 7, ...textMeal(101)},
+        {...textMeal(102)}
+          ..remove('date')
+          ..['date '] = '2026-07-29',
+        {...textMeal(103)}
+          ..remove('date')
+          ..['date"'] = '2026-07-29',
+        {...textMeal(104), 'DATE': '2026-07-28'},
+      ]));
+      expect(summary.added['meals'], 0);
+      expect(summary.skipped['meals'], 4);
+      expect(await calories(), [300, 640]);
+      expect([for (final r in await dbB.query('meals')) r['id']],
+          isNot(contains(7)));
+    });
+
+    test('controls: a plain column this version lacks still skips its row, '
+        'and a column in capitals is still that column', () async {
+      final summary = await daoB.importJson(file('meals', [
+        {...textMeal(105), 'edited_at': '2026-07-30T08:00:00.000'},
+        {
+          for (final MapEntry(:key, :value) in textMeal(106).entries)
+            key.toUpperCase(): value,
+        },
+      ]));
+      expect(summary.added['meals'], 1);
+      expect(summary.skipped['meals'], 1);
+      expect(await calories(), [106, 300, 640]);
+    });
+
+    test('control: a full export moves as it did', () async {
+      await seed(daoA, date: '2026-07-28', cal: 410);
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      await seed(daoA, date: '2026-07-29', cal: 720, hash: 'h2');
+      final gone = await seed(daoA, date: '2026-07-29', cal: 300, hash: 'h3');
+      await daoA.deleteMeal(gone);
+      await daoA.saveBodyWeight('2026-07-30', 72.4);
+      await daoA.saveActivity('2026-07-30', steps: 8000, activeCalories: 300);
+      final summary = await daoB.importJson(await daoA.exportJson());
+      expect(summary.added, {
+        'meals': 2,
+        'photo_ingestions': 2,
+        'body_weight': 1,
+        'body_measurements': 0,
+        'workouts': 0,
+        'activities': 1,
+        'fitness_profile': 0,
+      });
+      expect(summary.skipped, {
+        'meals': 1,
+        'photo_ingestions': 1,
+        'body_weight': 0,
+        'body_measurements': 0,
+        'workouts': 0,
+        'activities': 0,
+        'fitness_profile': 0,
+      });
+      expect(summary.mealsSkippedDeleted, 0);
+      expect(await calories(), [300, 410, 640, 720]);
+    });
+  });
+
   group('a large export (a year of meals)', () {
     test('decodes off the UI isolate and imports every row', () async {
       for (var d = 0; d < 365; d++) {
