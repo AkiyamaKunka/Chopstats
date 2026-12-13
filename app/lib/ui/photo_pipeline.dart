@@ -208,6 +208,13 @@ const String nearCopyReason = 'near_copy';
 /// released unsent, decided by a later scan once that one has an answer.
 const String nearCopyWaitReason = 'near_copy_wait';
 
+/// [PhotoOutcome.reason] of an automatic photo whose run lost its row to a
+/// verdict reached elsewhere meanwhile: a deduction in Leftovers, a meal
+/// logged by hand, another run's answer. Quiet and retryable like any run
+/// that lost its row ([PhotoOutcomeKind.inFlight]: the next scan finds the
+/// photo settled), but nothing is left to wait for.
+const String settledElsewhereReason = 'settled_elsewhere';
+
 /// The Glasses check card's outcome (glasses_check.dart) for [o], or null
 /// for a verdict that is not this photo's own: already logged, being
 /// analyzed by another run, a deliberate duplicate of minutes ago.
@@ -260,7 +267,9 @@ String? glassesCheckOutcome(PhotoOutcome o) => switch (o.kind) {
 /// every photo shares (the daily quota, a rejected key, a blocked region,
 /// an empty balance, a dietary profile too long for the own server, a
 /// missing key or server address): no catch-up runs while one holds, so a
-/// Retry could do nothing, and Settings says why.
+/// Retry could do nothing, and Settings says why. And a photo whose run
+/// lost its row to a verdict reached elsewhere ([settledElsewhereReason]):
+/// Leftovers deducted it, say, while the scan was analyzing it.
 ScanVerdict scanVerdictOf(PhotoOutcome o) => switch (o.kind) {
       PhotoOutcomeKind.saved ||
       PhotoOutcomeKind.leftoverApplied =>
@@ -268,7 +277,9 @@ ScanVerdict scanVerdictOf(PhotoOutcome o) => switch (o.kind) {
       PhotoOutcomeKind.skipped => o.reason == glassesExcludedReason
           ? ScanVerdict.none
           : ScanVerdict.checked,
-      PhotoOutcomeKind.inFlight => ScanVerdict.waiting,
+      PhotoOutcomeKind.inFlight => o.reason == settledElsewhereReason
+          ? ScanVerdict.none
+          : ScanVerdict.waiting,
       PhotoOutcomeKind.failed when !o.retryable => ScanVerdict.checked,
       PhotoOutcomeKind.failed =>
         o.reason == null && couldNotBeHad(o.errorKind)
@@ -1871,16 +1882,23 @@ class PhotoPipeline {
   /// nothing ever logged it. A deliberate run therefore settles the verdict
   /// it holds ONCE more under a fresh deliberate reservation — no second
   /// upload. Automatic runs stay quiet and retryable: if the row was only
-  /// released, the next scan re-offers the photo.
+  /// released, the next scan re-offers the photo. One whose row already
+  /// holds a verdict (Leftovers took the photo for its deduction, h1212
+  /// race-1) leaves nothing waiting on Today's row
+  /// ([settledElsewhereReason]).
   Future<PhotoOutcome> _afterLost(
       IntakePhoto photo, String hash, _HeldVerdict? verdict,
       {required bool retried}) async {
-    if (!photo.deliberate) return _inFlight;
     final IngestionStatus? status;
     try {
       status = (await dao.photoStatus(hash))?.status;
     } catch (_) {
       return _inFlight;
+    }
+    if (!photo.deliberate) {
+      return status == null || status == IngestionStatus.processing
+          ? _inFlight
+          : _settledElsewhere;
     }
     if (status == IngestionStatus.saved) return _alreadyTracked;
     if (status == IngestionStatus.processing || verdict == null) {
@@ -1919,6 +1937,13 @@ class PhotoPipeline {
   static const _inFlight = PhotoOutcome(PhotoOutcomeKind.inFlight,
       'This photo is still being analyzed — check back in a moment.',
       retryable: true);
+
+  /// [_inFlight] for an automatic run that lost its row to a verdict
+  /// reached elsewhere ([settledElsewhereReason]).
+  static const _settledElsewhere = PhotoOutcome(PhotoOutcomeKind.inFlight,
+      'This photo is still being analyzed — check back in a moment.',
+      retryable: true,
+      reason: settledElsewhereReason);
 
   /// An automatic photo met while the app is in the background
   /// ([backgrounded]): released untouched, offered again by the next open

@@ -22,6 +22,7 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/data/db.dart' show openAppDatabase;
 import 'package:calorie_tracker/data/meals_dao_impl.dart' show SqfliteMealsDao;
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
+import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
 import 'package:calorie_tracker/ui/services.dart' show UiServices;
@@ -135,6 +136,9 @@ void main() {
   late List<PhotoOutcome> scanSaid;
   late _CountedLeftovers leftovers;
 
+  /// Today's "Checking photos" row, as the scan reports to it (di.dart).
+  late PhotoScanStatus scanRow;
+
   /// The DAO's clock: the ledger's ownership stamps and their age.
   DateTime Function() daoClock = DateTime.now;
 
@@ -153,15 +157,17 @@ void main() {
     scanModel = Completer<void>();
     scanSaid = [];
     leftovers = _CountedLeftovers()..nextLeftover = Map.of(_leftoverReply);
+    scanRow = PhotoScanStatus();
     // The app's scan pipeline (di.dart), over the same database; its model
     // call is held open until [scanModel] completes. What it announces
-    // lands in [scanSaid].
+    // lands in [scanSaid], what Today's row hears in [scanRow].
     scan = PhotoPipeline(
         dao: dao,
         analyzer: FakeAnalyzer()
           ..nextPhotoOutcome = scanAnswer
           ..onAnalyze = (() => scanModel.future),
         notify: scanSaid.add,
+        scanReports: scanStatusReports(scanRow),
         hasher: (b) async => originalBytesMd5(b),
         thumbnailer: (_) async => null);
   }
@@ -259,11 +265,13 @@ void main() {
         "takes it, and the scan's answer ($answer) is dropped",
         (tester) async {
       await open(tester, scanAnswer: scanAnswer);
+      final catchUp = scanRow.begin(expected: ['lp1']);
       final out = startScan();
       await tester.pump();
       expect((await dao.photoStatus(_leftoverHash))?.status,
           IngestionStatus.processing,
           reason: 'premise: the scan holds the photo');
+      expect(scanRow.phase, PhotoScanPhase.checking);
       await pumpLeftovers(tester);
       await pickToConfirm(tester);
       expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
@@ -281,6 +289,11 @@ void main() {
               'next scan, which finds it settled');
       expect(scanSaid, isEmpty,
           reason: 'no "Meal logged" or second deduction for the photo');
+      catchUp.end();
+      expect(scanRow.waitingCount, 0,
+          reason: 'Today does not call the deducted photo "not checked '
+              'yet", with a Retry');
+      expect(scanRow.phase, PhotoScanPhase.idle);
       expect(await lunchKcal(), 665, reason: "the user's deduction stands");
       expect(await dayTotal(), 665);
       expect(await photoMeals(), isEmpty);
