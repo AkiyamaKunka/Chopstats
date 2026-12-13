@@ -1157,5 +1157,7 @@
   "editorRemoveItemNamed": "移除「{item}」",
   "editorRemoveItemNth": "移除第 {n} 项食物",
   "editorItemFieldNamed": "{label}，「{item}」的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}",
-  "editorItemFieldNth": "{label}，第 {n} 项食物的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}"
+  "editorItemFieldNth": "{label}，第 {n} 项食物的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}",
+  "assistWhyRange": "公布的是热量范围，不是单个数值，无法直接采用。你可以自己输入热量。",
+  "assistAcceptNothing": "这些公布的数值无法用于这一餐，所以没有改动。"
 }

@@ -4382,4 +4382,12 @@ class AppLocalizationsEn extends AppLocalizations {
     });
     return '$label, $_temp0 for item $n';
   }
+
+  @override
+  String get assistWhyRange =>
+      'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.';
+
+  @override
+  String get assistAcceptNothing =>
+      'These published numbers can\'t be used on this meal, so nothing was changed.';
 }

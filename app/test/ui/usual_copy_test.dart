@@ -229,8 +229,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// screen reader calls an item row's Remove and number fields, by the
 /// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
 /// editorItemFieldNamed, editorItemFieldNth), less the one it left unused
-/// (editorRemoveItemTooltip, the same 'Remove item' in every row).
-const _keyCount = 1040;
+/// (editorRemoveItemTooltip, the same 'Remove item' in every row); and the
+/// assist lane's 2 (2026-12-12): the restaurant source card's line under a
+/// suggestion published only as a range (assistWhyRange), and what Edit
+/// meal says when Use published numbers wrote nothing
+/// (assistAcceptNothing).
+const _keyCount = 1042;
 
 Directory _appRoot() {
   var dir = Directory.current;

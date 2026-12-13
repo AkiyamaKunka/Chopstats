@@ -6363,6 +6363,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for item {n}'**
   String editorItemFieldNth(String label, String field, int n);
+
+  /// Source card line under a restaurant suggestion whose covered items publish only a calorie range, no single value: 'Use published numbers' is not offered, since there is nothing to use as is. Shown in place of the reason's own line. Never picks or averages a number from the range.
+  ///
+  /// In en, this message translates to:
+  /// **'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.'**
+  String get assistWhyRange;
+
+  /// Meal editor snackbar when 'Use published numbers' wrote nothing (the stored meal's suggestion could not be used, or the write failed). The form then shows the meal as stored.
+  ///
+  /// In en, this message translates to:
+  /// **'These published numbers can\'t be used on this meal, so nothing was changed.'**
+  String get assistAcceptNothing;
 }
 
 class _AppLocalizationsDelegate

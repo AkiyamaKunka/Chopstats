@@ -1781,6 +1781,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     await _refreshBasis();
     if (!mounted) return;
+    if (result.status == AssistActionStatus.nothing &&
+        action == AssistUserAction.acceptSuggestion) {
+      // Never a silent no-op: the button shows only where accepting
+      // writes (AssistView.canAccept), so a write that failed, or a block
+      // the stored meal no longer has. The form shows the meal as stored.
+      _say(l.assistAcceptNothing, key: const Key('assistAcceptNothingSnack'));
+    }
     if (result.status == AssistActionStatus.done) {
       if (action == AssistUserAction.notFromRestaurant) {
         _say(l.assistNotRestaurantDone, key: const Key('assistDoneSnack'));

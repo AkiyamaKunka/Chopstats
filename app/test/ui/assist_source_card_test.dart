@@ -1066,4 +1066,154 @@ void main() {
       expect(find.text('No chain matches.'), findsOneWidget);
     });
   });
+
+  // Hunt r2assist-1: 'Use published numbers' was offered on suggestions
+  // accepting writes nothing for (a published range alone, a leftover
+  // deduction since), and the tap did nothing and said nothing.
+  group('a suggestion accepting cannot write (hunt r2assist-1)', () {
+    const rangeEn =
+        'Published as a range, not one number, so there is nothing to use '
+        'as is. You can type the calories yourself.';
+    const rangeZh = '公布的是热量范围，不是单个数值，无法直接采用。你可以自己输入热量。';
+
+    test('AssistView.canAccept is the write\'s own rule; a range says why in '
+        'place of its reason and asks nothing; a leftover since is stale', () {
+      expect(AssistView.of(suggestedBigMac()).canAccept, isTrue);
+      expect(AssistView.of(suggestedSharedBigMac()).canAccept, isTrue);
+
+      for (final a in [suggestedBigMacRange(), suggestedBigMacMealRange()]) {
+        final v = AssistView.of(a);
+        final reason = v.reason;
+        expect(v.kind, AssistViewKind.suggested, reason: reason);
+        expect(v.canAccept, isFalse, reason: reason);
+        expect(acceptAssistSuggestion(a, now: assistFixtureNow), isNull);
+        // A combo asks first; with nothing to use there is nothing to ask.
+        expect(v.acceptNeedsConfirm, isFalse, reason: reason);
+        expect(v.whyText(_en), rangeEn, reason: reason);
+        expect(v.whyText(_zh), rangeZh, reason: reason);
+      }
+      expect(
+        AssistView.of(suggestedBigMacMealRange()).reason,
+        AssistReason.combo,
+      );
+      // The chip shows what was published, a range as designed.
+      expect(
+        AssistView.of(suggestedBigMacRange()).chipText(_en),
+        "McDonald's publishes 540–620 kcal — tap to review",
+      );
+      expect(
+        AssistView.of(suggestedBigMacRange()).chipText(_zh),
+        '麦当劳 公布为 540–620 千卡 — 点按查看',
+      );
+
+      final eaten = suggestedBigMacThenLeftover();
+      expect(
+        assistStampValid(eaten),
+        isTrue,
+        reason: 'the Big Mac is as stamped',
+      );
+      final stale = AssistView.of(eaten);
+      expect(stale.kind, AssistViewKind.suggestedStale);
+      expect(stale.canAccept, isFalse);
+      expect(stale.showsChip, isFalse);
+      expect(stale.chipText(_en), isNull);
+      expect(stale.whyText(_en), isNull);
+      expect(stale.hasSource, isTrue);
+      expect(stale.items.single.calories, 590);
+
+      // An imported block naming a chain outside the table: shown, with
+      // nothing to accept.
+      final foreign = suggestedBigMac();
+      (foreign['assist'] as Map)['chain_key'] = 'joes_diner';
+      expect(AssistView.of(foreign).kind, AssistViewKind.suggested);
+      expect(AssistView.of(foreign).canAccept, isFalse);
+      // Anything but a suggestion: never.
+      for (final a in [
+        appliedBigMac(),
+        editedFirstItem(suggestedBigMac(), 600),
+        contextOnlyBigMac(),
+        bigMacAnalysis(),
+      ]) {
+        expect(AssistView.of(a).canAccept, isFalse);
+      }
+    });
+
+    testWidgets('a range alone: no Use published numbers, a line says why '
+        '(en, zh), and the card can still be answered', (tester) async {
+      for (final (lang, why) in [('en', rangeEn), ('zh', rangeZh)]) {
+        for (final a in [suggestedBigMacRange(), suggestedBigMacMealRange()]) {
+          await tester.pumpWidget(
+            _app(
+              AssistSourceCard(
+                view: AssistView.of(a),
+                onAccept: () {},
+                onWrongRestaurant: () {},
+                onNotRestaurant: () {},
+              ),
+              lang: lang,
+            ),
+          );
+          final reason = '$lang ${(a['assist'] as Map)['reason']}';
+          expect(
+            find.byKey(const Key('assistUsePublished')),
+            findsNothing,
+            reason: reason,
+          );
+          expect(find.byKey(const Key('assistWhy')), findsOneWidget);
+          expect(find.text(why), findsOneWidget, reason: reason);
+          expect(
+            find.byKey(const Key('assistWrongRestaurant')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const Key('assistNotRestaurant')), findsOneWidget);
+        }
+      }
+      // A suggestion accepting can write keeps the button.
+      await tester.pumpWidget(
+        _app(
+          AssistSourceCard(
+            view: AssistView.of(suggestedBigMac()),
+            onAccept: () {},
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
+    });
+
+    testWidgets('a leftover deduction since: the stale line and Look up, no '
+        'Use published numbers', (tester) async {
+      await tester.pumpWidget(
+        _app(
+          AssistSourceCard(
+            view: AssistView.of(suggestedBigMacThenLeftover()),
+            onAccept: () {},
+            onWrongRestaurant: () {},
+            onLookUp: () {},
+          ),
+        ),
+      );
+      expect(
+        find.text('This meal was changed after this suggestion.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('assistUsePublished')), findsNothing);
+      expect(find.byKey(const Key('assistWrongRestaurant')), findsNothing);
+      expect(find.byKey(const Key('assistLookUp')), findsOneWidget);
+    });
+
+    testWidgets('the meal card: no chip once a leftover deduction made the '
+        'suggestion stale; a range keeps its chip', (tester) async {
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(suggestedBigMacThenLeftover()))),
+      );
+      expect(find.byKey(const Key('assistChip')), findsNothing);
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(suggestedBigMacRange()))),
+      );
+      expect(
+        find.text("McDonald's publishes 540–620 kcal — tap to review"),
+        findsOneWidget,
+      );
+    });
+  });
 }

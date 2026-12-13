@@ -35,10 +35,12 @@ enum AssistViewKind {
   /// no revert.
   appliedStale,
 
-  /// A one-tap suggestion the meal can still take.
+  /// A one-tap suggestion the meal can still take (where it has a single
+  /// number to use: [AssistView.canAccept]).
   suggested,
 
-  /// A suggestion made for numbers the meal no longer has.
+  /// A suggestion made for numbers the meal no longer has, or on a meal a
+  /// leftover deduction changed since.
   suggestedStale,
 
   /// A lookup that found nothing usable (context_only, not_published,
@@ -135,6 +137,7 @@ final class AssistView {
     this.notes = '',
     this.evidence,
     this.reason = '',
+    this.canAccept = false,
   });
 
   static const AssistView none = AssistView._(kind: AssistViewKind.none);
@@ -180,15 +183,25 @@ final class AssistView {
   /// kept the numbers from being used by themselves (AssistReason), or ''.
   final String reason;
 
+  /// 'Use published numbers' can write this suggestion: the rule the write
+  /// itself reads ([assistSuggestionUsable]) — a covered item publishes a
+  /// single calorie value, the chain is in the app's table, and no
+  /// leftover deduction stands. Only a [AssistViewKind.suggested] view
+  /// can; elsewhere the button would do nothing.
+  final bool canAccept;
+
   /// The place step named the chain at the photo's spot (evidence location
   /// or location_confirmed): only then can 'Correct' teach the spot.
   bool get namedByPlace =>
       evidence == AssistEvidenceKind.location ||
       evidence == AssistEvidenceKind.locationConfirmed;
 
-  /// 'Use published numbers' asks first ([assistConfirmReasons]).
+  /// 'Use published numbers' asks first ([assistConfirmReasons]), where it
+  /// is offered at all ([canAccept]).
   bool get acceptNeedsConfirm =>
-      kind == AssistViewKind.suggested && assistConfirmReasons.contains(reason);
+      kind == AssistViewKind.suggested &&
+      canAccept &&
+      assistConfirmReasons.contains(reason);
 
   /// The meal card shows a chip (design R7b: only while the stamps still
   /// hold).
@@ -222,8 +235,11 @@ final class AssistView {
         assistStampValid(analysis)
             ? AssistViewKind.applied
             : AssistViewKind.appliedStale,
+      // A leftover deduction since counts what was eaten, which published
+      // whole-serving numbers would wipe: the suggestion is stale (no
+      // chip), even where the covered items' numbers are as stamped.
       AssistStatus.suggested =>
-        assistStampValid(analysis)
+        assistStampValid(analysis) && analysis['leftover'] is! Map
             ? AssistViewKind.suggested
             : AssistViewKind.suggestedStale,
       AssistStatus.contextOnly ||
@@ -298,6 +314,8 @@ final class AssistView {
       notes: sanitizeAssistText(notes, kAssistNotesMax),
       evidence: AssistEvidenceKind.fromWire(block['evidence']),
       reason: reason is String && _reasonRe.hasMatch(reason) ? reason : '',
+      canAccept:
+          kind == AssistViewKind.suggested && assistSuggestionUsable(analysis),
     );
   }
 
@@ -351,9 +369,16 @@ final class AssistView {
 
   /// Why a suggestion was not used by itself, in a line the user can act
   /// on, or null for a reason with nothing to add (the grounding line and
-  /// the source already say the rest).
+  /// the source already say the rest). Covered items that publish only a
+  /// range leave no number to use, whatever the reason: that comes first,
+  /// with no number picked from the range.
   String? whyText(AppLocalizations l) {
     if (kind != AssistViewKind.suggested) return null;
+    if (!canAccept &&
+        items.isNotEmpty &&
+        items.every((i) => i.calories == null && i.caloriesRange != null)) {
+      return l.assistWhyRange;
+    }
     return switch (reason) {
       AssistReason.portionNotWhole => l.assistWhyPortion,
       AssistReason.sizeAmbiguous => l.assistWhySize,
