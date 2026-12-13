@@ -3889,4 +3889,13 @@ class AppLocalizationsZh extends AppLocalizations {
     });
     return '$label，第 $n 项食物的$_temp0';
   }
+
+  @override
+  String get errProfileTooLong =>
+      '你的饮食偏好太长，你的服务器不接受：请在「设置 › 饮食偏好」里缩短后，再重试这张照片。';
+
+  @override
+  String autoScanPausedProfile(String time) {
+    return '监控相册已暂停：你的饮食偏好太长，你的服务器不接受。照片都会保留 —— 在「设置 › 饮食偏好」里缩短后，在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+  }
 }

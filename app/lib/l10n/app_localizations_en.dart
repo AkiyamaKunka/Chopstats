@@ -4386,4 +4386,13 @@ class AppLocalizationsEn extends AppLocalizations {
     });
     return '$label, $_temp0 for item $n';
   }
+
+  @override
+  String get errProfileTooLong =>
+      'Your dietary profile is too long for your server: shorten it in Settings › Dietary Profile, then retry the photo.';
+
+  @override
+  String autoScanPausedProfile(String time) {
+    return 'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: $time).';
+  }
 }
