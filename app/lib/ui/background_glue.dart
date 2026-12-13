@@ -313,7 +313,15 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
 
 /// The pipeline's view of [AppSettings]' automatic-analysis latch — one
 /// adapter for the foreground pipeline (di.dart) and the background run.
-AutoScanLatch autoScanLatchFor(AppSettings settings) => AutoScanLatch(
+///
+/// [rereadProfile]: the background run, whose [AppSettings] is another
+/// isolate's snapshot — its refresh before each automatic photo re-reads
+/// the dietary profile with the pause, so a profile shortened in the open
+/// app during the run is what that photo carries
+/// ([AppSettings.reloadAnalysisBlock]). Never for the app's own engine.
+AutoScanLatch autoScanLatchFor(AppSettings settings,
+        {bool rereadProfile = false}) =>
+    AutoScanLatch(
       blockedKind: () => switch (settings.analysisBlockedKind) {
         'rejectedKey' => AnalysisErrorKind.rejectedKey,
         'regionBlocked' => AnalysisErrorKind.regionBlocked,
@@ -325,7 +333,8 @@ AutoScanLatch autoScanLatchFor(AppSettings settings) => AutoScanLatch(
       block: (kind, revision) =>
           settings.blockAutomaticAnalysis(kind.name, revision: revision),
       clear: settings.clearAnalysisBlock,
-      refresh: settings.reloadAnalysisBlock,
+      refresh: () =>
+          settings.reloadAnalysisBlock(dietaryProfile: rereadProfile),
     );
 
 /// The pipeline's view of the AI consent at the send (photo_pipeline.dart
@@ -1133,7 +1142,9 @@ Future<bool> _runAfterLaunch({
           // (RunInFlight.abandon).
           analyzer:
               createMultiProviderAnalyzer(settings, client: inFlight.traffic),
-          latch: autoScanLatchFor(settings),
+          // The profile re-read with the pause before each photo: the open
+          // app may have shortened it since this run loaded its settings.
+          latch: autoScanLatchFor(settings, rereadProfile: true),
           // The AI consent at each send, re-read from disk: the open app
           // may have stopped sharing since this run loaded its settings.
           sendGate: aiSendGateFor(settings, rereadFromDisk: true),

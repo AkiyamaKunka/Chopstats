@@ -4,6 +4,7 @@
 // the credentials work must lift it (second adversarial review of the
 // latch, 2026-10-12).
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -534,6 +535,81 @@ void main() {
       expect(next.dietaryProfile, 'x' * 10);
       expect(next.analysisBlockedKind, isNull);
       expect(next.canAutoAnalyze, isTrue);
+    });
+
+    test('a background run already going when the open app shortens the '
+        'profile sends the new text with its next photo', () async {
+      // Review of C22, path B: the run's settings are another isolate's
+      // snapshot. Its latch refresh re-read the pause the edit lifted, not
+      // the profile, so the next photo carried the old text again, re-armed
+      // the pause for 24 h and ended with the card asking for the edit the
+      // user had just made.
+      final server = _ProfileServer(maxProfile: 10);
+      final keys = _MemKeys();
+      final fg = await _onServer('x' * 11, keys: keys);
+      SharedPreferences.resetStatic(); // the background run: its own cache
+      final bg = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: keys);
+      final dao = FakeDao();
+      // Production wiring (runHeadlessBackfill's latch).
+      final pipeline = PhotoPipeline(
+          dao: dao,
+          analyzer: server.analyzer(bg),
+          latch: autoScanLatchFor(bg, rereadProfile: true));
+
+      final first = await pipeline.process(_auto(1));
+      expect(first.errorKind, AnalysisErrorKind.profileTooLong);
+      expect(bg.analysisBlockedKind, 'profileTooLong');
+
+      // The user shortens it in the open app while the run goes on.
+      await createSettingsStore(fg).update(dietaryProfile: 'x' * 10);
+      final second = await pipeline.process(_auto(2));
+      expect(server.uploads, ['x' * 11, 'x' * 10],
+          reason: 'was the old text twice');
+      expect(second.kind, PhotoOutcomeKind.saved);
+      expect(dao.meals, hasLength(1));
+      expect(bg.analysisBlockedKind, isNull);
+
+      SharedPreferences.resetStatic(); // the open app's next resume
+      final after = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: keys);
+      expect(after.dietaryProfile, 'x' * 10);
+      expect(after.analysisBlockedKind, isNull,
+          reason: 'was paused for 24 h against the shortened profile');
+      expect(after.canAutoAnalyze, isTrue);
+    });
+
+    test('only the background run re-reads the profile: in the open app a '
+        "refresh that overlaps a keystroke's save keeps the new text",
+        () async {
+      final s = await _onServer('x' * 11);
+      // The open app's latch (di.dart): a refresh already reading the
+      // store when the profile page saves a keystroke.
+      final refresh = autoScanLatchFor(s).refresh!();
+      await s.setDietaryProfile('x' * 10);
+      await refresh;
+      expect(s.dietaryProfile, 'x' * 10);
+
+      // Why: the same overlap with the re-read on reads the older text
+      // back. The background run never writes the profile; the app does.
+      final reread = autoScanLatchFor(s, rereadProfile: true).refresh!();
+      await s.setDietaryProfile('x' * 9);
+      await reread;
+      expect(s.dietaryProfile, 'x' * 10,
+          reason: "the store's older copy, read back over the save");
+
+      // The wiring: the background run asks for the re-read, the adapter
+      // passes it on, and nothing else does.
+      final glue = File('lib/ui/background_glue.dart').readAsStringSync();
+      expect(
+          'latch: autoScanLatchFor(settings, rereadProfile: true),'
+              .allMatches(glue),
+          hasLength(1));
+      expect(
+          glue,
+          contains(
+              'settings.reloadAnalysisBlock(dietaryProfile: rereadProfile)'));
+      expect('rereadProfile: true'.allMatches(glue), hasLength(1));
     });
   });
 

@@ -2137,7 +2137,12 @@ class AppSettings extends ChangeNotifier {
 
   /// The dietary profile was edited: lift a pause the own server's refusal
   /// of it armed ('profileTooLong'), as a key edit lifts a rejected key's —
-  /// the next automatic photo is the test of the new text. Only that kind:
+  /// the next automatic photo is the test of the new text, in either
+  /// engine (a background run re-reads the profile before each photo:
+  /// [reloadAnalysisBlock]). A photo already at the server with the old
+  /// text can still come back refused after the edit and arm the pause
+  /// again for its 24 h: the edit bumps no revision, since a stale arm
+  /// keeps that photo as failed instead of holding it. Only that kind:
   /// a profile says nothing about a key, a region or a balance. Read from
   /// disk: the background engine may have armed it since this isolate
   /// last looked. Only the own server refuses a profile, and a provider
@@ -2165,10 +2170,23 @@ class AppSettings extends ChangeNotifier {
   /// Re-read the latch from disk: the background engine (another isolate,
   /// its own preferences cache) may have armed or cleared it since this
   /// one loaded. Called before the resume catch-up.
-  Future<void> reloadAnalysisBlock() async {
+  ///
+  /// [dietaryProfile]: re-read the profile too — the background run's
+  /// latch, before each automatic photo (autoScanLatchFor). That run keeps
+  /// the profile it loaded; once an edit in the open app lifted the
+  /// 'profileTooLong' pause, its next photo carried the old text again
+  /// and re-armed the pause against the shortened profile (review of r171
+  /// C22). Never for the open app: its copy is the one its profile page
+  /// writes, and a reload that overlaps a keystroke's write can read the
+  /// older text back.
+  Future<void> reloadAnalysisBlock({bool dietaryProfile = false}) async {
     final before = (_analysisBlockedUntil, _analysisBlockedKind);
     await _prefs.reload();
     _readAnalysisBlock();
+    if (dietaryProfile) {
+      final profile = (_prefs.getString(_kDietaryProfile) ?? '').trim();
+      _dietaryProfile = profile.isEmpty ? null : profile;
+    }
     if ((_analysisBlockedUntil, _analysisBlockedKind) != before) {
       notifyListeners();
     }
