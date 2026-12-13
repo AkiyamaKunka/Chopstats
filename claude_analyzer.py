@@ -1359,7 +1359,8 @@ def _attempt_glm_vision(
             # /proc/<pid>/cmdline), as with the key above: it holds the
             # dietary profile and the recent meals, or a leftover's
             # original meal (review 2026-11-12). The stream and text runs
-            # do the same.
+            # do the same. As text, so with each lone surrogate as U+FFFD
+            # (_utf8_safe), as the text run's.
             cmd = [
                 cli, "-p",
                 "--output-format", "json",
@@ -1377,9 +1378,10 @@ def _attempt_glm_vision(
             _append_model_and_extra_flags(cmd, "glm")
             proc = subprocess.run(
                 cmd,
-                input=(f"Use the zai vision tool to analyze the image file "
-                       f"at {tmp_path}, then answer.\n\n"
-                       f"{prompt or FOOD_DETECTION_PROMPT}"),
+                input=_utf8_safe(
+                    f"Use the zai vision tool to analyze the image file "
+                    f"at {tmp_path}, then answer.\n\n"
+                    f"{prompt or FOOD_DETECTION_PROMPT}"),
                 capture_output=True,
                 text=True,
                 timeout=_timeout_seconds(),
@@ -1760,9 +1762,10 @@ def _utf8_safe(text: str) -> str:
     """[text] with each lone surrogate as U+FFFD, the character a UTF-8
     reader puts for what it cannot read; all else as it is. The app's
     jsonEncode writes one for a string cut inside an emoji. subprocess
-    encodes stdin text as strict UTF-8, so the text request failed after
-    its CLI had started, with retry: false (2026-12-12); the photo path's
-    stdin is JSON, which escapes it."""
+    encodes stdin text as strict UTF-8, so the text request, and a GLM
+    photo or leftover, failed after its CLI had started, with retry:
+    false (2026-12-12); the stream run's stdin is JSON, which escapes
+    it."""
     return _SURROGATE_RE.sub("�", text)
 
 

@@ -1360,3 +1360,79 @@ def test_a_lone_surrogate_in_a_text_request_reaches_the_cli(client,
     assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
     assert resp.get_json()["result"] == {
         "heard": "Add a burger � and fries \U0001f35f"}
+
+
+# The GLM vision run writes its prompt to stdin as text too, since the
+# prompt left argv (C15): a lone surrogate in the dietary profile, in a
+# recent meal or in a leftover's original meal failed it the same way. On
+# the Claude backend the photo and leftover runs' stdin is JSON.
+
+def _glm_echoing_cli(tmp_path, monkeypatch):
+    """A stand-in CLI on the GLM backend. It reads its stdin as UTF-8,
+    strictly, so bytes that are not UTF-8 make it fail, and answers after
+    the vision tool's round trip (num_turns 2) with a photo or leftover
+    reply that holds {"heard": <its stdin>}."""
+    script = tmp_path / "claude"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "heard = sys.stdin.buffer.read().decode('utf-8')\n"
+        "reply = {'is_food': True, 'total_calories': 450,\n"
+        "         'leftover_fraction': 0.5, 'heard': heard}\n"
+        "print(json.dumps({'type': 'result', 'is_error': False,\n"
+        "                  'num_turns': 2,\n"
+        "                  'result': json.dumps(reply)}))\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("CLAUDE_ANALYZER_ENABLED", "1")
+    monkeypatch.setenv("CLAUDE_ANALYZER_BIN", str(script))
+    monkeypatch.setenv("GLM_PLAN_KEY", "test-plan-key")
+    # The vision server is an npm package that npx starts; the stand-in
+    # starts none.
+    monkeypatch.setattr(claude_analyzer, "_npx_path",
+                        lambda: "/usr/local/bin/npx")
+    for knob in ("CLAUDE_ANALYZER_EXTRA_FLAGS", "CLAUDE_ANALYZER_MODEL",
+                 "CLAUDE_ANALYZER_TIMEOUT_SECONDS",
+                 "CLAUDE_API_BUSY_WAIT_SECONDS"):
+        monkeypatch.delenv(knob, raising=False)
+
+
+# where the lone surrogate is -> (path, the reply's key, the request's
+# own fields, what the CLI hears in its place)
+_GLM_LONE_SURROGATE_REQUESTS = {
+    "profile": ("/api/analyze_photo", "analysis", {
+        "dietary_profile": "veg\ud800, no fries \U0001f35f"},
+        "veg�, no fries \U0001f35f"),
+    "recent meal": ("/api/analyze_photo", "analysis", {
+        "recent_meals": [{"time": "08:10",
+                          "meal_description": "Congee \ud83c",
+                          "total_calories": 300,
+                          "food_items": [{"name": "congee",
+                                          "estimated_calories": 300}]}]},
+        "Congee �"),
+    "leftover original": ("/api/analyze_leftover", "leftover", {
+        "original_analysis": json.dumps({
+            "meal_description": "Char siu rice \ud83c",
+            "total_calories": 640,
+            "food_items": [{"name": "rice", "estimated_calories": 300}]})},
+        "Char siu rice �"),
+}
+
+
+@pytest.mark.parametrize("where", sorted(_GLM_LONE_SURROGATE_REQUESTS))
+def test_a_lone_surrogate_reaches_the_glm_vision_run(client, monkeypatch,
+                                                     tmp_path, where):
+    """On the GLM backend too, each lone surrogate goes to the CLI as
+    U+FFFD and the rest of the text as it was sent: the request is
+    answered, not a 503 that says the analysis ran (retry false)."""
+    import base64 as b64
+    _glm_echoing_cli(tmp_path, monkeypatch)
+    path, key, fields, heard = _GLM_LONE_SURROGATE_REQUESTS[where]
+    raw = json.dumps({"image_b64": b64.b64encode(b"\xff\xd8\xffjpeg").decode(),
+                      "backend": "glm", **fields})
+    assert raw.isascii()  # escaped, as the app's jsonEncode writes it
+    resp = client.http.post(path, headers={"X-API-Key": "secret-key"},
+                            data=raw, content_type="application/json")
+    assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
+    body = resp.get_json()
+    assert body["analyzed_by"] == "glm"
+    assert heard in body[key]["heard"]
