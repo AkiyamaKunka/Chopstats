@@ -275,10 +275,16 @@ void _checkUse(
         reason: 'the mark Use wrote must vouch for the numbers it wrote',
       );
     }
-    delta[0] += o.mine.kcal - o.ai.kcal;
-    delta[1] += o.mine.p - o.ai.p;
-    delta[2] += o.mine.c - o.ai.c;
-    delta[3] += o.mine.f - o.ai.f;
+    // The totals move by what the row's numbers moved, each read as
+    // stored: the reply's totals count a quoted "12" as 12 (review of
+    // r2usual-1). A kcal-only Use moves no macro.
+    final held = oStoredNumbers(before);
+    delta[0] += o.mine.kcal - held.kcal;
+    if (!o.kcalOnly) {
+      delta[1] += o.mine.p - held.p;
+      delta[2] += o.mine.c - held.c;
+      delta[3] += o.mine.f - held.f;
+    }
   }
   for (final k in {...a.keys, ...applied.keys}) {
     if (k == 'food_items' || _totalKeys.contains(k)) continue;

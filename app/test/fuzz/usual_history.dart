@@ -144,13 +144,14 @@ ONumbers oStoredNumbers(Object? item) {
 
 /// The total a Use moves (spec §3.5): the stored [totalKey] when it is a
 /// number every reader takes, else — the reply left it out, or wrote no
-/// number there — the sum of the items' [itemKey] (r171 C41).
+/// number there — the sum of the items' [itemKey] (r171 C41), each read
+/// as stored ([oStored]: a quoted "90" is 90).
 num oUseTotal(Map analysis, String totalKey, String itemKey) {
   final v = analysis[totalKey];
   if (v is num && v.isFinite && v > -1e9 && v < 1e9) return v;
   num sum = 0;
   for (final it in oItems(analysis)) {
-    sum += oNum(it[itemKey]);
+    sum += oStored(it[itemKey]);
   }
   return sum;
 }

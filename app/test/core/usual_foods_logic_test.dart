@@ -1202,6 +1202,110 @@ void main() {
       });
     });
 
+    // Found in review of r2usual-1 (P1, option c: the Use write path). A
+    // reply that quoted an item's macros ("12") counts them in its numeric
+    // totals; offers and sums read them as 0. Use moved the totals by the
+    // whole numbers it wrote, so the macro totals doubled.
+    group('an item whose numbers the reply quoted', () {
+      const quoted = {'protein_g': '12', 'carbs_g': '50', 'fat_g': '14'};
+      Meal shot(num kcal) => meal(
+          2, [item('Oatmeal (~260 g)', kcal, extra: quoted)],
+          extra: const {
+            'total_protein_g': 12,
+            'total_carbs_g': 50,
+            'total_fat_g': 14,
+          });
+      List<Object?> totalsOf(Map<String, dynamic> a) => [
+            a['total_calories'],
+            a['total_protein_g'],
+            a['total_carbs_g'],
+            a['total_fat_g'],
+          ];
+
+      test('Use moves the totals by what the numbers moved, read as stored, '
+          'and so does its undo', () {
+        final m = shot(300);
+        final o = offer([learned(), m], m)!;
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(totalsOf(out), [350, 12, 50, 14],
+            reason: 'the totals counted the quoted macros already');
+        final it = (out['food_items'] as List).single as Map;
+        expect([
+          it['estimated_calories'],
+          it['protein_g'],
+          it['carbs_g'],
+          it['fat_g'],
+        ], [350, 12, 50, 14]);
+        expect(usualMarkValid(it, at), isTrue);
+        final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+        expect(revertUsualOffer(out, undo), m.analysis);
+        // The totals moved since: the undo moves them back by the same
+        // reading, so the macro totals stay.
+        final back = revertUsualOffer({...out, 'total_calories': 400}, undo)!;
+        expect(totalsOf(back), [350, 12, 50, 14]);
+        expect((back['food_items'] as List).single,
+            (m.analysis['food_items'] as List).single);
+      });
+
+      test('a kcal-only Use leaves the quoted macros and their totals', () {
+        final m = shot(300);
+        final o = offer(
+            [learned(it: mine('Oatmeal (~250 g)', [350, 0, 0, 0])), m], m)!;
+        expect(o.items.single.kcalOnly, isTrue);
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(totalsOf(out), [350, 12, 50, 14]);
+        final it = (out['food_items'] as List).single as Map;
+        expect([it['protein_g'], it['carbs_g'], it['fat_g']],
+            ['12', '50', '14']);
+        final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+        expect(totalsOf(revertUsualOffer({...out, 'total_calories': 400}, undo)!),
+            [350, 12, 50, 14]);
+      });
+
+      test('a total the reply left out moves from its items\' sum, a quoted '
+          'number read as stored', () {
+        // No totals at all. The fried rice's macros are quoted, and so is
+        // the iced tea's kcal (offered nothing). Use: fried rice 700 → 450.
+        final m = Meal(
+            id: 2,
+            date: today,
+            time: '07:40 AM',
+            timestamp: '${today}T07:40:00.000',
+            source: MealSource.appPhoto,
+            analysis: {
+              ...photo().analysis,
+              'food_items': [
+                item('Fried rice', 700,
+                    extra: const {
+                      'protein_g': '14',
+                      'carbs_g': '90',
+                      'fat_g': '28',
+                    }),
+                item('Iced tea', 0,
+                    p: 0, c: 0, f: 0, extra: const {'estimated_calories': '90'}),
+              ],
+            }..removeWhere((k, _) => k.startsWith('total_')));
+        final o = offer(
+            [learned(it: mine('Fried rice', [450, 12, 60, 16])), m], m)!;
+        expect([for (final i in o.items) i.index], [0]);
+        expect((o.beforeKcal, o.afterKcal), (790, 540));
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(totalsOf(out), [540, 12, 60, 16]);
+        final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+        expect(revertUsualOffer(out, undo), m.analysis);
+      });
+
+      test('a macro-only offer the quoted numbers made still leaves the '
+          'totals as they were', () {
+        final m = shot(350);
+        final o = offer([learned(), m], m)!;
+        expect(o.items.single.macroOnly, isTrue,
+            reason: 'offers read "12" as 0 until the owner decides P1');
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(totalsOf(out), [350, 12, 50, 14]);
+      });
+    });
+
     // RC 1.6.0 (gate): Use on the oatmeal, then a lookup applied to the
     // Big Mac of the same meal, then the Use's Undo. Moving the totals
     // under the lookup's stamp took away its Undo and "Use AI estimate"

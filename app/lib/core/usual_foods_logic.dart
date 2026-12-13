@@ -324,9 +324,10 @@ bool _finiteNum(Object? v) => v is num && v.isFinite;
 /// Calories and the three macros (g), in that order.
 typedef UsualNumbers = ({num kcal, num p, num c, num f});
 
-/// The item's four numbers as sums, marks, records, offers and Use read
-/// them (safeNumber): a numeric string ("350") reads 0. Edit meal and a
-/// re-log of a template read such a string as its number ([_storedNum]).
+/// The item's four numbers as sums, marks, records and offers read them,
+/// and as Use checks them (safeNumber): a numeric string ("350") reads 0.
+/// The totals Use writes, Edit meal and a re-log read such a string as
+/// its number ([_storedNum]).
 UsualNumbers usualItemNumbers(Object? item) {
   final m = item is Map ? item : const {};
   return (
@@ -943,7 +944,7 @@ final class UsualOffer {
   final List<UsualOfferItem> items;
 
   /// total_calories now; for a meal whose reply left it out (or wrote no
-  /// number there), its items' kcal sum.
+  /// number there), its items' kcal sum, a quoted "90" read as 90.
   final num beforeKcal;
 
   /// The total Use writes: [beforeKcal] plus every item's kcal delta,
@@ -953,15 +954,16 @@ final class UsualOffer {
 
 /// [analysis]'s total for one of the four numbers ([totalKey], with the
 /// item key [itemKey] it sums), as Use moves it: the stored total, or for
-/// a total the reply left out (or that is no number) its items' sum. Moved
-/// from 0, a Use wrote −250 kcal on a meal whose one item read 450 (r171
-/// C41).
+/// a total the reply left out (or that is no number) its items' sum, each
+/// read as stored ([_storedNum]: a quoted "90" is 90, as Edit meal reads
+/// it). Moved from 0, a Use wrote −250 kcal on a meal whose one item read
+/// 450 (r171 C41).
 num _totalOf(Map analysis, String totalKey, String itemKey) {
   final total = safeNumberOr(analysis[totalKey], null);
   if (total != null) return total;
   num sum = 0;
   for (final item in safeFoodItems(analysis)) {
-    sum += safeNumber(item[itemKey]);
+    sum += _storedNum(item[itemKey]);
   }
   return sum;
 }
@@ -1139,10 +1141,13 @@ void _moveTotals(
 /// qty: 1}`, keeping an existing `ai_name`; for a kcal-only record only
 /// kcal changes and no `set` is written (the AI's macros are not the
 /// user's): `user` is then `{qty: 1, ai_name}`, or none without an old
-/// name. The totals move by the delta ([_moveTotals]: a missing one from
-/// its items' sum, never below 0). Names, the description and every
-/// other key stay. Null — write nothing — on a meal with a leftover
-/// block, or unless every offered item still holds the AI numbers shown.
+/// name. The totals move by what the items' numbers moved, each read as
+/// stored ([_storedNum]: the reply's totals count a quoted "12" as 12,
+/// so writing 12 over it moves nothing); a missing total moves from its
+/// items' sum, and none goes below 0 ([_moveTotals]). Names, the
+/// description and every other key stay. Null — write nothing — on a
+/// meal with a leftover block, or unless every offered item still holds
+/// the AI numbers shown.
 Map<String, dynamic>? applyUsualOffer(
     Map<String, dynamic> analysis, UsualOffer offer,
     {required DateTime now}) {
@@ -1160,6 +1165,7 @@ Map<String, dynamic>? applyUsualOffer(
     final item = items[positions[it.index]] as Map<String, dynamic>;
     final cur = usualItemNumbers(item);
     if (cur != it.ai) return null;
+    final was = _storedItemNumbers(item);
     final written = it.kcalOnly
         ? (kcal: it.mine.kcal, p: cur.p, c: cur.c, f: cur.f)
         : it.mine;
@@ -1190,10 +1196,11 @@ Map<String, dynamic>? applyUsualOffer(
         if (keepName) 'ai_name': aiName,
       };
     }
-    delta[0] += written.kcal - cur.kcal;
-    delta[1] += written.p - cur.p;
-    delta[2] += written.c - cur.c;
-    delta[3] += written.f - cur.f;
+    final moved = _storedItemNumbers(item);
+    delta[0] += moved.kcal - was.kcal;
+    delta[1] += moved.p - was.p;
+    delta[2] += moved.c - was.c;
+    delta[3] += moved.f - was.f;
   }
   final out = _copyMap(analysis)..['food_items'] = items;
   _moveTotals(out, analysis, delta);
@@ -1236,7 +1243,7 @@ bool _deepEq(Object? a, Object? b) {
 /// and the mark Use wrote. The items get their previous numbers and
 /// previous `user` (or none) back; the totals get their previous values
 /// back while they still read what Use wrote, else they move back by the
-/// delta.
+/// delta, read as Use read it ([_storedNum]).
 ///
 /// Null too when the revert would break a restaurant lookup's stamp that
 /// holds now (assistStampValid): a lookup applied after the Use stamped
@@ -1267,8 +1274,9 @@ Map<String, dynamic>? revertUsualOffer(
       return null;
     }
     final prev = beforeItems[i];
-    final a = usualItemNumbers(wrote);
-    final b = usualItemNumbers(prev);
+    // Read as Use read them to move the totals ([_storedNum]).
+    final a = _storedItemNumbers(wrote);
+    final b = _storedItemNumbers(prev);
     delta[0] += b.kcal - a.kcal;
     delta[1] += b.p - a.p;
     delta[2] += b.c - a.c;
@@ -1581,17 +1589,19 @@ Map<String, dynamic> _ownMark(Map user) {
   };
 }
 
-/// A template's stored number as Edit meal loads it (meal_edit_logic.dart
-/// _storedNumber): a number, or a string that is wholly one (the
-/// analyzers store a model's reply as it came, so "350" is a real stored
-/// shape, and the meal card shows it), within safeNumber's bounds; else 0.
+/// A stored number as Edit meal loads it (meal_edit_logic.dart
+/// _storedNumber), and as a re-log copies it and Use moves the totals by
+/// it: a number, or a string that is wholly one (the analyzers store a
+/// model's reply as it came, so "350" is a real stored shape, and the
+/// meal card shows it), within safeNumber's bounds; else 0.
 num _storedNum(Object? v) {
   var n = safeNumberOr(v, null);
   if (n == null && v is String) n = safeNumberOr(num.tryParse(v.trim()), null);
   return n ?? 0;
 }
 
-/// [item]'s four numbers as a re-log copies them ([_storedNum]).
+/// [item]'s four numbers as a re-log copies them and Use moves the totals
+/// by them ([_storedNum]).
 UsualNumbers _storedItemNumbers(Map item) => (
       kcal: _storedNum(item['estimated_calories']),
       p: _storedNum(item['protein_g']),
