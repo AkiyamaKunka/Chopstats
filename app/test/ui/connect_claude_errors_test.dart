@@ -130,6 +130,16 @@ void main() {
       (l) => l.connectExpired,
     ),
     (
+      // Review of the settings lane: the server has no route that answers
+      // 404 (claude_auth routes since 2026-07-26), so a 404 is the address
+      // ('…/api' saved by an older app, or another web server there), not
+      // "Check that it is running and up to date".
+      'Flask\'s HTML 404: the address leads to no Connect Claude',
+      () async => http.Response('<!doctype html><title>404 Not Found</title>',
+          404, headers: {'content-type': 'text/html; charset=utf-8'}),
+      (l) => l.errBadServerAddress,
+    ),
+    (
       'a certificate that fails verification',
       () async => throw const HandshakeException('Handshake error in client',
           OSError('CERTIFICATE_VERIFY_FAILED: certificate has expired')),
@@ -217,6 +227,13 @@ void main() {
     expect(await refused.completeClaudeAuth('x'), kConnectKeyRejectedMessage);
     final noUrl = at(_json({'ok': true}, 200));
     expect((await noUrl.startClaudeAuth()).error, 'Server answered HTTP 200.');
+    final notFound = at(http.Response('<html>404</html>', 404));
+    for (final error in [
+      (await notFound.startClaudeAuth()).error,
+      await notFound.completeClaudeAuth('x'),
+    ]) {
+      expect(error, allOf(contains('server address'), contains('HTTP 404')));
+    }
   });
 
   // The twin: the app tells the server's sign-in failures apart by their

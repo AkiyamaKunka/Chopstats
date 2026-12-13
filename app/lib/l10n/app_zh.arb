@@ -1163,5 +1163,7 @@
   "connectExpired": "这次登录已过期，或已被新的登录取代。请点「连接 Claude」重新开始。",
   "connectCodeRejected": "代码未被接受。请点「连接 Claude」重新登录，并粘贴完整的代码。",
   "connectCertificateFailed": "无法验证你的服务器的 https 证书。请检查服务器的 https 设置。",
-  "connectFailedReason": "无法连接 Claude。服务器的说明：{reason}"
+  "connectFailedReason": "无法连接 Claude。服务器的说明：{reason}",
+  "diagFixServerAddress": "在设置 ›「AI 服务」›「你自己的服务器」里只填写服务器地址，例如 https://your.server，然后重新测试。",
+  "diagServerKeyNotChecked": "无法检查上传密钥：没有从你的服务器得到可用的回应。"
 }

@@ -729,9 +729,103 @@ void main() {
       expect(auth.status, DiagStatus.warn);
       expect(auth.summary, isNot(l.diagKeyRejected));
       expect(auth.fix, isNot(l.diagFixRecopyKey));
+      // Nobody checked the key: not "The key works, but the provider is
+      // rate-limiting" either (review of the settings lane).
+      expect(auth.summary, l.diagServerKeyNotChecked);
+      expect(auth.fix, l.diagFixServerUnreachable);
       expect(auth.detail, 'Server answered HTTP 502.');
       final photo = results.singleWhere((r) => r.stage == l.diagStagePhoto);
       expect(photo.summary, l.diagPhotoTempFail);
+    });
+
+    // Review of the settings lane: an address an older app saved with a
+    // path ('…/api', still sent to as typed) asks POST /api/api/auth_check,
+    // and Flask answers its HTML 404. The page said "The key was not
+    // accepted" with "Re-copy the key"; the address line was only in the
+    // English detail.
+    test('Test AI provider ($locale): a 404 from the server is the address, '
+        'not the key', () async {
+      final s = await serverSettings(url: 'https://10.0.0.5/api',
+          allowed: true);
+      final sent = <String>[];
+      final client = MockClient((req) async {
+        sent.add('${req.method} ${req.url.path}');
+        return http.Response('<!doctype html><title>404 Not Found</title>',
+            404, headers: {'content-type': 'text/html; charset=utf-8'});
+      });
+      final results = await ProviderDiagnostics(
+        settings: createSettingsStore(s),
+        analyzer: ServerAnalyzer(s,
+            client: client, normalizer: (b) async => b, sleep: (_) async {}),
+        l10n: l,
+        client: client,
+      ).run().toList();
+      expect(sent, ['GET /api', 'POST /api/api/auth_check']);
+      final auth = results.last;
+      expect(auth.stage, l.diagStageAuth);
+      expect(auth.status, DiagStatus.fail);
+      expect(auth.summary, l.errBadServerAddress);
+      expect(auth.fix, l.diagFixServerAddress);
+      expect(auth.detail, contains('HTTP 404'));
+    });
+
+    // One no request can be built on (a query or a fragment swallows the
+    // /api/… the app appends; a letter O in the port does not parse):
+    // nothing is sent to it, the probe included, and the key check would
+    // only have called the key rejected.
+    for (final url in ['https://10.0.0.5/?', 'https://10.0.0.5:5OOO']) {
+      test('Test AI provider ($locale): "$url" stops at Configuration, '
+          'contacting nothing', () async {
+        final s = await serverSettings(url: url, allowed: true);
+        final sent = <String>[];
+        final client = MockClient((req) async {
+          sent.add('${req.method} ${req.url}');
+          return http.Response('', 200);
+        });
+        final results = await ProviderDiagnostics(
+          settings: createSettingsStore(s),
+          analyzer: ServerAnalyzer(s,
+              client: client,
+              normalizer: (b) async => b,
+              sleep: (_) async {}),
+          l10n: l,
+          client: client,
+        ).run().toList();
+        expect(sent, isEmpty);
+        expect(results.single.stage, l.diagStageConfiguration);
+        expect(results.single.status, DiagStatus.fail);
+        expect(results.single.summary, l.errBadServerAddress);
+        expect(results.single.fix, l.diagFixServerAddress);
+      });
+    }
+
+    // Control: a server that accepted the key but whose plan is not ready
+    // keeps the line it had (the key works).
+    test('Test AI provider ($locale): a backend not ready keeps its line',
+        () async {
+      final s = await serverSettings(allowed: true);
+      await s.setServerBackend('glm');
+      await s.setAiConsent('server:glm', granted: true);
+      final client = MockClient((req) async => req.url.path ==
+              '/api/auth_check'
+          ? http.Response(
+              jsonEncode({
+                'ok': true,
+                'backends': {'claude': 'ready', 'glm': 'no key'}
+              }),
+              200)
+          : http.Response('', 200));
+      final results = await ProviderDiagnostics(
+        settings: createSettingsStore(s),
+        analyzer: ServerAnalyzer(s,
+            client: client, normalizer: (b) async => b, sleep: (_) async {}),
+        l10n: l,
+        client: client,
+      ).run().toList();
+      final auth = results.singleWhere((r) => r.stage == l.diagStageAuth);
+      expect(auth.status, DiagStatus.warn);
+      expect(auth.summary, l.diagRateLimited);
+      expect(auth.detail, contains('backend is not ready'));
     });
   }
 

@@ -29,6 +29,7 @@ import '../../core/server_transport.dart'
         kConnectExpiredMessage,
         kConnectKeyRejectedMessage,
         kConnectUnreachableMessage,
+        kServerKeyCheckedLead,
         kServerKeyOtherHostMessage,
         kServerNeedsHttpsMessage,
         serverAddressRefused,

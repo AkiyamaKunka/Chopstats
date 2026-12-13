@@ -4395,4 +4395,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String connectFailedReason(String reason) {
     return 'Could not connect Claude. Your server said: $reason';
   }
+
+  @override
+  String get diagFixServerAddress =>
+      'In Settings › AI Provider › Your own server, enter just the server\'s address, like https://your.server, then re-run.';
+
+  @override
+  String get diagServerKeyNotChecked =>
+      'The upload key could not be checked: no usable answer came from your server.';
 }

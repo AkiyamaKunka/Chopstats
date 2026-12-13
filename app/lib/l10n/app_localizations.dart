@@ -6399,6 +6399,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not connect Claude. Your server said: {reason}'**
   String connectFailedReason(String reason);
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server: the fix under errBadServerAddress when the saved server address is the problem, not the key: no request can be built on it (a query ?…, a fragment #…, or it does not parse), or the server answered 404 (an address with /api after it, saved by an older app, or another web server there). 'AI Provider' and 'Your own server' are the Settings row and page names; the example is the address field's hint text, not translated.
+  ///
+  /// In en, this message translates to:
+  /// **'In Settings › AI Provider › Your own server, enter just the server\'s address, like https://your.server, then re-run.'**
+  String get diagFixServerAddress;
+
+  /// Test AI provider page, own server, Authentication stage (a warning; the checks go on): the server's key check reached no verdict on the upload key — the proxy in front of a stopped server answered an error (502), no answer came in time, the connection dropped, the https handshake failed, or a Wi-Fi sign-in page answered. Must not say the key works or that anything is rate-limited: nobody checked. Shown with diagFixServerUnreachable and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'The upload key could not be checked: no usable answer came from your server.'**
+  String get diagServerKeyNotChecked;
 }
 
 class _AppLocalizationsDelegate

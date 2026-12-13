@@ -124,6 +124,19 @@ bool serverAddressFieldRefuses(String url) {
   return Uri.parse(t).pathSegments.any((s) => s.toLowerCase() == 'api');
 }
 
+/// How the own server's key check begins a line for a server that
+/// accepted the upload key but is not ready for the plan picked
+/// (ServerAnalyzer.validateKey: a backend not ready, or a server that
+/// predates backend selection). Test AI provider tells these apart from a
+/// check that reached no verdict on the key (a proxy's 5xx, a timeout, a
+/// dropped connection), which says the key was not checked
+/// (ui/diagnostics.dart).
+const String kServerKeyCheckedLead = 'Server reachable, but';
+
+/// Whether [message] is such a line: the key was accepted.
+bool isServerKeyCheckedMessage(String? message) =>
+    message != null && message.startsWith(kServerKeyCheckedLead);
+
 /// What a request to [host] reports when its https certificate fails
 /// verification (settings-5): it expired (a 160-hour IP certificate whose
 /// renewal failed, docs/SERVER_TLS.md route A), or it is not from an

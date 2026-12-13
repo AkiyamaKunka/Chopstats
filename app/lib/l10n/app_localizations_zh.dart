@@ -3893,4 +3893,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String connectFailedReason(String reason) {
     return '无法连接 Claude。服务器的说明：$reason';
   }
+
+  @override
+  String get diagFixServerAddress =>
+      '在设置 ›「AI 服务」›「你自己的服务器」里只填写服务器地址，例如 https://your.server，然后重新测试。';
+
+  @override
+  String get diagServerKeyNotChecked => '无法检查上传密钥：没有从你的服务器得到可用的回应。';
 }

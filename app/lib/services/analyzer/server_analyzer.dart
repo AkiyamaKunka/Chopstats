@@ -531,12 +531,17 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// app's language, or the server's own reason when it is none of them.
   /// The server sends no code per sign-in failure (claude_auth.py), so its
   /// reasons are told apart by their words; connect_claude_errors_test
-  /// holds them to claude_auth.py. A reply with nothing to go on is 'Server
-  /// answered HTTP N.': the server answered, so not "could not reach".
+  /// holds them to claude_auth.py. A 404 is the address: no claude_auth
+  /// route answers 404 (they exist since 2026-07-26), so the address leads
+  /// elsewhere ('…/api' saved by an older app) — the photo path's address
+  /// line, which the page words as errBadServerAddress. Any other reply
+  /// with nothing to go on is 'Server answered HTTP N.': the server
+  /// answered, so not "could not reach".
   static String _connectFailure(int status, Map<String, dynamic>? body) {
     if (body != null && (status == 401 || status == 403)) {
       return kConnectKeyRejectedMessage; // the server's own JSON refusal
     }
+    if (status == 404) return _notFoundAddressMessage;
     final error = body?['error'];
     if (error == 'claude_cli_missing') return kConnectCliMissingMessage;
     if (error == 'no_code') return kConnectCodeRejectedMessage;
@@ -564,27 +569,28 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// "The key was not accepted" — and the readiness verdicts this class
   /// exists to produce were lost (regression caught 2026-07-31).
   ///
-  /// Only a refusal of the key is [KeyProbeResult.rejected]: the server's
-  /// own JSON 401/403, or a check that could not be made with the key at
-  /// all ([_authCheck]). Everything else never judged the key, and is
-  /// rate-limited, the closest class that rejects nothing ("try again"),
-  /// with the verbatim message: a portal or proxy page, a server-side
-  /// configuration fact ("not ready", "update the server"), and the rule
-  /// the base probeKey has followed since 2026-07-31 — a 5xx, a 429, a
-  /// timeout or a dropped connection. The probe called those "The key was
+  /// [KeyProbeResult.rejected] is a check that refused ([_authCheck]): the
+  /// server's own JSON 401/403, a check that could not be made with the
+  /// key at all, or an address that leads to no auth_check (a 404 says so
+  /// in the address line, which Test AI provider shows as the address,
+  /// not the key: ui/diagnostics.dart). Everything else never reached a
+  /// verdict on the key, and is rate-limited, the closest class that
+  /// rejects nothing ("try again"), with the verbatim message: a portal or
+  /// proxy page, a server-side configuration fact ("not ready", "update
+  /// the server": the key was accepted), and the rule the base probeKey
+  /// has followed since 2026-07-31 — a 5xx, a 429, a timeout, a dropped
+  /// connection or a failed handshake. The probe called those "The key was
   /// not accepted" with "Re-copy the key": Caddy answers an empty 502
-  /// while Flask is down or restarting (docs/SERVER_TLS.md), which is
-  /// when the page gets opened, and the server answers a wrong key with
-  /// its own JSON 401.
+  /// while Flask is down or restarting (docs/SERVER_TLS.md), which is when
+  /// the page gets opened, and the server answers a wrong key with its own
+  /// JSON 401.
   @override
   Future<KeyProbe> probeKey(String apiKey) async {
     final check = await _authCheck(apiKey);
     final error = check.error;
     if (error == null) return const KeyProbe(KeyProbeResult.ok);
     return KeyProbe(
-        check.keyRefused
-            ? KeyProbeResult.rejected
-            : KeyProbeResult.rateLimited,
+        check.refused ? KeyProbeResult.rejected : KeyProbeResult.rateLimited,
         message: error);
   }
 
@@ -681,16 +687,21 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   Future<String?> validateKey(String apiKey) async =>
       (await _authCheck(apiKey)).error;
 
-  /// [validateKey]'s check, with whether the key itself was refused
-  /// ([probeKey] reads that, never the English text): by the server's own
-  /// JSON 401/403, or before any request, when the check cannot be made
-  /// with it — no address or key, an address nothing is sent to, a key
-  /// saved for another one. Any other failure says nothing about the key.
-  Future<({String? error, bool keyRefused})> _authCheck(String apiKey) async {
-    ({String? error, bool keyRefused}) refused(String error) =>
-        (error: error, keyRefused: true);
-    ({String? error, bool keyRefused}) notTheKey(String? error) =>
-        (error: error, keyRefused: false);
+  /// [validateKey]'s check, with whether it refused ([probeKey] reads
+  /// that, never the English text). Refused: the key, by the server's own
+  /// JSON 401/403; the check, before any request, when it cannot be made
+  /// with the key — no address or key, an address nothing is sent to or no
+  /// request can be built on, a key saved for another one; or the address,
+  /// by a 404 (no auth_check there: the address line) or another 4xx, the
+  /// same answer at every try. Any other failure reached no verdict: a 3xx
+  /// or a page that is not the server's, a 5xx or a 429, a timeout, a
+  /// dropped connection, a failed handshake; and a 200 whose backend is
+  /// not ready accepted the key.
+  Future<({String? error, bool refused})> _authCheck(String apiKey) async {
+    ({String? error, bool refused}) refused(String error) =>
+        (error: error, refused: true);
+    ({String? error, bool refused}) notTheKey(String? error) =>
+        (error: error, refused: false);
     final base = settings.serverBaseUrl;
     if (base.isEmpty) return refused('Add your server address first.');
     if (_refused) return refused(kServerNeedsHttpsMessage);
@@ -743,7 +754,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
             if (backends is Map) {
               final readiness = backends[backend]?.toString();
               if (readiness != null && readiness != 'ready') {
-                return notTheKey('Server reachable, but its $backend '
+                return notTheKey('$kServerKeyCheckedLead its $backend '
                     'backend is not ready: $readiness.');
               }
             } else {
@@ -751,7 +762,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
               // pre-upgrade server — which ignores the backend field and
               // silently analyzes on the CLAUDE plan. The user chose a
               // different payer; say so here, not never.
-              return notTheKey('Server reachable, but it predates backend '
+              return notTheKey('$kServerKeyCheckedLead it predates backend '
                   'selection — update the server, or analyses will use '
                   'the Claude plan instead of $backend.');
             }
