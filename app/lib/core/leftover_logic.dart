@@ -421,6 +421,9 @@ int? autoLeftoverIndex(Map<String, dynamic> analysis,
     {required int candidateCount}) {
   final raw = analysis['leftover_of'];
   if (raw is! num || raw is bool) return null;
+  // jsonDecode reads an overflowing literal (1e999) as Infinity, and
+  // toInt() throws on it and on NaN (r3parse-3).
+  if (raw is double && !raw.isFinite) return null;
   final idx = raw.toInt();
   if (idx < 0 || idx >= candidateCount || idx != raw) return null;
   final conf = analysis['confidence'];
