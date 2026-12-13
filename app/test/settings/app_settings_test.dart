@@ -872,6 +872,65 @@ void main() {
           reason: 'the other engine could have read that pause meanwhile');
     });
 
+    test('a daily-quota pause whose arm a key edit in the other engine '
+        'overtakes mid-write is taken back (review of r4prefs-2)', () async {
+      final store = _GatedStore(gateKey: 'settings.quota_pause_provider');
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+      final keys = MemoryKeyStore();
+      final fg = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: keys);
+      await fg.setGeminiApiKey('sk-test-old');
+      SharedPreferences.resetStatic(); // the background run's own cache
+      final bg = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: keys,
+          readOnlyKeys: true);
+      store.gate = Completer<void>();
+      final arm = bg.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(hours: 12)),
+          forProvider: AiProvider.gemini,
+          revision: bg.credentialRevision); // read before its request
+      await store.gated.future; // past its check, mid-write
+      await fg.setGeminiApiKey('sk-test-new');
+      store.gate!.complete();
+      await arm;
+      expect(bg.isQuotaPaused, isFalse);
+      SharedPreferences.resetStatic();
+      final next = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: keys);
+      expect(next.geminiApiKey, 'sk-test-new');
+      expect(next.isQuotaPaused, isFalse);
+      expect((await store.getAll()).keys,
+          isNot(contains('flutter.settings.quota_pause_provider')));
+    });
+
+    test('a daily-quota refusal whose own re-read predates a key edit in '
+        'this engine arms nothing, not even for a moment (review of '
+        'r4prefs-2)', () async {
+      final store = _HeldReadStore();
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+      final s = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+      await s.setGeminiApiKey('sk-test-old');
+      final revision = s.credentialRevision; // read before the request
+      store.hold = Completer<void>();
+      final arm = s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(hours: 12)),
+          forProvider: AiProvider.gemini,
+          revision: revision);
+      await s.setGeminiApiKey('sk-test-new'); // lands under the re-read
+      store.hold!.complete();
+      store.hold = null;
+      await arm;
+      expect(s.isQuotaPaused, isFalse);
+      expect(store.written,
+          isNot(contains('flutter.settings.quota_pause_until')),
+          reason: 'the other engine could have read that pause meanwhile');
+    });
+
     test('an edit counts on from the revision on disk as well as its own',
         () async {
       final (a, prefs, keys) = await freshSettings();
@@ -2514,13 +2573,15 @@ void main() {
 /// The in-memory preferences store, holding the latch's FIRST disk write
 /// until [gate] completes ([gated] says it got there).
 class _GatedStore extends InMemorySharedPreferencesStore {
-  _GatedStore() : super.empty();
+  _GatedStore({this.gateKey = 'settings.analysis_blocked_provider'})
+      : super.empty();
+  final String gateKey;
   Completer<void>? gate;
   final gated = Completer<void>();
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
     final g = gate;
-    if (g != null && key.endsWith('settings.analysis_blocked_provider')) {
+    if (g != null && key.endsWith(gateKey)) {
       if (!gated.isCompleted) gated.complete();
       await g.future;
     }

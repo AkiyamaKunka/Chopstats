@@ -1948,8 +1948,22 @@ class AppSettings extends ChangeNotifier {
   /// call still in flight after the user switched to OpenAI would
   /// otherwise arm a pause the clear-on-switch rule already ran for —
   /// dead-airing the NEW provider for up to 12 h.
+  ///
+  /// [revision]: the [credentialRevision] read before the refused request.
+  /// An arm whose credentials an edit has replaced since (in either
+  /// engine: [_newestCredentialRevision]) is dropped, before and after the
+  /// write, as [blockAutomaticAnalysis] drops a refused key's pause: a key
+  /// saved in the open app while a background run still sent the key it
+  /// loaded, or while the app's own request was out, was paused for 12 h
+  /// by the old key's daily 429 — the key-change clear had already run, or
+  /// (the run's arm) never saw it (review of r4prefs-2, 2026-12-13).
   Future<void> setQuotaPauseUntil(DateTime? value,
-      {AiProvider? forProvider}) async {
+      {AiProvider? forProvider, int? revision}) async {
+    final checked = value != null && revision != null;
+    if (checked) {
+      await _prefs.reload();
+      if (revision != _newestCredentialRevision) return;
+    }
     _quotaPauseUntil = value;
     if (value == null) {
       await _prefs.remove(_kQuotaPauseUntil);
@@ -1959,6 +1973,17 @@ class AppSettings extends ChangeNotifier {
           _kQuotaPauseUntil, value.toUtc().toIso8601String());
       await _prefs.setString(
           _kQuotaPauseProvider, (forProvider ?? _provider).name);
+    }
+    if (checked) {
+      // An edit that landed between the check and the writes did not see
+      // them on disk (its clear reads this engine's copy, or the other
+      // engine's): caught here.
+      await _prefs.reload();
+      if (revision != _newestCredentialRevision) {
+        _quotaPauseUntil = null;
+        await _prefs.remove(_kQuotaPauseUntil);
+        await _prefs.remove(_kQuotaPauseProvider);
+      }
     }
     notifyListeners();
   }

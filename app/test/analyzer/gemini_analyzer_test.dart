@@ -818,4 +818,98 @@ void main() {
       });
     }
   });
+
+  group('a daily-quota refusal of a key replaced since (review of r4prefs-2)',
+      () {
+    // The pause belongs to the key the request carried. A key saved while
+    // that request was out (in the open app, while a background run still
+    // sends the key it loaded) must not inherit up to 12 h of it, any more
+    // than a refused key's pause (blockAutomaticAnalysis).
+    Future<AppSettings> engine(MemoryKeyStore keys) async {
+      SharedPreferences.resetStatic(); // its own cache, the same store
+      return AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: keys);
+    }
+
+    Future<(AppSettings, MemoryKeyStore)> app() async {
+      SharedPreferences.setMockInitialValues({});
+      final keys = MemoryKeyStore();
+      final fg = await engine(keys);
+      await fg.setGeminiApiKey('sk-test-old');
+      return (fg, keys);
+    }
+
+    /// Answers every request with the free tier's daily 429, after
+    /// [meanwhile] (an edit landing while the request is out).
+    GeminiAnalyzer refusing(AppSettings s, List<String> sent,
+            {Future<void> Function()? meanwhile}) =>
+        GeminiAnalyzer(s,
+            client: MockClient((req) async {
+              sent.add(req.url.queryParameters['key']!);
+              await meanwhile?.call();
+              return http.Response(dailyQuotaBody, 429);
+            }),
+            sleep: (_) async {},
+            normalizer: (b) async => b);
+
+    Future<bool> storedPause() async {
+      SharedPreferences.resetStatic();
+      final p = await SharedPreferences.getInstance();
+      return p.getString('settings.quota_pause_until') != null;
+    }
+
+    test('a background run still sending the old key: its refusal, back '
+        'after the app saved a new key, pauses no engine', () async {
+      final (fg, keys) = await app();
+      final bg = await engine(keys);
+      final sent = <String>[];
+      final out = await refusing(bg, sent,
+              meanwhile: () => fg.setGeminiApiKey('sk-test-new'))
+          .analyzePhoto(photo);
+      expect(sent, ['sk-test-old'], reason: 'the race itself');
+      expect(out.retryable, isTrue, reason: 'the photo is released');
+      expect(await storedPause(), isFalse);
+      final next = await engine(keys); // the next run, the next launch
+      expect(next.geminiApiKey, 'sk-test-new');
+      expect(next.isQuotaPaused, isFalse,
+          reason: 'the new key was never refused');
+    });
+
+    for (final call in ['photo', 'leftover', 'chat']) {
+      test("$call: the app's own request with the old key, refused after "
+          'the user saved a new one, does not pause the new key', () async {
+        final (fg, keys) = await app();
+        final sent = <String>[];
+        final a = refusing(fg, sent,
+            meanwhile: () => fg.setGeminiApiKey('sk-test-new'));
+        switch (call) {
+          case 'photo':
+            await a.analyzePhoto(photo);
+          case 'leftover':
+            expect(await a.leftoverIntent(photo, '{}'), isNull);
+          default:
+            await a.textIntentOutcome('hello');
+        }
+        expect(sent, ['sk-test-old'], reason: 'the race itself');
+        expect(fg.isQuotaPaused, isFalse);
+        expect(fg.hasStoredQuotaPause, isFalse);
+        expect(await storedPause(), isFalse);
+        expect((await engine(keys)).isQuotaPaused, isFalse);
+      });
+    }
+
+    test('a refusal of the key still in place pauses both engines, after '
+        'an edit both loaded', () async {
+      final (fg, keys) = await app();
+      await fg.setModel('gemini-2.5-flash');
+      final bg = await engine(keys);
+      final sent = <String>[];
+      await refusing(bg, sent).analyzePhoto(photo);
+      expect(bg.isQuotaPaused, isTrue);
+      expect((await engine(keys)).isQuotaPaused, isTrue);
+      await refusing(fg, sent).textIntentOutcome('hello');
+      expect(fg.isQuotaPaused, isTrue);
+      expect(sent, ['sk-test-old', 'sk-test-old']);
+    });
+  });
 }
