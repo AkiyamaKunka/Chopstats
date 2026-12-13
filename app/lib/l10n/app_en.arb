@@ -3216,10 +3216,6 @@
   "@usualListFailed": {
     "description": "My usual foods error state, shown above Retry."
   },
-  "usualMoreActions": "More actions",
-  "@usualMoreActions": {
-    "description": "Screen-reader label of the more button at the end of a My usual foods row."
-  },
   "usualHide": "Hide from this list",
   "@usualHide": {
     "description": "The only item in a My usual foods row's more menu."
@@ -4524,5 +4520,23 @@
   "diagServerKeyNotChecked": "The upload key could not be checked: no usable answer came from your server.",
   "@diagServerKeyNotChecked": {
     "description": "Test AI provider page, own server, Authentication stage (a warning; the checks go on): the server's key check reached no verdict on the upload key — the proxy in front of a stopped server answered an error (502), no answer came in time, the connection dropped, the https handshake failed, or a Wi-Fi sign-in page answered. Must not say the key works or that anything is rate-limited: nobody checked. Shown with diagFixServerUnreachable and the evidence in English below."
+  },
+  "usualMoreActionsNamed": "More actions for {name}",
+  "@usualMoreActionsNamed": {
+    "description": "My usual foods, the more button (⋯) at the end of a row, whose menu holds usualHide: its tooltip and screen-reader label, naming the row's meal as the row shows it, as editorRemoveItemNamed does. It was the same 'More actions' on every row, so a ⋯ reached by touch, or in a screen reader's list of buttons, did not say which meal it acts on.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "usualUnhideNamed": "Show again: {name}",
+  "@usualUnhideNamed": {
+    "description": "The hidden foods sheet (usualHiddenRow): what a screen reader calls a meal's Show again button, naming the meal as the sheet shows it. The button still draws usualUnhide, kept first here because Voice Control users say what they see. Every meal's button was the same 'Show again'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   }
 }

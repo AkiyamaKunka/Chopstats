@@ -945,7 +945,6 @@
   "usualLoggedSnack": "已记录「{name}」· {kcal} 千卡",
   "usualLogFailed": "没能记录，请再试一次。",
   "usualListFailed": "没能载入你常吃的食物。",
-  "usualMoreActions": "更多操作",
   "usualHide": "不在列表里显示",
   "usualHiddenSnack": "已从「我常吃的」里隐藏。",
   "usualHiddenRow": "已隐藏的食物（{count}）",
@@ -1170,5 +1169,7 @@
   "connectCertificateFailed": "无法验证你的服务器的 https 证书。请检查服务器的 https 设置。",
   "connectFailedReason": "无法连接 Claude。服务器的说明：{reason}",
   "diagFixServerAddress": "在设置 ›「AI 服务」›「你自己的服务器」里只填写服务器地址，例如 https://your.server，然后重新测试。",
-  "diagServerKeyNotChecked": "无法检查上传密钥：没有从你的服务器得到可用的回应。"
+  "diagServerKeyNotChecked": "无法检查上传密钥：没有从你的服务器得到可用的回应。",
+  "usualMoreActionsNamed": "「{name}」的更多操作",
+  "usualUnhideNamed": "重新显示「{name}」"
 }

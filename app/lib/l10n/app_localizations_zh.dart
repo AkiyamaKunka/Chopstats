@@ -3074,9 +3074,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualListFailed => '没能载入你常吃的食物。';
 
   @override
-  String get usualMoreActions => '更多操作';
-
-  @override
   String get usualHide => '不在列表里显示';
 
   @override
@@ -3934,4 +3931,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagServerKeyNotChecked => '无法检查上传密钥：没有从你的服务器得到可用的回应。';
+
+  @override
+  String usualMoreActionsNamed(String name) {
+    return '「$name」的更多操作';
+  }
+
+  @override
+  String usualUnhideNamed(String name) {
+    return '重新显示「$name」';
+  }
 }

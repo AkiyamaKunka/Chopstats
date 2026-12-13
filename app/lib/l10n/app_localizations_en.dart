@@ -3373,9 +3373,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usualListFailed => 'Couldn\'t load your usual foods.';
 
   @override
-  String get usualMoreActions => 'More actions';
-
-  @override
   String get usualHide => 'Hide from this list';
 
   @override
@@ -4437,4 +4434,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagServerKeyNotChecked =>
       'The upload key could not be checked: no usable answer came from your server.';
+
+  @override
+  String usualMoreActionsNamed(String name) {
+    return 'More actions for $name';
+  }
+
+  @override
+  String usualUnhideNamed(String name) {
+    return 'Show again: $name';
+  }
 }

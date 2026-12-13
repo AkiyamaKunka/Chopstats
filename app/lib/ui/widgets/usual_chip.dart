@@ -19,7 +19,7 @@ import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
 import '../theme/tokens.dart';
-import 'usual_offer_card.dart' show usualItemText;
+import 'usual_offer_card.dart' show usualItemSpoken, usualItemText;
 
 class UsualChip extends StatelessWidget {
   const UsualChip({
@@ -49,7 +49,7 @@ class UsualChip extends StatelessWidget {
         ? usualItemText(l, item, item.learnedName)
         : l.usualChipMany(offer.items.length);
     final icon = MediaQuery.textScalerOf(context).scale(14).clamp(14.0, 28.0);
-    final label = unitText(
+    final drawn = unitText(
       l,
       text,
       key: const Key('usualChipText'),
@@ -59,6 +59,12 @@ class UsualChip extends StatelessWidget {
       // Never cut: the number at its end is what Use writes, so the words
       // take the lines they need at every size.
     );
+    // An offer on the macros alone is heard with their full names, as the
+    // editor's card reads it: 'P 25g' named nothing aloud (zh 蛋 is 'egg').
+    final spoken = single ? usualItemSpoken(l, item, item.learnedName) : null;
+    final label = spoken == null
+        ? drawn
+        : Semantics(label: spoken, excludeSemantics: true, child: drawn);
     final button = single
         ? TextButton(
             key: const Key('usualChipUse'),
