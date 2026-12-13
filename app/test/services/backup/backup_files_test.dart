@@ -182,6 +182,36 @@ void main() {
     expect(again.thumbsAdded, 0);
   });
 
+  test('a number that is not finite, already stored, is written as null: '
+      'the backup and the export still go through', () async {
+    // An import before 2026-12-12 stored a file's 1e999 as Infinity, and
+    // jsonEncode threw on it: every iCloud Backup run and Settings ›
+    // Export failed until the app was reinstalled.
+    await seed('2026-11-09');
+    await dbA.insert('activities', {
+      'chat_id': localChatId,
+      'date': '2026-11-09',
+      'active_calories': double.infinity,
+      'logged_at': '2026-11-09T19:00:00',
+    });
+    await dbA.insert('fitness_profile',
+        {'chat_id': localChatId, 'height_cm': double.negativeInfinity});
+    final records = await writer.writeRecords('${tmp.path}/records.json',
+        installId: _me, seq: 1, months: const {});
+    await expectHonest(records);
+    final full =
+        await writer.writeFull('${tmp.path}/chopstats.json', installId: _me);
+    await expectHonest(full);
+    final tables =
+        parseExportEnvelope(await File(records.path).readAsString()).tables;
+    expect(tables['activities']!.single['active_calories'], isNull);
+    expect(tables['fitness_profile']!.single['height_cm'], isNull);
+    final s = await b.importJson(await File(full.path).readAsString());
+    expect(s.added['meals'], 1);
+    expect(s.added['activities'], 1);
+    expect(s.added['fitness_profile'], 1);
+  });
+
   test('an empty log still writes a valid file', () async {
     final f = await writer.writeRecords('${tmp.path}/empty.json',
         installId: _me, seq: 1, months: const {});

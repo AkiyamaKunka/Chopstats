@@ -463,6 +463,38 @@ void main() {
         expect(s.calorieGoal, 2100);
       });
 
+      // The number pad types the phone region's digits: '٢٠٠٠' where the
+      // numbers are Arabic-Indic. The meal editor reads those
+      // (normalizeTypedNumber); the dialog took only 0-9 (r171 C19).
+      testWidgets('$lang: the digits a region\'s number pad types are fine', (
+        tester,
+      ) async {
+        final s = await openGoal(tester, lang);
+        for (final (typed, goal) in const [
+          ('٢٠٠٠', 2000), // Arabic-Indic
+          ('۲۱۰۰', 2100), // Extended Arabic-Indic (Persian)
+          ('२२००', 2200), // Devanagari
+          ('２，３００', 2300), // full-width, with its comma
+          ('٢٬٤٠٠', 2400), // the Arabic thousands separator
+        ]) {
+          await save(tester, typed);
+          expect(
+            find.byKey(const Key('calorieGoalField')),
+            findsNothing,
+            reason: '"$typed" saves',
+          );
+          expect(s.calorieGoal, goal, reason: typed);
+          await tester.tap(find.byKey(const Key('calorieGoalTile')));
+          await tester.pumpAndSettle();
+        }
+        // Still a whole number: the Arabic decimal mark is no way round it.
+        for (final bad in const ['١٨٠٠٫٥', '１８００．５']) {
+          await save(tester, bad);
+          expect(find.text(error), findsOneWidget, reason: bad);
+          expect(s.calorieGoal, 2400, reason: '"$bad" saves nothing');
+        }
+      });
+
       testWidgets('$lang: empty or Clear clears', (tester) async {
         final s = await openGoal(tester, lang);
         await save(tester, '');

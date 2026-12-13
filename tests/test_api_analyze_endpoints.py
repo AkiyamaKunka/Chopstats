@@ -218,6 +218,65 @@ def test_photo_profile_never_reaches_the_read_tool_under_the_file_knob(
     assert cmd[cmd.index("--tools") + 1] == ""
 
 
+def test_glm_photo_and_leftover_keep_the_profile_and_meals_off_argv(
+        client, monkeypatch):
+    """The real analyzer on the GLM backend (review 2026-11-12, C15). Each
+    argv element of a running process can be read by every local account
+    for the whole run (ps, /proc/<pid>/cmdline), so the app's dietary
+    profile, its recent meals and a leftover's original meal reach the
+    CLI on stdin, as on the other backends, never in argv."""
+    import base64 as b64
+    import json
+    from types import SimpleNamespace
+    monkeypatch.setenv("CLAUDE_ANALYZER_ENABLED", "1")
+    monkeypatch.setenv("GLM_PLAN_KEY", "test-plan-key")
+    for knob in ("CLAUDE_ANALYZER_DISPATCH", "CLAUDE_ANALYZER_EXTRA_FLAGS",
+                 "CLAUDE_ANALYZER_MODEL"):
+        monkeypatch.delenv(knob, raising=False)
+    monkeypatch.setattr(claude_analyzer.shutil, "which",
+                        lambda *a, **k: "/usr/local/bin/claude")
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append((list(cmd), kwargs))
+        reply = {"is_food": True, "same_meal": True, "leftover_fraction": 0.5,
+                 "items": [], "total_calories": 450}
+        envelope = {"type": "result", "subtype": "success", "is_error": False,
+                    "num_turns": 2, "result": json.dumps(reply)}
+        return SimpleNamespace(returncode=0, stdout=json.dumps(envelope),
+                               stderr="")
+
+    monkeypatch.setattr(claude_analyzer.subprocess, "run", run)
+    image = b64.b64encode(b"\xff\xd8\xffjpeg").decode()
+    profile = "Halal, no shellfish, training for a marathon"
+    meal = "Squid ink risotto at the canteen"
+    item = "garlic prawns"
+    photo = client.http.post(
+        "/api/analyze_photo", headers={"X-API-Key": "secret-key"},
+        json={"image_b64": image, "backend": "glm",
+              "dietary_profile": profile,
+              "recent_meals": [{"time": "12:30", "meal_description": meal,
+                                "total_calories": 640,
+                                "food_items": [{"name": item,
+                                                "estimated_calories": 210}]}]})
+    leftover = client.http.post(
+        "/api/analyze_leftover", headers={"X-API-Key": "secret-key"},
+        json={"image_b64": image, "backend": "glm",
+              "original_analysis": json.dumps({
+                  "meal_description": meal, "total_calories": 640,
+                  "food_items": [{"name": item,
+                                  "estimated_calories": 210}]})})
+
+    assert photo.status_code == 200 and leftover.status_code == 200
+    assert len(calls) == 2
+    for (cmd, kwargs), private in zip(calls, ((profile, meal, item),
+                                              (meal, item))):
+        assert "--mcp-config" in cmd  # the GLM vision run
+        for text in private:
+            assert [arg for arg in cmd if text in arg] == [], text
+            assert text in kwargs["input"], text
+
+
 def test_photo_rejects_an_oversize_profile(client, monkeypatch):
     import base64 as b64
     monkeypatch.setattr(claude_analyzer, "is_configured", lambda: True)

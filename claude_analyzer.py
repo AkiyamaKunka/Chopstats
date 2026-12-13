@@ -1354,11 +1354,14 @@ def _attempt_glm_vision(
                 cfg_path = cfg.name
                 cfg.write(_zai_mcp_config(key))
 
+            # The prompt goes in on stdin, never in argv, which every
+            # local account can read for the whole run (ps,
+            # /proc/<pid>/cmdline), as with the key above: it holds the
+            # dietary profile and the recent meals, or a leftover's
+            # original meal (review 2026-11-12). The stream and text runs
+            # do the same.
             cmd = [
                 cli, "-p",
-                (f"Use the zai vision tool to analyze the image file at "
-                 f"{tmp_path}, then answer.\n\n"
-                 f"{prompt or FOOD_DETECTION_PROMPT}"),
                 "--output-format", "json",
                 "--mcp-config", cfg_path,
                 "--allowedTools", "mcp__zai",
@@ -1374,6 +1377,9 @@ def _attempt_glm_vision(
             _append_model_and_extra_flags(cmd, "glm")
             proc = subprocess.run(
                 cmd,
+                input=(f"Use the zai vision tool to analyze the image file "
+                       f"at {tmp_path}, then answer.\n\n"
+                       f"{prompt or FOOD_DETECTION_PROMPT}"),
                 capture_output=True,
                 text=True,
                 timeout=_timeout_seconds(),
@@ -1474,14 +1480,17 @@ def _attempt_file(
                 tmp_path = tmp.name
                 tmp.write(image_bytes)
 
+            # The prompt goes in on stdin, never in argv: it holds the
+            # owner's dietary profile (as on the GLM path).
             cmd = [
-                cli, "-p", _build_prompt(tmp_path, prompt),
+                cli, "-p",
                 "--output-format", "json",
                 "--allowedTools", "Read",
             ]
             _append_model_and_extra_flags(cmd, model=model, effort=effort)
             proc = subprocess.run(
                 cmd,
+                input=_build_prompt(tmp_path, prompt),
                 capture_output=True,
                 text=True,
                 timeout=_timeout_seconds(),

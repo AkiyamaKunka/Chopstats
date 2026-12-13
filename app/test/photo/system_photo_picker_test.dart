@@ -110,6 +110,54 @@ void main() {
       expect(photo.capture!.createDate, taken);
     });
 
+    // MainActivity passes on any positive DATE_TAKEN its provider reports,
+    // and one in micro- or nanoseconds (an OEM or third-party camera's
+    // MediaStore row, a cloud picker provider) is past what a DateTime
+    // holds (±8.64e15 ms): reading it threw a RangeError out of pick(),
+    // which promises never to throw, so the photo was never logged, with
+    // nothing said, and every retry did the same (h1212 share-4). Such a
+    // date is no date: the photo still comes, dated by its name or not at
+    // all.
+    test('a DATE_TAKEN past what a date holds is no date; the photo still '
+        'comes', () async {
+      final nanos = copy('lunch.jpg', [4]);
+      final stamped = copy('IMG_20261113_120500.jpg', [5], id: 'u2');
+      final past = copy('dinner.jpg', [6], id: 'u3');
+      answer((_) => {
+            'status': 'ok',
+            'items': [
+              {
+                'path': nanos.path,
+                'name': 'lunch.jpg',
+                'dateTakenMs': 1765500000000000000,
+              },
+              {
+                'path': stamped.path,
+                'name': 'IMG_20261113_120500.jpg',
+                'dateTakenMs': 9223372036854775807,
+              },
+              {
+                'path': past.path,
+                'name': 'dinner.jpg',
+                'dateTakenMs': 8640000000000001,
+              },
+            ],
+          });
+      final pick = await picker().pick(max: 3);
+      expect(pick.status, SystemPickStatus.ok);
+      expect(pick.failed, 0);
+      expect([for (final p in pick.photos) p.fileName],
+          ['lunch.jpg', 'IMG_20261113_120500.jpg', 'dinner.jpg']);
+      expect(pick.photos[0].capturedAt, isNull);
+      expect(pick.photos[0].capture!.createDate, isNull);
+      expect(pick.photos[1].capturedAt, DateTime(2026, 11, 13, 12, 5),
+          reason: 'its name still dates it');
+      expect(pick.photos[2].capture!.createDate, isNull);
+      for (final f in [nanos, stamped, past]) {
+        expect(f.existsSync(), isFalse, reason: f.path);
+      }
+    });
+
     test('each copy AND its folder are deleted once read; the picked_photos '
         'folder stays', () async {
       final f = copy('a.jpg', [1]);

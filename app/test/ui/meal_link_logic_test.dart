@@ -1599,6 +1599,31 @@ void main() {
       expect(out.totals, g('522', '50', '61', '5'));
     });
 
+    // An item whose share of the typed grams is the grams it holds does not
+    // change either: its kcal are not rounded with the others', and blank
+    // kcal the links fill stay blank (bug hunt 2026-12-12, mut-4).
+    test('an item whose share is the grams it holds keeps its texts, kcal '
+        'with decimals and blank kcal included', () {
+      final rows = [
+        r('Butter', '250.5', '0.1', '0', '27'),
+        r('Chicken', '300', '50', '0', '5'),
+      ];
+      // 50.3 g over 0.1 and 50: shares of 0.1 (the butter's own) and 50.2.
+      final out =
+          typeTotal(g('550.5', '50.1', '0', '32'), rows, protein, '50.3');
+      expect(out.rows[0], rows[0]);
+      expect(out.rows[1], r('Chicken', '301', '50.2', '0', '5'));
+      // A new meal's totals: blank kcal are the links' to fill.
+      final typed = [
+        r('Egg', '', '0.3', '', ''),
+        r('Chicken', '', '100', '', ''),
+      ];
+      final fill = typeTotal(g('', '100.3', '', ''), typed, protein, '100.5',
+          flags: LinkFlags.fromTexts(g('', '', '', '')));
+      expect(fill.rows[0], typed[0]);
+      expect(fill.rows[1], r('Chicken', '401', '100.2', '', ''));
+    });
+
     test('the totals show sums as the editor writes them', () {
       final rows = [
         r('A', '100', '12.345', '0.005', '1'),

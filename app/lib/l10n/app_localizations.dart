@@ -3240,12 +3240,6 @@ abstract class AppLocalizations {
   /// **'Item'**
   String get editorItemLabel;
 
-  /// No description provided for @editorRemoveItemTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove item'**
-  String get editorRemoveItemTooltip;
-
   /// Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.
   ///
   /// In en, this message translates to:
@@ -6345,6 +6339,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
+
+  /// Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {item}'**
+  String editorRemoveItemNamed(String item);
+
+  /// editorRemoveItemNamed for a row with no name yet. {n} is the row's position on screen, from 1, as in editorItemShowMacrosNth.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove item {n}'**
+  String editorRemoveItemNth(int n);
+
+  /// Edit meal, a number field of an item row: what a screen reader calls it (never drawn). {label} is the field's visible label (editorItemKcalLabel, or macroProteinShort / macroCarbsShort / macroFatShort with ' g'), kept first because Voice Control users say what they see. Then which number it is, {field} being calories, protein, carbs or fat (fat is the select's other case), and for which item, by its name as the form shows it. With no name yet, editorItemFieldNth.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}'**
+  String editorItemFieldNamed(String label, String field, String item);
+
+  /// editorItemFieldNamed for a row with no name yet. {n} is the row's position on screen, from 1.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for item {n}'**
+  String editorItemFieldNth(String label, String field, int n);
 }
 
 class _AppLocalizationsDelegate

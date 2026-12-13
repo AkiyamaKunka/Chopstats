@@ -113,6 +113,11 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   @override
   Widget build(BuildContext context) {
     final settings = widget.settings;
+    final model = _customModel ? kCustomModelSentinel : settings.model;
+    // The open menu marked the model in use by colour alone: VoiceOver
+    // heard no item selected (C36), where every other choice list says it.
+    Widget choice(String value, Widget child) =>
+        Semantics(selected: value == model ? true : null, child: child);
     return GroupedPage(
       title: context.l10n.apiPageTitle,
       children: [
@@ -185,7 +190,13 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
             children: [
               cellField(KeyedSubtree(
                 key: ValueKey('modelPicker-${settings.provider}'),
-                child: DropdownButtonFormField<String>(
+                // Named as the header names it on screen: alone, the picker
+                // read only its value ('gemini-3.8-flash — fast, free-tier
+                // default, button') (C36). Spoken only: a drawn label would
+                // repeat the header.
+                child: Semantics(
+                  label: context.l10n.modelHeader,
+                  child: DropdownButtonFormField<String>(
                   key: const Key('modelPicker'),
                   isExpanded: true,
                   // Body text like every row: Material's titleMedium made
@@ -194,9 +205,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                       .textTheme
                       .bodyLarge
                       ?.copyWith(color: context.colors.label),
-                  initialValue: _customModel
-                      ? kCustomModelSentinel
-                      : settings.model,
+                  initialValue: model,
                   decoration: cellFieldDecoration(context),
                   items: [
                     for (final (id, label)
@@ -204,11 +213,12 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                             const <(String, String)>[])
                       DropdownMenuItem(
                           value: id,
-                          child: Text(
-                              modelChoiceLabel(context.l10n, label))),
+                          child: choice(id,
+                              Text(modelChoiceLabel(context.l10n, label)))),
                     DropdownMenuItem(
                         value: kCustomModelSentinel,
-                        child: Text(context.l10n.modelCustomRow)),
+                        child: choice(kCustomModelSentinel,
+                            Text(context.l10n.modelCustomRow))),
                   ],
                   // The closed picker shows the choice on one line,
                   // ellipsised; the open menu keeps every label whole.
@@ -234,6 +244,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                       _modelController.text = v;
                     });
                   },
+                  ),
                 ),
               )),
               if (_customModel)
