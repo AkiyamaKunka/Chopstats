@@ -848,7 +848,11 @@ void main() {
                 notify: said.add)
             .process(photo());
         expect(out.kind, PhotoOutcomeKind.failed);
-        expect(said, isEmpty);
+        // Never announced as applied; the failed write is said once, as
+        // the meal that could not be saved (h4-flows2: it used to fail in
+        // silence).
+        expect(said.map((o) => (o.kind, o.retryable, o.reason)),
+            [(PhotoOutcomeKind.failed, false, intakeFailedReason)]);
         expect((await warm.photoStatus(hash))?.status,
             isNot(IngestionStatus.skipped));
         expect(
