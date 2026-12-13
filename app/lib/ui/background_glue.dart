@@ -85,6 +85,26 @@ const String backgroundLastRunPrefsKey = 'background.last_run_iso';
 DateTime? readStoredInstant(String? stored) =>
     DateTime.tryParse(stored ?? '')?.toLocal();
 
+/// How far ahead of the clock a stored watermark may be and still be
+/// believed: minutes of slack for NTP nudges (as kBackupClockSlack). No
+/// writer stores a mark past its own scan start, so a mark further ahead
+/// than now + this was stamped under a clock that has since been set back
+/// (set by hand, or wrong after a reboot). Believed, it hid every photo
+/// taken before it from the background scan for as long as the skew had
+/// lasted, and the forward-only checkpoints never moved it back (hunt
+/// r4prefs-1, 2026-12-13).
+const Duration watermarkClockSlack = Duration(minutes: 2);
+
+/// The stored watermark [stored] as one read at [now] may use it
+/// ([readStoredInstant]): null when none is stored, or when it is further
+/// ahead of [now] than [watermarkClockSlack], which says nothing about
+/// what was checked.
+DateTime? _usableWatermark(String? stored, DateTime now) {
+  final mark = readStoredInstant(stored);
+  if (mark == null || mark.isAfter(now.add(watermarkClockSlack))) return null;
+  return mark;
+}
+
 /// Re-scan overlap behind the watermark, absorbing camera write latency and
 /// photos created while the previous scan was running.
 ///
@@ -387,22 +407,28 @@ NearCopyGuard? nearCopyGuardFor(
 /// the ledger absorbs, never a skip — so "forward only" holds for what
 /// each writer can see, not strictly across the two engines. Written as
 /// UTC (see [readStoredInstant]).
+///
+/// A stored value further ahead of [now] (the clock as the writer reads it
+/// now, not [cap]: the other engine may have stored its own later start
+/// since this scan began) than [watermarkClockSlack] is not one to keep:
+/// [mark] replaces it, as if none were stored.
 Future<DateTime?> advanceBackgroundWatermark(
         SharedPreferences prefs, DateTime mark,
-        {required DateTime cap}) async =>
-    (await _advanceWatermark(prefs, mark, cap: cap)).written;
+        {required DateTime cap, required DateTime now}) async =>
+    (await _advanceWatermark(prefs, mark, cap: cap, now: now)).written;
 
 /// [advanceBackgroundWatermark], also saying what the store held.
 Future<({DateTime? written, DateTime? stored})> _advanceWatermark(
     SharedPreferences prefs, DateTime mark,
-    {required DateTime cap}) async {
+    {required DateTime cap, required DateTime now}) async {
   final capped = mark.isAfter(cap) ? cap : mark;
   try {
     await prefs.reload();
   } catch (_) {
     // Unreadable store: compare against this engine's own copy.
   }
-  final cur = readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
+  final cur =
+      _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), now);
   if (cur != null && !capped.isAfter(cur)) return (written: null, stored: cur);
   await prefs.setString(
       backgroundWatermarkPrefsKey, capped.toUtc().toIso8601String());
@@ -415,9 +441,12 @@ Future<({DateTime? written, DateTime? stored})> _advanceWatermark(
 /// (LibraryPhotoIntake.checkedThrough). Every catch-up re-reads the store
 /// as it checkpoints ([foregroundCatchUp]), so this is at worst as old as
 /// the app's last one, and an older value only makes more photos look
-/// unchecked, which the ledger then answers for.
-DateTime? cachedBackgroundWatermark(SharedPreferences prefs) =>
-    readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
+/// unchecked, which the ledger then answers for. Null for one further
+/// ahead of [clock] than [watermarkClockSlack]: every photo would look
+/// checked.
+DateTime? cachedBackgroundWatermark(SharedPreferences prefs,
+        {DateTime Function() clock = DateTime.now}) =>
+    _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), clock());
 
 /// The app's launch/resume catch-up over the full lookback window — the
 /// pipeline [PhotoPipeline.bind] attached processes each photo — which
@@ -466,7 +495,8 @@ Future<DateTime?> foregroundCatchUp(PhotoIntake intake,
     if (seen != null && !capped.isAfter(seen)) return;
     try {
       final prefs = await (loadPrefs ?? SharedPreferences.getInstance)();
-      final r = await _advanceWatermark(prefs, mark, cap: scanStart);
+      final r =
+          await _advanceWatermark(prefs, mark, cap: scanStart, now: clock());
       final latest = r.written ?? r.stored;
       final now = known;
       if (latest != null && (now == null || latest.isAfter(now))) {
@@ -606,12 +636,16 @@ Future<bool> headlessBackfillWith({
   }
 
   final scanStart = clock();
-  final since = readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
+  // None when the stored one is further ahead of the clock than the slack
+  // (watermarkClockSlack): the whole window, as on a first run.
+  final since =
+      _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), scanStart);
   await recorder?.stage(BackgroundRunStage.scan);
 
   Future<void> checkpoint(DateTime mark) async {
     // Monotonic forward only, never past this scan's start.
-    final moved = await advanceBackgroundWatermark(prefs, mark, cap: scanStart);
+    final moved = await advanceBackgroundWatermark(prefs, mark,
+        cap: scanStart, now: clock());
     if (moved != null) await recorder?.checkpoint(moved);
   }
 
