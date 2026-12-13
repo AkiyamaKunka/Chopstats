@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import database
 from config import ANDROID_API_KEY, TELEGRAM_CHAT_ID, is_placeholder_secret
-from utils import ConnectionCapMixIn
+from utils import ConnectionCapMixIn, ConnectionDeadlineMixIn
 
 # ─── Logging ──────────────────────────────────────────────────
 logging.basicConfig(
@@ -38,15 +38,20 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 # A thread per connection, at most this many at once (r3ssec-1). The stdlib
 # HTTPServer served ONE request at a time with no timeout: a single
 # connection that sent nothing stopped every other client for good.
-MAX_CONNECTIONS = 16
+MAX_CONNECTIONS = 64
 
 
-class MealHandler(BaseHTTPRequestHandler):
+class MealHandler(ConnectionDeadlineMixIn, BaseHTTPRequestHandler):
     """Handle incoming meal data from Android."""
 
     # Seconds a socket read or write may wait: a connection that stops
-    # sending is dropped instead of holding its thread forever.
+    # sending is dropped instead of holding its thread forever. Also the
+    # time a request line and headers, and a request without the key, get
+    # in all (make_server): sent a byte at a time, they kept it for good.
     timeout = 30
+
+    def may_stay(self) -> bool:
+        return self._authorized()
 
     def _authorized(self) -> bool:
         # No key, or still the docs' public example key: no entry.
@@ -181,7 +186,8 @@ class _RelayServer(ConnectionCapMixIn, ThreadingHTTPServer):
 
 def make_server(host: str, port: int) -> _RelayServer:
     return _RelayServer((host, port), MealHandler,
-                        max_connections=MAX_CONNECTIONS)
+                        max_connections=MAX_CONNECTIONS,
+                        deadline_s=MealHandler.timeout)
 
 
 def main():

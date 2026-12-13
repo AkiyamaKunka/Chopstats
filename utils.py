@@ -6,8 +6,10 @@ import json
 import logging
 import math
 import re
+import socket
 import socketserver
 import threading
+import time
 from typing import List, Optional
 
 import requests
@@ -145,17 +147,31 @@ def parse_boolish(value) -> Optional[bool]:
     return None
 
 
+# How often, at most, a server says it closed connections at its cap.
+_CAP_LOG_EVERY_S = 60
+
+
 class ConnectionCapMixIn:
     """Put before socketserver.ThreadingMixIn (werkzeug's ThreadedWSGIServer,
-    http.server.ThreadingHTTPServer): at most [max_connections] connections
-    are served at once, one thread each. One more is closed at once, before
-    a thread starts for it or a byte of it is read, so a flood of
-    connections cannot use up the process's threads and file descriptors
-    (r3ssec-1). A slot comes back when its connection's thread ends; pair
-    this with a handler timeout, or an idle connection keeps its slot.
+    http.server.ThreadingHTTPServer), with ConnectionDeadlineMixIn on the
+    handler. At most [max_connections] connections are served at once, one
+    thread each: one more is closed at once, before a thread starts for it
+    or a byte of it is read, and a warning says so (once a minute at most),
+    so a flood of connections cannot use up the process's threads and file
+    descriptors (r3ssec-1). A slot comes back when its connection's thread
+    ends.
+
+    And a deadline: [deadline_s] seconds after it was accepted a connection
+    is shut down, unread and unanswered, unless its handler has let it stay
+    (stay_past_deadline). A handler's socket timeout bounds ONE read: a
+    client that sent a byte just inside it kept its connection, and its
+    slot, for good, and as many such clients as the cap shut everyone else
+    out (review of r3ssec-1). serve_forever's loop enforces it
+    (service_actions), to its poll interval.
     """
 
-    def __init__(self, *args, max_connections: int, **kwargs):
+    def __init__(self, *args, max_connections: int, deadline_s: float,
+                 **kwargs):
         if not isinstance(self, socketserver.ThreadingMixIn):
             # A slot comes back when its connection's thread ends: with no
             # thread per connection none would, and after [max_connections]
@@ -164,16 +180,31 @@ class ConnectionCapMixIn:
                 f"{type(self).__name__}: ConnectionCapMixIn needs a "
                 "socketserver.ThreadingMixIn server")
         self._connection_slots = threading.BoundedSemaphore(max_connections)
+        self._max_connections = max_connections
+        self._deadline_s = deadline_s
+        # socket -> monotonic deadline; None once it passed (shut down).
+        self._deadlines = {}
+        self._deadlines_lock = threading.Lock()
+        self._refused = 0  # closed at the cap since the last warning
+        self._refusal_logged_at = None
         super().__init__(*args, **kwargs)
 
     def process_request(self, request, client_address):
         if not self._connection_slots.acquire(blocking=False):
+            self._refused += 1
+            if (self._refusal_logged_at is None
+                    or time.monotonic() - self._refusal_logged_at
+                    >= _CAP_LOG_EVERY_S):
+                self._log_refusals()
             self.shutdown_request(request)
             return
+        with self._deadlines_lock:
+            self._deadlines[request] = time.monotonic() + self._deadline_s
         try:
             super().process_request(request, client_address)
         except Exception:
             # No thread started (none left?): the slot is not in use.
+            self._forget(request)
             self._connection_slots.release()
             raise
 
@@ -181,7 +212,82 @@ class ConnectionCapMixIn:
         try:
             super().process_request_thread(request, client_address)
         finally:
+            self._forget(request)
             self._connection_slots.release()
+
+    def _forget(self, request):
+        with self._deadlines_lock:
+            self._deadlines.pop(request, None)
+
+    def _log_refusals(self):
+        logging.getLogger("calorie_bot").warning(
+            f"Connection limit ({self._max_connections} at once) reached: "
+            f"{self._refused} new connection(s) closed unanswered. Slow or "
+            "idle clients hold the slots; a reverse proxy or firewall in "
+            "front stops a flood.")
+        self._refused = 0
+        self._refusal_logged_at = time.monotonic()
+
+    def deadline_passed(self, request) -> bool:
+        """True once [request]'s deadline shut it down: answer nothing."""
+        with self._deadlines_lock:
+            return (request in self._deadlines
+                    and self._deadlines[request] is None)
+
+    def stay_past_deadline(self, request) -> bool:
+        """Lift [request]'s deadline; False when it passed first (the
+        socket is shut down: answer nothing)."""
+        with self._deadlines_lock:
+            if (request in self._deadlines
+                    and self._deadlines[request] is None):
+                return False
+            self._deadlines.pop(request, None)
+            return True
+
+    def service_actions(self):
+        super().service_actions()
+        now = time.monotonic()
+        with self._deadlines_lock:
+            late = [s for s, due in self._deadlines.items()
+                    if due is not None and due <= now]
+            for s in late:
+                self._deadlines[s] = None
+        for s in late:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # already closed
+        if (self._refused and self._refusal_logged_at is not None
+                and now - self._refusal_logged_at >= _CAP_LOG_EVERY_S):
+            self._log_refusals()
+
+
+class ConnectionDeadlineMixIn:
+    """Put before an http.server.BaseHTTPRequestHandler subclass (werkzeug's
+    WSGIRequestHandler is one) served by a ConnectionCapMixIn server. Once
+    the request line and headers are in, a request that may_stay() is let
+    past the server's deadline; any other (one without the key) must be
+    done, answer and all, within it. Past the deadline nothing is answered.
+    """
+
+    def may_stay(self) -> bool:
+        return True
+
+    def parse_request(self):
+        server, sock = self.server, self.connection
+        if not hasattr(server, "deadline_passed"):
+            return super().parse_request()
+        if server.deadline_passed(sock):  # during the request line
+            self.close_connection = True
+            return False
+        ok = super().parse_request()  # reads the headers
+        if server.deadline_passed(sock):
+            self.close_connection = True
+            return False
+        if ok and self.may_stay() and not server.stay_past_deadline(sock):
+            self.close_connection = True
+            return False
+        return ok
 
 
 def push_wechat(title: str, content: str, topic: Optional[str] = None) -> bool:

@@ -195,6 +195,148 @@ def test_past_the_cap_a_connection_is_closed_at_once_and_the_key_gets_in_later(
     assert answer.startswith(b"HTTP/1.1 200"), answer[:120]
 
 
+def _drip(sock, data, every_s, stop):
+    """Sends [data] on [sock] one byte every [every_s] seconds (each well
+    inside the socket timeout) until [stop] is set or the server hangs up."""
+    def run():
+        for i in range(len(data)):
+            if stop.is_set():
+                return
+            try:
+                sock.sendall(data[i:i + 1])
+            except OSError:
+                return
+            stop.wait(every_s)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _read_until_closed(sock, deadline):
+    """(what the server sent, whether it closed [sock] before the
+    monotonic [deadline])."""
+    answer = b""
+    while True:
+        try:
+            sock.settimeout(max(0.05, deadline - time.monotonic()))
+            chunk = sock.recv(65536)
+        except socket.timeout:
+            return answer, False
+        except ConnectionError:
+            return answer, True
+        if not chunk:
+            return answer, True
+        answer += chunk
+
+
+def _keyed_auth_check(port):
+    """POST /api/auth_check with the key; a few tries, since a slot comes
+    back just after its connection's thread ends."""
+    answer = b""
+    for _ in range(30):
+        try:
+            answer = _post(port, "/api/auth_check", {},
+                           headers=[("X-API-Key", KEY)])
+        except ConnectionError:
+            answer = b""
+        if answer:
+            return answer
+        time.sleep(0.1)
+    return answer
+
+
+def test_heads_sent_a_byte_at_a_time_lose_their_slots_within_the_timeout(
+        client, monkeypatch):
+    """The socket timeout bounds ONE read: a client that sent a header byte
+    just inside it kept its connection, and its slot, for good, and as many
+    such clients as the cap shut the phone out of its own server. The
+    request line and headers now have the timeout in all."""
+    stop = threading.Event()
+    with _api_server(client, monkeypatch, timeout_s=1,
+                     max_connections=3) as server:
+        socks = []
+        try:
+            for _ in range(3):
+                s = socket.create_connection(("127.0.0.1", server.port),
+                                             timeout=10)
+                s.sendall(b"POST /api/analyze_photo HTTP/1.1\r\n")
+                _drip(s, b"X-Slow: " + b"x" * 400, 0.3, stop)
+                socks.append(s)
+            deadline = time.monotonic() + 1 + 1.5
+            held = [s for s in socks if not _read_until_closed(s, deadline)[1]]
+            assert held == [], (
+                f"{len(held)}/3 heads sent a byte at a time still held "
+                "their slots past the timeout")
+            answer = _keyed_auth_check(server.port)
+        finally:
+            stop.set()
+            for s in socks:
+                s.close()
+    assert answer.startswith(b"HTTP/1.1 200"), answer[:120]
+
+
+def test_a_request_without_the_key_is_gone_within_the_timeout_however_it_sends(
+        client, monkeypatch):
+    """The key gate answers 401 at once, but werkzeug then reads out the
+    unread body: one sent a byte at a time held the connection for good."""
+    stop = threading.Event()
+    with _api_server(client, monkeypatch, timeout_s=1) as server:
+        s = socket.create_connection(("127.0.0.1", server.port), timeout=10)
+        try:
+            # More body than werkzeug's first buffered read takes with the
+            # head, so its read-out finds some waiting, then a drip.
+            s.sendall(b"POST /api/analyze_photo HTTP/1.1\r\nHost: x\r\n"
+                      b"Content-Type: application/json\r\n"
+                      b"Content-Length: 1000000\r\n\r\n" + b"x" * 30000)
+            _drip(s, b"x" * 1000, 0.3, stop)
+            answer, closed = _read_until_closed(s, time.monotonic() + 1 + 1.5)
+        finally:
+            stop.set()
+            s.close()
+    assert answer.startswith(b"HTTP/1.1 401"), answer[:120]
+    assert closed, ("a keyless request sending its body a byte at a time "
+                    "still held its connection past the timeout")
+
+
+def test_a_keyed_body_sent_slowly_past_the_timeout_still_gets_its_answer(
+        client, monkeypatch):
+    """Only a request without the key has the timeout in all: the phone's
+    upload on a slow network may take as long as it needs, as long as no
+    single read waits the timeout out."""
+    monkeypatch.setattr(claude_analyzer, "backend_available",
+                        lambda *a, **k: True)
+    monkeypatch.setattr(claude_analyzer, "analyze_text_prompt",
+                        lambda prompt, **k: {"result": {"ok": 1}})
+    with _api_server(client, monkeypatch, timeout_s=1) as server:
+        started = time.monotonic()
+        answer = _post(server.port, "/api/text_intent",
+                       {"prompt": "a bowl of rice " * 40},
+                       headers=[("X-API-Key", KEY)], pieces=6, pause_s=0.4)
+        assert time.monotonic() - started > 1.5
+    assert answer.startswith(b"HTTP/1.1 200"), answer[:120]
+
+
+def test_closing_connections_at_the_cap_is_logged_once_a_minute(
+        client, monkeypatch, caplog):
+    with _api_server(client, monkeypatch, timeout_s=5,
+                     max_connections=1) as server:
+        idle = _half_requests(server.port, 1)
+        try:
+            with caplog.at_level("WARNING"):
+                for _ in range(4):
+                    extra = socket.create_connection(
+                        ("127.0.0.1", server.port), timeout=10)
+                    try:
+                        assert _dropped_by(extra, time.monotonic() + 1.5)
+                    finally:
+                        extra.close()
+        finally:
+            for s in idle:
+                s.close()
+    lines = [r.getMessage() for r in caplog.records
+             if r.levelname == "WARNING" and "limit" in r.getMessage()]
+    assert len(lines) == 1, lines
+    assert "1" in lines[0]
+
+
 def _stalled_body(port, path, body, wait_s=10):
     """A keyed POST whose body stops half way and never goes on: the head
     and half the body, then silence. Returns the server's whole answer."""
@@ -319,6 +461,22 @@ def test_the_relay_drops_an_idle_connection_after_its_timeout(monkeypatch):
             idle.close()
 
 
+def test_a_relay_head_sent_a_byte_at_a_time_is_dropped_within_the_timeout(
+        monkeypatch):
+    monkeypatch.setattr(meal_relay.MealHandler, "timeout", 1)
+    stop = threading.Event()
+    with _relay_server() as server:
+        s = socket.create_connection(
+            ("127.0.0.1", server.server_address[1]), timeout=10)
+        try:
+            s.sendall(b"POST / HTTP/1.1\r\n")
+            _drip(s, b"X-Slow: " + b"x" * 400, 0.3, stop)
+            assert _read_until_closed(s, time.monotonic() + 1 + 1.5)[1]
+        finally:
+            stop.set()
+            s.close()
+
+
 def test_the_relay_gives_every_slot_back(monkeypatch):
     """More requests one after another than the cap: a slot that never
     came back would close every connection from the fourth on."""
@@ -348,9 +506,9 @@ def test_the_cap_refuses_a_server_without_a_thread_per_connection():
     class _OneAtATime(ConnectionCapMixIn, HTTPServer):
         pass
 
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="ThreadingMixIn"):
         _OneAtATime(("127.0.0.1", 0), BaseHTTPRequestHandler,
-                    max_connections=4)
+                    max_connections=4, deadline_s=1)
 
 
 def test_the_relay_main_serves_through_its_factory(monkeypatch):

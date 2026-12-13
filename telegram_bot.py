@@ -81,6 +81,7 @@ from config import (
 )
 from utils import (
     ConnectionCapMixIn,
+    ConnectionDeadlineMixIn,
     build_recent_meals_block,
     compact_leftover_original,
     compact_recent_meals,
@@ -1564,10 +1565,15 @@ def _vpn_status_from_request() -> tuple[Optional[bool], str]:
 
 def _authorized_api_request() -> bool:
     """Check phone upload API auth without leaking timing detail."""
+    return _api_key_accepted(request.headers.get("X-API-Key", ""))
+
+
+def _api_key_accepted(provided) -> bool:
+    """Whether an X-API-Key value [provided] is an accepted upload key
+    (_authorized_api_request's check, also the API server's deadline)."""
     # No key, or still the docs' public example key: no entry (r3ssec-3).
     if not ANDROID_API_KEY or is_placeholder_secret(ANDROID_API_KEY):
         return False
-    provided = request.headers.get("X-API-Key", "")
     # BYTES, not str: hmac.compare_digest raises TypeError on non-ASCII
     # str arguments, and Werkzeug decodes headers as latin-1 — so a key
     # pasted with a smart quote or an accented character made EVERY
@@ -4966,11 +4972,16 @@ def _api_bind_host() -> str:
 # gone from the network mid-upload) held its thread and file descriptor
 # forever, before the key gate could run; about a thousand from anywhere
 # used up the process's descriptors (sqlite, Telegram, the CLI spawn).
-# The timeout is per socket read or write, never the whole request: a run
-# of several minutes touches no socket while it runs, and werkzeug closes
-# every connection after its one answer (no keep-alive to cut short).
+# _API_SOCKET_TIMEOUT_S bounds each socket read or write, and also the
+# request line and headers in all, and a request without the key in all
+# (answer and werkzeug's read-out of its unread body included): one sent a
+# byte at a time no longer keeps its slot. A keyed request is bounded per
+# read only: a slow upload, or a run of several minutes that touches no
+# socket, still gets its answer; werkzeug closes every connection after
+# its one answer (no keep-alive to cut short). The cap protects the
+# descriptors with room to spare under the usual limit of 1024.
 _API_SOCKET_TIMEOUT_S = 30
-_API_MAX_CONNECTIONS = 64
+_API_MAX_CONNECTIONS = 256
 
 
 class _ApiServer(ConnectionCapMixIn, ThreadedWSGIServer):
@@ -4979,13 +4990,19 @@ class _ApiServer(ConnectionCapMixIn, ThreadedWSGIServer):
 
 def _make_api_server(app, host: str, port: int) -> _ApiServer:
     """The phone API's server: what app.run(threaded=True) served, plus a
-    socket timeout and a connection cap (both read here, at build time)."""
+    socket timeout, a deadline and a connection cap (all read here, at
+    build time)."""
 
-    class _ApiRequestHandler(WSGIRequestHandler):
+    class _ApiRequestHandler(ConnectionDeadlineMixIn, WSGIRequestHandler):
         timeout = _API_SOCKET_TIMEOUT_S
 
+        def may_stay(self) -> bool:
+            # The key gate's own check, on the same header.
+            return _api_key_accepted(self.headers.get("X-API-Key", ""))
+
     return _ApiServer(host, port, app, handler=_ApiRequestHandler,
-                      max_connections=_API_MAX_CONNECTIONS)
+                      max_connections=_API_MAX_CONNECTIONS,
+                      deadline_s=_API_SOCKET_TIMEOUT_S)
 
 
 def _serve_api(app, host: str, port: int) -> None:
