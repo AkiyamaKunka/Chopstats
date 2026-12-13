@@ -270,8 +270,16 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// saved address no request can be built on as a short reason
 /// (reasonBadServerAddress), and Test AI provider's certificate and not-
 /// https lines and their fixes (diagServerCertificate,
-/// diagFixServerCertificate, diagServerNotHttps, diagFixServerNotHttps).
-const _keyCount = 1073;
+/// diagFixServerCertificate, diagServerNotHttps, diagFixServerNotHttps);
+/// and the h1212 leftovers lane's 10 (2026-12-12): a later photo of a meal
+/// already cut that put calories back or changed nothing, said by the add
+/// flow, the snackbar, a Logged meals card and the Leftovers screen
+/// (outcomeLeftoverUpdated, outcomeLeftoverUpdatedMsg,
+/// outcomeLeftoverRiseSummary, outcomeLeftoverSameSummary,
+/// leftoverResultLineRise, leftoverResultLineSame, leftoverUpdateTitle,
+/// leftoverUpdated, mealCardLeftoverUpdatedTitle), and its undo
+/// (outcomeUndoLeftoverUpdateDone).
+const _keyCount = 1083;
 
 Directory _appRoot() {
   var dir = Directory.current;

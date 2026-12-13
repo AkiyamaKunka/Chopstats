@@ -260,6 +260,131 @@ void main() {
       expect((await dao.reservePhotoHash(hash, source: MealSource.appWatch)).kind,
           PhotoReservation.claimed);
     });
+
+    // h1212 r2leftovers-4: a deducted meal's leftover photo is 'skipped'
+    // and named only in the meal's leftover block. Deleted with the meal,
+    // that block is gone and Photo Coverage listed the photo as "not food",
+    // offered to Analyze again in bulk, which logged the uneaten remains
+    // as a meal of their own.
+    group("the meal's recorded leftover photo", () {
+      const own = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
+      const remains = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+
+      Future<int> deducted(Object? leftover, {String hash = own}) =>
+          dao.saveMeal(
+            Meal(
+              id: 0,
+              date: '2026-07-17',
+              time: '12:00 PM',
+              timestamp: '2026-07-17T12:00:00.000',
+              source: MealSource.appWatch,
+              imageHash: hash,
+              analysis: {
+                'is_food': true,
+                'total_calories': 700,
+                'leftover': leftover,
+              },
+            ),
+            markStatus: IngestionStatus.saved,
+          );
+
+      test("is tombstoned with the meal: 'deleted', no meal, and the "
+          'scan still refuses it', () async {
+        final id = await deducted({
+          'applied_total': 700,
+          'leftover_photo_md5': ' ${remains.toUpperCase()} ',
+        });
+        await dao.markPhotoHash(remains, IngestionStatus.skipped);
+
+        await dao.deleteMeal(id);
+
+        for (final h in [own, remains]) {
+          final row = await dao.photoStatus(h);
+          expect(row!.status, IngestionStatus.deleted, reason: h);
+          expect(row.mealId, isNull, reason: h);
+        }
+        expect(
+            (await dao.reservePhotoHash(remains, source: MealSource.appWatch))
+                .kind,
+            PhotoReservation.claimed,
+            reason: 'the automatic scan never takes it');
+        expect(
+            (await dao.reservePhotoHash(remains,
+                    source: MealSource.appPhoto, reclaimDeliberate: true))
+                .kind,
+            PhotoReservation.reserved,
+            reason: 'a deliberate pick still may');
+      });
+
+      test("only while it is 'skipped': another meal's photo, a live or "
+          'failed row, and no row at all are left as they are', () async {
+        final other = await insert(date: '2026-07-17', hash: remains);
+        await dao.markPhotoHash(remains, IngestionStatus.saved,
+            mealId: other);
+        final id = await deducted({'leftover_photo_md5': remains});
+        await dao.deleteMeal(id);
+        final saved = await dao.photoStatus(remains);
+        expect(saved!.status, IngestionStatus.saved);
+        expect(saved.mealId, other);
+
+        for (final status in [
+          IngestionStatus.processing,
+          IngestionStatus.failed,
+        ]) {
+          const h = 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3';
+          await db.delete('photo_ingestions',
+              where: 'image_hash = ?', whereArgs: [h]);
+          await dao.markPhotoHash(h, status);
+          final m = await deducted({'leftover_photo_md5': h},
+              hash: 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4');
+          await dao.deleteMeal(m);
+          expect((await dao.photoStatus(h))!.status, status, reason: '$status');
+        }
+
+        const unseen = 'e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5';
+        await dao.deleteMeal(await deducted({'leftover_photo_md5': unseen},
+            hash: 'f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6'));
+        expect(await dao.photoStatus(unseen), isNull,
+            reason: 'no ledger row is made up');
+      });
+
+      test("a block naming the meal's own photo: its one tombstone", () async {
+        final id = await deducted({'leftover_photo_md5': own});
+        await dao.deleteMeal(id);
+        final rows = await db.query('photo_ingestions',
+            where: 'image_hash = ?', whereArgs: [own]);
+        expect(rows, hasLength(1));
+        expect(rows.single['status'], IngestionStatus.deleted.name);
+      });
+
+      test('any other shape of block or analysis: the meal is still deleted '
+          'and nothing else is touched', () async {
+        await dao.markPhotoHash(remains, IngestionStatus.skipped);
+        for (final leftover in <Object?>[
+          'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2',
+          [remains],
+          {'leftover_photo_md5': 12345},
+          {'leftover_photo_md5': ''},
+          {'leftover_photo_md5': '   '},
+          {'leftover_photo_md5': null},
+          {'leftover_photo_md5': [remains]},
+          null,
+        ]) {
+          final id = await deducted(leftover, hash: '');
+          await dao.deleteMeal(id);
+          expect(await dao.mealsBetween('2026-07-17', '2026-07-17'), isEmpty,
+              reason: '$leftover');
+        }
+        // The analysis text itself unreadable.
+        final id = await deducted({'leftover_photo_md5': remains}, hash: '');
+        await db.update('meals', {'analysis': '{"leftover": {"leftover_'},
+            where: 'id = ?', whereArgs: [id]);
+        await dao.deleteMeal(id);
+        expect(await dao.mealsBetween('2026-07-17', '2026-07-17'), isEmpty);
+        expect((await dao.photoStatus(remains))!.status,
+            IngestionStatus.skipped);
+      });
+    });
   });
 
   group('isDuplicatePhoto — the 5-minute same-photo window', () {

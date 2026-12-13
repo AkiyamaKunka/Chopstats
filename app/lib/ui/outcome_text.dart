@@ -80,12 +80,18 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
       }
       return d == null ? o.message : l.outcomeSavedMsg(d);
     case PhotoOutcomeKind.leftoverApplied:
-      final name = _shownName(l, o), kcal = o.kcal, cut = o.deductedKcal;
-      if (name != null && kcal != null && cut != null) {
-        return l.outcomeLeftoverMsg(
-            l.outcomeLeftoverSummary(name, formatKcal(cut), kcal));
+      final name = _shownName(l, o), kcal = o.kcal, change = o.deductedKcal;
+      final String summary;
+      if (name != null && kcal != null && change != null) {
+        summary = leftoverSummary(l, name, change, kcal);
+      } else if (d != null) {
+        summary = d;
+      } else {
+        return o.message;
       }
-      return d == null ? o.message : l.outcomeLeftoverMsg(d);
+      return isLeftoverCut(o)
+          ? l.outcomeLeftoverMsg(summary)
+          : l.outcomeLeftoverUpdatedMsg(summary);
     case PhotoOutcomeKind.skipped:
       return l.outcomeNotFoodMsg;
     case PhotoOutcomeKind.duplicate:
@@ -146,6 +152,25 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
       };
   }
 }
+
+/// Whether a leftover verdict [o] cut its meal: its change is unknown
+/// (built without it) or positive. A second photo of a meal already cut
+/// can also put calories back (more eaten since) or change nothing; those
+/// are "updated", never "deducted" (h1212 r2reports-1).
+bool isLeftoverCut(PhotoOutcome o) => (o.deductedKcal ?? 1) > 0;
+
+/// The {summary} of a leftover verdict in the app language: the meal
+/// [name], the [change] THIS photo made to the meal as the user saw it,
+/// and its new [total]. '−N' for a cut, '+N' for calories put back, or
+/// no change; N with its thousands separator like every other total
+/// (h1212 notif-5). English is byte-identical to the pipeline's detail.
+String leftoverSummary(
+        AppLocalizations l, String name, int change, String total) =>
+    change > 0
+        ? l.outcomeLeftoverSummary(name, formatKcal(change), total)
+        : change < 0
+            ? l.outcomeLeftoverRiseSummary(name, formatKcal(-change), total)
+            : l.outcomeLeftoverSameSummary(name, total);
 
 /// The snackbar line for a pipeline `notify`: on every path a save, a
 /// leftover deduction or a PERMANENT failure (kept in 之前失败 for a

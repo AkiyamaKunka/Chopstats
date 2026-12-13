@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1073 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1083 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -346,7 +346,8 @@ When merging #22 after this PR:
   linked numbers lane, the a11y lane, the a11y-2 lane, the h1212 flows
   lane, the settings lane, the h1212 latch lane, the h1212 editor-2
   lane, the h1212 restaurant lane, the h1212 setup lane, the Fix meals
-  compare-and-set fix and the h1212 address lane
+  compare-and-set fix, the h1212 address lane and the h1212 leftovers
+  lane
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -421,7 +422,14 @@ When merging #22 after this PR:
   `diagServerCertificate`, `diagFixServerCertificate`,
   `diagServerNotHttps` and `diagFixServerNotHttps`, the own server's
   certificate that fails verification or answer that is not https, and
-  their fixes), none shared;
+  their fixes), the h1212 leftovers lane's 10
+  (`outcomeLeftoverUpdated`, `outcomeLeftoverUpdatedMsg`,
+  `outcomeLeftoverRiseSummary`, `outcomeLeftoverSameSummary`,
+  `leftoverResultLineRise`, `leftoverResultLineSame`,
+  `leftoverUpdateTitle`, `leftoverUpdated`,
+  `mealCardLeftoverUpdatedTitle` and `outcomeUndoLeftoverUpdateDone`:
+  a later photo of a meal already cut that put calories back or
+  changed nothing, and its undo), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more, and

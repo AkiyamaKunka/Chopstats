@@ -154,6 +154,32 @@ void main() {
           '已扣除剩菜：Party platter —— 减 1,200 千卡，现约 1,300 千卡');
     });
 
+    // h1212 r2reports-1: a second leftover photo of a meal already cut can
+    // put calories back, or change nothing; deductedKcal is then the change
+    // to the meal as it stood, negative or 0, and nothing says "−".
+    test('leftovers that put calories back, or changed nothing, say so', () {
+      const up = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+          'Leftovers updated: Tray — +1,150 kcal, now ~1,815 kcal',
+          detail: 'Tray — +1,150 kcal, now ~1,815 kcal',
+          mealName: 'Tray',
+          kcal: '1,815',
+          deductedKcal: -1150);
+      expect(outcomeSnackbar(en, up), up.message);
+      expect(outcomeBody(zh, up), '已更新剩菜：Tray —— 加 1,150 千卡，现约 1,815 千卡');
+      const same = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+          'Leftovers updated: Tray — no change, still ~483 kcal',
+          detail: 'Tray — no change, still ~483 kcal',
+          mealName: 'Tray',
+          kcal: '483',
+          deductedKcal: 0);
+      expect(outcomeSnackbar(en, same), same.message);
+      expect(outcomeBody(zh, same), '已更新剩菜：Tray —— 没有变化，仍约 483 千卡');
+      for (final l in [en, zh]) {
+        expect(outcomeBody(l, up), isNot(contains('−')));
+        expect(outcomeBody(l, same), isNot(contains('−')));
+      }
+    });
+
     test('a recognised permanent failure has no English in Chinese', () {
       const o = PhotoOutcome(PhotoOutcomeKind.failed, 'raw english line',
           errorKind: AnalysisErrorKind.badPhoto, detail: 'raw english line');

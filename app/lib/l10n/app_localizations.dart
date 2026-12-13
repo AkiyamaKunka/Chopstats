@@ -6561,6 +6561,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'In Settings › AI Provider › Your own server, check that the address leads to the server\'s https port, not its http port (such as :5000), and sign in to the Wi-Fi if it asks you to. Then re-run.'**
   String get diagFixServerNotHttps;
+
+  /// The add flow's dialog title for a leftover photo of a meal already cut that put calories back (more was eaten since) or changed nothing; outcomeLeftoverApplied for a cut (h1212 r2reports-1).
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated'**
+  String get outcomeLeftoverUpdated;
+
+  /// outcomeLeftoverMsg for a leftover photo of a meal already cut that put calories back or changed nothing: the snackbar and the add flow's dialog. {summary} is outcomeLeftoverRiseSummary or outcomeLeftoverSameSummary. English must stay word for word the pipeline's message.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated: {summary}'**
+  String outcomeLeftoverUpdatedMsg(String summary);
+
+  /// The {summary} of outcomeLeftoverUpdatedMsg, and a Logged meals card's body, when a later photo of a meal already cut shows more eaten since: the meal, the calories put back and its new total.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — +{delta} kcal, now ~{total} kcal'**
+  String outcomeLeftoverRiseSummary(String name, String delta, String total);
+
+  /// The {summary} of outcomeLeftoverUpdatedMsg, and a Logged meals card's body, when a later photo of a meal already cut changed nothing: the meal and its total.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — no change, still ~{total} kcal'**
+  String outcomeLeftoverSameSummary(String name, String total);
+
+  /// The Leftovers screen's confirm line when a photo of a meal already cut shows more eaten since (leftoverResultLine for a cut). {pct} is the share of the original meal eaten, {was} the total the chosen meal's row shows, {now} the total after Save.
+  ///
+  /// In en, this message translates to:
+  /// **'Eaten ~{pct}% — this meal goes from {was} to {now} kcal.'**
+  String leftoverResultLineRise(String pct, String was, String now);
+
+  /// The Leftovers screen's confirm line when a photo of a meal already cut changes nothing. {pct} is the share of the original meal eaten, {now} the meal's total.
+  ///
+  /// In en, this message translates to:
+  /// **'Eaten ~{pct}% — no change, this meal stays at {now} kcal.'**
+  String leftoverResultLineSame(String pct, String now);
+
+  /// The Leftovers screen's confirm title when the photo puts calories back on a meal already cut (more eaten since) or changes nothing; leftoverResultTitle for a cut (h1212 r2reports-1).
+  ///
+  /// In en, this message translates to:
+  /// **'Update leftovers?'**
+  String get leftoverUpdateTitle;
+
+  /// The Leftovers screen's snackbar after Save when the change written put calories back on a meal already cut or changed nothing; leftoverApplied for a cut.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated.'**
+  String get leftoverUpdated;
+
+  /// A Logged meals card's title for a leftover photo of a meal already cut that put calories back or changed nothing (its body is outcomeLeftoverRiseSummary or outcomeLeftoverSameSummary); mealCardLeftoverTitle for a cut.
+  ///
+  /// In en, this message translates to:
+  /// **'🍽️ Leftovers updated'**
+  String get mealCardLeftoverUpdatedTitle;
+
+  /// The add flow's snackbar after the leftover undo (outcomeUndoLeftover) took back a leftover update that had put calories back or changed nothing, so the meal's total went down or stayed; outcomeUndoLeftoverDone when the undo put calories back.
+  ///
+  /// In en, this message translates to:
+  /// **'Update undone — the earlier meal is back as it was.'**
+  String get outcomeUndoLeftoverUpdateDone;
 }
 
 class _AppLocalizationsDelegate

@@ -3993,4 +3993,44 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get diagFixServerNotHttps =>
       '在设置 ›「AI 服务」›「你自己的服务器」里确认地址指向服务器的 https 端口，而不是它的 http 端口（例如 :5000）；如果 Wi-Fi 要求登录，请先登录。然后重新测试。';
+
+  @override
+  String get outcomeLeftoverUpdated => '已更新剩菜';
+
+  @override
+  String outcomeLeftoverUpdatedMsg(String summary) {
+    return '已更新剩菜：$summary';
+  }
+
+  @override
+  String outcomeLeftoverRiseSummary(String name, String delta, String total) {
+    return '$name —— 加 $delta 千卡，现约 $total 千卡';
+  }
+
+  @override
+  String outcomeLeftoverSameSummary(String name, String total) {
+    return '$name —— 没有变化，仍约 $total 千卡';
+  }
+
+  @override
+  String leftoverResultLineRise(String pct, String was, String now) {
+    return '吃了约 $pct% — 这餐从 $was 千卡改为 $now 千卡。';
+  }
+
+  @override
+  String leftoverResultLineSame(String pct, String now) {
+    return '吃了约 $pct% — 没有变化，这餐仍是 $now 千卡。';
+  }
+
+  @override
+  String get leftoverUpdateTitle => '确认更新剩菜？';
+
+  @override
+  String get leftoverUpdated => '已更新剩菜。';
+
+  @override
+  String get mealCardLeftoverUpdatedTitle => '🍽️ 已更新剩菜';
+
+  @override
+  String get outcomeUndoLeftoverUpdateDone => '已撤销更新，之前那一餐已恢复原样。';
 }
