@@ -252,11 +252,13 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// lane's 2 (2026-12-12): an automatic scan stopped by an own-server
 /// address no request can be built on, said in Settings and in Recent
 /// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
+/// the h1212 editor-2 lane's 1 (2026-12-12): each kept note's Remove in
+/// Edit meal, named by the note's first words (mealNoteRemoveNamed); and
 /// the h1212 restaurant lane's 3 (2026-12-12): why a restaurant suggestion
 /// cannot be used, a published range or a leftover deduction since, and the
 /// line for a Use published numbers that wrote nothing (assistWhyRange,
 /// assistWhyLeftover, assistAcceptNothing).
-const _keyCount = 1059;
+const _keyCount = 1060;
 
 Directory _appRoot() {
   var dir = Directory.current;

@@ -205,4 +205,33 @@ void main() {
     expect(rearmed, 1);
     expect(notifier.nextDailyFire, isNull, reason: 'no Timer on the OS path');
   });
+
+  test('watcherEnabled: the OS card is re-armed while the summary is on, '
+      'for its empty-day line; the Timer, which words its card as it '
+      'fires, is left alone (hunt 2026-12-12)', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(),
+        keyStore: MemoryKeyStore());
+    final notifier = ReportNotifier(
+        presenter: (_, _, _) async {}, canceller: (_) async {});
+    var rearmed = 0;
+    final ios = createSettingsStore(settings,
+        notifier: notifier, onReportTimeChanged: () async => rearmed++);
+    await ios.update(watcherEnabled: true);
+    expect(settings.watcherEnabled, isTrue);
+    expect(rearmed, 1);
+    await ios.update(summaryEnabled: false);
+    await ios.update(watcherEnabled: false);
+    expect(rearmed, 1, reason: 'the summary off: nothing armed');
+
+    // A host with no OS scheduler: the Timer's card is worded as it fires.
+    final timer = createSettingsStore(settings, notifier: notifier);
+    await timer.update(summaryEnabled: true);
+    final armed = notifier.nextDailyFire;
+    expect(armed, isNotNull);
+    await timer.update(watcherEnabled: true);
+    expect(notifier.nextDailyFire, armed);
+    notifier.cancelDaily();
+  });
 }
