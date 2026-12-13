@@ -54,24 +54,33 @@ import '../services/settings/app_settings.dart';
 import 'coach_strings.dart';
 import 'format.dart' show isFoodMeal, isoDate;
 
-/// The slot (UTC instant) of the last daily card said — one the app
-/// posted itself (an overdue one, today's when the time is moved to before
-/// now, or the update day's), or the latest the OS delivered
-/// ([summaryArmedSlotsPrefsKey]) — and, after an '@', the day it described
-/// ([_markOf]). Both engines read it fresh before posting and write it
-/// first, so the two never post the same slot; an arm does not arm that
-/// card's day again.
+/// The slot (UTC instant) of the last daily card the app posted itself —
+/// an overdue one, today's when the time is moved to before now, or the
+/// update day's — and, after an '@', the day it described ([_markOf]).
+/// Both engines read it fresh before posting and write it first, so the
+/// two never post the same slot ([_claim], its only writer); an arm does
+/// not arm that card's day again.
 const String summaryLastPostedSlotPrefsKey = 'summary.last_posted_slot';
 
 /// The cards the last arm handed the OS, each marked like
 /// [summaryLastPostedSlotPrefsKey]: the next slot's and, on Android, the 7
 /// after it. The next arm takes those whose slot has passed and that the
-/// OS no longer holds for delivered, and records the latest as said: a
-/// card the OS delivered on time used to be recorded nowhere, so the time
-/// moved later that evening armed its day again (hunt 2026-12-12).
-/// Dropped whenever the cards are withdrawn, by whoever withdraws them
+/// OS no longer holds for delivered, and records the latest
+/// ([summaryLastDeliveredSlotPrefsKey]): a card the OS delivered on time
+/// used to be recorded nowhere, so the time moved later that evening armed
+/// its day again (hunt 2026-12-12). Dropped whenever the cards are
+/// withdrawn, by whoever withdraws them
 /// ([ReportNotifier.cancelPendingDaily]): they were not delivered.
 const String summaryArmedSlotsPrefsKey = ReportNotifier.armedDailyNotePrefsKey;
+
+/// The latest card of an arm's note ([summaryArmedSlotsPrefsKey]) that the
+/// OS delivered, marked like [summaryLastPostedSlotPrefsKey]: an arm does
+/// not arm its day again either. Kept apart from the posts' record, which
+/// only [_claim] writes: recorded there from what the arm had read as it
+/// began, it could put an older card back over one the other engine had
+/// just claimed, and both engines posted that card (w2 review, hunt
+/// 2026-12-12).
+const String summaryLastDeliveredSlotPrefsKey = 'summary.last_delivered_slot';
 
 /// Set by the first Android arm of this scheme; until then the update-day
 /// catch-up may run ([armOsDailySummary]).
@@ -477,11 +486,12 @@ _updateDayCard(
   );
 }
 
-/// Records as said the latest card of the last arm
-/// ([summaryArmedSlotsPrefsKey]) that the OS has delivered since: its
-/// slot has passed and the OS no longer holds it. One the OS still holds
-/// past its slot was not delivered (a late alarm, or one a force stop
-/// took): the overdue rule's. A later card already said stays the mark.
+/// Records ([summaryLastDeliveredSlotPrefsKey]) the latest card of the
+/// last arm ([summaryArmedSlotsPrefsKey]) that the OS has delivered since:
+/// its slot has passed and the OS no longer holds it. One the OS still
+/// holds past its slot was not delivered (a late alarm, or one a force
+/// stop took): the overdue rule's. Each arm notes cards after its own
+/// time only, so a card recorded here is the latest yet.
 Future<void> _noteDelivered(
   SharedPreferences? p,
   ReportNotifier notifier,
@@ -507,11 +517,9 @@ Future<void> _noteDelivered(
       latestSlot = slot;
     }
   }
-  if (latest == null || latestSlot == null) return;
-  final said = _readMark(p.getString(summaryLastPostedSlotPrefsKey));
-  if (said != null && !said.slot.isBefore(latestSlot)) return;
+  if (latest == null) return;
   try {
-    await p.setString(summaryLastPostedSlotPrefsKey, latest);
+    await p.setString(summaryLastDeliveredSlotPrefsKey, latest);
   } catch (_) {}
 }
 
@@ -527,12 +535,18 @@ Future<void> _noteArmed(
   } catch (_) {}
 }
 
-/// Whether [day] is the one the card last said described: one this app
-/// posted itself (either engine, [_claim]) or the OS delivered
+/// Whether a card already said [day]: the last one this app posted itself
+/// (either engine, [_claim]) or the latest the OS delivered
 /// ([_noteDelivered]).
 bool _postedDay(SharedPreferences? p, DateTime day) {
-  final said = _readMark(p?.getString(summaryLastPostedSlotPrefsKey));
-  return said != null && calendarDaysBetween(said.day, day) == 0;
+  for (final key in [
+    summaryLastPostedSlotPrefsKey,
+    summaryLastDeliveredSlotPrefsKey,
+  ]) {
+    final said = _readMark(p?.getString(key));
+    if (said != null && calendarDaysBetween(said.day, day) == 0) return true;
+  }
+  return false;
 }
 
 /// A card's mark ([summaryLastPostedSlotPrefsKey]): its slot, a UTC

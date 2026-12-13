@@ -7,6 +7,7 @@
 /// update day. Behaviour against a fake OS, not source pins.
 library;
 
+import 'dart:async';
 
 import 'package:calorie_tracker/core/app_channel.dart';
 import 'package:calorie_tracker/core/contracts.dart';
@@ -372,8 +373,8 @@ void main() {
       expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 23, 0));
     });
 
-    test('Android: an earlier card found delivered never replaces a later '
-        'claim (the other engine posted it meanwhile)', () async {
+    test('Android: a card found delivered is recorded apart from the '
+        'posts: a claim the other engine made meanwhile stays', () async {
       final s = await settingsAt();
       await arm(s, fri19);
       os.deliverDue(DateTime(2026, 11, 13, 21, 35)); // Friday's came
@@ -383,6 +384,11 @@ void main() {
       await prefs.setString(summaryLastPostedSlotPrefsKey, claim);
       await arm(s, DateTime(2026, 11, 14, 20, 0), via: os.notifier());
       expect(prefs.getString(summaryLastPostedSlotPrefsKey), claim);
+      expect(prefs.getString(summaryLastDeliveredSlotPrefsKey),
+          '${DateTime(2026, 11, 13, 21, 30).toUtc().toIso8601String()}'
+          '@2026-11-13');
+      expect(os.pending[_id]!.when, DateTime(2026, 11, 15, 21, 30),
+          reason: 'Saturday is said: its claim');
     });
   });
 
@@ -588,6 +594,72 @@ void main() {
         expect(os.shown, hasLength(1));
         expect(os.pending.keys.toList()..sort(), ReportNotifier.dailySetIds,
             reason: 'the stale entry is replaced by the set');
+      });
+
+      // W2 review (hunt 2026-12-12): the record of a card the OS delivered
+      // went into the record of the posts, from what the arm had read as it
+      // began. Two engines at once over a late card, the day after the OS
+      // delivered one: the engine that read first put that day back over
+      // the other's claim of the late card, claimed it as well, and both
+      // posted it.
+      test('two engines at once, the day after a card the OS delivered: '
+          'the late card is posted once', () async {
+        final s = await settingsAt();
+        final disk = <String, Object>{};
+        final appPrefs = _EnginePrefs(disk);
+        Future<void> armVia(ReportNotifier via, SharedPreferences store,
+                MealsDao from, DateTime at) =>
+            armOsDailySummary(
+                dao: from,
+                settings: s,
+                notifier: via,
+                now: () => at,
+                android: true,
+                prefs: () async => store);
+        dao.seed(_meal('2026-11-14', 800));
+        await armVia(notifier, appPrefs, dao, fri19); // Friday first
+        os.deliverDue(DateTime(2026, 11, 13, 21, 35)); // Friday's came
+        // Saturday 21:40, its alarm late: the app (A) and a background run
+        // (B) arm together. B reads the store first and looks for the
+        // cards delivered once A has claimed Saturday's; neither replaces
+        // the set before both have decided whether to post it.
+        Future<void> upTo(Completer<void> c) =>
+            c.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+        final aClaimed = Completer<void>(),
+            aArming = Completer<void>(),
+            bArming = Completer<void>();
+        final appDao = _HookDao()
+          ..seed(_meal('2026-11-14', 800))
+          ..beforeRead = () async {
+            aClaimed.complete(); // A's first read comes after its claim
+            await upTo(bArming);
+          };
+        var bLooked = false;
+        final background = os.notifier(
+          onPending: () async {
+            if (bLooked) return;
+            bLooked = true;
+            await upTo(aClaimed);
+          },
+          onSchedule: () async {
+            if (bArming.isCompleted) return;
+            bArming.complete();
+            await upTo(aArming);
+          },
+        );
+        final app = os.notifier(onSchedule: () async {
+          if (!aArming.isCompleted) aArming.complete();
+        });
+        final at = DateTime(2026, 11, 14, 21, 40);
+        await Future.wait([
+          armVia(background, _EnginePrefs(disk), dao, at),
+          armVia(app, appPrefs, appDao, at),
+        ]);
+        expect(os.shown.map((c) => c.title), ['Sat: 800 kcal']);
+        expect(disk[summaryLastPostedSlotPrefsKey],
+            '${DateTime(2026, 11, 14, 21, 30).toUtc().toIso8601String()}'
+            '@2026-11-14',
+            reason: 'the claim of the post stands');
       });
 
       // Wave-1 review (hunt 2026-12-12): the night DST starts where clocks
@@ -936,13 +1008,21 @@ class _FakeOs {
         payload: ReportNotifier.dailySlotPayload(when)
       );
 
-  ReportNotifier notifier() => ReportNotifier(
+  /// An engine's notifier over this OS. [onPending] and [onSchedule], when
+  /// given, are awaited before each read of the pending cards and each
+  /// card handed over: an engine held at that point.
+  ReportNotifier notifier({
+    Future<void> Function()? onPending,
+    Future<void> Function()? onSchedule,
+  }) =>
+      ReportNotifier(
         presenter: (id, title, body) async {
           log.add('show:$id');
           shown.add((id: id, title: title, body: body));
           if (ios) pending.remove(id);
         },
         scheduler: (id, title, body, when, payload) async {
+          if (onSchedule != null) await onSchedule();
           log.add('schedule:$id');
           pending[id] =
               (title: title, body: body, when: when, payload: payload);
@@ -952,8 +1032,10 @@ class _FakeOs {
           pending.remove(id);
         },
         pendingIds: () async => pending.keys.toList(),
-        pendingPayloads: () async =>
-            {for (final e in pending.entries) e.key: e.value.payload},
+        pendingPayloads: () async {
+          if (onPending != null) await onPending();
+          return {for (final e in pending.entries) e.key: e.value.payload};
+        },
       );
 
   /// Delivers every card due by [at], earliest first, as the OS would.
@@ -970,13 +1052,80 @@ class _FakeOs {
 class _HookDao extends FakeDao {
   void Function()? onRead;
 
+  /// Awaited once, before the next read: an engine held there.
+  Future<void> Function()? beforeRead;
+
   @override
   Future<List<Meal>> mealsBetween(String startDate, String endDate) {
     final hook = onRead;
     onRead = null;
     hook?.call();
+    final gate = beforeRead;
+    beforeRead = null;
+    if (gate != null) {
+      return gate().then((_) => super.mealsBetween(startDate, endDate));
+    }
     return super.mealsBetween(startDate, endDate);
   }
+}
+
+/// One engine's SharedPreferences: its own cache over a store both
+/// engines share ([disk]), as two isolates' are. A read sees the store as
+/// the last [reload] found it; a write reaches the store a round trip
+/// later.
+class _EnginePrefs implements SharedPreferences {
+  _EnginePrefs(this.disk) {
+    cache.addAll(disk);
+  }
+
+  final Map<String, Object> disk;
+  final Map<String, Object> cache = {};
+
+  Future<void> _roundTrip() => Future<void>.delayed(Duration.zero);
+
+  Future<bool> _write(String key, Object? value) async {
+    void put(Map<String, Object> to) {
+      if (value == null) {
+        to.remove(key);
+      } else {
+        to[key] = value;
+      }
+    }
+
+    put(cache);
+    await _roundTrip();
+    put(disk);
+    return true;
+  }
+
+  @override
+  Future<void> reload() async {
+    await _roundTrip();
+    cache
+      ..clear()
+      ..addAll(disk);
+  }
+
+  @override
+  String? getString(String key) => cache[key] as String?;
+  @override
+  bool? getBool(String key) => cache[key] as bool?;
+  @override
+  List<String>? getStringList(String key) =>
+      (cache[key] as List<String>?)?.toList();
+  @override
+  Future<bool> setString(String key, String value) => _write(key, value);
+  @override
+  Future<bool> setBool(String key, bool value) => _write(key, value);
+  @override
+  Future<bool> setStringList(String key, List<String> value) =>
+      _write(key, List<String>.of(value));
+  @override
+  Future<bool> remove(String key) => _write(key, null);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      super.noSuchMethod(invocation);
 }
 
 Meal _meal(String date, num kcal) => Meal(
