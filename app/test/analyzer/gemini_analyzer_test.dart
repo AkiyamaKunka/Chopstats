@@ -898,6 +898,35 @@ void main() {
       });
     }
 
+    test('a pause the background armed after the app loaded is lifted by '
+        'a new key saved in the open app', () async {
+      final (fg, keys) = await app();
+      final bg = await engine(keys);
+      final sent = <String>[];
+      await refusing(bg, sent).analyzePhoto(photo);
+      expect(bg.isQuotaPaused, isTrue, reason: 'the old key was refused');
+      expect(fg.hasStoredQuotaPause, isFalse,
+          reason: "the app's copy never saw it");
+      await fg.setGeminiApiKey('sk-test-new'); // a fresh project's key
+      expect(await storedPause(), isFalse);
+      final next = await engine(keys); // the next run, the next launch
+      expect(next.geminiApiKey, 'sk-test-new');
+      expect(next.isQuotaPaused, isFalse,
+          reason: "a different key must not inherit the old one's pause");
+    });
+
+    test('a pause this engine holds is kept, on disk too, by an edit that '
+        'keeps the key', () async {
+      final (fg, keys) = await app();
+      final sent = <String>[];
+      await refusing(fg, sent).textIntentOutcome('hello');
+      expect(fg.isQuotaPaused, isTrue);
+      await fg.setGeminiApiKey('sk-test-old'); // the same key, saved again
+      expect(fg.isQuotaPaused, isTrue);
+      expect((await engine(keys)).isQuotaPaused, isTrue,
+          reason: 'the next launch is paused as the open app is');
+    });
+
     test('a refusal of the key still in place pauses both engines, after '
         'an edit both loaded', () async {
       final (fg, keys) = await app();

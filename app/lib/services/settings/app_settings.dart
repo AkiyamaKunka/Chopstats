@@ -2291,10 +2291,19 @@ class AppSettings extends ChangeNotifier {
   /// provider's console). The revision is bumped BEFORE the removal and
   /// the removal is unconditional: the background engine may have armed
   /// the pause on disk without this isolate's copy knowing.
+  ///
+  /// The same goes for a daily-quota pause: the key, provider and setup
+  /// edits lift it when this engine's copy holds one, and the background
+  /// run's arm since this engine loaded is in no copy here. Left on disk,
+  /// it paused the key that replaced the refused one for 12 h from the next
+  /// launch or run (review of r4prefs-2). Lifted at any edit: which
+  /// credentials it was armed for is not known here, and if they are still
+  /// the ones in use their next refusal arms it again.
   Future<void> _credentialsEdited() async {
     final next = _newestCredentialRevision + 1;
     _credentialRevision = next;
     await _prefs.setInt(_kCredentialRevision, next);
     await _removeAnalysisBlock();
+    if (_quotaPauseUntil == null) await _prefs.remove(_kQuotaPauseUntil);
   }
 }
