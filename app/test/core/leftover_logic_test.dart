@@ -730,4 +730,41 @@ void main() {
       ], [350, 350]);
     });
   });
+
+  // The automatic scan cuts a meal in place on this gate alone, so its
+  // line is pinned where it is: docs/ARCHITECTURE.md says "only when the
+  // model's confidence is at least 0.75".
+  group('autoLeftoverIndex: the 0.75 line and the index', () {
+    Map<String, dynamic> reply(num confidence) => {
+          'is_food': true,
+          'leftover_of': 0,
+          'leftover_fraction': 0.3,
+          'confidence': confidence,
+        };
+
+    test('a confidence of exactly 0.75 is applied', () {
+      expect(kAutoLeftoverMinConfidence, 0.75);
+      expect(autoLeftoverIndex(reply(0.75), candidateCount: 1), 0);
+    });
+
+    test('anything under 0.75 is not', () {
+      for (final c in [0.74, 0.7, 0.6, 0.5]) {
+        expect(autoLeftoverIndex(reply(c), candidateCount: 1), isNull,
+            reason: 'confidence $c');
+      }
+    });
+
+    test('the index must be a whole number of the list', () {
+      expect(
+          autoLeftoverIndex({...reply(0.9), 'leftover_of': 0.5},
+              candidateCount: 2),
+          isNull,
+          reason: '0.5 names no meal; read as 0 it would cut the first');
+      expect(
+          autoLeftoverIndex({...reply(0.9), 'leftover_of': 1.0},
+              candidateCount: 2),
+          1,
+          reason: 'a whole double names its meal');
+    });
+  });
 }

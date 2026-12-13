@@ -290,6 +290,21 @@ void main() {
     expect(out.message, 'Meal logged: Fried rice — ~520 kcal');
   });
 
+  // docs/ARCHITECTURE.md: applied "only when the model's confidence is at
+  // least 0.75". 0.74 is refused in 'a leftover reply nothing could be
+  // applied from' below.
+  test('a confidence of exactly 0.75 is applied', () async {
+    dao.put(_meal(1, '01:34 PM', 965));
+    analyzer.nextPhotoOutcome = AnalysisOutcome(
+        analysis: _leftoverReply(confidence: 0.75),
+        isFood: true,
+        wall: Duration.zero);
+    final out = await pipeline.process(photo());
+    expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+    expect(dao.meals, hasLength(1));
+    expect(dao.meals.single.analysis['total_calories'], 665);
+  });
+
   test('the save and the deduction snackbars say 千卡 in Chinese, English '
       'word for word as before', () async {
     // The summary was English inside the zh frame: '已记录：… — ~485 kcal'
@@ -1135,6 +1150,7 @@ void main() {
   group('a leftover reply nothing could be applied from', () {
     final refused = <String, Map<String, dynamic>>{
       'low confidence': _leftoverReply(confidence: 0.4),
+      'confidence just under the line': _leftoverReply(confidence: 0.74),
       'an index outside the list': _leftoverReply(index: 7),
       'a 1-based index for the only meal': _leftoverReply(index: 1),
       'a confidence given as text': {..._leftoverReply(), 'confidence': '0.9'},
