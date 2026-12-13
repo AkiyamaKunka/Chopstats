@@ -477,6 +477,11 @@ void main() {
             MealEditorScreen(dao: FakeDao(), now: clock),
           );
           expect(tester.takeException(), isNull);
+          // A blank new meal opens on the description, its label floated
+          // (laid out a third wider): the focus goes, so the label measured
+          // is the resting one.
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
           final scrollable = find.byType(Scrollable).first;
           for (final k in const [
             'editorDescription',
@@ -489,6 +494,17 @@ void main() {
             await tester.scrollUntilVisible(field, 200, scrollable: scrollable);
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
+            if (k == 'editorDescription') {
+              expect(
+                tester
+                    .widget<EditableText>(find.descendant(
+                        of: field, matching: find.byType(EditableText)))
+                    .focusNode
+                    .hasFocus,
+                isFalse,
+                reason: 'unfocused and empty: the label rests',
+              );
+            }
             expectLabelsUncut(tester, field);
             if (k != 'editorCalories') continue;
             // Typed, the label floats and the unit shows beside the number
