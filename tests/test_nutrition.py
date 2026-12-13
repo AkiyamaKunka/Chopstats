@@ -759,6 +759,19 @@ def test_parse_weight_kg_one_weight_is_read(text, expected):
     assert parse_weight_kg(text) == expected
 
 
+@pytest.mark.parametrize("text,expected", [
+    # A number written with a unit is never read again as bare kg, in
+    # range or not: '45 lbs' (20.4 kg, out of range) after 'weighs' was a
+    # 45 kg second weight, and the one real weight read as none.
+    ("the suitcase weighs 45 lbs, I weigh 80 kg", 80.0),
+    ("my dog weighs 66 lbs, I weigh 72 kg", 72.0),
+    ("the bag weighs 1,5 kg, I weigh 80 kg", 80.0),
+    ("my bag weighs 50 lbs", None),
+])
+def test_parse_weight_kg_a_unit_number_out_of_range_is_not_read_as_kg(text, expected):
+    assert parse_weight_kg(text) == expected
+
+
 def test_parse_weight_kg_unit_number_beats_keyword_bare_number():
     # "weighed in at 159 lbs": the lb reading (72.1 kg) must win — the
     # bare-number keyword path would misread 159 as kg, which is in bounds.

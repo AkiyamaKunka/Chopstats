@@ -133,7 +133,8 @@ List<Map> normalizeActions(dynamic result) {
 /// lost: "went from 90kg to 75kg", "目标60kg，现在68kg") read as null too,
 /// and the model's weight_kg decides: the first one typed was saved as
 /// today's (hunt r2nlchat-2). A keyword's number that is a unit's own
-/// number ("weighed in at 159 lbs") is that one weight, read with its unit.
+/// number ("weighed in at 159 lbs") is that one weight, read with its unit;
+/// out of range ("the suitcase weighs 45 lbs"), it is no weight at all.
 double? parseWeightKg(dynamic input) {
   if (input is! String) return null;
   // Chinese-IME normalization: fullwidth digits (７２．５) become ASCII
@@ -146,10 +147,13 @@ double? parseWeightKg(dynamic input) {
           ? '.'
           : String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0xff10 + 0x30));
   final weights = <double>{};
-  // Where each in-range unit number starts: the unit regex's number opens
-  // its match (its look-behinds take no text).
+  // Where each unit number starts, in range or not, so a number written
+  // with a unit is never read again as bare kg ('weighs 45 lbs' is not
+  // 45 kg): the unit regex's number opens its match (its look-behinds take
+  // no text).
   final unitNumbers = <int>{};
   for (final m in _weightUnitRe.allMatches(text)) {
+    unitNumbers.add(m.start);
     final number = m.group(1)!;
     final value = double.tryParse(number.replaceFirst(',', '.'));
     if (value == null) continue;
@@ -160,7 +164,6 @@ double? parseWeightKg(dynamic input) {
     if (kg >= minWeightKg && kg <= maxWeightKg) {
       if (number.contains(',')) return null;
       weights.add(kg);
-      unitNumbers.add(m.start);
     }
   }
   for (final m in _weightKeywordRe.allMatches(text)) {

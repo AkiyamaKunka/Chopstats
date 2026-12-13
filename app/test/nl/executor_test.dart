@@ -1309,6 +1309,19 @@ void main() {
       expect(parseWeightKg('my dog weighs 8 kg, I weigh 72'), 72.0);
       expect(parseWeightKg('I weigh 72 kg, yes, 72 kg'), 72.0);
     });
+
+    test('a unit number out of range is never read again as kg', () async {
+      // '45 lbs' is 20.4 kg, out of range; after 'weighs' it was read as
+      // a 45 kg second weight, and the one real weight read as none.
+      expect(parseWeightKg('the suitcase weighs 45 lbs, I weigh 80 kg'), 80.0);
+      expect(parseWeightKg('my dog weighs 66 lbs, I weigh 72 kg'), 72.0);
+      expect(parseWeightKg('the bag weighs 1,5 kg, I weigh 80 kg'), 80.0);
+      expect(parseWeightKg('my bag weighs 50 lbs'), isNull);
+      // With no usable weight_kg from the model, the one weight is saved.
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+      await exec.handleText('the suitcase weighs 45 lbs, I weigh 80 kg');
+      expect(dao.savedWeights.single.$2, 80.0);
+    });
   });
 
   group('log_activity (spec §4.8)', () {

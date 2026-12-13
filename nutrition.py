@@ -475,15 +475,19 @@ def parse_weight_kg(text) -> Optional[float]:
     lost: "went from 90kg to 75kg", "目标60kg，现在68kg") read as None too,
     and the model's weight_kg decides: the first one typed was saved as
     today's (hunt r2nlchat-2). A keyword's number that is a unit's own
-    number ("weighed in at 159 lbs") is that one weight, read with its unit.
+    number ("weighed in at 159 lbs") is that one weight, read with its unit;
+    out of range ("the suitcase weighs 45 lbs"), it is no weight at all.
     """
     if not isinstance(text, str):
         return None
     text = text.translate(_FULLWIDTH_DIGITS)
 
     weights = set()
-    unit_numbers = set()  # where each in-range unit number starts
+    # Where each unit number starts, in range or not: a number written with
+    # a unit is never read again as bare kg ("weighs 45 lbs" is not 45 kg).
+    unit_numbers = set()
     for match in _WEIGHT_UNIT_RE.finditer(text):
+        unit_numbers.add(match.start(1))
         num_str, unit = match.group(1), match.group(2)
         try:
             value = float(num_str.replace(",", "."))
@@ -496,7 +500,6 @@ def parse_weight_kg(text) -> Optional[float]:
             if "," in num_str:
                 return None
             weights.add(kg)
-            unit_numbers.add(match.start(1))
 
     for match in _WEIGHT_KEYWORD_RE.finditer(text):
         if match.start(1) in unit_numbers:

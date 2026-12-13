@@ -229,6 +229,24 @@
       "expected": 72.0
     },
     {
+      "id": "parse_weight_out_of_range_lb_after_keyword_then_weight",
+      "fn": "parse_weight_kg",
+      "input": "the suitcase weighs 45 lbs, I weigh 80 kg",
+      "expected": 80.0
+    },
+    {
+      "id": "parse_weight_out_of_range_comma_kg_after_keyword_then_weight",
+      "fn": "parse_weight_kg",
+      "input": "the bag weighs 1,5 kg, I weigh 80 kg",
+      "expected": 80.0
+    },
+    {
+      "id": "parse_weight_out_of_range_lb_after_keyword_alone",
+      "fn": "parse_weight_kg",
+      "input": "my bag weighs 50 lbs",
+      "expected": null
+    },
+    {
       "id": "parse_weight_not_a_string",
       "fn": "parse_weight_kg",
       "input": 72.5,
