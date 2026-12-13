@@ -467,7 +467,17 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     final oldCal = safeNumber(old['total_calories']);
     final newCal = safeNumber(sanitized['total_calories']);
     final oldDesc = _desc(old);
-    final newDesc = _namedDesc(sanitized['meal_description']) ?? oldDesc;
+    // The name the meal's card shows after the write. The placeholder
+    // 'Meal' is stored as the model wrote it and every card reads it as
+    // unnamed, so the line says so; the old name would claim it was kept.
+    // A missing or blank name still shows the old one, as
+    // telegram_bot.py's get('meal_description', old_desc) does for a
+    // missing one.
+    final rawNew = sanitized['meal_description'];
+    final newDesc = _namedDesc(rawNew) ??
+        (rawNew is String && rawNew.trim() == kStoredMealPlaceholder
+            ? _l.nlUnnamedMeal
+            : oldDesc);
     final diff = newCal - oldCal;
     final diffStr = diff > 0 ? '+$diff' : '$diff';
     // Which day's row was rewritten. A correction has no confirmation step

@@ -17,6 +17,7 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/format.dart' show mealDescription;
 import 'package:calorie_tracker/ui/outcome_text.dart' show dayTimeLabel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -219,6 +220,50 @@ void main() {
 
       for (final text in [renamed, kept, done, added]) {
         expect(text, isNot(contains('Meal')));
+      }
+    });
+
+    // Review of the test above's fix: on the correction's AFTER side the
+    // placeholder is stored as the model wrote it, so the meal's card then
+    // reads unnamed. The line must say so, not repeat the old name as if
+    // it had been kept ('牛肉面 → 牛肉面').
+    test('${l10n.localeName}: a correction that writes "Meal" reads '
+        '"牛肉面 → $unnamed", as the card then does', () async {
+      final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l10n);
+      final id = dao.seed('牛肉面', 400, time: '12:30 PM');
+      final snapshot = await dao.recentMeals();
+      for (final written in ['Meal', ' Meal  ']) {
+        final text = (await e.executeParsed([
+          {
+            'intent': 'correction',
+            'meal_index': 0,
+            'analysis': {'is_food': true, 'total_calories': 500, 'meal_description': written},
+          },
+        ], 'x', snapshot))
+            .single
+            .text;
+        expect(text, contains('\n牛肉面 → $unnamed\n'));
+        final (updated, stored) = dao.updates.last;
+        expect(updated, id);
+        expect(stored['meal_description'], written,
+            reason: 'stored as the model wrote it');
+        expect(mealDescription(stored, fallback: l10n.nlUnnamedMeal), unnamed,
+            reason: 'what the meal card then shows');
+      }
+      // Unchanged: a correction with no name at all, or a blank one, still
+      // shows the old name on both sides. Whether such a correction should
+      // keep the name is the owner's call (lane handoff).
+      for (final analysis in [
+        {'is_food': true, 'total_calories': 500},
+        {'is_food': true, 'total_calories': 500, 'meal_description': null},
+        {'is_food': true, 'total_calories': 500, 'meal_description': '  '},
+      ]) {
+        final text = (await e.executeParsed([
+          {'intent': 'correction', 'meal_index': 0, 'analysis': analysis},
+        ], 'x', snapshot))
+            .single
+            .text;
+        expect(text, contains('\n牛肉面 → 牛肉面\n'));
       }
     });
   }
