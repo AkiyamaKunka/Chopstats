@@ -30,7 +30,11 @@ import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
 import '../widgets/states.dart';
 import '../widgets/usual_offer_card.dart'
-    show kUsualUndoSnackDuration, showUsualSnack, usualUndoPersists;
+    show
+        kUsualUndoSnackDuration,
+        showUsualSnack,
+        usualMacrosSpoken,
+        usualUndoPersists;
 
 /// The Log sheet's row for this screen (in the first section, right after
 /// Add from photos); the sheet pops 'usual'. Its badge is the neutral grey
@@ -422,6 +426,12 @@ class _UsualRow extends StatelessWidget {
         '${l.macroProteinShort}: ${formatOneDecimal(n.p)}g · '
         '${l.macroCarbsShort}: ${formatOneDecimal(n.c)}g · '
         '${l.macroFatShort}: ${formatOneDecimal(n.f)}g';
+    // The one-letter labels are for the eye: a screen reader hears each
+    // macro's full name ('Protein 10 g'), as Today's macro trio reads.
+    // Read aloud, 'P: 10g' named nothing, and in Chinese 蛋 alone is 'egg'
+    // and 碳 'carbon' (C31).
+    final spoken = '${l.kcalAmount(formatKcal(n.kcal))} · '
+        '${usualMacrosSpoken(l, n)}';
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -470,9 +480,13 @@ class _UsualRow extends StatelessWidget {
           Text(meal.title,
               style: theme.textTheme.bodyLarge?.copyWith(color: colors.label)),
           const SizedBox(height: AppSpace.s2),
-          unitText(l, numbers,
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: colors.secondaryLabel)),
+          Semantics(
+            label: spoken,
+            excludeSemantics: true,
+            child: unitText(l, numbers,
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(color: colors.secondaryLabel)),
+          ),
           Text(stats,
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: colors.secondaryLabel)),
