@@ -6376,7 +6376,7 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedProfile(String time);
 
-  /// Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis. It was one 'Remove this note' (mealNoteRemoveLabel) beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.
+  /// Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' (mealNoteRemoveLabel) beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.
   ///
   /// In en, this message translates to:
   /// **'Remove note: {start}'**

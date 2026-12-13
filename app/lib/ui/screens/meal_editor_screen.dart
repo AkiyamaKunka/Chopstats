@@ -2611,6 +2611,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       for (var i = 0; i < _storedNotes.length; i++)
         if (!_removedNotes.contains(i)) i,
     ];
+    // Each kept note's Remove is named by how its note starts, further in
+    // where two notes start the same; over every note kept on the meal, so
+    // removing one does not rename another.
+    final removeNames = noteNameStarts([for (final n in _storedNotes) n.text]);
     final now = (widget.now ?? DateTime.now)();
     return [
       const SizedBox(height: 24),
@@ -2769,8 +2773,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 // which note it removes (C33).
                 IconButton(
                   key: Key('mealNoteRemove$i'),
-                  tooltip: l.mealNoteRemoveNamed(
-                      noteNameStart(_storedNotes[i].text)),
+                  tooltip: l.mealNoteRemoveNamed(removeNames[i]),
                   icon: const Icon(Icons.close),
                   onPressed: locked || _saving
                       ? null
@@ -3536,19 +3539,63 @@ double _itemKcalWidth(BuildContext context) {
 
 /// The start of a note kept on a meal, which names its Remove button
 /// (mealNoteRemoveNamed): the note as written, up to [max] characters, cut
-/// where a word ends when the cut would split one. Chinese is cut between
-/// two characters, as is a single word longer than [max]. No ellipsis: a
-/// screen reader would read it out.
+/// where a word ends when the cut would split one ("wasn't" is one word).
+/// Chinese is cut between two characters, as is a single word longer than
+/// [max]. No ellipsis: a screen reader would read it out.
 @visibleForTesting
 String noteNameStart(String note, {int max = 24}) {
-  final chars = note.trim().characters;
-  if (chars.length <= max) return chars.string;
+  final chars = note.trim().characters.toList();
+  if (chars.length <= max) return chars.join();
   final head = chars.take(max).toList();
-  if (_inWord(head.last) && _inWord(chars.elementAt(max))) {
+  if (_inWordAt(chars, max - 1) && _inWordAt(chars, max)) {
     final space = head.lastIndexWhere((c) => c.trim().isEmpty);
     if (space > 0) return head.take(space).join().trimRight();
   }
   return head.join().trimRight();
+}
+
+/// The starts that name the Remove buttons of the notes kept on a meal,
+/// in order: each [noteNameStart], taken further into its note where it
+/// would read as another note's name, or as how another's name starts
+/// (two notes that begin "less rice than shown, about"), until it does
+/// not or it is the whole note. Notes with the same text keep the same
+/// name.
+@visibleForTesting
+List<String> noteNameStarts(List<String> notes, {int max = 24}) {
+  final whole = [for (final n in notes) n.trim()];
+  final limits = List.filled(notes.length, max);
+  final names = [for (final n in notes) noteNameStart(n, max: max)];
+  for (var grew = true; grew;) {
+    grew = false;
+    final longer = [
+      for (var i = 0; i < names.length; i++)
+        names[i] != whole[i] &&
+            [
+              for (var j = 0; j < names.length; j++)
+                if (j != i && whole[j] != whole[i]) names[j],
+            ].any((other) => other.startsWith(names[i])),
+    ];
+    for (var i = 0; i < names.length; i++) {
+      if (!longer[i]) continue;
+      names[i] = noteNameStart(notes[i], max: ++limits[i]);
+      grew = true;
+    }
+  }
+  return names;
+}
+
+/// Whether the character at [i] is in a word of a script that puts spaces
+/// between its words: a letter or digit, or an apostrophe between two of
+/// them.
+bool _inWordAt(List<String> chars, int i) {
+  final c = chars[i];
+  if (c == "'" || c == '\u2019') {
+    return i > 0 &&
+        i + 1 < chars.length &&
+        _inWord(chars[i - 1]) &&
+        _inWord(chars[i + 1]);
+  }
+  return _inWord(c);
 }
 
 /// A letter or digit of a script that puts spaces between its words.

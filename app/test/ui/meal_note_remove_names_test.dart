@@ -84,6 +84,90 @@ void main() {
       final note = '${'a' * 23}👨‍👩‍👧 and more';
       expect(noteNameStart(note), '${'a' * 23}👨‍👩‍👧');
     });
+
+    test('an apostrophe between two letters is part of the word', () {
+      // Review of 25d3a74e: "wasn" was taken for a whole word, the
+      // apostrophe for its end.
+      expect(noteNameStart("my rice and pork it wasn't great at all"),
+          'my rice and pork it');
+      expect(noteNameStart('my rice and pork it wasn\u2019t great at all'),
+          'my rice and pork it');
+      // The cut right after the apostrophe.
+      expect(noteNameStart("the rice, the pork: isn't great"),
+          'the rice, the pork:');
+      // A quote after a word still ends it.
+      expect(noteNameStart("the rice, less of chefs' own"),
+          "the rice, less of chefs'");
+    });
+  });
+
+  group('noteNameStarts', () {
+    test('notes that start differently keep their own starts', () {
+      expect(noteNameStarts(const ['the pork was lean', 'no sauce']),
+          ['the pork was lean', 'no sauce']);
+      expect(noteNameStarts(const []), isEmpty);
+    });
+
+    test('two notes that start the same are named until they differ', () {
+      // Review of 25d3a74e: both were 'less rice than shown,'.
+      expect(
+          noteNameStarts(const [
+            'less rice than shown, about half',
+            'less rice than shown, about a third',
+          ]),
+          [
+            'less rice than shown, about half',
+            'less rice than shown, about a',
+          ]);
+      expect(
+          noteNameStarts(const [
+            '米饭只吃了一半，猪肉是瘦的，没有酱汁，另外加了一个煎蛋',
+            '米饭只吃了一半，猪肉是瘦的，没有酱汁，另外加了一碗汤',
+          ]),
+          [
+            '米饭只吃了一半，猪肉是瘦的，没有酱汁，另外加了一个',
+            '米饭只吃了一半，猪肉是瘦的，没有酱汁，另外加了一碗',
+          ]);
+    });
+
+    test("a name is never how another note's name starts, unless it is its "
+        'whole note', () {
+      // 'less rice than shown, about' is the whole first note: the second
+      // is named past it.
+      expect(
+          noteNameStarts(const [
+            'less rice than shown, about',
+            'less rice than shown, about half',
+          ]),
+          ['less rice than shown, about', 'less rice than shown, about half']);
+      expect(
+          noteNameStarts(const [
+            'less rice',
+            'less rice than shown, about half',
+          ]),
+          ['less rice', 'less rice than shown,']);
+      // Three that start the same.
+      final names = noteNameStarts(const [
+        'less rice than shown, about half',
+        'less rice than shown, about a third',
+        'less rice than shown, and no sauce',
+      ]);
+      expect(names.toSet(), hasLength(3), reason: '$names');
+      for (final a in names) {
+        for (final b in names) {
+          if (a != b) expect(b.startsWith(a), isFalse, reason: '$names');
+        }
+      }
+    });
+
+    test('notes with the same text keep the same name', () {
+      expect(
+          noteNameStarts(const [
+            'less rice than shown, about half',
+            ' less rice than shown, about half ',
+          ]),
+          ['less rice than shown,', 'less rice than shown,']);
+    });
   });
 
   for (final (lang, first, second, long) in const [
@@ -124,6 +208,36 @@ void main() {
       expect(tester.widget<IconButton>(_key('mealNoteRemove1')).tooltip,
           second);
       semantics.dispose();
+    });
+
+    testWidgets('$lang: two notes that start the same, two names',
+        (tester) async {
+      await _open(
+          tester,
+          lang,
+          lang == 'en'
+              ? const [
+                  'less rice than shown, about half',
+                  'less rice than shown, about a third',
+                ]
+              : const [
+                  '米饭只吃了一半，猪肉是瘦的，没有酱汁，另外加了一个煎蛋',
+                  '米饭只吃了一半，猪肉是瘦的，没有酱汁，另外加了一碗汤',
+                ]);
+      expect(
+          [
+            for (final key in ['mealNoteRemove0', 'mealNoteRemove1'])
+              tester.widget<IconButton>(_key(key)).tooltip,
+          ],
+          lang == 'en'
+              ? [
+                  'Remove note: less rice than shown, about half',
+                  'Remove note: less rice than shown, about a',
+                ]
+              : [
+                  '删除说明「米饭只吃了一半，猪肉是瘦的，没有酱汁，另外加了一个」',
+                  '删除说明「米饭只吃了一半，猪肉是瘦的，没有酱汁，另外加了一碗」',
+                ]);
     });
 
     testWidgets('$lang: a long note is named by its first words',
