@@ -486,7 +486,7 @@ abstract class AppLocalizations {
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPaused;
 
-  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is the local clock time the pause lifts.
+  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
@@ -5987,7 +5987,7 @@ abstract class AppLocalizations {
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPausedPlay;
 
-  /// Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is the local clock time the pause lifts.
+  /// Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**

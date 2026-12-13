@@ -90,6 +90,13 @@ void main() {
       ..isQuotaPaused = true
       ..quotaPauseUntil = until;
 
+    /// 23:30 tomorrow: a pause on screen lifts later, and the banner names
+    /// the day (ui-4).
+    DateTime tomorrowNight() {
+      final now = DateTime.now();
+      return DateTime(now.year, now.month, now.day + 1, 23, 30);
+    }
+
     // Run 7 (U1): only Gemini arms this pause, so the banner names it,
     // says why a free key hits it, and gives the billing remedy (a passing
     // Test This Provider clears the pause).
@@ -109,15 +116,15 @@ void main() {
           tester,
           const Locale('en'),
           ProviderSettingsPage(
-              settings: paused(until: DateTime(2026, 7, 31, 23, 30)),
+              settings: paused(until: tomorrowNight()),
               analyzer: FakeAnalyzer()));
       expect(
           _bannerText(tester),
-          "Analyses are paused until 11:30 PM — Gemini's daily limit was "
-          'reached (a free tier allows only a limited number of requests a '
-          'day). New photos are kept and retried automatically. To resume '
-          'now, turn on billing in Google AI Studio and run Test This '
-          'Provider, or change the key or provider.');
+          "Analyses are paused until Tomorrow 11:30 PM — Gemini's daily "
+          'limit was reached (a free tier allows only a limited number of '
+          'requests a day). New photos are kept and retried automatically. '
+          'To resume now, turn on billing in Google AI Studio and run Test '
+          'This Provider, or change the key or provider.');
     });
 
     testWidgets('zh: Chinese, with the until-time, and no English',
@@ -126,11 +133,11 @@ void main() {
           tester,
           const Locale('zh'),
           ProviderSettingsPage(
-              settings: paused(until: DateTime(2026, 7, 31, 23, 30)),
+              settings: paused(until: tomorrowNight()),
               analyzer: FakeAnalyzer()));
       final text = _bannerText(tester);
       expect(text, startsWith('分析已暂停'));
-      expect(text, contains('11:30'));
+      expect(text, contains('明天 23:30'));
       expect(text, isNot(contains('Analyses are paused')));
       expect(text, isNot(contains('AI 服务页')),
           reason: 'the banner IS on that page; it must not point at it');
@@ -142,6 +149,30 @@ void main() {
           '分析已暂停 — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。'
           '新照片会保留并自动重试。想立即恢复：在 Google AI Studio 开通付费后运行'
           '「测试当前服务」，或更换 Key 或服务。');
+    });
+
+    // ui-4: {time} was TimeOfDay.format, Material's zh pattern on a
+    // 12-hour phone ('下午 4:00') with no day, so a pause lifting at 16:00
+    // tomorrow read as today's, already past. It is dayTimeLabel now, as
+    // in Settings and the add flow: the day, and 24-hour in Chinese.
+    testWidgets('a pause until tomorrow names the day; zh stays 24-hour on '
+        'a 12-hour phone', (tester) async {
+      addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+      tester.platformDispatcher.alwaysUse24HourFormatTestValue = false;
+      final now = DateTime.now();
+      final until = DateTime(now.year, now.month, now.day + 1, 16);
+      for (final (lang, part) in const [
+        ('en', 'Analyses are paused until Tomorrow 4:00 PM — '),
+        ('zh', '分析已暂停到 明天 16:00 — '),
+      ]) {
+        await _pump(
+            tester,
+            Locale(lang),
+            ProviderSettingsPage(
+                settings: paused(until: until), analyzer: FakeAnalyzer()));
+        expect(_bannerText(tester), startsWith(part));
+        expect(_bannerText(tester), isNot(contains('下午')));
+      }
     });
   });
 

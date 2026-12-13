@@ -22,10 +22,11 @@ import '../../../core/app_channel.dart'
 import '../../../core/contracts.dart';
 import '../../ai_consent.dart';
 import '../../diagnostics.dart';
-import '../../format.dart' show isoDate;
+import '../../format.dart' show isoDate, phoneUses24HourClockIn;
 import '../../restaurant_assist_controls.dart';
 import '../../services.dart' show SettingsStore;
 import '../../l10n.dart';
+import '../../outcome_text.dart' show dayTimeLabel;
 import '../../provider_names.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/grouped.dart';
@@ -186,7 +187,12 @@ String _quotaPauseText(BuildContext context, DateTime? until) {
         ? l.providerQuotaPaused
         : l.providerQuotaPausedPlay;
   }
-  final time = TimeOfDay.fromDateTime(until.toLocal()).format(context);
+  // The day and the clock as Settings and the add flow write them
+  // ('Tomorrow 4:00 PM', '明天 16:00'; ui-4). TimeOfDay.format gave zh a
+  // 12-hour '下午 4:00' on a 12-hour phone, and no day: a pause lifting at
+  // 16:00 tomorrow read as today's, already past.
+  final time = dayTimeLabel(l, until.toLocal(),
+      use24h: phoneUses24HourClockIn(context));
   return photoLibraryInBuild
       ? l.providerQuotaPausedUntil(time)
       : l.providerQuotaPausedUntilPlay(time);
