@@ -328,7 +328,11 @@ the model's confidence is at least 0.75. The manual Leftovers flow is the
 fallback and the repair path. A fraction is always a share of the meal as
 it was before any leftovers: a meal already cut once is shown to the model
 with those numbers, by the automatic check and the Leftovers flow alike,
-since those are the numbers the fractions are applied to.
+since those are the numbers the fractions are applied to. That holds while
+the meal's numbers are the ones the cut stored: its total, every item's
+calories and macros, and the meal's macros. Any of them changed since (in
+Edit meal, say) makes the meal as it is now the base, and a rename keeps
+the original's numbers under the user's names.
 
 The automatic path can only match a meal that is already logged when the
 leftovers photo is checked. Scans check photos in the order they were taken,

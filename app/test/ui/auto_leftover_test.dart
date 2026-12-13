@@ -11,6 +11,7 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/ui/background_glue.dart' show mealCardBody;
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
+import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -594,6 +595,49 @@ void main() {
       await pipeline.process(photo());
       expect(dao.byId(1).analysis['total_calories'], 700,
           reason: 'unchanged remains leave the meal as it was');
+    });
+
+    // h1212 r2leftovers-5: a rename in Edit meal kept the total, so the
+    // next photo re-based on the snapshot from before it: the model was
+    // told "Chicken wings", its fraction for the user's "Fried tofu"
+    // matched no row (840, not 880) and the rename was gone.
+    test('a row renamed in Edit meal since: told, cut and kept by the '
+        "user's name", () async {
+      final draft = MealDraft.fromMeal(dao.byId(1))
+        ..items[1].name = 'Fried tofu (~150 g)';
+      final i = dao.meals.indexWhere((m) => m.id == 1);
+      final m = dao.meals[i];
+      dao.meals[i] = Meal(
+          id: m.id,
+          date: m.date,
+          time: m.time,
+          timestamp: m.timestamp,
+          source: m.source,
+          imageHash: m.imageHash,
+          corrected: true,
+          analysis: draft.toAnalysis());
+      analyzer.nextPhotoOutcome = AnalysisOutcome(analysis: {
+        'is_food': true,
+        'leftover_of': 0,
+        'confidence': 0.9,
+        'leftover_fraction': 0.1,
+        'items': [
+          {'name': 'Fried rice (~300 g)', 'left_fraction': 0.2},
+          {'name': 'Fried tofu (~150 g)', 'left_fraction': 0.0},
+        ],
+      }, isFood: true, wall: Duration.zero);
+      final out = await pipeline.process(photo());
+      expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+      final told = analyzer.lastRecentMeals!.single;
+      expect(told['total_calories'], 1000);
+      expect((told['food_items'] as List).map((r) => r['name']),
+          ['Fried rice (~300 g)', 'Fried tofu (~150 g)']);
+      final after = dao.byId(1).analysis;
+      expect(after['total_calories'], 880);
+      final rows = after['food_items'] as List;
+      expect(rows.map((r) => r['name']),
+          ['Fried rice (~300 g)', 'Fried tofu (~150 g)']);
+      expect(rows[1]['user'], containsPair('ai_name', 'Chicken wings (~150 g)'));
     });
   });
 

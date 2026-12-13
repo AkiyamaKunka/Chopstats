@@ -3,6 +3,7 @@
 // feature (the watcher already logged the leftover photo as a new meal)
 // must repair itself in the same confirmation.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/app_channel.dart';
@@ -17,6 +18,7 @@ import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
 import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
 import 'package:calorie_tracker/ui/meal_in_use.dart';
 import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
 import 'package:calorie_tracker/ui/services.dart'
@@ -626,6 +628,44 @@ void main() {
       expect(line, 'Eaten ~50% — deducting 386 kcal, this meal is now 483 '
           'kcal.');
       expect(await save(tester), 483);
+    });
+
+    // h1212 r2leftovers-5: a rename in Edit meal kept the total, so the
+    // screen re-based on the snapshot from before it: the prompt named
+    // the old food and Save put the old name back.
+    testWidgets('a row renamed in Edit meal since: the prompt and Save keep '
+        "the user's name, with the original's numbers", (tester) async {
+      final cut = cutMeal(reply(1.0, 0.0));
+      final draft = MealDraft.fromMeal(cut)
+        ..items[1].name = 'Braised pork (~150 g)';
+      dao.put(Meal(
+          id: 1,
+          date: cut.date,
+          time: cut.time,
+          timestamp: cut.timestamp,
+          source: cut.source,
+          imageHash: cut.imageHash,
+          analysis: draft.toAnalysis()));
+      analyzer.nextLeftover = {
+        'same_meal': true,
+        'confidence': 0.9,
+        'items': [
+          {'name': 'Rice (~200 g)', 'left_fraction': 0.5},
+          {'name': 'Braised pork (~150 g)', 'left_fraction': 0.0},
+        ],
+      };
+      await pump(tester);
+      await runToConfirm(tester);
+      final told = jsonDecode(analyzer.lastLeftoverCompact!) as Map;
+      expect(told['total_calories'], 965);
+      expect((told['food_items'] as List).map((r) => r['name']),
+          ['Rice (~200 g)', 'Braised pork (~150 g)']);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      final after = dao.byId(1).analysis;
+      expect(after['total_calories'], 815);
+      expect((after['food_items'] as List).map((r) => r['name']),
+          ['Rice (~200 g)', 'Braised pork (~150 g)']);
     });
 
     testWidgets('zh: the same lines in Chinese', (tester) async {

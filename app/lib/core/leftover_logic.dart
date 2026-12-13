@@ -55,22 +55,97 @@ String compactOriginalAnalysis(Map<String, dynamic> analysis) {
 Map<String, dynamic> leftoverBase(Map<String, dynamic> analysis) {
   final leftover = analysis['leftover'];
   if (leftover is Map && leftover['original'] is Map) {
-    // STALENESS GUARD: the snapshot only speaks for the meal while the
-    // stored totals still match what that application produced. A manual
-    // edit afterwards (meal editor, chat correction) is the user's newer
-    // truth — re-basing on the old snapshot would silently discard it
-    // (pressure-test find).
-    final stamped = leftover['applied_total'];
-    if (stamped == null ||
-        safeNumber(stamped) != safeNumber(analysis['total_calories'])) {
-      // No stamp (a pre-guard row) or totals that no longer match the
-      // application: the CURRENT analysis is the user's newer truth —
-      // protecting a manual edit beats snapshot fidelity.
-      return analysis;
-    }
-    return (leftover['original'] as Map).cast<String, dynamic>();
+    // STALENESS GUARD: the snapshot only speaks for the meal while its
+    // numbers are still the ones that application stored. A manual edit
+    // afterwards (meal editor, chat correction) is the user's newer truth
+    // — re-basing on the old snapshot would silently discard it
+    // (pressure-test find). No stamp (a pre-guard row) or numbers that no
+    // longer match: the CURRENT analysis, as for any edit.
+    if (!_asApplied(analysis, leftover)) return analysis;
+    return _withLabelsOf(
+        (leftover['original'] as Map).cast<String, dynamic>(), analysis);
   }
   return analysis;
+}
+
+/// The four numbers of a row, in the order the `applied_rows` stamp keeps
+/// them.
+const List<String> _rowNumberKeys = [
+  'estimated_calories',
+  'protein_g',
+  'carbs_g',
+  'fat_g',
+];
+
+/// A row's four numbers as the meal editor reads them, missing or
+/// unreadable as 0 (the editor's Save writes 0 for a blank field).
+List<double> _rowStamp(Map<String, dynamic> row) =>
+    [for (final k in _rowNumberKeys) _rowNumber(row[k]) ?? 0];
+
+/// Whether [analysis] still holds the numbers the application that wrote
+/// [leftover] stored: its total (`applied_total`), and, for a block that
+/// stamped them, every row's four numbers (`applied_rows`) and the meal's
+/// macros (`applied_macros`). Only the total was compared before h1212
+/// r2leftovers-5, so an Edit meal Save that kept it (calories moved
+/// between rows, a macro fixed) was undone by the next leftover photo. A
+/// block without the row stamp (written before) or with one that cannot be
+/// read keeps that total-only rule. Labels are not numbers: a rename is
+/// carried over instead ([_withLabelsOf]).
+bool _asApplied(Map<String, dynamic> analysis, Map leftover) {
+  final stamped = leftover['applied_total'];
+  if (stamped == null ||
+      safeNumber(stamped) != safeNumber(analysis['total_calories'])) {
+    return false;
+  }
+  final rows = leftover['applied_rows'];
+  final macros = leftover['applied_macros'];
+  if (rows is! List ||
+      macros is! Map ||
+      rows.any((r) => r is! List || r.length != _rowNumberKeys.length)) {
+    return true;
+  }
+  bool same(Object? a, Object? b) =>
+      ((_rowNumber(a) ?? 0) - (_rowNumber(b) ?? 0)).abs() <= 1e-6;
+  final now = safeFoodItems(analysis);
+  if (now.length != rows.length) return false;
+  for (var i = 0; i < rows.length; i++) {
+    final stamp = rows[i] as List;
+    for (var k = 0; k < _rowNumberKeys.length; k++) {
+      if (!same(now[i][_rowNumberKeys[k]], stamp[k])) return false;
+    }
+  }
+  for (final key in _totalToItemMacro.keys) {
+    if (!same(analysis[key], macros[key])) return false;
+  }
+  return true;
+}
+
+/// [original] with the labels the user may have changed since the cut:
+/// the meal's description, and each row's name and usual-foods mark
+/// (`user`, with the AI's name a rename keeps), row by row. Called only
+/// while the rows' numbers are the ones the cut stored ([_asApplied]), so
+/// they are the same rows in the same order (Edit meal appends or removes
+/// rows, never reorders them). The prompt, the next cut and its snapshot
+/// then name the food as the user does, with the original's numbers.
+Map<String, dynamic> _withLabelsOf(
+    Map<String, dynamic> original, Map<String, dynamic> current) {
+  final out = Map<String, dynamic>.from(original);
+  if (current.containsKey('meal_description')) {
+    out['meal_description'] = current['meal_description'];
+  }
+  final then = safeFoodItems(original), now = safeFoodItems(current);
+  if (then.isNotEmpty && then.length == now.length) {
+    out['food_items'] = [
+      for (var i = 0; i < then.length; i++)
+        {
+          for (final e in then[i].entries)
+            if (e.key != 'user') e.key: e.value,
+          if (now[i].containsKey('name')) 'name': now[i]['name'],
+          if (now[i].containsKey('user')) 'user': now[i]['user'],
+        },
+    ];
+  }
+  return out;
 }
 
 double _clamp01(num v) => v.toDouble().clamp(0.0, 1.0);
@@ -265,18 +340,22 @@ LeftoverResult? applyLeftover(
     return double.parse(v.toStringAsFixed(1));
   }
 
+  final macros = {
+    for (final key in _totalToItemMacro.keys) key: scaledMacro(key),
+  };
   final adjusted = <String, dynamic>{
     ...current,
     'total_calories': newTotal,
-    'total_protein_g': scaledMacro('total_protein_g'),
-    'total_carbs_g': scaledMacro('total_carbs_g'),
-    'total_fat_g': scaledMacro('total_fat_g'),
+    ...macros,
     if (adjustedItems.isNotEmpty) 'food_items': adjustedItems,
     'leftover': {
       'applied_at': appliedAtIso,
       // What THIS application stored; leftoverBase compares against it to
-      // notice a later manual edit.
+      // notice a later manual edit: the total, every row's four numbers
+      // and the meal's macros (h1212 r2leftovers-5).
       'applied_total': newTotal,
+      'applied_rows': [for (final row in adjustedItems) _rowStamp(row)],
+      'applied_macros': Map<String, dynamic>.from(macros),
       'leftover_photo_md5': leftoverPhotoMd5,
       'eaten_fraction': double.parse(eatenFraction.toStringAsFixed(2)),
       // The rows' protein / carbs / fat are the eaten part. Meals written
@@ -319,9 +398,10 @@ LeftoverResult? applyLeftover(
 ///
 /// Returns null, and nothing may be written, unless [current] still shows
 /// exactly that application: the same photo md5 and applied_at stamp, and
-/// a total still equal to `applied_total`. That is the [leftoverBase]
-/// staleness rule — a chat or editor fix made after the deduction is the
-/// user's newer truth and must never be overwritten by the undo.
+/// the numbers it stored (its total, and its rows and macros where it
+/// stamped them). That is the [leftoverBase] staleness rule — a chat or
+/// editor fix made after the deduction is the user's newer truth and must
+/// never be overwritten by the undo.
 ///
 /// The meal's notes (`user_notes`, core/meal_correction.dart) are taken
 /// from [current], never from [before]: an Edit meal save after the
@@ -332,9 +412,9 @@ LeftoverResult? applyLeftover(
 /// picked the photo; or a pick closed with OK, then picked again) found
 /// [before] already cut by the photo itself. Its cut is undone too: the
 /// undo goes back to that cut's snapshot, the meal before the photo,
-/// while that cut's stamp still matches (the [leftoverBase] rule; a cut
-/// the user edited since is their newer truth and comes back as they left
-/// it). Restoring [before] as found left the meal cut by the photo the
+/// while that cut's numbers are as it stored them ([leftoverBase], whose
+/// labels the user renamed since come along; a cut the user edited since
+/// is their newer truth and comes back as they left it). Restoring [before] as found left the meal cut by the photo the
 /// user had just said is not leftovers (h1212 r2leftovers-1). One step is
 /// enough: a snapshot never holds a leftover block. The limit: a cut by a
 /// different photo that this photo's first cut REPLACED (both re-base on
@@ -351,21 +431,11 @@ Map<String, dynamic>? revertedLeftover(Map<String, dynamic> current,
     return null;
   }
   if (now['applied_at'] != ours['applied_at']) return null;
-  final stamped = now['applied_total'];
-  if (stamped == null ||
-      safeNumber(stamped) != safeNumber(current['total_calories'])) {
-    return null;
-  }
+  if (!_asApplied(current, now)) return null;
   final prior = before['leftover'];
-  final repeat = prior is Map &&
-      prior['leftover_photo_md5'] == md5 &&
-      prior['original'] is Map &&
-      prior['applied_total'] != null &&
-      safeNumber(prior['applied_total']) ==
-          safeNumber(before['total_calories']);
+  final repeat = prior is Map && prior['leftover_photo_md5'] == md5;
   return keepUserNotes(
-      Map<String, dynamic>.from(
-          repeat ? prior['original'] as Map : before),
+      Map<String, dynamic>.from(repeat ? leftoverBase(before) : before),
       current);
 }
 
