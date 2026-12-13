@@ -183,8 +183,10 @@ class AppServices {
     // Today's "Checking photos" row (scan_status.dart) hears each scan from
     // the intake and each photo's turn from the pipeline below. Which
     // photos look unchecked is judged against the background watermark as
-    // this engine last read or wrote it (cachedBackgroundWatermark).
-    final scanStatus = PhotoScanStatus();
+    // this engine last read or wrote it (cachedBackgroundWatermark). A
+    // photo it let go waiting is looked up in the ledger again (below).
+    final scanStatus = PhotoScanStatus(
+        ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status);
     final photoIntake = createPhotoIntake(settings,
         loggedAssetIds: dao.loggedAssetIds,
         liveHeld: () => cloudBackup?.holdsPhotosNow ?? false,
@@ -403,6 +405,13 @@ class AppServices {
         askNotificationPermissionAfterMealSaved(
             notifies: () => settings.summaryEnabled || settings.watcherEnabled,
             hasMeal: () async => (await dao.backupCounts()).meals > 0)));
+    // Today's row: a photo the scan let go because the background run held
+    // it may have its verdict from that run by now, which this engine
+    // hears of as the meals-changed signal (OtherEngineMeals), or from the
+    // user, in Leftovers say. Looked up in the ledger, as at each scan's
+    // start (h1212 race-3).
+    mealsChangedSignal
+        .addListener(() => unawaited(scanStatus.recheckWaiting()));
 
     // Held by the editor, a leftover selection and a pending fix-meal
     // request (design R6a); app engine only — background_glue builds none.

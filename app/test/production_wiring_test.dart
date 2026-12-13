@@ -394,7 +394,23 @@ void main() {
     test('Today\'s "Checking photos" row: one status hears the intake\'s '
         'scans and the pipeline\'s photos, and reaches Today with its Retry',
         () {
-      expect(init(), _wired(r'final scanStatus = PhotoScanStatus\(\);'));
+      // A photo it let go waiting is looked up in the ledger again, as
+      // each scan begins and on the meals-changed signal (h1212 race-3:
+      // behaviour-tested in scan_status_test and scan_status_flow_test).
+      expect(
+        init(),
+        _wired(
+          r'final scanStatus = PhotoScanStatus\( ledgerStatus: \(hash\) '
+          r'async => \(await dao\.photoStatus\(hash\)\)\?\.status\);',
+        ),
+      );
+      expect(
+        init(),
+        _wired(
+          r'mealsChangedSignal \.addListener\(\(\) => '
+          r'unawaited\(scanStatus\.recheckWaiting\(\)\)\);',
+        ),
+      );
       expect('PhotoScanStatus('.allMatches(_source('lib/ui/di.dart')),
           hasLength(1), reason: 'one status for the engine');
       final intake = _call(init(), 'createPhotoIntake(');

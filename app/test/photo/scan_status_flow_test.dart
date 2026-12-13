@@ -22,6 +22,7 @@ import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/refresh_signal.dart' show signalMealsChanged;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -336,6 +337,90 @@ void main() {
           lunch.bytes!, 'lunch', lunch.name,
           capturedAt: lunch.createDateTime, deliberate: true));
       expect(picked.kind, PhotoOutcomeKind.saved);
+      expect(rig.row.last, 'idle');
+    });
+  });
+
+  // h1212 race-3: the app's catch-up met a photo the background run held
+  // (the iPhone's BGAppRefresh run, or Android's WorkManager run, going
+  // while the app is open), and the row said "1 photo is not checked yet"
+  // with a Retry. That run then gave the photo its verdict, and the row
+  // went on saying so for as long as the app stayed open and no photo was
+  // taken: under the lunch Today listed. A meal names the photo in only
+  // one of the ways that run can settle it.
+  group('a photo the background run held, then settled', () {
+    final now = DateTime.now();
+
+    /// The background run has reserved the lunch photo and waits on its
+    /// model as the app's launch catch-up meets it.
+    Future<(PhotoScanRig, FakeLedger)> heldByTheOtherRun() async {
+      final dao = FakeLedger()..ledger['hash-1'] = IngestionStatus.processing;
+      final rig = PhotoScanRig(clock: () => now, dao: dao)..hearMealsChanged();
+      await rig.intake.start();
+      rig.library.assets = [rig.photo('lunch', 1, yesterdayAt(12))];
+      await rig.catchUp();
+      expect(rig.row, ['waiting 1']);
+      return (rig, dao);
+    }
+
+    test('it logged the meal: once the app hears of it (the meals-changed '
+        'signal), the row says nothing more', () async {
+      final (rig, dao) = await heldByTheOtherRun();
+      dao.ledger.remove('hash-1');
+      dao.loggedMeal('lunch', 'hash-1');
+      signalMealsChanged(); // OtherEngineMeals found the run's note
+      await pumpEventQueue();
+      expect(rig.row, ['waiting 1', 'idle']);
+      expect(rig.analyzer.sent, isEmpty);
+    });
+
+    test('it cut an earlier meal for it as leftovers: no meal names the '
+        'photo, and the row says nothing more all the same', () async {
+      final (rig, dao) = await heldByTheOtherRun();
+      dao.loggedMeal('breakfast', 'hash-0');
+      final breakfast = dao.meals.single;
+      expect(
+          await dao.applyLeftoverVerdict('hash-1', breakfast.id,
+              {...breakfast.analysis, 'total_calories': 300}),
+          isTrue);
+      expect(await dao.loggedAssetIds(['lunch']), isEmpty);
+      signalMealsChanged(); // the cut leaves the same note
+      await pumpEventQueue();
+      expect(rig.row, ['waiting 1', 'idle']);
+    });
+
+    test('it found no food in it: no meal changed and no signal came, and '
+        'the next scan that begins finds the verdict', () async {
+      final (rig, dao) = await heldByTheOtherRun();
+      dao.ledger['hash-1'] = IngestionStatus.skipped;
+      await pumpEventQueue();
+      expect(rig.row, ['waiting 1'], reason: 'nothing told this engine');
+
+      // A photo is taken: the live watcher's scan.
+      rig.library.assets = [
+        ...rig.library.assets,
+        rig.photo('tea', 2, now.add(const Duration(seconds: 5))),
+      ];
+      rig.library.changeListener!();
+      await _until(() =>
+          rig.analyzer.sent.isNotEmpty &&
+          rig.status.phase == PhotoScanPhase.idle);
+      expect(rig.status.waitingCount, 0);
+      expect(rig.analyzer.sent, [2], reason: 'the lunch was not sent');
+    });
+
+    test('it let the photo go unanswered: the row still says it is not '
+        'checked yet, and Retry still has it to do', () async {
+      final (rig, dao) = await heldByTheOtherRun();
+      dao.ledger.remove('hash-1'); // released, as a run out of time does
+      signalMealsChanged();
+      rig.status.begin().end();
+      await pumpEventQueue();
+      expect(rig.row, ['waiting 1']);
+      expect(rig.status.waitingCount, 1);
+
+      await rig.catchUp(); // Retry
+      expect(rig.analyzer.sent, [1]);
       expect(rig.row.last, 'idle');
     });
   });
