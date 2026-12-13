@@ -527,9 +527,11 @@ def test_finished_relay_health_checks_leave_no_deadline_entry(monkeypatch):
 def test_a_connection_whose_thread_cannot_start_gives_its_slot_back(
         client, monkeypatch):
     """Thread.start can raise "can't start new thread" (memory pressure):
-    the connection is closed unanswered and its slot comes back. A slot
-    kept for each such failure would, after the cap's worth of them, close
-    every connection until the process restarts."""
+    the connection is closed unanswered, its slot comes back and its
+    deadline entry is forgotten. A slot kept for each such failure would,
+    after the cap's worth of them, close every connection until the
+    process restarts; an entry kept would hold the closed socket in
+    server._deadlines for the life of the process."""
     real_start = threading.Thread.start
     failures_left = {"n": 2}
 
@@ -553,6 +555,8 @@ def test_a_connection_whose_thread_cannot_start_gives_its_slot_back(
                 answer = b""
             assert answer == b"", answer[:120]
         assert failures_left["n"] == 0
+        assert _wait_for(lambda: not server._deadlines, 3), (
+            f"{len(server._deadlines)} unserved connection(s) still held")
         answer = _post(server.port, "/api/auth_check", {},
                        headers=[("X-API-Key", KEY)])
         assert answer.startswith(b"HTTP/1.1 200"), answer[:120]
