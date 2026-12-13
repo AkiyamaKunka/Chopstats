@@ -19,6 +19,7 @@ import 'dart:async';
 import 'dart:ui' show Color;
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 /// Test seam: replaces the plugin's show() so scheduling logic is testable
@@ -95,6 +96,12 @@ class ReportNotifier {
   /// else would arm the next night's card). The ids stay clear of the
   /// meal cards' (100 up in the app, 10000 up in background runs).
   static const int dailySetSize = 8;
+
+  /// The note os_summary.dart keeps of the daily cards an arm handed the
+  /// OS (summaryArmedSlotsPrefsKey there): the next arm takes those past
+  /// their slot that the OS no longer holds for delivered, and does not
+  /// arm their day again. [cancelPendingDaily] drops it with the cards.
+  static const String armedDailyNotePrefsKey = 'summary.armed_slots';
 
   /// The daily set's ids, the next slot's first.
   static List<int> get dailySetIds =>
@@ -562,9 +569,22 @@ class ReportNotifier {
   /// tonight. Never throws: nothing pending is the common case.
   ///
   /// The whole daily set ([dailySetIds]): on Android an arm holds the next
-  /// eight nights' cards.
+  /// eight nights' cards. And, first, the note of them
+  /// ([armedDailyNotePrefsKey]), whoever withdraws them — Settings' switch
+  /// and a launch with the summary off call this directly, not through an
+  /// arm. A card withdrawn is not delivered; read as delivered, its day
+  /// would never be armed again, and with the time moved later that
+  /// evening the day had no summary (w2 review, hunt 2026-12-12). Dropped
+  /// before the cards: a withdrawal cut short leaves a card the next arm
+  /// may say again, never one it takes for delivered.
   Future<void> cancelPendingDaily() async {
     if (_dailyTimer == null) _nextDailyFire = null; // nothing armed anywhere
+    try {
+      await (await SharedPreferences.getInstance())
+          .remove(armedDailyNotePrefsKey);
+    } catch (_) {
+      // No store (tests without one): no note either.
+    }
     final cancel = _canceller;
     for (final id in dailySetIds) {
       if (cancel != null) {

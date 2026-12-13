@@ -69,9 +69,9 @@ const String summaryLastPostedSlotPrefsKey = 'summary.last_posted_slot';
 /// OS no longer holds for delivered, and records the latest as said: a
 /// card the OS delivered on time used to be recorded nowhere, so the time
 /// moved later that evening armed its day again (hunt 2026-12-12).
-/// Dropped when the summary is switched off: those cards are withdrawn,
-/// not delivered.
-const String summaryArmedSlotsPrefsKey = 'summary.armed_slots';
+/// Dropped whenever the cards are withdrawn, by whoever withdraws them
+/// ([ReportNotifier.cancelPendingDaily]): they were not delivered.
+const String summaryArmedSlotsPrefsKey = ReportNotifier.armedDailyNotePrefsKey;
 
 /// Set by the first Android arm of this scheme; until then the update-day
 /// catch-up may run ([armOsDailySummary]).
@@ -152,13 +152,10 @@ Future<void> _armOnce({
   if (!settings.summaryEnabled) {
     // Switched off in Settings: nothing may fire. Withdraw whatever is
     // still armed — every lifecycle transition lands here, so a card that
-    // outlived the toggle's own cancel is caught on the next one.
+    // outlived the toggle's own cancel is caught on the next one. The
+    // note of the cards goes with them: withdrawn, not delivered.
     notifier.cancelDaily();
     await notifier.cancelPendingDaily();
-    // Withdrawn, not delivered: no later arm may take them for said.
-    try {
-      await (await prefs()).remove(summaryArmedSlotsPrefsKey);
-    } catch (_) {}
     return;
   }
   // init() is idempotent and, on a first iOS launch, resolves only once the

@@ -13,6 +13,7 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/services/report/notifications.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/coach_strings.dart' show localizationsFor;
+import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/os_summary.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -292,6 +293,33 @@ void main() {
         await s.setReportTime('23:00');
         await arm(s, DateTime(2026, 11, 13, 22, 0));
         expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 23, 0));
+      });
+
+      // W2 review: Settings' switch withdraws the cards itself (di.dart),
+      // with no arm between, and the next arm read the card withdrawn
+      // before its slot for delivered: that day had no summary at all.
+      test('$phone: switched off in Settings before the slot, on after it, '
+          'the time moved later: that day\'s card comes', () async {
+        final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 1200));
+        var at = fri19;
+        final store = createSettingsStore(s,
+            notifier: notifier, onReportTimeChanged: () => arm(s, at));
+        await arm(s, at); // the app opened: Friday 21:30 armed
+        at = DateTime(2026, 11, 13, 21, 0);
+        await store.update(summaryEnabled: false);
+        expect(os.pending, isEmpty);
+        at = DateTime(2026, 11, 13, 21, 45); // still in the app
+        await store.update(summaryEnabled: true);
+        at = DateTime(2026, 11, 13, 21, 46);
+        await store.update(reportTime: '23:00');
+        os.deliverDue(DateTime(2026, 11, 14, 23, 59));
+        expect(os.delivered.first.when, DateTime(2026, 11, 13, 23, 0));
+        expect(os.delivered.first.title,
+            android ? 'Fri: 1,200 kcal' : 'Today: 1,200 kcal');
+        expect(
+            os.delivered.where((c) => c.when.day == 13), hasLength(1));
+        expect(os.shown, isEmpty);
       });
 
       // The record keeps the day the card described: read back from the
