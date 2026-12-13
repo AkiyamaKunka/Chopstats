@@ -17,9 +17,19 @@ every method:
 
 Every refusal is the exact 401 body, before any work: no CLI, no session,
 no analysis, no heartbeat, no Telegram message, no meal or ledger row.
+
+The legacy meal relay (meal_relay.py) keeps its own copy of the gate, so
+the same shapes are checked there too (the last tests below).
 """
+import io
+import json
+
+import pytest
+
 import claude_analyzer
 import claude_auth
+import database
+import meal_relay
 import telegram_bot
 
 from conftest import _ledger_rows, _meals
@@ -110,3 +120,68 @@ def test_a_key_rotation_lets_the_old_key_in_and_nothing_else(client,
     for key in ("secret-key", "old-key"):
         resp = client.http.post("/api/auth_check", headers={"X-API-Key": key})
         assert resp.status_code == 200, key
+
+
+# ── The legacy meal relay ────────────────────────────────────────────────
+# RELAY_API_KEY is MEAL_RELAY_API_KEY or ANDROID_API_KEY: None (config's
+# _clean_env) or '' when neither is set. hmac.compare_digest(str(provided),
+# str(RELAY_API_KEY)) alone would then let `X-API-Key: None` in, or no
+# header at all against '', and do_POST would save the meal. The relay's
+# "no key, no entry" guard is what stops it.
+
+_RELAY_MEAL = {"analysis": {"is_food": True, "meal_description": "Taco",
+                            "total_calories": 300},
+               "image_hash": "cd" * 16, "time": "12:30 PM"}
+
+
+@pytest.fixture
+def relay(monkeypatch, tmp_path):
+    """A relay whose saves land in a database of the test's own."""
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "relay.db")
+    database.init_db()
+    monkeypatch.setattr(meal_relay, "TELEGRAM_CHAT_ID", "12345")
+
+
+def _relay_post(headers):
+    """do_POST with [headers] and a food meal: the statuses sent, the body
+    written, and how much of the request body was read."""
+    body = json.dumps(_RELAY_MEAL).encode()
+    handler = object.__new__(meal_relay.MealHandler)
+    handler.headers = {**headers, "Content-Length": str(len(body))}
+    handler.rfile = io.BytesIO(body)
+    handler.wfile = io.BytesIO()
+    statuses = []
+    handler.send_response = statuses.append
+    handler.end_headers = lambda: None
+    handler.do_POST()
+    return statuses, handler.wfile.getvalue(), handler.rfile.tell()
+
+
+def _assert_the_relay_refuses(refused):
+    meals, ledger = _meals(), _ledger_rows()
+    for headers in refused:
+        handler = object.__new__(meal_relay.MealHandler)
+        handler.headers = headers
+        assert handler._authorized() is False, headers
+        statuses, body, read = _relay_post(headers)
+        assert statuses == [401], headers
+        assert body == b'{"error": "Unauthorized"}', headers
+        assert read == 0, headers
+    assert (_meals(), _ledger_rows()) == (meals, ledger)
+
+
+@pytest.mark.parametrize("unset", [None, ""], ids=["None", "empty"])
+def test_a_meal_relay_with_no_key_configured_saves_nothing(relay, monkeypatch,
+                                                           unset):
+    monkeypatch.setattr(meal_relay, "RELAY_API_KEY", unset)
+    _assert_the_relay_refuses(_REFUSED)
+
+
+def test_a_meal_relay_lets_its_key_in_and_nothing_else(relay, monkeypatch):
+    monkeypatch.setattr(meal_relay, "RELAY_API_KEY", "relay-key")
+    _assert_the_relay_refuses(_REFUSED)
+    # The gate is not refusing everything: the key itself saves the meal.
+    statuses, body, _ = _relay_post({"X-API-Key": "relay-key"})
+    assert statuses == [200]
+    assert json.loads(body) == {"status": "saved"}
+    assert _meals() == 1
