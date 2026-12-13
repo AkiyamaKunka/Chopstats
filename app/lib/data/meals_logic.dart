@@ -158,7 +158,9 @@ ReserveDecision decideReservation({
 
 /// Map a meals-table row to the contract [Meal]: corrected 0/1 → bool
 /// (database.py:435), analysis coerced per spec §2.2, hash normalized per
-/// spec §2.2 (`(hash ?? '').trim().toLowerCase()`).
+/// spec §2.2 (`(hash ?? '').trim().toLowerCase()`). A corrected that is not
+/// a number (text an import before 2026-12-12 could store) reads as false:
+/// the cast threw for every read of that meal's day.
 Meal mealFromRow(Map<String, Object?> row) => Meal(
       id: (row['id'] as num?)?.toInt() ?? 0,
       chatId: (row['chat_id'] as num?)?.toInt() ?? localChatId,
@@ -169,7 +171,10 @@ Meal mealFromRow(Map<String, Object?> row) => Meal(
       imageHash: normalizeImageHash(row['image_hash'] as String?),
       fileId: (row['file_id'] as String?) ?? '',
       analysis: coerceStoredAnalysis(row['analysis']),
-      corrected: ((row['corrected'] as num?) ?? 0) != 0,
+      corrected: switch (row['corrected']) {
+        final num n => n != 0,
+        _ => false,
+      },
     );
 
 /// Versioned full-export envelope (MealsDao.exportJson, spec §8): every
@@ -186,9 +191,13 @@ Map<String, dynamic> buildExportEnvelope(
     };
 
 /// The export format the importer accepts. Bump-tolerant on purpose: a
-/// file from a NEWER app version still imports (unknown tables/columns are
-/// skipped row-by-row), because refusing outright would strand a user
-/// moving between devices mid-upgrade.
+/// file from a NEWER app version still imports, because refusing outright
+/// would strand a user moving between devices mid-upgrade. Tables this
+/// version does not know are skipped, and so is a row that carries a
+/// column this version lacks: SQLite refuses it whole (APP_PORT_SPEC.md,
+/// Data IMPORT). Leaving such a column out instead is decided with the
+/// release that first adds a column to an export table: a column an
+/// older app drops can change what the row means.
 const String kExportFormat = 'calorie_tracker_export';
 
 /// 2 since 1.7.0 (iCloud Backup): a backup file adds a `backup` header
@@ -196,6 +205,72 @@ const String kExportFormat = 'calorie_tracker_export';
 /// (services/backup/backup_format.dart). 1.6.0's importer already accepts
 /// it: any version from 1 up, and only the tables it knows are read.
 const int kExportVersion = 2;
+
+/// One row of an import file ([row], its own `id` already removed) with
+/// its values as this schema stores them, or null when a value does not
+/// fit and the row is skipped. [columns] is the table's PRAGMA
+/// table_info: each column's name in lower case → its declared type
+/// (SQLite matches column names without regard to case). A key with no
+/// column here stays as it is, and SQLite refuses the row at the insert,
+/// as before (kExportFormat).
+///
+/// - A column of a number type (INTEGER, REAL, BOOLEAN) takes null, a
+///   number, true or false (1 or 0, as sqflite binds them on the phone),
+///   or text that reads as a number, written as that number. Other text
+///   refuses the row: SQLite kept it as text, and every later read of the
+///   row threw on it (2026-12-12).
+/// - A number that is not finite refuses the row: jsonDecode reads 1e999
+///   as Infinity, SQLite stored it, and jsonEncode then threw on the row
+///   in every export and iCloud Backup run (2026-12-12).
+/// - A list or an object refuses the row, in a text column too. sqflite
+///   takes null, numbers, text and bytes: on the phone it bound a list as
+///   bytes, and the readers' text casts then threw (the whole Body tab,
+///   or that day's meals); an object went in as the platform's printout
+///   of it, or the row failed (2026-12-12).
+Map<String, Object?>? importableRow(
+    Map<String, Object?> row, Map<String, String> columns) {
+  final kept = <String, Object?>{};
+  for (final MapEntry(:key, :value) in row.entries) {
+    final type = columns[key.toLowerCase()];
+    var v = value;
+    if (type != null && (v is List || v is Map)) return null;
+    if (type != null && v != null && _numericAffinity(type)) {
+      v = switch (v) {
+        final bool b => b ? 1 : 0,
+        final num n => n,
+        final String s => double.tryParse(s),
+        _ => null,
+      };
+      if (v == null) return null;
+    }
+    if (v is double && !v.isFinite) return null;
+    kept[key] = v;
+  }
+  return kept;
+}
+
+/// Whether SQLite gives a column declared as [type] a number affinity
+/// (INTEGER, REAL or NUMERIC: sqlite.org/datatype3.html §3.1). This
+/// schema's BOOLEAN is NUMERIC.
+bool _numericAffinity(String type) {
+  final t = type.toUpperCase();
+  if (t.contains('INT')) return true;
+  return !(t.isEmpty ||
+      t.contains('CHAR') ||
+      t.contains('CLOB') ||
+      t.contains('TEXT') ||
+      t.contains('BLOB'));
+}
+
+/// jsonEncode's toEncodable for the rows of an export or backup file: a
+/// number that is not finite is written as null. An import before
+/// 2026-12-12 could store a file's 1e999 as Infinity, and jsonEncode
+/// threw on it, so every export and iCloud Backup run failed. Anything
+/// else jsonEncode cannot write still throws.
+Object? exportEncodable(Object? value) {
+  if (value is num && !value.isFinite) return null;
+  throw JsonUnsupportedObjectError(value);
+}
 
 /// A parsed export: the per-table rows plus the stamp for the UI.
 class ParsedExport {
