@@ -1,9 +1,14 @@
-/// What a model's reply means, read one way by every analyzer:
-/// GeminiAnalyzer and _HttpVisionAnalyzer (OpenAI, Anthropic, the user's
-/// own server and the OpenAI-compatible providers). Each analyzer keeps
-/// its own transport, retries and quota handling; once a reply has
-/// arrived, these rules turn it into the outcome, so a rule changed here
-/// changes for all ten providers.
+/// What a model's reply means, read one way by GeminiAnalyzer and
+/// _HttpVisionAnalyzer (OpenAI, Anthropic, the user's own server and the
+/// OpenAI-compatible providers). Each analyzer keeps its own transport,
+/// retries and quota handling; once a reply has arrived, these rules turn
+/// it into the outcome, so a rule changed here changes for all ten
+/// providers' photos and text intents. Leftovers are the exception: the
+/// user's own server parses the model's leftover reply itself, and
+/// ServerAnalyzer.leftoverIntent takes its `leftover` object as sent, so
+/// leftoverFromReply covers the other nine and a change to it does not
+/// reach the server (model_reply_test runs the server's leftover against
+/// the same table).
 ///
 /// core/outcome_kind.dart classifies the English lines below by substring
 /// (badResponse, badPhoto) to say them in the app's language: a reworded
@@ -83,7 +88,8 @@ TextIntentOutcome textIntentOutcomeFromReply(String text) {
 }
 
 /// A leftover estimate from the model's reply [text]: the JSON object as
-/// it came (the pure applyLeftover layer owns every clamp), or null.
+/// it came (the pure applyLeftover layer owns every clamp), or null. Not
+/// the own server's: ServerAnalyzer.leftoverIntent reads its own reply.
 Map<String, dynamic>? leftoverFromReply(String text) {
   dynamic parsed;
   try {
