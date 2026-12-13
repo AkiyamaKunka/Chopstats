@@ -128,7 +128,11 @@ Map<String, dynamic> finiteAnalysis(Map analysis) {
 /// balanced object or array of objects ([_loneJsonValue], r3parse-1,
 /// 2026-12-13). Throws [FormatException] on unusable input (none found,
 /// two, or a reply cut short) — callers decide the fallback.
-dynamic parseAiJson(String? text) {
+///
+/// [loneValue] false stops at the cut, for a reader whose own fallback
+/// comes first (the lookups' `decodeAnswerJson` leaves out the citation
+/// links inside a broken object before it reads one).
+dynamic parseAiJson(String? text, {bool loneValue = true}) {
   var content = (text ?? '').trim();
   if (content.startsWith('```')) {
     content = content.replaceFirst(RegExp(r'^```(?:json)?\s*', caseSensitive: false), '');
@@ -151,6 +155,7 @@ dynamic parseAiJson(String? text) {
     try {
       return jsonDecode(content.substring(start, end + 1));
     } on FormatException {
+      if (!loneValue) rethrow;
       final lone = _loneJsonValue(content);
       if (lone == null) rethrow;
       return lone;

@@ -539,7 +539,9 @@ space, tab, CR, LF — a `{` before `"` or `}`, a `[` before `{`, `[` or `"`, or
 means the reply was cut short, and no complete piece inside it is the answer. The reply is the ONE
 span that decodes to an object or a non-empty array of objects; none, two or a cut-short reply
 propagate the slice's parse error (2026-12-13, r3parse-1 and its review; `coerce.dart` is the twin
-and `shared/vectors/coerce.json` pins both).
+and `shared/vectors/coerce.json` pins both). The app's restaurant-lookup reader
+(`decodeAnswerJson`) stops at the slice and then takes its own fallback, which leaves out the
+citation links inside a broken answer first.
 
 ### 3.5 The analysis contract and EVERY coercion rule
 

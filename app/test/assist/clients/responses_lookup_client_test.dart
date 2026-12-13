@@ -120,6 +120,25 @@ void main() {
       }
     });
 
+    test('a link between values is left out before a later object is read',
+        () async {
+      // r3parse-1 review (2026-12-13): parseAiJson's one-object fallback
+      // answered first and read the summary object after the answer.
+      final body = fixture('openai_found.json');
+      final msg = (body['output'] as List)[1] as Map;
+      final part = (msg['content'] as List).single as Map;
+      final text = part['text'] as String;
+      const value = '"source_type": "official_site",';
+      expect(text, contains(value));
+      part['text'] = '${text.replaceFirst(value,
+              '"source_type": "official_site" ([mcdonalds.com]($_bigMac)),')}'
+          '\n\nSummary: {"status": "found"}';
+      final o = await client(ScriptedClient([(_) => json200(body)]))
+          .submit(bigMacRequest);
+      expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
+      expect(o.result!.matches.single.publishedCalories, 590);
+    });
+
     test('no sources in the reply → nothing is cited', () async {
       final body = fixture('openai_found.json');
       (((body['output'] as List).first as Map)['action'] as Map)
