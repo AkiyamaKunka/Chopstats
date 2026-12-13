@@ -16,6 +16,7 @@ import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/assist/clients/anthropic_lookup_client.dart';
 import 'package:calorie_tracker/services/assist/clients/http_lookup_client.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart';
+import 'package:calorie_tracker/services/assist/clients/lookup_clients.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_cost.dart';
 import 'package:calorie_tracker/services/assist/clients/openrouter_lookup_client.dart';
 import 'package:calorie_tracker/services/assist/clients/responses_lookup_client.dart';
@@ -232,6 +233,26 @@ void main() {
       });
     });
   }
+
+  test('from Settings through the router: a saved key with a zero-width '
+      'space sends nothing and costs nothing', () async {
+    SharedPreferences.setMockInitialValues(
+        {'settings.provider': AiProvider.anthropic.name});
+    final settings = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(),
+        keyStore: _Keys()..data['anthropic_api_key'] = 'sk-test-\u200Babc');
+    expect(settings.anthropicApiKey, 'sk-test-\u200Babc',
+        reason: 'the stored key is not changed');
+    final io = _IoLikeClient((_) => fixture200('anthropic_found.json'));
+    final budget = _Budget();
+    final o = await ProviderLookupRouter(settings, client: io, budget: budget)
+        .submit(bigMacRequest, expectedRecipient: LookupRecipient.anthropic);
+    expect(io.attempts, 0);
+    expect(budget.starts, isEmpty);
+    expect(budget.spends, isEmpty);
+    _expectRefused(o, 'sk-test-\u200Babc',
+        apiKeyUnsendableMessage('Anthropic', 'console.anthropic.com'));
+  });
 
   group('the own server (Claude Plan)', () {
     // dart:io's own rule (serverKeySendable), as ServerAnalyzer's: a space
