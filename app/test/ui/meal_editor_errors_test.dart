@@ -5,10 +5,14 @@
 // meal's description and numbers), in the Chinese UI too. The error goes
 // to the debug log as its type only: its text carries what was typed, and
 // debugPrint stays in release builds.
+import 'dart:typed_data';
+
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
@@ -113,6 +117,137 @@ void _expectSaid(WidgetTester tester, String sentence, String log,
       reason: 'no typed text in the log: $log');
   expect(log, isNot(contains('UPDATE')), reason: 'nor the statement: $log');
 }
+
+/// A meal of eight foods: on a phone the form runs well past the screen.
+Meal _longMeal() => meal(analysis: {
+      'is_food': true,
+      'meal_description': 'Chicken salad',
+      'total_calories': 400,
+      'total_protein_g': 48,
+      'total_carbs_g': 8,
+      'total_fat_g': 24,
+      'food_items': [
+        for (var i = 1; i <= 8; i++)
+          {
+            'name': 'Side dish $i',
+            'estimated_calories': 50,
+            'protein_g': 6,
+            'carbs_g': 1,
+            'fat_g': 3,
+          },
+      ],
+    });
+
+/// A 6.1-inch iPhone's screen.
+const _phone = Size(390, 844);
+
+void _usePhone(WidgetTester tester) {
+  tester.view.physicalSize = _phone;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+/// The form's scroll position.
+ScrollPosition _form(WidgetTester tester) =>
+    tester.widget<ListView>(find.byType(ListView).first).controller!.position;
+
+/// What each live region on screen says, its own label and those of the
+/// nodes inside it: a screen reader reads a live region as it appears.
+List<String> _liveText(WidgetTester tester) {
+  final out = <String>[];
+  void collect(SemanticsNode node, List<String> into) {
+    final label = node.getSemanticsData().label;
+    if (label.isNotEmpty) into.add(label);
+    node.visitChildren((child) {
+      collect(child, into);
+      return true;
+    });
+  }
+
+  bool visit(SemanticsNode node) {
+    if (node.getSemanticsData().flagsCollection.isLiveRegion) {
+      final said = <String>[];
+      collect(node, said);
+      out.add(said.join('\n'));
+    } else {
+      node.visitChildren(visit);
+    }
+    return true;
+  }
+
+  for (final view in tester.binding.renderViews) {
+    final root = view.owner?.semanticsOwner?.rootSemanticsNode;
+    if (root != null) visit(root);
+  }
+  return out;
+}
+
+/// [sentence] was said as a refused Save says its errors: in a snackbar
+/// where the finger is, which a screen reader reads as it appears, and in
+/// the error card, which the form is back at the top to show.
+void _expectShown(WidgetTester tester, String sentence) {
+  expect(
+      find.descendant(
+          of: find.byType(SnackBar), matching: find.text(sentence)),
+      findsOneWidget,
+      reason: 'said where the finger is');
+  expect(_liveText(tester), contains(contains(sentence)),
+      reason: 'a screen reader hears it');
+  expect(_form(tester).pixels, 0, reason: 'the form is back at the top');
+  final card = find.byKey(const Key('editorErrors'));
+  expect(find.descendant(of: card, matching: find.text(sentence)),
+      findsOneWidget);
+  final shown = tester.getRect(card);
+  expect(shown.top,
+      greaterThanOrEqualTo(tester.getRect(find.byType(AppBar)).bottom),
+      reason: 'the card is under the app bar, on screen');
+  expect(shown.bottom, lessThan(_phone.height));
+}
+
+/// Today: a screen with its own Scaffold under the app's one messenger,
+/// which opens the editor [editor] builds over it, as the app does.
+Widget _today(String lang, WidgetBuilder editor) => MaterialApp(
+      locale: Locale(lang),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Builder(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Today')),
+          body: Center(
+            child: TextButton(
+              key: const Key('openEditor'),
+              onPressed: () => Navigator.of(context)
+                  .push(MaterialPageRoute<bool>(builder: editor)),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+/// The editor closed, and for the next 12 s nothing on Today says
+/// [sentence]: not a snackbar, not a live region a screen reader reads.
+Future<void> _expectNotSaidAfter(WidgetTester tester, String sentence) async {
+  await tester.pumpAndSettle();
+  expect(find.byType(MealEditorScreen), findsNothing,
+      reason: 'the write worked: the editor closed');
+  for (var i = 0; i < 24; i++) {
+    expect(find.textContaining(sentence), findsNothing,
+        reason: 'the failure is not said after the write worked '
+            '(${i * 500} ms after the editor closed)');
+    expect(_liveText(tester), isNot(contains(contains(sentence))),
+        reason: 'nor read out to a screen reader (${i * 500} ms)');
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+}
+
+/// The failure snackbar [sentence] is up in the editor.
+void _expectSnack(WidgetTester tester, String sentence) => expect(
+    find.descendant(
+        of: find.byType(SnackBar), matching: find.text(sentence)),
+    findsOneWidget,
+    reason: 'the failure was said where the finger is');
 
 void main() {
   for (final (lang, save, delete) in const [
@@ -230,6 +365,276 @@ void main() {
                 .onPressed,
             isNotNull,
             reason: 'Delete can be tapped again');
+      });
+    });
+
+    // A failed Save or Delete only filled the error card, the form's
+    // first child: on a scrolled form nothing on screen changed, and a
+    // screen reader heard nothing. They are said now as a refused Save
+    // says its errors.
+    group('[$lang] a failure on a scrolled form', () {
+      /// The long meal open on a phone, the form scrolled to its end.
+      Future<_FailingDao> openScrolled(WidgetTester tester) async {
+        _usePhone(tester);
+        final dao = _FailingDao()..seed(_longMeal());
+        await tester.pumpWidget(_host(
+            MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
+            lang));
+        await tester.pumpAndSettle();
+        final form = _form(tester);
+        expect(form.maxScrollExtent, greaterThan(300),
+            reason: 'the form is longer than the screen');
+        form.jumpTo(form.maxScrollExtent);
+        await tester.pumpAndSettle();
+        return dao;
+      }
+
+      testWidgets('a save that fails', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final dao = await openScrolled(tester);
+        dao.failWrites = true;
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        _expectShown(tester, save);
+        expect(dao.fieldUpdates, isEmpty);
+        semantics.dispose();
+      });
+
+      testWidgets('a meal changed meanwhile that cannot be read again',
+          (tester) async {
+        final semantics = tester.ensureSemantics();
+        final dao = await openScrolled(tester);
+        final snap = (await dao.mealSnapshot(1))!;
+        await dao.applyAssist(1,
+            expectedRaw: snap.rawAnalysis,
+            analysis: {...snap.meal.analysis, 'total_calories': 610});
+        dao.failReads = true;
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('editorSaveConflictOk')));
+        await tester.pumpAndSettle();
+        _expectShown(tester, save);
+        expect(dao.fieldUpdates, isEmpty);
+        semantics.dispose();
+      });
+
+      testWidgets('a delete that fails', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final dao = await openScrolled(tester);
+        dao.failWrites = true;
+        await tester.tap(find.byKey(const Key('deleteMealButton')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirmDeleteMeal')));
+        await tester.pumpAndSettle();
+        _expectShown(tester, delete);
+        expect(dao.meals, hasLength(1));
+        semantics.dispose();
+      });
+    });
+
+    // The failure's snackbar is the app's (one messenger): it outlived the
+    // editor, and a Save or a Delete that worked on a second try closed
+    // the editor under "Couldn't save this meal": the screen underneath,
+    // and a screen reader there, said the write had failed.
+    group('[$lang] a write that works after one that failed', () {
+      testWidgets('Save fails, then works: Today does not say it failed',
+          (tester) async {
+        useTallSurface(tester);
+        final semantics = tester.ensureSemantics();
+        final dao = _FailingDao()..seed(meal());
+        await tester.pumpWidget(_today(
+            lang,
+            (_) => MealEditorScreen(
+                dao: dao, meal: dao.meals.first, now: _clock)));
+        await tester.tap(find.byKey(const Key('openEditor')));
+        await tester.pumpAndSettle();
+        dao.failWrites = true;
+        await tester.enterText(
+            find.byKey(const Key('editorDescription')), 'Chicken soup');
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        _expectSnack(tester, save);
+        dao.failWrites = false;
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await _expectNotSaidAfter(tester, save);
+        expect(dao.fieldUpdates, isNotEmpty, reason: 'the meal was saved');
+        semantics.dispose();
+      });
+
+      testWidgets('Save fails twice, then works: the second failure is said '
+          'at once, and neither after', (tester) async {
+        useTallSurface(tester);
+        final semantics = tester.ensureSemantics();
+        final dao = _FailingDao()..seed(meal());
+        await tester.pumpWidget(_today(
+            lang,
+            (_) => MealEditorScreen(
+                dao: dao, meal: dao.meals.first, now: _clock)));
+        await tester.tap(find.byKey(const Key('openEditor')));
+        await tester.pumpAndSettle();
+        dao.failWrites = true;
+        await tester.enterText(
+            find.byKey(const Key('editorDescription')), 'Chicken soup');
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        _expectSnack(tester, save);
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        // The second replaces the first (which would have stayed its 4 s)
+        // rather than waiting behind it: it is up now, and only it.
+        _expectSnack(tester, save);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'no second copy waited behind the first');
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        _expectSnack(tester, save);
+        dao.failWrites = false;
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await _expectNotSaidAfter(tester, save);
+        expect(dao.fieldUpdates, isNotEmpty);
+        semantics.dispose();
+      });
+
+      testWidgets('a failure that waited behind another snackbar is not '
+          'said once Save worked', (tester) async {
+        useTallSurface(tester);
+        final semantics = tester.ensureSemantics();
+        final dao = _FailingDao()..seed(meal());
+        await tester.pumpWidget(_today(
+            lang,
+            (_) => MealEditorScreen(
+                dao: dao, meal: dao.meals.first, now: _clock)));
+        // An app message is up (a photo's "Logged" line, say).
+        ScaffoldMessenger.of(tester.element(find.byKey(const Key('openEditor'))))
+            .showSnackBar(const SnackBar(
+                duration: Duration(seconds: 8), content: Text('Logged')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('openEditor')));
+        await tester.pumpAndSettle();
+        dao.failWrites = true;
+        await tester.enterText(
+            find.byKey(const Key('editorDescription')), 'Chicken soup');
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        expect(find.text('Logged'), findsOneWidget);
+        dao.failWrites = false;
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        expect(find.byType(MealEditorScreen), findsNothing);
+        // "Logged" has its time, and then nothing comes up in its place:
+        // not the failure, not an empty snackbar it was emptied to.
+        do {
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(find.textContaining(save), findsNothing);
+          expect(_liveText(tester), isNot(contains(contains(save))));
+        } while (find.text('Logged').evaluate().isNotEmpty);
+        await tester.pump();
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'the failure that waited is gone as it comes up');
+        expect(_liveText(tester), isNot(contains(contains(save))));
+        await _expectNotSaidAfter(tester, save);
+        expect(dao.fieldUpdates, isNotEmpty);
+        expect(find.byType(SnackBar), findsNothing);
+        semantics.dispose();
+      });
+
+      testWidgets('a new meal: Save fails, then works', (tester) async {
+        useTallSurface(tester);
+        final semantics = tester.ensureSemantics();
+        final dao = _FailingDao()..failWrites = true;
+        await tester.pumpWidget(_today(
+            lang,
+            (_) => MealEditorScreen(
+                dao: dao, initialDate: '2026-07-24', now: _clock)));
+        await tester.tap(find.byKey(const Key('openEditor')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const Key('editorDescription')), 'Chicken soup');
+        await tester.enterText(find.byKey(const Key('editorCalories')), '520');
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        _expectSnack(tester, save);
+        dao.failWrites = false;
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await _expectNotSaidAfter(tester, save);
+        expect(dao.saved, hasLength(1), reason: 'the meal was saved');
+        semantics.dispose();
+      });
+
+      testWidgets('a photo: Save fails, then finds the photo logged '
+          'meanwhile: Today says that, not the failure', (tester) async {
+        useTallSurface(tester);
+        final semantics = tester.ensureSemantics();
+        final bytes = Uint8List.fromList([1, 2, 3, 4]);
+        final dao = _FailingDao()..failWrites = true;
+        await tester.pumpWidget(_today(
+            lang,
+            (_) => MealEditorScreen(
+                dao: dao,
+                fromPhoto:
+                    IntakePhoto(bytes, 'asset-7', 'IMG_7.JPG', deliberate: true),
+                now: _clock)));
+        await tester.tap(find.byKey(const Key('openEditor')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const Key('editorDescription')), 'Noodles');
+        await tester.enterText(find.byKey(const Key('editorCalories')), '321');
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        _expectSnack(tester, save);
+        // The background scan logs the photo meanwhile.
+        dao
+          ..failWrites = false
+          ..seed(Meal(
+            id: 7,
+            date: '2026-07-24',
+            time: '12:00 PM',
+            timestamp: '2026-07-24T12:00:00.000',
+            source: 'app_watch',
+            imageHash: md5.convert(bytes).toString(),
+            analysis: const {'is_food': true, 'total_calories': 500},
+          ));
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('editorPhotoAlreadyLogged')),
+            findsOneWidget,
+            reason: 'said at once, not after the failure had its 4 s');
+        await _expectNotSaidAfter(tester, save);
+        expect(dao.saved, isEmpty);
+        semantics.dispose();
+      });
+
+      testWidgets('Delete fails, then works: Today does not say it failed',
+          (tester) async {
+        useTallSurface(tester);
+        final semantics = tester.ensureSemantics();
+        final dao = _FailingDao()..seed(meal());
+        await tester.pumpWidget(_today(
+            lang,
+            (_) => MealEditorScreen(
+                dao: dao, meal: dao.meals.first, now: _clock)));
+        await tester.tap(find.byKey(const Key('openEditor')));
+        await tester.pumpAndSettle();
+        dao.failWrites = true;
+        await tester.tap(find.byKey(const Key('deleteMealButton')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirmDeleteMeal')));
+        await tester.pumpAndSettle();
+        _expectSnack(tester, delete);
+        dao.failWrites = false;
+        await tester.tap(find.byKey(const Key('deleteMealButton')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirmDeleteMeal')));
+        await _expectNotSaidAfter(tester, delete);
+        expect(dao.meals, isEmpty, reason: 'the meal was deleted');
+        semantics.dispose();
       });
     });
   }

@@ -4445,4 +4445,116 @@ class AppLocalizationsEn extends AppLocalizations {
   String mealNoteRemoveNamed(String start) {
     return 'Remove note: $start';
   }
+
+  @override
+  String get assistWhyRange =>
+      'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.';
+
+  @override
+  String get assistAcceptNothing =>
+      'These published numbers can\'t be used on this meal, so nothing was changed.';
+
+  @override
+  String get assistWhyLeftover =>
+      'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.';
+
+  @override
+  String get errServerKeyUnsendable =>
+      'The upload key in Settings has a character that can\'t be sent — copy the key again.';
+
+  @override
+  String get reasonServerKeyUnsendable =>
+      'the upload key has a character that can\'t be sent';
+
+  @override
+  String get nlCorrectionMealChanged =>
+      '❌ That meal changed while I was working on your fix, so I left it as it is. Please send the fix again.';
+
+  @override
+  String get nlCorrectionMealDeleted =>
+      '❌ That meal was deleted while I was working on your fix, so nothing was changed.';
+
+  @override
+  String get errServerCertificate =>
+      'Your server\'s https certificate could not be verified: it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong. The photo is kept and retried later.';
+
+  @override
+  String get errServerNotHttps =>
+      'No https answer came from your server: the address may lead to its http port, or a Wi-Fi sign-in page may be answering. The photo is kept and retried later.';
+
+  @override
+  String get reasonServerCertificate =>
+      'the server\'s https certificate could not be verified';
+
+  @override
+  String get reasonServerNotHttps => 'no https answer came from the server';
+
+  @override
+  String get reasonBadServerAddress =>
+      'the server address is not a valid web address';
+
+  @override
+  String get diagServerCertificate =>
+      'Your server\'s https certificate could not be verified.';
+
+  @override
+  String get diagFixServerCertificate =>
+      'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.';
+
+  @override
+  String get diagServerNotHttps => 'No https answer came from your server.';
+
+  @override
+  String get diagFixServerNotHttps =>
+      'In Settings › AI Provider › Your own server, check that the address leads to the server\'s https port, not its http port (such as :5000), and sign in to the Wi-Fi if it asks you to. Then re-run.';
+
+  @override
+  String get outcomeLeftoverUpdated => 'Leftovers updated';
+
+  @override
+  String outcomeLeftoverUpdatedMsg(String summary) {
+    return 'Leftovers updated: $summary';
+  }
+
+  @override
+  String outcomeLeftoverRiseSummary(String name, String delta, String total) {
+    return '$name — +$delta kcal, now ~$total kcal';
+  }
+
+  @override
+  String outcomeLeftoverSameSummary(String name, String total) {
+    return '$name — no change, still ~$total kcal';
+  }
+
+  @override
+  String leftoverResultLineRise(String pct, String was, String now) {
+    return 'Eaten ~$pct% — this meal goes from $was to $now kcal.';
+  }
+
+  @override
+  String leftoverResultLineSame(String pct, String now) {
+    return 'Eaten ~$pct% — no change, this meal stays at $now kcal.';
+  }
+
+  @override
+  String get leftoverUpdateTitle => 'Update leftovers?';
+
+  @override
+  String get leftoverUpdated => 'Leftovers updated.';
+
+  @override
+  String get mealCardLeftoverUpdatedTitle => '🍽️ Leftovers updated';
+
+  @override
+  String get outcomeUndoLeftoverUpdateDone =>
+      'Update undone — the earlier meal is back as it was.';
+
+  @override
+  String get diagKeyUnsendable =>
+      'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.';
+
+  @override
+  String diagFixRecopyKeyFrom(String site) {
+    return 'Copy the key again from $site, paste it in Settings, then re-run.';
+  }
 }

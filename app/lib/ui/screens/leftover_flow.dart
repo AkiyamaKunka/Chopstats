@@ -11,7 +11,10 @@
 /// If the photo's hash maps to a saved meal, the confirm step deletes
 /// that duplicate in the same breath as applying the deduction; if the
 /// watcher hasn't seen it yet, the hash is marked 'skipped' so it never
-/// will. The watcher may take the photo WHILE the confirm is open (the
+/// will. A photo the watcher recorded as a near-copy of another (the
+/// second shot of the same leftovers) counts as the photo it copies: the
+/// meal logged from that one is the duplicate (h1212 r2leftovers-2).
+/// The watcher may take the photo WHILE the confirm is open (the
 /// resume catch-up on the photo just taken; h1212 race-1), so its row is
 /// read again after Save: a meal logged from it since is named in the
 /// confirm shown again; a run still analyzing it loses the photo to the
@@ -36,6 +39,7 @@ import '../../core/coerce.dart'
     show addCalendarDays, normalizeImageHash, safeNumber;
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart';
+import '../../core/near_copy.dart' show NearCopyStore;
 import '../../core/server_transport.dart' show serverAddressRefused;
 import '../../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../../services/photo/system_photo_picker.dart';
@@ -384,18 +388,18 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     // 'skipped' row lands in the same write; a deduction that does not
     // land gives the row back (_giveBack).
     final stamp = claim.stamp;
-    var written = _Deduction.gone;
+    _Written written = (kind: _Deduction.gone, changeKcal: 0);
     try {
       written = await _writeDeduction(meal.id, reply,
           hash: hash, appliedAt: appliedAt, ownerStamp: stamp);
     } finally {
-      if (stamp != null && written != _Deduction.written) {
+      if (stamp != null && written.kind != _Deduction.written) {
         await _giveBack(hash, stamp, wasFailed: claim.wasFailed);
       }
     }
-    if (written != _Deduction.written) {
+    if (written.kind != _Deduction.written) {
       if (!mounted) return;
-      _snack(written == _Deduction.changed
+      _snack(written.kind == _Deduction.changed
           ? context.l10n.leftoverConflict
           : context.l10n.leftoverFailed);
       return;
@@ -410,7 +414,12 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     // as a disposed one is. Its pop would take the route below, Today
     // (h1213 r3life-1).
     if (!mounted || _popped) return;
-    _snack(context.l10n.leftoverApplied);
+    // What the write did, re-based on the meal Save read: a later photo
+    // of a meal already cut can put calories back or change nothing, and
+    // was still called deducted (h1212 r2reports-1 review).
+    _snack(written.changeKcal > 0
+        ? context.l10n.leftoverApplied
+        : context.l10n.leftoverUpdated);
     // pop THIS route by name, never 'whatever is topmost'.
     Navigator.of(context).pop(true);
   }
@@ -448,7 +457,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     final unsettled = status == null ||
         status == IngestionStatus.failed ||
         status == IngestionStatus.processing;
-    if (!unsettled || !reserve) return _Claim.of(row, mealId);
+    if (!unsettled || !reserve) return _verdict(hash, row, mealId);
     for (var round = 0; round < 2; round++) {
       final held = await dao.reservePhotoHash(hash,
           source: MealSource.appPhoto, reclaimDeliberate: true);
@@ -459,7 +468,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
               wasFailed: status == IngestionStatus.failed);
         case PhotoReservation.claimed:
           // The photo became a meal between the read and the reservation.
-          return _Claim.of(await dao.photoStatus(hash), mealId);
+          return _verdict(hash, await dao.photoStatus(hash), mealId);
         case PhotoReservation.inFlight:
           // Another run's 'processing' row: let go (only while it is
           // still 'processing'), then reserved on the next round.
@@ -467,6 +476,31 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       }
     }
     return const _Claim(retaken: true);
+  }
+
+  /// The photo's [row] read as a verdict ([_Claim.of]). A photo the scan
+  /// recorded as a near-copy of another (core/near_copy.dart: 'skipped',
+  /// with no meal of its own) stands for the photo it copies, as Photo
+  /// Coverage and Edit meal count it: the second shot of leftovers the
+  /// scan logged from the first is that meal's photo too. Picking it left
+  /// that meal counted beside the deduction (h1212 r2leftovers-2). Its own
+  /// row is still never written. A link that cannot be read is no link.
+  Future<_Claim> _verdict(String hash,
+      ({IngestionStatus status, int? mealId})? row, int mealId) async {
+    final dao = widget.services.dao;
+    if (row?.status == IngestionStatus.skipped && dao is NearCopyStore) {
+      try {
+        final original =
+            await (dao as NearCopyStore).nearCopyOriginalOf(hash);
+        if (original != null) {
+          final copied = _Claim.of(await dao.photoStatus(original), mealId);
+          if (copied.duplicateId != null) return copied;
+        }
+      } catch (e) {
+        debugPrint('Leftovers: near-copy link not read (${e.runtimeType})');
+      }
+    }
+    return _Claim.of(row, mealId);
   }
 
   /// A meal's calories for the duplicate line. A generous window: a
@@ -504,17 +538,24 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     }
   }
 
-  /// The "Deduct leftovers?" dialog: true only for Save.
+  /// The "Deduct leftovers?" dialog: true only for Save. Its line says
+  /// the change to the meal as the chosen row showed it: a meal already
+  /// cut is re-based on its original, so a second photo can put calories
+  /// back (more eaten since) or change nothing. "Deducting 150 kcal" was
+  /// said under a ~665 kcal row for a meal that went up to 815 (h1212
+  /// r2reports-1). Its title asks "Update leftovers?" then.
   Future<bool> _askToDeduct(Meal meal, LeftoverResult result,
       int? duplicateId, num duplicateKcal) async {
-    final base = leftoverBase(meal.analysis);
-    final baseKcal = safeNumber(base['total_calories']).round();
+    final shownKcal = safeNumber(meal.analysis['total_calories']).round();
     final newKcal = safeNumber(result.adjusted['total_calories']).round();
+    final change = result.changeKcal;
     final pct = (result.eatenFraction * 100).round();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => appAlertDialog(
-        title: Text(ctx.l10n.leftoverResultTitle),
+        title: Text(change > 0
+            ? ctx.l10n.leftoverResultTitle
+            : ctx.l10n.leftoverUpdateTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -526,8 +567,14 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             const SizedBox(height: 8),
             unitText(
                 ctx.l10n,
-                ctx.l10n.leftoverResultLine('$pct',
-                    formatKcal(baseKcal - newKcal), formatKcal(newKcal)),
+                change > 0
+                    ? ctx.l10n.leftoverResultLine('$pct',
+                        formatKcal(change), formatKcal(newKcal))
+                    : change < 0
+                        ? ctx.l10n.leftoverResultLineRise('$pct',
+                            formatKcal(shownKcal), formatKcal(newKcal))
+                        : ctx.l10n.leftoverResultLineSame(
+                            '$pct', formatKcal(newKcal)),
                 key: const Key('leftoverResultLine')),
             if (result.note != null && result.note!.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -631,27 +678,31 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   /// [_Deduction.gone] for a meal deleted meanwhile (or one the reply no
   /// longer fits). With [ownerStamp] (the flow's reservation of the photo)
   /// the photo's 'skipped' row is written in the same transaction, as the
-  /// pipeline settles an automatic leftover verdict.
-  Future<_Deduction> _writeDeduction(int mealId, Map<String, dynamic> reply,
+  /// pipeline settles an automatic leftover verdict. A write that landed
+  /// comes with its change to the meal it re-read
+  /// ([LeftoverResult.changeKcal]).
+  Future<_Written> _writeDeduction(int mealId, Map<String, dynamic> reply,
       {required String hash,
       required String appliedAt,
       String? ownerStamp}) async {
     final dao = widget.services.dao;
     for (var attempt = 0; attempt < 2; attempt++) {
       final snap = await dao.mealSnapshot(mealId);
-      if (snap == null) return _Deduction.gone;
+      if (snap == null) return (kind: _Deduction.gone, changeKcal: 0);
       final rebased = applyLeftover(snap.meal.analysis, reply,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
-      if (rebased == null) return _Deduction.gone;
+      if (rebased == null) return (kind: _Deduction.gone, changeKcal: 0);
       // corrected=1, as every deduction (spec §2.4).
       final landed = ownerStamp == null
           ? await dao.updateMealAnalysisIfUnchanged(mealId,
               expectedRaw: snap.rawAnalysis, analysis: rebased.adjusted)
           : await dao.applyLeftoverVerdict(hash, mealId, rebased.adjusted,
               ownerStamp: ownerStamp, expectedRaw: snap.rawAnalysis);
-      if (landed) return _Deduction.written;
+      if (landed) {
+        return (kind: _Deduction.written, changeKcal: rebased.changeKcal);
+      }
     }
-    return _Deduction.changed;
+    return (kind: _Deduction.changed, changeKcal: 0);
   }
 
   void _snack(String text) {
@@ -901,6 +952,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
 
 /// How [_LeftoverScreenState._writeDeduction] ended.
 enum _Deduction { written, gone, changed }
+
+/// [_LeftoverScreenState._writeDeduction]'s end, and for a write that
+/// landed its change to the meal (0 otherwise).
+typedef _Written = ({_Deduction kind, int changeKcal});
 
 /// What the leftover photo's ledger row lets the deduction do
 /// ([_LeftoverScreenState._claimOf]).

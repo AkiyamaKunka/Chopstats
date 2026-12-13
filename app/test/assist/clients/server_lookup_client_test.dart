@@ -163,6 +163,51 @@ void main() {
       }
     });
 
+    // Review of the settings lane (P6): an address no request can be built
+    // on (core/server_transport.dart serverAddressUnusable: a query or a
+    // fragment swallows the /api/… appended to it, or it does not parse),
+    // saved by an older app. The address field refuses it now and
+    // ServerAnalyzer sends nothing there, but the lookups POSTed the request
+    // and the upload key to the server's root and read its 404 as an
+    // outdated server. No usable address: nothing sent.
+    test('an address no request can be built on: unsupported, zero calls',
+        () async {
+      for (final url in [
+        'https://bitewise.example.net/?',
+        'https://bitewise.example.net/?x=1',
+        'https://bitewise.example.net#top',
+        'https://bitewise.example.net:5OOO',
+      ]) {
+        expect(serverAddressUnusable(url), isTrue, reason: url);
+        final (c, s, _) = await make([_accepted], url: url);
+        final support = c.lookupSupport();
+        expect(support.supported, isFalse, reason: url);
+        expect(support.reason, LookupUnsupportedReason.noServerAddress);
+        expect(support.recipient, LookupRecipient.none);
+        expect(
+            (await c.submit(_bowl,
+                    expectedRecipient: support.recipient,
+                    expectedRecipientStamp: support.recipientStamp))
+                .kind,
+            LookupOutcomeKind.unsupported,
+            reason: url);
+        expect((await c.poll('job_abcdefgh01')).kind,
+            LookupOutcomeKind.unsupported,
+            reason: url);
+        expect(s.requests, isEmpty, reason: url);
+      }
+      // A path is left alone: a server behind a path-prefixed proxy is
+      // reached that way, as ServerAnalyzer reaches it.
+      final (c, s, stamp) =
+          await make([_accepted], url: 'https://bitewise.example.net/chop');
+      expect(c.lookupSupport().supported, isTrue);
+      await c.submit(_bowl,
+          expectedRecipient: LookupRecipient.claudePlan,
+          expectedRecipientStamp: stamp);
+      expect(s.requests.single.url.toString(),
+          'https://bitewise.example.net/chop/api/restaurant_lookup');
+    });
+
     // Owner decision 2026-11-13: with the https switch on (the shipped
     // value) a plain http:// server gets nothing — not the brand-only
     // request, not the upload key.

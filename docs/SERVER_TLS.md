@@ -426,7 +426,14 @@ lookup order in SERVER_DEPLOY.md.
 ## 5. Switch the app to https
 
 In the app: **Settings → AI Provider → Your own server → Server
-address** → `https://$HOST` (no port, no trailing slash). Keep the same
+address** → `https://$HOST` (no port, no trailing slash). The app adds
+`/api/…` to the address itself, so the field does not save an address
+whose path names `/api` (the `curl` URLs in this guide pasted whole), one
+with a query (`?…`) or a fragment (`#…`), or one that does not parse; it
+says so under the field and keeps the address saved before. Another path
+(a server behind a proxy that serves it under a path, like
+`https://$HOST/chop`) and `user:password@` (basic auth) are saved as
+typed. Keep the same
 upload key. The app sends the key only to the host it was saved for: on
 route A the host stays the same, so nothing more is needed; on route B
 it changes from the address to the name, and the key field is then
