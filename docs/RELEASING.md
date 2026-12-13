@@ -335,15 +335,15 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1037 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1038 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
   key lane, the refused-share lane, the Android View-after-share lane,
   the Android meal-cards group lane, the Edit meal note lane, the
   background-scan robustness lane, Today's photo-scan row, the iPhone
-  background runs lane, the duplicate photos lane and the Edit meal
-  linked numbers lane
+  background runs lane, the duplicate photos lane, the Edit meal
+  linked numbers lane and the Fix meals compare-and-set fix
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -384,7 +384,9 @@ When merging #22 after this PR:
   and its Log as a separate meal), the Edit meal linked numbers lane's 4
   (`editorItemShowMacros`, `editorItemHideMacros` and their two `*Nth`
   forms: what the button that opens or closes an item's row is called,
-  by the item's name or, with no name yet, by its place), none
+  by the item's name or, with no name yet, by its place), the Fix meals
+  compare-and-set fix's `nlCorrectionMealChanged` 1 (a fix not applied
+  because the meal changed while the request was out), none
   shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`). If either

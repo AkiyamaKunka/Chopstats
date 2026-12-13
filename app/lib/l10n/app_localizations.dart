@@ -6345,6 +6345,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
+
+  /// Fix or delete a meal: the reply when the meal a correction was for changed (an Edit meal save, a leftover deduction, another fix) or was deleted while the request was out. The correction is not applied: the AI built it from the meal as it was before. Nothing about the meal is changed by this reply.
+  ///
+  /// In en, this message translates to:
+  /// **'❌ That meal changed while I was working on your fix, so I left it as it is. Please send the fix again.'**
+  String get nlCorrectionMealChanged;
 }
 
 class _AppLocalizationsDelegate

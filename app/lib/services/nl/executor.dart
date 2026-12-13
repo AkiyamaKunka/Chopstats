@@ -7,6 +7,7 @@
 /// in spec §4.10 and mirrored under test/nl/.
 library;
 
+import 'dart:convert' show jsonEncode;
 import 'dart:math' as math;
 
 import '../../core/coerce.dart';
@@ -433,15 +434,27 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
 
     // Compute EVERY reply input BEFORE the write: safeNumber means a
-    // hallucinated string calorie can no longer throw after
-    // updateMealAnalysis already ran (the user would be told "failed" for a
-    // change that happened — spec §4.4.5).
+    // hallucinated string calorie can no longer throw after the write
+    // already ran (the user would be told "failed" for a change that
+    // happened — spec §4.4.5).
     final target = meals[mealIndex];
     final old = target.analysis;
-    // The row as it is NOW, for what the correction carries over: the
-    // prompt's snapshot was taken before the model call, and a restaurant
-    // lookup may have landed on this meal since (design R6a).
-    final current = await _currentAnalysis(target.id) ?? old;
+    // The row as it is NOW, for what the correction carries over and for
+    // the compare-and-set write: the prompt's snapshot was taken before
+    // the model call. A restaurant lookup may have landed on this meal
+    // since (design R6a; it never marks a meal corrected), and the
+    // correction supersedes it below. Any other write that landed (an Edit
+    // meal save, a leftover deduction, another fix: each marks the meal
+    // corrected), or a delete, means the model's numbers were built from a
+    // meal that is no longer there: the fix is not applied, as every other
+    // analysis writer refuses a meal that changed under it (hunt
+    // r2nlchat-4; meal_in_use.dart).
+    final snap = await dao.mealSnapshot(target.id);
+    if (snap == null ||
+        (snap.corrected && !_sameAnalysis(snap.meal.analysis, old))) {
+      return NlReply(_l.nlCorrectionMealChanged);
+    }
+    final current = snap.meal.analysis;
     // How the photo was taken (analysis.capture, design G2a) is the
     // intake's reading of the photo's own bytes, never a model's: the chat
     // model never even sees it (buildMealsList leaves it out). So the
@@ -505,9 +518,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     final when = '${target.date} ${_clock(target.time)}';
 
     // Update by the snapshot row's DB id, so a meal logged mid-conversation
-    // cannot shift the target (spec §4.4.6). The DAO sets corrected=1
-    // unconditionally (spec §2.4).
-    await dao.updateMealAnalysis(target.id, sanitized);
+    // cannot shift the target (spec §4.4.6), and only while the row is the
+    // one just read: a write that lands in between is never overwritten.
+    // The DAO sets corrected=1 (spec §2.4).
+    if (!await dao.updateMealAnalysisIfUnchanged(target.id,
+        expectedRaw: snap.rawAnalysis, analysis: sanitized)) {
+      return NlReply(_l.nlCorrectionMealChanged);
+    }
 
     final lines = <String>[
       _l.nlCorrectedMeal(mealIndex + 1),
@@ -520,15 +537,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     return NlReply(lines.join('\n'), applied: true);
   }
 
-  /// The stored analysis of meal [mealId] right now, or null when it is
-  /// gone or cannot be read (the caller falls back to its snapshot).
-  Future<Map<String, dynamic>?> _currentAnalysis(int mealId) async {
-    try {
-      return (await dao.mealSnapshot(mealId))?.meal.analysis;
-    } catch (_) {
-      return null;
-    }
-  }
+  /// Whether two stored analyses hold the same JSON. Both come decoded
+  /// from the meal's text, so an unchanged row reads identically;
+  /// finiteAnalysis, because jsonEncode refuses the Infinity an imported
+  /// row's 1e999 decodes to.
+  static bool _sameAnalysis(Map a, Map b) =>
+      jsonEncode(finiteAnalysis(a)) == jsonEncode(finiteAnalysis(b));
 
   /// _nl_delete (spec §4.5, telegram_bot.py:4035-4094). Stages ids + labels
   /// and returns needsDeleteConfirmation — the executor NEVER deletes here;

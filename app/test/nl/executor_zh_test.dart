@@ -118,13 +118,15 @@ void main() {
     expect(done, contains('• 未命名的一餐（2026-07-17 12:30，~400 千卡）'));
     expect(done, isNot(contains('Unknown')));
 
+    // The blank one: the nameless one was just deleted, and a fix of a
+    // meal deleted meanwhile is not applied (hunt r2nlchat-4).
     final fixed = await exec.executeParsed([
       {
         'intent': 'correction',
-        'meal_index': 0,
+        'meal_index': 1,
         'analysis': {'is_food': true, 'total_calories': 600, 'meal_description': '牛肉面'},
       },
-    ], '第一顿是牛肉面', snapshot);
+    ], '第二顿是牛肉面', snapshot);
     expect(fixed.single.text, contains('未命名的一餐 → 牛肉面'));
     expect(fixed.single.text, isNot(contains('Unknown')));
 
@@ -229,22 +231,24 @@ void main() {
     // it had been kept ('牛肉面 → 牛肉面').
     test('${l10n.localeName}: a correction that writes "Meal" reads '
         '"牛肉面 → $unnamed", as the card then does', () async {
-      final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l10n);
-      final id = dao.seed('牛肉面', 400, time: '12:30 PM');
-      final snapshot = await dao.recentMeals();
+      // Each correction is its own request about a meal still named
+      // 牛肉面 (a fix built from an older view of a meal changed since is
+      // not applied: hunt r2nlchat-4).
+      Future<(String, FakeDao)> correct(Map<String, dynamic> analysis) async {
+        final noodles = FakeDao()..seed('牛肉面', 400, time: '12:30 PM');
+        final e = DefaultNlExecutor(noodles, analyzer, settings, l10n: l10n);
+        final replies = await e.executeParsed([
+          {'intent': 'correction', 'meal_index': 0, 'analysis': analysis},
+        ], 'x', await noodles.recentMeals());
+        return (replies.single.text, noodles);
+      }
+
       for (final written in ['Meal', ' Meal  ']) {
-        final text = (await e.executeParsed([
-          {
-            'intent': 'correction',
-            'meal_index': 0,
-            'analysis': {'is_food': true, 'total_calories': 500, 'meal_description': written},
-          },
-        ], 'x', snapshot))
-            .single
-            .text;
+        final (text, noodles) = await correct(
+            {'is_food': true, 'total_calories': 500, 'meal_description': written});
         expect(text, contains('\n牛肉面 → $unnamed\n'));
-        final (updated, stored) = dao.updates.last;
-        expect(updated, id);
+        final (updated, stored) = noodles.updates.single;
+        expect(updated, noodles.meals.single.id);
         expect(stored['meal_description'], written,
             reason: 'stored as the model wrote it');
         expect(mealDescription(stored, fallback: l10n.nlUnnamedMeal), unnamed,
@@ -258,11 +262,7 @@ void main() {
         {'is_food': true, 'total_calories': 500, 'meal_description': null},
         {'is_food': true, 'total_calories': 500, 'meal_description': '  '},
       ]) {
-        final text = (await e.executeParsed([
-          {'intent': 'correction', 'meal_index': 0, 'analysis': analysis},
-        ], 'x', snapshot))
-            .single
-            .text;
+        final (text, _) = await correct(analysis);
         expect(text, contains('\n牛肉面 → 牛肉面\n'));
       }
     });
@@ -303,6 +303,9 @@ void main() {
           .single
           .text;
       expect(renamed, contains('\n$unnamed → 面条\n'));
+      // Each write over 牛肉面 is its own request about the meal as named
+      // then: a fix built from an older view of a meal changed since is
+      // not applied (hunt r2nlchat-4).
       final unnamedNow = <String>[];
       for (final written in [
         42,
@@ -310,18 +313,24 @@ void main() {
         {'name': '面条'},
         true,
       ]) {
-        final text = (await e.executeParsed([
+        final noodles = FakeDao();
+        noodles.seed('牛肉面', 500, time: '08:00 PM');
+        final text = (await DefaultNlExecutor(noodles, analyzer, settings,
+                    l10n: l10n)
+                .executeParsed([
           {
             'intent': 'correction',
-            'meal_index': 2,
+            'meal_index': 0,
             'analysis': {'is_food': true, 'total_calories': 500, 'meal_description': written},
           },
-        ], 'x', snapshot))
+        ], 'x', await noodles.recentMeals()))
             .single
             .text;
         expect(text, contains('\n牛肉面 → $unnamed\n'),
             reason: '$written is stored as is, and the card reads it unnamed');
-        expect(mealDescription(dao.updates.last.$2, fallback: l10n.nlUnnamedMeal),
+        expect(
+            mealDescription(noodles.updates.single.$2,
+                fallback: l10n.nlUnnamedMeal),
             unnamed);
         unnamedNow.add(text);
       }
@@ -560,6 +569,21 @@ void main() {
     expect(guarded.single.text, contains('780 千卡'));
     expect(guarded.single.text, isNot(contains('kcal')));
     expect(dao.updates, isEmpty, reason: 'the guard refuses, it does not write');
+  });
+
+  test('a fix refused because the meal changed meanwhile is Chinese',
+      () async {
+    final id = dao.seed('面条', 800);
+    final snapshot = await dao.recentMeals(); // the prompt's view
+    // An Edit meal save lands while the request is out.
+    await dao.updateMealAnalysis(
+        id, {'is_food': true, 'meal_description': '面条', 'total_calories': 650});
+    final replies = await exec.executeParsed(
+        [{'intent': 'correction', 'meal_index': 0, 'analysis': roastDuckAnalysis}],
+        '那碗面其实是烧鸭饭', snapshot);
+    expect(replies.single.applied, isFalse);
+    expect(replies.single.text, '❌ 处理修正期间那顿餐被改动了，所以没有应用这次修正。请再发一次。');
+    expect(dao.byId(id).analysis['total_calories'], 650);
   });
 
   test('weight and activity replies are Chinese with 公斤 / 步 / 公里', () async {

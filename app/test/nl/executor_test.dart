@@ -31,6 +31,20 @@ const Map<String, dynamic> roastDuckAnalysis = {
   ],
 };
 
+/// A model whose answer comes back after [duringCall] ran: a write that
+/// lands while the request is out.
+class _AnswersAfter extends FakeAnalyzer {
+  _AnswersAfter(this.duringCall);
+  final Future<void> Function() duringCall;
+
+  @override
+  Future<Map<String, dynamic>?> textIntent(String prompt) async {
+    final answer = await super.textIntent(prompt);
+    await duringCall();
+    return answer;
+  }
+}
+
 void main() {
   late FakeDao dao;
   late FakeAnalyzer analyzer;
@@ -850,6 +864,108 @@ void main() {
       expect(dao.updates.single.$1, olderId);
       expect(replies.single.text, contains('📅 2026-07-15 8:00 AM'));
       expect(replies.single.text, isNot(contains('2026-07-17')));
+    });
+
+    // Every other analysis writer is compare-and-set (meal_in_use.dart): a
+    // correction the model built from the prompt's older line wrote over a
+    // leftover deduction, an Edit meal save or another fix that landed
+    // while the request was out, and said '800 kcal → 800 kcal (0)' (hunt
+    // r2nlchat-4). A restaurant lookup that landed meanwhile is still
+    // superseded (design R6a, 'carried from the row as it is NOW' above).
+    group('a meal changed while the request was out', () {
+      const changed = '❌ That meal changed while I was working on your fix, '
+          'so I left it as it is. Please send the fix again.';
+      Map<String, dynamic> noodles(num kcal) => {
+            'is_food': true,
+            'meal_description': '面条',
+            'total_calories': kcal,
+            'food_items': [
+              {'name': '面条', 'estimated_calories': kcal},
+            ],
+          };
+      // What a model answers from the prompt's line '面条 (~800 kcal)'.
+      final beefNoodles = {
+        'intent': 'correction',
+        'meal_index': 0,
+        'analysis': {
+          'is_food': true,
+          'meal_description': '牛肉面',
+          'total_calories': 800,
+          'food_items': [
+            {'name': '牛肉面', 'estimated_calories': 800},
+          ],
+        },
+      };
+      late int id;
+      setUp(() => id = dao.seed('面条', 800, analysis: noodles(800)));
+
+      Future<NlReply> fixWhile(Future<void> Function() write) async {
+        final model = _AnswersAfter(write)..next = beefNoodles;
+        final replies = await createExecutor(dao, model, settings)
+            .handleText('那碗面其实是牛肉面');
+        expect(model.lastPrompt, contains('面条 (~800 kcal)'));
+        return replies.single;
+      }
+
+      test('a leftover deduction stays, and the reply says the fix was '
+          'not applied', () async {
+        final reply = await fixWhile(() async {
+          final snap = (await dao.mealSnapshot(id))!;
+          final cut = applyLeftover(
+              snap.meal.analysis, const {'leftover_fraction': 0.5},
+              leftoverPhotoMd5: 'b2',
+              appliedAtIso: '2026-07-17T13:00:00.000')!;
+          expect(
+              await dao.applyLeftoverVerdict('b2', id, cut.adjusted,
+                  expectedRaw: snap.rawAnalysis),
+              isTrue);
+        });
+        expect(reply.applied, isFalse);
+        expect(reply.text, changed);
+        final stored = dao.byId(id).analysis;
+        expect(stored['total_calories'], 400);
+        expect(stored['leftover'], isA<Map>());
+        expect(stored['meal_description'], '面条');
+      });
+
+      test('an Edit meal save stays', () async {
+        final reply = await fixWhile(() async {
+          final snap = (await dao.mealSnapshot(id))!;
+          expect(
+              await dao.updateMealFieldsIfUnchanged(id,
+                  expectedRaw: snap.rawAnalysis, analysis: noodles(650)),
+              isTrue);
+        });
+        expect(reply.applied, isFalse);
+        expect(reply.text, changed);
+        expect(dao.byId(id).analysis['total_calories'], 650);
+      });
+
+      test('a meal deleted meanwhile is not called corrected', () async {
+        final reply = await fixWhile(() => dao.deleteMeal(id));
+        expect(reply.applied, isFalse);
+        expect(reply.text, changed);
+        expect(dao.meals, isEmpty);
+        expect(dao.updates, isEmpty);
+      });
+
+      test('a write between its read of the row and its write stays',
+          () async {
+        dao.beforeCompareAndSet =
+            (mealId) => dao.updateMealAnalysis(mealId, noodles(650));
+        final reply = await fixWhile(() async {});
+        expect(reply.applied, isFalse);
+        expect(reply.text, changed);
+        expect(dao.byId(id).analysis['total_calories'], 650);
+        expect(dao.compareMisses, 1);
+      });
+
+      test('with nothing changed meanwhile the fix lands', () async {
+        final reply = await fixWhile(() async {});
+        expect(reply.applied, isTrue, reason: reply.text);
+        expect(dao.byId(id).analysis['meal_description'], '牛肉面');
+        expect(dao.byId(id).corrected, isTrue);
+      });
     });
   });
 
