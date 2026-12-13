@@ -239,8 +239,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 flows
 /// lane's 2 (2026-12-12): a dietary profile too long for the own server,
 /// said for a photo and as the scan's pause (errProfileTooLong,
-/// autoScanPausedProfile).
-const _keyCount = 1053;
+/// autoScanPausedProfile); and the h1212 latch lane's 1 (2026-12-12):
+/// Settings' line for an automatic scan the own server's saved address
+/// stops, one no request can be built on (autoScanBadServerAddress).
+const _keyCount = 1054;
 
 Directory _appRoot() {
   var dir = Directory.current;

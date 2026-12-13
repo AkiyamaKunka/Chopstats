@@ -238,4 +238,69 @@ void main() {
       expect(intake.backfillScans, 0, reason: 'no sweep reads the window');
     });
   }
+
+  // The settings lane's handoff: an https:// address no request can be
+  // built on (settings-6) stopped the automatic scan with nothing on the
+  // Settings page to say so — no footer line and no snackbar when Watch
+  // Camera Roll was turned on: automatic logging just never happened.
+  for (final locale in const [Locale('en'), Locale('zh')]) {
+    for (final url in [
+      'https://my.server.example:5OOO',
+      'https://10.0.0.5/?x',
+      'https://10.0.0.5#top',
+    ]) {
+      testWidgets('Settings says why automatic logging is not running at '
+          '"$url" (${locale.languageCode})', (tester) async {
+        debugRequireHttpsServerOverride = true;
+        tester.view.physicalSize = const Size(800, 3000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        final l = lookupAppLocalizations(locale);
+        final settings = FakeSettings(
+            keys: {'server': 'up'}, watcherDisclosureSeen: true)
+          ..provider = 'server'
+          ..serverBaseUrl = url;
+        expect(settings.canAnalyze, isTrue);
+        expect(settings.canAutoAnalyze, isFalse);
+        final intake = FakeIntake();
+        await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+              body: SettingsScreen(
+            settings: settings,
+            analyzer: FakeAnalyzer(),
+            dao: FakeDao(),
+            photoIntake: intake,
+            requestPhotoPermission: () async => true,
+          )),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(l.autoScanBadServerAddress), findsNothing,
+            reason: 'watcher off: nothing is said');
+        await tester.tap(find.byKey(const Key('watcherToggle')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(l.autoScanBadServerAddress),
+            findsNWidgets(2),
+            reason: 'the enable snackbar and the Photos footer');
+        expect(find.textContaining(l.autoScanNeedsHttps), findsNothing);
+        expect(intake.backfillScans, 0, reason: 'no sweep reads the window');
+      });
+    }
+  }
+
+  test('the bad-address line names the server page and the address it '
+      'wants, in both languages', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+    final zh = lookupAppLocalizations(const Locale('zh'));
+    expect(en.autoScanBadServerAddress,
+        startsWith('Automatic logging is not running:'));
+    expect(en.autoScanBadServerAddress,
+        contains('AI Provider › Your own server'));
+    expect(en.autoScanBadServerAddress, contains('https://your.server'));
+    expect(zh.autoScanBadServerAddress, startsWith('自动记录没有运行：'));
+    expect(zh.autoScanBadServerAddress, contains('「AI 服务」›「你自己的服务器」'));
+    expect(zh.autoScanBadServerAddress, contains('https://your.server'));
+  });
 }

@@ -6441,6 +6441,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The upload key could not be checked: no usable answer came from your server.'**
   String get diagServerKeyNotChecked;
+
+  /// Settings › Photos footer while Watch Camera Roll is on (and the snackbar when it is turned on), like autoScanNeedsHttps: the own server's saved address is one no request can be built on (a query ?…, a fragment #…, or it does not parse, e.g. a letter O in the port; AppSettings.autoAnalysisBadAddress), so the automatic scan does not run at all (no photo is read). The address field refuses such an address; this is for one saved before. A photo added by hand is still tried and gets errBadServerAddress. 'AI Provider' and 'Your own server' are the Settings row and page names; the example is the address field's hint text, not translated.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic logging is not running: your server address is not a valid web address, and Chopstats sends nothing to it. Enter just the server\'s address, like https://your.server, in AI Provider › Your own server.'**
+  String get autoScanBadServerAddress;
 }
 
 class _AppLocalizationsDelegate
