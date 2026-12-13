@@ -627,7 +627,7 @@ def _looking_run(seen, outcome):
         cwd = kwargs.get("cwd")
         seen["cwd"] = cwd
         seen["cwd_mode"] = stat.S_IMODE(os.stat(cwd).st_mode)
-        prompt = cmd[2]
+        prompt = kwargs["input"]  # on stdin, never in argv
         photo = next(word.rstrip(",") for word in prompt.split()
                      if word.rstrip(",").endswith(".jpg"))
         seen["photo"] = photo
