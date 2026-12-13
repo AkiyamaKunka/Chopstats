@@ -93,6 +93,134 @@ void main() {
     });
   });
 
+  // Hunt 2026-12-12 (notif-3): 'one card a day' knew only the cards the
+  // app posted itself. A card the OS delivered at its time was recorded
+  // nowhere, so the time moved later that evening armed the same day
+  // again, and a second card for it came, on both phones.
+  group('a day whose card the OS delivered is not armed again', () {
+    for (final android in [false, true]) {
+      final phone = android ? 'Android' : 'iPhone';
+      Future<void> arm(AppSettings s, DateTime at, {ReportNotifier? via}) =>
+          armOsDailySummary(
+              dao: dao,
+              settings: s,
+              notifier: via ?? notifier,
+              now: () => at,
+              android: android);
+
+      test('$phone: the card came at 20:00, then the time moved to 21:30',
+          () async {
+        final s = await settingsAt(reportTime: '20:00');
+        dao.seed(_meal('2026-11-13', 1200));
+        await arm(s, fri19);
+        os.deliverDue(DateTime(2026, 11, 13, 20, 5)); // on time
+        await s.setReportTime('21:30');
+        await arm(s, DateTime(2026, 11, 13, 20, 45));
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 14, 21, 30));
+        os.deliverDue(DateTime(2026, 11, 14, 23, 0));
+        expect(
+            os.delivered.map((c) => c.title),
+            android
+                ? ['Fri: 1,200 kcal', 'Sat: 0 kcal']
+                : ['Today: 1,200 kcal', 'Today: 0 kcal']);
+        expect(os.shown, isEmpty);
+      });
+
+      test('$phone: the 21:30 card came, then the time moved to 01:00, '
+          'with the other engine arming between', () async {
+        final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 1200));
+        await arm(s, fri19);
+        os.deliverDue(DateTime(2026, 11, 13, 21, 35)); // on time
+        await arm(s, DateTime(2026, 11, 13, 21, 40), via: os.notifier());
+        await s.setReportTime('01:00');
+        await arm(s, DateTime(2026, 11, 13, 22, 0));
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 15, 1, 0),
+            reason: 'Sunday 01:00, about Saturday');
+        os.deliverDue(DateTime(2026, 11, 14, 23, 0));
+        expect(os.delivered, hasLength(1));
+        expect(os.shown, isEmpty);
+      });
+
+      test('$phone: switched off before the slot and on after it, at a '
+          'later time: that day\'s card is armed (withdrawn, not '
+          'delivered)', () async {
+        final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 1200));
+        await arm(s, fri19);
+        await s.setSummaryEnabled(false);
+        await arm(s, DateTime(2026, 11, 13, 20, 0));
+        expect(os.pending, isEmpty);
+        await s.setSummaryEnabled(true);
+        await s.setReportTime('23:00');
+        await arm(s, DateTime(2026, 11, 13, 22, 0));
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 23, 0));
+      });
+
+      // The record keeps the day the card described: read back from the
+      // slot, the 03:30 card the OS delivered on the night DST starts
+      // (04:30 in Europe/Athens) would be Sunday's, and Sunday never
+      // armed. Meaningful under TZ=Europe/Athens; true everywhere.
+      test('$phone: the night DST starts, the 03:30 card came: the next '
+          'night is armed', () async {
+        final s = await settingsAt(reportTime: '03:30');
+        dao.seed(_meal('2026-03-28', 900)); // Saturday
+        dao.seed(_meal('2026-03-29', 700)); // Sunday
+        await arm(s, DateTime(2026, 3, 28, 19, 0));
+        os.deliverDue(DateTime(2026, 3, 29, 4, 45)); // on time
+        await arm(s, DateTime(2026, 3, 29, 9, 0)); // the app opened
+        expect(os.pending[_id]!.when, DateTime(2026, 3, 30, 3, 30));
+        expect(os.pending[_id]!.title,
+            android ? 'Sun: 700 kcal' : 'Yesterday: 700 kcal');
+      });
+    }
+
+    Future<void> arm(AppSettings s, DateTime at, {ReportNotifier? via}) =>
+        armOsDailySummary(
+            dao: dao,
+            settings: s,
+            notifier: via ?? notifier,
+            now: () => at,
+            android: true);
+
+    test('Android: days with the app closed, then opened after that day\'s '
+        'card came and the time moved later: no second card', () async {
+      final s = await settingsAt();
+      await arm(s, fri19);
+      os.deliverDue(DateTime(2026, 11, 15, 21, 40)); // Fri, Sat, Sun came
+      await arm(s, DateTime(2026, 11, 15, 21, 50)); // the app opened
+      await s.setReportTime('23:00');
+      await arm(s, DateTime(2026, 11, 15, 22, 0));
+      expect(os.pending[_id]!.when, DateTime(2026, 11, 16, 23, 0));
+      os.deliverDue(DateTime(2026, 11, 16, 23, 30));
+      expect(os.delivered.map((c) => c.title),
+          ['Fri: 0 kcal', 'Sat: 0 kcal', 'Sun: 0 kcal', 'Mon: 0 kcal']);
+    });
+
+    test('Android: a card the OS still lists past its slot (a force stop '
+        'took the alarm) was not delivered: its day is armed', () async {
+      final s = await settingsAt(reportTime: '04:00');
+      await arm(s, DateTime(2026, 11, 13, 3, 0)); // Friday 04:00
+      await s.setReportTime('23:00');
+      await arm(s, DateTime(2026, 11, 13, 12, 30)); // past the grace window
+      expect(os.shown, isEmpty);
+      expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 23, 0));
+    });
+
+    test('Android: an earlier card found delivered never replaces a later '
+        'claim (the other engine posted it meanwhile)', () async {
+      final s = await settingsAt();
+      await arm(s, fri19);
+      os.deliverDue(DateTime(2026, 11, 13, 21, 35)); // Friday's came
+      final prefs = await SharedPreferences.getInstance();
+      final claim = '${DateTime(2026, 11, 14, 21, 30).toUtc()
+          .toIso8601String()}@2026-11-14'; // Saturday's, claimed
+      await prefs.setString(summaryLastPostedSlotPrefsKey, claim);
+      await arm(s, DateTime(2026, 11, 14, 20, 0), via: os.notifier());
+      expect(prefs.getString(summaryLastPostedSlotPrefsKey), claim);
+    });
+  });
+
   group('Android', () {
     Future<void> arm(AppSettings s, DateTime at, {ReportNotifier? via}) =>
         armOsDailySummary(
