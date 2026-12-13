@@ -281,6 +281,10 @@ class SliverGroupedSection extends StatelessWidget {
                       ? null
                       : (key) => key is _RowKey ? find(key.value) : null,
                   semanticIndexOffset: semanticIndexOffset,
+                  // The rows paint in the cell's layer, as in the Column:
+                  // a layer of their own each moved them half a pixel off
+                  // the cell at some scroll offsets.
+                  addRepaintBoundaries: false,
                 ),
               ),
             ),

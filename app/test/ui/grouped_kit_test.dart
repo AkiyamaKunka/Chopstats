@@ -10,6 +10,7 @@
 /// - Empty states scroll at the largest text size; pickers clamp text (A6).
 library;
 
+import 'dart:math' show max, min;
 import 'dart:ui' as ui;
 import 'dart:ui' show Tristate;
 
@@ -421,6 +422,49 @@ void main() {
         }, brightness);
       });
     }
+
+    testWidgets('scrolled: the same pixels part way and mid-list; at the '
+        'end, the bottom corners within a few levels', (tester) async {
+      Future<List<Uint8List>> both(double offset) async {
+        final shots = <Uint8List>[];
+        for (final sliver in [false, true]) {
+          await pumpApp(tester, page(sliver: sliver, count: 30),
+              devicePixelRatio: 3, size: const Size(390, 600));
+          final position =
+              tester.state<ScrollableState>(find.byType(Scrollable)).position;
+          // Rows built as they come correct the estimated extent.
+          do {
+            position.jumpTo(min(offset, position.maxScrollExtent));
+            await tester.pump();
+          } while (position.pixels < min(offset, position.maxScrollExtent));
+          shots.add(await shot(tester));
+        }
+        return shots;
+      }
+
+      int maxDifference(Uint8List a, Uint8List b) {
+        var most = 0;
+        for (var i = 0; i < a.length; i++) {
+          most = max(most, (a[i] - b[i]).abs());
+        }
+        return most;
+      }
+
+      // 175.5 is half a pixel at 3x: with a layer per row, the rows were
+      // drawn half a pixel off the cell there (2,152 pixels differed).
+      for (final offset in [60.0, 150.0, 175.5, 400.0]) {
+        final [a, b] = await both(offset);
+        expect(differing(a, b), 0, reason: 'scrolled $offset');
+      }
+      // Scrolled to the end, with the cell running off the top of the
+      // screen, the bottom corners' anti-aliasing differs by a few levels
+      // in a few pixels (9, at most 13 of 255, when written): the
+      // Column's Material and the sliver's decoration fill the same
+      // rounded rect by different calls.
+      final [a, b] = await both(double.infinity);
+      expect(differing(a, b), lessThanOrEqualTo(16));
+      expect(maxDifference(a, b), lessThanOrEqualTo(16));
+    });
 
     testWidgets('builds only the rows near the screen; the last is reached '
         'by scrolling', (tester) async {
