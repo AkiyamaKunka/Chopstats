@@ -13,6 +13,8 @@ import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
+import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
+import 'package:calorie_tracker/ui/diagnostics.dart';
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,7 +37,73 @@ class _MemKeys implements SecureKeyStore {
 IntakePhoto _auto(int n) =>
     IntakePhoto(Uint8List.fromList([n, n, n]), 'a$n', 'IMG_$n.jpg');
 
+/// The own server as telegram_bot.py answers the app: a dietary profile
+/// over [maxProfile] characters (API_PROFILE_MAX_CHARS) is refused with
+/// 413 profile_too_large before anything else; the key check, the text
+/// call and the address itself never see the profile.
+class _ProfileServer {
+  _ProfileServer({required this.maxProfile});
+
+  /// The server's limit: the owner may raise it.
+  int maxProfile;
+
+  /// The profile each photo upload carried, in order.
+  final List<String> uploads = [];
+
+  late final http.Client client = MockClient((req) async {
+    if (req.method == 'GET') return http.Response('ok', 200);
+    switch (req.url.path) {
+      case '/api/auth_check':
+        return http.Response('{}', 200);
+      case '/api/text_intent':
+        return http.Response(
+            jsonEncode({
+              'ok': true,
+              'result': {'ok': true}
+            }),
+            200);
+      case '/api/analyze_photo':
+        final profile =
+            '${(jsonDecode(req.body) as Map)['dietary_profile'] ?? ''}';
+        uploads.add(profile);
+        if (profile.length > maxProfile) {
+          return http.Response(
+              jsonEncode({'error': 'profile_too_large'}), 413);
+        }
+        return http.Response(
+            jsonEncode({
+              'ok': true,
+              'analysis': {
+                'is_food': true,
+                'total_calories': 420,
+                'meal_description': 'Fried rice',
+              },
+            }),
+            200);
+    }
+    return http.Response('', 404);
+  });
+
+  ServerAnalyzer analyzer(AppSettings s) => ServerAnalyzer(s,
+      normalizer: (b) async => b, sleep: (_) async {}, client: client);
+}
+
+/// The own server at an https:// address with its upload key, and a
+/// dietary profile of [profile].
+Future<AppSettings> _onServer(String profile, {_MemKeys? keys}) async {
+  final s = await AppSettings.load(
+      prefs: await SharedPreferences.getInstance(),
+      keyStore: keys ?? _MemKeys());
+  await s.setProvider(AiProvider.server);
+  await s.setServerBaseUrl('https://10.0.0.5');
+  await s.setServerApiKey('k');
+  await s.setDietaryProfile(profile);
+  return s;
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('a web filter / captive portal answering 401/403', () {
     // The owner's Claude Plan server is plain HTTP; its own 401 is JSON
     // {"error":"Unauthorized"}. An HTML/text 401/403 is something on the
@@ -325,6 +393,144 @@ void main() {
       expect(s.analysisBlockedKind, isNull);
       expect((await pipeline.process(_auto(1))).kind, PhotoOutcomeKind.saved);
       expect(uploads[0], 3);
+    });
+  });
+
+  // r171 C22, the settings side: the own server refuses a dietary profile
+  // over its limit (413 profile_too_large) for every photo until the
+  // profile is shortened. The pipeline lets an automatic photo go for it
+  // only once the latch holds the kind (#149), and the settings knew no
+  // such kind: each automatic photo was uploaded, kept as failed and
+  // announced, one by one, on every scan.
+  group('a dietary profile too long for the own server', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    test('the pause lasts 24 h, like a rejected key: only an edit fixes it',
+        () async {
+      final s = await _onServer('x' * 11);
+      final now = DateTime.now();
+      await s.blockAutomaticAnalysis('profileTooLong',
+          now: now.subtract(const Duration(hours: 23)));
+      expect(s.analysisBlockedKind, 'profileTooLong');
+      expect(s.canAutoAnalyze, isFalse);
+      expect(s.canAnalyze, isTrue, reason: 'deliberate adds still analyze');
+      await s.reloadAnalysisBlock(); // as the other engine reads it
+      expect(s.analysisBlockedKind, 'profileTooLong');
+      await s.blockAutomaticAnalysis('profileTooLong',
+          now: now.subtract(const Duration(hours: 24, minutes: 1)));
+      expect(s.isAnalysisBlocked, isFalse);
+      expect(s.canAutoAnalyze, isTrue);
+    });
+
+    test('Test This Provider: a passing key check keeps the pause (it never '
+        'sends the profile); a passing photo round-trip lifts it', () async {
+      final server = _ProfileServer(maxProfile: 10);
+      final s = await _onServer('x' * 11);
+      await s.blockAutomaticAnalysis('profileTooLong',
+          revision: s.credentialRevision);
+      final en = AppLocalizationsEn();
+      Future<List<DiagResult>> testProvider() => ProviderDiagnostics(
+            settings: createSettingsStore(s),
+            analyzer: server.analyzer(s),
+            l10n: en,
+            client: server.client,
+            testImage: () => Uint8List.fromList([1, 2, 3]),
+          ).run().toList();
+      DiagResult stage(List<DiagResult> rs, String name) =>
+          rs.singleWhere((r) => r.stage == name);
+
+      var results = await testProvider();
+      expect(stage(results, en.diagStageAuth).status, DiagStatus.pass);
+      expect(stage(results, en.diagStagePhoto).status, DiagStatus.fail);
+      expect(s.analysisBlockedKind, 'profileTooLong',
+          reason: 'the key check proved the key, not the profile: lifted, '
+              'the next catch-up uploaded a photo for the same 413 and '
+              'posted a second notice');
+      expect(s.canAutoAnalyze, isFalse);
+
+      // The owner raises the server's limit: the photo round-trip, which
+      // sends the profile, now passes and resumes the scan at once.
+      server.maxProfile = 4000;
+      results = await testProvider();
+      expect(stage(results, en.diagStagePhoto).status, DiagStatus.pass);
+      expect(s.analysisBlockedKind, isNull);
+      expect(s.canAutoAnalyze, isTrue);
+    });
+
+    test('a region pause still waits for a check that reached generation; '
+        'a rejected key or an empty balance does not', () async {
+      final s = await _onServer('');
+      for (final (kind, keyCheckLifts) in const [
+        ('regionBlocked', false),
+        ('profileTooLong', false),
+        ('rejectedKey', true),
+        ('billing', true),
+      ]) {
+        await s.blockAutomaticAnalysis(kind, revision: s.credentialRevision);
+        await s.credentialsProven(reachedGeneration: false);
+        expect(s.analysisBlockedKind, keyCheckLifts ? isNull : kind,
+            reason: kind);
+        await s.credentialsProven(reachedGeneration: true);
+        expect(s.analysisBlockedKind, isNull, reason: kind);
+      }
+    });
+
+    test('editing the profile lifts that pause, and only that one; the next '
+        'automatic photo carries the new text', () async {
+      final server = _ProfileServer(maxProfile: 10);
+      final s = await _onServer('x' * 11);
+      final store = createSettingsStore(s);
+      await s.blockAutomaticAnalysis('profileTooLong',
+          revision: s.credentialRevision);
+      expect(s.canAutoAnalyze, isFalse);
+      final heard = <String?>[];
+      s.addListener(() => heard.add(s.analysisBlockedKind));
+      // What the profile page does on every change of its field.
+      await store.update(dietaryProfile: 'x' * 10);
+      expect(s.analysisBlockedKind, isNull);
+      expect(s.canAutoAnalyze, isTrue);
+      expect(heard, isNotEmpty);
+      expect(heard.last, isNull,
+          reason: 'the Settings footer redraws without the pause');
+      await s.reloadAnalysisBlock(); // lifted on disk too
+      expect(s.analysisBlockedKind, isNull);
+
+      final dao = FakeDao();
+      final out = await PhotoPipeline(
+              dao: dao, analyzer: server.analyzer(s), latch: autoScanLatchFor(s))
+          .process(_auto(1));
+      expect(out.kind, PhotoOutcomeKind.saved);
+      expect(server.uploads, ['x' * 10]);
+
+      // A profile says nothing about a key, a region or a balance.
+      for (final kind in ['rejectedKey', 'regionBlocked', 'billing']) {
+        await s.blockAutomaticAnalysis(kind, revision: s.credentialRevision);
+        await store.update(dietaryProfile: 'vegetarian');
+        expect(s.analysisBlockedKind, kind, reason: kind);
+        await s.clearAnalysisBlock();
+      }
+    });
+
+    test('a pause the background engine armed is lifted by an edit in the '
+        'still-open app', () async {
+      final keys = _MemKeys();
+      final fg = await _onServer('x' * 11, keys: keys);
+      SharedPreferences.resetStatic(); // the background run: its own cache
+      final bg = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: keys);
+      await bg.blockAutomaticAnalysis('profileTooLong',
+          revision: bg.credentialRevision);
+      expect(bg.analysisBlockedKind, 'profileTooLong');
+      expect(fg.analysisBlockedKind, isNull,
+          reason: "the open app's copy has not seen it");
+
+      await createSettingsStore(fg).update(dietaryProfile: 'x' * 10);
+      SharedPreferences.resetStatic(); // the next background run
+      final next = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: keys);
+      expect(next.dietaryProfile, 'x' * 10);
+      expect(next.analysisBlockedKind, isNull);
+      expect(next.canAutoAnalyze, isTrue);
     });
   });
 }
