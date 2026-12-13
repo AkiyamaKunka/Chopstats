@@ -409,6 +409,118 @@ void main() {
         'Cafeteria tray 3');
   });
 
+  // h1212 r2leftovers-3: a meal already cut once rode along with its EATEN
+  // numbers (rice 300 inside 'Lunch (~700 kcal)'), and the reply's
+  // fractions, judged against those, were applied to the original plate
+  // (rice 600): eating half of what was left changed nothing, and the same
+  // remains photographed again cut the meal once more.
+  group('a meal already cut once', () {
+    Map<String, dynamic> lunch() => {
+          'is_food': true,
+          'meal_description': 'Lunch',
+          'total_calories': 1000,
+          'total_protein_g': 50,
+          'total_carbs_g': 100,
+          'total_fat_g': 40,
+          'food_items': [
+            {'name': 'Fried rice (~300 g)', 'estimated_calories': 600},
+            {'name': 'Chicken wings (~150 g)', 'estimated_calories': 400},
+          ],
+        };
+
+    /// Half the rice left, the wings eaten: 700 kcal.
+    setUp(() {
+      final cut = applyLeftover(
+              lunch(),
+              {
+                'leftover_fraction': 0.3,
+                'items': [
+                  {'name': 'Fried rice (~300 g)', 'left_fraction': 0.5},
+                  {'name': 'Chicken wings (~150 g)', 'left_fraction': 0.0},
+                ],
+              },
+              leftoverPhotoMd5: 'leftover-0',
+              appliedAtIso: '2026-12-12T13:00:00')!
+          .adjusted;
+      expect(cut['total_calories'], 700);
+      dao.put(Meal(
+          id: 1,
+          date: isoDate(DateTime.now()),
+          time: '12:30 PM',
+          timestamp: '${isoDate(DateTime.now())}T12:30:00',
+          source: 'app_watch',
+          imageHash: 'orig-1',
+          corrected: true,
+          analysis: cut));
+    });
+
+    /// A reply judged against the numbers the model was told: [riceLeft]
+    /// kcal of rice on the plate, no wings.
+    AnalysisOutcome judged(Map<String, dynamic> told, num riceLeft) {
+      final rice = (told['food_items'] as List).first as Map;
+      return AnalysisOutcome(analysis: {
+        'is_food': true,
+        'leftover_of': 0,
+        'confidence': 0.9,
+        'leftover_fraction': riceLeft / (told['total_calories'] as num),
+        'items': [
+          {
+            'name': rice['name'],
+            'left_fraction': riceLeft / (rice['estimated_calories'] as num),
+          },
+          {'name': 'Chicken wings (~150 g)', 'left_fraction': 0.0},
+        ],
+      }, isFood: true, wall: Duration.zero);
+    }
+
+    test('rides along by the numbers its fractions are applied to',
+        () async {
+      analyzer.nextPhotoOutcome = const AnalysisOutcome(
+          analysis: {'is_food': false}, wall: Duration.zero);
+      await pipeline.process(photo());
+      final told = analyzer.lastRecentMeals!.single;
+      expect(told['total_calories'], 1000);
+      expect((told['food_items'] as List).map((i) => i['estimated_calories']),
+          [600, 400]);
+      expect(
+          formatRecentMealsBlock([told]),
+          '\nRECENT MEALS (today, for the leftover check):\n'
+          '[0] 12:30 PM — Lunch (~1000 kcal): Fried rice (~300 g) '
+          '(~600 kcal), Chicken wings (~150 g) (~400 kcal)');
+    });
+
+    for (final (what, riceLeft, after) in const [
+      ('half of what was left eaten since', 150, 850),
+      ('the same remains photographed again', 300, 700),
+    ]) {
+      test('$what: the meal stands at $after', () async {
+        final told = recentMealCompact(
+            time: '12:30 PM', analysis: dao.byId(1).analysis);
+        analyzer.nextPhotoOutcome = judged(told, riceLeft);
+        final out = await pipeline.process(photo());
+        expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+        expect(analyzer.lastRecentMeals!.single, told);
+        expect(dao.byId(1).analysis['total_calories'], after);
+      });
+    }
+
+    test('a meal-level fraction alone is judged against the same total',
+        () async {
+      final told =
+          recentMealCompact(time: '12:30 PM', analysis: dao.byId(1).analysis);
+      analyzer.nextPhotoOutcome = AnalysisOutcome(analysis: {
+        'is_food': true,
+        'leftover_of': 0,
+        'confidence': 0.9,
+        // The same 300 kcal of rice still on the plate, of the total told.
+        'leftover_fraction': 300 / (told['total_calories'] as num),
+      }, isFood: true, wall: Duration.zero);
+      await pipeline.process(photo());
+      expect(dao.byId(1).analysis['total_calories'], 700,
+          reason: 'unchanged remains leave the meal as it was');
+    });
+  });
+
   test('the Dart block format matches the server byte-for-byte', () {
     final block = formatRecentMealsBlock([
       recentMealCompact(time: '08:05 AM', analysis: {

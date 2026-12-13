@@ -195,6 +195,33 @@ void main() {
         reason: 're-analysis must describe the ORIGINAL portions');
   });
 
+  // h1212 r2leftovers-3: the automatic check told the model a cut meal's
+  // EATEN numbers, and applied the reply's fractions to the original.
+  test('recentMealCompact describes the pre-deduction original after an '
+      'application, and a meal edited since as it is', () {
+    final applied = applyLeftover(meal(), {'leftover_fraction': 0.5},
+        leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+    final compact =
+        recentMealCompact(time: '12:30 PM', analysis: applied.adjusted);
+    expect(compact['total_calories'], 965,
+        reason: "the reply's fractions are applied to these numbers");
+    expect(compact['meal_description'], 'Cafeteria tray');
+    expect((compact['food_items'] as List).map((i) => i['estimated_calories']),
+        [285, 380, 300]);
+    expect(compact.containsKey('leftover'), isFalse);
+
+    // Edited after the deduction: the stamp no longer matches, and the
+    // meal as it is now is what a reply's fractions are applied to.
+    final edited = Map<String, dynamic>.from(applied.adjusted)
+      ..['total_calories'] = 500;
+    expect(
+        recentMealCompact(time: '12:30 PM', analysis: edited)['total_calories'],
+        500);
+    // Never cut: as stored.
+    expect(recentMealCompact(time: '', analysis: meal())['total_calories'],
+        965);
+  });
+
   // ─── Pressure-campaign regressions (2026-08-05 wave 2) ─────────────
 
   test('negative base totals cannot crash (clamp bounds)', () {

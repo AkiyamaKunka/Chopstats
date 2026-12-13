@@ -422,20 +422,30 @@ String formatRecentMealsBlock(List<Map<String, dynamic>> compacts) {
 
 /// The compact shape one candidate meal contributes to the block AND to
 /// the server payload (whitelisted, like compactOriginalAnalysis).
+///
+/// Built from [leftoverBase], as compactOriginalAnalysis is: a reply's
+/// fractions are applied to those numbers, so the model must be told
+/// them. A meal already cut once rode along with its EATEN numbers (its
+/// rows hold the eaten part), and fractions judged against those were
+/// applied to the original plate: eating more changed nothing, and the
+/// same remains photographed again cut the meal once more (h1212
+/// r2leftovers-3).
 Map<String, dynamic> recentMealCompact(
-        {required String time, required Map<String, dynamic> analysis}) =>
-    {
-      'time': time,
-      'meal_description': '${analysis['meal_description'] ?? 'Meal'}',
-      'total_calories': safeNumber(analysis['total_calories']),
-      'food_items': [
-        for (final it in safeFoodItems(analysis))
-          {
-            'name': '${it['name'] ?? '?'}',
-            'estimated_calories': safeNumber(it['estimated_calories']),
-          },
-      ],
-    };
+    {required String time, required Map<String, dynamic> analysis}) {
+  final base = leftoverBase(analysis);
+  return {
+    'time': time,
+    'meal_description': '${base['meal_description'] ?? 'Meal'}',
+    'total_calories': safeNumber(base['total_calories']),
+    'food_items': [
+      for (final it in safeFoodItems(base))
+        {
+          'name': '${it['name'] ?? '?'}',
+          'estimated_calories': safeNumber(it['estimated_calories']),
+        },
+    ],
+  };
+}
 
 /// Gate an analysis reply's automatic-leftover claim: returns the VALID
 /// candidate index, or null when the reply is not a confident, usable

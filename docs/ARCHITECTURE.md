@@ -325,7 +325,10 @@ photo taken before 4 a.m., the day before, once the recipient was allowed
 under the consent text that says so), the model supplies fractions only. All arithmetic runs in deterministic, clamped code
 against the local database. The automatic path applies a leftover only when
 the model's confidence is at least 0.75. The manual Leftovers flow is the
-fallback and the repair path.
+fallback and the repair path. A fraction is always a share of the meal as
+it was before any leftovers: a meal already cut once is shown to the model
+with those numbers, by the automatic check and the Leftovers flow alike,
+since those are the numbers the fractions are applied to.
 
 The automatic path can only match a meal that is already logged when the
 leftovers photo is checked. Scans check photos in the order they were taken,
