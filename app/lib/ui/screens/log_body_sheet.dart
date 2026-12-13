@@ -19,6 +19,7 @@ import '../../core/contracts.dart';
 import '../../core/shared_generated.dart';
 import '../l10n.dart';
 import '../large_text.dart';
+import '../meal_edit_logic.dart' show normalizeTypedNumber;
 import '../theme/tokens.dart';
 import '../units.dart';
 import '../widgets/discard_guard.dart';
@@ -192,6 +193,10 @@ class _LogBodySheetState extends State<LogBodySheet> {
   /// message shows them in the DISPLAY unit. [existingMetric] guards
   /// round-trip drift: an untouched prefill keeps the stored value
   /// bit-for-bit instead of lb→kg'ing the rounded display text.
+  ///
+  /// Every comma is a decimal point. The text is read as the decimal pad
+  /// types it in the phone's region, as the meal editor reads it
+  /// ([normalizeTypedNumber]): '٨١٫٦' is 81.6 (r171 C19).
   (double?, String?) _parse(
       TextEditingController c,
       String label,
@@ -202,11 +207,12 @@ class _LogBodySheetState extends State<LogBodySheet> {
       double? existingMetric) {
     final raw = c.text.trim().replaceAll(',', '.');
     if (raw.isEmpty) return (null, null);
+    final text = normalizeTypedNumber(raw);
     if (existingMetric != null &&
-        raw == fmtBodyValue(toDisplaySpace(existingMetric, widget.imperial))) {
+        text == fmtBodyValue(toDisplaySpace(existingMetric, widget.imperial))) {
       return (existingMetric, null);
     }
-    final typed = double.tryParse(raw);
+    final typed = double.tryParse(text);
     // !isFinite: tryParse accepts the literals 'NaN'/'Infinity' (pasteable
     // even past a numeric keyboard). NaN then sails through the bounds
     // check (every comparison false) and clamp() returns the UPPER bound —

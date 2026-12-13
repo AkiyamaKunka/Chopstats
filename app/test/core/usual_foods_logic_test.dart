@@ -1041,6 +1041,92 @@ void main() {
           (m.analysis['food_items'] as List)[0]);
     });
 
+    // r171 C41: Use moved a total the reply left out from 0, and a total
+    // far below its items past 0: the meal read −250 kcal under a 450 kcal
+    // item, and Today took 250 off the day.
+    group('a total that is missing or far below its items', () {
+      Meal friedRice({Map<String, Object?> totals = const {}}) => Meal(
+          id: 2,
+          date: today,
+          time: '07:40 AM',
+          timestamp: '${today}T07:40:00.000',
+          source: MealSource.appPhoto,
+          analysis: {
+            ...photo().analysis,
+            'food_items': [item('Fried rice', 700, p: 14, c: 90, f: 28)],
+          }
+            ..removeWhere((k, _) => k.startsWith('total_'))
+            ..addAll(totals));
+      Meal learnedRice() =>
+          learned(it: mine('Fried rice', [450, 12, 60, 16]));
+
+      test('a missing total is its items\' sum: Use writes the sums after '
+          'the change, and the undo takes them away again', () {
+        for (final missing in const <Map<String, Object?>>[
+          {},
+          {'total_calories': 'about 700', 'total_protein_g': null},
+        ]) {
+          final m = friedRice(totals: missing);
+          final o = offer([learnedRice(), m], m)!;
+          expect((o.beforeKcal, o.afterKcal), (700, 450), reason: '$missing');
+          final out = applyUsualOffer(m.analysis, o, now: at)!;
+          expect(
+              [
+                out['total_calories'],
+                out['total_protein_g'],
+                out['total_carbs_g'],
+                out['total_fat_g'],
+              ],
+              [450, 12, 60, 16],
+              reason: '$missing');
+          final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+          expect(revertUsualOffer(out, undo), m.analysis, reason: '$missing');
+        }
+      });
+
+      test('a missing macro total a kcal-only Use does not move stays '
+          'missing', () {
+        final m = friedRice();
+        final o = offer(
+            [learned(it: mine('Fried rice', [450, 0, 0, 0])), m], m)!;
+        expect(o.items.single.kcalOnly, isTrue);
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(out['total_calories'], 450);
+        for (final k in ['total_protein_g', 'total_carbs_g', 'total_fat_g']) {
+          expect(out.containsKey(k), isFalse, reason: k);
+        }
+      });
+
+      test('a total far below its items never goes below 0', () {
+        final m = friedRice(totals: {
+          'total_calories': 135,
+          'total_protein_g': 10,
+          'total_carbs_g': 54,
+          'total_fat_g': 6,
+        });
+        final o = offer([learnedRice(), m], m)!;
+        expect((o.beforeKcal, o.afterKcal), (135, 0));
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(
+            [
+              out['total_calories'],
+              out['total_protein_g'],
+              out['total_carbs_g'],
+              out['total_fat_g'],
+            ],
+            [0, 8, 24, 0]);
+        final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+        expect(revertUsualOffer(out, undo), m.analysis);
+        // An offer is never told to write less than 0, whoever builds it
+        // (UsualFoods checks the shown offer against a new one).
+        expect(
+            UsualOffer(
+                    mealId: 2, items: o.items, beforeKcal: 135, afterKcal: -115)
+                .afterKcal,
+            0);
+      });
+    });
+
     // RC 1.6.0 (gate): Use on the oatmeal, then a lookup applied to the
     // Big Mac of the same meal, then the Use's Undo. Moving the totals
     // under the lookup's stamp took away its Undo and "Use AI estimate"

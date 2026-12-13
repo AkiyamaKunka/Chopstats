@@ -146,6 +146,44 @@ void main() {
     expect(find.byKey(const Key('bodyEmpty')), findsNothing);
   });
 
+  // The fields open the decimal pad, which types the phone region's digits
+  // and decimal mark: '٨١٫٦' where the numbers are Arabic-Indic. The meal
+  // editor reads those (normalizeTypedNumber); the sheet read only a comma
+  // and refused the rest as 'not a number' (r171 C19).
+  for (final (typed, waist) in const [
+    ('٨١٫٦', '٨٤'), // Arabic-Indic digits, Arabic decimal mark
+    ('۸۱٫۶', '۸۴'), // Extended Arabic-Indic (Persian)
+    ('٨١,٦', '٨٤'),
+    ('८१.६', '८४'), // Devanagari
+    ('８１．６', '８４'), // full-width
+  ]) {
+    testWidgets('a weight typed as "$typed" and a waist as "$waist" are '
+        'saved as 81.6 kg and 84 cm', (tester) async {
+      final dao = await pump(tester);
+      await tester.tap(find.byKey(const Key('logBodyButton')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('bodyWeightField')), typed);
+      await tester.enterText(find.byKey(const Key('bodyWaistField')), waist);
+      await tester.tap(find.byKey(const Key('bodySheetSave')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bodySheetError')), findsNothing);
+      expect(dao.weightsByDate['2026-08-02']?.kg, 81.6);
+      expect(dao.measurementsByDate['2026-08-02']?.waistCm, 84);
+    });
+  }
+
+  testWidgets('a weight in native digits that is not a number is still '
+      'refused, quoted as typed', (tester) async {
+    final dao = await pump(tester);
+    await tester.tap(find.byKey(const Key('logBodyButton')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('bodyWeightField')), '٨١٫٦٫٢');
+    await tester.tap(find.byKey(const Key('bodySheetSave')));
+    await tester.pumpAndSettle();
+    expect(find.text('Weight: "٨١٫٦٫٢" is not a number.'), findsOneWidget);
+    expect(dao.weightsByDate, isEmpty);
+  });
+
   testWidgets('a weight outside the SHARED parity bounds is refused with '
       'the bounds named', (tester) async {
     final dao = await pump(tester);

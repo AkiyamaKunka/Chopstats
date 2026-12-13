@@ -121,6 +121,19 @@ num oNum(Object? v) {
   return v;
 }
 
+/// The total a Use moves (spec §3.5): the stored [totalKey] when it is a
+/// number every reader takes, else — the reply left it out, or wrote no
+/// number there — the sum of the items' [itemKey] (r171 C41).
+num oUseTotal(Map analysis, String totalKey, String itemKey) {
+  final v = analysis[totalKey];
+  if (v is num && v.isFinite && v > -1e9 && v < 1e9) return v;
+  num sum = 0;
+  for (final it in oItems(analysis)) {
+    sum += oNum(it[itemKey]);
+  }
+  return sum;
+}
+
 typedef ONumbers = ({num kcal, num p, num c, num f});
 
 ONumbers oNumbers(Object? item) {
