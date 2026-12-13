@@ -9,6 +9,7 @@ import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/ui/background_glue.dart' show mealCardBody;
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
@@ -367,6 +368,81 @@ void main() {
     expect(outcomeSnackbar(en, out), out.message);
     expect(outcomeBody(zh, out),
         '已扣除剩菜：Party platter —— 减 1,200 千卡，现约 1,300 千卡');
+  });
+
+  // h1212 r2reports-1: a second leftover photo of a meal already cut is
+  // re-based on the original plate. The line measured from that hidden
+  // original said "−150 kcal, now ~815 kcal" on a meal that went from 665
+  // UP to 815, and "−300 kcal" on one it left at 665. It now says the
+  // change to the meal as the user saw it.
+  group('a second leftover photo of a meal already cut', () {
+    final en = AppLocalizationsEn(), zh = AppLocalizationsZh();
+
+    Future<PhotoOutcome> secondPhoto(double riceLeft,
+        {double porkLeft = 0.0}) async {
+      dao.put(_meal(1, '01:34 PM', 965));
+      analyzer.nextPhotoOutcome = AnalysisOutcome(
+          analysis: _leftoverReply(), isFood: true, wall: Duration.zero);
+      final first = await pipeline.process(photo());
+      expect(first.deductedKcal, 300);
+      expect(first.message,
+          'Leftovers deducted: Cafeteria tray 1 — −300 kcal, now ~665 kcal');
+      analyzer.nextPhotoOutcome = AnalysisOutcome(analysis: {
+        ..._leftoverReply(),
+        'items': [
+          {'name': 'Rice (~200 g)', 'left_fraction': riceLeft},
+          {'name': 'Pork (~150 g)', 'left_fraction': porkLeft},
+        ],
+      }, isFood: true, wall: Duration.zero);
+      return PhotoPipeline(
+              dao: dao,
+              analyzer: analyzer,
+              hasher: (_) async => 'leftover-hash-2',
+              notify: notifications.add)
+          .process(IntakePhoto(Uint8List.fromList([8]), 'w2', 'IMG_8.jpg',
+              capturedAt: _lateToday()));
+    }
+
+    test('more eaten since: the meal goes up, and every line says so',
+        () async {
+      final out = await secondPhoto(0.5);
+      expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+      expect(dao.byId(1).analysis['total_calories'], 815);
+      expect(out.deductedKcal, -150);
+      expect(out.kcal, '815');
+      expect(out.message,
+          'Leftovers updated: Cafeteria tray 1 — +150 kcal, now ~815 kcal');
+      expect(out.detail, 'Cafeteria tray 1 — +150 kcal, now ~815 kcal');
+      expect(outcomeSnackbar(en, out), out.message);
+      expect(outcomeBody(zh, out),
+          '已更新剩菜：Cafeteria tray 1 —— 加 150 千卡，现约 815 千卡');
+      expect(mealCardBody(en, out), out.detail);
+      expect(mealCardBody(zh, out), 'Cafeteria tray 1 —— 加 150 千卡，现约 815 千卡');
+      expect(notifications.last.message, out.message);
+    });
+
+    test('the same remains again: no change, said as none', () async {
+      final out = await secondPhoto(1.0);
+      expect(dao.byId(1).analysis['total_calories'], 665);
+      expect(out.deductedKcal, 0);
+      expect(out.message,
+          'Leftovers updated: Cafeteria tray 1 — no change, still ~665 kcal');
+      expect(outcomeSnackbar(en, out), out.message);
+      expect(outcomeBody(zh, out), '已更新剩菜：Cafeteria tray 1 —— 没有变化，仍约 665 千卡');
+      expect(mealCardBody(zh, out), 'Cafeteria tray 1 —— 没有变化，仍约 665 千卡');
+    });
+
+    test('more left than the first photo said: the cut from the meal as it '
+        'was', () async {
+      final out = await secondPhoto(1.0, porkLeft: 0.4);
+      // Rice all left, 40% of the pork: 399 of 965 eaten, 266 below 665.
+      expect(dao.byId(1).analysis['total_calories'], 399);
+      expect(out.deductedKcal, 266);
+      expect(out.message,
+          'Leftovers deducted: Cafeteria tray 1 — −266 kcal, now ~399 kcal');
+      expect(outcomeBody(zh, out),
+          '已扣除剩菜：Cafeteria tray 1 —— 减 266 千卡，现约 399 千卡');
+    });
   });
 
   test('an out-of-range index falls through to a normal meal', () async {

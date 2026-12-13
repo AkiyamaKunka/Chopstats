@@ -3102,6 +3102,63 @@ void main() {
       });
     }
 
+    // h1212 notif-5: the card said '−1200 kcal, now ~1,300 kcal' beside
+    // the snackbar's '−1,200' (the L3 rule, format.dart).
+    test('a leftover cut over a thousand kcal has its separator', () {
+      const o = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+          'Leftovers deducted: Party platter — −1,200 kcal, now ~1,300 kcal',
+          detail: 'Party platter — −1,200 kcal, now ~1,300 kcal',
+          mealName: 'Party platter',
+          kcal: '1,300',
+          deductedKcal: 1200);
+      expect(mealCardBody(localizationsFor('en'), o), o.detail);
+      expect(mealCardBody(localizationsFor('zh'), o),
+          'Party platter —— 减 1,200 千卡，现约 1,300 千卡');
+    });
+
+    // h1212 r2reports-1: a second leftover photo of a meal already cut can
+    // put calories back or change nothing: no '−' then.
+    for (final (lang, up, same, cut) in const [
+      (
+        'en',
+        'Tray — +1,150 kcal, now ~1,815 kcal',
+        'Tray — no change, still ~483 kcal',
+        'Tray — −300 kcal, now ~665 kcal',
+      ),
+      (
+        'zh',
+        'Tray —— 加 1,150 千卡，现约 1,815 千卡',
+        'Tray —— 没有变化，仍约 483 千卡',
+        'Tray —— 减 300 千卡，现约 665 千卡',
+      ),
+    ]) {
+      test('[$lang] leftovers that put calories back or changed nothing',
+          () {
+        final l = localizationsFor(lang);
+        expect(
+            mealCardBody(
+                l,
+                const PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+                    'Leftovers updated: Tray — +1,150 kcal, now ~1,815 kcal',
+                    mealName: 'Tray', kcal: '1,815', deductedKcal: -1150)),
+            up);
+        expect(
+            mealCardBody(
+                l,
+                const PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+                    'Leftovers updated: Tray — no change, still ~483 kcal',
+                    mealName: 'Tray', kcal: '483', deductedKcal: 0)),
+            same);
+        expect(
+            mealCardBody(
+                l,
+                const PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+                    'Leftovers deducted: Tray — −300 kcal, now ~665 kcal',
+                    mealName: 'Tray', kcal: '665', deductedKcal: 300)),
+            cut);
+      });
+    }
+
     test('without a name or calories: the summary, then the snackbar line',
         () {
       final l = localizationsFor('en');

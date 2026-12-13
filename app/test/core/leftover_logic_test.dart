@@ -129,6 +129,76 @@ void main() {
     expect(second.adjusted['leftover']['original']['total_calories'], 965);
   });
 
+  // h1212 r2reports-1: deductedKcal is measured from the original, so a
+  // second photo of a meal already cut said "−150 kcal" on a meal that
+  // went from 665 UP to 815, and "−482" on one it left at 483.
+  group('changeKcal is the change to the meal as passed in', () {
+    Map<String, dynamic> tray() => {
+          'meal_description': 'Cafeteria tray',
+          'total_calories': 965,
+          'food_items': [
+            {'name': 'Rice', 'estimated_calories': 300},
+            {'name': 'Pork', 'estimated_calories': 665},
+          ],
+        };
+    LeftoverResult apply(Map<String, dynamic> m, double rice, double pork) =>
+        applyLeftover(
+            m,
+            {
+              'items': [
+                {'name': 'Rice', 'left_fraction': rice},
+                {'name': 'Pork', 'left_fraction': pork},
+              ],
+            },
+            leftoverPhotoMd5: 'aa',
+            appliedAtIso: 't')!;
+
+    test('a first application: the cut, as deductedKcal', () {
+      final first = apply(tray(), 1.0, 0.0);
+      expect(first.adjusted['total_calories'], 665);
+      expect(first.changeKcal, 300);
+      expect(first.deductedKcal, 300);
+    });
+
+    test('more eaten since a cut: the meal goes UP', () {
+      final first = apply(tray(), 1.0, 0.0);
+      final second = apply(first.adjusted, 0.5, 0.0);
+      expect(second.adjusted['total_calories'], 815);
+      expect(second.changeKcal, -150);
+      expect(second.deductedKcal, 150, reason: 'of the original 965');
+    });
+
+    test('the same remains again: no change', () {
+      final first = applyLeftover(tray(), {'leftover_fraction': 0.5},
+          leftoverPhotoMd5: 'aa', appliedAtIso: 't1')!;
+      final again = applyLeftover(first.adjusted, {'leftover_fraction': 0.5},
+          leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
+      expect(again.adjusted['total_calories'], 483);
+      expect(again.changeKcal, 0);
+      expect(again.deductedKcal, 482);
+    });
+
+    test('less left than the first cut said: the further cut', () {
+      final first = applyLeftover(tray(), {'leftover_fraction': 0.1},
+          leftoverPhotoMd5: 'aa', appliedAtIso: 't1')!;
+      expect(first.adjusted['total_calories'], 869);
+      final second = applyLeftover(first.adjusted, {'leftover_fraction': 0.5},
+          leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
+      expect(second.adjusted['total_calories'], 483);
+      expect(second.changeKcal, 386);
+    });
+
+    test('a meal edited since its cut: from the edited total', () {
+      final first = apply(tray(), 1.0, 0.0);
+      final edited = Map<String, dynamic>.from(first.adjusted)
+        ..['total_calories'] = 700;
+      final second = applyLeftover(edited, {'leftover_fraction': 0.5},
+          leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
+      expect(second.adjusted['total_calories'], 350);
+      expect(second.changeKcal, 350);
+    });
+  });
+
   test('hostile fractions clamp; calories can never grow', () {
     final r = applyLeftover(
         meal(),

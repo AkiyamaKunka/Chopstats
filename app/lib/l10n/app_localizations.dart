@@ -6375,6 +6375,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedProfile(String time);
+
+  /// The add flow's dialog title for a leftover photo of a meal already cut that put calories back (more was eaten since) or changed nothing; outcomeLeftoverApplied for a cut (h1212 r2reports-1).
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated'**
+  String get outcomeLeftoverUpdated;
+
+  /// outcomeLeftoverMsg for a leftover photo of a meal already cut that put calories back or changed nothing: the snackbar and the add flow's dialog. {summary} is outcomeLeftoverRiseSummary or outcomeLeftoverSameSummary. English must stay word for word the pipeline's message.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated: {summary}'**
+  String outcomeLeftoverUpdatedMsg(String summary);
+
+  /// The {summary} of outcomeLeftoverUpdatedMsg, and a Logged meals card's body, when a later photo of a meal already cut shows more eaten since: the meal, the calories put back and its new total.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — +{delta} kcal, now ~{total} kcal'**
+  String outcomeLeftoverRiseSummary(String name, String delta, String total);
+
+  /// The {summary} of outcomeLeftoverUpdatedMsg, and a Logged meals card's body, when a later photo of a meal already cut changed nothing: the meal and its total.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — no change, still ~{total} kcal'**
+  String outcomeLeftoverSameSummary(String name, String total);
+
+  /// The Leftovers screen's confirm line when a photo of a meal already cut shows more eaten since (leftoverResultLine for a cut). {pct} is the share of the original meal eaten, {was} the total the chosen meal's row shows, {now} the total after Save.
+  ///
+  /// In en, this message translates to:
+  /// **'Eaten ~{pct}% — this meal goes from {was} to {now} kcal.'**
+  String leftoverResultLineRise(String pct, String was, String now);
+
+  /// The Leftovers screen's confirm line when a photo of a meal already cut changes nothing. {pct} is the share of the original meal eaten, {now} the meal's total.
+  ///
+  /// In en, this message translates to:
+  /// **'Eaten ~{pct}% — no change, this meal stays at {now} kcal.'**
+  String leftoverResultLineSame(String pct, String now);
 }
 
 class _AppLocalizationsDelegate

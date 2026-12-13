@@ -564,7 +564,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
           PhotoOutcomeKind.failed => badAddress
               ? l.outcomeCheckServer
               : (notSetUp ? l.outcomeNotSetUp : l.outcomeFailed),
-          PhotoOutcomeKind.leftoverApplied => l.outcomeLeftoverApplied,
+          // "Updated" when this photo put calories back or changed
+          // nothing, as its body says (h1212 r2reports-1).
+          PhotoOutcomeKind.leftoverApplied => isLeftoverCut(outcome)
+              ? l.outcomeLeftoverApplied
+              : l.outcomeLeftoverUpdated,
           // A share's note (share intake), never a picked photo's verdict.
           PhotoOutcomeKind.refusedFiles => l.outcomeFailed,
         }),

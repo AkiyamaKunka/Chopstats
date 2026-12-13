@@ -753,9 +753,12 @@ String mealCardBody(AppLocalizations l, PhotoOutcome o) {
         return l.outcomeSavedSummary(name, kcal);
       }
     case PhotoOutcomeKind.leftoverApplied:
-      final cut = o.deductedKcal;
-      if (name != null && kcal != null && cut != null) {
-        return l.outcomeLeftoverSummary(name, '$cut', kcal);
+      // The snackbar's own summary: '−1,200', not '−1200' beside
+      // '~1,300' (h1212 notif-5), and '+N' or no change for a second
+      // photo that put calories back or changed nothing (r2reports-1).
+      final change = o.deductedKcal;
+      if (name != null && kcal != null && change != null) {
+        return leftoverSummary(l, name, change, kcal);
       }
     default:
   }

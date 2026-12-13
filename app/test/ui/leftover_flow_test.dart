@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/app_channel.dart';
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -528,6 +529,116 @@ void main() {
   // The meal-picker rows were bare InkWells: VoiceOver read each as text
   // with a tap action, never as a button (the A11 class), and with a single
   // meal the section header was read as part of the row (review 1.7.1).
+  // h1212 r2reports-1: a meal already cut is re-based on its original,
+  // and the line said "deducting 150 kcal, this meal is now 815 kcal"
+  // under the chosen row's ~665 kcal: the meal went UP by 150. It now
+  // says the change to the meal as that row showed it.
+  group('a meal already cut once: the line agrees with its row', () {
+    /// Meal 1 as the first leftovers photo left it: [first] applied to
+    /// the 965 kcal tray.
+    Meal cutMeal(Map<String, dynamic> first) => Meal(
+          id: 1,
+          date: _today(),
+          time: '12:30',
+          timestamp: '${_today()}T12:30:00',
+          source: 'app_watch',
+          imageHash: 'orig-hash',
+          analysis: applyLeftover(_meal(1, '12:30', 965).analysis, first,
+                  leftoverPhotoMd5: 'first-photo', appliedAtIso: 't1')!
+              .adjusted,
+        );
+
+    Map<String, dynamic> reply(double riceLeft, double porkLeft) => {
+          'same_meal': true,
+          'confidence': 0.9,
+          'items': [
+            {'name': 'Rice (~200 g)', 'left_fraction': riceLeft},
+            {'name': 'Pork (~150 g)', 'left_fraction': porkLeft},
+          ],
+        };
+
+    String text(WidgetTester tester, Finder f) {
+      final w = tester.widget<Text>(f);
+      return w.data ?? w.textSpan!.toPlainText();
+    }
+
+    Future<(String row, String line)> confirmFor(WidgetTester tester,
+        {required Map<String, dynamic> first,
+        required Map<String, dynamic> second,
+        Locale? locale}) async {
+      dao.put(cutMeal(first));
+      analyzer.nextLeftover = second;
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: LeftoverScreen(
+              services: makeServices(
+                  dao: dao, analyzer: analyzer, picker: picker))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      final row = text(
+          tester,
+          find
+              .descendant(
+                  of: find.byKey(const Key('leftoverChosenMeal')),
+                  matching: find.textContaining(RegExp(r'kcal|千卡')))
+              .first);
+      await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+      await tester.pumpAndSettle();
+      return (row, text(tester, find.byKey(const Key('leftoverResultLine'))));
+    }
+
+    Future<num> save(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      return dao.byId(1).analysis['total_calories'] as num;
+    }
+
+    testWidgets('more eaten since: the meal goes from the row\'s total up',
+        (tester) async {
+      final (row, line) = await confirmFor(tester,
+          first: reply(1.0, 0.0), second: reply(0.5, 0.0));
+      expect(row, contains('665'));
+      expect(line, 'Eaten ~84% — this meal goes from 665 to 815 kcal.');
+      expect(await save(tester), 815);
+    });
+
+    testWidgets('the same remains again: no change', (tester) async {
+      final (row, line) = await confirmFor(tester,
+          first: {'leftover_fraction': 0.5},
+          second: {'leftover_fraction': 0.5, 'same_meal': true});
+      expect(row, contains('483'));
+      expect(line, 'Eaten ~50% — no change, this meal stays at 483 kcal.');
+      expect(await save(tester), 483);
+    });
+
+    testWidgets('less left than the first photo said: the further cut '
+        'from the row\'s total', (tester) async {
+      final (row, line) = await confirmFor(tester,
+          first: {'leftover_fraction': 0.1},
+          second: {'leftover_fraction': 0.5, 'same_meal': true});
+      expect(row, contains('869'));
+      expect(line, 'Eaten ~50% — deducting 386 kcal, this meal is now 483 '
+          'kcal.');
+      expect(await save(tester), 483);
+    });
+
+    testWidgets('zh: the same lines in Chinese', (tester) async {
+      final (_, up) = await confirmFor(tester,
+          first: reply(1.0, 0.0),
+          second: reply(0.5, 0.0),
+          locale: const Locale('zh'));
+      expect(up, '吃了约 84% — 这餐从 665 千卡改为 815 千卡。');
+      expect(AppLocalizationsZh().leftoverResultLineSame('50', '483'),
+          '吃了约 50% — 没有变化，这餐仍是 483 千卡。');
+    });
+  });
+
   group('screen reader: the meal-picker rows', () {
     testWidgets('each row is a button of its own that picks its meal',
         (tester) async {

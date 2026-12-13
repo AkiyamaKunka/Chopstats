@@ -4395,4 +4395,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String autoScanPausedProfile(String time) {
     return 'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: $time).';
   }
+
+  @override
+  String get outcomeLeftoverUpdated => 'Leftovers updated';
+
+  @override
+  String outcomeLeftoverUpdatedMsg(String summary) {
+    return 'Leftovers updated: $summary';
+  }
+
+  @override
+  String outcomeLeftoverRiseSummary(String name, String delta, String total) {
+    return '$name — +$delta kcal, now ~$total kcal';
+  }
+
+  @override
+  String outcomeLeftoverSameSummary(String name, String total) {
+    return '$name — no change, still ~$total kcal';
+  }
+
+  @override
+  String leftoverResultLineRise(String pct, String was, String now) {
+    return 'Eaten ~$pct% — this meal goes from $was to $now kcal.';
+  }
+
+  @override
+  String leftoverResultLineSame(String pct, String now) {
+    return 'Eaten ~$pct% — no change, this meal stays at $now kcal.';
+  }
 }

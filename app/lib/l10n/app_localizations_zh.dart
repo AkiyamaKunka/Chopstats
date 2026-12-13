@@ -3898,4 +3898,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String autoScanPausedProfile(String time) {
     return '监控相册已暂停：你的饮食偏好太长，你的服务器不接受。照片都会保留 —— 在「设置 › 饮食偏好」里缩短后，在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
   }
+
+  @override
+  String get outcomeLeftoverUpdated => '已更新剩菜';
+
+  @override
+  String outcomeLeftoverUpdatedMsg(String summary) {
+    return '已更新剩菜：$summary';
+  }
+
+  @override
+  String outcomeLeftoverRiseSummary(String name, String delta, String total) {
+    return '$name —— 加 $delta 千卡，现约 $total 千卡';
+  }
+
+  @override
+  String outcomeLeftoverSameSummary(String name, String total) {
+    return '$name —— 没有变化，仍约 $total 千卡';
+  }
+
+  @override
+  String leftoverResultLineRise(String pct, String was, String now) {
+    return '吃了约 $pct% — 这餐从 $was 千卡改为 $now 千卡。';
+  }
+
+  @override
+  String leftoverResultLineSame(String pct, String now) {
+    return '吃了约 $pct% — 没有变化，这餐仍是 $now 千卡。';
+  }
 }

@@ -341,7 +341,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('recentPhoto0')));
       await tester.pumpAndSettle();
-      expect(find.text('Leftovers deducted'), findsOneWidget);
+      // The same remains again change nothing, and the dialog says so,
+      // not "deducted" (h1212 r2reports-1).
+      expect(find.text('Leftovers updated'), findsOneWidget);
+      expect(find.textContaining('— no change, still ~665 kcal'),
+          findsOneWidget);
       await tester.tap(find.byKey(const Key('undoLeftoverButton')));
       await tester.pumpAndSettle();
 

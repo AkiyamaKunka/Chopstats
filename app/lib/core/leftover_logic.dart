@@ -134,6 +134,7 @@ class LeftoverResult {
     required this.adjusted,
     required this.eatenFraction,
     required this.deductedKcal,
+    required this.changeKcal,
     required this.sameMeal,
     required this.confidence,
     this.note,
@@ -143,7 +144,17 @@ class LeftoverResult {
 
   /// Share of the ORIGINAL calories now counted as eaten, 0..1.
   final double eatenFraction;
+
+  /// The ORIGINAL's calories less the new total: what all the leftovers
+  /// together take off the meal as it was before any of them, 0 or more.
   final int deductedKcal;
+
+  /// The meal as passed in less the new total: what THIS photo changes,
+  /// as the user saw the meal. Positive for a cut. On a meal already cut
+  /// (re-based on its original, [leftoverBase]) it can be negative, when
+  /// more was eaten since and the meal goes up, or 0 (h1212 r2reports-1:
+  /// "−150 kcal" was said of a meal that went from 665 up to 815).
+  final int changeKcal;
   final bool sameMeal;
   final double confidence;
   final String? note;
@@ -292,6 +303,7 @@ LeftoverResult? applyLeftover(
     adjusted: adjusted,
     eatenFraction: eatenFraction,
     deductedKcal: deducted,
+    changeKcal: safeNumber(current['total_calories']).round() - newTotal,
     sameMeal: isFoodTruthyBool(modelOut['same_meal']),
     confidence:
         conf is num && conf.toDouble().isFinite ? _clamp01(conf) : 0.5,

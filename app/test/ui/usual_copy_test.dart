@@ -229,11 +229,16 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// screen reader calls an item row's Remove and number fields, by the
 /// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
 /// editorItemFieldNamed, editorItemFieldNth), less the one it left unused
-/// (editorRemoveItemTooltip, the same 'Remove item' in every row); and the
+/// (editorRemoveItemTooltip, the same 'Remove item' in every row); the
 /// h1212 flows lane's 2 (2026-12-12): a dietary profile too long for the
 /// own server, said for a photo and as the scan's pause (errProfileTooLong,
-/// autoScanPausedProfile).
-const _keyCount = 1042;
+/// autoScanPausedProfile); and the h1212 leftovers lane's 6 (2026-12-12):
+/// a later photo of a meal already cut that put calories back or changed
+/// nothing, said by the add flow, the snackbar, a Logged meals card and
+/// the Leftovers screen (outcomeLeftoverUpdated, outcomeLeftoverUpdatedMsg,
+/// outcomeLeftoverRiseSummary, outcomeLeftoverSameSummary,
+/// leftoverResultLineRise, leftoverResultLineSame).
+const _keyCount = 1048;
 
 Directory _appRoot() {
   var dir = Directory.current;

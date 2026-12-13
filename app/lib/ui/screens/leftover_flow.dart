@@ -530,12 +530,17 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     }
   }
 
-  /// The "Deduct leftovers?" dialog: true only for Save.
+  /// The "Deduct leftovers?" dialog: true only for Save. Its line says
+  /// the change to the meal as the chosen row showed it: a meal already
+  /// cut is re-based on its original, so a second photo can put calories
+  /// back (more eaten since) or change nothing. "Deducting 150 kcal" was
+  /// said under a ~665 kcal row for a meal that went up to 815 (h1212
+  /// r2reports-1).
   Future<bool> _askToDeduct(Meal meal, LeftoverResult result,
       int? duplicateId, num duplicateKcal) async {
-    final base = leftoverBase(meal.analysis);
-    final baseKcal = safeNumber(base['total_calories']).round();
+    final shownKcal = safeNumber(meal.analysis['total_calories']).round();
     final newKcal = safeNumber(result.adjusted['total_calories']).round();
+    final change = result.changeKcal;
     final pct = (result.eatenFraction * 100).round();
     final ok = await showDialog<bool>(
       context: context,
@@ -552,8 +557,14 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             const SizedBox(height: 8),
             unitText(
                 ctx.l10n,
-                ctx.l10n.leftoverResultLine('$pct',
-                    formatKcal(baseKcal - newKcal), formatKcal(newKcal)),
+                change > 0
+                    ? ctx.l10n.leftoverResultLine('$pct',
+                        formatKcal(change), formatKcal(newKcal))
+                    : change < 0
+                        ? ctx.l10n.leftoverResultLineRise('$pct',
+                            formatKcal(shownKcal), formatKcal(newKcal))
+                        : ctx.l10n.leftoverResultLineSame(
+                            '$pct', formatKcal(newKcal)),
                 key: const Key('leftoverResultLine')),
             if (result.note != null && result.note!.isNotEmpty) ...[
               const SizedBox(height: 6),
