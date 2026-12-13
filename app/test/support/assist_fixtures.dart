@@ -4,6 +4,7 @@
 library;
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart' show applyLeftover;
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
 import 'package:calorie_tracker/core/restaurant_lookup_contract.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart'
@@ -405,4 +406,149 @@ class FakeAssist {
       placeLearned: canLearn && action != AssistUserAction.useEstimate,
     );
   }
+}
+
+// ─── Suggestions accepting cannot write (hunt r2assist-1) ──────────────
+
+/// McDonald's Big Mac as a published calorie RANGE only, no single value
+/// (a size spread, a build-your-own item).
+Map<String, dynamic> bigMacRangeFound() {
+  final found = bigMacFound();
+  final match = Map<String, dynamic>.from(
+    (found['matches'] as List).first as Map,
+  );
+  match['options'] = [
+    {
+      'label': 'Regular',
+      'serving': '1 sandwich',
+      'unit': 'sandwich',
+      'calories': null,
+      'calories_range': [540, 620],
+      'protein_g': 25,
+      'carbs_g': 46,
+      'fat_g': 34,
+    },
+  ];
+  return {
+    ...found,
+    'matches': [match],
+  };
+}
+
+/// A one-tap suggestion of [bigMacRangeFound] (reason range): the card
+/// shows the range, and there is no single number to use as is.
+Map<String, dynamic> suggestedBigMacRange() {
+  final a = bigMacAnalysis();
+  final d = decideFixture(a, bigMacRangeFound());
+  assert(d.outcome == AssistOutcome.suggest);
+  assert(d.reason == AssistReason.range);
+  return recordAssistDecision(a, d)!;
+}
+
+/// A Big Mac Meal (a combo), 1,100 kcal by the photo model, and
+/// McDonald's answer for it as US menu boards publish combos: a range,
+/// 880–1,350 kcal. A suggestion with reason combo (one that asks first)
+/// and no single number to use as is.
+Map<String, dynamic> suggestedBigMacMealRange() {
+  final photo = bigMacAnalysis();
+  final item =
+      Map<String, dynamic>.from((photo['food_items'] as List).single as Map)
+        ..['name'] = 'Big Mac Meal'
+        ..['estimated_calories'] = 1100
+        ..['protein_g'] = 30
+        ..['carbs_g'] = 140
+        ..['fat_g'] = 45
+        ..['unit'] = 'meal';
+  final a = {
+    ...photo,
+    'food_items': [item],
+    'total_calories': 1100,
+    'total_protein_g': 30,
+    'total_carbs_g': 140,
+    'total_fat_g': 45,
+  };
+  final d = decideFixture(a, {
+    ...bigMacFound(),
+    'matches': [
+      {
+        'item_index': 0,
+        'menu_item': 'Big Mac Meal',
+        'match_type': 'exact_item',
+        'is_drink': false,
+        'components': <Object>[],
+        'options': [
+          {
+            'label': 'Medium',
+            'serving': '1 meal',
+            'unit': 'meal',
+            'calories': null,
+            'calories_range': [880, 1350],
+            'protein_g': null,
+            'carbs_g': null,
+            'fat_g': null,
+          },
+        ],
+      },
+    ],
+  });
+  assert(d.outcome == AssistOutcome.suggest);
+  assert(d.reason == AssistReason.combo);
+  return recordAssistDecision(a, d)!;
+}
+
+/// A Big Mac in its printed box and unbranded fries, 860 kcal by the
+/// photo model.
+Map<String, dynamic> bigMacAndFriesAnalysis() {
+  final a = bigMacAnalysis();
+  return {
+    ...a,
+    'food_items': [
+      ...(a['food_items'] as List),
+      {
+        'name': 'French Fries',
+        'estimated_calories': 320,
+        'protein_g': 4,
+        'carbs_g': 42,
+        'fat_g': 15,
+        'qty': 1,
+        'unit': 'serving',
+      },
+    ],
+    'total_calories': 860,
+    'total_protein_g': 28,
+    'total_carbs_g': 86,
+    'total_fat_g': 45,
+  };
+}
+
+/// [bigMacAndFriesAnalysis] with a one-tap suggestion for the Big Mac (the
+/// owner's server), then a Leftovers deduction: the Big Mac eaten whole,
+/// half the fries left. The Big Mac's numbers are as the suggestion
+/// stamped them, but published whole-serving numbers would wipe the
+/// deduction, so accepting writes nothing.
+Map<String, dynamic> suggestedBigMacThenLeftover() {
+  final a = bigMacAndFriesAnalysis();
+  final d = decideFixture(
+    a,
+    bigMacFound(),
+    verbatim: false,
+    provider: 'claude_plan',
+  );
+  assert(d.outcome == AssistOutcome.suggest);
+  final eaten = applyLeftover(
+    recordAssistDecision(a, d)!,
+    {
+      'items': [
+        {'name': 'Big Mac', 'left_fraction': 0},
+        {'name': 'French Fries', 'left_fraction': 0.5},
+      ],
+      'same_meal': true,
+      'confidence': 0.9,
+    },
+    leftoverPhotoMd5: '0123456789abcdef0123456789abcdef',
+    appliedAtIso: '2026-10-24T13:30:00.000',
+  )!.adjusted;
+  assert(eaten['leftover'] is Map);
+  assert(assistStampValid(eaten));
+  return eaten;
 }

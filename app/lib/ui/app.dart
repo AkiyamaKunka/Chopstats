@@ -8,6 +8,7 @@ import 'dart:io' show File, Platform;
 
 import '../core/ai_consent.dart' show aiConsentRoute, aiRoutesInMainlandChina;
 import '../core/app_channel.dart' show photoLibraryInBuild;
+import '../core/app_locales.dart' show systemAppLanguage;
 import '../core/contracts.dart' show Meal, noteCorrectorOf;
 import '../core/setup_link.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -299,9 +300,13 @@ class _CalorieTrackerAppState extends State<CalorieTrackerApp> {
     final shell =
         HomeShell(services: services, routes: reveals ? _routes : null);
     Widget appFor(Locale? locale) {
-      // Chinese text takes no Latin tracking (every letterSpacing 0).
-      final cjk = (locale ?? WidgetsBinding.instance.platformDispatcher.locale)
-              .languageCode ==
+      // Chinese text takes no Latin tracking (every letterSpacing 0). On
+      // 'system' (no locale), the language MaterialApp shows: chosen over
+      // the phone's whole language list (core/app_locales.dart; a phone
+      // set to [ja-JP, zh-Hans-CN] gets the Chinese app, hunt r2setup-1).
+      final cjk = (locale?.languageCode ??
+              systemAppLanguage(
+                  WidgetsBinding.instance.platformDispatcher.locales)) ==
           'zh';
       return MaterialApp(
           // In the app's language, and again when it changes (appTitleFor).
@@ -1380,11 +1385,13 @@ class _StartupErrorAppState extends State<StartupErrorApp>
   @override
   Widget build(BuildContext context) {
     // No AppLocalizations exists yet when startup fails, so the two lines
-    // follow the phone's language directly.
-    final zh =
-        WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'zh';
+    // follow the phone's languages directly, in the language the app shows
+    // on 'system' (core/app_locales.dart).
+    final language =
+        systemAppLanguage(WidgetsBinding.instance.platformDispatcher.locales);
+    final zh = language == 'zh';
     return MaterialApp(
-      title: appTitleFor(WidgetsBinding.instance.platformDispatcher.locale),
+      title: appTitleFor(Locale(language)),
       theme: AppTheme.build(Brightness.light, cjk: zh),
       darkTheme: AppTheme.build(Brightness.dark, cjk: zh),
       themeMode: ThemeMode.system,

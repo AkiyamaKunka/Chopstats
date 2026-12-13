@@ -103,10 +103,11 @@ class ProviderDiagnostics {
     final l = l10n;
     final provider = settings.provider;
     final isServer = provider == 'server';
-    // The Google Play build keeps no photo for later and retries none on
-    // its own (no Watch Camera Roll, no Photo Coverage;
-    // core/app_channel.dart): its fix lines say to add the photo again.
-    final keepsPhotos = photoLibraryInBuild;
+    // Where nothing logs a photo on its own, nothing keeps one for later
+    // or retries it: the Google Play build (no Watch Camera Roll, no Photo
+    // Coverage; core/app_channel.dart), and Watch Camera Roll off (hunt
+    // 2026-12-12). Its fix lines say to add the photo again.
+    final keepsPhotos = photoLibraryInBuild && settings.watcherEnabled;
 
     // 1 ── Configuration ────────────────────────────────────────────────
     if (isServer && settings.serverBaseUrl.isEmpty) {

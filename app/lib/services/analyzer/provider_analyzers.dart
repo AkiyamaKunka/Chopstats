@@ -31,10 +31,12 @@ import '../../core/server_transport.dart'
         kConnectUnreachableMessage,
         kServerKeyCheckedLead,
         kServerKeyOtherHostMessage,
+        kServerKeyUnsendableMessage,
         kServerNeedsHttpsMessage,
         serverAddressRefused,
         serverAddressUnusable,
-        serverKeyForOtherHost;
+        serverKeyForOtherHost,
+        serverKeySendable;
 import '../server_http_client.dart'
     show
         HttpsOnlyServerClient,

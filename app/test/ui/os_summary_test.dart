@@ -219,6 +219,36 @@ void main() {
             await bodies(night, android: false), [l.coachEmptyYesterday]);
       });
 
+      // The card armed before the switch moved kept its line until the
+      // next re-arm (a return to the app, a meal saved): Settings re-arms
+      // it as the switch moves, while the summary is on.
+      test('[$language] switched in Settings: the armed card follows at '
+          'once', () async {
+        final s = await watching(null, language);
+        var arms = 0;
+        Future<void> arm() {
+          arms++;
+          return armOsDailySummary(
+              dao: dao, settings: s, notifier: notifier, now: () => fri19);
+        }
+
+        final store = createSettingsStore(s,
+            notifier: notifier, onReportTimeChanged: arm);
+        await arm(); // the app opened
+        expect(os.pending[_id]!.body, l.coachEmptyPlay);
+        await store.update(watcherEnabled: true);
+        expect(os.pending[_id]!.body, l.coachEmpty);
+        await store.update(watcherEnabled: false);
+        expect(os.pending[_id]!.body, l.coachEmptyPlay);
+        expect(arms, 3);
+
+        await store.update(summaryEnabled: false);
+        arms = 0;
+        await store.update(watcherEnabled: true);
+        expect(arms, 0, reason: 'the summary off: nothing armed');
+        expect(os.pending, isEmpty);
+      });
+
       test('[$language] the Play build: the manual wording either way',
           () async {
         debugAppChannelOverride = AppChannel.play;

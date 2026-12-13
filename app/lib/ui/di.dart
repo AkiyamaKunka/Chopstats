@@ -183,8 +183,10 @@ class AppServices {
     // Today's "Checking photos" row (scan_status.dart) hears each scan from
     // the intake and each photo's turn from the pipeline below. Which
     // photos look unchecked is judged against the background watermark as
-    // this engine last read or wrote it (cachedBackgroundWatermark).
-    final scanStatus = PhotoScanStatus();
+    // this engine last read or wrote it (cachedBackgroundWatermark). A
+    // photo it let go waiting is looked up in the ledger again (below).
+    final scanStatus = PhotoScanStatus(
+        ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status);
     final photoIntake = createPhotoIntake(settings,
         loggedAssetIds: dao.loggedAssetIds,
         liveHeld: () => cloudBackup?.holdsPhotosNow ?? false,
@@ -214,7 +216,8 @@ class AppServices {
     // Telegram-parity report as the notification body: a lock screen wants
     // one sentence and two numbers, not a full meal table. The Timer
     // fallback posts it behind the per-date watermark, read FRESH at fire
-    // time (another isolate may have written it).
+    // time (another isolate may have written it). Its empty-day line
+    // follows Watch Camera Roll, as the OS card's does (os_summary.dart).
     Future<void> postSummary() async =>
         maybePostDailySummary(DailySummaryDeps(
           dao: dao,
@@ -223,7 +226,8 @@ class AppServices {
           postedDate: await settings.freshSummaryPostedDate(),
           markPosted: settings.markSummaryPosted,
           present: notifier.showDailySummary,
-          strings: coachStringsFor(settings.appLanguage),
+          strings: coachStringsFor(settings.appLanguage,
+              watcherEnabled: settings.watcherEnabled),
           now: DateTime.now,
         ));
     notifier = ReportNotifier(
@@ -403,6 +407,14 @@ class AppServices {
         askNotificationPermissionAfterMealSaved(
             notifies: () => settings.summaryEnabled || settings.watcherEnabled,
             hasMeal: () async => (await dao.backupCounts()).meals > 0)));
+    // Today's row: a photo the scan let go because the background run held
+    // it may have its verdict from that run by now, which this engine
+    // hears of as the meals-changed signal (OtherEngineMeals), or from the
+    // user, in Leftovers say. Looked up in the ledger, as at each scan's
+    // start and at each of the shell's looks (otherEngineLookFor, below),
+    // which find a verdict that changed no meal (h1212 race-3).
+    mealsChangedSignal
+        .addListener(() => unawaited(scanStatus.recheckWaiting()));
 
     // Held by the editor, a leftover selection and a pending fix-meal
     // request (design R6a); app engine only — background_glue builds none.
@@ -658,11 +670,13 @@ class AppServices {
       backgroundSchedule: Platform.isIOS ? lastBackgroundSchedule : null,
       // Both phones: a background run can save a meal while the app is
       // open. Only while Watch Camera Roll is on, which is the only time
-      // one scans; never in the Play build, which has none.
+      // one scans; never in the Play build, which has none. Each look
+      // also looks Today's waiting photos up (otherEngineLookFor).
       mealsChangedElsewhere: photoLibraryInBuild
-          ? () => settings.watcherEnabled
-              ? otherEngineMeals.check(force: true)
-              : Future<bool>.value(false)
+          ? otherEngineLookFor(
+              watcherEnabled: () => settings.watcherEnabled,
+              meals: otherEngineMeals,
+              scanStatus: scanStatus)
           : null,
       // BGTaskScheduler refuses every request (error 1, swallowed by the
       // plugin) while Background App Refresh is off — without this the
@@ -803,6 +817,30 @@ void Function(PhotoOutcome o) outcomeAnnouncer({
       notify(line);
     };
 
+/// The shell's look at what a background run did while the app is open
+/// ([UiServices.mealsChangedElsewhere]): at each return to the app and
+/// every few seconds while Today is on screen (ui/app.dart). The note of a
+/// meal that run saved is looked for only while Watch Camera Roll is on
+/// ([watcherEnabled], read at each look), the only time a run scans.
+///
+/// Today's "Checking photos" row looks its waiting photos up in the ledger
+/// each time too ([PhotoScanStatus.recheckWaiting], a few local reads at
+/// most, none when nothing waits): the run that held one may have given
+/// it a verdict that changed no meal, not food or a failure kept, which
+/// leaves no note, and no scan may begin to find it (h1212 race-3).
+@visibleForTesting
+Future<bool> Function() otherEngineLookFor({
+  required bool Function() watcherEnabled,
+  required OtherEngineMeals meals,
+  required PhotoScanStatus scanStatus,
+}) =>
+    () {
+      unawaited(scanStatus.recheckWaiting());
+      return watcherEnabled()
+          ? meals.check(force: true)
+          : Future<bool>.value(false);
+    };
+
 /// Test seam for the adapter below: it is the ONLY production code that
 /// maps the UI's provider-scoped apiKey/model onto AppSettings' seven
 /// slots, and every widget test uses a fake that merely SIMULATES that
@@ -822,9 +860,9 @@ class _AppSettingsStore implements SettingsStore {
   final ReportNotifier _notifier;
   _AppSettingsStore(this._s, this._notifier, {this.onReportTimeChanged});
 
-  /// Re-arm the OS-scheduled summary card when the slot moves or the
-  /// summary is switched back on (both phones). Null = a host with no OS
-  /// scheduler: the in-process Timer.
+  /// Re-arm the OS-scheduled summary card when the slot moves, the summary
+  /// is switched back on or Watch Camera Roll is switched (both phones).
+  /// Null = a host with no OS scheduler: the in-process Timer.
   final Future<void> Function()? onReportTimeChanged;
 
   /// Arm the summary for the current slot on this platform's delivery path.
@@ -1051,6 +1089,11 @@ class _AppSettingsStore implements SettingsStore {
     if (watcherEnabled != null) {
       await _s.setWatcherEnabled(watcherEnabled);
       await syncBackgroundScan(_s); // register/cancel the periodic job
+      // The OS card holds the text it was armed with, and its empty-day
+      // line follows the switch: "it lands here automatically" only with
+      // it on (coach_strings.dart). The Timer words its card as it fires.
+      final rearmOs = onReportTimeChanged;
+      if (_s.summaryEnabled && rearmOs != null) await rearmOs();
     }
     if (watcherDisclosureSeen != null) {
       await _s.setWatcherDisclosureSeen(watcherDisclosureSeen);
