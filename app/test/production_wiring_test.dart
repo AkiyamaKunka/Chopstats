@@ -1582,14 +1582,18 @@ void main() {
           r'unawaited\(otherEngineMeals\.check\(\)\); \},',
         ),
       );
-      // The shell's looks: only while a background scan can exist.
+      // The shell's looks: the note only while a background scan can
+      // exist, and Today's waiting photos looked up at each (h1212 race-3
+      // review: otherEngineLookFor, behaviour-tested in
+      // scan_status_flow_test 'the shell's look').
       expect(
         init,
         _wired(
-          r'mealsChangedElsewhere: photoLibraryInBuild \? \(\) => '
-          r'settings\.watcherEnabled \? '
-          r'otherEngineMeals\.check\(force: true\) : '
-          r'Future<bool>\.value\(false\) : null,',
+          r'mealsChangedElsewhere: photoLibraryInBuild \? '
+          r'otherEngineLookFor\( '
+          r'watcherEnabled: \(\) => settings\.watcherEnabled, '
+          r'meals: otherEngineMeals, '
+          r'scanStatus: scanStatus\) : null,',
         ),
       );
     });

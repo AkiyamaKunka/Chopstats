@@ -411,7 +411,8 @@ class AppServices {
     // it may have its verdict from that run by now, which this engine
     // hears of as the meals-changed signal (OtherEngineMeals), or from the
     // user, in Leftovers say. Looked up in the ledger, as at each scan's
-    // start (h1212 race-3).
+    // start and at each of the shell's looks (otherEngineLookFor, below),
+    // which find a verdict that changed no meal (h1212 race-3).
     mealsChangedSignal
         .addListener(() => unawaited(scanStatus.recheckWaiting()));
 
@@ -669,11 +670,13 @@ class AppServices {
       backgroundSchedule: Platform.isIOS ? lastBackgroundSchedule : null,
       // Both phones: a background run can save a meal while the app is
       // open. Only while Watch Camera Roll is on, which is the only time
-      // one scans; never in the Play build, which has none.
+      // one scans; never in the Play build, which has none. Each look
+      // also looks Today's waiting photos up (otherEngineLookFor).
       mealsChangedElsewhere: photoLibraryInBuild
-          ? () => settings.watcherEnabled
-              ? otherEngineMeals.check(force: true)
-              : Future<bool>.value(false)
+          ? otherEngineLookFor(
+              watcherEnabled: () => settings.watcherEnabled,
+              meals: otherEngineMeals,
+              scanStatus: scanStatus)
           : null,
       // BGTaskScheduler refuses every request (error 1, swallowed by the
       // plugin) while Background App Refresh is off — without this the
@@ -812,6 +815,30 @@ void Function(PhotoOutcome o) outcomeAnnouncer({
         return;
       }
       notify(line);
+    };
+
+/// The shell's look at what a background run did while the app is open
+/// ([UiServices.mealsChangedElsewhere]): at each return to the app and
+/// every few seconds while Today is on screen (ui/app.dart). The note of a
+/// meal that run saved is looked for only while Watch Camera Roll is on
+/// ([watcherEnabled], read at each look), the only time a run scans.
+///
+/// Today's "Checking photos" row looks its waiting photos up in the ledger
+/// each time too ([PhotoScanStatus.recheckWaiting], a few local reads at
+/// most, none when nothing waits): the run that held one may have given
+/// it a verdict that changed no meal, not food or a failure kept, which
+/// leaves no note, and no scan may begin to find it (h1212 race-3).
+@visibleForTesting
+Future<bool> Function() otherEngineLookFor({
+  required bool Function() watcherEnabled,
+  required OtherEngineMeals meals,
+  required PhotoScanStatus scanStatus,
+}) =>
+    () {
+      unawaited(scanStatus.recheckWaiting());
+      return watcherEnabled()
+          ? meals.check(force: true)
+          : Future<bool>.value(false);
     };
 
 /// Test seam for the adapter below: it is the ONLY production code that

@@ -23,8 +23,10 @@
 /// A photo let go waiting can get its verdict where neither side sees it:
 /// from the background run that held it when this engine's scan met it, or
 /// from the user. [PhotoScanStatus.recheckWaiting] looks such photos up in
-/// the ledger, on the meals-changed signal (ui/di.dart) and as each scan
-/// begins (h1212 race-3).
+/// the ledger, on the meals-changed signal, at each of the shell's looks
+/// for the background run's meals (ui/di.dart otherEngineLookFor: each
+/// return to the app, and every few seconds while Today is on screen) and
+/// as each scan begins (h1212 race-3).
 ///
 /// The count is honest rather than exact. Which photos have no verdict is
 /// only known for sure once each is read and looked up in the ledger, so

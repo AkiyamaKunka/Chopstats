@@ -21,8 +21,10 @@ import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
+import 'package:calorie_tracker/ui/di.dart' show otherEngineLookFor;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
-import 'package:calorie_tracker/ui/refresh_signal.dart' show signalMealsChanged;
+import 'package:calorie_tracker/ui/refresh_signal.dart'
+    show OtherEngineMeals, noteMealsChangedForOtherEngine, signalMealsChanged;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -422,6 +424,85 @@ void main() {
       await rig.catchUp(); // Retry
       expect(rig.analyzer.sent, [1]);
       expect(rig.row.last, 'idle');
+    });
+
+    // Review of race-3: not food, and a failure kept, are the commonest
+    // verdicts for a camera-roll photo, and neither leaves the note the
+    // shell looks for, so with the app left open and no photo taken the
+    // row kept saying "not checked yet". The shell's own look, at each
+    // return to the app and every 10 s while Today is on screen
+    // (ui/app.dart), looks the waiting photos up too: no scan needed, and
+    // none begins at a return while the automatic scan is paused.
+    group('the shell\'s look, as AppServices.init builds it', () {
+      late Directory root;
+      setUp(() =>
+          root = Directory.systemTemp.createTempSync('scan_status_look'));
+      tearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+
+      LocalNoBackupStore store() => LocalNoBackupStore(
+          root: () async => root, createMissingDirectory: true);
+
+      Future<Future<bool> Function()> shellLook(PhotoScanRig rig,
+          {bool watcher = true}) async {
+        final meals = OtherEngineMeals(store: store());
+        await meals.prime();
+        return otherEngineLookFor(
+            watcherEnabled: () => watcher,
+            meals: meals,
+            scanStatus: rig.status);
+      }
+
+      for (final (verdict, status) in [
+        ('found no food in it', IngestionStatus.skipped),
+        ('kept it as failed', IngestionStatus.failed),
+      ]) {
+        test('it $verdict: no note and no scan, and the shell\'s next look '
+            'finds the verdict', () async {
+          final (rig, dao) = await heldByTheOtherRun();
+          final look = await shellLook(rig);
+          dao.ledger['hash-1'] = status;
+          expect(await look(), isFalse, reason: 'no meal changed: no note');
+          await pumpEventQueue();
+          expect(rig.row, ['waiting 1', 'idle']);
+          expect(rig.status.waitingCount, 0);
+          expect(rig.analyzer.sent, isEmpty);
+        });
+      }
+
+      test('the run still holds it: the look leaves it waiting, and a later '
+          'look finds the verdict', () async {
+        final (rig, dao) = await heldByTheOtherRun();
+        final look = await shellLook(rig);
+        await look();
+        await pumpEventQueue();
+        expect(rig.row, ['waiting 1']);
+        dao.ledger['hash-1'] = IngestionStatus.skipped;
+        await look();
+        await pumpEventQueue();
+        expect(rig.row, ['waiting 1', 'idle']);
+      });
+
+      test('it logged the meal: the look finds the note, which reloads the '
+          'screens, and the row says nothing more', () async {
+        final (rig, dao) = await heldByTheOtherRun();
+        final look = await shellLook(rig);
+        dao.ledger.remove('hash-1');
+        dao.loggedMeal('lunch', 'hash-1');
+        await noteMealsChangedForOtherEngine(store());
+        expect(await look(), isTrue);
+        await pumpEventQueue();
+        expect(rig.row, ['waiting 1', 'idle']);
+      });
+
+      test('Watch Camera Roll off: the run\'s note is not looked for, as '
+          'before', () async {
+        final rig = PhotoScanRig();
+        final look = await shellLook(rig, watcher: false);
+        await noteMealsChangedForOtherEngine(store());
+        expect(await look(), isFalse);
+      });
     });
   });
 
