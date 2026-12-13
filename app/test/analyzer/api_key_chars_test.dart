@@ -6,7 +6,9 @@
 // three times with 15 s of waits. Every provider whose key the user pastes
 // now fails at once: nothing sent, nothing waited for, no retry, and a
 // fixed line that never repeats the key. A good key is sent as before, and
-// the stored key is never changed.
+// the stored key is never changed. A transport error's text, which can
+// quote the key, is not kept: a dropped connection stays a network failure
+// whatever the key holds.
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -26,6 +28,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart' show MockClient;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/source_code.dart';
 import '../ui/fakes.dart' show FakeAnalyzer, FakeSettings;
 
 class _MemKeys implements SecureKeyStore {
@@ -460,6 +463,93 @@ void main() {
       ).analyzePhoto(_photo);
       expect(out.error, isNull);
       expect(client.sent.single.url.queryParameters['key'], 'AIza-test_123');
+    });
+  });
+
+  group('a dropped connection, whatever the key holds', () {
+    // Gemini's key is in the address, and a transport error's text quotes
+    // the address (ClientException's "uri="). Read as the error, the KEY's
+    // characters chose the verdict: "429" or "quota" in a key made a
+    // dropped connection a rate limit, "api_key" a rejected key (the
+    // automatic scan's latch). Only the error's type is kept.
+    const networkLine =
+        'Error contacting Gemini (network or service issue). '
+        'Please try again.';
+    const keys = {
+      'rate-limit digits': 'AIza-test-429-x',
+      'a quota word': 'AIza-test-quota-x',
+      'a rejected-key word': 'AIza-test-api_key-x',
+    };
+
+    test('Gemini says network on every path', () async {
+      for (final MapEntry(key: why, value: key) in keys.entries) {
+        final s = await _settings('gemini', {'gemini_api_key': key});
+        final urls = <Uri>[];
+        final a = GeminiAnalyzer(
+          s,
+          client: MockClient((req) async {
+            urls.add(req.url);
+            throw http.ClientException('Connection reset by peer', req.url);
+          }),
+          sleep: (_) async {},
+          normalizer: _asIs,
+        );
+        final out = await a.analyzePhoto(_photo);
+        expect(out.error, networkLine, reason: why);
+        expect(
+          classifyAnalysisError(out.error),
+          AnalysisErrorKind.network,
+          reason: why,
+        );
+        expect(out.retryable, isTrue, reason: why);
+        expect(
+          (await a.textIntentOutcome('hi')).error,
+          networkLine,
+          reason: why,
+        );
+        expect(await a.validateKey(key), networkLine, reason: why);
+        final probe = await a.probeKey(key);
+        expect(probe.result, KeyProbeResult.rateLimited, reason: why);
+        expect(probe.message, networkLine, reason: why);
+        // The address the error quoted held the key.
+        expect(urls.first.queryParameters['key'], key, reason: why);
+      }
+    });
+
+    test('no analyzer keeps a caught transport error\'s text', () {
+      // The header providers never show their catch-all's text, so the
+      // code is read: an untyped catch keeps the error's type, never the
+      // error (`$e`, `${e}`, `e.toString()`), whose text can quote the
+      // address or a header, and so the key.
+      for (final path in [
+        'lib/services/analyzer/gemini_analyzer.dart',
+        'lib/services/analyzer/provider_analyzers.dart',
+      ]) {
+        final code = codeOf(appSource(path));
+        var named = 0;
+        for (final m in RegExp(
+          r'\}\s*catch\s*\(\s*(\w+)\s*(?:,\s*\w+\s*)?\)',
+        ).allMatches(code)) {
+          final e = m.group(1)!;
+          if (e == '_') continue;
+          named++;
+          final body = braceBlock(code, m.end);
+          expect(
+            body,
+            isNot(
+              matches(
+                RegExp(
+                  '\\\$$e(?![A-Za-z0-9_])|'
+                  '\\\$\\{\\s*$e\\s*\\}|'
+                  '\\b$e\\.toString\\(',
+                ),
+              ),
+            ),
+            reason: '$path: ${squeezed(body)}',
+          );
+        }
+        expect(named, greaterThan(0), reason: '$path: no catch-all found');
+      }
     });
   });
 
