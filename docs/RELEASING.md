@@ -2670,6 +2670,16 @@ these controls as `app_en.arb` spells them, that its export list names
 every table an export holds, and that its iCloud Backup bullet says the
 backup copies everything an export holds.
 
+Waiting now, for the first App Store version after 1.9.0: **Edit meal**
+names the × beside each note kept on a meal by how the note starts,
+*Remove note: …* (删除说明「…」, `mealNoteRemoveNamed`), where 1.9.0 says
+**Remove this note** beside every note (`mealNoteRemoveLabel`). On the
+day that version is live, the page's *Delete a meal* bullet says VoiceOver
+names the button by the note's first words, as in *Remove note: the pork
+was lean*; `copy_consistency_test.dart` then checks the page against
+`mealNoteRemoveNamed`, and `mealNoteRemoveLabel`, which no screen shows
+and which stays only for that check, is deleted with this paragraph.
+
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides
 (`docs/readme/src/README.md`, *Slides tied to a release*).
