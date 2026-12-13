@@ -98,7 +98,8 @@ class PhotoOutcome {
 
   /// [PhotoOutcomeKind.leftoverApplied]: the meal that was cut, its day,
   /// and its analysis as it stood just BEFORE this deduction — what the
-  /// add flow's "not leftovers" undo writes back (revertedLeftover).
+  /// add flow's "not leftovers" undo writes back (revertedLeftover), or,
+  /// when that was this same photo's own earlier cut, that cut's snapshot.
   /// [analysis] is then the deducted analysis this run stored.
   /// [PhotoOutcomeKind.saved]: the new meal and the day it was logged for
   /// (the add flow says that day when an old photo went to today); no
@@ -1783,7 +1784,9 @@ class PhotoPipeline {
           mealDate: original.date,
           // The row as THIS application found it, not
           // leftover.original: undoing a wrong second deduction
-          // must keep an earlier, correct one.
+          // must keep an earlier, correct one. A repeat of this same
+          // photo's cut is undone to before that cut
+          // (revertedLeftover).
           previousAnalysis: original.analysis,
           shared: shared);
       try {

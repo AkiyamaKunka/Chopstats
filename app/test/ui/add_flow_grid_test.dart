@@ -247,7 +247,12 @@ void main() {
           },
         );
 
-    ({FakeDao dao, FakePicker picker, UiServices services}) setUpFlow() {
+    ({
+      FakeDao dao,
+      FakePicker picker,
+      UiServices services,
+      PhotoPipeline pipeline
+    }) setUpFlow() {
       final dao = FakeDao()..seed(tray());
       final analyzer = FakeAnalyzer()
         ..nextPhotoOutcome = const AnalysisOutcome(analysis: {
@@ -270,6 +275,7 @@ void main() {
         picker: picker,
         services: makeServices(
             dao: dao, picker: picker, processPhoto: pipeline.process),
+        pipeline: pipeline,
       );
     }
 
@@ -311,6 +317,39 @@ void main() {
           reason: 'both meals count, neither cut');
       expect(f.dao.ledger[hash], IngestionStatus.saved,
           reason: 'the photo is attached to its new meal');
+    });
+
+    // h1212 r2leftovers-1: picking the photo again is the only way to say
+    // "not leftovers" about a cut the scan made, and the repeat found the
+    // tray already cut by that same photo: the undo restored that cut and
+    // said the meal was back as it was.
+    testWidgets('a cut the scan made from the photo: picking it and "not '
+        'leftovers" puts the meal back as it was before the photo',
+        (tester) async {
+      final f = setUpFlow();
+      final hash = originalBytesMd5(_photo('a0').bytes);
+      await tester.runAsync(() async {
+        // The scan's own photo: automatic, not picked.
+        final auto = await f.pipeline.process(_photo('a0'));
+        expect(auto.kind, PhotoOutcomeKind.leftoverApplied);
+      });
+      expect(f.dao.byId(1).analysis['total_calories'], 665);
+      expect(f.dao.ledger[hash], IngestionStatus.skipped);
+
+      await tester.pumpWidget(
+          MaterialApp(home: AddPhotoScreen(services: f.services)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      expect(find.text('Leftovers deducted'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('undoLeftoverButton')));
+      await tester.pumpAndSettle();
+
+      final restored = f.dao.byId(1);
+      expect(restored.analysis['total_calories'], 965);
+      expect(restored.analysis.containsKey('leftover'), isFalse);
+      expect(find.textContaining('Deduction undone'), findsOneWidget);
+      expect(find.byType(MealEditorScreen), findsOneWidget);
     });
 
     testWidgets('a meal changed since the deduction is left alone',

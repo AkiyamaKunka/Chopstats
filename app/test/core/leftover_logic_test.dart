@@ -240,6 +240,46 @@ void main() {
         isNull);
   });
 
+  // h1212 r2leftovers-1: the undo of a photo applied twice (the scan, then
+  // a pick) found the meal already cut by that photo, and gave that cut
+  // back.
+  test('the undo of a repeat of the same photo goes back to before its '
+      'first cut, only while that cut is unedited and the same photo', () {
+    final first = applyLeftover(meal(), {'leftover_fraction': 0.5},
+        leftoverPhotoMd5: 'aa', appliedAtIso: 't1')!;
+    final repeat = applyLeftover(first.adjusted, {'leftover_fraction': 0.5},
+        leftoverPhotoMd5: 'aa', appliedAtIso: 't2')!;
+    Map<String, dynamic>? undo(Map<String, dynamic> before) =>
+        revertedLeftover(repeat.adjusted,
+            applied: repeat.adjusted, before: before);
+
+    final back = undo(first.adjusted)!;
+    expect(back['total_calories'], 965);
+    expect(back.containsKey('leftover'), isFalse);
+    expect(back, meal());
+
+    // A different photo's cut is kept (only this deduction is undone).
+    final other = Map<String, dynamic>.from(first.adjusted)
+      ..['leftover'] = {
+        ...(first.adjusted['leftover'] as Map),
+        'leftover_photo_md5': 'zz',
+      };
+    expect(undo(other)!['total_calories'], 483);
+    // The same photo's cut the user edited since: their numbers.
+    final edited = Map<String, dynamic>.from(first.adjusted)
+      ..['total_calories'] = 500;
+    expect(undo(edited)!['total_calories'], 500);
+    // A block with no stamp, or a snapshot that is not a map: as found.
+    for (final block in [
+      {...(first.adjusted['leftover'] as Map)}..remove('applied_total'),
+      {...(first.adjusted['leftover'] as Map), 'original': 'junk'},
+    ]) {
+      final odd = Map<String, dynamic>.from(first.adjusted)
+        ..['leftover'] = block;
+      expect(undo(odd)!['total_calories'], 483, reason: '$block');
+    }
+  });
+
   test('a manual edit AFTER an application becomes the new base', () {
     final applied = applyLeftover(meal(), {'leftover_fraction': 0.5},
         leftoverPhotoMd5: 'aa', appliedAtIso: 't1')!;

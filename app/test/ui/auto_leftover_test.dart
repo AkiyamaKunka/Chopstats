@@ -574,6 +574,146 @@ void main() {
         965);
   });
 
+  // h1212 r2leftovers-1: the photo the undo is for had cut the meal once
+  // already (the scan, then a pick; or a pick closed with OK, then picked
+  // again). The row as the repeat found it is that same photo's own cut,
+  // and writing it back left the meal cut by the photo the user had just
+  // called not leftovers, under "the earlier meal is back as it was".
+  group('undo of a photo that had already cut the meal', () {
+    IntakePhoto picked() => IntakePhoto(
+        Uint8List.fromList([7]), 'w1', 'IMG_7.jpg',
+        capturedAt: _lateToday(), deliberate: true);
+
+    /// add_flow.dart _undoLeftover: the row re-read, written back
+    /// compare-and-set.
+    Future<bool> undo(PhotoOutcome out) async {
+      final snap = (await dao.mealSnapshot(out.mealId!))!;
+      final restored = revertedLeftover(snap.meal.analysis,
+          applied: out.analysis!, before: out.previousAnalysis!);
+      if (restored == null) return false;
+      return dao.updateMealAnalysisIfUnchanged(out.mealId!,
+          expectedRaw: snap.rawAnalysis, analysis: restored);
+    }
+
+    void expectWhole(Meal meal) {
+      expect(meal.analysis['total_calories'], 965);
+      expect(meal.analysis.containsKey('leftover'), isFalse);
+      expect(
+          (meal.analysis['food_items'] as List)
+              .map((i) => i['estimated_calories']),
+          [300, 665]);
+      expect(meal.analysis['total_protein_g'], 40);
+      expect(meal.analysis['total_carbs_g'], 90);
+      expect(meal.analysis['total_fat_g'], 40);
+      expect(meal.corrected, isTrue,
+          reason: 'spec §2.4: every analysis rewrite sets corrected=1');
+    }
+
+    setUp(() {
+      dao.put(_meal(1, '01:34 PM', 965));
+      analyzer.nextPhotoOutcome = AnalysisOutcome(
+          analysis: _leftoverReply(), isFood: true, wall: Duration.zero);
+    });
+
+    test('the scan cut it, the user picks it: the meal before the photo '
+        'comes back', () async {
+      final auto = await pipeline.process(photo());
+      expect(auto.kind, PhotoOutcomeKind.leftoverApplied);
+      expect(dao.byId(1).analysis['total_calories'], 665);
+
+      final out = await pipeline.process(picked());
+      expect(out.kind, PhotoOutcomeKind.leftoverApplied,
+          reason: 'the dialog offers "Not leftovers, log as a new meal"');
+      expect(await undo(out), isTrue);
+      expectWhole(dao.byId(1));
+      expect(dao.ledger['leftover-hash-1'], IngestionStatus.skipped,
+          reason: "the editor's photo save turns it into 'saved'");
+    });
+
+    test('picked, closed with OK, picked again: the same', () async {
+      final first = await pipeline.process(picked());
+      expect(first.kind, PhotoOutcomeKind.leftoverApplied);
+      final again = await pipeline.process(picked());
+      expect(again.kind, PhotoOutcomeKind.leftoverApplied);
+      expect(await undo(again), isTrue);
+      expectWhole(dao.byId(1));
+    });
+
+    test("a cut the user edited since is theirs: their numbers come back",
+        () async {
+      await pipeline.process(photo());
+      final cut = dao.byId(1).analysis;
+      await dao.updateMealAnalysis(1, {...cut, 'total_calories': 700});
+
+      final out = await pipeline.process(picked());
+      expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+      expect(await undo(out), isTrue);
+      final meal = dao.byId(1);
+      expect(meal.analysis['total_calories'], 700,
+          reason: 'the edit no longer matches that cut: it is newer truth');
+      expect(meal.analysis['leftover']['applied_total'], 665,
+          reason: 'restored as the user left it');
+    });
+
+    test('a note added after the deduction stays, and one the user removed '
+        'stays removed', () async {
+      final i = dao.meals.indexWhere((m) => m.id == 1);
+      final m = dao.meals[i];
+      dao.meals[i] = Meal(
+          id: m.id,
+          date: m.date,
+          time: m.time,
+          timestamp: m.timestamp,
+          source: m.source,
+          imageHash: m.imageHash,
+          analysis: {
+            ...m.analysis,
+            'user_notes': ['old note'],
+          });
+      await pipeline.process(photo());
+      final out = await pipeline.process(picked());
+      final snap = (await dao.mealSnapshot(1))!;
+      expect(
+          await dao.updateMealAnalysisIfUnchanged(1,
+              expectedRaw: snap.rawAnalysis,
+              analysis: {...snap.meal.analysis, 'user_notes': ['no sauce']}),
+          isTrue);
+      expect(await undo(out), isTrue);
+      final meal = dao.byId(1);
+      expect(meal.analysis['total_calories'], 965);
+      expect(meal.analysis['user_notes'], ['no sauce']);
+    });
+
+    // The known limit: a second photo's cut REPLACES the first one's block
+    // (both are re-based on the same original), so once the second photo
+    // is repeated and undone, the first photo's cut is no longer in the
+    // row to come back to. Before, the second photo's wrong cut stayed.
+    test('a second photo that replaced the first one\'s cut, then repeated: '
+        'the meal before any leftovers comes back', () async {
+      await pipeline.process(photo());
+      final second = PhotoPipeline(
+          dao: dao,
+          analyzer: analyzer,
+          hasher: (_) async => 'leftover-hash-2');
+      analyzer.nextPhotoOutcome = AnalysisOutcome(analysis: {
+        ..._leftoverReply(),
+        'items': [
+          {'name': 'Rice (~200 g)', 'left_fraction': 0.0},
+          {'name': 'Pork (~150 g)', 'left_fraction': 0.5},
+        ],
+      }, isFood: true, wall: Duration.zero);
+      final secondPhoto = IntakePhoto(Uint8List.fromList([8]), 'w2',
+          'IMG_8.jpg',
+          capturedAt: _lateToday(), deliberate: true);
+      await second.process(secondPhoto);
+      expect(dao.byId(1).analysis['total_calories'], 633);
+      final out = await second.process(secondPhoto);
+      expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+      expect(await undo(out), isTrue);
+      expectWhole(dao.byId(1));
+    });
+  });
+
   // B14 (run 7): remains shot just after midnight were only ever compared
   // with the NEW day's meals, so the late dinner they came from was never
   // offered and the remains were logged as a meal of their own.

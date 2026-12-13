@@ -315,6 +315,19 @@ LeftoverResult? applyLeftover(
 /// from [current], never from [before]: an Edit meal save after the
 /// deduction may have kept or removed some, and the undo is about the
 /// deduction only.
+///
+/// A REPEAT of this same photo (the scan cut the meal, then the user
+/// picked the photo; or a pick closed with OK, then picked again) found
+/// [before] already cut by the photo itself. Its cut is undone too: the
+/// undo goes back to that cut's snapshot, the meal before the photo,
+/// while that cut's stamp still matches (the [leftoverBase] rule; a cut
+/// the user edited since is their newer truth and comes back as they left
+/// it). Restoring [before] as found left the meal cut by the photo the
+/// user had just said is not leftovers (h1212 r2leftovers-1). One step is
+/// enough: a snapshot never holds a leftover block. The limit: a cut by a
+/// different photo that this photo's first cut REPLACED (both re-base on
+/// the same snapshot) is no longer in the row, so the meal before any
+/// leftovers comes back.
 Map<String, dynamic>? revertedLeftover(Map<String, dynamic> current,
     {required Map<String, dynamic> applied,
     required Map<String, dynamic> before}) {
@@ -331,7 +344,17 @@ Map<String, dynamic>? revertedLeftover(Map<String, dynamic> current,
       safeNumber(stamped) != safeNumber(current['total_calories'])) {
     return null;
   }
-  return keepUserNotes(Map<String, dynamic>.from(before), current);
+  final prior = before['leftover'];
+  final repeat = prior is Map &&
+      prior['leftover_photo_md5'] == md5 &&
+      prior['original'] is Map &&
+      prior['applied_total'] != null &&
+      safeNumber(prior['applied_total']) ==
+          safeNumber(before['total_calories']);
+  return keepUserNotes(
+      Map<String, dynamic>.from(
+          repeat ? prior['original'] as Map : before),
+      current);
 }
 
 /// [analysis] without a copy of the meal's notes in its leftover
