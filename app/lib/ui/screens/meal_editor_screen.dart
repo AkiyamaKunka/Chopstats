@@ -292,6 +292,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// is saved all the same.
   final Set<MealItemDraft> _openRows = Set.identity();
   List<String> _errors = const [];
+
+  /// The snackbar [_sayErrors] showed last, until it closes.
+  _ErrorSnack? _errorSnack;
   bool _saving = false;
   final ScrollController _scroll = ScrollController();
 
@@ -1337,6 +1340,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           // flow closes too — Today then shows the meal that IS logged,
           // which is where the snackbar sends the user to edit it.
           if (!mounted) return;
+          _dropErrorSnack();
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               key: const Key('editorPhotoAlreadyLogged'),
               content: Text(context.l10n.editorPhotoAlreadyLogged)));
@@ -1359,6 +1363,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         return;
       }
       if (!mounted) return;
+      _dropErrorSnack();
       Navigator.of(context).pop(true); // changed
     } catch (e) {
       // One translated sentence, as Day detail says it (L4). The log gets
@@ -1395,14 +1400,39 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // The error card is the FIRST list child while Save is a pinned FAB:
     // on a scrolled form the rejection would be invisible and Save would
     // look like a dead button. Say it where the finger is, then scroll.
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(errors.length == 1
-            ? errors.single
-            : context.l10n.editorErrsNeedFixing(errors.length))));
+    // It takes the place of the editor's last one, which would otherwise
+    // stay its 4 s first.
+    _dropErrorSnack();
+    final messenger = ScaffoldMessenger.of(context);
+    final snack = _ErrorSnack(messenger);
+    snack.controller = messenger.showSnackBar(SnackBar(
+        content: _ErrorSnackText(
+            snack,
+            errors.length == 1
+                ? errors.single
+                : context.l10n.editorErrsNeedFixing(errors.length))));
+    _errorSnack = snack;
+    snack.controller.closed.whenComplete(() {
+      if (identical(_errorSnack, snack)) _errorSnack = null;
+    });
     if (_scroll.hasClients) {
       await _scroll.animateTo(0,
           duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     }
+  }
+
+  /// The editor's last error snackbar goes: a Save or a Delete that then
+  /// worked made it untrue, or a newer error says its own. The snackbar is
+  /// the app's (one messenger): it outlived the editor, and a write that
+  /// worked on a second try left Today saying it had failed. Up now, it is
+  /// hidden; still waiting behind another snackbar, it goes as it comes up
+  /// ([_ErrorSnackText]).
+  void _dropErrorSnack() {
+    final snack = _errorSnack;
+    if (snack == null) return;
+    _errorSnack = null;
+    snack.stale = true;
+    if (snack.onScreen) snack.controller.close();
   }
 
   /// The compare-and-set save of a stored meal (design R6a). False — nothing
@@ -2819,6 +2849,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     try {
       await widget.dao.deleteMeal(meal.id);
       if (!mounted) return;
+      _dropErrorSnack();
       Navigator.of(context).pop(true);
     } catch (e) {
       // As a failed save says it ([_save]); the log gets the type only.
@@ -3613,6 +3644,61 @@ final _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
 final _spacelessScript = RegExp(
     r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]',
     unicode: true);
+
+/// An error snackbar the editor showed ([_MealEditorScreenState._sayErrors]),
+/// until it closes.
+class _ErrorSnack {
+  _ErrorSnack(this.messenger);
+
+  final ScaffoldMessengerState messenger;
+  late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason>
+      controller;
+
+  /// On screen. The messenger builds only the snackbar it shows, not the
+  /// ones queued behind it, so once its text was built it is the
+  /// messenger's current snackbar until it closes (main.dart _Shown).
+  bool onScreen = false;
+
+  /// No longer true: the Save or Delete then worked, or a newer error
+  /// says its own.
+  bool stale = false;
+
+  /// It came on screen stale: it shows nothing and goes at once.
+  bool blank = false;
+}
+
+/// An error snackbar's [text], which marks [snack] on screen as the
+/// messenger shows it. One that went stale while it waited behind another
+/// snackbar shows nothing, so nothing is read out, and is taken away
+/// after the frame (removing it while building is not allowed).
+class _ErrorSnackText extends StatefulWidget {
+  const _ErrorSnackText(this.snack, this.text);
+
+  final _ErrorSnack snack;
+  final String text;
+
+  @override
+  State<_ErrorSnackText> createState() => _ErrorSnackTextState();
+}
+
+class _ErrorSnackTextState extends State<_ErrorSnackText> {
+  @override
+  void initState() {
+    super.initState();
+    final snack = widget.snack;
+    if (snack.onScreen) return; // built again, on another screen's Scaffold
+    snack.onScreen = true;
+    if (!snack.stale) return;
+    snack.blank = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (snack.messenger.mounted) snack.messenger.removeCurrentSnackBar();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.snack.blank ? const SizedBox.shrink() : Text(widget.text);
+}
 
 /// A multi-line field's own scrolling that takes a drag only when the
 /// field has something to scroll: its text runs past its lines (the note,
