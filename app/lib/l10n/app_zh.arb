@@ -509,7 +509,7 @@
   "todayScanWaiting": "还有 {count} 张照片没有检查。",
   "todayScanWaitingReason": "还有 {count} 张照片没有检查（{reason}）。",
   "historyLoadFailed": "无法加载历史记录。",
-  "dayLoadFailed": "无法加载这一天：{error}",
+  "dayLoadFailed": "无法加载这一天的记录。",
   "dayEmpty": "这一天还没有记录。点 + 添加一餐。",
   "dayAddMealTooltip": "给这一天加一餐",
   "notFoodTag": "非食物",

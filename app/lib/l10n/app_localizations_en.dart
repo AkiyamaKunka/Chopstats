@@ -1843,9 +1843,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your calorie summary, at the time you set';
 
   @override
-  String dayLoadFailed(String error) {
-    return 'Could not load this day: $error';
-  }
+  String get dayLoadFailed => 'Couldn\'t load this day\'s meals.';
 
   @override
   String get todayLoadFailed => 'Couldn\'t load today\'s meals.';

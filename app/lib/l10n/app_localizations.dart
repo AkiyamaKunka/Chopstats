@@ -2982,11 +2982,11 @@ abstract class AppLocalizations {
   /// **'Your calorie summary, at the time you set'**
   String get notificationChannelDescription;
 
-  /// No description provided for @dayLoadFailed.
+  /// A day's page (opened from History) error state when reading that day's meals fails; shown with a Retry button (the raw error goes to the debug log only).
   ///
   /// In en, this message translates to:
-  /// **'Could not load this day: {error}'**
-  String dayLoadFailed(String error);
+  /// **'Couldn\'t load this day\'s meals.'**
+  String get dayLoadFailed;
 
   /// Today tab error state when the meals query fails; shown with a Retry button (the raw error goes to the debug log only).
   ///

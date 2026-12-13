@@ -1716,9 +1716,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get notificationChannelDescription => '在你设定的时间发送当天的热量总结';
 
   @override
-  String dayLoadFailed(String error) {
-    return '无法加载这一天：$error';
-  }
+  String get dayLoadFailed => '无法加载这一天的记录。';
 
   @override
   String get todayLoadFailed => '无法加载今天的记录。';

@@ -1435,13 +1435,9 @@
   "@notificationChannelDescription": {
     "description": "The daily summary channel's description, shown under its name in the system notification settings."
   },
-  "dayLoadFailed": "Could not load this day: {error}",
+  "dayLoadFailed": "Couldn't load this day's meals.",
   "@dayLoadFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "A day's page (opened from History) error state when reading that day's meals fails; shown with a Retry button (the raw error goes to the debug log only)."
   },
   "todayLoadFailed": "Couldn't load today's meals.",
   "@todayLoadFailed": {
