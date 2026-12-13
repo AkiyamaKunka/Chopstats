@@ -548,9 +548,9 @@ final class UsualIndex {
     required this.today,
     required this.records,
     required this.aliases,
-    required Map<String, String> legacyAliases,
+    required this._legacyAliases,
     required this.groups,
-  }) : _legacyAliases = legacyAliases;
+  });
 
   /// The local day it was built for (YYYY-MM-DD).
   final String today;
