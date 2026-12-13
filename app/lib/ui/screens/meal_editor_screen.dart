@@ -4158,8 +4158,16 @@ class _NoteChangesCard extends StatelessWidget {
               // on one line in Chinese ('…130 千' / '卡' on a Pro Max).
               unitText(l, l.mealNoteYourNote(step.note),
                   key: const Key('mealNoteYourNote')),
+              // A meal with no description reads as unnamed, as on every
+              // other screen; the step keeps the raw '' (holdsNote).
               if (descBefore != null && descAfter != null)
-                unitText(l, l.mealNoteDescChange(descBefore, descAfter),
+                unitText(
+                    l,
+                    l.mealNoteDescChange(
+                        descBefore.trim().isEmpty
+                            ? l.nlUnnamedMeal
+                            : descBefore,
+                        descAfter),
                     key: const Key('mealNoteDescChange')),
               unitText(
                   l,
