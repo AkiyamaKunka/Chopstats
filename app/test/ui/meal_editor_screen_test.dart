@@ -2239,8 +2239,7 @@ void main() {
       // could look up this meal, but the answer can only be has_leftover,
       // written over the suggestion; review of r2assist-1). Not from a
       // restaurant still turns the suggestion down, and sends nothing.
-      final (dao, assist) =
-          await open(tester, suggestedBigMacThenLeftover());
+      final (dao, assist) = await open(tester, suggestedBigMacThenLeftover());
       expect(find.byKey(const Key('assistUsePublished')), findsNothing);
       expect(
         find.text(
