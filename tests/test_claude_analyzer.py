@@ -1619,6 +1619,7 @@ def test_a_telegram_photo_that_stopped_a_lookup_has_no_busy_line(
     the code, that line was written for this photo too, and every test
     passed (review 2026-11-28). What the journal has for it is the
     lookup's own "pre-empted" line."""
+    from lookup_fakes import preempt_lookup
     _configure(monkeypatch)
     monkeypatch.delenv("CLAUDE_API_BUSY_WAIT_SECONDS", raising=False)
     # The photo's limit for the lookup to let go, raised so that a loaded
@@ -1642,7 +1643,7 @@ def test_a_telegram_photo_that_stopped_a_lookup_has_no_busy_line(
         with caplog.at_level(logging.INFO, logger="claude_analyzer"):
             answer = claude_analyzer.analyze_food_photo(b"img")
     finally:
-        claude_analyzer.preempt_lookup()  # ends the lookup in a failing run
+        preempt_lookup()  # ends the lookup in a failing run
         worker.join(5)
 
     assert answer == GOOD_ANALYSIS and len(calls) == 1

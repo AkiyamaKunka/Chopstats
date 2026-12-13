@@ -275,10 +275,16 @@ void _checkUse(
         reason: 'the mark Use wrote must vouch for the numbers it wrote',
       );
     }
-    delta[0] += o.mine.kcal - o.ai.kcal;
-    delta[1] += o.mine.p - o.ai.p;
-    delta[2] += o.mine.c - o.ai.c;
-    delta[3] += o.mine.f - o.ai.f;
+    // The totals move by what the row's numbers moved, each read as
+    // stored: the reply's totals count a quoted "12" as 12 (review of
+    // r2usual-1). A kcal-only Use moves no macro.
+    final held = oStoredNumbers(before);
+    delta[0] += o.mine.kcal - held.kcal;
+    if (!o.kcalOnly) {
+      delta[1] += o.mine.p - held.p;
+      delta[2] += o.mine.c - held.c;
+      delta[3] += o.mine.f - held.f;
+    }
   }
   for (final k in {...a.keys, ...applied.keys}) {
     if (k == 'food_items' || _totalKeys.contains(k)) continue;
@@ -576,12 +582,14 @@ void _checkLog(
     if (unit.isNotEmpty) expect(o['unit'], unit, reason: at);
 
     // The numbers: the user's from the latest teaching row under the
-    // item's key (directly or through a confirmed alias, the newer of the
-    // two) when the count is 1 and the portions agree — kcal alone from a
-    // kcal-only row — else the template's own.
+    // item's own name key (directly or through a confirmed alias, the
+    // newer of the two, as an offer reads it: r2usual-2) when the count
+    // is 1 and the portions agree — kcal alone from a kcal-only row —
+    // else the template's own, a quoted number read as the number it is
+    // (r2usual-1).
     final got = oNumbers(o);
-    final own = _clamped(oNumbers(t));
-    final ck = oCanonical(t, aliases);
+    final own = _clamped(oStoredNumbers(t));
+    final ck = usualNameKey(t['name']);
     final direct = ck == null ? null : latest[ck];
     final via = ck == null || aliases[ck] == null ? null : latest[aliases[ck]];
     final pick = via != null && (direct == null || via.laterThan(direct))
@@ -615,11 +623,13 @@ void _checkLog(
     //   * numbers replaced: a mark for them with the record's own `at`
     //     and a count of 1 — none for a kcal-only record, whose mixed
     //     numbers nothing vouches for; the AI's old name of the row, else
-    //     the record's when the row bears the record's name;
+    //     the record's when the row bears the record's name and reads
+    //     through no alias;
     //   * else the row's own map cut to a mark's parts: set, at and n
-    //     only on a trusted meal and only while they vouch for the
-    //     numbers as written; its count (when not 1, or beside set); its
-    //     AI name.
+    //     only on a trusted meal, only while the index reads the row's
+    //     numbers as the re-log does (no quoted number read otherwise)
+    //     and only while they vouch for the numbers as written; its
+    //     count (when not 1, or beside set); its AI name.
     final ownAiName = tAiName is String && tAiName.trim().isNotEmpty
         ? tAiName
         : null;
@@ -628,9 +638,13 @@ void _checkLog(
       if (pick.kcalOnly) {
         if (ownAiName != null) wantUser = {'qty': 1, 'ai_name': ownAiName};
       } else {
+        // A row whose key reads through an alias takes no AI name: the
+        // copy stays in its row.
         final aiName =
             ownAiName ??
-            (usualNameKey(t['name']) == pick.key ? pick.aiName : null);
+            (ck == pick.key && oCanonical(t, aliases) == ck
+                ? pick.aiName
+                : null);
         wantUser = {
           'set': true,
           'at': usualStamp(pick.at),
@@ -642,6 +656,7 @@ void _checkLog(
     } else if (tUser is Map) {
       final vouches =
           oTrusted(template) &&
+          oNumbers(t) == oStoredNumbers(t) &&
           oMarkValid({
             'estimated_calories': own.kcal,
             'protein_g': own.p,
@@ -703,13 +718,13 @@ void _checkLog(
     final a = template.analysis;
     expect(
       out['total_calories'],
-      _clamp(oNum(a['total_calories']), 20000).round(),
+      _clamp(oStored(a['total_calories']), 20000).round(),
       reason: why,
     );
     for (final key in _totalKeys.skip(1)) {
       expect(
         out[key],
-        (_clamp(oNum(a[key]), 2000) * 10).round() / 10,
+        (_clamp(oStored(a[key]), 2000) * 10).round() / 10,
         reason: '$why $key',
       );
     }
@@ -718,6 +733,19 @@ void _checkLog(
     expect(out['total_protein_g'], (p * 10).round() / 10, reason: why);
     expect(out['total_carbs_g'], (c * 10).round() / 10, reason: why);
     expect(out['total_fat_g'], (f * 10).round() / 10, reason: why);
+  }
+  // "A re-log stays in its row" (r2usual-2): its meal key is the row's,
+  // wherever the names it copies keep their keys (a copy cuts a name to
+  // 300 characters and cleans it, which can change a malformed one).
+  final keysKept = src.isEmpty
+      ? usualNameKey(desc) == usualNameKey(template.analysis['meal_description'])
+      : src.every(
+          (t) =>
+              usualNameKey(cleanShortText(t['name'], 300, keepWidth: true)) ==
+              usualNameKey(t['name']),
+        );
+  if (keysKept) {
+    expect(usualMealKey(out, index), row.key, reason: '$why left its row');
   }
   expect(row.numbers, (
     kcal: out['total_calories'],

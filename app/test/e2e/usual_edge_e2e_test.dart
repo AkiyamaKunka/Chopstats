@@ -480,6 +480,70 @@ void main() {
     }
   });
 
+  // Found by the 2026-12-12 hunt (r2usual-1): the analyzers keep a
+  // model's reply as it came, so a meal's item numbers can be stored
+  // quoted ("350") while its totals are numbers. The meal card shows 350
+  // and Edit meal loads 350; My usual foods listed it at 0 kcal, and one
+  // tap saved a 0 kcal, 0 g meal.
+  testWidgets('a meal whose reply quoted its item numbers is listed and '
+      'logged again with those numbers', (tester) async {
+    final l = copyFor(const Locale('en'));
+    final phone = await Phone.boot(DateTime(2026, 12, 1, 8, 0));
+    addTearDown(phone.shutDown);
+    const food = 'Oatmeal with berries';
+    final reply = <String, dynamic>{
+      'is_food': true,
+      'meal_description': food,
+      'total_calories': 350,
+      'total_protein_g': 12,
+      'total_carbs_g': 50,
+      'total_fat_g': 14,
+      'food_items': [
+        {
+          'name': food,
+          'estimated_calories': '350',
+          'protein_g': '12',
+          'carbs_g': '50',
+          'fat_g': '14',
+        },
+      ],
+    };
+    final first = await phone.photo(reply);
+    expect((await phone.item(first))['estimated_calories'], '350',
+        reason: 'stored as the reply had it');
+    phone.now = DateTime(2026, 12, 3, 8, 0);
+    await phone.photo(reply);
+    phone.now = DateTime(2026, 12, 7, 8, 30);
+    final list = await phone.usual.frequentMeals();
+    expect([...list.around, ...list.more].single.numbers,
+        (kcal: 350, p: 12, c: 50, f: 14));
+
+    await pumpApp(tester, phone);
+    await pushFromLog(
+        tester, UsualFoodsScreen(usual: phone.usual, now: phone.clock));
+    final count = await phone.mealCount();
+    await tester.tap(_row(food));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(await phone.mealCount(), count + 1);
+    expect(find.text(l.usualLoggedSnack(food, '350')), findsOneWidget);
+    final id = await phone.lastMealId();
+    final written = await phone.analysis(id);
+    expect([
+      written['total_calories'],
+      written['total_protein_g'],
+      written['total_carbs_g'],
+      written['total_fat_g'],
+    ], [350, 12, 50, 14]);
+    final item = await phone.item(id);
+    expect([
+      item['estimated_calories'],
+      item['protein_g'],
+      item['carbs_g'],
+      item['fat_g'],
+    ], [350, 12, 50, 14]);
+  });
+
   // What a hidden oatmeal and two declines of it would look like, to show
   // that a value this build does not understand is not half-read.
   final oatmealId = usualHideId('oatmeal');

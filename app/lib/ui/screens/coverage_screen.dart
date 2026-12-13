@@ -314,6 +314,14 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// One list of photos (never scanned / judged not food / failed): a
   /// header with its bulk action, the tiles in a grouped cell, the help
   /// text and the "…and N more" line under it.
+  ///
+  /// The header, each tile and each line under the tiles are semantics
+  /// nodes of their own (container), in the order they are drawn, as in
+  /// GroupedSection: the section is one item of the screen's list, and
+  /// inside a list item whatever did not conflict merged into the item's
+  /// node. With one photo judged not food, the header, the photo and the
+  /// help were ONE heading-button with the photo's tap (C29). The action
+  /// button is a container of its own already.
   Widget _tileSection({
     required String title,
     required Widget action,
@@ -344,6 +352,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
               children: [
                 Semantics(
                   header: true,
+                  container: true,
                   child: Text(title,
                       style: theme.textTheme.titleSmall
                           ?.copyWith(color: colors.secondaryLabel)),
@@ -368,15 +377,18 @@ class _CoverageScreenState extends State<CoverageScreen> {
                           thickness: hairlineWidth(context),
                           color: colors.separator),
                     ),
-                  _PhotoTile(
-                    item: shown[i],
-                    thumb: _thumbFor(shown[i]),
-                    // Not while a bulk run is going: a manual save here
-                    // re-ran the audit mid-run and re-enabled Log all /
-                    // Retry all under it (B20).
-                    onTap: !manual || busy || widget.logManually == null
-                        ? null
-                        : () => _logManually(shown[i]),
+                  Semantics(
+                    container: true,
+                    child: _PhotoTile(
+                      item: shown[i],
+                      thumb: _thumbFor(shown[i]),
+                      // Not while a bulk run is going: a manual save here
+                      // re-ran the audit mid-run and re-enabled Log all /
+                      // Retry all under it (B20).
+                      onTap: !manual || busy || widget.logManually == null
+                          ? null
+                          : () => _logManually(shown[i]),
+                    ),
                   ),
                 ],
               ],
@@ -389,9 +401,12 @@ class _CoverageScreenState extends State<CoverageScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(AppSpace.footerSide,
                   AppSpace.cellsToFooter, AppSpace.footerSide, 0),
-              child: Text(line,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: colors.secondaryLabel)),
+              child: Semantics(
+                container: true,
+                child: Text(line,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: colors.secondaryLabel)),
+              ),
             ),
         ],
       ),
@@ -466,9 +481,14 @@ class _CoverageScreenState extends State<CoverageScreen> {
                       ),
                     ),
                     const SizedBox(width: AppSpace.s8),
-                    Text(context.l10n.covDaysShort(_days),
-                        style: context.nums.value
-                            .copyWith(color: colors.label)),
+                    // Drawn only: the slider above says its days in full
+                    // ('2 days'). Read, '2 d' merged into the card and was
+                    // heard first, ahead of the slider and the button.
+                    ExcludeSemantics(
+                      child: Text(context.l10n.covDaysShort(_days),
+                          style: context.nums.value
+                              .copyWith(color: colors.label)),
+                    ),
                   ],
                 ),
                 const SizedBox(height: AppSpace.s12),
@@ -484,16 +504,28 @@ class _CoverageScreenState extends State<CoverageScreen> {
                 ),
                 if (busy) ...[
                   const SizedBox(height: AppSpace.s12),
-                  LinearProgressIndicator(
-                    key: const Key('coverageProgress'),
-                    value: _progressTotal == 0
-                        ? null
-                        : _progressDone / _progressTotal,
+                  // The bar and its count are one stop of their own, read
+                  // after the button as drawn: merged into the card, they
+                  // were its label and value, read before the slider.
+                  Semantics(
+                    container: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        LinearProgressIndicator(
+                          key: const Key('coverageProgress'),
+                          value: _progressTotal == 0
+                              ? null
+                              : _progressDone / _progressTotal,
+                        ),
+                        const SizedBox(height: AppSpace.s4),
+                        Text('$_progressDone / $_progressTotal',
+                            style: context.nums.inline
+                                .copyWith(color: colors.secondaryLabel)),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: AppSpace.s4),
-                  Text('$_progressDone / $_progressTotal',
-                      style: context.nums.inline
-                          .copyWith(color: colors.secondaryLabel)),
                 ],
               ],
             ),

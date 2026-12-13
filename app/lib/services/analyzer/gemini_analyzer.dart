@@ -9,12 +9,12 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-import '../../core/coerce.dart';
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/shared_generated.dart';
 import '../settings/app_settings.dart';
+import 'model_reply.dart';
 import 'platform_decode.dart';
 
 /// Frozen integration seam.
@@ -376,13 +376,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       sendBytes = unprocessedFallback(originalBytes,
           maxBytes: maxOriginalFallbackBytes);
       if (sendBytes == null) {
-        return AnalysisOutcome(
-            error: looksLikeJpeg(originalBytes)
-                ? 'Could not process this photo (decode failed and it is '
-                    'too large to send unprocessed).'
-                : 'Could not process this photo (decode failed and it is '
-                    'not a JPEG).',
-            wall: sw.elapsed);
+        return undecodablePhotoOutcome(originalBytes, sw);
       }
     }
 
@@ -453,30 +447,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
             wall: sw.elapsed);
       }
 
-      // Spec §3.3/§3.4: a JSON parse failure is parse_error — never retried.
-      dynamic parsed;
-      try {
-        parsed = parseAiJson(text);
-      } on FormatException {
-        return AnalysisOutcome(
-            error: "Couldn't understand the AI response.", wall: sw.elapsed);
-      }
-      if (parsed is! Map) {
-        return AnalysisOutcome(
-            error: 'The AI returned an unusable analysis.', wall: sw.elapsed);
-      }
-      final analysis = Map<String, dynamic>.from(parsed);
-      // coerceIsFood gate (task contract): the ONLY mutation applied here —
-      // totals/items stay raw; safeNumber/safeFoodItems are the consumers'
-      // job (spec §3.5 parity).
-      final isFood = coerceIsFood(analysis);
-      if (isFood == null) {
-        return AnalysisOutcome(
-            error: 'The AI returned an unusable analysis.', wall: sw.elapsed);
-      }
-      analysis['is_food'] = isFood;
-      return AnalysisOutcome(
-          analysis: analysis, isFood: isFood, wall: sw.elapsed);
+      return photoOutcomeFromReply(text, sw);
     }
   }
 
@@ -509,13 +480,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       }
       return null;
     }
-    dynamic parsed;
-    try {
-      parsed = parseAiJson(text);
-    } on FormatException {
-      return null;
-    }
-    return parsed is Map ? Map<String, dynamic>.from(parsed) : null;
+    return leftoverFromReply(text);
   }
 
   @override
@@ -545,22 +510,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       }
       return TextIntentOutcome(null, error: _userMessageFor(e.message));
     }
-    dynamic parsed;
-    try {
-      parsed = parseAiJson(text);
-    } on FormatException {
-      return const TextIntentOutcome(null, notJson: true); // prose
-    }
-    if (parsed is Map) {
-      return TextIntentOutcome(Map<String, dynamic>.from(parsed));
-    }
-    // Spec §4.1: real models emit bare JSON arrays despite the prompt. The
-    // Map-typed seam carries them as {'actions': [...]}: the NL normalizer
-    // treats a map with no recognized single intent and a non-empty actions
-    // list exactly like a bare array.
-    if (parsed is List) return TextIntentOutcome({'actions': parsed});
-    // Scalar JSON: an unusable response.
-    return const TextIntentOutcome(null, notJson: true);
+    return textIntentOutcomeFromReply(text);
   }
 
   @override
