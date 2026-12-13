@@ -5945,55 +5945,55 @@ abstract class AppLocalizations {
   /// **'Your server rejected this request ({code}). Update the app and the server to matching versions, then log the photo again.'**
   String errServerRejectedPlay(String code);
 
-  /// Google Play build: coachEmpty without 'it lands here automatically' — the Play version has no automatic camera-roll logging.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmpty without 'it lands here automatically', which is not so then.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged today. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyPlay;
 
-  /// Google Play build: coachEmptyYesterday without 'it lands here automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyYesterday without 'it lands here automatically'.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged yesterday. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyYesterdayPlay;
 
-  /// Google Play build: coachEmptyOnDay without 'it lands here automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged that day. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyOnDayPlay;
 
-  /// Google Play build: settingsAiFooterPaused without 'New photos are kept and retried automatically'. The Play version has no Watch Camera Roll, catch-up or Photo Coverage, so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg).
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. settingsAiFooterPaused without 'New photos are kept and retried automatically'. Then no scan or catch-up runs (and the Play version has no Photo Coverage either), so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg).
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.'**
   String get settingsAiFooterPausedPlay;
 
-  /// Google Play build: providerQuotaPaused (the banner on the AI Provider page itself) without 'New photos are kept and retried automatically', which the Play version does not do.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. providerQuotaPaused (the banner on the AI Provider page itself) without 'New photos are kept and retried automatically', which nothing does then.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPausedPlay;
 
-  /// Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String providerQuotaPausedUntilPlay(String time);
 
-  /// Google Play build: diagFixWaitRateLimit (Test This Provider, the fix line under a rate-limited key) without 'photos are kept and retried automatically', which the Play version does not do.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixWaitRateLimit (Test This Provider, the fix line under a rate-limited key) without 'photos are kept and retried automatically', which nothing does then.
   ///
   /// In en, this message translates to:
   /// **'Wait a minute and re-run. A photo added meanwhile may not be analyzed: add it again afterwards.'**
   String get diagFixWaitRateLimitPlay;
 
-  /// Google Play build: diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'.
   ///
   /// In en, this message translates to:
   /// **'Usually a rate limit or a busy server — re-run in a minute, and add again any photo that was not analyzed.'**
   String get diagFixPhotoTempPlay;
 
-  /// Google Play build: diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'.
   ///
   /// In en, this message translates to:
   /// **'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.'**

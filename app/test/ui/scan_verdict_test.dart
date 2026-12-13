@@ -124,6 +124,9 @@ void main() {
     late FakeAnalyzer analyzer;
     late List<String> events;
 
+    /// The hash each turn's end carried, in order.
+    late List<String?> hashes;
+
     PhotoPipeline pipeline(
             {AutoScanLatch? latch,
             AiSendGate? gate,
@@ -140,12 +143,15 @@ void main() {
             scanReports: PhotoTurnReports(
                 sending: sending ??
                     (p) => events.add('checking ${p.assetId}'),
-                ended: (p, o) => events
-                    .add('${scanVerdictOf(o).name} ${o.errorKind.name}')));
+                ended: (p, o, {hash}) {
+                  events.add('${scanVerdictOf(o).name} ${o.errorKind.name}');
+                  hashes.add(hash);
+                }));
 
     setUp(() {
       dao = FakeDao();
       events = [];
+      hashes = [];
       analyzer = FakeAnalyzer()
         ..onAnalyze = () async => events.add('sent');
     });
@@ -184,6 +190,31 @@ void main() {
           .process(_photo());
       expect(events, ['none unknown', 'none unknown', 'none rejectedKey']);
       expect(dao.ledger, isEmpty);
+    });
+
+    // h1212 race-3: Today's row looks a photo let go waiting up again by
+    // its hash (PhotoScanStatus.recheckWaiting), so the turn's end carries
+    // it once the turn read it.
+    test('the end of a turn carries the photo\'s hash once the turn read '
+        'it, and none before', () async {
+      analyzer.nextPhotoOutcome = const AnalysisOutcome(
+          analysis: {'is_food': false}, isFood: false, wall: Duration.zero);
+      dao.ledger['hash-7'] = IngestionStatus.processing; // another run's
+      await pipeline().process(_photo());
+      dao.ledger.clear();
+      await pipeline().process(_photo());
+      dao.ledger.clear();
+      await pipeline(backgrounded: () => true).process(_photo());
+      await pipeline(gate: AiSendGate(allowed: () => false)).process(_photo());
+      expect(events, [
+        'waiting none',
+        'checking asset7',
+        'sent',
+        'checked none',
+        'none unknown',
+        'none unknown',
+      ]);
+      expect(hashes, ['hash-7', 'hash-7', null, null]);
     });
 
     // A deliberate photo whose reservation was lost while the model
@@ -314,7 +345,7 @@ void main() {
           thumbnailer: (_) async => null,
           scanReports: PhotoTurnReports(
               sending: (_) {},
-              ended: (_, _) => throw StateError('listener')));
+              ended: (_, _, {hash}) => throw StateError('listener')));
       expect((await throwing.process(_photo())).kind, PhotoOutcomeKind.saved);
     });
   });
@@ -336,6 +367,24 @@ void main() {
       expect(status.phase, PhotoScanPhase.waiting);
       expect(status.waitingCount, 1);
       expect(status.waitingKind, AnalysisErrorKind.network);
+    });
+
+    test('an automatic photo let go waiting keeps its hash, by which the '
+        'verdict another run gives it later is found (h1212 race-3)',
+        () async {
+      final ledger = <String, IngestionStatus>{};
+      final status = PhotoScanStatus(ledgerStatus: (hash) async => ledger[hash]);
+      final reports = scanStatusReports(status);
+      const held = PhotoOutcome(PhotoOutcomeKind.inFlight, 'held elsewhere',
+          retryable: true);
+      reports.ended(_photo(), held, hash: 'hash-7');
+      expect(status.waitingCount, 1);
+      ledger['hash-7'] = IngestionStatus.processing;
+      await status.recheckWaiting();
+      expect(status.waitingCount, 1, reason: 'the other run still holds it');
+      ledger['hash-7'] = IngestionStatus.saved;
+      await status.recheckWaiting();
+      expect(status.phase, PhotoScanPhase.idle);
     });
 
     test('a deliberate photo is not counted, and one that got a verdict '

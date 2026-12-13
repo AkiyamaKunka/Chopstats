@@ -394,7 +394,23 @@ void main() {
     test('Today\'s "Checking photos" row: one status hears the intake\'s '
         'scans and the pipeline\'s photos, and reaches Today with its Retry',
         () {
-      expect(init(), _wired(r'final scanStatus = PhotoScanStatus\(\);'));
+      // A photo it let go waiting is looked up in the ledger again, as
+      // each scan begins and on the meals-changed signal (h1212 race-3:
+      // behaviour-tested in scan_status_test and scan_status_flow_test).
+      expect(
+        init(),
+        _wired(
+          r'final scanStatus = PhotoScanStatus\( ledgerStatus: \(hash\) '
+          r'async => \(await dao\.photoStatus\(hash\)\)\?\.status\);',
+        ),
+      );
+      expect(
+        init(),
+        _wired(
+          r'mealsChangedSignal \.addListener\(\(\) => '
+          r'unawaited\(scanStatus\.recheckWaiting\(\)\)\);',
+        ),
+      );
       expect('PhotoScanStatus('.allMatches(_source('lib/ui/di.dart')),
           hasLength(1), reason: 'one status for the engine');
       final intake = _call(init(), 'createPhotoIntake(');
@@ -1186,6 +1202,26 @@ void main() {
       );
     });
 
+    // Hunt 2026-12-12: the Timer fallback (a host with no OS scheduler)
+    // words the empty day by the rule the OS card uses (os_summary.dart
+    // _armOnce, behaviour-tested in os_summary_test): with Watch Camera
+    // Roll off, nothing lands anywhere automatically.
+    test('di.dart\'s Timer fallback words the empty day by Watch Camera '
+        'Roll, as the OS card does', () {
+      final init = _body(
+        _source('lib/ui/di.dart'),
+        'static Future<AppServices> init(',
+        indent: '  ',
+      );
+      expect(
+        _call(init, 'maybePostDailySummary('),
+        _wired(
+          r'strings: coachStringsFor\( settings\.appLanguage, '
+          r'watcherEnabled: settings\.watcherEnabled\),',
+        ),
+      );
+    });
+
     // Android 13+ asks for the notification permission once, in context:
     // the first meal saved with the app in front is one of the moments
     // (notification_permission.dart). Never in a background run. On the
@@ -1546,14 +1582,18 @@ void main() {
           r'unawaited\(otherEngineMeals\.check\(\)\); \},',
         ),
       );
-      // The shell's looks: only while a background scan can exist.
+      // The shell's looks: the note only while a background scan can
+      // exist, and Today's waiting photos looked up at each (h1212 race-3
+      // review: otherEngineLookFor, behaviour-tested in
+      // scan_status_flow_test 'the shell's look').
       expect(
         init,
         _wired(
-          r'mealsChangedElsewhere: photoLibraryInBuild \? \(\) => '
-          r'settings\.watcherEnabled \? '
-          r'otherEngineMeals\.check\(force: true\) : '
-          r'Future<bool>\.value\(false\) : null,',
+          r'mealsChangedElsewhere: photoLibraryInBuild \? '
+          r'otherEngineLookFor\( '
+          r'watcherEnabled: \(\) => settings\.watcherEnabled, '
+          r'meals: otherEngineMeals, '
+          r'scanStatus: scanStatus\) : null,',
         ),
       );
     });

@@ -6,6 +6,9 @@
 // PhotoScanStatus is what the row shows: these pin when it appears, how it
 // counts, what stays behind as "not checked yet", and that a scan with
 // nothing to check shows nothing.
+import 'dart:async';
+
+import 'package:calorie_tracker/core/contracts.dart' show IngestionStatus;
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -495,5 +498,97 @@ void main() {
     status.checking('a');
     expect(shown(status), 'checking 1/1');
     scan.end();
+  });
+
+  // h1212 race-3: the app's scan let a photo go because the background run
+  // held it, and Today went on saying "1 photo is not checked yet", with a
+  // Retry, after that run had logged it, cut an earlier meal for it as
+  // leftovers, or found no food in it. The ledger, by the photo's hash,
+  // holds each of those verdicts; a meal names the photo in the first only.
+  group('a verdict reached elsewhere, looked up in the ledger', () {
+    late Map<String, IngestionStatus> ledger;
+    late List<String> looked;
+
+    setUp(() {
+      ledger = {};
+      looked = [];
+      status = PhotoScanStatus(ledgerStatus: (hash) async {
+        looked.add(hash);
+        return ledger[hash];
+      });
+      heard = [];
+      status.addListener(() => heard.add(shown(status)));
+    });
+
+    test('each waiting photo whose row holds a verdict now is settled; one '
+        'another run still holds, one released and one never hashed wait '
+        'on', () async {
+      const ids = ['meal', 'notFood', 'failed', 'deleted', 'held', 'released'];
+      for (final id in ids) {
+        status.finished(id, ScanVerdict.waiting, hash: 'hash-$id');
+      }
+      status.finished('unread', ScanVerdict.waiting,
+          kind: AnalysisErrorKind.network);
+      expect(shown(status), 'waiting 7 network');
+      ledger
+        ..['hash-meal'] = IngestionStatus.saved
+        // Not food, or the remains of an earlier meal, cut from it.
+        ..['hash-notFood'] = IngestionStatus.skipped
+        ..['hash-failed'] = IngestionStatus.failed
+        // Its meal deleted since.
+        ..['hash-deleted'] = IngestionStatus.deleted
+        ..['hash-held'] = IngestionStatus.processing;
+      heard.clear();
+      await status.recheckWaiting();
+      expect(shown(status), 'waiting 3 network');
+      expect(heard, [
+        'waiting 6 network',
+        'waiting 5 network',
+        'waiting 4 network',
+        'waiting 3 network',
+      ], reason: 'one notice for each photo settled');
+      expect(looked, [for (final id in ids) 'hash-$id'],
+          reason: 'one with no hash is not looked up');
+    });
+
+    test('each scan that begins looks them up: no meals-changed signal '
+        'comes for a photo found not food', () async {
+      status.finished('lunch', ScanVerdict.waiting, hash: 'hash-lunch');
+      ledger['hash-lunch'] = IngestionStatus.processing;
+      status.begin(expected: ['tea']).end();
+      await pumpEventQueue();
+      expect(shown(status), 'waiting 1', reason: 'still held');
+
+      ledger['hash-lunch'] = IngestionStatus.skipped;
+      final live = status.begin(expected: ['snack']); // a new photo
+      await pumpEventQueue();
+      expect(shown(status), 'idle');
+      live.end();
+      expect(looked, ['hash-lunch', 'hash-lunch']);
+    });
+
+    test('a lookup that fails keeps the photo waiting and stops no other; '
+        'a photo taken up again meanwhile is its own turn\'s to settle',
+        () async {
+      final answer = Completer<IngestionStatus?>();
+      status = PhotoScanStatus(
+          ledgerStatus: (hash) => hash == 'hash-a'
+              ? Future<IngestionStatus?>.error(StateError('database locked'))
+              : answer.future);
+      status.finished('a', ScanVerdict.waiting, hash: 'hash-a');
+      status.finished('b', ScanVerdict.waiting, hash: 'hash-b');
+      final recheck = status.recheckWaiting();
+      await pumpEventQueue();
+      // A scan takes b up again, and lets it go again, while its row is
+      // being looked up.
+      status.checking('b');
+      status.finished('b', ScanVerdict.waiting, hash: 'hash-b');
+      answer.complete(IngestionStatus.saved);
+      await recheck;
+      expect(shown(status), 'waiting 2');
+      // A lookup begun for the new let-go settles it.
+      await status.recheckWaiting();
+      expect(shown(status), 'waiting 1');
+    });
   });
 }

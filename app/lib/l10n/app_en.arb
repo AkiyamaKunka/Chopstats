@@ -3948,27 +3948,27 @@
   },
   "coachEmptyPlay": "Nothing logged today. Log your next meal from a photo, a description or by hand.",
   "@coachEmptyPlay": {
-    "description": "Google Play build: coachEmpty without 'it lands here automatically' — the Play version has no automatic camera-roll logging."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmpty without 'it lands here automatically', which is not so then."
   },
   "coachEmptyYesterdayPlay": "Nothing logged yesterday. Log your next meal from a photo, a description or by hand.",
   "@coachEmptyYesterdayPlay": {
-    "description": "Google Play build: coachEmptyYesterday without 'it lands here automatically'."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyYesterday without 'it lands here automatically'."
   },
   "coachEmptyOnDayPlay": "Nothing logged that day. Log your next meal from a photo, a description or by hand.",
   "@coachEmptyOnDayPlay": {
-    "description": "Google Play build: coachEmptyOnDay without 'it lands here automatically'."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'."
   },
   "settingsAiFooterPausedPlay": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.",
   "@settingsAiFooterPausedPlay": {
-    "description": "Google Play build: settingsAiFooterPaused without 'New photos are kept and retried automatically'. The Play version has no Watch Camera Roll, catch-up or Photo Coverage, so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg)."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. settingsAiFooterPaused without 'New photos are kept and retried automatically'. Then no scan or catch-up runs (and the Play version has no Photo Coverage either), so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg)."
   },
   "providerQuotaPausedPlay": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedPlay": {
-    "description": "Google Play build: providerQuotaPaused (the banner on the AI Provider page itself) without 'New photos are kept and retried automatically', which the Play version does not do."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. providerQuotaPaused (the banner on the AI Provider page itself) without 'New photos are kept and retried automatically', which nothing does then."
   },
   "providerQuotaPausedUntilPlay": "Analyses are paused until {time} — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedUntilPlay": {
-    "description": "Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.",
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.",
     "placeholders": {
       "time": {
         "type": "String"
@@ -3977,15 +3977,15 @@
   },
   "diagFixWaitRateLimitPlay": "Wait a minute and re-run. A photo added meanwhile may not be analyzed: add it again afterwards.",
   "@diagFixWaitRateLimitPlay": {
-    "description": "Google Play build: diagFixWaitRateLimit (Test This Provider, the fix line under a rate-limited key) without 'photos are kept and retried automatically', which the Play version does not do."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixWaitRateLimit (Test This Provider, the fix line under a rate-limited key) without 'photos are kept and retried automatically', which nothing does then."
   },
   "diagFixPhotoTempPlay": "Usually a rate limit or a busy server — re-run in a minute, and add again any photo that was not analyzed.",
   "@diagFixPhotoTempPlay": {
-    "description": "Google Play build: diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'."
   },
   "diagFixQuotaPlay": "Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.",
   "@diagFixQuotaPlay": {
-    "description": "Google Play build: diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'."
   },
   "outcomeFailedKeptMsgPlay": "Photo analysis failed. {reason}",
   "@outcomeFailedKeptMsgPlay": {
