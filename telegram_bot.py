@@ -46,6 +46,13 @@ from flask import Flask, request, jsonify
 import requests
 from google import genai
 from google.genai import types
+try:
+    # google-genai 1.x sends through httpx: a failed connection raises an
+    # httpx.TransportError (0.x sent through requests).
+    import httpx
+    _GEMINI_TRANSPORT_ERRORS = (httpx.TransportError,)
+except ImportError:
+    _GEMINI_TRANSPORT_ERRORS = ()
 from PIL import Image, ImageOps
 try:
     import pillow_heif
@@ -925,6 +932,12 @@ def _classify_gemini_error(error: Exception) -> str:
     """Classify Gemini failures into stable user-facing health categories."""
     if isinstance(error, json.JSONDecodeError):
         return "parse_error"
+
+    # No reply from Gemini was read, so it is network trouble whatever the
+    # OS's words ("[Errno -3] Temporary failure in name resolution" names
+    # no connection), never a key, quota or model problem.
+    if isinstance(error, _GEMINI_TRANSPORT_ERRORS):
+        return "network_service"
 
     if _is_daily_free_tier_quota_error(error):
         return "daily_quota_exhausted"
