@@ -265,11 +265,13 @@ def test_block_format_matches_the_dart_side_byte_for_byte():
 def test_block_rounds_a_half_away_from_zero_as_dart_does():
     """Dart's num.round() takes a half away from zero ((152.5).round() ==
     153, (-2.5).round() == -3); Python's round() took it to the even
-    neighbour (152, -2), so the two blocks differed by 1 kcal. x.5 kcal is
-    ordinary: the linked 4/4/9 editor moves kcal by 4.5 for a 0.5 g fat
-    edit, and a leftover half of an odd total is one. Anything short of a
-    half rounds as before, the double just below 0.5 included (a naive
-    floor(x + 0.5) makes it 1)."""
+    neighbour (152, -2), so the two blocks differed by 1 kcal. x.5 kcal
+    reaches the block as it was stored: a decimal typed for a food's
+    calories in Edit meal or Add meal (52.5 makes the total 152.5) or for
+    a meal with no foods, a model's decimal reply, an imported meal. The
+    linked 4/4/9 numbers, the leftover deduction and a note's answer write
+    whole kcal. Anything short of a half rounds as before, the double just
+    below 0.5 included (a naive floor(x + 0.5) makes it 1)."""
     block = utils.build_recent_meals_block(utils.compact_recent_meals([{
         "time": "08:05 AM", "meal_description": "Congee",
         "total_calories": 152.5,
