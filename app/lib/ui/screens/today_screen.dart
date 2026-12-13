@@ -4,10 +4,13 @@
 /// 2026-07-31).
 library;
 
+import 'dart:async' show Timer;
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
+import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
 import '../../services/garmin_client.dart';
 import '../../services/photo/scan_status.dart' show PhotoScanStatus;
@@ -116,6 +119,16 @@ class TodayScreenState extends State<TodayScreen>
   Map<String, num> _priorDayTotals = const {};
   GarminDaily? _garmin;
 
+  /// The day [_garmin] was fetched for.
+  String? _garminDay;
+
+  /// The day the list, its totals and the typical-day window were read for
+  /// (null until the first read): what Share day draws, so what it names.
+  String? _loadedDay;
+
+  /// The reload a second past the next local midnight ([_armDayRoll]).
+  Timer? _dayRoll;
+
   /// Meals an automatic restaurant lookup changed that were not opened
   /// since (design R7b).
   Set<int> _assistUnseen = const {};
@@ -131,6 +144,12 @@ class TodayScreenState extends State<TodayScreen>
   void initState() {
     super.initState();
     reload();
+  }
+
+  @override
+  void dispose() {
+    _dayRoll?.cancel();
+    super.dispose();
   }
 
   /// The meal list's sliver: always built while the list is, so [reveal]
@@ -157,18 +176,48 @@ class TodayScreenState extends State<TodayScreen>
 
   /// Fire-and-forget: a cosmetic line must never delay the meal list. The
   /// date guard drops a reply that arrives after midnight rolled the day.
+  /// The reply is kept with its day ([_burnOfDay]): one for the new day
+  /// can land before the list it belongs to.
   void _refreshGarmin(String today) {
     final fetch = widget.garminDaily;
     if (fetch == null) return;
     fetch(today).then((daily) {
       if (!mounted || isoDate(_now()) != today) return;
-      setState(() => _garmin = daily);
+      setState(() {
+        _garmin = daily;
+        _garminDay = today;
+      });
     }, onError: (Object _) {});
+  }
+
+  /// The burn of the day on screen; none while the last reply is another
+  /// day's (h1213 r3time3-1: a reload for the new day whose fetch failed
+  /// drew the day before's burn under the new day's meals, and Share day
+  /// put it in the image).
+  GarminDaily? get _burnOfDay => _garminDay == _loadedDay ? _garmin : null;
+
+  /// Today read its day only when it reloaded (a return to the app, a tab
+  /// tap, a saved meal), so left open across midnight it kept the day
+  /// before: its meals, totals and typical day, and Share day sent them
+  /// under the new date (h1213 r3time3-1). Every reload arms one more, a
+  /// second past the next LOCAL midnight: a calendar step, as a DST day is
+  /// 23 or 25 hours long. Never sooner than a second, so a clock that
+  /// stands still (a test's) cannot spin.
+  void _armDayRoll(DateTime now) {
+    _dayRoll?.cancel();
+    if (!mounted) return;
+    var wait =
+        addCalendarDays(now, 1).difference(now) + const Duration(seconds: 1);
+    if (wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
+    _dayRoll = Timer(wait, () {
+      if (mounted) reload();
+    });
   }
 
   Future<void> reload() async {
     final now = _now();
     final today = isoDate(now);
+    _armDayRoll(now);
     _refreshGarmin(today);
     try {
       final todayMeals =
@@ -185,6 +234,7 @@ class TodayScreenState extends State<TodayScreen>
       keepCardKeys(todayMeals.map((m) => m.id));
       setState(() {
         _todayMeals = todayMeals;
+        _loadedDay = today;
         _assistUnseen = unseen;
         _priorDayTotals = dailyCalorieTotals(prior);
         _loading = false;
@@ -402,7 +452,10 @@ class TodayScreenState extends State<TodayScreen>
     final locale = Localizations.localeOf(context);
     File? file;
     try {
-      final today = isoDate(_now());
+      // The day the list was read for, which is what the image draws: just
+      // past midnight, before the roll's reload, still the day before. Its
+      // name, subject and printed date said the new day (r3time3-1).
+      final today = _loadedDay ?? isoDate(_now());
       final foodMeals = _todayMeals.where(isFoodMeal).toList();
       // Pre-decode every thumbnail so the report paints in one frame.
       final report = <ReportMeal>[];
@@ -417,7 +470,7 @@ class TodayScreenState extends State<TodayScreen>
         date: today,
         meals: report,
         typicalKcal: typicalDayKcal(_priorDayTotals),
-        burnKcal: _garmin?.activeCalories ?? 0,
+        burnKcal: _burnOfDay?.activeCalories ?? 0,
         theme: theme,
         locale: locale,
       );
@@ -577,7 +630,8 @@ class TodayScreenState extends State<TodayScreen>
     final l = context.l10n;
     final totals = todayTotals(foodMeals); // Σ safeNumber, spec §5.1
     final typical = typicalDayKcal(_priorDayTotals);
-    final burn = _garmin?.activeCalories ?? 0;
+    final garmin = _burnOfDay;
+    final burn = garmin?.activeCalories ?? 0;
     String? typicalLine;
     if (typical != null) {
       // Context only: what a normal day looks like for you. The old
@@ -683,7 +737,7 @@ class TodayScreenState extends State<TodayScreen>
             unitText(l, typicalLine,
                 key: const Key('typicalDayLine'), style: footnote),
           ],
-          if (_garmin != null && _garmin!.activeCalories <= 0) ...[
+          if (garmin != null && garmin.activeCalories <= 0) ...[
             const SizedBox(height: AppSpace.s4),
             Text(
               l.garminIdleLine,
@@ -691,11 +745,11 @@ class TodayScreenState extends State<TodayScreen>
               style: footnote,
             ),
           ],
-          if (_garmin != null && _garmin!.activeCalories > 0) ...[
+          if (garmin != null && garmin.activeCalories > 0) ...[
             const SizedBox(height: AppSpace.s4),
             unitText(
               l,
-              _garminLine(context, totals.cal, _garmin!.activeCalories),
+              _garminLine(context, totals.cal, garmin.activeCalories),
               key: const Key('garminBurnLine'),
               style: footnote,
             ),
