@@ -16,7 +16,6 @@
 // DST tests below then cross a real 25- and 23-hour day.
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/services/garmin_client.dart';
@@ -376,6 +375,60 @@ void main() {
         reason: "1 Dec's image carries 1 Dec's typical day (3000) and burn "
             "(777), not 2 Dec's typical day (1000) and no burn");
     await tester.pumpAndSettle();
+  });
+
+  // Review of r3time3-1: the roll is a timer, and on Android Dart timers
+  // run while the app is in the background, so Today reloaded there at
+  // midnight and asked the user's own server for the new day's burn. The
+  // shell reloads Today at every return to the app (app.dart
+  // _reloadOnReturn, pinned in other_engine_meals_test.dart), so a roll
+  // made in the background gained nothing.
+  testWidgets(
+      'no roll while the app is in the background: nothing is read or asked '
+      'for until the return', (tester) async {
+    final clock = _runningClock(tester, DateTime(2026, 12, 1, 23, 58));
+    final asked = <String>[];
+    Future<GarminDaily?> fetch(String date) async {
+      asked.add(date);
+      return null;
+    }
+
+    final dao = _midnightDao();
+    final key = GlobalKey<TodayScreenState>();
+    await pumpToday(tester, dao, clock, garmin: fetch, key: key);
+    expect(asked, ['2026-12-01']);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump(const Duration(minutes: 5));
+    await tester.pump();
+    expect(dao.listReads, ['2026-12-01'], reason: 'no reload in the background');
+    expect(asked, ['2026-12-01'],
+        reason: 'no request to the own server from the background');
+
+    // The return: the shell's reload, which arms the next roll.
+    for (final state in [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await key.currentState!.reload();
+    await tester.pump();
+    expect(find.text('Midnight oatmeal'), findsOneWidget);
+    expect(find.text('Late-night snack'), findsNothing);
+    expect(asked, ['2026-12-01', '2026-12-02']);
+
+    // In front, the next midnight rolls as before.
+    await tester.pump(DateTime(2026, 12, 3, 0, 0, 2).difference(clock()));
+    await tester.pump();
+    expect(dao.listReads, ['2026-12-01', '2026-12-02', '2026-12-03']);
+    expect(asked, ['2026-12-01', '2026-12-02', '2026-12-03']);
   });
 
   testWidgets('no roll is left running once Today is gone', (tester) async {

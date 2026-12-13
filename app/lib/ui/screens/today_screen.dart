@@ -203,6 +203,12 @@ class TodayScreenState extends State<TodayScreen>
   /// second past the next LOCAL midnight: a calendar step, as a DST day is
   /// 23 or 25 hours long. Never sooner than a second, so a clock that
   /// stands still (a test's) cannot spin.
+  ///
+  /// Only while the app is in front (or its state is not known yet): on
+  /// Android the timer also runs in the background, where the reload
+  /// asked the user's own server for the new day's burn for nothing. The
+  /// shell reloads Today at every return to the app (app.dart
+  /// _reloadOnReturn), which arms the roll again.
   void _armDayRoll(DateTime now) {
     _dayRoll?.cancel();
     if (!mounted) return;
@@ -210,7 +216,10 @@ class TodayScreenState extends State<TodayScreen>
         addCalendarDays(now, 1).difference(now) + const Duration(seconds: 1);
     if (wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
     _dayRoll = Timer(wait, () {
-      if (mounted) reload();
+      if (!mounted) return;
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != null && state != AppLifecycleState.resumed) return;
+      reload();
     });
   }
 
