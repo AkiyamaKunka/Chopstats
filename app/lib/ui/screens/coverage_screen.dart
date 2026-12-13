@@ -15,6 +15,8 @@ import '../../core/outcome_kind.dart';
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/photo/coverage.dart';
 import '../../services/photo/photo_library.dart';
+import '../app_formats.dart';
+import '../format.dart' show isoDate;
 import '../outcome_text.dart';
 import '../photo_pipeline.dart';
 import '../l10n.dart';
@@ -728,12 +730,12 @@ class _PhotoTile extends StatelessWidget {
           // One line normally; at the accessibility sizes a name of a
           // dozen characters was 'demo_p…', so it wraps there instead.
           overflow: isLargeText(context) ? null : TextOverflow.ellipsis),
+      // When it was taken, in the app's short date and clock ('Jul 26
+      // 8:05 AM', '7月26日 08:05'): built by hand it was raw ISO and
+      // 24-hour even on a 12-hour English phone.
       subtitle: Text(
-          '${item.createDate.year}-'
-          '${item.createDate.month.toString().padLeft(2, '0')}-'
-          '${item.createDate.day.toString().padLeft(2, '0')} '
-          '${item.createDate.hour.toString().padLeft(2, '0')}:'
-          '${item.createDate.minute.toString().padLeft(2, '0')}',
+          '${AppFormats.shortDate(context, isoDate(item.createDate))} '
+          '${AppFormats.time(context, TimeOfDay.fromDateTime(item.createDate))}',
           style: theme.textTheme.bodySmall
               ?.copyWith(color: colors.secondaryLabel)),
     );

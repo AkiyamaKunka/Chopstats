@@ -93,6 +93,30 @@ void main() {
     expect(find.byKey(const Key('logAllMissing')), findsNothing);
   });
 
+  // A photo row's second line was '2026-07-26 08:05', built by hand: raw
+  // ISO, and 24-hour on a 12-hour English phone. It is the app's short
+  // date and its clock now (AppFormats): 'Jul 26 8:05 AM', '7月26日 08:05'
+  // (the year only when it is not this year).
+  for (final (lang, taken) in [
+    ('en', RegExp(r'^Jul 26(, 2026)? 8:05 AM$')),
+    ('zh', RegExp(r'^(2026年)?7月26日 08:05$')),
+  ]) {
+    testWidgets('$lang, 12-hour phone: a photo row says when it was taken '
+        "in the app's date and clock", (tester) async {
+      addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+      tester.platformDispatcher.alwaysUse24HourFormatTestValue = false;
+      library.assets = [
+        FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 7, 26, 8, 5), bytesOf(2)),
+      ];
+      await tester.pumpWidget(host(locale: Locale(lang)));
+      await tester.tap(find.byKey(const Key('runCoverageCheck')));
+      await tester.pumpAndSettle();
+      final tile = tester.widget<ListTile>(find.ancestor(
+          of: find.text('IMG_2.jpg'), matching: find.byType(ListTile)));
+      expect((tile.subtitle! as Text).data, matches(taken));
+    });
+  }
+
   // Run 7 (L6): '1 photos checked', 'All 1 photos' and 'last 2 day(s)'.
   testWidgets('the English counts are singular for one photo and one day',
       (tester) async {
