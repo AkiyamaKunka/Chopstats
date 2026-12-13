@@ -447,6 +447,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     );
   }
 
+  /// Popped and still mounted for its exit transition (300–500 ms): the
+  /// user has left, and a dialog shown from here lands over the screen
+  /// below. Read only while [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
+
   Future<void> _analyze(IntakePhoto deliberate) async {
     if (!_analyzing) setState(() => _analyzing = true);
     // Through the APP'S ONE pipeline (services.processPhoto → enqueue), not
@@ -458,13 +463,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         : await PhotoPipeline(
                 dao: widget.services.dao, analyzer: widget.services.analyzer)
             .process(deliberate);
-    if (!mounted) {
+    if (!mounted || _popped) {
       // Backed out mid-analysis (the AppBar back stays live under the
       // overlay): the dialog below is gone with the screen, and process()
       // itself announces only saves, leftover deductions and permanent
       // failures — not food, duplicate, already logged, still analyzing
       // and a transient failure were dropped without a word (2026-10-12).
       // Same filter as the share sheet's, so nothing is said twice.
+      // Popped and still mounted for the exit transition counts as gone:
+      // the dialog came up over Today with buttons that did nothing once
+      // the screen was disposed (h1212 race-2).
       final say = unannouncedOutcome(outcome, picked: true);
       if (say != null) {
         try {

@@ -306,6 +306,51 @@ void main() {
     });
   }
 
+  // Back stays live under the analyzing overlay. An estimate that lands
+  // while the screen is still mounted for its exit transition used to put
+  // its confirm over Today, where Save did nothing once the screen was
+  // gone (h1212 race-2's twin): the popped screen is left, as a disposed
+  // one is.
+  for (final sameMeal in [true, false]) {
+    testWidgets(
+        'an estimate landing during the exit transition opens no dialog '
+        'over Today (${sameMeal ? 'the same meal' : 'not the same meal'})',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      final held = _HeldAnalyzer();
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('Today'))));
+      navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => LeftoverScreen(
+              services:
+                  makeServices(dao: dao, analyzer: held, picker: picker))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+      await tester.pump();
+      expect(held.calls, 1);
+      await tester.tap(find.byType(BackButton));
+      await tester.pump(); // the exit transition starts
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(LeftoverScreen), findsOneWidget,
+          reason: 'premise: still mounted for the transition');
+
+      held.gate.complete({...analyzer.nextLeftover!, 'same_meal': sameMeal});
+      await tester.pumpAndSettle();
+
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(dao.updates, isEmpty);
+      expect(dao.byId(1).analysis['total_calories'], 965);
+    });
+  }
+
   // The deduction and the photo's 'skipped' row are one write, under the
   // flow's own reservation: a deduction that cannot land (the meal kept
   // changing) puts the photo's row back as it was. An unsure automatic

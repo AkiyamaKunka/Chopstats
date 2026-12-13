@@ -202,6 +202,11 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     setState(() => _selected = null);
   }
 
+  /// Popped and still mounted for its exit transition: the user has
+  /// left, and a dialog shown from here lands over Today. Read only while
+  /// [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
+
   /// Synchronous re-entry guard: [_analyzing] drives the SPINNER and is
   /// cleared before the confirm dialog, so it cannot also police taps —
   /// two taps in the dialog-open gap stacked two estimates and applied an
@@ -278,7 +283,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       final reply = keepAlive == null
           ? await estimate()
           : await keepAlive.guard(estimate);
-      if (!mounted) return;
+      // Back stays live under the overlay: an answer for a screen the user
+      // has left is dropped, also one still mounted for its exit
+      // transition, whose dialogs came up over Today (h1212 race-2).
+      if (!mounted || _popped) return;
       if (reply == null) {
         // leftoverIntent gives no reason, but a call that used up the daily
         // quota armed the pause (Gemini): say that, not "from that photo",
@@ -350,7 +358,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     // its own logged from the photo since is named in the dialog shown
     // again; a run analyzing it now leaves it alone until it answers.
     while (true) {
-      if (!mounted) return;
+      if (!mounted || _popped) return;
       if (!await _askToDeduct(meal, result, duplicateId, duplicateKcal) ||
           !mounted) {
         return;
