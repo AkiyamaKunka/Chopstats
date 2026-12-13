@@ -14,11 +14,17 @@
 // dialog with the keyboard up on a 390 × 844 phone. A field whose text
 // runs past its lines still scrolls inside itself. Android's scrolling,
 // which clamps, never let a field that fits take the drag: as before.
+//
+// A field whose text ran past its lines and then fit again (cut back, or
+// cleared: Fix a meal and Edit meal's note clear theirs after a send)
+// takes no drag either (the lane's review, 2026-12-13): it used to keep
+// every drag until its text overflowed again.
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/ui/app.dart' show appScrollBehavior;
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/screens/fix_meal_screen.dart';
+import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings/data_section.dart';
 import 'package:calorie_tracker/ui/screens/settings/profile_page.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -181,6 +187,83 @@ Future<double> _dragFrom(WidgetTester tester, _Case c, double distance) async {
   return (_page(tester, c.field).pixels - before).abs();
 }
 
+/// Text in the field of [c] longer than its lines, scrolled inside to its
+/// last line, then [fit] (text that fits again). The field's own offset is
+/// still past its new end when Flutter decides whether the field takes
+/// drags (ScrollPosition.applyNewDimensions); it bounces back to the
+/// first line only after that.
+Future<void> _overflowThenFit(
+    WidgetTester tester, _Case c, Future<void> Function() fit) async {
+  await tester.enterText(_key(c.field), _longText);
+  await tester.pumpAndSettle();
+  final inside = _inside(tester, c.field);
+  inside.jumpTo(inside.maxScrollExtent);
+  await tester.pumpAndSettle();
+  expect(inside.pixels, greaterThan(60), reason: 'scrolled inside');
+  await fit();
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+  expect(inside.maxScrollExtent, 0, reason: 'its text fits again');
+  expect(inside.pixels, moreOrLessEquals(0, epsilon: 0.5),
+      reason: 'back at its first line');
+}
+
+/// Two foods, so Edit meal's form runs past a 390 × 844 screen (as in
+/// meal_editor_drag_scroll_test).
+const _bowl = Meal(
+  id: 1,
+  date: '2026-12-04',
+  time: '10:04 AM',
+  timestamp: '2026-12-04T10:04:00.000',
+  source: MealSource.appPhoto,
+  imageHash: 'h1',
+  analysis: {
+    'is_food': true,
+    'meal_description': 'Chicken rice bowl with broccoli',
+    'total_calories': 482,
+    'total_protein_g': 50,
+    'total_carbs_g': 51,
+    'total_fat_g': 5,
+    'food_items': [
+      {
+        'name': 'Grilled chicken (~150 g)',
+        'estimated_calories': 248,
+        'protein_g': 46,
+        'carbs_g': 0,
+        'fat_g': 5,
+      },
+      {
+        'name': 'Steamed rice (~180 g)',
+        'estimated_calories': 234,
+        'protein_g': 4,
+        'carbs_g': 51,
+        'fat_g': 0,
+      },
+    ],
+  },
+);
+
+/// Edit meal's note, at the end of the meal's form.
+final _Case _editMealNote = (
+  name: 'Edit meal\'s note',
+  field: 'mealNoteField',
+  atEnd: true,
+  open: (tester) {
+    final dao = FakeDao()..seed(_bowl);
+    return _pump(
+        tester,
+        MealEditorScreen(
+          dao: dao,
+          meal: dao.meals.first,
+          now: () => DateTime(2026, 12, 4, 19, 5),
+          settings: FakeSettings(apiKey: 'sk-test-note'),
+          noteCorrector: FakeExecutor(),
+        ),
+        size: _phone,
+        keyboard: 0);
+  },
+);
+
 void main() {
   for (final c in _cases) {
     testWidgets('${c.name}: a drag from the field scrolls the page',
@@ -214,6 +297,15 @@ void main() {
       expect(_page(tester, c.field).pixels, page, reason: 'the page did not');
     }, variant: _iPhone);
 
+    testWidgets('${c.name}: text that ran past the field\'s lines and was '
+        'cut back to fit: a drag from the field scrolls the page again',
+        (tester) async {
+      await c.open(tester);
+      await _overflowThenFit(tester, c,
+          () => tester.enterText(_key(c.field), 'Line 1 of a long text'));
+      expect(await _dragFrom(tester, c, 200), greaterThan(40));
+    }, variant: _iPhone);
+
     // Android's own scrolling never let a field that fits take the drag:
     // as before.
     testWidgets('Android, ${c.name}: a drag from the field scrolls the page',
@@ -222,4 +314,49 @@ void main() {
       expect(await _dragFrom(tester, c, 200), greaterThan(40));
     }, variant: _android);
   }
+
+  // Fix a meal clears its field once a request changed something, and the
+  // "Applied this session" list it adds makes the page longer still.
+  testWidgets('Fix a meal on an SE, keyboard up: a request longer than the '
+      'field, applied and cleared: a drag from the field scrolls the page',
+      (tester) async {
+    final c = _cases.firstWhere((c) => c.field == 'fixMealField');
+    final executor = FakeExecutor()
+      ..nextReplies = const [NlReply('Lunch is now 600 kcal.', applied: true)];
+    await _pump(
+        tester, FixMealScreen(executor: executor, settings: FakeSettings()),
+        size: _se, keyboard: 260);
+    final request = [
+      'The rice was a small bowl,',
+      'about half of what it says,',
+      'and the chicken had no sauce,',
+      'so take the sauce out.',
+    ].join('\n');
+    await tester.enterText(_key(c.field), request);
+    await tester.pumpAndSettle();
+    expect(_inside(tester, c.field).pixels, greaterThan(10),
+        reason: 'the field scrolled to show its fourth line');
+    await tester.ensureVisible(_key('fixMealSend'));
+    await tester.pumpAndSettle();
+    await tester.tap(_key('fixMealSend'));
+    await tester.pumpAndSettle();
+    expect(executor.handledTexts, [request]);
+    expect(tester.widget<TextField>(_key(c.field)).controller!.text, isEmpty,
+        reason: 'applied, so cleared');
+    expect(_inside(tester, c.field).maxScrollExtent, 0);
+    expect(await _dragFrom(tester, c, 200), greaterThan(40));
+  }, variant: _iPhone);
+
+  // Edit meal clears its note when the AI's change is applied
+  // (_note.clear() in the editor): the same call here.
+  testWidgets('Edit meal: a note that ran past its lines and was cleared, as '
+      'a send clears it: a drag from the note scrolls the form',
+      (tester) async {
+    final c = _editMealNote;
+    await c.open(tester);
+    await _overflowThenFit(tester, c, () async {
+      tester.widget<TextField>(_key(c.field)).controller!.clear();
+    });
+    expect(await _dragFrom(tester, c, 200), greaterThan(40));
+  }, variant: _iPhone);
 }
