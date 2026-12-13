@@ -257,6 +257,24 @@ void main() {
           reason: 'a real leap day must be accepted');
     });
 
+    // A note's answer may leave exactly 40 foods (kMealNoteMaxFoods), and
+    // Save must take the form it filled; only 41 is refused. Pinned at 41
+    // only, ">=" would have refused 40 (bug hunt 2026-12-12, mut-6).
+    test('exactly maxItemsPerMeal foods save; one more does not', () {
+      expect(maxItemsPerMeal, kMealNoteMaxFoods);
+      MealDraft foods(int n) => good()
+        ..items = [
+          for (var i = 0; i < n; i++)
+            MealItemDraft(name: 'Food $i', calories: '10'),
+        ];
+      expect(foods(maxItemsPerMeal).validate(), isEmpty);
+      expect(foods(maxItemsPerMeal + 1).validate(),
+          ['Too many items (max $maxItemsPerMeal).']);
+      // A blank row is no food.
+      expect((foods(maxItemsPerMeal)..items.add(MealItemDraft())).validate(),
+          isEmpty);
+    });
+
     test('blank item rows are ignored, filled ones are validated', () {
       final d = good()
         ..items = [
