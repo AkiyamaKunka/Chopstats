@@ -971,10 +971,28 @@ def _parse_health_datetime(value: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def _live_quota_pause_until(value: Optional[str]) -> Optional[datetime]:
+    """The stored pause end while it holds. No pause outlasts the cooldown it
+    was armed for: an end further out was written while the clock read ahead,
+    and held Gemini off until the clock caught up (h1213 r3time3-3, the app's
+    twin). Minutes of slack for NTP nudges. A success still clears the stored
+    end (_record_gemini_health)."""
+    pause_until = _parse_health_datetime(value)
+    if not pause_until:
+        return None
+    now = datetime.now()
+    if pause_until <= now:
+        return None
+    longest = timedelta(seconds=GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS) + timedelta(minutes=5)
+    if pause_until > now + longest:
+        return None
+    return pause_until
+
+
 def _gemini_quota_pause() -> Optional[Dict]:
     gemini = _load_service_health().get("gemini", {})
-    pause_until = _parse_health_datetime(gemini.get("quota_pause_until"))
-    if not pause_until or pause_until <= datetime.now():
+    pause_until = _live_quota_pause_until(gemini.get("quota_pause_until"))
+    if not pause_until:
         return None
     return {
         "until": pause_until,
@@ -1137,9 +1155,9 @@ def _gemini_health_label_from(gemini: Dict) -> str:
     last_ok = gemini.get("last_ok_at")
     last_error = gemini.get("last_error_at")
     last_error_type = gemini.get("last_error_type", "unknown")
-    pause_until = _parse_health_datetime(gemini.get("quota_pause_until"))
+    pause_until = _live_quota_pause_until(gemini.get("quota_pause_until"))
 
-    if pause_until and pause_until > datetime.now():
+    if pause_until:
         return f"🟠 daily quota paused until {pause_until.isoformat(timespec='minutes')}"
 
     if consecutive == 0 and last_ok:

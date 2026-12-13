@@ -1907,8 +1907,30 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Daily-quota pause latch (spec §3.3): while now < this, photo analysis is
-  /// skipped and NL requests are refused. Null = not paused.
-  DateTime? get quotaPauseUntil => _quotaPauseUntil;
+  /// skipped and NL requests are refused. Null = not paused. Also null for
+  /// an end further out than any pause runs ([isQuotaPaused]), so no
+  /// screen names that far date.
+  DateTime? get quotaPauseUntil {
+    final until = _quotaPauseUntil;
+    if (until == null || _quotaPauseSkewed(until, DateTime.now())) return null;
+    return until;
+  }
+
+  /// Whether a pause end is stored at all, however far out: what a Gemini
+  /// success clears ([quotaPauseUntil] hides a skewed one, which would
+  /// otherwise come back as a pause in the last hours before its end).
+  bool get hasStoredQuotaPause => _quotaPauseUntil != null;
+
+  /// The longest a daily-quota pause runs: GeminiAnalyzer's
+  /// dailyQuotaCooldown, the only arm (pinned equal in
+  /// gemini_analyzer_test.dart; this library cannot import the analyzer).
+  static const Duration quotaPauseMaxSpan = Duration(hours: 12);
+
+  /// An end further out than [quotaPauseMaxSpan] was armed under a clock
+  /// that has since been set back. Minutes of slack for NTP nudges, as for
+  /// [isAnalysisBlocked].
+  static bool _quotaPauseSkewed(DateTime until, DateTime now) =>
+      until.isAfter(now.add(quotaPauseMaxSpan + const Duration(minutes: 5)));
 
   /// [forProvider] tags WHOSE quota this pause belongs to (defaults to the
   /// current provider). An analyzer must pass its own identity: a Gemini
@@ -1942,10 +1964,14 @@ class AppSettings extends ChangeNotifier {
       (activeApiKey ?? '').trim().isNotEmpty && !isQuotaPaused;
 
   bool get isQuotaPaused {
-    if (_quotaPauseUntil == null ||
-        !DateTime.now().isBefore(_quotaPauseUntil!)) {
-      return false;
-    }
+    final until = _quotaPauseUntil;
+    final now = DateTime.now();
+    if (until == null || !now.isBefore(until)) return false;
+    // No pause outlasts the cooldown it was armed for: one armed while the
+    // clock read a month ahead refused every Gemini photo and chat request
+    // for the month (h1213 r3time3-3). The latch below and iCloud Backup
+    // (r2backup-1) have the same cap.
+    if (_quotaPauseSkewed(until, now)) return false;
     final owner = _prefs.getString(_kQuotaPauseProvider);
     return owner == null || owner == _provider.name;
   }

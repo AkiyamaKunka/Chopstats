@@ -15,6 +15,8 @@ library;
 import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart'
+    show GeminiAnalyzer;
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/format.dart' show mealDescription;
@@ -478,12 +480,16 @@ void main() {
     });
 
     test('Describe, Fix meals and an Edit meal note, in zh and en', () async {
+      // What GeminiAnalyzer arms: no pause runs further out than that
+      // (AppSettings.quotaPauseMaxSpan, h1213 r3time3-3).
       final now = DateTime.now();
-      final until = DateTime(now.year, now.month, now.day + 1, 7);
+      final until = now.add(GeminiAnalyzer.dailyQuotaCooldown);
       await settings.setQuotaPauseUntil(until);
+      final sameDay = isoDate(until) == isoDate(now);
       for (final (l, day) in [
-        (AppLocalizationsZh(), '暂停到 明天 07:00（'),
-        (AppLocalizationsEn(), 'paused until Tomorrow '),
+        (AppLocalizationsZh(), sameDay ? '暂停到 今天 ' : '暂停到 明天 '),
+        (AppLocalizationsEn(),
+            sameDay ? 'paused until Today ' : 'paused until Tomorrow '),
       ]) {
         final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l);
         final label = dayTimeLabel(l, until);

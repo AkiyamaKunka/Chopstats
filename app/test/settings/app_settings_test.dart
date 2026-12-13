@@ -695,6 +695,43 @@ void main() {
       expect(s.isAnalysisBlocked, isTrue);
     });
 
+    test(
+        'a quota pause further out than the cooldown (clock set back) is no '
+        'pause, and no screen names its far date (h1213 r3time3-3)', () async {
+      final (s, prefs, keys) = await freshSettings();
+      await s.setGeminiApiKey('test-key-not-real');
+      // What GeminiAnalyzer arms at a daily-quota 429 (now + 12 h) while
+      // the clock read a month ahead; the clock has since been put right.
+      // It refused every Gemini photo and chat request for the month.
+      await s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(days: 30, hours: 12)),
+          forProvider: AiProvider.gemini);
+      expect(s.isQuotaPaused, isFalse);
+      expect(s.canAnalyze, isTrue);
+      expect(s.quotaPauseUntil, isNull,
+          reason: 'Settings, the add flow and chat named the far date');
+      expect(s.hasStoredQuotaPause, isTrue,
+          reason: 'kept on disk for the next Gemini success to clear');
+      // The same from disk, as the background isolate reads it.
+      final again = await AppSettings.load(prefs: prefs, keyStore: keys);
+      expect(again.isQuotaPaused, isFalse);
+      expect(again.canAnalyze, isTrue);
+      expect(again.quotaPauseUntil, isNull);
+
+      // The cooldown plus minutes of slack for NTP nudges, as the latch.
+      await s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(hours: 12, minutes: 4)),
+          forProvider: AiProvider.gemini);
+      expect(s.isQuotaPaused, isTrue);
+      expect(s.canAnalyze, isFalse);
+      expect(s.quotaPauseUntil, isNotNull);
+      await s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(hours: 12, minutes: 6)),
+          forProvider: AiProvider.gemini);
+      expect(s.isQuotaPaused, isFalse);
+      expect(s.quotaPauseUntil, isNull);
+    });
+
     test('EVERY credential, provider, model or server edit lifts it',
         () async {
       final (s, _, _) = await freshSettings();
