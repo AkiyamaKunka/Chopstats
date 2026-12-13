@@ -5081,12 +5081,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t load your usual foods.'**
   String get usualListFailed;
 
-  /// Screen-reader label of the more button at the end of a My usual foods row.
-  ///
-  /// In en, this message translates to:
-  /// **'More actions'**
-  String get usualMoreActions;
-
   /// The only item in a My usual foods row's more menu.
   ///
   /// In en, this message translates to:
@@ -6363,6 +6357,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for item {n}'**
   String editorItemFieldNth(String label, String field, int n);
+
+  /// My usual foods, the more button (⋯) at the end of a row, whose menu holds usualHide: its tooltip and screen-reader label, naming the row's meal as the row shows it, as editorRemoveItemNamed does. It was the same 'More actions' on every row, so a ⋯ reached by touch, or in a screen reader's list of buttons, did not say which meal it acts on.
+  ///
+  /// In en, this message translates to:
+  /// **'More actions for {name}'**
+  String usualMoreActionsNamed(String name);
+
+  /// The hidden foods sheet (usualHiddenRow): what a screen reader calls a meal's Show again button, naming the meal as the sheet shows it. The button still draws usualUnhide, kept first here because Voice Control users say what they see. Every meal's button was the same 'Show again'.
+  ///
+  /// In en, this message translates to:
+  /// **'Show again: {name}'**
+  String usualUnhideNamed(String name);
 }
 
 class _AppLocalizationsDelegate

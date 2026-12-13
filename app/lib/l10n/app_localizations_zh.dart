@@ -3078,9 +3078,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualListFailed => '没能载入你常吃的食物。';
 
   @override
-  String get usualMoreActions => '更多操作';
-
-  @override
   String get usualHide => '不在列表里显示';
 
   @override
@@ -3888,5 +3885,15 @@ class AppLocalizationsZh extends AppLocalizations {
       'other': '脂肪',
     });
     return '$label，第 $n 项食物的$_temp0';
+  }
+
+  @override
+  String usualMoreActionsNamed(String name) {
+    return '「$name」的更多操作';
+  }
+
+  @override
+  String usualUnhideNamed(String name) {
+    return '重新显示「$name」';
   }
 }

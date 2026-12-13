@@ -3377,9 +3377,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usualListFailed => 'Couldn\'t load your usual foods.';
 
   @override
-  String get usualMoreActions => 'More actions';
-
-  @override
   String get usualHide => 'Hide from this list';
 
   @override
@@ -4385,5 +4382,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'other': 'fat',
     });
     return '$label, $_temp0 for item $n';
+  }
+
+  @override
+  String usualMoreActionsNamed(String name) {
+    return 'More actions for $name';
+  }
+
+  @override
+  String usualUnhideNamed(String name) {
+    return 'Show again: $name';
   }
 }

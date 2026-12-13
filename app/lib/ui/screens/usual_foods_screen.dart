@@ -438,7 +438,9 @@ class _UsualRow extends StatelessWidget {
           // hands its IconButton a colour of its own (black87 or white),
           // which would win over the theme.
           style: theme.iconButtonTheme.style,
-          tooltip: l.usualMoreActions,
+          // Named for its meal, as Edit meal's Remove is (C33): the same
+          // 'More actions' on every row said nothing reached by touch.
+          tooltip: l.usualMoreActionsNamed(meal.title),
           enabled: enabled,
           onSelected: (_) => onHide(),
           itemBuilder: (_) => [
@@ -495,10 +497,14 @@ class _HiddenRow extends StatelessWidget {
             .textTheme
             .bodyLarge
             ?.copyWith(color: context.colors.label));
+    // Drawn 'Show again', read with the meal it shows ('Show again:
+    // Oatmeal'): every row's was the same 'Show again' (C33's rule). The
+    // drawn words come first, as Voice Control users say them.
     final show = TextButton(
       key: const Key('usualUnhide'),
       onPressed: onShow,
-      child: Text(context.l10n.usualUnhide),
+      child: Text(context.l10n.usualUnhide,
+          semanticsLabel: context.l10n.usualUnhideNamed(meal.title)),
     );
     // At large text the button goes under the title.
     final stacked = isLargeText(context);
