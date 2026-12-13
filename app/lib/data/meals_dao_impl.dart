@@ -933,8 +933,12 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         orderBy: 'date ASC');
     return [
       for (final r in rows)
-        WeightEntry(r['date'] as String, (r['weight_kg'] as num).toDouble(),
-            source: (r['source'] as String?) ?? 'manual'),
+        // A weight that is not a number (text such as '72.4 kg' an import
+        // before 2026-12-12 could store) leaves its day out: the cast
+        // threw, and the whole Body tab showed its load error.
+        if (r['weight_kg'] case final num kg)
+          WeightEntry(r['date'] as String, kg.toDouble(),
+              source: (r['source'] as String?) ?? 'manual'),
     ];
   }
 
@@ -976,12 +980,17 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         where: 'chat_id = ? AND date >= ? AND date <= ?',
         whereArgs: [localChatId, startDate, endDate],
         orderBy: 'date ASC');
+    // A girth that is not a number (text such as '80cm' an import before
+    // 2026-12-12 could store) reads as no value: the cast threw, and the
+    // whole Body tab showed its load error. The day still lists, so it
+    // can be deleted.
+    double? cm(Object? v) => v is num ? v.toDouble() : null;
     return [
       for (final r in rows)
         BodyMeasurements(r['date'] as String,
-            waistCm: (r['waist_cm'] as num?)?.toDouble(),
-            chestCm: (r['chest_cm'] as num?)?.toDouble(),
-            hipCm: (r['hip_cm'] as num?)?.toDouble()),
+            waistCm: cm(r['waist_cm']),
+            chestCm: cm(r['chest_cm']),
+            hipCm: cm(r['hip_cm'])),
     ];
   }
 
@@ -1154,7 +1163,7 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
       for (final table in kExportTables) {
         final rows = tables[table];
         if (rows == null) continue;
-        final columns = await _columnNames(txn, table);
+        final columns = await _columnTypes(txn, table);
         var a = 0, s = 0;
         for (final raw in rows) {
           final copy = Map<String, Object?>.from(raw);
@@ -1166,9 +1175,9 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           copy.remove('id');
           if (table == 'photo_ingestions') copy['meal_id'] = null;
           try {
-            // Only the columns this schema has, and only values it can
-            // export again (importableRow); a row that does not fit is
-            // skipped.
+            // Only the columns this schema has, and only values its
+            // readers and the export can take (importableRow); a row that
+            // does not fit is skipped.
             final row = importableRow(copy, columns);
             if (row == null) {
               s++;
@@ -1253,13 +1262,14 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         noMatchingMeals: onlyPictures && thumbsMatched == 0);
   }
 
-  /// [table]'s column names in this schema, in lower case (PRAGMA
-  /// table_info). [table] is one of kExportTables, never file text.
-  static Future<Set<String>> _columnNames(
+  /// [table]'s columns in this schema (PRAGMA table_info): each name in
+  /// lower case → its declared type. [table] is one of kExportTables,
+  /// never file text.
+  static Future<Map<String, String>> _columnTypes(
           DatabaseExecutor txn, String table) async =>
       {
         for (final c in await txn.rawQuery('PRAGMA table_info($table)'))
-          '${c['name']}'.toLowerCase(),
+          '${c['name']}'.toLowerCase(): '${c['type'] ?? ''}',
       };
 
   /// Whether [row] is a photo meal this phone deleted: its ledger row for

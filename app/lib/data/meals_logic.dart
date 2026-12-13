@@ -158,7 +158,9 @@ ReserveDecision decideReservation({
 
 /// Map a meals-table row to the contract [Meal]: corrected 0/1 → bool
 /// (database.py:435), analysis coerced per spec §2.2, hash normalized per
-/// spec §2.2 (`(hash ?? '').trim().toLowerCase()`).
+/// spec §2.2 (`(hash ?? '').trim().toLowerCase()`). A corrected that is not
+/// a number (text an import before 2026-12-12 could store) reads as false:
+/// the cast threw for every read of that meal's day.
 Meal mealFromRow(Map<String, Object?> row) => Meal(
       id: (row['id'] as num?)?.toInt() ?? 0,
       chatId: (row['chat_id'] as num?)?.toInt() ?? localChatId,
@@ -169,7 +171,10 @@ Meal mealFromRow(Map<String, Object?> row) => Meal(
       imageHash: normalizeImageHash(row['image_hash'] as String?),
       fileId: (row['file_id'] as String?) ?? '',
       analysis: coerceStoredAnalysis(row['analysis']),
-      corrected: ((row['corrected'] as num?) ?? 0) != 0,
+      corrected: switch (row['corrected']) {
+        final num n => n != 0,
+        _ => false,
+      },
     );
 
 /// Versioned full-export envelope (MealsDao.exportJson, spec §8): every
@@ -198,29 +203,58 @@ const String kExportFormat = 'calorie_tracker_export';
 /// it: any version from 1 up, and only the tables it knows are read.
 const int kExportVersion = 2;
 
-/// One row of an import file ([row], its own `id` already removed) with
-/// only the columns this schema has, or null when the row does not fit
-/// and is skipped. [columns] holds the table's column names in lower case
-/// (PRAGMA table_info); SQLite matches column names without regard to
-/// case, so a key keeps its own spelling.
+/// One row of an import file ([row], its own `id` already removed) as
+/// this schema stores it, or null when the row does not fit and is
+/// skipped. [columns] is the table's PRAGMA table_info: each column's name
+/// in lower case → its declared type. SQLite matches column names without
+/// regard to case, so a key keeps its own spelling.
 ///
 /// - A file from a newer app version carries the columns that version
 ///   added, and SQLite refused the whole row for the one name it did not
-///   know: such a file imported nothing (2026-12-12). A row left without
-///   a column it needs is still refused at the insert (NOT NULL) and
-///   counted as skipped.
+///   know: such a file imported nothing (2026-12-12). Those columns are
+///   left out. A row then without a column it needs is still refused at
+///   the insert (NOT NULL) and counted as skipped.
+/// - A column of a number type (INTEGER, REAL, BOOLEAN) takes null, a
+///   number, true or false (1 or 0, as sqflite binds them on the phone),
+///   or text that reads as a number, written as that number. Other text
+///   refuses the row: SQLite kept it as text, and every later read of the
+///   row threw on it (2026-12-12).
 /// - A number that is not finite refuses the row: jsonDecode reads 1e999
 ///   as Infinity, SQLite stored it, and jsonEncode then threw on the row
 ///   in every export and iCloud Backup run (2026-12-12).
 Map<String, Object?>? importableRow(
-    Map<String, Object?> row, Set<String> columns) {
+    Map<String, Object?> row, Map<String, String> columns) {
   final kept = <String, Object?>{};
   for (final MapEntry(:key, :value) in row.entries) {
-    if (!columns.contains(key.toLowerCase())) continue;
-    if (value is double && !value.isFinite) return null;
-    kept[key] = value;
+    final type = columns[key.toLowerCase()];
+    if (type == null) continue;
+    var v = value;
+    if (v != null && _numericAffinity(type)) {
+      v = switch (v) {
+        final bool b => b ? 1 : 0,
+        final num n => n,
+        final String s => double.tryParse(s),
+        _ => null,
+      };
+      if (v == null) return null;
+    }
+    if (v is double && !v.isFinite) return null;
+    kept[key] = v;
   }
   return kept;
+}
+
+/// Whether SQLite gives a column declared as [type] a number affinity
+/// (INTEGER, REAL or NUMERIC: sqlite.org/datatype3.html §3.1). This
+/// schema's BOOLEAN is NUMERIC.
+bool _numericAffinity(String type) {
+  final t = type.toUpperCase();
+  if (t.contains('INT')) return true;
+  return !(t.isEmpty ||
+      t.contains('CHAR') ||
+      t.contains('CLOB') ||
+      t.contains('TEXT') ||
+      t.contains('BLOB'));
 }
 
 /// jsonEncode's toEncodable for the rows of an export or backup file: a

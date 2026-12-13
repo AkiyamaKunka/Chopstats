@@ -286,6 +286,16 @@ void main() {
       expect(meal.imageHash, '');
       expect(meal.analysis, isEmpty);
     });
+
+    test('a corrected that is not a number reads as not corrected, never '
+        'throws (2026-12-12)', () {
+      for (final stored in ['true', '', 'x']) {
+        expect(mealFromRow({'id': 9, 'corrected': stored}).corrected, isFalse,
+            reason: stored);
+      }
+      expect(mealFromRow({'id': 9, 'corrected': 0}).corrected, isFalse);
+      expect(mealFromRow({'id': 9, 'corrected': 2}).corrected, isTrue);
+    });
   });
 
   group('export envelope shaping (spec §8, MealsDao.exportJson)', () {
@@ -308,18 +318,67 @@ void main() {
 
   group('importableRow: what one row of an import file writes (2026-12-12)',
       () {
+    // The shape PRAGMA table_info gives: lower-case name → declared type.
+    const columns = {
+      'chat_id': 'INTEGER',
+      'date': 'TEXT',
+      'weight_kg': 'REAL',
+      'corrected': 'BOOLEAN',
+      'note': 'TEXT',
+    };
+
     test('a column this schema lacks is dropped; a known one stays, '
         'whatever the case of its name', () {
       expect(
           importableRow(
-              {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'},
-              {'chat_id', 'date'}),
+              {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'}, columns),
           {'chat_id': 1, 'Date': '2026-07-30'});
+    });
+
+    test('a number column takes null, a number, true or false as 1 or 0, '
+        'and text that reads as a number, as that number', () {
+      expect(
+          importableRow({
+            'chat_id': '1',
+            'weight_kg': ' 72.4 ',
+            'corrected': true,
+            'note': '72.4 kg',
+          }, columns),
+          {
+            'chat_id': 1.0,
+            'weight_kg': 72.4,
+            'corrected': 1,
+            'note': '72.4 kg',
+          });
+      expect(
+          importableRow(
+              {'chat_id': 1, 'weight_kg': null, 'corrected': false}, columns),
+          {'chat_id': 1, 'weight_kg': null, 'corrected': 0});
+      expect(importableRow({'weight_kg': '7.24e1'}, columns),
+          {'weight_kg': 72.4});
+    });
+
+    test('other text, a list or an object in a number column refuses the '
+        'row', () {
+      for (final bad in <Object>[
+        '72.4 kg',
+        '80cm',
+        'true',
+        '',
+        '0x10',
+        'Infinity',
+        '1e999',
+        [72.4],
+        {'kg': 72.4},
+      ]) {
+        expect(importableRow({'chat_id': 1, 'weight_kg': bad}, columns),
+            isNull,
+            reason: '$bad');
+      }
     });
 
     test('a number that is not finite refuses the row, unless its column '
         'is left out anyway', () {
-      const columns = {'chat_id', 'weight_kg'};
       for (final bad in [
         double.infinity,
         double.negativeInfinity,

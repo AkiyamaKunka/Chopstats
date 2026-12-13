@@ -654,6 +654,95 @@ void main() {
       expect(summary.thumbsAdded, 0);
       expect(summary.thumbsSkipped, 1);
     });
+
+    // SQLite keeps text that does not read as a number in a number column
+    // as it is, so these rows were ADDED, and every later read threw on
+    // them: that day's meals, or the whole Body tab (2026-12-12).
+    test('a meal whose corrected is the text "true"', () async {
+      final summary = await daoB.importJson(file({
+        'meals': [
+          {...lunch('bad'), 'corrected': 'true'},
+          lunch('good'),
+        ],
+      }));
+      expect(summary.added['meals'], 1);
+      expect(summary.skipped['meals'], 1);
+      final meals = await daoB.mealsBetween('2026-07-30', '2026-07-30');
+      expect(meals.single.imageHash, 'good');
+    });
+
+    test('a weigh-in of "72.4 kg" and girths of "80cm"', () async {
+      Map<String, Object?> day(String date, Map<String, Object?> values) =>
+          {
+            'chat_id': localChatId,
+            'date': date,
+            ...values,
+            'logged_at': '${date}T08:00:00',
+          };
+      final summary = await daoB.importJson(file({
+        'body_weight': [
+          day('2026-07-30', {'weight_kg': '72.4 kg'}),
+          day('2026-07-31', {'weight_kg': 72.1}),
+        ],
+        'body_measurements': [
+          day('2026-07-30', {'waist_cm': '80cm'}),
+          day('2026-07-31', {'waist_cm': 80.5, 'hip_cm': ''}),
+          day('2026-08-01', {'waist_cm': 80.0, 'chest_cm': null}),
+        ],
+      }));
+      expect(summary.added['body_weight'], 1);
+      expect(summary.skipped['body_weight'], 1);
+      expect(summary.added['body_measurements'], 1);
+      expect(summary.skipped['body_measurements'], 2);
+      final weights = await daoB.listBodyWeights('2026-07-01', '2026-08-31');
+      expect([for (final w in weights) (w.date, w.kg)], [('2026-07-31', 72.1)]);
+      final girths =
+          await daoB.listBodyMeasurements('2026-07-01', '2026-08-31');
+      expect([for (final m in girths) (m.date, m.waistCm, m.chestCm)],
+          [('2026-08-01', 80.0, null)]);
+    });
+
+    test('a number written as text is stored as that number, and true or '
+        'false as 1 or 0, so a second import still adds nothing', () async {
+      final payload = file({
+        'meals': [
+          {...lunch('h1'), 'corrected': true},
+          {...lunch('h2'), 'corrected': '0'},
+        ],
+        'body_weight': [
+          {
+            'chat_id': '1',
+            'date': '2026-07-30',
+            'weight_kg': ' 72.4 ',
+            'logged_at': '2026-07-30T08:00:00',
+          },
+        ],
+        'activities': [
+          {
+            'chat_id': localChatId,
+            'date': '2026-07-30',
+            'active_calories': '300',
+            'distance_km': '5.2e0',
+            'logged_at': '2026-07-30T19:00:00',
+          },
+        ],
+      });
+      final summary = await daoB.importJson(payload);
+      expect(summary.added['meals'], 2);
+      expect(summary.added['body_weight'], 1);
+      expect(summary.added['activities'], 1);
+      final meals = await daoB.mealsBetween('2026-07-30', '2026-07-30');
+      expect({for (final m in meals) m.imageHash: m.corrected},
+          {'h1': true, 'h2': false});
+      final weights = await daoB.listBodyWeights('2026-07-01', '2026-07-31');
+      expect(weights.single.kg, 72.4);
+      final activity = (await dbB.query('activities')).single;
+      expect(activity['active_calories'], 300);
+      expect(activity['distance_km'], 5.2);
+
+      final again = await daoB.importJson(payload);
+      expect(again.totalAdded, 0);
+    });
   });
 
   group('a number too large to be finite (1e999)', () {
