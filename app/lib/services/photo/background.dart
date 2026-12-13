@@ -125,9 +125,23 @@ class WorkmanagerScheduler implements BackgroundScheduler {
           frequency: frequency,
           inputData: inputData,
           existingWorkPolicy: existingWorkPolicy,
-          // Analyses need Gemini; an offline run can only read bytes for
-          // nothing (retryable-release keeps it harmless, but don't wake).
-          constraints: Constraints(networkType: NetworkType.connected));
+          // No network asked for (r2native-1, 2026-12-12). CONNECTED meant
+          // a VALIDATED network from Android 8: WorkManager hands it to
+          // JobScheduler as NETWORK_TYPE_ANY, whose request adds
+          // NET_CAPABILITY_VALIDATED, and its own tracker wants
+          // isValidated. A phone whose validation probe fails on every
+          // network (mainland China with no VPN, Google probe URLs) never
+          // had one, and its scan never ran with the app closed, though a
+          // China provider answers there; the keep-alive job left CONNECTED
+          // for that reason (KeepAliveRules.usesNetworkRequest, review
+          // BG-1). This plugin cannot pass a NetworkRequest. A run with no
+          // network at all sends nothing when no photo is new; a new photo's
+          // sends fail at once (the analyzer's in-place retries pause 10 to
+          // 15 s in all) and the photo is released for the next run:
+          // retryable, no card, no pause. UPDATE (enableBackgroundScan)
+          // moves an installed job to this spec at the next app start.
+          // iOS's BGAppRefresh request takes no constraints.
+          constraints: Constraints(networkType: NetworkType.notRequired));
 
   @override
   Future<void> cancelByUniqueName(String uniqueName) =>

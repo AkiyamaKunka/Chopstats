@@ -3316,6 +3316,14 @@ void main() {
     expect(glue, isNot(contains('NET_CAPABILITY_VALIDATED')));
     expect(glue, isNot(contains('setRequiredNetworkType(')),
         reason: 'CONNECTED alone asks for a validated network');
+    // Nor does any other job the app's Kotlin builds (r2native-1: the
+    // photo scan's periodic job, built by the workmanager plugin from
+    // background.dart, asks for no network for the same reason).
+    for (final file in kotlin.entries) {
+      expect(
+          _kotlinCode(file.value), isNot(contains('setRequiredNetworkType(')),
+          reason: '${file.key}: CONNECTED alone asks for a validated network');
+    }
     expect(
         _kotlinFunction(glue, 'fun begin('),
         '{ val now = SystemClock.elapsedRealtime() val replace = '
