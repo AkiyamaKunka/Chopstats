@@ -2028,9 +2028,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorItemLabel => 'Item';
 
   @override
-  String get editorRemoveItemTooltip => 'Remove item';
-
-  @override
   String editorItemShowMacros(String item) {
     return 'Show protein, carbs and fat for $item';
   }

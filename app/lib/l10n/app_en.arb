@@ -1584,7 +1584,6 @@
   },
   "editorAdd": "Add",
   "editorItemLabel": "Item",
-  "editorRemoveItemTooltip": "Remove item",
   "editorItemShowMacros": "Show protein, carbs and fat for {item}",
   "@editorItemShowMacros": {
     "description": "Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.",
@@ -4419,7 +4418,7 @@
   },
   "editorRemoveItemNamed": "Remove {item}",
   "@editorRemoveItemNamed": {
-    "description": "Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was editorRemoveItemTooltip in every row, so a Remove reached by touch did not say which food it takes out.",
+    "description": "Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.",
     "placeholders": {
       "item": {
         "type": "String"

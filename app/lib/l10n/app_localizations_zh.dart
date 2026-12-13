@@ -1872,9 +1872,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorItemLabel => '食物';
 
   @override
-  String get editorRemoveItemTooltip => '移除';
-
-  @override
   String editorItemShowMacros(String item) {
     return '显示「$item」的蛋白质、碳水和脂肪';
   }

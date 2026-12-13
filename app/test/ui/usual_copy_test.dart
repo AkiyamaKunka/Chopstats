@@ -228,8 +228,9 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// editorItemHideMacrosNth); and the a11y lane's 4 (2026-12-12): what a
 /// screen reader calls an item row's Remove and number fields, by the
 /// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
-/// editorItemFieldNamed, editorItemFieldNth).
-const _keyCount = 1041;
+/// editorItemFieldNamed, editorItemFieldNth), less the one it left unused
+/// (editorRemoveItemTooltip, the same 'Remove item' in every row).
+const _keyCount = 1040;
 
 Directory _appRoot() {
   var dir = Directory.current;

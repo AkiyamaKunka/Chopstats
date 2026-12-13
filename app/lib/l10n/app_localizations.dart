@@ -3240,12 +3240,6 @@ abstract class AppLocalizations {
   /// **'Item'**
   String get editorItemLabel;
 
-  /// No description provided for @editorRemoveItemTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove item'**
-  String get editorRemoveItemTooltip;
-
   /// Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.
   ///
   /// In en, this message translates to:
@@ -6346,7 +6340,7 @@ abstract class AppLocalizations {
   /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
 
-  /// Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was editorRemoveItemTooltip in every row, so a Remove reached by touch did not say which food it takes out.
+  /// Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.
   ///
   /// In en, this message translates to:
   /// **'Remove {item}'**

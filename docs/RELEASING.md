@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1041 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1040 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -389,10 +389,11 @@ When merging #22 after this PR:
   two `*Nth` forms: what a screen reader calls an item row's Remove and
   number fields), none shared;
   review r171 deleted
-  `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`). If either
-  side adds keys before both merge, change the number in that test to the
-  merged count, and here too (the test checks this line); both files must
-  still have the same keys. Do not drop the check.
+  `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, and the
+  a11y lane `editorRemoveItemTooltip`, which no row reads any more). If
+  either side adds keys before both merge, change the number in that test
+  to the merged count, and here too (the test checks this line); both
+  files must still have the same keys. Do not drop the check.
 - The policy's *My usual foods* bullet says a meal changed with them goes
   with "the next photo you log that day (and with one taken before 4 a.m.
   the next day)", because #22 also sends the day before's meals with a
