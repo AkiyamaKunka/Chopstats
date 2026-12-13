@@ -2325,7 +2325,7 @@
   },
   "nlMacroAmount": "{label}: {grams}g",
   "@nlMacroAmount": {
-    "description": "One macro on the added-meal card, e.g. 'P: 25g'. label is macroProteinShort / macroCarbsShort / macroFatShort.",
+    "description": "One macro, e.g. 'P: 25g' (Chinese '蛋 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.",
     "placeholders": {
       "label": {
         "type": "String"

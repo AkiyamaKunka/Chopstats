@@ -422,10 +422,12 @@ class _UsualRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.colors;
     final n = meal.numbers;
+    // Each macro as the chat and the meal cards print it (nlMacroAmount):
+    // 'P: 10g', '蛋 10g' (no ASCII colon after a Chinese label).
     final numbers = '${l.kcalAmount(formatKcal(n.kcal))} · '
-        '${l.macroProteinShort}: ${formatOneDecimal(n.p)}g · '
-        '${l.macroCarbsShort}: ${formatOneDecimal(n.c)}g · '
-        '${l.macroFatShort}: ${formatOneDecimal(n.f)}g';
+        '${l.nlMacroAmount(l.macroProteinShort, formatOneDecimal(n.p))} · '
+        '${l.nlMacroAmount(l.macroCarbsShort, formatOneDecimal(n.c))} · '
+        '${l.nlMacroAmount(l.macroFatShort, formatOneDecimal(n.f))}';
     // The one-letter labels are for the eye: a screen reader hears each
     // macro's full name ('Protein 10 g'), as Today's macro trio reads.
     // Read aloud, 'P: 10g' named nothing, and in Chinese 蛋 alone is 'egg'

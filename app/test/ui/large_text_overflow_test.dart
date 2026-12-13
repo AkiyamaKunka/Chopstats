@@ -1142,10 +1142,11 @@ void main() {
           expect(tester.takeException(), isNull);
           final row = find.byKey(ValueKey('usualRow:${oatmeal.key}'));
           expect(row, findsOneWidget);
+          // No ASCII colon after a Chinese label (nlMacroAmount).
           expect(find.text('1,320 ${lang == 'zh' ? '千卡' : 'kcal'} · '
-              '${lang == 'zh' ? '蛋' : 'P'}: 10g · '
-              '${lang == 'zh' ? '碳' : 'C'}: 155g · '
-              '${lang == 'zh' ? '脂' : 'F'}: 6g'), findsOneWidget);
+              '${lang == 'zh' ? '蛋 ' : 'P: '}10g · '
+              '${lang == 'zh' ? '碳 ' : 'C: '}155g · '
+              '${lang == 'zh' ? '脂 ' : 'F: '}6g'), findsOneWidget);
           expectInFull(tester, row);
           expect(
               tester.getRect(find.descendant(

@@ -4140,7 +4140,7 @@ abstract class AppLocalizations {
   /// **'📊 This meal: ~{kcal}'**
   String nlThisMeal(String kcal);
 
-  /// One macro on the added-meal card, e.g. 'P: 25g'. label is macroProteinShort / macroCarbsShort / macroFatShort.
+  /// One macro, e.g. 'P: 25g' (Chinese '蛋 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.
   ///
   /// In en, this message translates to:
   /// **'{label}: {grams}g'**
