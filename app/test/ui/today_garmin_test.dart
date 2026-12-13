@@ -222,6 +222,34 @@ void main() {
       expect(requests, isEmpty);
     });
 
+    // Review of the settings lane (P6): an address no request can be built
+    // on (serverAddressUnusable: a query or a fragment swallows the
+    // /api/garmin_daily appended to it, or it does not parse), saved by an
+    // older app. The address field refuses it now and ServerAnalyzer sends
+    // nothing there, but the fetch asked the server's root, with the date
+    // and the upload key.
+    test('asks nothing of an address no request can be built on', () async {
+      for (final url in [
+        'https://10.0.0.7/?',
+        'https://10.0.0.7/?x=1',
+        'https://10.0.0.7#top',
+        'https://10.0.0.7:5OOO',
+      ]) {
+        expect(serverAddressUnusable(url), isTrue, reason: url);
+        await s.setServerBaseUrl(url);
+        expect(await makeGarminDailyFetch(s, client: server())('2026-11-13'),
+            isNull,
+            reason: url);
+      }
+      expect(requests, isEmpty);
+      // A path is left alone (a path-prefixed proxy), as for the analyzer.
+      await s.setServerBaseUrl('https://10.0.0.7/chop');
+      expect(await makeGarminDailyFetch(s, client: server())('2026-11-13'),
+          isNotNull);
+      expect(requests.single.url.toString(),
+          'https://10.0.0.7/chop/api/garmin_daily');
+    });
+
     test('asks a plain http:// address with the https switch off', () async {
       debugRequireHttpsServerOverride = false;
       addTearDown(() => debugRequireHttpsServerOverride = null);
