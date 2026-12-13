@@ -230,10 +230,17 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
 /// editorItemFieldNamed, editorItemFieldNth), less the one it left unused
 /// (editorRemoveItemTooltip, the same 'Remove item' in every row); and the
-/// h1212 flows lane's 2 (2026-12-12): a dietary profile too long for the
-/// own server, said for a photo and as the scan's pause (errProfileTooLong,
+/// settings lane's 11 (2026-12-12): the line under the own server's address
+/// for one the field refuses (serverAddressInvalidField), Connect Claude's
+/// failures in the app's language (connectUnreachable,
+/// connectServerAnswered, connectKeyRejected, connectCliMissing,
+/// connectExpired, connectCodeRejected, connectCertificateFailed,
+/// connectFailedReason), and Test AI provider's address fix and unchecked
+/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 flows
+/// lane's 2 (2026-12-12): a dietary profile too long for the own server,
+/// said for a photo and as the scan's pause (errProfileTooLong,
 /// autoScanPausedProfile).
-const _keyCount = 1042;
+const _keyCount = 1053;
 
 Directory _appRoot() {
   var dir = Directory.current;

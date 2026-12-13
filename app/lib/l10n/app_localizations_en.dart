@@ -4391,4 +4391,50 @@ class AppLocalizationsEn extends AppLocalizations {
   String autoScanPausedProfile(String time) {
     return 'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: $time).';
   }
+
+  @override
+  String get serverAddressInvalidField =>
+      'Enter just the server\'s address, like https://your.server, with nothing after it such as /api';
+
+  @override
+  String get connectUnreachable =>
+      'Could not reach your server. Check its address and that it is running.';
+
+  @override
+  String connectServerAnswered(String status) {
+    return 'Your server\'s answer could not be used (HTTP $status). Check that it is running and up to date.';
+  }
+
+  @override
+  String get connectKeyRejected =>
+      'Your server did not accept the upload key. Check it above, or copy it again from your server\'s setup.';
+
+  @override
+  String get connectCliMissing =>
+      'The Claude command-line tool is not installed on your server. Install it there, then try again.';
+
+  @override
+  String get connectExpired =>
+      'This sign-in expired or was replaced by a newer one. Tap Connect Claude to start again.';
+
+  @override
+  String get connectCodeRejected =>
+      'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.';
+
+  @override
+  String get connectCertificateFailed =>
+      'Your server\'s https certificate could not be verified. Check the server\'s https setup.';
+
+  @override
+  String connectFailedReason(String reason) {
+    return 'Could not connect Claude. Your server said: $reason';
+  }
+
+  @override
+  String get diagFixServerAddress =>
+      'In Settings › AI Provider › Your own server, enter just the server\'s address, like https://your.server, then re-run.';
+
+  @override
+  String get diagServerKeyNotChecked =>
+      'The upload key could not be checked: no usable answer came from your server.';
 }
