@@ -551,8 +551,9 @@ void main() {
   // /api/api/analyze_photo, and a query or a fragment sent every photo to
   // the server's root: a 404 burning each (settings-2). One that does not
   // parse ('…:5OOO', a letter O in the port) had every photo refused
-  // (settings-6). The setup link takes just the server's address; the
-  // field now does too, the way it refuses http://.
+  // (settings-6). The field refuses these now, the way it refuses http://;
+  // any other path (a path-prefixed proxy) and user:password@ are taken as
+  // before (review of the settings lane).
   group('just the server\'s address', () {
     final en = lookupAppLocalizations(const Locale('en'));
     final zh = lookupAppLocalizations(const Locale('zh'));
@@ -588,7 +589,7 @@ void main() {
       ('https://10.0.0.7/api/auth_check', const Locale('zh'), zh),
       ('https://10.0.0.7/?', const Locale('en'), en),
       ('https://10.0.0.7#top', const Locale('zh'), zh),
-      ('https://u:p@10.0.0.7', const Locale('en'), en),
+      ('https://10.0.0.7/chopstats/api', const Locale('en'), en),
       ('https://10.0.0.7:5OOO', const Locale('zh'), zh),
     ]) {
       testWidgets('"$typed" is not saved, and the field says why until the '
@@ -686,6 +687,46 @@ void main() {
       expect(asked, ['https://10.0.0.7/chopstats']);
       expect(settings.serverBaseUrl, 'https://10.0.0.7/chopstats');
     });
+
+    // Both worked before the field refused more than the https rule: a
+    // server behind a path-prefixed proxy (Caddy's handle_path), and basic
+    // auth in the address. Refusing them is the owner's call.
+    for (final typed in [
+      'https://10.0.0.7/chopstats',
+      'https://u:p@10.0.0.7',
+    ]) {
+      testWidgets('"$typed" is saved as before, with no line',
+          (tester) async {
+        final (settings, _) =
+            await pumpPage(tester, saved: 'https://10.0.0.5');
+        final field = find.byKey(const Key('serverUrlField'));
+        await tester.enterText(field, typed);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(settings.serverBaseUrl, typed);
+        expect(find.text(en.serverAddressInvalidField), findsNothing);
+      });
+    }
+
+    // An older app saved '…/api': still sent to as typed (a 404 for every
+    // photo, said as the address), and the field's line under it now says
+    // what to take off, in the app's language.
+    for (final (locale, l) in [
+      (const Locale('en'), en),
+      (const Locale('zh'), zh),
+    ]) {
+      testWidgets('one with /api saved before is shown with the line '
+          '(${locale.languageCode})', (tester) async {
+        final (settings, asked) = await pumpPage(tester,
+            saved: 'https://10.0.0.7/api', locale: locale);
+        expect(find.text(l.serverAddressInvalidField), findsOneWidget);
+        await tester.tap(find.byKey(const Key('connectClaudeButton')));
+        await tester.pumpAndSettle();
+        expect(asked, ['https://10.0.0.7/api'],
+            reason: 'still sent to, as before');
+        expect(settings.serverBaseUrl, 'https://10.0.0.7/api');
+      });
+    }
   });
 }
 

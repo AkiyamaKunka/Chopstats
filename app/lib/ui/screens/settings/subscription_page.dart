@@ -11,11 +11,12 @@
 /// saved before (an older app, the switch off) shows the same line and a
 /// footer saying nothing is sent to it. With the switch off, an http://
 /// address is saved and the footer says it travels unencrypted. An
-/// address that is more than the server's address (a path such as /api, a
-/// query, a fragment, user:password@, or one that does not parse:
-/// core/server_transport.dart serverAddressNotJustOrigin, the setup link's
-/// rule) is not saved either, under its own line; one saved before shows
-/// that line when no request can be built on it (serverAddressUnusable).
+/// address no request can be built on (a query, a fragment, or one that
+/// does not parse) or whose path names the API (/api, the docs' curl URL
+/// pasted: core/server_transport.dart serverAddressFieldRefuses) is not
+/// saved either, under its own line, and one saved before shows that line.
+/// Another path (a path-prefixed proxy) and user:password@ are saved as
+/// before.
 ///
 /// The upload key is sent only to the host it was saved for
 /// (services/server_http_client.dart). The key field shows the saved key
@@ -55,7 +56,7 @@ import '../../../core/server_transport.dart'
         kConnectKeyRejectedMessage,
         kConnectUnreachableMessage,
         requireHttpsServer,
-        serverAddressNotJustOrigin,
+        serverAddressFieldRefuses,
         serverAddressRefused,
         serverAddressUnusable,
         serverKeyHostOf;
@@ -117,9 +118,9 @@ class _SubscriptionProviderPageState
   /// keystroke.
   bool _refusedEdit = false;
 
-  /// The same for an edit that is more than the server's address: a path,
-  /// a query, a fragment, user:password@, or one that does not parse
-  /// (serverAddressNotJustOrigin).
+  /// The same for an edit the field refuses on its own line: one no
+  /// request can be built on (a query, a fragment, or one that does not
+  /// parse), or whose path names the API (serverAddressFieldRefuses).
   bool _unusableEdit = false;
 
   /// The key field holds an edit of the user's (typed, pasted, deleted)
@@ -231,11 +232,11 @@ class _SubscriptionProviderPageState
   ///
   /// An address the app would send nothing to is not saved: the edit
   /// stays in the field under "Needs https://", and the saved address is
-  /// left as it was. Nor is one that is more than the server's address
-  /// (the setup link's rule: a path such as /api, a query or a fragment,
-  /// which the /api/… the app appends turned into a 404 for every photo,
-  /// settings-2; user:password@; or one that does not parse): the edit
-  /// stays under its own line. False = refused.
+  /// left as it was. Nor is one no request can be built on, or whose path
+  /// names the API (serverAddressFieldRefuses: '/api', a query or a
+  /// fragment, which the /api/… the app appends turned into a 404 for
+  /// every photo, settings-2; or one that does not parse): the edit stays
+  /// under its own line. False = refused.
   ///
   /// The key field then shows what the store does at the new address
   /// ([_syncKeyField]): an address on another host than the one the upload
@@ -249,7 +250,7 @@ class _SubscriptionProviderPageState
       if (mounted) setState(() => _refusedEdit = true);
       return false;
     }
-    if (serverAddressNotJustOrigin(url)) {
+    if (serverAddressFieldRefuses(url)) {
       if (mounted) setState(() => _unusableEdit = true);
       return false;
     }
@@ -326,7 +327,7 @@ class _SubscriptionProviderPageState
       final settings = widget.settings;
       final url = _serverUrlController.text.trim();
       // Never an address the app would send nothing to.
-      if (!serverAddressRefused(url) && !serverAddressNotJustOrigin(url)) {
+      if (!serverAddressRefused(url) && !serverAddressFieldRefuses(url)) {
         scheduleMicrotask(() => settings.update(serverBaseUrl: url));
       }
     }
@@ -578,14 +579,15 @@ class _SubscriptionProviderPageState
       (!_serverUrlEdited &&
           serverAddressRefused(widget.settings.serverBaseUrl));
 
-  /// The line under the field for an edit refused as more than the
-  /// server's address (serverAddressNotJustOrigin), or a saved address no
-  /// request can be built on (serverAddressUnusable; one saved before with
-  /// a path is still sent to, and gets no line).
+  /// The line under the field for an edit it refused, or a saved address
+  /// it would refuse (serverAddressFieldRefuses): one no request can be
+  /// built on, or '…/api', which an older app saved and the app still
+  /// sends to as typed (a 404 for every request, said as the address). A
+  /// saved one with another path gets no line.
   bool get _showUnusable =>
       _unusableEdit ||
       (!_serverUrlEdited &&
-          serverAddressUnusable(widget.settings.serverBaseUrl));
+          serverAddressFieldRefuses(widget.settings.serverBaseUrl));
 
   @override
   Widget build(BuildContext context) {

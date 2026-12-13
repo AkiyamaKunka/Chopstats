@@ -183,20 +183,23 @@ void main() {
     }
   });
 
-  // The address field's rule is the setup link's: just the server's
-  // address, scheme://host[:port]. '/api' (the docs' curl URL pasted, less
-  // or with its end) asked POST /api/api/analyze_photo, a 404 burning every
-  // photo (settings-2). A saved one is still sent to as typed (not
-  // [serverAddressUnusable]): nothing that works today stops working.
-  group('the address field takes just the server\'s address', () {
+  // What the address field refuses (settings-2): an address no request can
+  // be built on ([serverAddressUnusable]), and a path naming the API —
+  // '/api' or '/api/auth_check', the docs' curl URL pasted, less or with
+  // its end — which asked POST /api/api/analyze_photo, a 404 burning every
+  // photo. Any other path (a server behind a path-prefixed proxy) and
+  // user:password@ worked before and are taken as before: refusing them is
+  // the owner's call (review of the settings lane). A saved one is still
+  // sent to as typed (not [serverAddressUnusable]).
+  group('what the address field refuses', () {
     const refused = [
       'https://h.example/api',
+      'https://h.example/api/',
       'https://h.example/api/auth_check',
-      'https://h.example/chopstats',
-      'https://h.example/chopstats/',
+      'https://h.example/API',
+      'https://h.example/chopstats/api/auth_check',
       'https://h.example/?',
       'https://h.example#top',
-      'https://u:p@h.example',
       'https://h.example:5OOO',
     ];
     const taken = [
@@ -205,34 +208,42 @@ void main() {
       'https://h.example:8443',
       'https://[2001:db8::1]:8443',
       ' https://h.example ',
+      // A server behind a path-prefixed proxy, reached that way today.
+      'https://h.example/chopstats',
+      'https://h.example/chopstats/',
+      'https://h.example/apis',
+      // Basic auth in the address, which dart:io sends as such.
+      'https://u:p@h.example',
     ];
 
     test('refused and taken', () {
       for (final url in refused) {
-        expect(serverAddressNotJustOrigin(url), isTrue, reason: url);
+        expect(serverAddressFieldRefuses(url), isTrue, reason: url);
       }
       for (final url in taken) {
-        expect(serverAddressNotJustOrigin(url), isFalse, reason: url);
+        expect(serverAddressFieldRefuses(url), isFalse, reason: url);
       }
-      expect(serverAddressNotJustOrigin(''), isFalse,
+      expect(serverAddressFieldRefuses(''), isFalse,
           reason: 'clearing the field is said on its own');
       // On the way to another address: the upload key field's case, which
       // server_key_host_test pins through the field.
-      expect(serverAddressNotJustOrigin('https://'), isFalse);
+      expect(serverAddressFieldRefuses('https://'), isFalse);
       // Sent to as typed when saved before: only the field refuses a path.
       expect(serverAddressUnusable('https://h.example/api'), isFalse);
     });
 
-    test('the same rule as the setup link\'s', () {
+    test('never more than the setup link refuses', () {
       Uri link(String server) => Uri(
           scheme: 'bitewise',
           host: 'setup',
           queryParameters: {'server': server.trim(), 'key': 'abcdefgh12'});
-      for (final url in [...refused, ...taken]) {
-        expect(parseSetupLink(link(url)) == null,
-            serverAddressNotJustOrigin(url),
-            reason: url);
+      for (final url in refused) {
+        expect(parseSetupLink(link(url)), isNull, reason: url);
       }
+      // The link takes just the server's address: it also refuses a path
+      // or user:password@ the field takes.
+      expect(parseSetupLink(link('https://h.example/chopstats')), isNull);
+      expect(parseSetupLink(link('https://h.example')), isNotNull);
     });
   });
 }

@@ -104,24 +104,24 @@ bool serverAddressUnusable(String url) {
   return u == null || u.hasQuery || u.hasFragment;
 }
 
-/// Whether the address field refuses [url] (settings-2): it is set and is
-/// more than the server's address — scheme://host[:port], the setup link's
-/// rule (core/setup_link.dart: "origin only"; the app appends /api/…
-/// itself). A path such as '/api' (the docs' curl URL pasted, less or with
-/// its end) asked POST /api/api/analyze_photo, a 404 for every photo; a
-/// query, a fragment or an address that does not parse
-/// ([serverAddressUnusable]); or user:password@. A trailing '/' is fine:
-/// it is not saved. One saved before with a path is left alone and still
-/// sent to as typed, so nothing that works today stops working. One that
-/// names no host yet ('https://', on the way to another address) is the
-/// upload key field's case ([serverKeyShownAt]).
-bool serverAddressNotJustOrigin(String url) {
+/// Whether the address field refuses [url] (settings-2): it is set, and
+/// no request can be built on it ([serverAddressUnusable]: it does not
+/// parse, or carries a query or a fragment), or its path names the API
+/// ('/api', '/api/auth_check': the docs' curl URL pasted, less or with its
+/// end), which asked POST /api/api/analyze_photo, a 404 for every photo.
+/// The app appends /api/… itself. Any other path (a server behind a
+/// path-prefixed proxy) and user:password@ (basic auth, which dart:io
+/// sends) are taken, as they were: they worked, and the setup link's
+/// stricter "origin only" (core/setup_link.dart) is the owner's call for
+/// the field (review of the settings lane). A trailing '/' is fine: it is
+/// not saved. One saved before with a path is left alone and still sent to
+/// as typed. One that names no host yet ('https://', on the way to another
+/// address) is the upload key field's case ([serverKeyShownAt]).
+bool serverAddressFieldRefuses(String url) {
   final t = url.trim();
   if (t.isEmpty) return false;
   if (serverAddressUnusable(t)) return true;
-  final u = Uri.parse(t);
-  return u.path.replaceAll(RegExp(r'/+$'), '').isNotEmpty ||
-      u.userInfo.isNotEmpty;
+  return Uri.parse(t).pathSegments.any((s) => s.toLowerCase() == 'api');
 }
 
 /// What a request to [host] reports when its https certificate fails
