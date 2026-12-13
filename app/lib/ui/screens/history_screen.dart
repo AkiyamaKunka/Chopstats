@@ -2,6 +2,8 @@
 /// [today−29, today], days sorted descending, average over days WITH data).
 library;
 
+import 'dart:async' show Timer;
+
 import 'package:flutter/material.dart';
 
 import '../../core/coerce.dart' show addCalendarDays;
@@ -73,16 +75,50 @@ class HistoryScreenState extends State<HistoryScreen> {
   String? _error;
   Map<String, num> _perDay = const {};
 
+  /// The reload a second past the next local midnight ([_armDayRoll]).
+  Timer? _dayRoll;
+
   @override
   void initState() {
     super.initState();
     reload();
   }
 
+  @override
+  void dispose() {
+    _dayRoll?.cancel();
+    super.dispose();
+  }
+
   DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  /// History read its window only when it reloaded (a tab tap, a return to
+  /// the app while on History), so left open across midnight it kept the
+  /// old [today-29, today]: no row for the new day, the Today label on the
+  /// day before. Every reload arms one more, a second past the next LOCAL
+  /// midnight, the way Today does (today_screen.dart _armDayRoll): a
+  /// calendar step, as a DST day is 23 or 25 hours long, never sooner than
+  /// a second, and only while the app is in front (or its state is not
+  /// known yet). The shell reloads History, when it is the tab on screen,
+  /// at every return to the app (app.dart _reloadOnReturn), and at every
+  /// tab tap, which arm the roll again.
+  void _armDayRoll(DateTime now) {
+    _dayRoll?.cancel();
+    if (!mounted) return;
+    var wait =
+        addCalendarDays(now, 1).difference(now) + const Duration(seconds: 1);
+    if (wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
+    _dayRoll = Timer(wait, () {
+      if (!mounted) return;
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != null && state != AppLifecycleState.resumed) return;
+      reload();
+    });
+  }
 
   Future<void> reload() async {
     final now = _now();
+    _armDayRoll(now);
     try {
       // [today - (days - 1), today] by CALENDAR days. A Duration here
       // started the window a day late at 23:xx for four weeks from the day
