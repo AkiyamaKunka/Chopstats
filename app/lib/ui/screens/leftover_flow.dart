@@ -11,7 +11,12 @@
 /// If the photo's hash maps to a saved meal, the confirm step deletes
 /// that duplicate in the same breath as applying the deduction; if the
 /// watcher hasn't seen it yet, the hash is marked 'skipped' so it never
-/// will.
+/// will. The watcher may take the photo WHILE the confirm is open (the
+/// resume catch-up on the photo just taken; h1212 race-1), so its row is
+/// read again after Save: a meal logged from it since is named in the
+/// confirm shown again; a run still analyzing it loses the photo to the
+/// deduction, and drops its answer; and the 'skipped' mark is written
+/// with the deduction, in one write, under the flow's own reservation.
 ///
 /// Write safety (design R6a): the selected meal is held in the
 /// [MealInUseRegistry] from the moment it is picked, so the restaurant
@@ -197,6 +202,11 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     setState(() => _selected = null);
   }
 
+  /// Popped and still mounted for its exit transition: the user has
+  /// left, and a dialog shown from here lands over Today. Read only while
+  /// [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
+
   /// Synchronous re-entry guard: [_analyzing] drives the SPINNER and is
   /// cleared before the confirm dialog, so it cannot also police taps —
   /// two taps in the dialog-open gap stacked two estimates and applied an
@@ -273,7 +283,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       final reply = keepAlive == null
           ? await estimate()
           : await keepAlive.guard(estimate);
-      if (!mounted) return;
+      // Back stays live under the overlay: an answer for a screen the user
+      // has left is dropped, also one still mounted for its exit
+      // transition, whose dialogs came up over Today (h1212 race-2).
+      if (!mounted || _popped) return;
       if (reply == null) {
         // leftoverIntent gives no reason, but a call that used up the daily
         // quota armed the pause (Gemini): say that, not "from that photo",
@@ -335,33 +348,162 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     final services = widget.services;
     // The watcher-collision check: did this leftover photo already become
     // a meal of its own?
-    int? duplicateId;
-    num duplicateKcal = 0;
-    // The photo's existing ledger state decides what we may touch later.
-    final status = hash.isEmpty ? null : await services.dao.photoStatus(hash);
-    if (status != null) {
-      final dupId = status.mealId;
-      if (status.status == IngestionStatus.saved &&
-          dupId != null &&
-          dupId != meal.id) {
-        duplicateId = dupId;
-        // A generous window: a duplicate can be dated BEFORE the selected
-        // meal (clock/EXIF skew, near-midnight capture, an import), and a
-        // narrow lookup showed '0 kcal' while deleting a real meal
-        // (pressure-test find).
-        final now = DateTime.now();
-        final rows = await services.dao.mealsBetween(
-            isoDate(addCalendarDays(now, -30)), isoDate(now));
-        for (final m in rows) {
-          if (m.id == dupId) {
-            duplicateKcal = safeCal(m);
-            break;
-          }
-        }
+    var claim = await _claimOf(hash, meal.id, reserve: false);
+    int? duplicateId = claim.duplicateId;
+    num duplicateKcal =
+        duplicateId == null ? 0 : await _kcalOf(duplicateId);
+    // The dialog is the user's think time, and the automatic scan may
+    // take the same photo meanwhile (h1212 race-1). The photo's row is
+    // read again after Save, and the write goes by that read: a meal of
+    // its own logged from the photo since is named in the dialog shown
+    // again; a run analyzing it now loses it to the deduction.
+    while (true) {
+      if (!mounted || _popped) return;
+      if (!await _askToDeduct(meal, result, duplicateId, duplicateKcal) ||
+          !mounted) {
+        return;
+      }
+      claim = await _claimOf(hash, meal.id, reserve: true);
+      final logged = claim.duplicateId;
+      if (logged == null || logged == duplicateId) break;
+      duplicateId = logged;
+      duplicateKcal = await _kcalOf(logged);
+    }
+    if (claim.retaken) {
+      // Never happens but for a run that reserves the photo again in the
+      // instant between letting it go and taking it: nothing is written
+      // under a row the flow does not hold.
+      if (mounted) _snack(context.l10n.leftoverSaveFailed);
+      return;
+    }
+
+    // The meal may have been deleted during the model round-trip: a
+    // no-op UPDATE reported success and still burned the photo hash
+    // (pressure-test find). Nothing else is touched unless the deduction
+    // itself landed. Under the flow's own reservation the photo's
+    // 'skipped' row lands in the same write; a deduction that does not
+    // land gives the row back (_giveBack).
+    final stamp = claim.stamp;
+    var written = _Deduction.gone;
+    try {
+      written = await _writeDeduction(meal.id, reply,
+          hash: hash, appliedAt: appliedAt, ownerStamp: stamp);
+    } finally {
+      if (stamp != null && written != _Deduction.written) {
+        await _giveBack(hash, stamp, wasFailed: claim.wasFailed);
       }
     }
+    if (written != _Deduction.written) {
+      if (!mounted) return;
+      _snack(written == _Deduction.changed
+          ? context.l10n.leftoverConflict
+          : context.l10n.leftoverFailed);
+      return;
+    }
+    final dup = claim.duplicateId;
+    if (dup != null) {
+      // Removes the double-count AND tombstones the photo's ledger row so
+      // the backfill scan can never resurrect it (deleteMeal contract).
+      await services.dao.deleteMeal(dup);
+    }
     if (!mounted) return;
+    _snack(context.l10n.leftoverApplied);
+    // pop THIS route by name, never 'whatever is topmost'.
+    Navigator.of(context).pop(true);
+  }
 
+  /// What the photo's ledger row lets the deduction do ([_Claim]), read
+  /// now. A row that is saved, skipped or deleted is a verdict no
+  /// automatic run takes back, read as it is. A row the ledger never had,
+  /// one a run left 'failed' (an unsure automatic leftover verdict, whose
+  /// repair this flow is) and a 'processing' one may still change under
+  /// the flow; with [reserve] the flow takes such a photo for its own
+  /// write, as the pipeline does for its own. Marking an existing row
+  /// 'skipped' outright rewrote the SELECTED meal's own saved row
+  /// (severing meal_id) when the user re-picked its before-photo, and
+  /// turned the row of a meal the scan logged during the dialog into a
+  /// 'skipped' one with no meal (h1212 race-1).
+  ///
+  /// A 'processing' row is taken from the run that holds it: the scan, a
+  /// background run, or one iOS ended mid-analysis, whose row would hold
+  /// the photo for 20 to 30 min. Only a row still 'processing' is let go,
+  /// then reserved for the flow. The run's own writes then fail its
+  /// ownership stamp, and an automatic run drops its answer without a
+  /// word (PhotoPipeline._afterLost), so no meal is logged beside the
+  /// deduction. Left alone, the row was settled later by that run's
+  /// answer: a meal of its own counted beside the deduction (h1212
+  /// race-1). A deliberate run (the photo picked in the add flow, or
+  /// shared, at the same time) settles the answer it holds once more, as
+  /// it did before: a meal of its own, which picking the photo here
+  /// again removes.
+  Future<_Claim> _claimOf(String hash, int mealId,
+      {required bool reserve}) async {
+    if (hash.isEmpty) return const _Claim();
+    final dao = widget.services.dao;
+    final row = await dao.photoStatus(hash);
+    final status = row?.status;
+    final unsettled = status == null ||
+        status == IngestionStatus.failed ||
+        status == IngestionStatus.processing;
+    if (!unsettled || !reserve) return _Claim.of(row, mealId);
+    for (var round = 0; round < 2; round++) {
+      final held = await dao.reservePhotoHash(hash,
+          source: MealSource.appPhoto, reclaimDeliberate: true);
+      switch (held.kind) {
+        case PhotoReservation.reserved:
+          return _Claim(
+              stamp: held.stamp,
+              wasFailed: status == IngestionStatus.failed);
+        case PhotoReservation.claimed:
+          // The photo became a meal between the read and the reservation.
+          return _Claim.of(await dao.photoStatus(hash), mealId);
+        case PhotoReservation.inFlight:
+          // Another run's 'processing' row: let go (only while it is
+          // still 'processing'), then reserved on the next round.
+          await dao.releasePhotoHash(hash);
+      }
+    }
+    return const _Claim(retaken: true);
+  }
+
+  /// A meal's calories for the duplicate line. A generous window: a
+  /// duplicate can be dated BEFORE the selected meal (clock/EXIF skew,
+  /// near-midnight capture, an import), and a narrow lookup showed '0
+  /// kcal' while deleting a real meal (pressure-test find).
+  Future<num> _kcalOf(int mealId) async {
+    final now = DateTime.now();
+    final rows = await widget.services.dao
+        .mealsBetween(isoDate(addCalendarDays(now, -30)), isoDate(now));
+    for (final m in rows) {
+      if (m.id == mealId) return safeCal(m);
+    }
+    return 0;
+  }
+
+  /// The flow's reservation, given back when its deduction did not land:
+  /// a row a run left 'failed' is 'failed' again (Photo Coverage still
+  /// offers it), any other is released (one taken from a run that was
+  /// analyzing the photo too: the next scan offers it again). Never
+  /// throws: the deduction's own verdict is what the user is told, and a
+  /// reservation lost meanwhile is another run's row now.
+  Future<void> _giveBack(String hash, String stamp,
+      {required bool wasFailed}) async {
+    final dao = widget.services.dao;
+    try {
+      if (wasFailed) {
+        await dao.markPhotoHash(hash, IngestionStatus.failed,
+            ownerStamp: stamp);
+      } else {
+        await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      }
+    } catch (e) {
+      debugPrint('Leftovers: reservation not given back (${e.runtimeType})');
+    }
+  }
+
+  /// The "Deduct leftovers?" dialog: true only for Save.
+  Future<bool> _askToDeduct(Meal meal, LeftoverResult result,
+      int? duplicateId, num duplicateKcal) async {
     final base = leftoverBase(meal.analysis);
     final baseKcal = safeNumber(base['total_calories']).round();
     final newKcal = safeNumber(result.adjusted['total_calories']).round();
@@ -381,8 +523,8 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             const SizedBox(height: 8),
             unitText(
                 ctx.l10n,
-                ctx.l10n.leftoverResultLine(
-                    '$pct', '${baseKcal - newKcal}', '$newKcal'),
+                ctx.l10n.leftoverResultLine('$pct',
+                    formatKcal(baseKcal - newKcal), formatKcal(newKcal)),
                 key: const Key('leftoverResultLine')),
             if (result.note != null && result.note!.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -415,41 +557,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
         ],
       ),
     );
-    if (ok != true || !mounted) return;
-
-    // The meal may have been deleted during the model round-trip: a
-    // no-op UPDATE reported success and still burned the photo hash
-    // (pressure-test find). Nothing else is touched unless the deduction
-    // itself landed.
-    final written = await _writeDeduction(meal.id, reply,
-        hash: hash, appliedAt: appliedAt);
-    if (written != _Deduction.written) {
-      if (!mounted) return;
-      _snack(written == _Deduction.changed
-          ? context.l10n.leftoverConflict
-          : context.l10n.leftoverFailed);
-      return;
-    }
-    if (duplicateId != null) {
-      // Removes the double-count AND tombstones the photo's ledger row so
-      // the backfill scan can never resurrect it (deleteMeal contract).
-      await services.dao.deleteMeal(duplicateId);
-    } else if (hash.isNotEmpty &&
-        (status == null || status.status == IngestionStatus.failed)) {
-      // ONLY when the ledger has never seen this photo, or saw it fail.
-      // Marking an existing row 'skipped' rewrote the SELECTED meal's own
-      // saved row (severing meal_id) when the user re-picked its
-      // before-photo, and stomped a live 'processing' reservation out from
-      // under the watcher (pressure-test finds). A 'failed' row has
-      // neither: it is what an unsure automatic leftover verdict leaves
-      // behind, with "Use Leftovers" as the repair — left 'failed', Photo
-      // Coverage kept offering Retry on the photo just deducted.
-      await services.dao.markPhotoHash(hash, IngestionStatus.skipped);
-    }
-    if (!mounted) return;
-    _snack(context.l10n.leftoverApplied);
-    // pop THIS route by name, never 'whatever is topmost'.
-    Navigator.of(context).pop(true);
+    return ok == true;
   }
 
   /// One photo from the system picker, or null (cancelled, unreadable or
@@ -518,9 +626,13 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   /// exactly that text. A meal that changes between the read and the write
   /// gets one more re-based try; [_Deduction.changed] after a second miss,
   /// [_Deduction.gone] for a meal deleted meanwhile (or one the reply no
-  /// longer fits).
+  /// longer fits). With [ownerStamp] (the flow's reservation of the photo)
+  /// the photo's 'skipped' row is written in the same transaction, as the
+  /// pipeline settles an automatic leftover verdict.
   Future<_Deduction> _writeDeduction(int mealId, Map<String, dynamic> reply,
-      {required String hash, required String appliedAt}) async {
+      {required String hash,
+      required String appliedAt,
+      String? ownerStamp}) async {
     final dao = widget.services.dao;
     for (var attempt = 0; attempt < 2; attempt++) {
       final snap = await dao.mealSnapshot(mealId);
@@ -529,10 +641,12 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
       if (rebased == null) return _Deduction.gone;
       // corrected=1, as every deduction (spec §2.4).
-      if (await dao.updateMealAnalysisIfUnchanged(mealId,
-          expectedRaw: snap.rawAnalysis, analysis: rebased.adjusted)) {
-        return _Deduction.written;
-      }
+      final landed = ownerStamp == null
+          ? await dao.updateMealAnalysisIfUnchanged(mealId,
+              expectedRaw: snap.rawAnalysis, analysis: rebased.adjusted)
+          : await dao.applyLeftoverVerdict(hash, mealId, rebased.adjusted,
+              ownerStamp: ownerStamp, expectedRaw: snap.rawAnalysis);
+      if (landed) return _Deduction.written;
     }
     return _Deduction.changed;
   }
@@ -784,6 +898,41 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
 
 /// How [_LeftoverScreenState._writeDeduction] ended.
 enum _Deduction { written, gone, changed }
+
+/// What the leftover photo's ledger row lets the deduction do
+/// ([_LeftoverScreenState._claimOf]).
+class _Claim {
+  const _Claim(
+      {this.duplicateId,
+      this.stamp,
+      this.wasFailed = false,
+      this.retaken = false});
+
+  /// A row that is a verdict: [duplicateId] when the photo became a meal
+  /// of its own (not the selected one), which goes with the deduction;
+  /// otherwise the row is left as it is.
+  factory _Claim.of(
+          ({IngestionStatus status, int? mealId})? row, int selectedId) =>
+      row?.status == IngestionStatus.saved &&
+              row?.mealId != null &&
+              row?.mealId != selectedId
+          ? _Claim(duplicateId: row!.mealId)
+          : const _Claim();
+
+  /// The meal logged from the photo, removed with the deduction.
+  final int? duplicateId;
+
+  /// The flow's own reservation of the photo: its 'skipped' row is
+  /// written with the deduction, or the row is given back.
+  final String? stamp;
+
+  /// The row the reservation took was 'failed'.
+  final bool wasFailed;
+
+  /// Another run reserved the photo again each time the flow let it go:
+  /// nothing is deducted.
+  final bool retaken;
+}
 
 /// One meal-picker row: the description on its own line(s) at the FULL
 /// cell width, day · clock · calories on a quiet line below. Same cell

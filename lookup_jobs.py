@@ -16,8 +16,9 @@ polls /api/restaurant_lookup/status.
     analyzer's _CLI_LOCK. It never waits ON the lock: it polls it every
     POLL_SECONDS without blocking, so photos always come first; a photo,
     leftover or text request that arrives during a lookup pre-empts it
-    (claude_analyzer.preempt_lookup). A pre-empted job goes back to the
-    FRONT of the queue; the MAX_PREEMPTIONS-th pre-emption fails it.
+    (claude_analyzer._acquire_cli_for_foreground, through
+    _preempt_locked). A pre-empted job goes back to the FRONT of the
+    queue; the MAX_PREEMPTIONS-th pre-emption fails it.
   * Daily cap: CLAUDE_LOOKUP_DAILY_CAP (default 30) STARTED CLI runs per
     server-local day, counted in service_health.json under
     "restaurant_lookup" — counted when a run starts, whatever its outcome.

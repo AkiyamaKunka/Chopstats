@@ -119,7 +119,7 @@ def test_no_url_from_cli_is_a_clean_error(tmp_path):
     cli = make_fake_cli(tmp_path, behavior="no_url")
     started = claude_auth.start_session(cli, dict(os.environ))
     assert "error" in started
-    assert not claude_auth.session_active()
+    assert claude_auth._session is None
 
 
 def test_expired_session_refuses_completion(tmp_path, monkeypatch):
@@ -136,6 +136,40 @@ def test_whitespace_or_giant_codes_are_rejected_before_the_pty(tmp_path):
         claude_auth.start_session(cli, dict(os.environ))
         done = claude_auth.complete_session(bad, lambda t: None)
         assert "error" in done, repr(bad)
+
+
+@pytest.mark.parametrize("code", [
+    "good-code#state\ud83c",  # the first half of an emoji, cut there
+    "good-code\udc00#state",  # a lone second half
+])
+def test_a_code_holding_a_lone_surrogate_is_refused_and_its_cli_stopped(
+        tmp_path, monkeypatch, code):
+    """A code holding a lone surrogate (a JSON \\ud83c escape, which any
+    client with the upload key can send) could not be written to the PTY:
+    the strict UTF-8 encode raised UnicodeEncodeError, which the write's
+    OSError handler does not catch, and the endpoint answered a 500. The
+    session had already been taken for its one attempt and was never
+    killed: its setup-token process, its PTY and its private folder stayed
+    until the service restarted, where neither cancel, the reaper nor the
+    next start can see them (2026-12-12). It is refused now like any other
+    malformed code, and the session goes with it."""
+    cli = make_fake_cli(tmp_path)
+    spawned = _record_spawns(monkeypatch)
+    try:
+        assert claude_auth.start_session(cli, dict(os.environ)) == {
+            "url": FAKE_URL}
+        work_dir = claude_auth._session["work_dir"]
+        applied = []
+
+        done = claude_auth.complete_session(code, applied.append)
+
+        assert done == {"error": "that does not look like a valid code"}
+        assert applied == []
+        assert claude_auth._session is None
+        assert _exits(spawned[0]), "the refused session's CLI must stop"
+        assert not os.path.exists(work_dir)
+    finally:
+        _kill_leftovers(spawned)
 
 
 def test_apply_token_updates_env_file_and_process(tmp_path, monkeypatch):
@@ -410,6 +444,33 @@ def test_complete_without_start_is_a_clean_502(client):
     assert resp.get_json()["error"] == "complete_failed"
 
 
+def test_a_lone_surrogate_code_over_http_is_a_502_not_a_500(
+        client, monkeypatch, tmp_path):
+    """The wire form of the case above: a JSON body whose code ends in a
+    \\ud83c escape got a 500 and left the setup-token process running."""
+    cli = make_fake_cli(tmp_path)
+    monkeypatch.setattr(claude_analyzer, "_cli_path", lambda: cli)
+    spawned = _record_spawns(monkeypatch)
+    h = {"X-API-Key": "secret-key"}
+    try:
+        assert client.post("/api/claude_auth/start",
+                           headers=h).status_code == 200
+
+        resp = client.post("/api/claude_auth/complete", headers=h,
+                           data='{"code": "good-code#state\\ud83c"}',
+                           content_type="application/json")
+
+        assert resp.status_code == 502
+        assert resp.get_json() == {
+            "error": "complete_failed",
+            "reason": "that does not look like a valid code"}
+        assert _exits(spawned[0]), "the refused session's CLI must stop"
+        assert client.post("/api/claude_auth/cancel",
+                           headers=h).get_json()["cancelled"] is False
+    finally:
+        _kill_leftovers(spawned)
+
+
 def test_cancel_reports_whether_a_session_existed(
         client, monkeypatch, tmp_path):
     h = {"X-API-Key": "secret-key"}
@@ -438,12 +499,13 @@ def test_expired_sessions_are_reaped_not_just_reported(monkeypatch):
     })
     monkeypatch.setattr(claude_auth, "_kill_session",
                         lambda sess: killed.append(sess))
-    # monotonic() is far past started_at=0 in any real process.
-    assert claude_auth.session_active() is False
+    # monotonic() is far past started_at=0 in any real process. The poll
+    # loop's sweep (telegram_bot) is what reaps it.
+    assert claude_auth.reap_expired_session() is True
     assert killed, "the expired session must be KILLED, not just reported"
     assert claude_auth._session is None
 
-    # And the explicit sweep is idempotent.
+    # And the sweep is idempotent.
     killed.clear()
     assert claude_auth.reap_expired_session() is False
     assert killed == []
@@ -458,5 +520,77 @@ def test_a_live_session_is_never_reaped(monkeypatch):
     killed = []
     monkeypatch.setattr(claude_auth, "_kill_session",
                         lambda sess: killed.append(sess))
-    assert claude_auth.session_active() is True
+    assert claude_auth.reap_expired_session() is False
     assert killed == []
+    assert claude_auth._session is not None
+
+
+# ─── A URL or a token that arrives in two pieces (2026-12-12) ─────────
+#
+# The harvest reads the PTY in slices and looked for the URL and the token
+# in whatever had arrived when a slice ended. One written in two pieces
+# with the slice's end between them matched cut: the phone opened a cut
+# sign-in link, or a cut token went into os.environ and .env with
+# {"ok": true}, and every Claude analysis then failed on auth. Each piece
+# here comes PIECE_GAP seconds after the one before, longer than a slice,
+# so a slice always ends between them. The stand-ins enter raw mode before
+# they print anything: a code written before that would be flushed.
+
+PIECE_GAP = 1.3
+
+
+def make_piecewise_cli(tmp_path, url_pieces=(FAKE_URL + "\r\n",),
+                       token_pieces=(FAKE_TOKEN + "\r\n",), then="wait"):
+    """setup-token that writes its URL, then (after a code and Enter) its
+    token, each as [pieces] PIECE_GAP seconds apart. [then] is "wait"
+    (stays up, like a CLI still drawing) or "exit"."""
+    script = tmp_path / "piecewise_setup_token.py"
+    script.write_text(textwrap.dedent(f"""
+        import os, sys, time, tty
+        tty.setraw(0)
+        def pieces(parts):
+            for i, part in enumerate(parts):
+                if i:
+                    time.sleep({PIECE_GAP!r})
+                sys.stdout.write(part)
+                sys.stdout.flush()
+        pieces({list(url_pieces)!r})
+        while os.read(0, 1) not in (b"\\r", b""):
+            pass
+        pieces({list(token_pieces)!r})
+        if {then!r} == "wait":
+            time.sleep(60)
+    """))
+    wrapper = tmp_path / "piecewisecli"
+    wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n")
+    wrapper.chmod(0o755)
+    return str(wrapper)
+
+
+def test_a_url_written_in_two_pieces_is_published_whole(tmp_path):
+    cli = make_piecewise_cli(tmp_path, url_pieces=(
+        "Visit: " + FAKE_URL[:60], FAKE_URL[60:] + "\r\n"))
+    assert "oauth" in FAKE_URL[:60]  # the first piece alone looked like one
+    started = claude_auth.start_session(cli, dict(os.environ))
+    assert started == {"url": FAKE_URL}
+
+
+def test_a_token_written_in_two_pieces_is_applied_whole(tmp_path):
+    cli = make_piecewise_cli(tmp_path, token_pieces=(
+        "Success! Your token: " + FAKE_TOKEN[:40], FAKE_TOKEN[40:] + "\r\n"))
+    assert claude_auth.start_session(cli, dict(os.environ)) == {"url": FAKE_URL}
+    applied = []
+    done = claude_auth.complete_session("good-code#state", applied.append)
+    assert [len(t) for t in applied] == [len(FAKE_TOKEN)]
+    assert applied == [FAKE_TOKEN] and done == {"ok": True}
+
+
+def test_a_token_that_ends_the_output_is_applied_once_the_cli_exits(tmp_path):
+    """The CLI's exit ends its output: a token with nothing after it is
+    whole then, and is applied as before."""
+    cli = make_piecewise_cli(tmp_path, token_pieces=(
+        "Success! Your token: " + FAKE_TOKEN,), then="exit")
+    assert claude_auth.start_session(cli, dict(os.environ)) == {"url": FAKE_URL}
+    applied = []
+    done = claude_auth.complete_session("good-code#state", applied.append)
+    assert applied == [FAKE_TOKEN] and done == {"ok": True}

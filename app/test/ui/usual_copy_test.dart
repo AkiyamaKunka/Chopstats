@@ -62,7 +62,6 @@ const Map<String, Map<String, String>> _newKeys = {
   'usualLoggedSnack': {'name': 'String', 'kcal': 'String'},
   'usualLogFailed': {},
   'usualListFailed': {},
-  'usualMoreActions': {},
   'usualHide': {},
   'usualHiddenSnack': {},
   'usualHiddenRow': {'count': 'int'},
@@ -78,10 +77,16 @@ const Map<String, Map<String, String>> _newKeys = {
   // Added after review: what a screen reader says for the logged check
   // (U5).
   'usualLoggedLabel': {},
+  // Added by the a11y-2 lane: a row's ⋯ and a hidden meal's Show again
+  // name their meal (C33's rule); §6's usualMoreActions, the same 'More
+  // actions' on every row, went.
+  'usualMoreActionsNamed': {'name': 'String'},
+  'usualUnhideNamed': {'name': 'String'},
 };
 
-/// How many of [_newKeys] the spec's §6 lists; the rest came from review.
-const int _specKeys = 43;
+/// How many of [_newKeys] the spec's §6 lists (43, less usualMoreActions,
+/// gone since each row's ⋯ names its meal); the rest came from review.
+const int _specKeys = 42;
 
 /// The one changed key.
 const String _changed = 'clearPlacesBody';
@@ -127,7 +132,6 @@ final Map<String, String Function(AppLocalizations l)> _render = {
   'usualLoggedSnack': (l) => l.usualLoggedSnack('{name}', '{kcal}'),
   'usualLogFailed': (l) => l.usualLogFailed,
   'usualListFailed': (l) => l.usualListFailed,
-  'usualMoreActions': (l) => l.usualMoreActions,
   'usualHide': (l) => l.usualHide,
   'usualHiddenSnack': (l) => l.usualHiddenSnack,
   'usualHiddenRow': (l) => l.usualHiddenRow(7),
@@ -141,6 +145,8 @@ final Map<String, String Function(AppLocalizations l)> _render = {
       l.usualItemLineMacros('{name}', '{ai}', '{mine}'),
   'usualUsedSnackSame': (l) => l.usualUsedSnackSame,
   'usualLoggedLabel': (l) => l.usualLoggedLabel,
+  'usualMoreActionsNamed': (l) => l.usualMoreActionsNamed('{name}'),
+  'usualUnhideNamed': (l) => l.usualUnhideNamed('{name}'),
   _changed: (l) => l.clearPlacesBody,
   _changedOff: (l) => l.restaurantOffClearPlaces,
 };
@@ -230,6 +236,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
 /// editorItemFieldNamed, editorItemFieldNth), less the one it left unused
 /// (editorRemoveItemTooltip, the same 'Remove item' in every row); and the
+/// a11y-2 lane's 2 (2026-12-12): a My usual foods row's ⋯ and a hidden
+/// meal's Show again, named for their meal (usualMoreActionsNamed,
+/// usualUnhideNamed), less the one they replace (usualMoreActions, the same
+/// 'More actions' on every row); and the h1212 flows lane's 2 (2026-12-12):
+/// a dietary profile too long for the own server, said for a photo and as
+/// the scan's pause (errProfileTooLong, autoScanPausedProfile); and the
 /// settings lane's 11 (2026-12-12): the line under the own server's address
 /// for one the field refuses (serverAddressInvalidField), Connect Claude's
 /// failures in the app's language (connectUnreachable,
@@ -239,7 +251,7 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// key (diagFixServerAddress, diagServerKeyNotChecked); and the setup
 /// lane's 2 (2026-12-12): a saved upload key with a character no request
 /// can carry (errServerKeyUnsendable, reasonServerKeyUnsendable).
-const _keyCount = 1053;
+const _keyCount = 1056;
 
 Directory _appRoot() {
   var dir = Directory.current;
@@ -272,9 +284,9 @@ void main() {
   final zh = _arb('zh');
   final checked = [..._newKeys.keys, _changed, _changedOff];
 
-  test('the spec lists 43 new keys, review added 3, and each has a '
-      'generated getter', () {
-    expect(_newKeys, hasLength(_specKeys + 3));
+  test('the spec lists 43 new keys (one since gone), review added 5, and '
+      'each has a generated getter', () {
+    expect(_newKeys, hasLength(_specKeys + 5));
     expect(_render.keys.toSet(), {..._newKeys.keys, _changed, _changedOff});
   });
 

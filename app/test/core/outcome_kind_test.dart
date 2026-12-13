@@ -71,6 +71,12 @@ void main() {
         AnalysisErrorKind.serverError,
     'The server rejected this request (bad_model).':
         AnalysisErrorKind.serverRejected,
+    // ServerAnalyzer.tooLargeMessage: the own server's 413
+    // profile_too_large (r171 C22). It names "your server", which none of
+    // the server kinds above may take for theirs.
+    'Your dietary profile is too long for your server: shorten it in '
+            'Settings › Dietary Profile, then retry the photo.':
+        AnalysisErrorKind.profileTooLong,
     'Provider request failed: something odd': AnalysisErrorKind.unknown,
   };
 

@@ -1355,8 +1355,9 @@ void main() {
         out.error,
         'Your dietary profile is too long for your server: shorten it in '
         'Settings › Dietary Profile, then retry the photo.');
-    expect(classifyAnalysisError(out.error), AnalysisErrorKind.unknown,
-        reason: 'no kind whose words would point elsewhere');
+    expect(classifyAnalysisError(out.error), AnalysisErrorKind.profileTooLong,
+        reason: 'its own kind: the outcome line and the scan pause say to '
+            'shorten the profile, and nothing points elsewhere');
     // A 413 that names no code (a proxy's size limit) keeps the generic
     // line, as does a code the app does not know.
     for (final body in ['<html>too big</html>', '{"error":"image_too_large"}']) {
@@ -1387,10 +1388,14 @@ void main() {
     expect(out.retryable, isFalse);
     for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
       final line = outcomeSnackbar(l, notes.single);
-      expect(line, contains('dietary profile is too long'));
-      expect(line, contains('Settings › Dietary Profile'));
-      expect(line, isNot(contains('HTTP 413')));
+      // In the app's language (errProfileTooLong): the English line is
+      // ServerAnalyzer's own words, the Chinese one names 「设置 › 饮食偏好」.
+      expect(line, contains(l.errProfileTooLong), reason: l.localeName);
+      expect(line, isNot(contains('HTTP 413')), reason: l.localeName);
     }
+    expect(AppLocalizationsEn().errProfileTooLong,
+        contains('Settings › Dietary Profile'));
+    expect(AppLocalizationsZh().errProfileTooLong, contains('「设置 › 饮食偏好」'));
   });
 
   test('an undecodable NON-JPEG original is never uploaded (HEIC, 2026-09-30)',

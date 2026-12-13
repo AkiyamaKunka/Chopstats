@@ -125,8 +125,22 @@ class WorkmanagerScheduler implements BackgroundScheduler {
           frequency: frequency,
           inputData: inputData,
           existingWorkPolicy: existingWorkPolicy,
-          // Analyses need Gemini; an offline run can only read bytes for
-          // nothing (retryable-release keeps it harmless, but don't wake).
+          // A network the app may use: JobScheduler holds the job while
+          // the app's network is blocked (Data Saver or Background data
+          // off on mobile data, an always-on VPN that is down) or there is
+          // none, and starts it as one comes. Known limit (r2native-1,
+          // 2026-12-12, the owner's call): from Android 8 CONNECTED is
+          // also a VALIDATED network (JobScheduler's NETWORK_TYPE_ANY adds
+          // NET_CAPABILITY_VALIDATED; WorkManager's tracker wants
+          // isValidated), so a phone whose validation probe fails on every
+          // network (mainland China with no VPN, Google probe URLs) never
+          // runs it with the app closed. NetworkType.notRequired is no fix:
+          // it drops the blocked-network hold too, so every period would
+          // fail each new photo's sends and pause through their retries,
+          // and a usable network would wait a period more. The keep-alive
+          // job's way (KeepAliveRules.usesNetworkRequest: INTERNET without
+          // VALIDATED) needs a NetworkRequest, which this plugin cannot
+          // pass. iOS's BGAppRefresh request takes no constraints.
           constraints: Constraints(networkType: NetworkType.connected));
 
   @override
