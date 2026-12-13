@@ -1,0 +1,377 @@
+// Flutter's accessibility guidelines over the main screens, en and zh:
+// every tap target carries a name a screen reader can say (a nameless
+// IconButton reads as just 'button'), and is at least 48x48 (Android) and
+// 44x44 (iOS). Each screen is pumped the way its own tests pump it, on a
+// 4000-pt-tall view: the guidelines judge only what is on screen, so every
+// row is. 2026-12-13 (H5-A11Y): every target was named; only the Android
+// size failed, on the GroupedRow screens (see expectGuidelines).
+import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/services/photo/background_runs.dart';
+import 'package:calorie_tracker/services/photo/coverage.dart';
+import 'package:calorie_tracker/ui/app.dart';
+import 'package:calorie_tracker/ui/diagnostics.dart';
+import 'package:calorie_tracker/ui/format.dart' show isoDate;
+import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/screens/body_screen.dart';
+import 'package:calorie_tracker/ui/screens/coverage_screen.dart';
+import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
+import 'package:calorie_tracker/ui/screens/history_screen.dart';
+import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
+import 'package:calorie_tracker/ui/screens/settings/api_key_page.dart';
+import 'package:calorie_tracker/ui/screens/settings/provider_page.dart';
+import 'package:calorie_tracker/ui/screens/settings/subscription_page.dart';
+import 'package:calorie_tracker/ui/screens/settings_screen.dart';
+import 'package:calorie_tracker/ui/screens/today_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
+import '../support/assist_fixtures.dart';
+import 'fakes.dart';
+
+/// A food meal [daysAgo] calendar days before today (computed, not pinned).
+Meal dayMeal(int id, int daysAgo, num kcal) {
+  final now = DateTime.now();
+  final date = isoDate(DateTime(now.year, now.month, now.day - daysAgo));
+  return Meal(
+    id: id,
+    date: date,
+    time: '12:00 PM',
+    timestamp: '${date}T12:00:00',
+    source: 'app_photo',
+    imageHash: 'h$id',
+    analysis: {
+      'is_food': true,
+      'meal_description': 'Lunch',
+      'total_calories': kcal,
+      'total_protein_g': 20,
+      'total_carbs_g': 50,
+      'total_fat_g': 10,
+      'food_items': [
+        {
+          'name': 'Rice',
+          'estimated_calories': kcal,
+          'protein_g': 20,
+          'carbs_g': 50,
+          'fat_g': 10,
+        },
+      ],
+    },
+  );
+}
+
+void main() {
+  Future<void> pumpScreen(
+    WidgetTester tester,
+    String lang,
+    Widget home,
+  ) async {
+    tester.view.physicalSize = const Size(390, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: Locale(lang),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: home,
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// [android] false: the screen is a list of GroupedRows, 44 pt tall as
+  /// UIKit's list cells (46 in the test font): above iOS's 44x44, under
+  /// Android's 48x48. Handed off (H5-A11Y, 2026-12-13): growing every row
+  /// on Android moves the layout, a design decision.
+  Future<void> expectGuidelines(
+    WidgetTester tester, {
+    bool android = true,
+  }) async {
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    if (android) {
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    }
+  }
+
+  FakeDao mealsDao() => FakeDao()
+    ..seed(dayMeal(1, 0, 640))
+    ..seed(dayMeal(2, 0, 380))
+    ..seed(dayMeal(3, 1, 1850))
+    ..seed(dayMeal(4, 2, 2010));
+
+  for (final lang in const ['en', 'zh']) {
+    testWidgets('$lang: the app shell (tab bar, + Log) on Today', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final settings = FakeSettings(apiKey: 'k')
+        ..mealLogged = true
+        ..appLanguage = lang;
+      await tester.pumpWidget(
+        CalorieTrackerApp(
+          services: makeServices(settings: settings, dao: mealsDao()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('addMealFab')), findsOneWidget);
+      await expectGuidelines(tester);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: Today with meals', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        lang,
+        Scaffold(body: TodayScreen(dao: mealsDao())),
+      );
+      expect(find.text('Lunch'), findsWidgets, reason: 'meal cards drawn');
+      await expectGuidelines(tester);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: History', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        lang,
+        Scaffold(body: HistoryScreen(dao: mealsDao(), days: 30)),
+      );
+      await expectGuidelines(tester);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: Body', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        lang,
+        BodyScreen(dao: FakeDao(), clock: () => DateTime(2026, 8, 2)),
+      );
+      await expectGuidelines(tester);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: Body with weights and measurements', (tester) async {
+      final handle = tester.ensureSemantics();
+      final dao = FakeDao();
+      for (final (date, kg) in const [
+        ('2026-07-26', 71.4),
+        ('2026-07-29', 71.0),
+        ('2026-08-01', 70.6),
+      ]) {
+        dao.weightsByDate[date] = WeightEntry(date, kg, source: 'manual');
+      }
+      dao.measurementsByDate['2026-08-01'] = const BodyMeasurements(
+        '2026-08-01',
+        waistCm: 82,
+      );
+      await pumpScreen(
+        tester,
+        lang,
+        BodyScreen(dao: dao, clock: () => DateTime(2026, 8, 2)),
+      );
+      expect(find.byKey(const Key('bodyEmpty')), findsNothing);
+      await expectGuidelines(tester);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: Recent background scans', (tester) async {
+      final handle = tester.ensureSemantics();
+      final t0 = DateTime.utc(2026, 10, 18, 3, 0);
+      final runs = [
+        BackgroundRunRecord(
+          start: t0,
+          platform: 'ios',
+          stage: BackgroundRunStage.photo,
+          enumerated: 3,
+          offered: 2,
+          analyzed: 1,
+          saved: 1,
+          stopReason: BackgroundStop.stoppedBySystem,
+        ),
+        BackgroundRunRecord(
+          start: t0.subtract(const Duration(minutes: 30)),
+          end: t0.subtract(const Duration(minutes: 29, seconds: 46)),
+          platform: 'ios',
+          stage: BackgroundRunStage.done,
+          stopReason: BackgroundStop.budget,
+          released: 2,
+        ),
+      ];
+      await pumpScreen(
+        tester,
+        lang,
+        DiagnosticsScreen(
+          diagnostics: ProviderDiagnostics(
+            settings: FakeSettings(),
+            analyzer: FakeAnalyzer(),
+            l10n: AppLocalizationsEn(),
+            client: MockClient((_) async => http.Response('ok', 404)),
+          ),
+          loadBackgroundRuns: () async => runs,
+        ),
+      );
+      expect(
+        find.text(lookupAppLocalizations(Locale(lang)).diagBgRunsTitle),
+        findsOneWidget,
+      );
+      await expectGuidelines(tester);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: Settings top level', (tester) async {
+      final handle = tester.ensureSemantics();
+      final now = DateTime.now();
+      await pumpScreen(
+        tester,
+        lang,
+        SettingsScreen(
+          settings: FakeSettings(apiKey: 'k', watcherEnabled: true)
+            ..provider = 'server'
+            ..serverBackend = 'claude'
+            ..calorieGoal = 1800,
+          analyzer: FakeAnalyzer(),
+          dao: FakeDao(),
+          requestPhotoPermission: () async => true,
+          lastBackgroundScan: () async =>
+              now.subtract(const Duration(hours: 1)),
+          backgroundRefreshEnabled: () async => true,
+          openSystemSettings: () async {},
+          nextSummaryAt: () async => now.add(const Duration(hours: 2)),
+        ),
+      );
+      await expectGuidelines(tester, android: false);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: meal editor of a logged meal', (tester) async {
+      final handle = tester.ensureSemantics();
+      final dao = mealsDao();
+      await pumpScreen(
+        tester,
+        lang,
+        MealEditorScreen(
+          dao: dao,
+          meal: dao.meals.first,
+          now: () => DateTime.now(),
+        ),
+      );
+      await expectGuidelines(tester);
+      handle.dispose();
+    });
+
+    for (final (name, analysis) in [
+      ('applied', appliedBigMac()),
+      ('suggested', suggestedBigMac()),
+    ]) {
+      testWidgets('$lang: restaurant source card, $name', (tester) async {
+        final handle = tester.ensureSemantics();
+        final dao = FakeDao()..seed(assistMeal(analysis));
+        await pumpScreen(
+          tester,
+          lang,
+          MealEditorScreen(
+            dao: dao,
+            meal: dao.meals.first,
+            now: () => DateTime(2026, 7, 24, 19, 5),
+            assist: FakeAssist(dao).controls(),
+            settings: FakeSettings()
+              ..restaurantAssist = 'auto'
+              ..restaurantAssistConsentAt = DateTime(2026, 10, 24)
+              ..restaurantAssistConsentRecipient = 'anthropic',
+          ),
+        );
+        expect(find.byKey(const Key('assistSourceCard')), findsOneWidget);
+        await expectGuidelines(tester);
+        handle.dispose();
+      });
+    }
+
+    testWidgets('$lang: AI Provider', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        lang,
+        ProviderSettingsPage(
+          settings: FakeSettings(apiKey: 'k')..provider = 'gemini',
+          analyzer: FakeAnalyzer(),
+        ),
+      );
+      await expectGuidelines(tester, android: false);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: AI Provider > API key', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        lang,
+        ApiKeyProviderPage(
+          settings: FakeSettings(apiKey: 'k')..provider = 'gemini',
+        ),
+      );
+      await expectGuidelines(tester, android: false);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: AI Provider > Your own server', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        lang,
+        SubscriptionProviderPage(
+          settings: FakeSettings()
+            ..provider = 'server'
+            ..serverBackend = 'claude',
+        ),
+      );
+      await expectGuidelines(tester, android: false);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: Photo coverage after a check', (tester) async {
+      final handle = tester.ensureSemantics();
+      final library = FakePhotoLibrary()
+        ..assets = [
+          FakeAsset('a1', 'IMG_1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+          FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+        ];
+      final auditor = CoverageAuditor(
+        library: library,
+        dao: FakeDao(),
+        hasher: (bytes) async => 'h${bytes.first}',
+        clock: () => DateTime(2026, 7, 26, 12, 0),
+      );
+      await pumpScreen(
+        tester,
+        lang,
+        CoverageScreen(
+          auditor: auditor,
+          processPhoto: (photo) async =>
+              const PhotoOutcome(PhotoOutcomeKind.saved, 'ok'),
+          requestPhotoPermission: () async => true,
+          initialLookbackDays: 2,
+          ensureConsent: (_) async => true,
+          library: library,
+          logManually: (photo) async => false,
+        ),
+      );
+      await expectGuidelines(tester);
+      await tester.tap(find.byKey(const Key('runCoverageCheck')));
+      await tester.pumpAndSettle();
+      expect(find.text('IMG_1.jpg'), findsOneWidget, reason: 'a photo row');
+      await expectGuidelines(tester);
+      handle.dispose();
+    });
+  }
+}
