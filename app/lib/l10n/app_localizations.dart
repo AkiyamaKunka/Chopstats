@@ -222,11 +222,11 @@ abstract class AppLocalizations {
   /// **'Share today as an image'**
   String get shareDayTooltip;
 
-  /// No description provided for @shareDayFailed.
+  /// Today: snackbar when Share today as an image fails (drawing the image, saving it, or opening the share sheet); the button can be tapped again (the raw error goes to the debug log only).
   ///
   /// In en, this message translates to:
-  /// **'Could not build the image: {error}'**
-  String shareDayFailed(String error);
+  /// **'Couldn\'t share today as an image. Try again.'**
+  String get shareDayFailed;
 
   /// No description provided for @historyAverage.
   ///
@@ -3072,11 +3072,11 @@ abstract class AppLocalizations {
   /// **'Meta glasses'**
   String get captureMetaGlasses;
 
-  /// No description provided for @fixRequestFailed.
+  /// Fix a meal: note under the field when a request failed in a way the app did not expect, in practice a confirmed delete that could not be written. Other parts of the request may already be saved, so the note does not ask to send it again; the request stays in the field (only the error's type goes to the debug log, never its text).
   ///
   /// In en, this message translates to:
-  /// **'That request failed: {error}'**
-  String fixRequestFailed(String error);
+  /// **'That request failed.'**
+  String get fixRequestFailed;
 
   /// No description provided for @fixTitle.
   ///

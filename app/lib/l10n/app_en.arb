@@ -92,13 +92,9 @@
   "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.",
   "fabLog": "Log",
   "shareDayTooltip": "Share today as an image",
-  "shareDayFailed": "Could not build the image: {error}",
+  "shareDayFailed": "Couldn't share today as an image. Try again.",
   "@shareDayFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Today: snackbar when Share today as an image fails (drawing the image, saving it, or opening the share sheet); the button can be tapped again (the raw error goes to the debug log only)."
   },
   "historyAverage": "Average: ~{kcal} kcal / day",
   "@historyAverage": {
@@ -1520,13 +1516,9 @@
   "@captureMetaGlasses": {
     "description": "Badge on a meal (Today card and meal editor) whose photo was taken with Meta smart glasses (Ray-Ban/Oakley Meta) and imported by the Meta AI app. 'Meta' is the brand; keep it untranslated."
   },
-  "fixRequestFailed": "That request failed: {error}",
+  "fixRequestFailed": "That request failed.",
   "@fixRequestFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Fix a meal: note under the field when a request failed in a way the app did not expect, in practice a confirmed delete that could not be written. Other parts of the request may already be saved, so the note does not ask to send it again; the request stays in the field (only the error's type goes to the debug log, never its text)."
   },
   "fixTitle": "Fix a meal",
   "fixIntro": "Say what to change or delete — describe the meal however you like (\"the noodles\", \"breakfast\", \"the 600 kcal one\"), in any language. To move a meal to another day or time, tap it on Today or in History and change its date or time.",

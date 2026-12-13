@@ -94,9 +94,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareDayTooltip => 'Share today as an image';
 
   @override
-  String shareDayFailed(String error) {
-    return 'Could not build the image: $error';
-  }
+  String get shareDayFailed => 'Couldn\'t share today as an image. Try again.';
 
   @override
   String historyAverage(String kcal) {
@@ -1922,9 +1920,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get captureMetaGlasses => 'Meta glasses';
 
   @override
-  String fixRequestFailed(String error) {
-    return 'That request failed: $error';
-  }
+  String get fixRequestFailed => 'That request failed.';
 
   @override
   String get fixTitle => 'Fix a meal';
