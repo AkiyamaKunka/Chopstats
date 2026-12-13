@@ -196,8 +196,12 @@ void main() {
     final dao = dayDao((await tester.runAsync(_thumb))!);
 
     await shareDay(tester, dao, day1);
-    expect(find.textContaining('no sheet'), findsOneWidget,
+    expect(find.text("Couldn't share today as an image. Try again."),
+        findsOneWidget,
         reason: 'the failure is said');
+    expect(find.textContaining('no sheet'), findsNothing,
+        reason: 'in one translated sentence; the raw error is for the log '
+            '(L4)');
     expect(files(), isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

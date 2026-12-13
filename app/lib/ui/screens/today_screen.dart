@@ -438,9 +438,14 @@ class TodayScreenState extends State<TodayScreen>
       }
     } catch (e) {
       if (file != null) _deleteQuietly(file);
+      // The raw error is for the log; the snackbar says one translated
+      // sentence, as Day detail and Photo Coverage do (L4). Its text is
+      // English and technical: a read's statement and a meal's id, a
+      // file's path, the share sheet's own message.
+      debugPrint('Share day: failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.shareDayFailed('$e'))));
+            SnackBar(content: Text(context.l10n.shareDayFailed)));
       }
     } finally {
       if (mounted) setState(() => _sharing = false);

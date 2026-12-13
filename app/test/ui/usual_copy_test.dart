@@ -248,12 +248,15 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// connectServerAnswered, connectKeyRejected, connectCliMissing,
 /// connectExpired, connectCodeRejected, connectCertificateFailed,
 /// connectFailedReason), and Test AI provider's address fix and unchecked
-/// key (diagFixServerAddress, diagServerKeyNotChecked); and the privacy
-/// lane's 2 (2026-12-12, sweep C14 and its review): the OpenRouter
-/// consent's and the Restaurant nutrition sheet's lines that the model
-/// picked may take the data to a company in mainland China
+/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 latch
+/// lane's 2 (2026-12-12): an automatic scan stopped by an own-server
+/// address no request can be built on, said in Settings and in Recent
+/// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
+/// the privacy lane's 2 (2026-12-12, sweep C14 and its review): the
+/// OpenRouter consent's and the Restaurant nutrition sheet's lines that the
+/// model picked may take the data to a company in mainland China
 /// (aiConsentRelayChinaNote, restaurantConsentRelayChinaNote).
-const _keyCount = 1056;
+const _keyCount = 1058;
 
 Directory _appRoot() {
   var dir = Directory.current;

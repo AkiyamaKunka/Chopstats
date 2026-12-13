@@ -16,7 +16,8 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/contracts.dart';
-import '../../core/server_transport.dart' show serverAddressRefused;
+import '../../core/server_transport.dart'
+    show serverAddressRefused, serverAddressUnusable;
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/backup/backup_coordinator.dart';
 
@@ -902,12 +903,16 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   /// Why the automatic scan is latched, with its next try; null when not.
   /// Or that it does not run at all: the own server's address is not
-  /// https://, or its upload key was saved for another address, so nothing
-  /// is sent to it (AppSettings.canAutoAnalyze).
+  /// https://, or no request can be built on it (a query, a fragment, or
+  /// it does not parse), or its upload key was saved for another address,
+  /// so nothing is sent to it (AppSettings.canAutoAnalyze).
   String? _autoScanPausedText() {
     final s = widget.settings;
     if (s.provider == 'server' && serverAddressRefused(s.serverBaseUrl)) {
       return context.l10n.autoScanNeedsHttps;
+    }
+    if (s.provider == 'server' && serverAddressUnusable(s.serverBaseUrl)) {
+      return context.l10n.autoScanBadServerAddress;
     }
     if (serverKeyForOtherAddress(s)) {
       return context.l10n.autoScanServerKeyOtherHost;

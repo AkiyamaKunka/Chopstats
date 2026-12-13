@@ -250,6 +250,12 @@ class BodyScreenState extends State<BodyScreen> {
     final l = context.l10n;
     final imperial = _imperial;
     final empty = _weights.isEmpty && _measurements.isEmpty;
+    // The cards read rows on calendar days only (C17). A card with none is
+    // not drawn and leaves no gap; a row stored under other date text
+    // keeps its History row.
+    final hasWeightCard = _weights.any((w) => _onCalendarDay(w.date));
+    final hasMeasurementsCard =
+        _measurements.any((m) => _onCalendarDay(m.date));
     final now = _now;
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -302,14 +308,14 @@ class BodyScreenState extends State<BodyScreen> {
           )
         else ...[
           SliverList.list(children: [
-            if (_weights.isNotEmpty)
+            if (hasWeightCard)
               _WeightCard(weights: _weights, imperial: imperial, now: now),
-            if (_measurements.isNotEmpty)
+            if (hasMeasurementsCard)
               _MeasurementsCard(
                 measurements: _measurements,
                 imperial: imperial,
                 now: now,
-                top: _weights.isNotEmpty ? AppSpace.cardGap : 0,
+                top: hasWeightCard ? AppSpace.cardGap : 0,
               ),
           ]),
           // A row per day logged, all time: built as they near the screen.
@@ -329,8 +335,8 @@ class BodyScreenState extends State<BodyScreen> {
                   : -1;
               return i < 0 ? null : i;
             },
-            semanticIndexOffset: (_weights.isNotEmpty ? 1 : 0) +
-                (_measurements.isNotEmpty ? 1 : 0),
+            semanticIndexOffset: (hasWeightCard ? 1 : 0) +
+                (hasMeasurementsCard ? 1 : 0),
           ),
           const SliverToBoxAdapter(
               child: SizedBox(height: AppSpace.fabClearance)),
@@ -559,15 +565,41 @@ class _BodySheetHostState extends State<_BodySheetHost> {
 /// 72.4 where the page prints 72.3.
 double _asPrinted(double v) => double.parse(v.toStringAsFixed(1));
 
+/// Whether [date] is a calendar day in isoDate's own form, with a
+/// four-digit year: the cards read what the weight chart draws (C17). An
+/// import stores any date text. The parse must round-trip: DateTime takes
+/// '20261105' and rolls '2026-11-00' over to Oct 31, and '2026-11-1' does
+/// not parse at all. The shape comes first because DateTime also takes 5-
+/// and 6-digit years and isoDate prints them back: '20026-11-05' sorts
+/// before '2026-10-24' as text, and the cards' first and last are by text.
+bool _onCalendarDay(String date) {
+  if (!_isoDayShape.hasMatch(date)) return false;
+  final d = DateTime.tryParse('${date}T00:00:00Z');
+  return d != null && isoDate(d) == date;
+}
+
+final _isoDayShape = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
 class _WeightCard extends StatelessWidget {
   const _WeightCard(
       {required this.weights, required this.imperial, required this.now});
-  final List<WeightEntry> weights; // ascending
+
+  /// As stored, ascending by date text; the card reads only those on
+  /// calendar days (see build).
+  final List<WeightEntry> weights;
   final bool imperial;
   final DateTime now;
 
   @override
   Widget build(BuildContext context) {
+    // Calendar days only, for everything below (C17). Read as stored, an
+    // imported '2026-11-1' (after '2026-10-26' and before '2026-11-10' as
+    // text) was the headline and its date, the chip's earlier weigh-in, a
+    // chart date label beside a chart that skips it, or a second point
+    // whose chart box drew nothing. It keeps its History row.
+    final weights =
+        this.weights.where((w) => _onCalendarDay(w.date)).toList();
+    if (weights.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final colors = context.colors;
     final latest = weights.last;
@@ -780,7 +812,9 @@ class _MeasurementsCard extends StatelessWidget {
     required this.now,
     required this.top,
   });
-  final List<BodyMeasurements> measurements; // ascending
+  /// As stored, ascending by date text; the card reads only those on
+  /// calendar days (see build).
+  final List<BodyMeasurements> measurements;
   final bool imperial;
   final DateTime now;
 
@@ -789,6 +823,13 @@ class _MeasurementsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Calendar days only, as the weight card (C17). Read as stored, an
+    // imported '2026-11-1' (between '2026-10-26' and '2026-11-10' as text)
+    // was a girth's earlier value, flipping its delta, or its latest, and
+    // the footnote printed the stored text. It keeps its History row.
+    final measurements =
+        this.measurements.where((m) => _onCalendarDay(m.date)).toList();
+    if (measurements.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final l = context.l10n;
     final metrics = [
