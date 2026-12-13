@@ -547,8 +547,15 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // them and every card reads them as unnamed, so the line says so; the
     // old name would claim it was kept.
     final newDesc = _desc(sanitized);
-    final diff = newCal - oldCal;
-    final diffStr = diff > 0 ? '+$diff' : '$diff';
+    // The change to 0.1 kcal, a whole one bare: a total with a decimal
+    // (typed in Edit meal, or as the model answered it) printed the raw
+    // double difference, '(-32.39999999999998)' (h1213 r4math-2). The
+    // magnitude is rounded and the sign put back, so a tie goes to even
+    // either way, as telegram_bot.py's round() does.
+    final raw = newCal - oldCal;
+    final mag = _round1(raw.abs());
+    final diff = raw < 0 ? -mag : mag;
+    final diffStr = diff > 0 ? '+${_g(diff)}' : _g(diff);
     // Which day's row was rewritten. A correction has no confirmation step
     // (unlike delete, whose modal lists date and time), and over the
     // seven-day window the same dish recurs — without this line the owner

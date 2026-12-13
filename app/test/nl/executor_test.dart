@@ -440,6 +440,38 @@ void main() {
           '面条 → 烧鸭饭\n🔥 550 kcal → 780 kcal (+230)\n\n💬 改为烧鸭饭');
     });
 
+    // A total with a decimal (typed in Edit meal, or as a model answered
+    // it) made the change a raw double difference: '(-32.39999999999998)'
+    // (h1213 r4math-2). It is rounded to 0.1 kcal, half to even as
+    // telegram_bot.py's round() does, and a whole change prints bare.
+    test('the kcal change reads to 0.1 kcal, never float noise', () async {
+      Future<String> change(num from, num to) async {
+        final d = FakeDao();
+        final e = createExecutor(d, analyzer, settings) as DefaultNlExecutor;
+        d.seed('面条', from);
+        final replies = await e.executeParsed({
+          'intent': 'correction',
+          'meal_index': 0,
+          'analysis': {
+            'is_food': true,
+            'meal_description': '牛肉面',
+            'total_calories': to,
+          },
+        }, '那碗面其实是牛肉面', await d.recentMeals());
+        return replies.single.text;
+      }
+
+      expect(await change(612.4, 580),
+          contains('🔥 612.4 kcal → 580 kcal (-32.4)'));
+      expect(await change(452.5, 380.1),
+          contains('🔥 452.5 kcal → 380.1 kcal (-72.4)'));
+      expect(await change(100.25, 100), contains('(-0.2)'));
+      expect(await change(100, 100.25), contains('(+0.2)'));
+      expect(await change(33.3, 66.6), contains('(+33.3)'));
+      expect(await change(550.0, 300.0), contains('(-250)'));
+      expect(await change(100.04, 100), contains('(0)'));
+    });
+
     test('a corrected glasses meal keeps its capture block', () async {
       // analysis.capture comes from the photo's bytes (design G2a); the
       // chat model never sees it. Losing it would drop the Meta glasses

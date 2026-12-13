@@ -680,7 +680,9 @@ null; anything else null. (`test_nl_correction_hostile_index_never_crashes`,
    (`telegram_bot.py:4006-4016`, `test_correction_reply_escapes_hostile_meal_and_gemini_text`).
 6. Update by the snapshot row's DB id (`telegram_bot.py:4018-4021`); reply shows
    `old_desc → new_desc`, `old_cal kcal → new_cal kcal (±diff)` (diff formatted with an explicit
-   `+` when positive), plus the model's `reason` if present. All interpolations escaped.
+   `+` when positive, rounded to 0.1 kcal with its magnitude rounded half to even and the sign put
+   back, a whole number bare: `-32.4`, never `-32.39999999999998`; h1213 r4math-2), plus the
+   model's `reason` if present. All interpolations escaped.
    App addition: a `📅 {date} {time}` line under the headline names the rewritten row (snapshot
    row, computed before the write, locale clock) — corrections have no confirmation step (the
    Edit meal note, §9.0, is reviewed in the form before Save), so a

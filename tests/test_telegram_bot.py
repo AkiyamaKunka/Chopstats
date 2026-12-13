@@ -1702,6 +1702,36 @@ def test_nl_correction_without_description_keeps_the_stored_name(mock_db, monkey
     assert "→ <b></b>" not in reply
 
 
+@pytest.mark.parametrize("old,new,line", [
+    (612.4, 580, "🔥 612.4 kcal → 580 kcal (-32.4)"),
+    (452.5, 380.1, "🔥 452.5 kcal → 380.1 kcal (-72.4)"),
+    (100.25, 100, "(-0.2)"),
+    (100, 100.25, "(+0.2)"),
+    (33.3, 66.6, "(+33.3)"),
+    (550.0, 300.0, "(-250)"),
+    (100.04, 100, "(0)"),
+    (550, 780, "🔥 550 kcal → 780 kcal (+230)"),
+])
+def test_nl_correction_kcal_change_reads_to_a_tenth(mock_db, monkeypatch, old, new, line):
+    """A total with a decimal made the change a raw float difference:
+    '580 kcal (-32.39999999999998)' (h1213 r4math-2). It is rounded to 0.1
+    kcal, a whole change bare, as the app's executor says it."""
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    today = database.user_local_now().date().isoformat()
+    database.save_meal(CHAT, today, "12:00", datetime.now().isoformat(), "t", "hz", "f",
+                       {"is_food": True, "meal_description": "面条", "total_calories": old})
+    bot = FakeBot()
+    telegram_bot.handle_text_message(_intent_client({
+        "intent": "correction", "meal_index": 0,
+        "analysis": {"is_food": True, "meal_description": "牛肉面", "total_calories": new},
+    }), bot, CHAT, "那碗面其实是牛肉面")
+    reply = bot.sent[-1]["text"]
+    assert line in reply
+    assert "999999" not in reply and "000000" not in reply
+
+
 # ── Quota-pause resilience: all nine fitness commands are pure DB ──
 _FITNESS_COMMAND_CALLS = [
     ("/weight", lambda bot: telegram_bot._cmd_weight(bot, CHAT, [])),

@@ -4179,7 +4179,15 @@ def _nl_correction(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
     new_cal = safe_number(new_analysis.get("total_calories"), 0)
     old_desc = old_analysis.get("meal_description", "Unknown")
     new_desc = new_analysis.get("meal_description", old_desc)
-    diff = new_cal - old_cal
+    # The change to 0.1 kcal, a whole one bare: a total with a decimal
+    # printed the raw float difference, '(-32.39999999999998)' (h1213
+    # r4math-2). The magnitude is rounded and the sign put back, as the
+    # app's executor does (its round half to even matches only that way).
+    raw_diff = new_cal - old_cal
+    mag = round(abs(raw_diff), 1)
+    diff = -mag if raw_diff < 0 else mag
+    if isinstance(diff, float) and diff.is_integer():
+        diff = int(diff)
     diff_str = f"+{diff}" if diff > 0 else str(diff)
 
     # Update by the DB id from the snapshot Gemini indexed, so a meal
