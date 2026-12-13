@@ -635,15 +635,21 @@ void main() {
         expect(after.skippedNonFood.map((i) => i.assetId), isEmpty);
       });
 
-      test('the record is the row as it is now, not the prompt snapshot',
-          () async {
+      test('a second leftover photo applied while the request is out '
+          'stays, and the fix is not applied', () async {
         final snapshot = await dao.recentMeals(); // the prompt's view
-        // A second leftover photo is applied while the model call is out.
         final again = cut(dao.byId(id).analysis, 0.25, md5: 'h3');
         await dao.updateMealAnalysis(id, again);
-        await exec.executeParsed(fix(400), 'fix', snapshot);
-        final block = dao.byId(id).analysis['leftover'] as Map;
-        expect(block['leftover_photo_md5'], 'h3');
+        final replies = await exec.executeParsed(fix(400), 'fix', snapshot);
+        expect(replies.single.applied, isFalse);
+        expect(replies.single.text,
+            '❌ That meal changed while I was working on your fix, so I left '
+            'it as it is. Please send the fix again.');
+        final stored = dao.byId(id).analysis;
+        // The second cut starts from the whole meal: 800 × 0.75.
+        expect(stored['meal_description'], '牛肉面');
+        expect(stored['total_calories'], 600);
+        expect((stored['leftover'] as Map)['leftover_photo_md5'], 'h3');
       });
 
       test('a record holding a number JSON cannot carry does not stop the '
