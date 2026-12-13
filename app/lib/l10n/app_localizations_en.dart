@@ -4423,4 +4423,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String leftoverResultLineSame(String pct, String now) {
     return 'Eaten ~$pct% — no change, this meal stays at $now kcal.';
   }
+
+  @override
+  String get leftoverUpdateTitle => 'Update leftovers?';
+
+  @override
+  String get leftoverUpdated => 'Leftovers updated.';
+
+  @override
+  String get mealCardLeftoverUpdatedTitle => '🍽️ Leftovers updated';
+
+  @override
+  String get outcomeUndoLeftoverUpdateDone =>
+      'Update undone — the earlier meal is back as it was.';
 }

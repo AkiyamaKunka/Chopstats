@@ -4543,5 +4543,21 @@
         "type": "String"
       }
     }
+  },
+  "leftoverUpdateTitle": "Update leftovers?",
+  "@leftoverUpdateTitle": {
+    "description": "The Leftovers screen's confirm title when the photo puts calories back on a meal already cut (more eaten since) or changes nothing; leftoverResultTitle for a cut (h1212 r2reports-1)."
+  },
+  "leftoverUpdated": "Leftovers updated.",
+  "@leftoverUpdated": {
+    "description": "The Leftovers screen's snackbar after Save when the change written put calories back on a meal already cut or changed nothing; leftoverApplied for a cut."
+  },
+  "mealCardLeftoverUpdatedTitle": "🍽️ Leftovers updated",
+  "@mealCardLeftoverUpdatedTitle": {
+    "description": "A Logged meals card's title for a leftover photo of a meal already cut that put calories back or changed nothing (its body is outcomeLeftoverRiseSummary or outcomeLeftoverSameSummary); mealCardLeftoverTitle for a cut."
+  },
+  "outcomeUndoLeftoverUpdateDone": "Update undone — the earlier meal is back as it was.",
+  "@outcomeUndoLeftoverUpdateDone": {
+    "description": "The add flow's snackbar after the leftover undo (outcomeUndoLeftover) took back a leftover update that had put calories back or changed nothing, so the meal's total went down or stayed; outcomeUndoLeftoverDone when the undo put calories back."
   }
 }

@@ -1165,5 +1165,9 @@
   "outcomeLeftoverRiseSummary": "{name} —— 加 {delta} 千卡，现约 {total} 千卡",
   "outcomeLeftoverSameSummary": "{name} —— 没有变化，仍约 {total} 千卡",
   "leftoverResultLineRise": "吃了约 {pct}% — 这餐从 {was} 千卡改为 {now} 千卡。",
-  "leftoverResultLineSame": "吃了约 {pct}% — 没有变化，这餐仍是 {now} 千卡。"
+  "leftoverResultLineSame": "吃了约 {pct}% — 没有变化，这餐仍是 {now} 千卡。",
+  "leftoverUpdateTitle": "确认更新剩菜？",
+  "leftoverUpdated": "已更新剩菜。",
+  "mealCardLeftoverUpdatedTitle": "🍽️ 已更新剩菜",
+  "outcomeUndoLeftoverUpdateDone": "已撤销更新，之前那一餐已恢复原样。"
 }

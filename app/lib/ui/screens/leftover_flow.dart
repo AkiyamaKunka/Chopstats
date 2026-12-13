@@ -388,18 +388,18 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     // 'skipped' row lands in the same write; a deduction that does not
     // land gives the row back (_giveBack).
     final stamp = claim.stamp;
-    var written = _Deduction.gone;
+    _Written written = (kind: _Deduction.gone, changeKcal: 0);
     try {
       written = await _writeDeduction(meal.id, reply,
           hash: hash, appliedAt: appliedAt, ownerStamp: stamp);
     } finally {
-      if (stamp != null && written != _Deduction.written) {
+      if (stamp != null && written.kind != _Deduction.written) {
         await _giveBack(hash, stamp, wasFailed: claim.wasFailed);
       }
     }
-    if (written != _Deduction.written) {
+    if (written.kind != _Deduction.written) {
       if (!mounted) return;
-      _snack(written == _Deduction.changed
+      _snack(written.kind == _Deduction.changed
           ? context.l10n.leftoverConflict
           : context.l10n.leftoverFailed);
       return;
@@ -411,7 +411,12 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       await services.dao.deleteMeal(dup);
     }
     if (!mounted) return;
-    _snack(context.l10n.leftoverApplied);
+    // What the write did, re-based on the meal Save read: a later photo
+    // of a meal already cut can put calories back or change nothing, and
+    // was still called deducted (h1212 r2reports-1 review).
+    _snack(written.changeKcal > 0
+        ? context.l10n.leftoverApplied
+        : context.l10n.leftoverUpdated);
     // pop THIS route by name, never 'whatever is topmost'.
     Navigator.of(context).pop(true);
   }
@@ -535,7 +540,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   /// cut is re-based on its original, so a second photo can put calories
   /// back (more eaten since) or change nothing. "Deducting 150 kcal" was
   /// said under a ~665 kcal row for a meal that went up to 815 (h1212
-  /// r2reports-1).
+  /// r2reports-1). Its title asks "Update leftovers?" then.
   Future<bool> _askToDeduct(Meal meal, LeftoverResult result,
       int? duplicateId, num duplicateKcal) async {
     final shownKcal = safeNumber(meal.analysis['total_calories']).round();
@@ -545,7 +550,9 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => appAlertDialog(
-        title: Text(ctx.l10n.leftoverResultTitle),
+        title: Text(change > 0
+            ? ctx.l10n.leftoverResultTitle
+            : ctx.l10n.leftoverUpdateTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -668,27 +675,31 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   /// [_Deduction.gone] for a meal deleted meanwhile (or one the reply no
   /// longer fits). With [ownerStamp] (the flow's reservation of the photo)
   /// the photo's 'skipped' row is written in the same transaction, as the
-  /// pipeline settles an automatic leftover verdict.
-  Future<_Deduction> _writeDeduction(int mealId, Map<String, dynamic> reply,
+  /// pipeline settles an automatic leftover verdict. A write that landed
+  /// comes with its change to the meal it re-read
+  /// ([LeftoverResult.changeKcal]).
+  Future<_Written> _writeDeduction(int mealId, Map<String, dynamic> reply,
       {required String hash,
       required String appliedAt,
       String? ownerStamp}) async {
     final dao = widget.services.dao;
     for (var attempt = 0; attempt < 2; attempt++) {
       final snap = await dao.mealSnapshot(mealId);
-      if (snap == null) return _Deduction.gone;
+      if (snap == null) return (kind: _Deduction.gone, changeKcal: 0);
       final rebased = applyLeftover(snap.meal.analysis, reply,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
-      if (rebased == null) return _Deduction.gone;
+      if (rebased == null) return (kind: _Deduction.gone, changeKcal: 0);
       // corrected=1, as every deduction (spec §2.4).
       final landed = ownerStamp == null
           ? await dao.updateMealAnalysisIfUnchanged(mealId,
               expectedRaw: snap.rawAnalysis, analysis: rebased.adjusted)
           : await dao.applyLeftoverVerdict(hash, mealId, rebased.adjusted,
               ownerStamp: ownerStamp, expectedRaw: snap.rawAnalysis);
-      if (landed) return _Deduction.written;
+      if (landed) {
+        return (kind: _Deduction.written, changeKcal: rebased.changeKcal);
+      }
     }
-    return _Deduction.changed;
+    return (kind: _Deduction.changed, changeKcal: 0);
   }
 
   void _snack(String text) {
@@ -938,6 +949,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
 
 /// How [_LeftoverScreenState._writeDeduction] ended.
 enum _Deduction { written, gone, changed }
+
+/// [_LeftoverScreenState._writeDeduction]'s end, and for a write that
+/// landed its change to the meal (0 otherwise).
+typedef _Written = ({_Deduction kind, int changeKcal});
 
 /// What the leftover photo's ledger row lets the deduction do
 /// ([_LeftoverScreenState._claimOf]).

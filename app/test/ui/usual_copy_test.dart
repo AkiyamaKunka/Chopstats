@@ -232,13 +232,15 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (editorRemoveItemTooltip, the same 'Remove item' in every row); the
 /// h1212 flows lane's 2 (2026-12-12): a dietary profile too long for the
 /// own server, said for a photo and as the scan's pause (errProfileTooLong,
-/// autoScanPausedProfile); and the h1212 leftovers lane's 6 (2026-12-12):
+/// autoScanPausedProfile); and the h1212 leftovers lane's 10 (2026-12-12):
 /// a later photo of a meal already cut that put calories back or changed
 /// nothing, said by the add flow, the snackbar, a Logged meals card and
 /// the Leftovers screen (outcomeLeftoverUpdated, outcomeLeftoverUpdatedMsg,
 /// outcomeLeftoverRiseSummary, outcomeLeftoverSameSummary,
-/// leftoverResultLineRise, leftoverResultLineSame).
-const _keyCount = 1048;
+/// leftoverResultLineRise, leftoverResultLineSame, leftoverUpdateTitle,
+/// leftoverUpdated, mealCardLeftoverUpdatedTitle), and its undo
+/// (outcomeUndoLeftoverUpdateDone).
+const _keyCount = 1052;
 
 Directory _appRoot() {
   var dir = Directory.current;

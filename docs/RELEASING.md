@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1048 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1052 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -391,11 +391,13 @@ When merging #22 after this PR:
   number fields), the h1212 flows lane's 2 (`errProfileTooLong` and
   `autoScanPausedProfile`, a dietary profile too long for the own server
   said for a photo and as the scan's pause), the h1212 leftovers lane's
-  6 (`outcomeLeftoverUpdated`, `outcomeLeftoverUpdatedMsg`,
+  10 (`outcomeLeftoverUpdated`, `outcomeLeftoverUpdatedMsg`,
   `outcomeLeftoverRiseSummary`, `outcomeLeftoverSameSummary`,
-  `leftoverResultLineRise` and `leftoverResultLineSame`: a later photo
-  of a meal already cut that put calories back or changed nothing),
-  none shared;
+  `leftoverResultLineRise`, `leftoverResultLineSame`,
+  `leftoverUpdateTitle`, `leftoverUpdated`,
+  `mealCardLeftoverUpdatedTitle` and `outcomeUndoLeftoverUpdateDone`: a
+  later photo of a meal already cut that put calories back or changed
+  nothing, and its undo), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, and the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more). If

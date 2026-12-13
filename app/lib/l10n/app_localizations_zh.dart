@@ -3926,4 +3926,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String leftoverResultLineSame(String pct, String now) {
     return '吃了约 $pct% — 没有变化，这餐仍是 $now 千卡。';
   }
+
+  @override
+  String get leftoverUpdateTitle => '确认更新剩菜？';
+
+  @override
+  String get leftoverUpdated => '已更新剩菜。';
+
+  @override
+  String get mealCardLeftoverUpdatedTitle => '🍽️ 已更新剩菜';
+
+  @override
+  String get outcomeUndoLeftoverUpdateDone => '已撤销更新，之前那一餐已恢复原样。';
 }

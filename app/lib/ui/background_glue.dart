@@ -652,7 +652,12 @@ Future<bool> headlessBackfillWith({
         await showMealCard(
             o.kind == PhotoOutcomeKind.saved
                 ? l.mealCardAutoTitle
-                : l.mealCardLeftoverTitle,
+                // "Updated" for a later photo of a meal already cut that
+                // put calories back or changed nothing, as the body says
+                // (h1212 r2reports-1 review).
+                : isLeftoverCut(o)
+                    ? l.mealCardLeftoverTitle
+                    : l.mealCardLeftoverUpdatedTitle,
             mealCardBody(l, o),
             // The meal logged, or the one the leftovers were deducted
             // from: a tap on the card goes to it.

@@ -677,6 +677,118 @@ void main() {
       expect(AppLocalizationsZh().leftoverResultLineSame('50', '483'),
           '吃了约 50% — 没有变化，这餐仍是 483 千卡。');
     });
+
+    // h1212 r2reports-1 review: the line said "goes from 665 to 815"
+    // under "Deduct leftovers?", and Save said "Leftovers deducted.".
+    // The screen pushed over a page of its own, as Today pushes it, so
+    // the snackbar after Save shows on the page it goes back to.
+    Future<void> confirmPushed(WidgetTester tester,
+        {required Meal meal,
+        required Map<String, dynamic> second,
+        Locale? locale}) async {
+      dao.put(meal);
+      analyzer.nextLeftover = second;
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+              builder: (ctx) => Scaffold(
+                  body: TextButton(
+                      key: const Key('openLeftovers'),
+                      onPressed: () => Navigator.of(ctx).push(
+                          MaterialPageRoute<bool>(
+                              builder: (_) => LeftoverScreen(
+                                  services: makeServices(
+                                      dao: dao,
+                                      analyzer: analyzer,
+                                      picker: picker)))),
+                      child: const Text('open'))))));
+      await tester.tap(find.byKey(const Key('openLeftovers')));
+      await tester.pumpAndSettle();
+      await runToConfirm(tester);
+    }
+
+    for (final (what, first, second, title, said, total) in [
+      (
+        'more eaten since',
+        reply(1.0, 0.0),
+        reply(0.5, 0.0),
+        'Update leftovers?',
+        'Leftovers updated.',
+        815,
+      ),
+      (
+        'the same remains again',
+        <String, dynamic>{'leftover_fraction': 0.5},
+        <String, dynamic>{'leftover_fraction': 0.5, 'same_meal': true},
+        'Update leftovers?',
+        'Leftovers updated.',
+        483,
+      ),
+      (
+        'less left than the first photo said',
+        <String, dynamic>{'leftover_fraction': 0.1},
+        <String, dynamic>{'leftover_fraction': 0.5, 'same_meal': true},
+        'Deduct leftovers?',
+        'Leftovers deducted.',
+        483,
+      ),
+    ]) {
+      testWidgets('$what: the dialog asks "$title" and Save says "$said"',
+          (tester) async {
+        await confirmPushed(tester, meal: cutMeal(first), second: second);
+        expect(find.text(title), findsOneWidget);
+        await tester.tap(find.byKey(const Key('leftoverConfirm')));
+        await tester.pumpAndSettle();
+        expect(dao.byId(1).analysis['total_calories'], total);
+        expect(find.byType(LeftoverScreen), findsNothing);
+        expect(find.text(said), findsOneWidget);
+        expect(
+            find.text(said == 'Leftovers updated.'
+                ? 'Leftovers deducted.'
+                : 'Leftovers updated.'),
+            findsNothing);
+      });
+    }
+
+    testWidgets('zh: asked and said as an update', (tester) async {
+      await confirmPushed(tester,
+          meal: cutMeal(reply(1.0, 0.0)),
+          second: reply(0.5, 0.0),
+          locale: const Locale('zh'));
+      expect(find.text('确认更新剩菜？'), findsOneWidget);
+      expect(find.text('确认扣除剩菜？'), findsNothing);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('已更新剩菜。'), findsOneWidget);
+      expect(find.text('已扣除剩菜。'), findsNothing);
+    });
+
+    // Save re-reads the meal and writes the reply re-based on it: the
+    // snackbar says what that write did, not what the dialog showed.
+    testWidgets('the snackbar goes by the change Save wrote: a meal cut '
+        'further meanwhile goes back up', (tester) async {
+      await confirmPushed(tester,
+          meal: _meal(1, '12:30', 965, hash: 'orig-hash'),
+          second: {'leftover_fraction': 0.5, 'same_meal': true});
+      expect(find.text('Deduct leftovers?'), findsOneWidget);
+      expect(
+          text(tester, find.byKey(const Key('leftoverResultLine'))),
+          'Eaten ~50% — deducting 482 kcal, this meal is now 483 kcal.');
+      // Another photo of the tray cuts it to 96 while the dialog is up.
+      await dao.updateMealAnalysis(
+          1, cutMeal({'leftover_fraction': 0.9}).analysis);
+      expect(dao.byId(1).analysis['total_calories'], 96);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.byId(1).analysis['total_calories'], 483);
+      expect(find.text('Leftovers updated.'), findsOneWidget);
+      expect(find.text('Leftovers deducted.'), findsNothing);
+    });
   });
 
   group('screen reader: the meal-picker rows', () {

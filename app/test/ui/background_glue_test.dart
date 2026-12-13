@@ -3016,6 +3016,74 @@ void main() {
       });
     }
 
+    // h1212 r2reports-1 review: a later photo of a meal already cut that
+    // put calories back, or changed nothing, posted "Leftovers deducted"
+    // over a "+150 kcal" body.
+    for (final (lang, cut, updated, up, same) in const [
+      (
+        'en',
+        '🍽️ Leftovers deducted',
+        '🍽️ Leftovers updated',
+        'Tray — +150 kcal, now ~815 kcal',
+        'Tray — no change, still ~665 kcal',
+      ),
+      (
+        'zh',
+        '🍽️ 已扣除剩菜',
+        '🍽️ 已更新剩菜',
+        'Tray —— 加 150 千卡，现约 815 千卡',
+        'Tray —— 没有变化，仍约 665 千卡',
+      ),
+    ]) {
+      test('[$lang] a leftover update is titled as an update, a cut as a '
+          'deduction', () async {
+        final settings = await settingsWith(key: 'k');
+        await settings.setAppLanguage(lang);
+        final intake = EmittingIntake()
+          ..batch = [photo(1), photo(2), photo(3)];
+        final cards = <(String, String)>[];
+        await headlessBackfillWith(
+          settings: settings,
+          prefs: prefs,
+          intake: intake,
+          pipeline: () async => _ScriptedPipeline([
+            const PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+                'Leftovers updated: Tray — +150 kcal, now ~815 kcal',
+                detail: 'Tray — +150 kcal, now ~815 kcal',
+                mealName: 'Tray',
+                kcal: '815',
+                deductedKcal: -150,
+                mealId: 7,
+                mealDate: '2026-10-12',
+                previousAnalysis: {'is_food': true}),
+            const PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+                'Leftovers updated: Tray — no change, still ~665 kcal',
+                detail: 'Tray — no change, still ~665 kcal',
+                mealName: 'Tray',
+                kcal: '665',
+                deductedKcal: 0,
+                mealId: 7,
+                mealDate: '2026-10-12',
+                previousAnalysis: {'is_food': true}),
+            const PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+                'Leftovers deducted: Tray — −300 kcal, now ~665 kcal',
+                detail: 'Tray — −300 kcal, now ~665 kcal',
+                mealName: 'Tray',
+                kcal: '665',
+                deductedKcal: 300,
+                mealId: 7,
+                mealDate: '2026-10-12',
+                previousAnalysis: {'is_food': true}),
+          ]),
+          showMealCard: (title, body, {payload}) async =>
+              cards.add((title, body)),
+        );
+        expect(cards.map((c) => c.$1), [updated, updated, cut]);
+        expect(cards[0].$2, up);
+        expect(cards[1].$2, same);
+      });
+    }
+
     // View-after-share lane: a tap on a Logged meals card goes to its meal
     // on both phones (ui/meal_reveal.dart), which the card names.
     test('each meal card names its meal, a leftover card the meal it cut',
