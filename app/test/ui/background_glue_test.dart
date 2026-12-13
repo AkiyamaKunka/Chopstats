@@ -3011,6 +3011,75 @@ void main() {
       expect(settings.isAnalysisBlocked, isFalse);
     });
 
+    // h4 r4scan-3: a pause the open app armed while the run went on (the
+    // overlap is expected on Android) was said there, in its snackbar; the
+    // run's card said it again, and its record read 'paused' for a run
+    // that had handled every photo before the pause.
+    group('a pause the open app armed during the run', () {
+      const network = AnalysisOutcome(
+          error: 'Error contacting the provider (network or service issue).',
+          retryable: true,
+          wall: Duration.zero);
+
+      Future<({List<(String, String)> cards, String? stop, int calls})> runWith(
+          List<IntakePhoto> batch) async {
+        final settings = await settingsWith(key: 'k');
+        final store = await SharedPreferences.getInstance();
+        // The open app's engine: its own AppSettings over the same store.
+        final app = await AppSettings.load(
+            prefs: store,
+            keyStore: MemoryKeyStore()..data['gemini_api_key'] = 'k');
+        final cards = <(String, String)>[];
+        var calls = 0;
+        final analyzer = FakeAnalyzer()
+          ..nextPhotoOutcome = network
+          // Meanwhile the app's own scan got 'key rejected' and armed the
+          // pause (and showed its snackbar).
+          ..onAnalyze = () async {
+            calls++;
+            await app.blockAutomaticAnalysis('rejectedKey',
+                revision: app.credentialRevision);
+          };
+        final recorder = BackgroundRunRecorder(store, platform: 'android');
+        await recorder.begin();
+        await headlessBackfillWith(
+          settings: settings,
+          prefs: store,
+          intake: EmittingIntake()..batch = batch,
+          pipeline: () async => PhotoPipeline(
+              dao: FakeDao(),
+              analyzer: analyzer,
+              latch: autoScanLatchFor(settings)),
+          showMealCard: (t, b, {payload}) async => cards.add((t, b)),
+          recorder: recorder,
+          clock: () => DateTime(2026, 7, 24, 5, 0),
+        );
+        expect(app.analysisBlockedKind, 'rejectedKey');
+        expect(settings.analysisBlockedKind, 'rejectedKey',
+            reason: 'the run reads it from disk at its end');
+        return (
+          cards: cards,
+          stop: recorder.current?.stopReason,
+          calls: calls
+        );
+      }
+
+      test('no card, and a run that handled every photo is recorded done',
+          () async {
+        final r = await runWith([photo(1)]);
+        expect(r.cards, isEmpty, reason: 'this run armed nothing');
+        expect(r.stop, BackgroundStop.done);
+      });
+
+      test('no card either when it held back a photo of the run, which is '
+          'then recorded paused', () async {
+        final r = await runWith([photo(1), photo(2)]);
+        expect(r.calls, 1, reason: 'photo 2 was let go for the pause');
+        expect(r.cards, isEmpty);
+        expect(r.stop, BackgroundStop.paused);
+      });
+    });
+
     test('does nothing while a blocked region latched the scan', () async {
       final settings = await settingsWith(key: 'k');
       await settings.blockAutomaticAnalysis('regionBlocked');

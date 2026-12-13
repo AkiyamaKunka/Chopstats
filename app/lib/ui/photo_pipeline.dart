@@ -624,6 +624,20 @@ class PhotoPipeline {
   /// Set by [abandon]: nothing more is uploaded, settled or saved.
   bool _abandoned = false;
 
+  /// Whether this pipeline's own arm began an automatic-scan pause since
+  /// it was built (the latch held no pause of that kind before it).
+  /// The background run posts its paused card for such a pause alone: one
+  /// the open app armed during the run was said there, in its snackbar
+  /// (ui/background_glue.dart headlessBackfillWith, h4 r4scan-3).
+  bool get armedPause => _armedPause;
+  bool _armedPause = false;
+
+  /// Whether the latch held back an automatic photo of this pipeline
+  /// (released before it was hashed) since it was built: the background
+  /// run then records it was paused, whichever engine armed the pause.
+  bool get heldByPause => _heldByPause;
+  bool _heldByPause = false;
+
   // FIFO tail: bound-stream photos process ONE at a time. A backfill batch
   // fired concurrently self-inflicts Gemini RPM 429s (free tier) and piles
   // write contention onto the ledger; the server processed sequentially too.
@@ -1328,6 +1342,7 @@ class PhotoPipeline {
       }
       final latched = gate?.blockedKind();
       if (latched != null) {
+        _heldByPause = true;
         return PhotoOutcome(PhotoOutcomeKind.failed, _latchedMessage,
             retryable: true, errorKind: latched, detail: _latchedMessage);
       }
@@ -1656,7 +1671,9 @@ class PhotoPipeline {
     try {
       await gate.block(kind, revision);
       final holds = gate.blockedKind() == kind;
-      return (holds: holds, began: holds && before != kind);
+      final began = holds && before != kind;
+      if (began) _armedPause = true;
+      return (holds: holds, began: began);
     } catch (_) {
       return nothing;
     }

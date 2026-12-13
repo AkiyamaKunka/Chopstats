@@ -618,9 +618,10 @@ Future<bool> headlessBackfillWith({
   // The pipeline (and its database handle) is built ONLY past the guards:
   // most runs guard out or find nothing, and every needless cross-isolate
   // open is a shot at the shared-handle transaction races.
+  final run = await pipeline();
   final drain = await drainBackfill(
     intake,
-    await pipeline(),
+    run,
     since: since?.subtract(backgroundScanOverlap),
     deadline: budget == null ? null : (startedAt ?? scanStart).add(budget),
     finishBy: finishBy,
@@ -692,14 +693,18 @@ Future<bool> headlessBackfillWith({
   // just the newest; the ledger absorbs them without a model call.
   if (drain.frontier != null) await checkpoint(drain.frontier!);
   await recorder?.releasedUnprocessed(drain.deadlineReleases);
-  // This run ARMED the automatic-scan pause (it started unpaused — see the
-  // guard above): the background has no snackbar, and without a word the
-  // scan just stops for up to a day. One notice per arm: every later run
-  // is guarded out above until the pause lifts. Re-read from disk first:
-  // a key edited in the foreground during this run has already lifted the
-  // pause there, and a notice about it would be stale.
+  // A pause this run's own arm began (it started unpaused — see the guard
+  // above): the background has no snackbar, and without a word the scan
+  // just stops for up to a day. One notice per arm: every later run is
+  // guarded out above until the pause lifts. Only for an arm this run
+  // made ([PhotoPipeline.armedPause]): a pause the open app armed while
+  // this run went on was said there, in its snackbar, and a card on top
+  // announced it twice (h4 r4scan-3). Re-read from disk first: a key
+  // edited in the foreground during this run has already lifted the pause
+  // there, and a notice about it would be stale.
   await settings.reloadAnalysisBlock();
-  final pausedUntil = settings.analysisBlockedUntil;
+  final blockedUntil = settings.analysisBlockedUntil;
+  final pausedUntil = run.armedPause ? blockedUntil : null;
   if (pausedUntil != null) {
     final l = localizationsFor(settings.appLanguage);
     final line = autoScanPausedLine(l,
@@ -715,8 +720,12 @@ Future<bool> headlessBackfillWith({
   }
   if (recorder != null) {
     await recorder.finish(
+        // Paused: the pause holds and touched this run, armed by it or
+        // holding back one of its photos. One the open app armed after
+        // this run's photos were all handled left a finished run.
         await _stopReason(drain,
-            pausedNow: pausedUntil != null,
+            pausedNow: blockedUntil != null &&
+                (run.armedPause || run.heldByPause),
             listedNothing: recorder.current?.enumerated == 0,
             photoAccess: photoAccess),
         watermarkAfter:
