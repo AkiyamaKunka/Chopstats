@@ -54,6 +54,12 @@ abstract final class BackgroundStop {
   /// The own server's address is not https://: the app sends it nothing,
   /// so the scan did not run (AppSettings.autoAnalysisNeedsHttps).
   static const needsHttps = 'needs_https';
+
+  /// The own server's address is one no request can be built on (a query,
+  /// a fragment, or it does not parse): the app sends it nothing, so the
+  /// scan did not run (AppSettings.autoAnalysisBadAddress). It used to be
+  /// recorded as [paused].
+  static const badAddress = 'bad_address';
   static const watcherOff = 'watcher_off';
   static const noPermission = 'no_permission';
 
@@ -379,6 +385,7 @@ const _guardStops = {
   BackgroundStop.watcherOff,
   BackgroundStop.noKey,
   BackgroundStop.needsHttps,
+  BackgroundStop.badAddress,
   BackgroundStop.paused,
   BackgroundStop.noPermission,
   BackgroundStop.noConsent,

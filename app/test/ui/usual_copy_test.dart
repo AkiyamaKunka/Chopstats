@@ -248,16 +248,19 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// connectServerAnswered, connectKeyRejected, connectCliMissing,
 /// connectExpired, connectCodeRejected, connectCertificateFailed,
 /// connectFailedReason), and Test AI provider's address fix and unchecked
-/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212
-/// address lane's 9 (2026-12-12): the own server's failed handshake, a
-/// certificate that fails verification or an answer that is not https, said
-/// for a photo in full and as a short reason (errServerCertificate,
-/// errServerNotHttps, reasonServerCertificate, reasonServerNotHttps), a
-/// saved address no request can be built on as a short reason
-/// (reasonBadServerAddress), and Test AI provider's certificate and not-
-/// https lines and their fixes (diagServerCertificate,
+/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 latch
+/// lane's 2 (2026-12-12): an automatic scan stopped by an own-server
+/// address no request can be built on, said in Settings and in Recent
+/// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
+/// the h1212 address lane's 9 (2026-12-12): the own server's failed
+/// handshake, a certificate that fails verification or an answer that is
+/// not https, said for a photo in full and as a short reason
+/// (errServerCertificate, errServerNotHttps, reasonServerCertificate,
+/// reasonServerNotHttps), a saved address no request can be built on as a
+/// short reason (reasonBadServerAddress), and Test AI provider's
+/// certificate and not-https lines and their fixes (diagServerCertificate,
 /// diagFixServerCertificate, diagServerNotHttps, diagFixServerNotHttps).
-const _keyCount = 1063;
+const _keyCount = 1065;
 
 Directory _appRoot() {
   var dir = Directory.current;

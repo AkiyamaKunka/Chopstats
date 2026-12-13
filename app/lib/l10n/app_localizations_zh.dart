@@ -88,9 +88,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shareDayTooltip => '把今天分享为图片';
 
   @override
-  String shareDayFailed(String error) {
-    return '生成图片失败：$error';
-  }
+  String get shareDayFailed => '没能把今天分享为图片，请再试一次。';
 
   @override
   String historyAverage(String kcal) {
@@ -1771,9 +1769,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get captureMetaGlasses => 'Meta 眼镜';
 
   @override
-  String fixRequestFailed(String error) {
-    return '请求失败：$error';
-  }
+  String get fixRequestFailed => '这个请求失败了。';
 
   @override
   String get fixTitle => '修改某餐';
@@ -3941,6 +3937,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String usualUnhideNamed(String name) {
     return '重新显示「$name」';
   }
+
+  @override
+  String get autoScanBadServerAddress =>
+      '自动记录没有运行：你的服务器地址不是有效的网址，筷拍不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」只填写服务器地址，例如 https://your.server。';
+
+  @override
+  String get diagBgStopBadAddress => '没有运行：服务器地址不是有效的网址。';
 
   @override
   String get errServerCertificate =>

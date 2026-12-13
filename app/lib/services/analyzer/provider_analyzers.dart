@@ -1,13 +1,14 @@
 /// OpenAI + Anthropic vision backends behind the same [AnalyzerService]
 /// seam as Gemini, plus the per-call delegating switch.
 ///
-/// Design: GeminiAnalyzer is spec-pinned and untouched; these mirror its
-/// behavioral contract (normalize → prompt(+dietary) → bounded retries on
-/// transient classes → parseAiJson → coerceIsFood; validateKey = 1-token
-/// real generation where quota-class responses count as ACCEPTED because
-/// they prove the key authenticated). The shared prompts from shared/ are
-/// provider-agnostic text, so server↔app parity is unaffected — the golden
-/// vectors guard everything downstream of the model reply.
+/// Design: these mirror GeminiAnalyzer's spec-pinned behavioral contract
+/// (normalize → prompt(+dietary) → bounded retries on transient classes;
+/// validateKey = 1-token real generation where quota-class responses count
+/// as ACCEPTED because they prove the key authenticated), and both read
+/// the model's reply through model_reply.dart (parseAiJson → coerceIsFood,
+/// the text-intent and leftover shapes). The shared prompts from shared/
+/// are provider-agnostic text, so server↔app parity is unaffected — the
+/// golden vectors guard everything downstream of the model reply.
 library;
 
 import 'dart:async';
@@ -18,7 +19,6 @@ import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:http/http.dart' as http;
 
 import '../../core/ai_consent.dart' show aiConsentRoute;
-import '../../core/coerce.dart';
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
@@ -54,6 +54,7 @@ import '../assist/clients/lookup_cost.dart' show LookupBudget;
 import '../assist/clients/server_lookup_client.dart';
 import '../settings/app_settings.dart';
 import 'gemini_analyzer.dart' show createAnalyzer;
+import 'model_reply.dart';
 import 'platform_decode.dart';
 
 part 'openai_style_analyzers.dart';
@@ -409,13 +410,7 @@ abstract class _HttpVisionAnalyzer
       sendBytes = unprocessedFallback(originalBytes,
           maxBytes: maxOriginalFallbackBytes);
       if (sendBytes == null) {
-        return AnalysisOutcome(
-            error: looksLikeJpeg(originalBytes)
-                ? 'Could not process this photo (decode failed and it is '
-                    'too large to send unprocessed).'
-                : 'Could not process this photo (decode failed and it is '
-                    'not a JPEG).',
-            wall: sw.elapsed);
+        return undecodablePhotoOutcome(originalBytes, sw);
       }
     }
     // Reply language LAST, after the profile and the recent-meals block —
@@ -439,26 +434,7 @@ abstract class _HttpVisionAnalyzer
         return AnalysisOutcome(
             error: e.userMessage, retryable: e.transient, wall: sw.elapsed);
       }
-      dynamic parsed;
-      try {
-        parsed = parseAiJson(text);
-      } on FormatException {
-        return AnalysisOutcome(
-            error: "Couldn't understand the AI response.", wall: sw.elapsed);
-      }
-      if (parsed is! Map) {
-        return AnalysisOutcome(
-            error: 'The AI returned an unusable analysis.', wall: sw.elapsed);
-      }
-      final analysis = Map<String, dynamic>.from(parsed);
-      final isFood = coerceIsFood(analysis);
-      if (isFood == null) {
-        return AnalysisOutcome(
-            error: 'The AI returned an unusable analysis.', wall: sw.elapsed);
-      }
-      analysis['is_food'] = isFood;
-      return AnalysisOutcome(
-          analysis: analysis, isFood: isFood, wall: sw.elapsed);
+      return photoOutcomeFromReply(text, sw);
     }
   }
 
@@ -495,19 +471,7 @@ abstract class _HttpVisionAnalyzer
         return TextIntentOutcome(null, error: e.userMessage);
       }
     }
-    dynamic parsed;
-    try {
-      parsed = parseAiJson(text);
-    } on FormatException {
-      return const TextIntentOutcome(null, notJson: true); // prose
-    }
-    if (parsed is Map) {
-      return TextIntentOutcome(Map<String, dynamic>.from(parsed));
-    }
-    if (parsed is List) {
-      return TextIntentOutcome({'actions': parsed}); // §4.1 bare-array rule
-    }
-    return const TextIntentOutcome(null, notJson: true); // a bare value
+    return textIntentOutcomeFromReply(text);
   }
 
   @override
@@ -526,13 +490,7 @@ abstract class _HttpVisionAnalyzer
     } on _ProviderException {
       return null;
     }
-    dynamic parsed;
-    try {
-      parsed = parseAiJson(text);
-    } on FormatException {
-      return null;
-    }
-    return parsed is Map ? Map<String, dynamic>.from(parsed) : null;
+    return leftoverFromReply(text);
   }
 
   @override

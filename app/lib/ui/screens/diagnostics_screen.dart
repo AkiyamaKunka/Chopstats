@@ -683,6 +683,7 @@ String backgroundRunVerdict(AppLocalizations l, BackgroundRunRecord r) {
     BackgroundStop.paused => l.diagBgStopPaused,
     BackgroundStop.noKey => l.diagBgStopNoKey,
     BackgroundStop.needsHttps => l.diagBgStopNeedsHttps,
+    BackgroundStop.badAddress => l.diagBgStopBadAddress,
     BackgroundStop.watcherOff => l.diagBgStopWatcherOff,
     BackgroundStop.noPermission => l.diagBgStopNoPermission,
     BackgroundStop.noConsent => l.diagBgStopNoConsent,
