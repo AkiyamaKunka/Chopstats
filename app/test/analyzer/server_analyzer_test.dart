@@ -1841,11 +1841,13 @@ void main() {
       });
     }
 
-    // A path is left as typed (a server behind a path-prefixed proxy is
-    // reached that way), so '…/api' (the docs' curl URL, less its end) asks
-    // POST /api/api/analyze_photo: a 404 from the server. The photo stays
-    // failed, as before, but the line names the address in the app's
-    // language, not 'Provider request failed: HTTP 404'.
+    // The address field takes only the server's address now, but one saved
+    // before with a path is sent to as typed (nothing that works today
+    // stops working), so '…/api' asks POST /api/api/analyze_photo: Flask's
+    // HTML 404. The photo stays failed, as before — a retry would upload it
+    // again for the same 404, and Retry all recovers it once the address is
+    // fixed — but the line names the address in the app's language, not
+    // 'Provider request failed: HTTP 404', and says nothing of the key.
     test('a 404 from the server names the server address', () async {
       final s = await serverSettings(url: 'https://10.0.0.5/api');
       final seen = <String>[];
@@ -1859,19 +1861,29 @@ void main() {
           }));
       final out = await analyzer.analyzePhoto(jpeg());
       expect(seen, ['/api/api/analyze_photo']);
-      expect(out.retryable, isFalse);
+      expect(out.retryable, isFalse,
+          reason: 'a retry uploads the photo again for the same 404');
       expect(out.error, contains('server address'));
       expect(out.error, contains('HTTP 404'));
+      expect(out.error!.toLowerCase(), isNot(contains('key')));
       final o = PhotoOutcome(PhotoOutcomeKind.failed, out.error!,
           errorKind: classifyAnalysisError(out.error), detail: out.error);
       expect(o.errorKind, AnalysisErrorKind.noServerKey);
       final zh = AppLocalizationsZh(), en = AppLocalizationsEn();
       expect(outcomeBody(zh, o), zh.errBadServerAddress);
       expect(outcomeBody(en, o), en.errBadServerAddress);
+      for (final line in [outcomeBody(zh, o), outcomeSnackbar(zh, o)]) {
+        expect(line, contains('服务器地址'));
+        expect(line, isNot(matches(RegExp('[a-z]{4,}'))), reason: line);
+      }
       final text = await analyzer.textIntentOutcome('lunch 500 kcal');
+      expect(seen.last, '/api/api/text_intent');
       expect(classifyAnalysisError(text.error), AnalysisErrorKind.noServerKey);
+      expect(text.error, contains('not a valid web address'));
       expect(await analyzer.validateKey('upload-key'),
           allOf(contains('server address'), contains('HTTP 404')));
+      final probe = await analyzer.probeKey('upload-key');
+      expect(probe.message, allOf(contains('server address'), contains('HTTP 404')));
     });
   });
 

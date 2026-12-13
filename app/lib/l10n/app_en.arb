@@ -4417,8 +4417,8 @@
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
   },
-  "serverAddressInvalidField": "Not a server address: enter it like https://your.server",
+  "serverAddressInvalidField": "Enter just the server's address, like https://your.server, with nothing after it such as /api",
   "@serverAddressInvalidField": {
-    "description": "Settings › AI Provider › Your own server: the line under the address field for an address no request can be built on, which is not saved (it does not parse, e.g. a letter O in the port, or it carries a query ?… or a fragment #…, which would swallow the /api/… the app appends). Shown too under such an address saved before. The example is the field's hint text, not translated."
+    "description": "Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit that is more than the server's address, which is not saved (core/server_transport.dart serverAddressNotJustOrigin, the setup link's rule: a path such as /api — the docs' curl URL pasted —, a query ?…, a fragment #…, user:password@, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under an address saved before that no request can be built on. The example is the field's hint text, not translated."
   }
 }

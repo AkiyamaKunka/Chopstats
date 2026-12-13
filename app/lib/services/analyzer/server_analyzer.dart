@@ -138,15 +138,17 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       'address.';
 
   /// What a 404 from the server says: the address leads to no Chopstats
-  /// API (a path such as '…/api' typed after it, or another web server
-  /// there). Permanent, as before — the photo is kept in Photo Coverage
-  /// for a retry once the address is fixed — but it names the 'server
-  /// address' and 'not a valid web address', so the user reads
-  /// errBadServerAddress in the app's language instead of 'Provider
-  /// request failed: HTTP 404' (settings-2).
+  /// API (a path such as '…/api' saved after it by an older app, or
+  /// another web server there). Permanent, as before: a retry would upload
+  /// the photo again for the same 404, and Photo Coverage's Retry all
+  /// recovers it once the address is fixed. But it names the 'server
+  /// address' and 'not a valid web address', and nothing about the key, so
+  /// the user reads errBadServerAddress in the app's language instead of
+  /// 'Provider request failed: HTTP 404' (settings-2).
   static const String _notFoundAddressMessage =
       'Check your server address in Settings — it is not a valid web '
-      'address for your server, which answered HTTP 404 there.';
+      'address for your server (HTTP 404). Enter just the server\'s '
+      'address, like https://your.server.';
 
   @override
   String? get notFoundMessage => _notFoundAddressMessage;

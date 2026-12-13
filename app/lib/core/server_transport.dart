@@ -104,6 +104,26 @@ bool serverAddressUnusable(String url) {
   return u == null || u.hasQuery || u.hasFragment;
 }
 
+/// Whether the address field refuses [url] (settings-2): it is set and is
+/// more than the server's address — scheme://host[:port], the setup link's
+/// rule (core/setup_link.dart: "origin only"; the app appends /api/…
+/// itself). A path such as '/api' (the docs' curl URL pasted, less or with
+/// its end) asked POST /api/api/analyze_photo, a 404 for every photo; a
+/// query, a fragment or an address that does not parse
+/// ([serverAddressUnusable]); or user:password@. A trailing '/' is fine:
+/// it is not saved. One saved before with a path is left alone and still
+/// sent to as typed, so nothing that works today stops working. One that
+/// names no host yet ('https://', on the way to another address) is the
+/// upload key field's case ([serverKeyShownAt]).
+bool serverAddressNotJustOrigin(String url) {
+  final t = url.trim();
+  if (t.isEmpty) return false;
+  if (serverAddressUnusable(t)) return true;
+  final u = Uri.parse(t);
+  return u.path.replaceAll(RegExp(r'/+$'), '').isNotEmpty ||
+      u.userInfo.isNotEmpty;
+}
+
 /// What a send to a refused address reports, in English like the
 /// analyzers' other lines. It names the 'server address', so
 /// classifyAnalysisError reads it as user state (the photo is kept, not

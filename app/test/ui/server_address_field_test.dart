@@ -546,12 +546,14 @@ void main() {
     });
   });
 
-  // The app appends /api/… to the address as typed. One with a query or a
-  // fragment sent every photo to the server's root, a 404 each, and one
-  // that does not parse ('…:5OOO', a letter O in the port) had every photo
-  // refused (settings-2, settings-6). The setup link refuses them; the
+  // The app appends /api/… to the address as typed. '…/api' (the docs'
+  // curl URL pasted, less or with its end) asked POST
+  // /api/api/analyze_photo, and a query or a fragment sent every photo to
+  // the server's root: a 404 burning each (settings-2). One that does not
+  // parse ('…:5OOO', a letter O in the port) had every photo refused
+  // (settings-6). The setup link takes just the server's address; the
   // field now does too, the way it refuses http://.
-  group('an address that cannot carry the app\'s requests', () {
+  group('just the server\'s address', () {
     final en = lookupAppLocalizations(const Locale('en'));
     final zh = lookupAppLocalizations(const Locale('zh'));
 
@@ -581,24 +583,28 @@ void main() {
       return (settings, asked);
     }
 
-    for (final typed in [
-      'https://10.0.0.7/?',
-      'https://10.0.0.7#top',
-      'https://10.0.0.7:5OOO',
+    for (final (typed, locale, l) in [
+      ('https://10.0.0.7/api', const Locale('en'), en),
+      ('https://10.0.0.7/api/auth_check', const Locale('zh'), zh),
+      ('https://10.0.0.7/?', const Locale('en'), en),
+      ('https://10.0.0.7#top', const Locale('zh'), zh),
+      ('https://u:p@10.0.0.7', const Locale('en'), en),
+      ('https://10.0.0.7:5OOO', const Locale('zh'), zh),
     ]) {
       testWidgets('"$typed" is not saved, and the field says why until the '
-          'next keystroke', (tester) async {
-        final (settings, _) = await pumpPage(tester, saved: 'https://10.0.0.5');
+          'next keystroke (${locale.languageCode})', (tester) async {
+        final (settings, _) = await pumpPage(tester,
+            saved: 'https://10.0.0.5', locale: locale);
         final field = find.byKey(const Key('serverUrlField'));
         await tester.enterText(field, typed);
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
         expect(settings.serverBaseUrl, 'https://10.0.0.5',
             reason: 'the saved address is left as it was');
-        expect(find.text(en.serverAddressInvalidField), findsOneWidget);
+        expect(find.text(l.serverAddressInvalidField), findsOneWidget);
         await tester.enterText(field, 'https://10.0.0.7');
         await tester.pump();
-        expect(find.text(en.serverAddressInvalidField), findsNothing);
+        expect(find.text(l.serverAddressInvalidField), findsNothing);
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
         expect(settings.serverBaseUrl, 'https://10.0.0.7');
@@ -610,22 +616,54 @@ void main() {
       final (settings, asked) =
           await pumpPage(tester, saved: 'https://10.0.0.5');
       await tester.enterText(
-          find.byKey(const Key('serverUrlField')), 'https://10.0.0.7#x');
+          find.byKey(const Key('serverUrlField')), 'https://10.0.0.7/api');
       await tester.tap(find.byKey(const Key('connectClaudeButton')));
       await tester.pumpAndSettle();
       expect(asked, isEmpty);
-      expect(find.text(en.errBadServerAddress), findsOneWidget);
+      expect(find.text(en.serverAddressInvalidField), findsNWidgets(2),
+          reason: 'under the field and in the snackbar');
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
       await tester.pumpAndSettle();
       expect(settings.serverBaseUrl, 'https://10.0.0.5');
+    });
+
+    testWidgets('a plan pick after such an edit stops and says why',
+        (tester) async {
+      final (settings, _) = await pumpPage(tester, saved: 'https://10.0.0.5');
+      await tester.enterText(
+          find.byKey(const Key('serverUrlField')), 'https://10.0.0.7/api');
+      await tester.tap(find.byKey(const Key('planChoice-glm')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('aiConsentDialog')), findsNothing);
+      expect(find.text(en.serverAddressInvalidField), findsNWidgets(2));
+      expect(settings.serverBackend, 'claude');
+      expect(settings.serverBaseUrl, 'https://10.0.0.5');
+    });
+
+    testWidgets('a trailing / is taken, and clearing the field still '
+        'saves ""', (tester) async {
+      final (settings, _) = await pumpPage(tester, saved: 'https://10.0.0.5');
+      final field = find.byKey(const Key('serverUrlField'));
+      await tester.enterText(field, 'https://10.0.0.7/');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      // As typed into the fake; AppSettings saves it without the '/'.
+      expect(settings.serverBaseUrl, 'https://10.0.0.7/');
+      expect(find.text(en.serverAddressInvalidField), findsNothing);
+      await tester.enterText(field, '');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(settings.serverBaseUrl, '');
+      expect(find.text(en.serverAddressInvalidField), findsNothing);
     });
 
     for (final (locale, l) in [
       (const Locale('en'), en),
       (const Locale('zh'), zh),
     ]) {
-      testWidgets('one saved before is shown with the line, and Connect '
-          'Claude calls nothing (${locale.languageCode})', (tester) async {
+      testWidgets('one with a query saved before is shown with the line, and '
+          'Connect Claude calls nothing (${locale.languageCode})',
+          (tester) async {
         final (settings, asked) = await pumpPage(tester,
             saved: 'https://10.0.0.7/?', locale: locale);
         expect(find.text(l.serverAddressInvalidField), findsOneWidget);
@@ -638,15 +676,15 @@ void main() {
       });
     }
 
-    testWidgets('a path is saved as typed (a path-prefixed proxy)',
-        (tester) async {
-      final (settings, _) = await pumpPage(tester);
-      await tester.enterText(find.byKey(const Key('serverUrlField')),
-          'https://10.0.0.7/chopstats');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      expect(settings.serverBaseUrl, 'https://10.0.0.7/chopstats');
+    testWidgets('one with a path saved before is left alone: no line, and '
+        'Connect Claude goes to it as before', (tester) async {
+      final (settings, asked) =
+          await pumpPage(tester, saved: 'https://10.0.0.7/chopstats');
       expect(find.text(en.serverAddressInvalidField), findsNothing);
+      await tester.tap(find.byKey(const Key('connectClaudeButton')));
+      await tester.pumpAndSettle();
+      expect(asked, ['https://10.0.0.7/chopstats']);
+      expect(settings.serverBaseUrl, 'https://10.0.0.7/chopstats');
     });
   });
 }

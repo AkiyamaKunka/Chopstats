@@ -3863,5 +3863,5 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get serverAddressInvalidField =>
-      '这不是服务器地址：请按 https://your.server 的格式填写';
+      '只填写服务器地址，例如 https://your.server，后面不要加 /api 等内容';
 }

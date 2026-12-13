@@ -6346,10 +6346,10 @@ abstract class AppLocalizations {
   /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
 
-  /// Settings › AI Provider › Your own server: the line under the address field for an address no request can be built on, which is not saved (it does not parse, e.g. a letter O in the port, or it carries a query ?… or a fragment #…, which would swallow the /api/… the app appends). Shown too under such an address saved before. The example is the field's hint text, not translated.
+  /// Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit that is more than the server's address, which is not saved (core/server_transport.dart serverAddressNotJustOrigin, the setup link's rule: a path such as /api — the docs' curl URL pasted —, a query ?…, a fragment #…, user:password@, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under an address saved before that no request can be built on. The example is the field's hint text, not translated.
   ///
   /// In en, this message translates to:
-  /// **'Not a server address: enter it like https://your.server'**
+  /// **'Enter just the server\'s address, like https://your.server, with nothing after it such as /api'**
   String get serverAddressInvalidField;
 }
 

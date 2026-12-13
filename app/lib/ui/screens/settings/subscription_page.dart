@@ -11,9 +11,11 @@
 /// saved before (an older app, the switch off) shows the same line and a
 /// footer saying nothing is sent to it. With the switch off, an http://
 /// address is saved and the footer says it travels unencrypted. An
-/// address no request can be built on (it does not parse, or carries a
-/// query or a fragment: core/server_transport.dart serverAddressUnusable)
-/// is not saved either, and one saved before shows the same line.
+/// address that is more than the server's address (a path such as /api, a
+/// query, a fragment, user:password@, or one that does not parse:
+/// core/server_transport.dart serverAddressNotJustOrigin, the setup link's
+/// rule) is not saved either, under its own line; one saved before shows
+/// that line when no request can be built on it (serverAddressUnusable).
 ///
 /// The upload key is sent only to the host it was saved for
 /// (services/server_http_client.dart). The key field shows the saved key
@@ -44,6 +46,7 @@ import '../../../core/server_transport.dart'
     show
         isCleartextServerUrl,
         requireHttpsServer,
+        serverAddressNotJustOrigin,
         serverAddressRefused,
         serverAddressUnusable,
         serverKeyHostOf;
@@ -104,8 +107,9 @@ class _SubscriptionProviderPageState
   /// keystroke.
   bool _refusedEdit = false;
 
-  /// The same for an edit no request can be built on: it does not parse,
-  /// or carries a query or a fragment (serverAddressUnusable).
+  /// The same for an edit that is more than the server's address: a path,
+  /// a query, a fragment, user:password@, or one that does not parse
+  /// (serverAddressNotJustOrigin).
   bool _unusableEdit = false;
 
   /// The key field holds an edit of the user's (typed, pasted, deleted)
@@ -217,9 +221,10 @@ class _SubscriptionProviderPageState
   ///
   /// An address the app would send nothing to is not saved: the edit
   /// stays in the field under "Needs https://", and the saved address is
-  /// left as it was. Nor is one no request can be built on (the setup
-  /// link's rule: it does not parse, or carries a query or a fragment,
-  /// which swallowed the /api/… the app appends, settings-2): the edit
+  /// left as it was. Nor is one that is more than the server's address
+  /// (the setup link's rule: a path such as /api, a query or a fragment,
+  /// which the /api/… the app appends turned into a 404 for every photo,
+  /// settings-2; user:password@; or one that does not parse): the edit
   /// stays under its own line. False = refused.
   ///
   /// The key field then shows what the store does at the new address
@@ -234,7 +239,7 @@ class _SubscriptionProviderPageState
       if (mounted) setState(() => _refusedEdit = true);
       return false;
     }
-    if (serverAddressUnusable(url)) {
+    if (serverAddressNotJustOrigin(url)) {
       if (mounted) setState(() => _unusableEdit = true);
       return false;
     }
@@ -274,7 +279,7 @@ class _SubscriptionProviderPageState
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(_unusableEdit
-              ? context.l10n.errBadServerAddress
+              ? context.l10n.serverAddressInvalidField
               : context.l10n.errServerNeedsHttps)));
     }
     return false;
@@ -311,7 +316,7 @@ class _SubscriptionProviderPageState
       final settings = widget.settings;
       final url = _serverUrlController.text.trim();
       // Never an address the app would send nothing to.
-      if (!serverAddressRefused(url) && !serverAddressUnusable(url)) {
+      if (!serverAddressRefused(url) && !serverAddressNotJustOrigin(url)) {
         scheduleMicrotask(() => settings.update(serverBaseUrl: url));
       }
     }
@@ -560,8 +565,10 @@ class _SubscriptionProviderPageState
       (!_serverUrlEdited &&
           serverAddressRefused(widget.settings.serverBaseUrl));
 
-  /// The line under the field for an address no request can be built on
-  /// (serverAddressUnusable): a refused save, or the saved address.
+  /// The line under the field for an edit refused as more than the
+  /// server's address (serverAddressNotJustOrigin), or a saved address no
+  /// request can be built on (serverAddressUnusable; one saved before with
+  /// a path is still sent to, and gets no line).
   bool get _showUnusable =>
       _unusableEdit ||
       (!_serverUrlEdited &&

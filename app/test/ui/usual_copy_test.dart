@@ -226,7 +226,7 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// called, by the item's name or, with no name yet, by its place
 /// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
 /// editorItemHideMacrosNth); and the settings lane's line under the own
-/// server's address for one no request can be built on
+/// server's address for one that is more than the server's address
 /// (serverAddressInvalidField, 2026-12-12).
 const _keyCount = 1038;
 

@@ -3,6 +3,7 @@
 // it ships ON; the rules below hold in both positions, and the release
 // rule (no loopback exception) is pinned with debugBuild: false.
 import 'package:calorie_tracker/core/server_transport.dart';
+import 'package:calorie_tracker/core/setup_link.dart' show parseSetupLink;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -157,5 +158,58 @@ void main() {
     ]) {
       expect(serverAddressUnusable(url), isFalse, reason: url);
     }
+  });
+
+  // The address field's rule is the setup link's: just the server's
+  // address, scheme://host[:port]. '/api' (the docs' curl URL pasted, less
+  // or with its end) asked POST /api/api/analyze_photo, a 404 burning every
+  // photo (settings-2). A saved one is still sent to as typed (not
+  // [serverAddressUnusable]): nothing that works today stops working.
+  group('the address field takes just the server\'s address', () {
+    const refused = [
+      'https://h.example/api',
+      'https://h.example/api/auth_check',
+      'https://h.example/chopstats',
+      'https://h.example/chopstats/',
+      'https://h.example/?',
+      'https://h.example#top',
+      'https://u:p@h.example',
+      'https://h.example:5OOO',
+    ];
+    const taken = [
+      'https://h.example',
+      'https://h.example/', // saved without its '/'
+      'https://h.example:8443',
+      'https://[2001:db8::1]:8443',
+      ' https://h.example ',
+    ];
+
+    test('refused and taken', () {
+      for (final url in refused) {
+        expect(serverAddressNotJustOrigin(url), isTrue, reason: url);
+      }
+      for (final url in taken) {
+        expect(serverAddressNotJustOrigin(url), isFalse, reason: url);
+      }
+      expect(serverAddressNotJustOrigin(''), isFalse,
+          reason: 'clearing the field is said on its own');
+      // On the way to another address: the upload key field's case, which
+      // server_key_host_test pins through the field.
+      expect(serverAddressNotJustOrigin('https://'), isFalse);
+      // Sent to as typed when saved before: only the field refuses a path.
+      expect(serverAddressUnusable('https://h.example/api'), isFalse);
+    });
+
+    test('the same rule as the setup link\'s', () {
+      Uri link(String server) => Uri(
+          scheme: 'bitewise',
+          host: 'setup',
+          queryParameters: {'server': server.trim(), 'key': 'abcdefgh12'});
+      for (final url in [...refused, ...taken]) {
+        expect(parseSetupLink(link(url)) == null,
+            serverAddressNotJustOrigin(url),
+            reason: url);
+      }
+    });
   });
 }

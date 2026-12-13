@@ -386,7 +386,7 @@ When merging #22 after this PR:
   forms: what the button that opens or closes an item's row is called,
   by the item's name or, with no name yet, by its place), the settings
   lane's `serverAddressInvalidField` 1 (the line under the own server's
-  address for one no request can be built on), none
+  address for one that is more than the server's address), none
   shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`). If either

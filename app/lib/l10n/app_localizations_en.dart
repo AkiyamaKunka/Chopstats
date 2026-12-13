@@ -4360,5 +4360,5 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get serverAddressInvalidField =>
-      'Not a server address: enter it like https://your.server';
+      'Enter just the server\'s address, like https://your.server, with nothing after it such as /api';
 }
