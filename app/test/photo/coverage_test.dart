@@ -1,5 +1,6 @@
 // Coverage audit (spec §9): classification against the ledger, missing
 // detection, truncation honesty, and loadForProcessing round-trips.
+import 'dart:io' show OSError, PathNotFoundException;
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -7,6 +8,7 @@ import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart'
     show backfillQueryLimit;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ui/fakes.dart' show FakeDao;
@@ -14,6 +16,17 @@ import 'watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
 
 /// Test hasher: hex-free but deterministic — `h<firstByte>`.
 Future<String> testHash(List<int> bytes) async => 'h${bytes.first}';
+
+/// A photo whose original the library refuses with [error].
+class _RefusedAsset extends FakeAsset {
+  _RefusedAsset(String id, this.error)
+      : super(id, 'IMG_$id.HEIC', DateTime(2026, 7, 26, 9), null);
+
+  final Object error;
+
+  @override
+  Future<Uint8List?> originBytes() async => throw error;
+}
 
 void main() {
   final now = DateTime(2026, 7, 26, 12, 0);
@@ -267,6 +280,45 @@ void main() {
     expect(report.unreadable, 1);
     expect(report.missing, isEmpty);
     expect(report.fullyCovered, isFalse); // can't promise coverage
+  });
+
+  test('a read that throws counts its photo as unreadable, and the photos '
+      'after it are still checked', () async {
+    // photo_manager replies an error, not null, for an original it cannot
+    // hand over. One such photo ended the whole audit: the screen showed
+    // only "Check failed: ..." and no report.
+    library.assets = [
+      asset(1),
+      // iOS: an iCloud original the phone cannot fetch now (offline, with
+      // Optimize iPhone Storage on).
+      _RefusedAsset(
+          'icloud',
+          PlatformException(
+              code: 'PHPhotosErrorDomain (3164)',
+              message: 'Network access required')),
+      asset(2),
+      // iOS: the cached copy went (origin_cache.dart) between the plugin
+      // handing over its path and the read.
+      _RefusedAsset(
+          'pruned',
+          const PathNotFoundException('/tmp/.image/x_1.0_o_IMG.HEIC',
+              OSError('No such file or directory', 2))),
+      asset(3),
+      // Android 11+: an unreadable or deleted asset.
+      FakeAsset('gone', 'IMG_gone.jpg', DateTime(2026, 7, 26, 9), null,
+          throwOnRead: true),
+    ];
+    dao.ledger['h1'] = IngestionStatus.saved;
+    dao.ledger['h2'] = IngestionStatus.saved;
+    final seen = <(int, int)>[];
+    final report = await auditor.audit(
+        lookbackDays: 2, onProgress: (d, t) => seen.add((d, t)));
+    expect(report.scanned, 6);
+    expect(report.unreadable, 3);
+    expect(report.logged.map((i) => i.assetId), ['a1', 'a2']);
+    expect(report.missing.single.assetId, 'a3');
+    expect(report.fullyCovered, isFalse); // can't promise coverage
+    expect(seen.last, (6, 6));
   });
 
   test('oversize photos get their OWN honest bucket, never "not food"',
