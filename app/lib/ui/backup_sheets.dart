@@ -33,7 +33,10 @@ String backupDateLabel(BuildContext context, BackupHeader h) {
 
 /// The status line under the iCloud Backup switch. A backup that landed
 /// without some months of this iPhone's pictures (their files are another
-/// iPhone's) says so instead of reading as complete.
+/// iPhone's) says so instead of reading as complete, on a line of its own:
+/// the status has no full stop, and after a space the size ran into the
+/// count ('… · 1.2 MB 2 months of pictures …'; in Chinese '1.2 MB 有 2 个月
+/// 的图片…' could read as what the backup holds).
 String backupStatusLine(BuildContext context, BackupStatus s,
     {DateTime? now}) {
   final l = context.l10n;
@@ -42,7 +45,7 @@ String backupStatusLine(BuildContext context, BackupStatus s,
   final landed =
       s.state == BackupState.ok || s.state == BackupState.uploading;
   return landed && s.skippedMonths > 0
-      ? '$line ${l.backupStatusSkippedMonths(s.skippedMonths)}'
+      ? '$line\n${l.backupStatusSkippedMonths(s.skippedMonths)}'
       : line;
 }
 
