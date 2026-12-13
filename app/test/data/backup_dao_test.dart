@@ -112,6 +112,22 @@ void main() {
       expect((await a.backupRecordTables()).keys, kExportTables);
     });
 
+    // rfa-1: the trigger tables were a second spelling of kExportTables,
+    // so a table added to the export only would be backed up while its
+    // writes never moved the counter, and the 24-trigger pin still passed.
+    test('every export table has its insert, update and delete triggers',
+        () async {
+      final rows = await dbA.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+          "AND name LIKE 'dc_%'");
+      final names = {for (final r in rows) r['name'] as String};
+      for (final t in kExportTables) {
+        for (final op in const ['insert', 'update', 'delete']) {
+          expect(names, contains('dc_${t}_$op'));
+        }
+      }
+    });
+
     test('a v3 database gains the counter and its triggers on reopen',
         () async {
       final path = '${tmp.path}/v3.db';

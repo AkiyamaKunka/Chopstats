@@ -1716,9 +1716,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get notificationChannelDescription => '在你设定的时间发送当天的热量总结';
 
   @override
-  String dayLoadFailed(String error) {
-    return '无法加载这一天：$error';
-  }
+  String get dayLoadFailed => '无法加载这一天的记录。';
 
   @override
   String get todayLoadFailed => '无法加载今天的记录。';
@@ -1957,9 +1955,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covPermissionRequired => '检查需要照片权限。';
 
   @override
-  String covCheckFailed(String error) {
-    return '检查失败：$error';
-  }
+  String get covCheckFailed => '没能检查照片，请再试一次。';
 
   @override
   String get covNoAnalysis => '现在无法分析 —— 请为当前服务添加 Key，或等待额度暂停结束。';

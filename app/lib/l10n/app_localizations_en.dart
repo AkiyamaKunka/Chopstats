@@ -1843,9 +1843,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your calorie summary, at the time you set';
 
   @override
-  String dayLoadFailed(String error) {
-    return 'Could not load this day: $error';
-  }
+  String get dayLoadFailed => 'Couldn\'t load this day\'s meals.';
 
   @override
   String get todayLoadFailed => 'Couldn\'t load today\'s meals.';
@@ -2114,9 +2112,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Photo permission is required for the check.';
 
   @override
-  String covCheckFailed(String error) {
-    return 'Check failed: $error';
-  }
+  String get covCheckFailed => 'Couldn\'t check your photos. Try again.';
 
   @override
   String get covNoAnalysis =>
