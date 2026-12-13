@@ -4035,6 +4035,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get outcomeUndoLeftoverUpdateDone => '已撤销更新，之前那一餐已恢复原样。';
 
   @override
+  String get diagKeyUnsendable =>
+      '保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），所以没有用它发送任何内容。';
+
+  @override
+  String diagFixRecopyKeyFrom(String site) {
+    return '从 $site 重新复制 Key，粘贴到设置里，然后重新测试。';
+  }
+
+  @override
   String get aiConsentRelayChinaNote =>
       '根据你所选的模型，OpenRouter 可能会把这些内容转交给在中国大陆的服务器上处理它们的公司，例如深度求索（DeepSeek）或阿里云（通义千问）。';
 

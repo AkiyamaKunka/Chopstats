@@ -24,6 +24,8 @@ import '../core/server_transport.dart'
         serverAddressRefused,
         serverAddressUnusable;
 import '../l10n/app_localizations.dart';
+import '../services/analyzer/api_key_chars.dart'
+    show apiKeySendable, apiKeySites;
 import '../services/assist/assist_local_state.dart' show AssistDecisionEntry;
 import '../services/photo/glasses_check.dart';
 import '../services/server_http_client.dart'
@@ -139,6 +141,16 @@ class ProviderDiagnostics {
       yield DiagResult(l.diagStageConfiguration, DiagStatus.fail,
           isServer ? l.diagNoUploadKey : l.diagNoApiKey,
           fix: l.diagFixPasteKey);
+      return;
+    }
+    // A pasted key no request can carry (services/analyzer/api_key_chars
+    // .dart): the analyzers send nothing with it, so every later stage
+    // would fail the same way, said as a rejected key.
+    final keySite = apiKeySites[provider];
+    if (keySite != null && !apiKeySendable(settings.apiKey.trim())) {
+      yield DiagResult(l.diagStageConfiguration, DiagStatus.fail,
+          l.diagKeyUnsendable,
+          fix: l.diagFixRecopyKeyFrom(keySite));
       return;
     }
     // The upload key was saved for another server address: it is sent

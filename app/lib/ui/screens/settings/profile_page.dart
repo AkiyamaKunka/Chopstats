@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../services.dart' show SettingsStore;
 import '../../l10n.dart';
+import '../../overflow_scroll_physics.dart';
 import '../../widgets/grouped.dart';
 import 'settings_kit.dart';
 
@@ -46,6 +47,9 @@ class _ProfileSettingsPageState extends State<ProfileSettingsPage> {
               key: const Key('dietaryProfileField'),
               controller: _controller,
               maxLines: 5,
+              // Scrolls inside itself only once its text runs past its
+              // lines; until then a drag from it scrolls the page (iOS).
+              scrollPhysics: const OverflowScrollPhysics(),
               onChanged: (v) => widget.settings.update(dietaryProfile: v),
               decoration: cellFieldDecoration(
                 context,

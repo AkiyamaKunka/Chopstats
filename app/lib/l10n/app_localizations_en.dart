@@ -4550,6 +4550,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Update undone — the earlier meal is back as it was.';
 
   @override
+  String get diagKeyUnsendable =>
+      'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.';
+
+  @override
+  String diagFixRecopyKeyFrom(String site) {
+    return 'Copy the key again from $site, paste it in Settings, then re-run.';
+  }
+
+  @override
   String get aiConsentRelayChinaNote =>
       'Depending on the model you pick, OpenRouter may pass it to a company that processes it on servers in mainland China, such as DeepSeek or Alibaba Cloud (Qwen).';
 

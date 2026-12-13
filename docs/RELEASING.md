@@ -347,7 +347,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1085 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1087 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -359,7 +359,7 @@ When merging #22 after this PR:
   lane, the settings lane, the h1212 latch lane, the h1212 editor-2
   lane, the h1212 restaurant lane, the h1212 setup lane, the Fix meals
   compare-and-set fix, the h1212 address lane, the h1212 leftovers
-  lane and the privacy lane of 2026-12-12
+  lane, the h3 keysafe lane and the privacy lane of 2026-12-12
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -441,11 +441,13 @@ When merging #22 after this PR:
   `leftoverUpdateTitle`, `leftoverUpdated`,
   `mealCardLeftoverUpdatedTitle` and `outcomeUndoLeftoverUpdateDone`:
   a later photo of a meal already cut that put calories back or
-  changed nothing, and its undo), the privacy lane's 2
-  (`aiConsentRelayChinaNote` and `restaurantConsentRelayChinaNote`:
-  the OpenRouter consent's and the Restaurant nutrition sheet's lines
-  that the model picked may take the data to a company in mainland
-  China), none shared;
+  changed nothing, and its undo), the h3 keysafe lane's 2
+  (`diagKeyUnsendable` and `diagFixRecopyKeyFrom`, Test AI provider on
+  a saved key no request can carry, and where to copy it again), the
+  privacy lane's 2 (`aiConsentRelayChinaNote` and
+  `restaurantConsentRelayChinaNote`: the OpenRouter consent's and the
+  Restaurant nutrition sheet's lines that the model picked may take
+  the data to a company in mainland China), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more, and
