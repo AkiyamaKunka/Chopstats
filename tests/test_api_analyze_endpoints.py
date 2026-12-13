@@ -13,6 +13,7 @@ this VM) instead of a metered API key. The contract they must keep:
 """
 import io
 import json
+import sys
 import threading
 from types import SimpleNamespace
 
@@ -1250,3 +1251,51 @@ def test_a_lookup_body_too_deep_to_read_is_a_400_not_a_500(client, monkeypatch,
     assert resp.status_code == 400
     assert resp.get_json() == {"error": "bad_request", "reason": "bad_request",
                                "field": "job_id"}
+
+
+# ─── A lone surrogate in a text request (2026-12-12) ──────────────────
+#
+# JSON carries a lone surrogate as an escape (\ud83c), and the app's
+# jsonEncode writes one for a string cut inside an emoji. The photo path
+# hands its prompt to the CLI as JSON (escaped), but the text path wrote
+# it to the CLI's stdin as text, which subprocess encodes as strict UTF-8:
+# UnicodeEncodeError after the CLI had started, and a 503 that told the
+# app the analysis ran and produced nothing (retry false). A real stand-in
+# CLI here, so that subprocess's own encoding is what is tested.
+
+def _echoing_cli(tmp_path, monkeypatch):
+    """A stand-in CLI that answers {"heard": <its stdin>}."""
+    script = tmp_path / "claude"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "heard = sys.stdin.buffer.read().decode('utf-8')\n"
+        "print(json.dumps({'type': 'result', 'is_error': False,\n"
+        "                  'num_turns': 1,\n"
+        "                  'result': json.dumps({'heard': heard})}))\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("CLAUDE_ANALYZER_ENABLED", "1")
+    monkeypatch.setenv("CLAUDE_ANALYZER_BIN", str(script))
+    # config.py loads the developer's .env: no real token near a child.
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fake-oauth-for-tests")
+    for knob in ("CLAUDE_ANALYZER_EXTRA_FLAGS", "CLAUDE_ANALYZER_MODEL",
+                 "CLAUDE_ANALYZER_TIMEOUT_SECONDS",
+                 "CLAUDE_API_BUSY_WAIT_SECONDS"):
+        monkeypatch.delenv(knob, raising=False)
+
+
+def test_a_lone_surrogate_in_a_text_request_reaches_the_cli(client,
+                                                            monkeypatch,
+                                                            tmp_path):
+    """Each lone surrogate goes to the CLI as U+FFFD, the character a
+    UTF-8 reader puts for what it cannot read; the rest of the text, a
+    whole emoji included, is as it was sent."""
+    _echoing_cli(tmp_path, monkeypatch)
+    raw = json.dumps({"prompt": "Add a burger \ud83c and fries \U0001f35f"})
+    assert "\\ud83c" in raw  # escaped, as the app's jsonEncode writes it
+    resp = client.http.post("/api/text_intent",
+                            headers={"X-API-Key": "secret-key"}, data=raw,
+                            content_type="application/json")
+    assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
+    assert resp.get_json()["result"] == {
+        "heard": "Add a burger � and fries \U0001f35f"}

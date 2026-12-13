@@ -1734,6 +1734,21 @@ def clear_answer_memo() -> None:
         _ANSWER_MEMO_EPOCH += 1
 
 
+# A UTF-16 surrogate code point. Python text holds one alone where JSON
+# carried one as an escape (\ud83c), which strict UTF-8 cannot encode.
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
+
+
+def _utf8_safe(text: str) -> str:
+    """[text] with each lone surrogate as U+FFFD, the character a UTF-8
+    reader puts for what it cannot read; all else as it is. The app's
+    jsonEncode writes one for a string cut inside an emoji. subprocess
+    encodes stdin text as strict UTF-8, so the text request failed after
+    its CLI had started, with retry: false (2026-12-12); the photo path's
+    stdin is JSON, which escapes it."""
+    return _SURROGATE_RE.sub("�", text)
+
+
 def analyze_text_prompt(prompt: str, backend: str = "claude",
                         model: Optional[str] = None,
                         effort: Optional[str] = None,
@@ -1769,7 +1784,7 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         with _cli_run_dir("ct_text_") as work_dir:
             proc = subprocess.run(
                 cmd,
-                input=prompt,
+                input=_utf8_safe(prompt),
                 capture_output=True,
                 text=True,
                 timeout=_timeout_seconds(),
