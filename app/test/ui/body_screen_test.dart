@@ -27,6 +27,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
         inMemoryDatabasePath,
         sqfliteFfiInit;
 
+import '../support/spoken_order.dart';
 import 'fakes.dart';
 
 void main() {
@@ -285,6 +286,41 @@ void main() {
         'Aug 2\n81.6 kg  ·  Waist 84 cm  ·  Chest 100 cm  ·  Hip 98 cm');
     handle.dispose();
   });
+
+  // The number and unit were a MergeSemantics of their own inside the
+  // card, and a screen reader reads a node's own label before its
+  // children: "Weight, ▼ 0.8 kg, on Aug 2", and only then "81.6 kg" — the
+  // change and the date before the weight they describe (C34). One stop,
+  // in the order drawn, at every text size.
+  for (final scale in const [1.0, 2.0]) {
+    testWidgets('VoiceOver reads the weight card in the order drawn, the '
+        'weight first (C34, text ${scale}x)', (tester) async {
+      final handle = tester.ensureSemantics();
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final weights in [
+        {'2026-08-02': 81.6},
+        {'2026-07-28': 82.4, '2026-08-02': 81.6},
+      ]) {
+        await pump(tester, weights: weights);
+        final card = [
+          for (final label in spokenLabels(tester))
+            if (label.contains('Weight')) label,
+        ];
+        expect(
+            card,
+            [
+              weights.length == 1
+                  ? 'Weight | 81.6 | kg | on Aug 2'
+                  : 'Weight | 81.6 | kg | ▼ 0.8 kg | on Aug 2',
+            ],
+            reason: '${weights.length} weigh-in(s)');
+        expect(spokenLabels(tester), isNot(contains('81.6 | kg')),
+            reason: 'not a stop of its own after the date');
+      }
+      handle.dispose();
+    });
+  }
 
   testWidgets('dates read short everywhere: card, rows, footnote, sheet and '
       'confirm (no ISO dates on screen)', (tester) async {

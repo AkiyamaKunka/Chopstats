@@ -580,16 +580,19 @@ class _WeightCard extends StatelessWidget {
     // Accessibility sizes: the number and unit wrap, and the chip takes
     // its own line — side by side they overflowed the card by 185 px at
     // AX5 (stress shot 40, A5).
+    //
+    // The number and unit are no node of their own: the card is one stop,
+    // read in the order drawn. Merged apart, they were read after the
+    // change and the date — a node's own label comes before its children
+    // ("Weight, ▼ 0.5 kg, on Nov 13", then "71.9 kg") (C34).
     final Widget value = isLargeText(context)
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              MergeSemantics(
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.end,
-                  spacing: AppSpace.s4,
-                  children: [number, unitText],
-                ),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.end,
+                spacing: AppSpace.s4,
+                children: [number, unitText],
               ),
               if (chip != null) ...[
                 const SizedBox(height: AppSpace.s8),
@@ -610,17 +613,15 @@ class _WeightCard extends StatelessWidget {
               spacing: AppSpace.s8,
               runSpacing: AppSpace.s8,
               children: [
-                MergeSemantics(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      number,
-                      const SizedBox(width: AppSpace.s4),
-                      unitText,
-                    ],
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    number,
+                    const SizedBox(width: AppSpace.s4),
+                    unitText,
+                  ],
                 ),
                 ?chip,
               ],
