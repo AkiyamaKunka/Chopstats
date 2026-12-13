@@ -264,9 +264,10 @@ void main() {
           expect(call,
               contains('sendGate: aiSendGateFor(settings, rereadFromDisk: '
                   'true),'));
-        } else {
-          expect(call, isNot(contains('sendGate')), reason: path);
         }
+        // add_flow's fallback may get a gate of its own one day: that is
+        // welcome, so nothing here pins it out. The question before
+        // every _analyze (below) is checked either way.
       }
     }
     expect(built..sort(), [
