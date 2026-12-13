@@ -18,6 +18,7 @@ import 'package:crypto/crypto.dart';
 
 import '../../core/contracts.dart';
 import '../../data/db.dart' show kExportTables;
+import '../../data/meals_logic.dart' show exportEncodable;
 import 'backup_format.dart';
 import 'jpeg_strip.dart';
 
@@ -216,7 +217,9 @@ class BackupFileWriter {
       out.write('${jsonEncode(name)}:[');
       for (var i = 0; i < rows.length; i++) {
         if (i > 0) out.write(',');
-        out.write(jsonEncode(rows[i]));
+        // An Infinity an older import stored is written as null, so it
+        // cannot fail every run (exportEncodable).
+        out.write(jsonEncode(rows[i], toEncodable: exportEncodable));
       }
       out.write(']');
     }

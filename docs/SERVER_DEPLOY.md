@@ -781,9 +781,10 @@ The recommended order for a server that is already live:
    Why "no photo and no lookup": for about a second the smoke runs a
    second CLI process next to the service's, on a VM that has no memory
    to spare. If the kernel kills a photo's CLI run for memory, the server
-   answers that the run produced nothing usable (`retry: false`), and
-   the phone gives up on that photo. An idle phone is not enough once
-   lookups are on: a lookup the phone asked for runs for up to
+   answers that no model answered (`retry: "later"`), and the phone
+   keeps that photo for its next scan; before 2026-12-12 it answered
+   `retry: false`, and the phone gave up on the photo. An idle phone is
+   not enough once lookups are on: a lookup the phone asked for runs for up to
    `CLAUDE_LOOKUP_TIMEOUT_SECONDS`, and longer when it waited behind a
    photo. The `pgrep` line is new on this page: the first rollout did
    not run it.
@@ -971,7 +972,9 @@ before this change passed the flag to the analysis runs only when
   journal says
   `Claude CLI exited 1: error: unknown option '--no-session-persistence'`:
   Telegram and `/upload` photos then go to Gemini, and the app gets
-  `503` with `retry: false`. Update the CLI.
+  `503` with `retry: "later"` and keeps the photo (before 2026-12-12:
+  `retry: false`, and the photo was given up). Update the CLI; the kept
+  photos are analyzed at the phone's next scan.
 
 To check, count the session files of the service's user before and
 after one photo; the number must not grow. Server code from before #122
