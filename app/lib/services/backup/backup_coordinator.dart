@@ -349,11 +349,9 @@ class BackupCoordinator {
   /// to the app ([_onResume]).
   bool _decided = false;
 
-  /// The notice was answered when this engine's look last decided, or
-  /// when it was answered here. Found unanswered at a return to the app,
-  /// it was forgotten by the background refresh's engine, which saw
-  /// another iCloud account first (Swift reports the change once, to
-  /// whichever engine asks): [_onResume] looks at that account's folder.
+  /// The notice's answer as this engine last read or wrote it: at
+  /// [start], at each look and each check of [_sawAccountChange], and
+  /// when the notice is answered or the switch turned on here.
   bool _noticeAnswered = false;
 
   /// A return to the app is finding out whether the notice's answer is
@@ -371,6 +369,29 @@ class BackupCoordinator {
     _decided = false;
     _noticeAnswered = false;
     _set(_prefs.enabled ? BackupState.needsNotice : BackupState.off);
+  }
+
+  /// The app's engine, right after it read the preferences again: whether
+  /// the notice's answer is gone since it last read or wrote it
+  /// ([_noticeAnswered]). Only [_identity]'s branch for another iCloud
+  /// account removes it, so the background refresh's engine saw another
+  /// account first (Swift reports the change once, to whichever engine
+  /// asks). This engine then forgets the old account's folder too
+  /// ([_forgetAccount]), and its metadata query, started for the old
+  /// account, starts again at once (its plugin never heard of the change,
+  /// CloudQueryPlan; startWatching fetches the container first): a
+  /// question still open, or a look already running, does not keep the
+  /// old query on, nor does any time until the next look.
+  Future<bool> _sawAccountChange() async {
+    if (!uiEngine) return false;
+    final seen = _prefs.noticeSeen;
+    final gone = _noticeAnswered && !seen;
+    _noticeAnswered = seen;
+    if (!gone) return false;
+    _forgetAccount();
+    await _t.stopWatching();
+    await _t.startWatching();
+    return true;
   }
 
   void _endDeciding() {
@@ -548,7 +569,11 @@ class BackupCoordinator {
     if (cloud.accountChanged) {
       // Another iCloud account: nothing this install knew about the old
       // one's folder holds, and the notice is asked again. The install id
-      // stays. Either engine may do this (it creates nothing).
+      // stays. Either engine may do this (it creates nothing). This
+      // engine's own plugin starts its query again, and a check of this
+      // engine meanwhile does not take the answer gone for the other
+      // engine's doing ([_sawAccountChange]).
+      _noticeAnswered = false;
       await _prefs.forgetBackup(keepNotice: false);
       await _prefs.setOffersAnswered(const []);
       _forgetAccount();
@@ -1183,6 +1208,9 @@ class BackupCoordinator {
   Future<void> start() async {
     if (!uiEngine) return;
     await _prefs.reload();
+    // What the checks for another account go by from here on, whether or
+    // not the launch's look gets as far as deciding ([_sawAccountChange]).
+    _noticeAnswered = _prefs.noticeSeen;
     _status.value = _statusFromPrefs();
     _startPolling();
     unawaited(_launchCheck(startWatching: true));
@@ -1219,6 +1247,9 @@ class BackupCoordinator {
   Future<bool> _lookForOffer({required bool startWatching}) async {
     final me = await _locked(() async {
       await _prefs.reload();
+      // Another account the background refresh saw first: forgotten, and
+      // the query started again, before this look reads the folder.
+      await _sawAccountChange();
       return _identity(background: false);
     });
     // The metadata query only after that status call. In iOS a query finds
@@ -1327,32 +1358,30 @@ class BackupCoordinator {
     // No look for a backup to offer has decided (see [_decided]): one looks
     // again now, started before anything is awaited so that the photo
     // catch-up of this return waits for it as well ([holdsCatchUp]). One
-    // at a time, and not over a question still waiting to be asked.
+    // at a time, and not over a question still waiting to be asked. It
+    // sees another account the background refresh saw first itself
+    // ([_lookForOffer]).
     if (!_decided && _deciding == null && prompt.value == null) {
       await _launchCheck();
       if (_decided) return;
     } else if (_noticeAnswered) {
-      // The notice's answer gone: the background refresh's engine saw
+      // The notice's answer gone means the background refresh's engine saw
       // another iCloud account while the app was away, and forgot the old
-      // one's backup and that answer ([_noticeAnswered]). This engine
-      // forgets the old folder too and looks at the new account's now; the
-      // photo catch-up of this return waits for that as for the launch's
-      // look ([holdsCatchUp]).
+      // one's backup and that answer. This engine then forgets the old
+      // folder too and starts its query again ([_sawAccountChange]), and
+      // looks at the new account's folder now, or, with a look running or
+      // a question open, at the next return. The photo catch-up of this
+      // return waits for that as for the launch's look ([holdsCatchUp]).
       final check = _resumeCheck = Completer<void>();
       try {
         await _prefs.reload();
-        if (!_prefs.noticeSeen) {
-          _forgetAccount();
-          if (_deciding == null && prompt.value == null) {
-            // This engine's plugin never heard of the change: its metadata
-            // query, started for the old account, starts again after the
-            // status call, as when the change is seen here (CloudQueryPlan).
-            await _t.stopWatching();
-            final look = _launchCheck(startWatching: true);
-            check.complete();
-            await look;
-            if (_decided) return;
-          }
+        if (await _sawAccountChange() &&
+            _deciding == null &&
+            prompt.value == null) {
+          final look = _launchCheck();
+          check.complete();
+          await look;
+          if (_decided) return;
         }
       } finally {
         if (!check.isCompleted) check.complete();

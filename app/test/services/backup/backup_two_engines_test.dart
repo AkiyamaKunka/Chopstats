@@ -324,8 +324,9 @@ void main() {
       expect(app.status.value.restorable, isEmpty,
           reason: 'the old account\'s backup is not in this one');
       expect(cloud.calls.sublist(calls),
-          ['stopWatching', 'status', 'startWatching'],
-          reason: 'the query started for the old account starts again');
+          ['stopWatching', 'startWatching', 'status'],
+          reason: 'the query started for the old account starts again, '
+              'then the look asks iCloud');
     });
 
     test('the next return offers the new account\'s backup, and its photo '
@@ -340,6 +341,66 @@ void main() {
       expect([
         for (final c in app.status.value.restorable) c.header.installId
       ], [third]);
+    });
+
+    // Review of r2backup-3: the return looked at the new account only when
+    // the launch's look had decided and no question was open.
+    test('the launch\'s look had not decided (the folder not gathered in '
+        'time): the next return forgets the old account too, starts the '
+        'query again and asks the notice', () async {
+      await seed('2026-12-11');
+      ready();
+      cloud.gathered = false;
+      await app.start();
+      expect(await app.holdsCatchUp(), isFalse);
+      expect(app.prompt.value, isNull, reason: 'the look ended undecided');
+      app.onLifecycle(false);
+      cloud.gathered = true;
+      cloud.files.clear();
+      cloud.accountChangedOnce = true;
+      await headlessRun();
+      expect(cloud.accountChangedOnce, isFalse, reason: 'the refresh saw it');
+      expect(store[BackupPrefs.kNoticeSeen], isNull);
+      final calls = cloud.calls.length;
+      app.onLifecycle(true);
+      expect(await app.holdsCatchUp(), isFalse);
+      expect(app.prompt.value, isA<NoticePrompt>());
+      expect(app.status.value.state, BackupState.needsNotice);
+      expect(cloud.calls.sublist(calls),
+          ['stopWatching', 'startWatching', 'status'],
+          reason: 'the query started for the old account starts again');
+    });
+
+    test('a restore offer still open when the app left: the return forgets '
+        'the old account and starts the query again at once, and the look '
+        'at the new account comes at the next return, once the offer is '
+        'gone', () async {
+      await seed('2026-12-11');
+      ready();
+      otherPhonesBackup('Chopstats Backup 2.json', other);
+      await app.launchCheckForTest();
+      expect(app.prompt.value, isA<RestoreOfferPrompt>());
+      app.onLifecycle(false);
+      cloud.files.clear();
+      cloud.accountChangedOnce = true;
+      await headlessRun();
+      expect(store[BackupPrefs.kNoticeSeen], isNull);
+      var calls = cloud.calls.length;
+      app.onLifecycle(true);
+      expect(await app.holdsCatchUp(), isTrue, reason: 'the offer is open');
+      await settle();
+      expect(cloud.calls.sublist(calls), ['stopWatching', 'startWatching'],
+          reason: 'not left for a look that waits for the offer');
+      expect(app.status.value.state, BackupState.needsNotice);
+      expect(app.status.value.restorable, isEmpty);
+      await app.dismissOffer();
+      calls = cloud.calls.length;
+      app.onLifecycle(false);
+      app.onLifecycle(true);
+      expect(await app.holdsCatchUp(), isFalse);
+      expect(app.prompt.value, isA<NoticePrompt>());
+      expect(cloud.calls.sublist(calls), ['status'],
+          reason: 'the look, its query already started again');
     });
 
     test('a background refresh that saw no other account: the next return '
