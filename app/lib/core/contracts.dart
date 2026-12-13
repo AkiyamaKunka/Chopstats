@@ -229,6 +229,9 @@ abstract class MealsDao {
   /// deduction written to meal [mealId] (as [updateMealAnalysis]). Two
   /// separate writes lost the deduction silently when the app was killed,
   /// or the update threw, between them. [ReservationLost] as [markPhotoHash].
+  /// With [ownerStamp] the tombstone yields as [markPhotoHash]'s held
+  /// 'skipped' does: a photo that has a meal here by then is written as
+  /// 'saved' naming that meal, and the deduction still lands.
   ///
   /// [expectedRaw] (design R6a): the deduction lands only while meal
   /// [mealId]'s analysis column still holds exactly that text, checked in

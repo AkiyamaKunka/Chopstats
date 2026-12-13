@@ -543,21 +543,13 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     return _db.transaction((txn) async {
       if (hash.isNotEmpty && ownerStamp == null) {
         await _upsertLedger(txn, hash, IngestionStatus.skipped);
-      } else if (hash.isNotEmpty) {
-        // The same conditional UPDATE as markPhotoHash, inside this
-        // transaction: a lost row cuts nothing, and a failed meal update
-        // rolls the tombstone back.
-        final updated = await txn.update(
-          'photo_ingestions',
-          {
-            'status': IngestionStatus.skipped.name,
-            'meal_id': null,
-            'last_seen_at': _clock().toIso8601String(),
-          },
-          where: _heldWhere,
-          whereArgs: [localChatId, hash, IngestionStatus.processing.name,
-              ownerStamp],
-        );
+      } else if (hash.isNotEmpty && ownerStamp != null) {
+        // The same settle as markPhotoHash, inside this transaction: a
+        // meal of the photo that an import brought meanwhile outranks the
+        // tombstone (h1213 r4regress-2), a lost row cuts nothing, and a
+        // failed meal update rolls the settle back.
+        final updated = await _settleHeld(
+            txn, hash, IngestionStatus.skipped, ownerStamp);
         if (updated == 0) throw const ReservationLost();
       }
       // After the stamp check: a photo that is no longer ours drops its

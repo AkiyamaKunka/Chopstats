@@ -529,6 +529,74 @@ void main() {
     });
   }
 
+  // h1213 r4regress-2: the automatic leftover verdict is the third writer
+  // of a held 'skipped' row. The same import lands, then the run's model
+  // answers "leftovers of lunch": the deduction still lands on lunch, and
+  // the photo names the meal the import brought. Written (skipped, no
+  // meal), Photo Coverage counted a photo whose meal is on Today as a
+  // leftover instead of logged, and deleting lunch then tombstoned it
+  // 'deleted', which no import repairs.
+  test('an import landing MID-ANALYSIS, then a leftover verdict: the photo '
+      'names the imported meal, also after the cut meal is deleted '
+      '(h1213 r4regress-2)', () async {
+    final lunch =
+        await seed(daoB, date: '2026-07-29', cal: 800, hash: 'lunch');
+    await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+    final held =
+        await daoB.reservePhotoHash('h1', source: MealSource.appWatch);
+    expect(held.kind, PhotoReservation.reserved);
+    final payload = await daoA.exportJson();
+    expect((await daoB.importJson(payload)).added['meals'], 1);
+    const cut = {
+      'is_food': true,
+      'total_calories': 600,
+      'leftover': {'leftover_photo_md5': 'h1'},
+    };
+    Future<num?> lunchKcal() async =>
+        (await daoB.mealSnapshot(lunch))!.meal.analysis['total_calories']
+            as num?;
+
+    // Another run's stamp still settles nothing and cuts nothing.
+    await expectLater(
+        daoB.applyLeftoverVerdict('h1', lunch, cut,
+            ownerStamp: 'not-the-stamp'),
+        throwsA(isA<ReservationLost>()));
+    // A meal that changed since the run read it rolls the settle back
+    // with the deduction: the photo stays held for the re-based retry.
+    expect(
+        await daoB.applyLeftoverVerdict('h1', lunch, cut,
+            ownerStamp: held.stamp, expectedRaw: '{"stale":true}'),
+        isFalse);
+    expect((await daoB.photoStatus('h1'))?.status,
+        IngestionStatus.processing);
+    expect(await lunchKcal(), 800);
+
+    expect(
+        await daoB.applyLeftoverVerdict('h1', lunch, cut,
+            ownerStamp: held.stamp),
+        isTrue);
+    expect(await lunchKcal(), 600, reason: 'the deduction lands');
+    final meal =
+        await dbB.query('meals', where: 'image_hash = ?', whereArgs: ['h1']);
+    expect(meal, hasLength(1));
+    var status = await daoB.photoStatus('h1');
+    expect(status?.status, IngestionStatus.saved,
+        reason: "the photo's own meal is on Today; the import's own repair "
+            'writes the same row as (saved, that meal)');
+    expect(status?.mealId, meal.single['id']);
+    final before = await dbB.query('photo_ingestions');
+    await daoB.importJson(payload);
+    expect(await dbB.query('photo_ingestions'), before,
+        reason: 'the state no longer waits for a later import');
+
+    await daoB.deleteMeal(lunch);
+    status = await daoB.photoStatus('h1');
+    expect(status?.status, IngestionStatus.saved,
+        reason: "the photo's own meal is still on Today; a 'deleted' row "
+            'is never repaired by an import');
+    expect(status?.mealId, meal.single['id']);
+  });
+
   test('two photoless meals in the same minute stay distinct', () async {
     // Without a photo there is no stable anchor, so date+time+analysis is
     // the fallback identity — and a coffee is not a sandwich.
