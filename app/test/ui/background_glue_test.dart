@@ -2723,18 +2723,17 @@ void main() {
           frontierMark.toUtc().toIso8601String());
     });
 
-    // r2native-1 (2026-12-12): Android's job asks for no network now
-    // (background.dart), so it also runs with none at all: airplane mode,
-    // no signal. Such a run costs the photos nothing and shows nothing.
-    // Each send fails at once (what IOClient throws when no network can
-    // resolve the host), the analyzer's own in-place retries are the only
-    // waits, and every new photo is released for the next run: no card, no
-    // pause, no 'failed' row, no watermark past it, and success for
-    // WorkManager (a failure would add its retry backoff). With the network
-    // back, the next run logs them. Gemini, and a China provider (Qwen's
-    // analyzer): the phones whose validation probe fails.
+    // A run whose network is gone (lost after the job started, or one that
+    // resolves no host) costs the photos nothing and shows nothing
+    // (2026-12-12). Each send fails at once (what IOClient throws when no
+    // network can resolve the host), the analyzer's own in-place retries
+    // are the only waits, and every new photo is released for the next
+    // run: no card, no pause, no 'failed' row, no watermark past it, and
+    // success for WorkManager (a failure would add its retry backoff).
+    // With the network back, the next run logs them. Gemini, and a China
+    // provider (Qwen's analyzer).
     for (final provider in [AiProvider.gemini, AiProvider.qwen]) {
-      test('${provider.name}: a run with no network at all fails each send '
+      test('${provider.name}: a run whose network is gone fails each send '
           'at once, shows nothing and keeps the photos for the next run',
           () async {
         final settings = await settingsWith(key: 'k');
@@ -3378,18 +3377,17 @@ void main() {
       expect(scheduler.inputData, {'lookbackDays': 5});
     });
 
-    // r2native-1 (2026-12-12): the job asked WorkManager for
-    // NetworkType.connected, which from Android 8 means a VALIDATED
-    // network (JobScheduler's NETWORK_TYPE_ANY adds
-    // NET_CAPABILITY_VALIDATED, and WorkManager's own tracker wants
-    // isValidated). A phone whose validation probe fails on every network
-    // (mainland China with no VPN, Google probe URLs) never has one, so
-    // the scan Watch Camera Roll promises never ran with the app closed,
-    // though Qwen, Doubao and GLM answer there. The keep-alive job was
-    // moved off CONNECTED for the same reason (review BG-1); the workmanager
-    // plugin cannot pass a NetworkRequest, so this job asks for no network.
-    test('Android: the job WorkManager is handed asks for no network, so a '
-        'network that fails the validation probe still runs it', () async {
+    // What the real WorkmanagerScheduler hands WorkManager (2026-12-12).
+    // CONNECTED keeps JobScheduler's hold on a network the app may not
+    // use: Data Saver or Background data off on mobile data, an always-on
+    // VPN that is down, none at all. NetworkType.notRequired would drop it
+    // (r2native-1 tried it, for the phones whose validation probe fails on
+    // every network: CONNECTED also asks for a VALIDATED network, see
+    // background.dart): every period would then fail each new photo's
+    // sends and pause through their retries, and a usable network would
+    // wait a period more. Which way to go there is the owner's call.
+    test('Android: the job WorkManager is handed waits for a network the '
+        'app may use', () async {
       debugSchedulerOverride = null; // the real WorkmanagerScheduler
       debugAppChannelOverride = AppChannel.github;
       addTearDown(() => debugAppChannelOverride = null);
@@ -3403,13 +3401,11 @@ void main() {
         'init',
         'register:$photoBackfillUniqueName:$photoBackfillTaskName',
       ]);
-      // UPDATE: an install whose job waits for a validated network gets
-      // the new spec at its next start.
+      // UPDATE: an installed job takes a new spec at the next start.
       expect(plugin.policy, ExistingPeriodicWorkPolicy.update);
       final constraints = plugin.constraints;
-      expect(constraints?.networkType, NetworkType.notRequired,
-          reason: 'every other NetworkType asks JobScheduler for a '
-              'validated network');
+      expect(constraints?.networkType, NetworkType.connected,
+          reason: 'notRequired drops JobScheduler\'s blocked-network hold');
       // Nothing else was asked for: battery, charging, idle and storage
       // stay as they were (the plugin leaves an unset one off).
       expect(

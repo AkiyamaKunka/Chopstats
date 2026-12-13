@@ -2029,35 +2029,6 @@ void main() {
     );
   });
 
-  // r2native-1 (2026-12-12): every NetworkType but notRequired asks
-  // JobScheduler for a VALIDATED network from Android 8, which a phone whose
-  // validation probe fails never has (background.dart says why). The fake
-  // schedulers never see the constraint: only this line hands it to
-  // WorkManager. Nothing else in lib/ may ask for a network type either.
-  test('WorkmanagerScheduler asks WorkManager for no network', () {
-    final source = _source('lib/services/photo/background.dart');
-    expect(
-      _body(source, 'class WorkmanagerScheduler implements'),
-      _wired(
-        r'constraints: Constraints\(networkType: NetworkType\.notRequired\)',
-      ),
-    );
-    final asked = <String>[];
-    final files = Directory('${_appRoot().path}/lib')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.dart'));
-    for (final file in files) {
-      for (final line in file.readAsLinesSync()) {
-        final code = line.split('//').first;
-        for (final m in RegExp(r'NetworkType\.(\w+)').allMatches(code)) {
-          if (m.group(1) != 'notRequired') asked.add('${file.path}: $line');
-        }
-      }
-    }
-    expect(asked, isEmpty);
-  });
-
   // Review 171, C4: on Android the photo library keeps a photo imported
   // late (taken before a scan's own cutoff, added after it) while it was
   // taken inside the lookback window. Without the window's start the live

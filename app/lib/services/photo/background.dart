@@ -125,23 +125,23 @@ class WorkmanagerScheduler implements BackgroundScheduler {
           frequency: frequency,
           inputData: inputData,
           existingWorkPolicy: existingWorkPolicy,
-          // No network asked for (r2native-1, 2026-12-12). CONNECTED meant
-          // a VALIDATED network from Android 8: WorkManager hands it to
-          // JobScheduler as NETWORK_TYPE_ANY, whose request adds
-          // NET_CAPABILITY_VALIDATED, and its own tracker wants
-          // isValidated. A phone whose validation probe fails on every
+          // A network the app may use: JobScheduler holds the job while
+          // the app's network is blocked (Data Saver or Background data
+          // off on mobile data, an always-on VPN that is down) or there is
+          // none, and starts it as one comes. Known limit (r2native-1,
+          // 2026-12-12, the owner's call): from Android 8 CONNECTED is
+          // also a VALIDATED network (JobScheduler's NETWORK_TYPE_ANY adds
+          // NET_CAPABILITY_VALIDATED; WorkManager's tracker wants
+          // isValidated), so a phone whose validation probe fails on every
           // network (mainland China with no VPN, Google probe URLs) never
-          // had one, and its scan never ran with the app closed, though a
-          // China provider answers there; the keep-alive job left CONNECTED
-          // for that reason (KeepAliveRules.usesNetworkRequest, review
-          // BG-1). This plugin cannot pass a NetworkRequest. A run with no
-          // network at all sends nothing when no photo is new; a new photo's
-          // sends fail at once (the analyzer's in-place retries pause 10 to
-          // 15 s in all) and the photo is released for the next run:
-          // retryable, no card, no pause. UPDATE (enableBackgroundScan)
-          // moves an installed job to this spec at the next app start.
-          // iOS's BGAppRefresh request takes no constraints.
-          constraints: Constraints(networkType: NetworkType.notRequired));
+          // runs it with the app closed. NetworkType.notRequired is no fix:
+          // it drops the blocked-network hold too, so every period would
+          // fail each new photo's sends and pause through their retries,
+          // and a usable network would wait a period more. The keep-alive
+          // job's way (KeepAliveRules.usesNetworkRequest: INTERNET without
+          // VALIDATED) needs a NetworkRequest, which this plugin cannot
+          // pass. iOS's BGAppRefresh request takes no constraints.
+          constraints: Constraints(networkType: NetworkType.connected));
 
   @override
   Future<void> cancelByUniqueName(String uniqueName) =>
