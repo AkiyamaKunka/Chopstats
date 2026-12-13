@@ -22,9 +22,15 @@
 /// of up to 30 days it reads up to 2000 originals in one run, and their
 /// copies, written that day, used to stay lookback + 1 days. A user-run
 /// coverage audit over a longer window, or the picker, simply fetches an
-/// older original again. A photo dated after its last change (a camera
-/// clock ahead, a date set by hand) is merely read again by the scan that
-/// wants it; a read that finds no bytes is retried (watcher.dart).
+/// older original again. One started while the prune runs can find the
+/// file it was just handed gone; every reader then takes that photo as
+/// unreadable rather than failing (coverage.dart's audit,
+/// originBytesByAssetId), and the next read fetches it again. The launch
+/// prune is one pass over the folder, normally over before the user can
+/// get to such a read; a prune run at any other time must wait until none
+/// is running. A photo dated after its last change (a camera clock ahead,
+/// a date set by hand) is merely read again by the scan that wants it; a
+/// read that finds no bytes is retried (watcher.dart).
 ///
 /// iOS only. Android never gets here: on API 29 and below `originFile` can
 /// be the user's REAL photo, and on API 30+ no copy is made.
