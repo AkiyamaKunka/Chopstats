@@ -95,10 +95,10 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   String _kcal(dynamic v) => _l.kcalAmount('$v');
 
   /// A meal name for the reply, or null when the analysis has none. Nothing
-  /// guarantees meal_description: a direct-provider photo reply or a partial
-  /// chat correction (updateMealAnalysis replaces the JSON wholesale) can
-  /// leave a food row with the key missing or blank. The placeholder Edit
-  /// meal stores for a meal saved with no description
+  /// guarantees meal_description: a direct-provider photo reply can leave a
+  /// food row with the key missing or blank, and so did a partial chat
+  /// correction until it kept the stored name (hunt r2nlchat-5). The
+  /// placeholder Edit meal stores for a meal saved with no description
   /// ([kStoredMealPlaceholder], 'Meal') is no name either: every screen
   /// shows that meal as 未命名的一餐 / Unnamed meal (format.mealDescription),
   /// and the chat said 'Meal' (hunt 2026-12-12). Nor is a value that is not
@@ -494,20 +494,29 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // never sees them (buildMealsList leaves them out), and whatever it
     // wrote there was dropped above. They stay exactly as stored.
     keepUserNotes(sanitized, current);
+    // A correction with no name (missing, null or blank: the model sent
+    // only the numbers it changed) keeps the meal's own. The write erased
+    // it while the line said '白粥 → 白粥', and every card then read
+    // 未命名的一餐 (hunt r2nlchat-5); Edit meal's note path reads a missing
+    // description the same way (MealCorrectionProposal.description).
+    // telegram_bot.py is the same.
+    final written = sanitized['meal_description'];
+    if (written == null || (written is String && written.trim().isEmpty)) {
+      final kept = current['meal_description'];
+      if (kept == null) {
+        sanitized.remove('meal_description');
+      } else {
+        sanitized['meal_description'] = kept;
+      }
+    }
     final oldCal = safeNumber(old['total_calories']);
     final newCal = safeNumber(sanitized['total_calories']);
     final oldDesc = _desc(old);
     // The name the meal's card shows after the write. The placeholder
     // 'Meal' and a value that is not text are stored as the model wrote
     // them and every card reads them as unnamed, so the line says so; the
-    // old name would claim it was kept. A missing, null or blank name
-    // still shows the old one, as telegram_bot.py's
-    // get('meal_description', old_desc) does for a missing one.
-    final rawNew = sanitized['meal_description'];
-    final newDesc = _namedDesc(rawNew) ??
-        (rawNew == null || (rawNew is String && rawNew.trim().isEmpty)
-            ? oldDesc
-            : _l.nlUnnamedMeal);
+    // old name would claim it was kept.
+    final newDesc = _desc(sanitized);
     final diff = newCal - oldCal;
     final diffStr = diff > 0 ? '+$diff' : '$diff';
     // Which day's row was rewritten. A correction has no confirmation step

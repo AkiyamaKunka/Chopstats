@@ -4098,6 +4098,16 @@ def _nl_correction(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
     # raise after update_meal_analysis already ran (the user was told the
     # request failed although the row had been rewritten).
     old_analysis = meals[meal_index]["analysis"]
+    # A correction with no name (missing, null or blank) keeps the meal's
+    # own: the write erased it while the reply said it was kept (hunt
+    # r2nlchat-5; the app's executor is the same).
+    written = new_analysis.get("meal_description")
+    if written is None or (isinstance(written, str) and not written.strip()):
+        kept = old_analysis.get("meal_description")
+        if kept is None:
+            new_analysis.pop("meal_description", None)
+        else:
+            new_analysis["meal_description"] = kept
     old_cal = safe_number(old_analysis.get("total_calories"), 0)
     new_cal = safe_number(new_analysis.get("total_calories"), 0)
     old_desc = old_analysis.get("meal_description", "Unknown")

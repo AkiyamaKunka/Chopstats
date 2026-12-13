@@ -1638,6 +1638,34 @@ def test_correction_reply_escapes_hostile_meal_and_gemini_text(mock_db, monkeypa
     assert "&lt;img src=x onerror=alert(1)&gt;" in reply
 
 
+@pytest.mark.parametrize("extra", [{}, {"meal_description": None},
+                                   {"meal_description": "   "}])
+def test_nl_correction_without_description_keeps_the_stored_name(mock_db, monkeypatch, extra):
+    """The model sent only the numbers it changed: the write erased the
+    meal's name while the reply said it was kept ('白粥 → 白粥', or '白粥 → '
+    for a null one). A correction with no name keeps the stored one
+    (hunt r2nlchat-5; the app's twin is the same)."""
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    today = database.user_local_now().date().isoformat()
+    database.save_meal(CHAT, today, "08:00", datetime.now().isoformat(), "t", "hp", "f",
+                       {"is_food": True, "meal_description": "白粥", "total_calories": 150})
+    bot = FakeBot()
+    telegram_bot.handle_text_message(_intent_client({
+        "intent": "correction", "meal_index": 0,
+        "analysis": {"is_food": True, "total_calories": 300,
+                     "food_items": [{"name": "白粥", "estimated_calories": 300}],
+                     **extra},
+    }), bot, CHAT, "早饭的粥改成两碗")
+    stored = _wide_recent_meals(CHAT)[0]["analysis"]
+    assert stored["meal_description"] == "白粥"
+    assert stored["total_calories"] == 300
+    reply = bot.sent[-1]["text"]
+    assert "<b>白粥</b> → <b>白粥</b>" in reply
+    assert "→ <b></b>" not in reply
+
+
 # ── Quota-pause resilience: all nine fitness commands are pure DB ──
 _FITNESS_COMMAND_CALLS = [
     ("/weight", lambda bot: telegram_bot._cmd_weight(bot, CHAT, [])),
