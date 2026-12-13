@@ -425,8 +425,11 @@ def report_line(analysis_result, targets, mode) -> str:
 # scientific notation like "1e72" can't have its exponent read as 72 kg.
 # The (?![a-z]) lookahead stops the unit from matching mid-token, so the
 # "kilo" prefix of "kilometers"/"kilometres" can't be read as kilograms.
+# The number may have a decimal comma ("72,5 kg"), so that parse_weight_kg
+# sees it and never reads it, and (?<!\d,) stops the digits after a comma
+# being read on their own: "72,50 kg" was 50 kg (r171 C20).
 _WEIGHT_UNIT_RE = re.compile(
-    r"(?<![\w.])(\d+(?:\.\d+)?)\s*(kgs?|kilograms?|kilos?|lbs?|pounds?)(?![a-z])",
+    r"(?<![\w.])(?<!\d,)(\d+(?:[.,]\d+)?)\s*(kgs?|kilograms?|kilos?|lbs?|pounds?)(?![a-z])",
     re.IGNORECASE | re.ASCII,
 )
 # Bare number guarded by an explicit weigh(ed/s/t) keyword, interpreted as kg.
@@ -434,9 +437,13 @@ _WEIGHT_UNIT_RE = re.compile(
 # number after them is almost never a weigh-in. re.ASCII on both: Python \d
 # otherwise matches Unicode digits that float() parses but the Dart port's
 # ASCII \d rejects — same text logged a weigh-in on the server and nothing on
-# the phone (pressure-test finds, 2026-08-03).
+# the phone (pressure-test finds, 2026-08-03). The number is the whole run
+# of digits, commas and full stops, so parse_weight_kg reads it all or
+# nothing: "I weigh 72,5 kg" saved the 72 of 72,5, never the model's 72.5
+# (r171 C20). A comma or full stop that ends a clause ("weighed 72, ate
+# ...") still ends it.
 _WEIGHT_KEYWORD_RE = re.compile(
-    r"(?<![a-z])weigh(?:ed|s|t)?\D{0,12}?(?<![\w.])(\d+(?:\.\d+)?)",
+    r"(?<![a-z])weigh(?:ed|s|t)?\D{0,12}?(?<![\w.])(\d+(?:[.,]\d+)*)",
     re.IGNORECASE | re.ASCII,
 )
 _LB_TO_KG = 0.45359237
@@ -456,6 +463,13 @@ def parse_weight_kg(text) -> Optional[float]:
     Chinese IME (７２．５) normalize to ASCII first — the regexes are ASCII-only
     so the Dart port parses the same texts identically. Values outside
     30..300 kg (or no match) return None.
+
+    A decimal comma is never read, yet it is weighed: the number this would
+    read if its commas were full stops decides. When that one has a decimal
+    comma ("72,5 kg"), None is returned and the weight is the model's — not
+    a later number in its place ("Weighed 72,5 this morning, weighed 73
+    yesterday" saved 73 kg; C20 review). A comma number out of range with a
+    full stop ("1,5kg of chicken") is passed over like "1.5kg".
     """
     if not isinstance(text, str):
         return None
@@ -463,18 +477,23 @@ def parse_weight_kg(text) -> Optional[float]:
 
     for num_str, unit in _WEIGHT_UNIT_RE.findall(text):
         try:
-            value = float(num_str)
+            value = float(num_str.replace(",", "."))
         except ValueError:
             continue
         unit = unit.lower()
         kg = value * _LB_TO_KG if unit.startswith(("lb", "pound")) else value
         kg = round(kg, 1)
         if MIN_WEIGHT_KG <= kg <= MAX_WEIGHT_KG:
-            return kg
+            return None if "," in num_str else kg
 
     match = _WEIGHT_KEYWORD_RE.search(text)
     if match:
-        kg = round(float(match.group(1)), 1)
+        # Only a plain number parses: "72,5" and "72.5.3" are the model's.
+        try:
+            value = float(match.group(1))
+        except ValueError:
+            return None
+        kg = round(value, 1)
         if MIN_WEIGHT_KG <= kg <= MAX_WEIGHT_KG:
             return kg
 

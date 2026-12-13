@@ -822,17 +822,33 @@ final class UsualOffer {
     required this.mealId,
     required this.items,
     required this.beforeKcal,
-    required this.afterKcal,
-  });
+    required num afterKcal,
+  }) : afterKcal = afterKcal < 0 ? 0 : afterKcal;
   final int mealId;
   final List<UsualOfferItem> items;
 
-  /// total_calories now (safeNumber).
+  /// total_calories now; for a meal whose reply left it out (or wrote no
+  /// number there), its items' kcal sum.
   final num beforeKcal;
 
   /// The total Use writes: [beforeKcal] plus every item's kcal delta,
-  /// whole.
+  /// whole, and never below 0, whoever builds the offer (r171 C41).
   final num afterKcal;
+}
+
+/// [analysis]'s total for one of the four numbers ([totalKey], with the
+/// item key [itemKey] it sums), as Use moves it: the stored total, or for
+/// a total the reply left out (or that is no number) its items' sum. Moved
+/// from 0, a Use wrote −250 kcal on a meal whose one item read 450 (r171
+/// C41).
+num _totalOf(Map analysis, String totalKey, String itemKey) {
+  final total = safeNumberOr(analysis[totalKey], null);
+  if (total != null) return total;
+  num sum = 0;
+  for (final item in safeFoodItems(analysis)) {
+    sum += safeNumber(item[itemKey]);
+  }
+  return sum;
 }
 
 /// The meal gates of [usualOfferFor] (spec §3.3, 1-11): cheap, no index.
@@ -931,7 +947,8 @@ UsualOffer? usualOfferFor(Meal meal, UsualIndex index,
     dk += mine.kcal - ai.kcal;
   }
   if (offered.isEmpty) return null;
-  final before = safeNumber(meal.analysis['total_calories']);
+  final before =
+      _totalOf(meal.analysis, 'total_calories', 'estimated_calories');
   return UsualOffer(
     mealId: meal.id,
     items: offered,
@@ -974,14 +991,18 @@ const List<String> _itemNumberKeys = [
   'fat_g',
 ];
 
-/// [out]'s totals moved by the four deltas, as applyAssist moves them:
-/// kcal whole, macros to 0.1 g; an absent total with no delta stays
-/// absent.
-void _moveTotals(Map<String, dynamic> out, List<num> delta) {
+/// [out]'s totals moved by the four deltas, kcal whole, macros to 0.1 g,
+/// never below 0 (r171 C41); [from] is the meal before the move. A total
+/// that is missing (or no number) moves from its items' sum in [from]
+/// ([_totalOf]), so it ends as the items' sum after the move; one with no
+/// delta stays as it is.
+void _moveTotals(
+    Map<String, dynamic> out, Map<String, dynamic> from, List<num> delta) {
   for (var i = 0; i < 4; i++) {
     final total = safeNumberOr(out[_totalKeys[i]], null);
     if (total == null && delta[i].abs() < 1e-9) continue;
-    final v = (total ?? 0) + delta[i];
+    var v = _totalOf(from, _totalKeys[i], _itemNumberKeys[i]) + delta[i];
+    if (v < 0) v = 0;
     out[_totalKeys[i]] = i == 0 ? v.round() : _round1(v);
   }
 }
@@ -991,7 +1012,8 @@ void _moveTotals(Map<String, dynamic> out, List<num> delta) {
 /// qty: 1}`, keeping an existing `ai_name`; for a kcal-only record only
 /// kcal changes and no `set` is written (the AI's macros are not the
 /// user's): `user` is then `{qty: 1, ai_name}`, or none without an old
-/// name. The totals move by the delta. Names, the description and every
+/// name. The totals move by the delta ([_moveTotals]: a missing one from
+/// its items' sum, never below 0). Names, the description and every
 /// other key stay. Null — write nothing — on a meal with a leftover
 /// block, or unless every offered item still holds the AI numbers shown.
 Map<String, dynamic>? applyUsualOffer(
@@ -1047,7 +1069,7 @@ Map<String, dynamic>? applyUsualOffer(
     delta[3] += written.f - cur.f;
   }
   final out = _copyMap(analysis)..['food_items'] = items;
-  _moveTotals(out, delta);
+  _moveTotals(out, analysis, delta);
   return out;
 }
 
@@ -1144,7 +1166,7 @@ Map<String, dynamic>? revertUsualOffer(
       }
     }
   } else {
-    _moveTotals(out, delta);
+    _moveTotals(out, current, delta);
   }
   // A lookup stamped the meal after the Use: the caller says the meal
   // changed since (usualUndoStale) rather than break that stamp.

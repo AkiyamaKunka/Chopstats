@@ -225,10 +225,15 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (2026-12-05): what the button that opens or closes an item's row is
 /// called, by the item's name or, with no name yet, by its place
 /// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
-/// editorItemHideMacrosNth); and the h1212 flows lane's 2 (2026-12-12):
-/// a dietary profile too long for the own server, said for a photo and
-/// as the scan's pause (errProfileTooLong, autoScanPausedProfile).
-const _keyCount = 1039;
+/// editorItemHideMacrosNth); the a11y lane's 4 (2026-12-12): what a
+/// screen reader calls an item row's Remove and number fields, by the
+/// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
+/// editorItemFieldNamed, editorItemFieldNth), less the one it left unused
+/// (editorRemoveItemTooltip, the same 'Remove item' in every row); and the
+/// h1212 flows lane's 2 (2026-12-12): a dietary profile too long for the
+/// own server, said for a photo and as the scan's pause (errProfileTooLong,
+/// autoScanPausedProfile).
+const _keyCount = 1042;
 
 Directory _appRoot() {
   var dir = Directory.current;

@@ -6,6 +6,8 @@
 /// shape — lives in meals_logic.dart and is verified here.
 library;
 
+import 'dart:convert';
+
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/data/meals_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -284,6 +286,16 @@ void main() {
       expect(meal.imageHash, '');
       expect(meal.analysis, isEmpty);
     });
+
+    test('a corrected that is not a number reads as not corrected, never '
+        'throws (2026-12-12)', () {
+      for (final stored in ['true', '', 'x']) {
+        expect(mealFromRow({'id': 9, 'corrected': stored}).corrected, isFalse,
+            reason: stored);
+      }
+      expect(mealFromRow({'id': 9, 'corrected': 0}).corrected, isFalse);
+      expect(mealFromRow({'id': 9, 'corrected': 2}).corrected, isTrue);
+    });
   });
 
   group('export envelope shaping (spec §8, MealsDao.exportJson)', () {
@@ -301,6 +313,173 @@ void main() {
       expect(envelope['exported_at'], '2026-07-17T08:30:00.000');
       expect(envelope['tables'], same(tables));
       expect((envelope['tables'] as Map)['meals'], hasLength(1));
+    });
+  });
+
+  group('importableRow: what one row of an import file writes (2026-12-12)',
+      () {
+    // The shape PRAGMA table_info gives: lower-case name → declared type.
+    const columns = {
+      'chat_id': 'INTEGER',
+      'date': 'TEXT',
+      'weight_kg': 'REAL',
+      'corrected': 'BOOLEAN',
+      'note': 'TEXT',
+    };
+
+    test('a key with no column here stays as it is, for SQLite to refuse '
+        'the row; a known one is matched whatever its case', () {
+      expect(
+          importableRow(
+              {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'}, columns),
+          {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'});
+      expect(importableRow({'WEIGHT_KG': '72.4'}, columns),
+          {'WEIGHT_KG': 72.4});
+    });
+
+    test('a number column takes null, a number, true or false as 1 or 0, '
+        'and text that reads as a number, as that number', () {
+      expect(
+          importableRow({
+            'chat_id': '1',
+            'weight_kg': ' 72.4 ',
+            'corrected': true,
+            'note': '72.4 kg',
+          }, columns),
+          {
+            'chat_id': 1.0,
+            'weight_kg': 72.4,
+            'corrected': 1,
+            'note': '72.4 kg',
+          });
+      expect(
+          importableRow(
+              {'chat_id': 1, 'weight_kg': null, 'corrected': false}, columns),
+          {'chat_id': 1, 'weight_kg': null, 'corrected': 0});
+      expect(importableRow({'weight_kg': '7.24e1'}, columns),
+          {'weight_kg': 72.4});
+    });
+
+    test('other text, a list or an object in a number column refuses the '
+        'row', () {
+      for (final bad in <Object>[
+        '72.4 kg',
+        '80cm',
+        'true',
+        '',
+        '0x10',
+        'Infinity',
+        '1e999',
+        [72.4],
+        {'kg': 72.4},
+      ]) {
+        expect(importableRow({'chat_id': 1, 'weight_kg': bad}, columns),
+            isNull,
+            reason: '$bad');
+      }
+    });
+
+    test('a number that is not finite refuses the row, in any column', () {
+      for (final bad in [
+        double.infinity,
+        double.negativeInfinity,
+        double.nan,
+      ]) {
+        for (final column in ['weight_kg', 'note']) {
+          expect(importableRow({'chat_id': 1, column: bad}, columns), isNull,
+              reason: '$column: $bad');
+        }
+      }
+    });
+
+    // sqflite takes null, numbers, text and bytes. On the phone it bound a
+    // list as bytes (sqflite_android SqlCommand.toValue, sqflite_darwin
+    // toSqlValue), and the readers' text casts then threw: the whole Body
+    // tab, or that day's meals. ffi refuses a list at the insert itself, so
+    // the import tests could not see it; this check is where it is pinned.
+    test('a list or an object refuses the row in a text column too', () {
+      const weighIn = {
+        'chat_id': 'INTEGER',
+        'date': 'TEXT',
+        'weight_kg': 'REAL',
+        'source': 'TEXT',
+        'logged_at': 'TEXT',
+      };
+      expect(
+          importableRow({
+            'chat_id': 1,
+            'date': '2026-07-30',
+            'weight_kg': 72.4,
+            'source': [1],
+            'logged_at': '2026-07-30T08:00:00',
+          }, weighIn),
+          isNull);
+      const meal = {
+        'chat_id': 'INTEGER',
+        'date': 'TEXT',
+        'time': 'TEXT',
+        'timestamp': 'TEXT',
+        'analysis': 'TEXT',
+      };
+      expect(
+          importableRow({
+            'chat_id': 1,
+            'date': '2026-07-30',
+            'time': {'h': 13},
+            'timestamp': '2026-07-30T13:00:00.000',
+            'analysis': '{"is_food":true,"total_calories":300}',
+          }, meal),
+          isNull);
+      for (final bad in <Object>[
+        [1],
+        [13, 0],
+        ['manual'],
+        <Object?>[],
+        {'h': 13},
+        <String, Object?>{},
+      ]) {
+        for (final column in ['date', 'note']) {
+          expect(importableRow({'chat_id': 1, column: bad}, columns), isNull,
+              reason: '$column: $bad');
+        }
+      }
+    });
+
+    test('a text column still takes text, a number, true or false, and '
+        'null as they are; a key with no column keeps even a list', () {
+      // SQLite stores a number in a text column as text, and sqflite binds
+      // true or false as 1 or 0. A key with no column: kExportFormat.
+      expect(
+          importableRow({
+            'chat_id': 1,
+            'date': '2026-07-30',
+            'note': 5,
+          }, columns),
+          {'chat_id': 1, 'date': '2026-07-30', 'note': 5});
+      expect(importableRow({'note': true, 'date': null}, columns),
+          {'note': true, 'date': null});
+      expect(importableRow({'chat_id': 1, 'added_later': [1]}, columns), {
+        'chat_id': 1,
+        'added_later': [1],
+      });
+    });
+  });
+
+  group('exportEncodable: what an export writes for a stored Infinity', () {
+    test('a number that is not finite is written as null', () {
+      final row = {
+        'a': double.infinity,
+        'b': double.negativeInfinity,
+        'c': 1.5,
+      };
+      expect(jsonEncode(row, toEncodable: exportEncodable),
+          '{"a":null,"b":null,"c":1.5}');
+    });
+
+    test('anything else jsonEncode cannot write still throws', () {
+      expect(
+          () => jsonEncode({'a': DateTime(2026)}, toEncodable: exportEncodable),
+          throwsA(isA<JsonUnsupportedObjectError>()));
     });
   });
 

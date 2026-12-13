@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1039 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1042 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -343,7 +343,7 @@ When merging #22 after this PR:
   the Android meal-cards group lane, the Edit meal note lane, the
   background-scan robustness lane, Today's photo-scan row, the iPhone
   background runs lane, the duplicate photos lane, the Edit meal
-  linked numbers lane and the h1212 flows lane
+  linked numbers lane, the a11y lane and the h1212 flows lane
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -384,15 +384,18 @@ When merging #22 after this PR:
   and its Log as a separate meal), the Edit meal linked numbers lane's 4
   (`editorItemShowMacros`, `editorItemHideMacros` and their two `*Nth`
   forms: what the button that opens or closes an item's row is called,
-  by the item's name or, with no name yet, by its place), the h1212
-  flows lane's 2 (`errProfileTooLong` and `autoScanPausedProfile`, a
-  dietary profile too long for the own server said for a photo and as
-  the scan's pause), none shared;
+  by the item's name or, with no name yet, by its place), the a11y
+  lane's 4 (`editorRemoveItemNamed`, `editorItemFieldNamed` and their
+  two `*Nth` forms: what a screen reader calls an item row's Remove and
+  number fields), the h1212 flows lane's 2 (`errProfileTooLong` and
+  `autoScanPausedProfile`, a dietary profile too long for the own server
+  said for a photo and as the scan's pause), none shared;
   review r171 deleted
-  `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`). If either
-  side adds keys before both merge, change the number in that test to the
-  merged count, and here too (the test checks this line); both files must
-  still have the same keys. Do not drop the check.
+  `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, and the
+  a11y lane `editorRemoveItemTooltip`, which no row reads any more). If
+  either side adds keys before both merge, change the number in that test
+  to the merged count, and here too (the test checks this line); both
+  files must still have the same keys. Do not drop the check.
 - The policy's *My usual foods* bullet says a meal changed with them goes
   with "the next photo you log that day (and with one taken before 4 a.m.
   the next day)", because #22 also sends the day before's meals with a

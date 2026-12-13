@@ -40,6 +40,7 @@ import '../../services/settings/app_settings.dart' show maxDailyGoalKcal;
 import '../app_formats.dart';
 import '../format.dart' show formatKcal, phoneUses24HourClockIn;
 import '../large_text.dart';
+import '../meal_edit_logic.dart' show normalizeTypedNumber;
 import '../theme/app_dialog.dart';
 import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart';
@@ -1461,9 +1462,13 @@ class _CalorieGoalDialogState extends State<_CalorieGoalDialog> {
   }
 
   /// The goal in the field: 0 for empty, null when it is not a whole
-  /// number in range.
+  /// number in range. The digits are read as the number pad types them in
+  /// the phone's region, as the meal editor reads them
+  /// ([normalizeTypedNumber]): '٢٠٠٠' is 2000 (r171 C19). '٬' is the
+  /// Arabic thousands separator.
   static int? parse(String text, int max) {
-    final t = text.trim().replaceAll(RegExp(r'[,，\s]'), '');
+    final t = normalizeTypedNumber(
+        text.trim().replaceAll(RegExp(r'[,，٬\s]'), ''));
     if (t.isEmpty) return 0;
     if (!RegExp(r'^[0-9]+$').hasMatch(t)) return null;
     final n = int.tryParse(t);

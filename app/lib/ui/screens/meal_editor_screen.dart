@@ -67,6 +67,7 @@
 /// ([_MealEditorScreenState._linkEdit]).
 library;
 
+import 'dart:async' show Timer;
 import 'dart:convert' show jsonEncode;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
@@ -75,10 +76,17 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter/semantics.dart'
+    show AccessibilityFocusBlockType, SemanticsService;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/coerce.dart'
-    show addCalendarDays, finiteAnalysis, isFoodTruthy, normalizeImageHash;
+    show
+        addCalendarDays,
+        finiteAnalysis,
+        isFoodTruthy,
+        normalizeImageHash,
+        safeNumber;
 import '../../core/contracts.dart';
 import '../../core/meal_correction.dart';
 import '../../core/near_copy.dart' show NearCopyPhoto;
@@ -88,6 +96,7 @@ import '../../services/assist/meal_assist.dart'
     show
         AssistActionResult,
         AssistActionStatus,
+        AssistAppliedNotice,
         AssistRun,
         AssistSkip,
         AssistUserAction,
@@ -110,6 +119,7 @@ import '../unit_text.dart';
 import '../meal_edit_logic.dart';
 import '../meal_in_use.dart';
 import '../meal_link_logic.dart';
+import '../outcome_text.dart' show assistAppliedSnackbar;
 import '../photo_pipeline.dart' show unannouncedOutcome;
 import '../provider_names.dart' show providerDisplayLabel;
 import '../restaurant_assist_controls.dart';
@@ -324,6 +334,19 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// The last lookup was answered by a saved lookup answer (usual foods
   /// D9): the next press asks the provider, whatever the button.
   bool _freshNext = false;
+
+  /// What [_announce] last said where the platform takes no announcements,
+  /// as a live region's label ([_withLiveLine]) for [_liveLineFor]; null
+  /// when there is none. Each line is a node of its own
+  /// ([_liveLineSerial]): TalkBack says a live region when it appears or
+  /// its label changes, so the same line twice is said twice.
+  String? _liveLine;
+  int _liveLineSerial = 0;
+  Timer? _liveLineTimer;
+
+  /// Long past TalkBack reading the line; after it, the line is gone, so
+  /// it is never found later when it may no longer hold.
+  static const _liveLineFor = Duration(seconds: 10);
 
   /// [_load] is setting the fields one by one: their listener must not copy
   /// a half-updated form into the draft.
@@ -1179,6 +1202,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   void dispose() {
     widget.mealsChanged?.removeListener(_onMealsChanged);
     _hold?.release();
+    _liveLineTimer?.cancel();
     _scroll.dispose();
     for (final c in [_desc, _cal, _pro, _carb, _fat, _note]) {
       c.dispose();
@@ -1471,6 +1495,91 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(key: key, content: unitText(context.l10n, text)));
+  }
+
+  /// Says [text] to a screen reader only: what the page shows already,
+  /// where a sighted user sees it change in place.
+  ///
+  /// Where the platform takes no announcements, a live region says it
+  /// instead ([_liveLine]), as Flutter's own date picker does: Flutter's
+  /// Android bridge marks them unsupported, and from Android 16 the
+  /// announcement it still makes may not be passed on.
+  void _announce(String text) {
+    if (!mounted) return;
+    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) {
+      SemanticsService.sendAnnouncement(
+          View.of(context), text, Directionality.of(context));
+      return;
+    }
+    _liveLineTimer?.cancel();
+    _liveLineTimer = Timer(_liveLineFor, () {
+      if (mounted) setState(() => _liveLine = null);
+    });
+    setState(() {
+      _liveLine = text;
+      _liveLineSerial++;
+    });
+  }
+
+  /// [page], with [_liveLine]'s live region behind it where the platform
+  /// takes no announcements ([_announce]); elsewhere [page] alone, as
+  /// before. The region draws nothing, takes no touch, and blocks a
+  /// screen reader's focus, as the date picker's does; TalkBack reads it
+  /// as it appears, and it goes after [_liveLineFor].
+  Widget _withLiveLine(Widget page) {
+    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) return page;
+    final line = _liveLine;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        if (line != null)
+          Positioned(
+            key: ValueKey(_liveLineSerial),
+            left: 0,
+            top: 0,
+            width: 1,
+            height: 1,
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              accessibilityFocusBlockType:
+                  AccessibilityFocusBlockType.blockNode,
+              label: line,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        page,
+      ],
+    );
+  }
+
+  /// What a manual lookup wrote, as its card now shows it (C35): applied,
+  /// the chain and the meal's total before and after, as the automatic
+  /// lookup's snackbar says it; a suggestion, the card's first two lines;
+  /// nothing published, its line. [before] and [after] are the meal's
+  /// analysis either side of the write.
+  String? _lookupWroteLine(
+      Map<String, dynamic> before, Map<String, dynamic> after, int mealId) {
+    final l = context.l10n;
+    final view = AssistView.of(after);
+    final chainKey = view.chainKey;
+    return switch (view.kind) {
+      AssistViewKind.applied when chainKey != null => assistAppliedSnackbar(
+          l,
+          AssistAppliedNotice(
+            mealId: mealId,
+            chainKey: chainKey,
+            brandName: view.brandName,
+            oldKcal: safeNumber(before['total_calories']).round(),
+            newKcal: safeNumber(after['total_calories']).round(),
+            // Only its words are used: nothing here offers an Undo.
+            undo: () async => false,
+          )),
+      AssistViewKind.suggested => '${view.brandLabel(l)}\n'
+          '${l.assistCardSuggested}',
+      AssistViewKind.contextOnly => l.assistContextOnly,
+      _ => null,
+    };
   }
 
   /// Re-reads the row behind the form after an assist write: an untouched
@@ -1788,6 +1897,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // keyboard back up when the lookup ends.
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _lookingUp = true);
+    // Look up gives way to 'Looking up…', which no screen reader was told.
+    _announce(l.assistLookingUp);
     var run = const AssistRun(AssistSkip.error);
     try {
       final tries = kAssistPollWindow.inMicroseconds ~/
@@ -1827,6 +1938,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         final on = run.decision?.fetchedOn ??
             AssistView.of((_meal ?? meal).analysis).fetchedOn;
         _say(l.assistFoundSaved(on), key: const Key('assistFoundSavedSnack'));
+      } else if (_lookupWroteLine(before, (_meal ?? meal).analysis, meal.id)
+          case final line?) {
+        // The card and the numbers change in place, which a screen reader
+        // was never told: the Calories field went 540 → 590 unsaid.
+        _announce(line);
       }
       return;
     }
@@ -3073,7 +3189,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               ),
           ],
         ),
-        body: ListView(
+        body: _withLiveLine(ListView(
           key: _listBox,
           controller: _scroll,
           // Room for the first field's floated label at large text: it was
@@ -3297,7 +3413,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             // the first field and the meal's own numbers first on screen.
             if (_noteOffered) ..._noteSection(theme),
           ],
-        ),
+        )),
         floatingActionButton: KeyedSubtree(
           key: _saveButtonBox,
           child: FloatingActionButton.extended(
@@ -3396,6 +3512,7 @@ class _NumberField extends StatefulWidget {
     required this.controller,
     required this.label,
     required this.scrollPadding,
+    this.semanticsLabel,
     this.suffixText,
     this.readOnly = false,
     this.onChanged,
@@ -3405,6 +3522,10 @@ class _NumberField extends StatefulWidget {
   final Key fieldKey;
   final TextEditingController controller;
   final String label;
+
+  /// What a screen reader calls the field in place of [label], which is
+  /// drawn as before. Null reads [label].
+  final String? semanticsLabel;
 
   /// What the field's reveal keeps in view around the line being typed
   /// ([_MealEditorScreenState._fieldReveal]): Save never covers it.
@@ -3467,7 +3588,14 @@ class _NumberFieldState extends State<_NumberField> {
         onChanged: widget.onChanged,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
-          labelText: widget.label,
+          labelText: widget.semanticsLabel == null ? widget.label : null,
+          // The Text InputDecorator draws for a labelText, with the name a
+          // screen reader hears.
+          label: widget.semanticsLabel == null
+              ? null
+              : Text(widget.label,
+                  overflow: TextOverflow.ellipsis,
+                  semanticsLabel: widget.semanticsLabel),
           suffixText: widget.suffixText,
           border: const OutlineInputBorder(),
           isDense: true,
@@ -3771,16 +3899,31 @@ class _ItemRow extends StatelessWidget {
         isDense: true,
       ),
     );
+    // A screen reader hears which item the row's fields and Remove change,
+    // by its name as it is typed or, with no name yet, by its place (as
+    // _ItemToggle does): each row's were 'kcal', 'P g' … and 'Remove item'
+    // alike (C33), and zh 蛋 alone is 'egg' (C31).
+    final n = index + 1;
+    Widget named(Widget Function(String item) build) =>
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: ctrls.name,
+          builder: (context, value, _) => build(value.text.trim()),
+        );
     // One of the row's four numbers, wired to the links by the row itself.
-    _NumberField number(String key, LinkField field, String label) =>
-        _NumberField(
+    // Its visible label stays first in what is read (Voice Control users
+    // say what they see).
+    Widget number(String key, LinkField field, String label) =>
+        named((item) => _NumberField(
             fieldKey: Key('$key$index'),
             controller: ctrls[field],
             readOnly: locked,
             scrollPadding: scrollPadding,
             label: label,
+            semanticsLabel: item.isEmpty
+                ? l.editorItemFieldNth(label, field.name, n)
+                : l.editorItemFieldNamed(label, field.name, item),
             onChanged: (text) => onNumberTyped(ctrls, field, text),
-            onFocusChange: (focused) => onNumberFocus(ctrls, field, focused));
+            onFocusChange: (focused) => onNumberFocus(ctrls, field, focused)));
     // Its label is its unit, as before: 'kcal' / '千卡'.
     final kcal = number('itemCal', LinkField.calories, l.editorItemKcalLabel);
     final toggle = _ItemToggle(
@@ -3792,12 +3935,14 @@ class _ItemRow extends StatelessWidget {
     ];
     // A minus in a ring, not the cross it was beside the name: under the
     // button that closes the row, a cross would read as "close".
-    final remove = IconButton(
-      key: Key('removeItem$index'),
-      tooltip: l.editorRemoveItemTooltip,
-      icon: const Icon(Icons.remove_circle_outline),
-      onPressed: locked ? null : onRemove,
-    );
+    final remove = named((item) => IconButton(
+          key: Key('removeItem$index'),
+          tooltip: item.isEmpty
+              ? l.editorRemoveItemNth(n)
+              : l.editorRemoveItemNamed(item),
+          icon: const Icon(Icons.remove_circle_outline),
+          onPressed: locked ? null : onRemove,
+        ));
     return Padding(
       padding: EdgeInsets.only(top: gap, bottom: 6),
       child: Column(

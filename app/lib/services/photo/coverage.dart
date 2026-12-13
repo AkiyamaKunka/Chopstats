@@ -249,7 +249,7 @@ class CoverageAuditor {
 
     for (final asset in assets) {
       onProgress?.call(done++, assets.length);
-      final bytes = await asset.originBytes();
+      final bytes = await _originalOrNull(asset);
       if (bytes == null || bytes.isEmpty) {
         unreadable++;
         continue;
@@ -347,6 +347,21 @@ class CoverageAuditor {
       tooLargeToAnalyze: tooLarge,
       limitedAccess: limited,
     );
+  }
+
+  /// [asset]'s original bytes; null when they cannot be read. photo_manager
+  /// replies an error, not null, for an original it cannot hand over: on
+  /// iOS an iCloud original the phone cannot fetch now, or a cached copy
+  /// deleted between the plugin naming its file and the read
+  /// (origin_cache.dart); on Android 11+ an unreadable or deleted asset.
+  /// One such photo ended the whole audit with no report; now it counts as
+  /// unreadable, as a null read does, and the watcher skips it the same way.
+  static Future<Uint8List?> _originalOrNull(LibraryAsset asset) async {
+    try {
+      return await asset.originBytes();
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The Meta album members created from a minute before [since] (a

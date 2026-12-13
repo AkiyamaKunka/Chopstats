@@ -390,13 +390,17 @@ class MacroTrio extends StatelessWidget {
     final colors = AppColors.of(context);
     // The track is decorative, like the ring's: the coloured fill is what
     // carries the value.
-    Widget bar(String label, num g, num kcal, Color color) {
+    // A screen reader hears the macro's full [name], as the detail chart's
+    // legend reads ('Protein 53 g'): read aloud, 'P 53g' named nothing,
+    // and in Chinese 蛋 alone is 'egg' and 碳 'carbon' (C31).
+    Widget bar(String label, String name, num g, num kcal, Color color) {
       final frac =
           totalKcal <= 0 ? 0.0 : (kcal / totalKcal).clamp(0.0, 1.0).toDouble();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('$label ${g.round()}g',
+              semanticsLabel: '$name ${g.round()} g',
               style: theme.textTheme.labelSmall
                   ?.copyWith(color: colors.secondaryLabel)),
           const SizedBox(height: AppSpace.s4),
@@ -419,9 +423,9 @@ class MacroTrio extends StatelessWidget {
     }
 
     final bars = [
-      bar(l.macroProteinShort, proteinG, pKcal, proteinColor),
-      bar(l.macroCarbsShort, carbsG, cKcal, carbsColor),
-      bar(l.macroFatShort, fatG, fKcal, fatColor),
+      bar(l.macroProteinShort, l.macroProtein, proteinG, pKcal, proteinColor),
+      bar(l.macroCarbsShort, l.macroCarbs, carbsG, cKcal, carbsColor),
+      bar(l.macroFatShort, l.macroFat, fatG, fKcal, fatColor),
     ];
     if (isLargeText(context)) {
       // Three columns left each label a third of the card at 3x, so

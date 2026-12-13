@@ -670,6 +670,63 @@ def test_parse_weight_kg_scientific_notation_is_not_misread(text):
     assert parse_weight_kg(text) is None
 
 
+@pytest.mark.parametrize("text", [
+    # A decimal comma is not read ("72,5 kg" above): such a number is the
+    # model's. The keyword path took the "72" of "72,5" (72 kg saved, the
+    # model's 72.5 never used) and the unit path the digits after the
+    # comma ("72,50 kg" as 50 kg) (r171 C20). The Dart port is the same.
+    "I weigh 72,5 kg",
+    "weighed 72,5 this morning",
+    "weight 72,5kg",
+    "my weight is 72,5",
+    "weight: 72,9 kg",
+    "I weigh 160,5 lbs",
+    "72,50 kg",
+    "80,75 kg",
+    "1,075 kg",            # a thousands separator: not 75 kg
+])
+def test_parse_weight_kg_reads_no_number_on_either_side_of_a_decimal_comma(text):
+    assert parse_weight_kg(text) is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("weighed 72, ate 1,200 kcal", 72.0),  # a clause's comma ends the number
+    ("weighed 72,", 72.0),
+    ("ran 5,5 km, weighed 72.5kg", 72.5),
+])
+def test_parse_weight_kg_a_comma_after_the_number_still_ends_it(text, expected):
+    assert parse_weight_kg(text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    # Passing over a decimal-comma number was not enough: the scan went on
+    # and read a later number in its place, so "Weighed 72,5 ..., weighed
+    # 73 yesterday" saved 73 kg (C20 review). The candidate the parser
+    # would read with dots decides; with a decimal comma it is the model's.
+    "Weighed 72,5 this morning, weighed 73 yesterday",
+    "weighed 72,5 weighed 73",
+    "I weigh 72,5 kg, was 74 kg last week",
+    "weighed 72,5 kg, 160 lb last month",
+    "weighed 72,5,3 then weighed 73",
+    "weighed 72.5.3 then weighed 73",   # nor a run that is no number
+    # The unit path comes first, as for "... 72.5 kg yesterday" (72.5).
+    "weighed 72 this morning; 72,5 kg yesterday",
+])
+def test_parse_weight_kg_a_decimal_comma_weight_is_not_passed_over(text):
+    assert parse_weight_kg(text) is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    # A comma number its dot twin puts out of range is passed over, as
+    # "1.5kg of chicken, I weigh 72 kg" passes over 1.5 kg.
+    ("1,5kg of chicken, I weigh 72 kg", 72.0),
+    ("not 20,5kg but really 72kg", 72.0),
+    ("1,075 kg of flour, weighed 72", 72.0),
+])
+def test_parse_weight_kg_a_comma_number_out_of_range_is_passed_over(text, expected):
+    assert parse_weight_kg(text) == expected
+
+
 def test_parse_weight_kg_unit_number_beats_keyword_bare_number():
     # "weighed in at 159 lbs": the lb reading (72.1 kg) must win — the
     # bare-number keyword path would misread 159 as kg, which is in bounds.

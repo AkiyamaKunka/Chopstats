@@ -1149,6 +1149,76 @@ void main() {
     expect(bareOut.error, isNot(contains('rejected this request')));
   });
 
+  // r171 C22: the app sends the dietary profile with every photo, and the
+  // server refuses one over its API_PROFILE_MAX_CHARS (4000 by default)
+  // with 413 profile_too_large. The outcome said "Provider request
+  // failed: HTTP 413", which named nothing the user could change.
+  test('a 413 for the dietary profile says to shorten it; the photo\'s '
+      'verdict stays terminal', () async {
+    final s = await serverSettings(profile: 'vegetarian ' * 500);
+    var calls = 0;
+    Object? sent;
+    final analyzer = ServerAnalyzer(
+      s,
+      normalizer: (b) async => b,
+      sleep: (_) async {},
+      client: MockClient((req) async {
+        calls++;
+        sent = (jsonDecode(req.body) as Map)['dietary_profile'];
+        return http.Response(jsonEncode({'error': 'profile_too_large'}), 413);
+      }),
+    );
+    final out = await analyzer.analyzePhoto(jpeg());
+    expect(calls, 1, reason: 'the same profile is refused again');
+    expect(sent, s.dietaryProfile, reason: 'sent as the user wrote it');
+    expect(out.retryable, isFalse);
+    expect(
+        out.error,
+        'Your dietary profile is too long for your server: shorten it in '
+        'Settings › Dietary Profile, then retry the photo.');
+    expect(classifyAnalysisError(out.error), AnalysisErrorKind.profileTooLong,
+        reason: 'its own kind: the outcome line and the scan pause say to '
+            'shorten the profile, and nothing points elsewhere');
+    // A 413 that names no code (a proxy's size limit) keeps the generic
+    // line, as does a code the app does not know.
+    for (final body in ['<html>too big</html>', '{"error":"image_too_large"}']) {
+      final other = ServerAnalyzer(s,
+          normalizer: (b) async => b,
+          client: MockClient((_) async => http.Response(body, 413)));
+      final otherOut = await other.analyzePhoto(jpeg());
+      expect(otherOut.retryable, isFalse, reason: body);
+      expect(otherOut.error, 'Provider request failed: HTTP 413', reason: body);
+    }
+  });
+
+  test('pipeline: an automatic photo refused for the profile is kept for a '
+      'retry, and the snackbar names the profile', () async {
+    final s = await serverSettings(profile: 'x' * 4001);
+    final notes = <PhotoOutcome>[];
+    final pipeline = PhotoPipeline(
+        dao: FakeDao(),
+        analyzer: ServerAnalyzer(s,
+            normalizer: (b) async => b,
+            sleep: (_) async {},
+            client: MockClient((_) async => http.Response(
+                jsonEncode({'error': 'profile_too_large'}), 413))),
+        notify: notes.add);
+    final out =
+        await pipeline.process(IntakePhoto(jpeg(), 'a1', 'IMG_1.jpg'));
+    expect(out.kind, PhotoOutcomeKind.failed);
+    expect(out.retryable, isFalse);
+    for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
+      final line = outcomeSnackbar(l, notes.single);
+      // In the app's language (errProfileTooLong): the English line is
+      // ServerAnalyzer's own words, the Chinese one names 「设置 › 饮食偏好」.
+      expect(line, contains(l.errProfileTooLong), reason: l.localeName);
+      expect(line, isNot(contains('HTTP 413')), reason: l.localeName);
+    }
+    expect(AppLocalizationsEn().errProfileTooLong,
+        contains('Settings › Dietary Profile'));
+    expect(AppLocalizationsZh().errProfileTooLong, contains('「设置 › 饮食偏好」'));
+  });
+
   test('an undecodable NON-JPEG original is never uploaded (HEIC, 2026-09-30)',
       () async {
     // What the iPhone did before the fix: the Dart decoder cannot read
