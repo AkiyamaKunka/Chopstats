@@ -199,6 +199,35 @@ void main() {
       expect(usualNameKey('Fries'), usualNameKey('fry'));
       expect(usualNameKey('ＫＦＣ chicken'), 'chicken kfc');
     });
+
+    // Found by the 2026-12-12 hunt (r2usual-4): "-ies" read as "-y" though
+    // these singulars end in "-ie", and "-oes" kept its "e", so each
+    // plural was another food than its singular.
+    test('-ie and -o nouns fold with their plurals; shoe, roe and aloe '
+        'keep their keys', () {
+      for (final (one, many) in const [
+        ('Chocolate chip cookie', 'Chocolate chip cookies'),
+        ('Apple pie', 'Apple pies'),
+        ('Strawberry smoothie', 'Strawberry smoothies'),
+        ('Fudge brownie', 'Fudge brownies'),
+        ('Roasted veggie', 'Roasted veggies'),
+        ('Mashed potato', 'Mashed potatoes'),
+        ('Cherry tomato', 'Cherry tomatoes'),
+        ('Mango', 'Mangoes'),
+        ('Brie', 'Bries'),
+        ('Salmon roe', 'Salmon roes'),
+      ]) {
+        expect(usualNameKey(one), isNotNull, reason: one);
+        expect(usualNameKey(many), usualNameKey(one), reason: '$one / $many');
+      }
+      expect(usualNameKey('Pie'), 'pie');
+      expect(usualNameKey('Pies'), 'pie', reason: 'it had no key ("py")');
+      expect(usualNameKey('Roe'), 'roe');
+      expect(usualNameKey('Aloe vera'), 'aloe vera');
+      expect(usualNameKey('Shoes'), 'shoe');
+      expect(usualNameKey('Berries'), 'berry');
+      expect(usualNameKey('Cherries'), 'cherry');
+    });
   });
 
   group('usualDisplayName', () {
@@ -1172,7 +1201,9 @@ void main() {
           'egg + egg');
       expect(usualMealKey(a([item('Egg', 1)]), index), 'egg');
       expect(usualMealKey(a([], desc: 'Green smoothie'), index),
-          'd:green smoothie');
+          'd:green smoothy');
+      expect(usualMealKey(a([], desc: 'Green smoothies'), index),
+          'd:green smoothy');
       expect(usualMealKey(a([item('Latte', 1), item('Snack', 1)]), index),
           isNull,
           reason: 'any item without a key: never listed');
@@ -2020,6 +2051,102 @@ void main() {
       expect(none['total_calories'], 500);
       expect(none['total_protein_g'], 21.3);
       expect(none['total_carbs_g'], 0);
+    });
+  });
+
+  // Found by the 2026-12-12 hunt (r2usual-4): the singular and the plural
+  // of an -ie or -o noun now share a key, and what the user chose under
+  // the key 1.9.0 gave a name still holds.
+  group('-ie and -o plurals are one food (r2usual-4)', () {
+    Meal on(int id, String date, Map<String, dynamic> it,
+            {String source = MealSource.appWatch, bool corrected = false}) =>
+        meal(id, [it],
+            date: date,
+            source: source,
+            corrected: corrected,
+            description: it['name'] as String);
+
+    test('a hand-typed "Mashed potato" is offered on the AI\'s "Mashed '
+        'potatoes", and the other way round', () {
+      final typed = on(1, '2026-11-03', item('Mashed potato', 210),
+          source: MealSource.appManual);
+      final photo = on(2, today, item('Mashed potatoes', 300));
+      expect(offer([typed, photo], photo)?.items.single.mine.kcal, 210);
+      final set = on(3, '2026-11-03',
+          mine('Cherry tomatoes', [120, 2, 20, 1]),
+          source: MealSource.appPhoto, corrected: true);
+      final one = on(4, today, item('Cherry tomato', 80, p: 2, c: 16, f: 0));
+      expect(offer([set, one], one)?.items.single.mine.kcal, 120);
+    });
+
+    test('"cookie" one day and "cookies" the next are one row on 2 days', () {
+      final list = usualMealList(
+          buildUsualIndex([
+            on(1, '2026-11-05', item('Chocolate chip cookie', 220)),
+            on(2, '2026-11-06', item('Chocolate chip cookies', 440)),
+          ], now: now),
+          now: now,
+          choices: UsualChoicesView.empty);
+      final rows = [...list.around, ...list.more];
+      expect(rows, hasLength(1));
+      expect(rows.single.days90, 2);
+    });
+
+    test('a row hidden under the key 1.9.0 gave it stays hidden, and Show '
+        'again clears that id too', () {
+      final meals = [
+        on(1, '2026-11-05', item('Chocolate chip cookie', 220)),
+        on(2, '2026-11-06', item('Chocolate chip cookie', 220)),
+      ];
+      final index = buildUsualIndex(meals, now: now);
+      final old = usualHideId('chip chocolate cookie');
+      final row =
+          usualMealList(index, now: now, choices: UsualChoicesView.empty)
+              .more
+              .single;
+      expect(row.key, 'chip chocolate cooky');
+      expect(row.hideIds, {row.hideId, old});
+      final hidden = UsualChoicesView(hidden: {old});
+      final list = usualMealList(index, now: now, choices: hidden);
+      expect((list.isEmpty, list.hiddenCount), (true, 1));
+      expect(usualHiddenMeals(index, now: now, choices: hidden).single.key,
+          row.key);
+      // A row of one spelling only, hidden under its own 1.9.0 key, and
+      // the other spelling logged since: the merged row stays hidden.
+      final merged = buildUsualIndex(
+          [...meals, on(3, today, item('Chocolate chip cookies', 440))],
+          now: now);
+      expect(usualMealList(merged, now: now, choices: hidden).hiddenCount, 1);
+    });
+
+    test('a food muted by declines stored under the key 1.9.0 gave it '
+        'stays muted', () {
+      final set = on(1, '2026-11-03',
+          mine('Mashed potatoes', [210, 4, 30, 9],
+              at: '2026-11-03T08:00:00.000Z'),
+          source: MealSource.appPhoto, corrected: true);
+      final photo = on(2, today, item('Mashed potatoes', 300));
+      UsualDecline d(int m, String key) => UsualDecline(
+          mealId: m,
+          hideId: usualHideId(key),
+          at: DateTime.utc(2026, 11, 4));
+      expect(offer([set, photo], photo), isNotNull);
+      expect(
+          offer([set, photo], photo,
+              choices: UsualChoicesView(declined: [
+                d(5, 'mashed potatoe'),
+                d(6, 'mashed potatoe'),
+              ])),
+          isNull,
+          reason: 'two declines of 1.9.0\'s "mashed potatoe"');
+      expect(
+          offer([set, photo], photo,
+              choices: UsualChoicesView(declined: [
+                d(5, 'mashed potato'),
+                d(6, 'mashed potato'),
+              ])),
+          isNull,
+          reason: 'two declines under the key it has now');
     });
   });
 

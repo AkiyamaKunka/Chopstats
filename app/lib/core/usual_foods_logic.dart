@@ -94,16 +94,35 @@ int _latinLetters(String t) {
 /// The name's key tokens BEFORE the generic and too-short checks: the
 /// string folded ([nfkcLite]), every bracketed part holding a digit
 /// ([assistMeasureRe]) cut, tokenized like a chain name ([chainTokens]),
-/// stop tokens dropped and Latin tokens singularized ([assistSingular]).
+/// stop tokens dropped and Latin tokens singularized ([_keySingular]).
 /// Empty for a non-string. The loose "logged it already?" test reads
 /// these.
-Set<String> usualNameTokens(Object? name) {
+Set<String> usualNameTokens(Object? name) =>
+    _nameTokens(name, _keySingular);
+
+Set<String> _nameTokens(Object? name, String Function(String) singular) {
   if (name is! String) return const {};
   final cut = nfkcLite(name).replaceAll(assistMeasureRe, ' ');
   return {
     for (final t in chainTokens(cut))
-      if (!_stopTokens.contains(t)) _isCjkToken(t) ? t : assistSingular(t),
+      if (!_stopTokens.contains(t)) _isCjkToken(t) ? t : singular(t),
   };
+}
+
+/// A Latin token's singular for a name key: [assistSingular] (the
+/// restaurant matcher's, which stays as it is), then the plurals it
+/// leaves apart folded together: a 4-letter "-ies" is "-ie" (pies → pie),
+/// a final "-ie" reads "-y" as its "-ies" does (cookie and cookies →
+/// cooky), and an "-oe" of 5 or more letters loses its "e" (potatoes →
+/// potato). Pie, shoe, roe and aloe keep their keys (r2usual-4).
+String _keySingular(String t) {
+  if (t.length == 4 && t.endsWith('ies')) return t.substring(0, 3);
+  final s = assistSingular(t);
+  if (s.length > 3 && s.endsWith('ie')) {
+    return '${s.substring(0, s.length - 2)}y';
+  }
+  if (s.length > 4 && s.endsWith('oe')) return s.substring(0, s.length - 1);
+  return s;
 }
 
 final List<Set<String>> _genericSets = [
@@ -134,8 +153,22 @@ String? usualNameKey(Object? name) {
 const int _keyCacheMax = 4096;
 final Map<String, String?> _keyCache = {};
 
-String? _nameKey(String name) {
-  final tokens = usualNameTokens(name);
+String? _nameKey(String name) => _keyOf(usualNameTokens(name));
+
+/// The key 1.9.0 gave [name], before -ie and -o plurals folded (plain
+/// [assistSingular]): the hide and decline ids stored since then hash it,
+/// so they are read under it too (r2usual-4). Remembered like
+/// [usualNameKey].
+String? _legacyNameKey(Object? name) {
+  if (name is! String) return null;
+  if (_legacyKeyCache.containsKey(name)) return _legacyKeyCache[name];
+  if (_legacyKeyCache.length >= _keyCacheMax) _legacyKeyCache.clear();
+  return _legacyKeyCache[name] = _keyOf(_nameTokens(name, assistSingular));
+}
+
+final Map<String, String?> _legacyKeyCache = {};
+
+String? _keyOf(Set<String> tokens) {
   if (tokens.isEmpty) return null;
   final anyCjk = tokens.any(_isCjkToken);
   if (!anyCjk && !tokens.any((t) => _latinLetters(t) >= 3)) return null;
@@ -395,12 +428,21 @@ final class UsualChoicesView {
   /// The food [key] is muted (D21): declined on [kUsualMuteDeclines]
   /// different meals, every one later than [since] (its record's `at`), so
   /// new numbers lift the mute. Declines older than [kUsualDeclineDays]
-  /// days are ignored.
-  bool muted(String key, {required DateTime since, required DateTime now}) {
-    final h = usualHideId(key);
+  /// days are ignored. Declines stored under one of [also] (the keys 1.9.0
+  /// gave the same food, r2usual-4) count with [key]'s.
+  bool muted(String key,
+      {required DateTime since,
+      required DateTime now,
+      Iterable<String?> also = const []}) {
+    final ids = {
+      usualHideId(key),
+      for (final k in also)
+        if (k != null) usualHideId(k),
+    };
     final meals = {
       for (final d in declined)
-        if (d.hideId == h && d.at.isAfter(since) && _live(d, now)) d.mealId,
+        if (ids.contains(d.hideId) && d.at.isAfter(since) && _live(d, now))
+          d.mealId,
     };
     return meals.length >= kUsualMuteDeclines;
   }
@@ -423,10 +465,15 @@ final class UsualRecord {
     required this.numbers,
     required this.kcalOnly,
     required this.portion,
+    required this.legacyKey,
   });
 
   /// [usualNameKey] of the item's current name.
   final String key;
+
+  /// The key 1.9.0 gave the item's name, before -ie and -o plurals folded
+  /// ([_legacyNameKey]): declines stored then hash it (r2usual-4).
+  final String? legacyKey;
 
   /// The item's name, cleaned (at most 80 characters).
   final String name;
@@ -612,6 +659,7 @@ UsualRecord? _recordOf(Meal m, Map<String, dynamic> item, int index,
     numbers: numbers,
     kcalOnly: kcalOnly,
     portion: usualPortion(aiName ?? name),
+    legacyKey: _legacyNameKey(item['name']),
   );
 }
 
@@ -704,6 +752,24 @@ String? _mealKey(Map<String, dynamic> analysis, Map<String, String> aliases) {
   final keys = <String>[];
   for (final it in items) {
     final k = _canonicalKey(it, aliases);
+    if (k == null) return null;
+    keys.add(k);
+  }
+  keys.sort();
+  return keys.join(' + ');
+}
+
+/// The meal key 1.9.0 gave [analysis], no alias read: [_mealKey] over
+/// [_legacyNameKey]s. A row hidden then is hidden under it (r2usual-4).
+String? _legacyMealKey(Map<String, dynamic> analysis) {
+  final items = safeFoodItems(analysis);
+  if (items.isEmpty) {
+    final d = _legacyNameKey(analysis['meal_description']);
+    return d == null ? null : 'd:$d';
+  }
+  final keys = <String>[];
+  for (final it in items) {
+    final k = _legacyNameKey(it['name']);
     if (k == null) return null;
     keys.add(k);
   }
@@ -912,8 +978,20 @@ UsualOffer? usualOfferFor(Meal meal, UsualIndex index,
     final hit = index.recordFor(key, excludeMealId: meal.id);
     if (hit == null) continue;
     final r = hit.record;
-    if (choices.muted(r.key, since: r.at, now: now)) continue;
-    if (hit.viaAlias && choices.muted(key, since: r.at, now: now)) continue;
+    // Declines stored before -ie and -o plurals folded hash the key 1.9.0
+    // gave the name: they still mute (r2usual-4). Through an alias the two
+    // keys stay two foods, as before.
+    final was = _legacyNameKey(item['name']);
+    if (choices.muted(r.key,
+        since: r.at,
+        now: now,
+        also: [r.legacyKey, if (!hit.viaAlias) was])) {
+      continue;
+    }
+    if (hit.viaAlias &&
+        choices.muted(key, since: r.at, now: now, also: [was])) {
+      continue;
+    }
     if ((composeLookupItem(item)['brand'] as String).isNotEmpty) continue;
     if (item['published'] == true) continue;
     if (usualItemQty(item) != 1) continue;
@@ -1236,7 +1314,9 @@ final class UsualMeal {
   /// The hide ids of the meal keys a confirmed alias merged into this row
   /// (its meals' keys read without aliases, other than [key]): a meal the
   /// user hid before the alias was confirmed stays hidden after it, and
-  /// Show again clears these too.
+  /// Show again clears these too. With them, the keys 1.9.0 gave its meals
+  /// before -ie and -o plurals folded (r2usual-4), so a row hidden then
+  /// stays hidden.
   final Set<String> mergedHideIds;
 
   /// What Hide stores and Show again clears: [hideId] and
@@ -1334,14 +1414,15 @@ List<UsualMeal> _listable(UsualIndex index, DateTime now) {
     }
     if (dates.length < kUsualListMinDays) continue;
     final written = _logAnalysis(template, index, now);
-    final merged = index.aliases.isEmpty
-        ? const <String>{}
-        : {
-            for (final m in g.meals)
-              if (_mealKey(m.analysis, const {}) case final k?
-                  when k != g.key)
-                usualHideId(k),
-          };
+    final merged = {
+      for (final m in g.meals) ...[
+        if (index.aliases.isNotEmpty)
+          if (_mealKey(m.analysis, const {}) case final k? when k != g.key)
+            usualHideId(k),
+        if (_legacyMealKey(m.analysis) case final k? when k != g.key)
+          usualHideId(k),
+      ],
+    };
     out.add(UsualMeal(
       key: g.key,
       title: usualMealTitle(template.analysis),

@@ -606,6 +606,30 @@ void main() {
       });
     });
 
+    // Found by the 2026-12-12 hunt (r2usual-4): "cookie" and "cookies" are
+    // one food now, under a new key; what 1.9.0 stored for the row holds.
+    test('a row hidden in 1.9.0 under "chip chocolate cookie" stays hidden '
+        'once plurals fold, and Show again clears that id', () async {
+      for (final date in ['2026-11-05', '2026-11-06']) {
+        seed([item('Chocolate chip cookie', 220)],
+            date: date, desc: 'Chocolate chip cookie');
+      }
+      seed([item('Chocolate chip cookies', 440)],
+          date: '2026-11-07', desc: 'Chocolate chip cookies');
+      // What 1.9.0's Hide stored: the hash of the row's key then.
+      await choices.hide(usualHideId('chip chocolate cookie'));
+      final list = await usual.frequentMeals();
+      expect((list.isEmpty, list.hiddenCount), (true, 1));
+      final sheet = await usual.hiddenMeals();
+      expect(sheet.single.key, 'chip chocolate cooky');
+      expect(sheet.single.days90, 3);
+      await usual.unhide(sheet.single);
+      expect(choices.view().hidden, isEmpty);
+      final shown = await usual.frequentMeals();
+      expect([for (final m in [...shown.around, ...shown.more]) m.key],
+          ['chip chocolate cooky']);
+    });
+
     // Found by the 2026-12-12 hunt (r2usual-2): once a rename aliased the
     // AI's name, a re-log read only the renamed food's older numbers.
     test('Today\'s offer and Log again agree: the owner\'s newer numbers for '
