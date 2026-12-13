@@ -21,7 +21,10 @@ import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
+import 'package:calorie_tracker/ui/di.dart' show otherEngineLookFor;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/refresh_signal.dart'
+    show OtherEngineMeals, noteMealsChangedForOtherEngine, signalMealsChanged;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -337,6 +340,169 @@ void main() {
           capturedAt: lunch.createDateTime, deliberate: true));
       expect(picked.kind, PhotoOutcomeKind.saved);
       expect(rig.row.last, 'idle');
+    });
+  });
+
+  // h1212 race-3: the app's catch-up met a photo the background run held
+  // (the iPhone's BGAppRefresh run, or Android's WorkManager run, going
+  // while the app is open), and the row said "1 photo is not checked yet"
+  // with a Retry. That run then gave the photo its verdict, and the row
+  // went on saying so for as long as the app stayed open and no photo was
+  // taken: under the lunch Today listed. A meal names the photo in only
+  // one of the ways that run can settle it.
+  group('a photo the background run held, then settled', () {
+    final now = DateTime.now();
+
+    /// The background run has reserved the lunch photo and waits on its
+    /// model as the app's launch catch-up meets it.
+    Future<(PhotoScanRig, FakeLedger)> heldByTheOtherRun() async {
+      final dao = FakeLedger()..ledger['hash-1'] = IngestionStatus.processing;
+      final rig = PhotoScanRig(clock: () => now, dao: dao)..hearMealsChanged();
+      await rig.intake.start();
+      rig.library.assets = [rig.photo('lunch', 1, yesterdayAt(12))];
+      await rig.catchUp();
+      expect(rig.row, ['waiting 1']);
+      return (rig, dao);
+    }
+
+    test('it logged the meal: once the app hears of it (the meals-changed '
+        'signal), the row says nothing more', () async {
+      final (rig, dao) = await heldByTheOtherRun();
+      dao.ledger.remove('hash-1');
+      dao.loggedMeal('lunch', 'hash-1');
+      signalMealsChanged(); // OtherEngineMeals found the run's note
+      await pumpEventQueue();
+      expect(rig.row, ['waiting 1', 'idle']);
+      expect(rig.analyzer.sent, isEmpty);
+    });
+
+    test('it cut an earlier meal for it as leftovers: no meal names the '
+        'photo, and the row says nothing more all the same', () async {
+      final (rig, dao) = await heldByTheOtherRun();
+      dao.loggedMeal('breakfast', 'hash-0');
+      final breakfast = dao.meals.single;
+      expect(
+          await dao.applyLeftoverVerdict('hash-1', breakfast.id,
+              {...breakfast.analysis, 'total_calories': 300}),
+          isTrue);
+      expect(await dao.loggedAssetIds(['lunch']), isEmpty);
+      signalMealsChanged(); // the cut leaves the same note
+      await pumpEventQueue();
+      expect(rig.row, ['waiting 1', 'idle']);
+    });
+
+    test('it found no food in it: no meal changed and no signal came, and '
+        'the next scan that begins finds the verdict', () async {
+      final (rig, dao) = await heldByTheOtherRun();
+      dao.ledger['hash-1'] = IngestionStatus.skipped;
+      await pumpEventQueue();
+      expect(rig.row, ['waiting 1'], reason: 'nothing told this engine');
+
+      // A photo is taken: the live watcher's scan.
+      rig.library.assets = [
+        ...rig.library.assets,
+        rig.photo('tea', 2, now.add(const Duration(seconds: 5))),
+      ];
+      rig.library.changeListener!();
+      await _until(() =>
+          rig.analyzer.sent.isNotEmpty &&
+          rig.status.phase == PhotoScanPhase.idle);
+      expect(rig.status.waitingCount, 0);
+      expect(rig.analyzer.sent, [2], reason: 'the lunch was not sent');
+    });
+
+    test('it let the photo go unanswered: the row still says it is not '
+        'checked yet, and Retry still has it to do', () async {
+      final (rig, dao) = await heldByTheOtherRun();
+      dao.ledger.remove('hash-1'); // released, as a run out of time does
+      signalMealsChanged();
+      rig.status.begin().end();
+      await pumpEventQueue();
+      expect(rig.row, ['waiting 1']);
+      expect(rig.status.waitingCount, 1);
+
+      await rig.catchUp(); // Retry
+      expect(rig.analyzer.sent, [1]);
+      expect(rig.row.last, 'idle');
+    });
+
+    // Review of race-3: not food, and a failure kept, are the commonest
+    // verdicts for a camera-roll photo, and neither leaves the note the
+    // shell looks for, so with the app left open and no photo taken the
+    // row kept saying "not checked yet". The shell's own look, at each
+    // return to the app and every 10 s while Today is on screen
+    // (ui/app.dart), looks the waiting photos up too: no scan needed, and
+    // none begins at a return while the automatic scan is paused.
+    group('the shell\'s look, as AppServices.init builds it', () {
+      late Directory root;
+      setUp(() =>
+          root = Directory.systemTemp.createTempSync('scan_status_look'));
+      tearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+
+      LocalNoBackupStore store() => LocalNoBackupStore(
+          root: () async => root, createMissingDirectory: true);
+
+      Future<Future<bool> Function()> shellLook(PhotoScanRig rig,
+          {bool watcher = true}) async {
+        final meals = OtherEngineMeals(store: store());
+        await meals.prime();
+        return otherEngineLookFor(
+            watcherEnabled: () => watcher,
+            meals: meals,
+            scanStatus: rig.status);
+      }
+
+      for (final (verdict, status) in [
+        ('found no food in it', IngestionStatus.skipped),
+        ('kept it as failed', IngestionStatus.failed),
+      ]) {
+        test('it $verdict: no note and no scan, and the shell\'s next look '
+            'finds the verdict', () async {
+          final (rig, dao) = await heldByTheOtherRun();
+          final look = await shellLook(rig);
+          dao.ledger['hash-1'] = status;
+          expect(await look(), isFalse, reason: 'no meal changed: no note');
+          await pumpEventQueue();
+          expect(rig.row, ['waiting 1', 'idle']);
+          expect(rig.status.waitingCount, 0);
+          expect(rig.analyzer.sent, isEmpty);
+        });
+      }
+
+      test('the run still holds it: the look leaves it waiting, and a later '
+          'look finds the verdict', () async {
+        final (rig, dao) = await heldByTheOtherRun();
+        final look = await shellLook(rig);
+        await look();
+        await pumpEventQueue();
+        expect(rig.row, ['waiting 1']);
+        dao.ledger['hash-1'] = IngestionStatus.skipped;
+        await look();
+        await pumpEventQueue();
+        expect(rig.row, ['waiting 1', 'idle']);
+      });
+
+      test('it logged the meal: the look finds the note, which reloads the '
+          'screens, and the row says nothing more', () async {
+        final (rig, dao) = await heldByTheOtherRun();
+        final look = await shellLook(rig);
+        dao.ledger.remove('hash-1');
+        dao.loggedMeal('lunch', 'hash-1');
+        await noteMealsChangedForOtherEngine(store());
+        expect(await look(), isTrue);
+        await pumpEventQueue();
+        expect(rig.row, ['waiting 1', 'idle']);
+      });
+
+      test('Watch Camera Roll off: the run\'s note is not looked for, as '
+          'before', () async {
+        final rig = PhotoScanRig();
+        final look = await shellLook(rig, watcher: false);
+        await noteMealsChangedForOtherEngine(store());
+        expect(await look(), isFalse);
+      });
     });
   });
 

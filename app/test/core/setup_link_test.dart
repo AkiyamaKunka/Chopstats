@@ -43,6 +43,26 @@ void main() {
         'glm');
     expect(parseSetupLink(link('server=https%3A%2F%2Fh&key=$key&backend=gemini')),
         isNull);
+    expect(parseSetupLink(link('server=https%3A%2F%2Fh&key=$key&backend=GLM'))!
+            .backend,
+        'glm');
+  });
+
+  // Hunt r2setup-3: an empty backend= (scripts/provision_phone.sh wrote one
+  // for a blank BACKEND= line) made the whole link "not valid", though a
+  // link without the parameter means claude. Empty is left out, as an
+  // optional parameter is.
+  test('an empty or blank backend= means claude, as a missing one does', () {
+    for (final qs in ['backend=', 'backend=%20', 'backend=%20%20']) {
+      final uri = link('server=https%3A%2F%2Fh.example&key=$key&$qs');
+      expect(parseSetupLink(uri)?.backend, 'claude', reason: qs);
+      expect(setupLinkNeedsHttps(uri), isFalse, reason: qs);
+    }
+    // An http:// server with it is still "needs https", not malformed.
+    debugRequireHttpsServerOverride = true;
+    final http = link('server=http%3A%2F%2Fh.example&key=$key&backend=');
+    expect(parseSetupLink(http), isNull);
+    expect(setupLinkNeedsHttps(http), isTrue);
   });
 
   // Both switch positions: with plain http refused, an http:// variant
@@ -77,6 +97,98 @@ void main() {
     expect(parseSetupLink(link('server=https%3A%2F%2Fh&key=has%20space12345')),
         isNull);
     expect(parseSetupLink(link('server=https%3A%2F%2Fh')), isNull);
+  });
+
+  // Hunt r2setup-2: a port no socket can use (a digit too many in the
+  // script's SERVER_URL) was taken, and every request then failed at the
+  // connect as a "network" problem, photo after photo. A port past any
+  // integer made Uri.port throw out of the parser itself.
+  test('a port outside 1-65535 is not an address, and never a throw', () {
+    for (final server in [
+      'https://h.example:65536',
+      'https://h.example:99999',
+      'https://10.0.0.7:123456',
+      'https://h.example:99999999999999999999',
+      'https://[2001:db8::1]:70000',
+      'https://h.example:0',
+      // Malformed before it is http: not "needs https".
+      'http://h.example:65536',
+      'http://h.example:99999999999999999999',
+    ]) {
+      final uri = link('server=${Uri.encodeQueryComponent(server)}&key=$key');
+      expect(parseSetupLink(uri), isNull, reason: server);
+      expect(setupLinkNeedsHttps(uri), isFalse, reason: server);
+    }
+    for (final server in [
+      'https://h.example:1',
+      'https://h.example:65535',
+      'https://[2001:db8::1]:65535',
+    ]) {
+      expect(
+          parseSetupLink(
+                  link('server=${Uri.encodeQueryComponent(server)}&key=$key'))!
+              .server,
+          server);
+    }
+  });
+
+  // Review of the setup lane: a percent-escape that is not UTF-8 (the
+  // accented-letter key, escaped as Latin-1 %E9 by an encoder that is not
+  // UTF-8, or any %FF) made Uri.queryParameters throw out of the parser.
+  // The app's link handler had already noted the link, so no "not valid"
+  // line came, and the error escaped. It is not a link, as anything
+  // malformed is not.
+  test('a percent-escape that is not UTF-8 is not a link, and never a throw',
+      () {
+    for (final qs in [
+      'server=https%3A%2F%2Fh.example&key=k1234567890%FFabc',
+      'server=https%3A%2F%2Fh.example&key=k1234567890abcd%E9',
+      'server=https%3A%2F%2Fh.example%FF&key=$key',
+      'server=https%3A%2F%2Fh.example&key=$key&backend=%FF',
+      'server=https%3A%2F%2Fh.example&key=$key&x%FF=1',
+      'server=http%3A%2F%2Fh.example&key=k1234567890%FFabc',
+    ]) {
+      for (final require in [true, false]) {
+        debugRequireHttpsServerOverride = require;
+        expect(parseSetupLink(link(qs)), isNull, reason: '$qs $require');
+        expect(setupLinkNeedsHttps(link(qs)), isFalse,
+            reason: '$qs $require');
+      }
+    }
+  });
+
+  // Hunt r2setup-2: dart:io refuses a header value with a character
+  // outside printable ASCII, so a key carrying one (a zero-width space
+  // from a copy, an accented letter, a control character) was saved and
+  // then never left the phone: every request failed as a "network"
+  // problem. The link takes printable ASCII only, as the server's keys are.
+  test('rejects a key with a character no request can carry', () {
+    for (final bad in [
+      'k1234567890abc\u200bdef', // a zero-width space, from a copy
+      'k1234567890abcd\u00e9',
+      'k1234567890abc\u0000def',
+      'k1234567890abc\u007fdef',
+      'k1234567890abc\tdef',
+      'k1234567890abc\u00a0def', // a no-break space
+    ]) {
+      expect(
+          parseSetupLink(link('server=https%3A%2F%2Fh'
+              '&key=${Uri.encodeQueryComponent(bad)}')),
+          isNull,
+          reason: '${bad.codeUnits}');
+    }
+    // The server's own keys (secrets.token_urlsafe) and any other printable
+    // ASCII still parse.
+    for (final good in [
+      'Ab3-_xYz9_q-7wE2Rt5uI8oP0aS1dF4gH6jK',
+      r'k1234567890~!@$%^*()+=[]{}|;:,.<>?/',
+    ]) {
+      expect(
+          parseSetupLink(link('server=https%3A%2F%2Fh'
+                  '&key=${Uri.encodeQueryComponent(good)}'))!
+              .key,
+          good);
+    }
   });
 
   group('a plain http:// server (owner decision 2026-11-13)', () {
