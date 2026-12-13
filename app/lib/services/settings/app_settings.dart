@@ -1891,6 +1891,9 @@ class AppSettings extends ChangeNotifier {
   /// Spec §1.3 dietary-profile text; null when unset/blank.
   String? get dietaryProfile => _dietaryProfile;
 
+  /// Saves the profile (the profile page calls it on every change of its
+  /// field) and lifts a pause the own server's refusal of the profile
+  /// armed ([_liftProfilePause]).
   Future<void> setDietaryProfile(String? value) async {
     final v = (value ?? '').trim();
     _dietaryProfile = v.isEmpty ? null : v;
@@ -1899,6 +1902,7 @@ class AppSettings extends ChangeNotifier {
     } else {
       await _prefs.setString(_kDietaryProfile, _dietaryProfile!);
     }
+    await _liftProfilePause();
     notifyListeners();
   }
 
@@ -1992,14 +1996,22 @@ class AppSettings extends ChangeNotifier {
   static const Duration regionBlockTtl = Duration(hours: 2);
   static const Duration billingBlockTtl = Duration(hours: 2);
 
+  /// A dietary profile too long for the own server (r171 C22) is refused
+  /// until the user shortens it, and that edit lifts the pause at once
+  /// ([setDietaryProfile]), as for a rejected key. A limit the server's
+  /// owner raises edits nothing here: a deliberate add, or Test This
+  /// Provider's photo round-trip, resumes the scan then.
+  static const Duration profileTooLongBlockTtl = Duration(hours: 24);
+
   /// Automatic-analysis latch (2026-10-12): armed when an AUTOMATIC photo
-  /// came back 'rejectedKey', 'regionBlocked' or (run 7) 'billing'.
-  /// Without it, every scan —
+  /// came back 'rejectedKey', 'regionBlocked', (run 7) 'billing' or
+  /// (r171 C22) 'profileTooLong', the own server's refusal of the dietary
+  /// profile. Without it, every scan —
   /// Android's 30-minute job, each launch/resume/library change, iOS's
-  /// refresh — re-uploaded the whole lookback window against a key or
-  /// region that refuses each photo. Stores the KIND and the provider only,
-  /// never anything derived from the key. Owned by the provider that set
-  /// it, like the quota pause.
+  /// refresh — re-uploaded the whole lookback window against a key,
+  /// region or profile that refuses each photo. Stores the KIND and the
+  /// provider only, never anything derived from the key or the profile.
+  /// Owned by the provider that set it, like the quota pause.
   bool get isAnalysisBlocked {
     final until = _analysisBlockedUntil;
     final now = DateTime.now();
@@ -2018,8 +2030,8 @@ class AppSettings extends ChangeNotifier {
     return owner != null && owner == _provider.name;
   }
 
-  /// 'rejectedKey' | 'regionBlocked' | 'billing' while [isAnalysisBlocked],
-  /// else null.
+  /// 'rejectedKey' | 'regionBlocked' | 'billing' | 'profileTooLong' while
+  /// [isAnalysisBlocked], else null.
   String? get analysisBlockedKind =>
       isAnalysisBlocked ? _analysisBlockedKind : null;
 
@@ -2036,7 +2048,8 @@ class AppSettings extends ChangeNotifier {
   int get credentialRevision => _prefs.getInt(_kCredentialRevision) ?? 0;
 
   /// Arm the latch for [kind] ('rejectedKey' | 'regionBlocked' |
-  /// 'billing'; anything else is ignored). [revision] stale = dropped: compared against the
+  /// 'billing' | 'profileTooLong'; anything else is ignored), for that
+  /// kind's TTL. [revision] stale = dropped: compared against the
   /// revision ON DISK, before and after the write, because the edit that
   /// made it stale may have happened in the other isolate. [now] is a
   /// test seam.
@@ -2079,6 +2092,7 @@ class AppSettings extends ChangeNotifier {
         'rejectedKey' => rejectedKeyBlockTtl,
         'regionBlocked' => regionBlockTtl,
         'billing' => billingBlockTtl,
+        'profileTooLong' => profileTooLongBlockTtl,
         _ => null,
       };
 
@@ -2097,20 +2111,47 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Something proved the ACTIVE provider's credentials work (测试 AI 服务's
-  /// key probe answered OK): lift a 'rejectedKey' pause it owns, and a
-  /// 'regionBlocked' one only when [reachedGeneration] — the probe went
-  /// through the provider's generation endpoint, which is where a region
-  /// is refused (the server's probe is its auth check, which is not).
+  /// key probe answered OK): lift a 'rejectedKey' or 'billing' pause it
+  /// owns, and a 'regionBlocked' or 'profileTooLong' one only when
+  /// [reachedGeneration] — the probe went through the provider's
+  /// generation endpoint, which is where a region is refused (the server's
+  /// probe is its auth check, which is not). For the own server only the
+  /// photo round-trip passes it, and only a photo carries the dietary
+  /// profile: its key check never sends it, so a pass there would lift a
+  /// profile pause only for the next catch-up to upload a photo for the
+  /// same refusal and post the notice again (r171 C22).
   Future<void> credentialsProven({required bool reachedGeneration}) async {
     await reloadAnalysisBlock();
     final kind = _prefs.getString(_kAnalysisBlockedKind);
     if (kind == null) return;
     final owner = _prefs.getString(_kAnalysisBlockedProvider);
     if (owner != null && owner != _provider.name) return;
-    if (kind == 'regionBlocked' && !reachedGeneration) return;
+    if ((kind == 'regionBlocked' || kind == 'profileTooLong') &&
+        !reachedGeneration) {
+      return;
+    }
     final wasSet = _analysisBlockedUntil != null;
     await _removeAnalysisBlock();
     if (wasSet) notifyListeners();
+  }
+
+  /// The dietary profile was edited: lift a pause the own server's refusal
+  /// of it armed ('profileTooLong'), as a key edit lifts a rejected key's —
+  /// the next automatic photo is the test of the new text, in either
+  /// engine (a background run re-reads the profile before each photo:
+  /// [reloadAnalysisBlock]). A photo already at the server with the old
+  /// text can still come back refused after the edit and arm the pause
+  /// again for its 24 h: the edit bumps no revision, since a stale arm
+  /// keeps that photo as failed instead of holding it. Only that kind:
+  /// a profile says nothing about a key, a region or a balance. Read from
+  /// disk: the background engine may have armed it since this isolate
+  /// last looked. Only the own server refuses a profile, and a provider
+  /// switch lifts every pause, so no other provider has one to lift.
+  Future<void> _liftProfilePause() async {
+    if (_provider != AiProvider.server) return;
+    await reloadAnalysisBlock();
+    if (_prefs.getString(_kAnalysisBlockedKind) != 'profileTooLong') return;
+    await _removeAnalysisBlock();
   }
 
   bool _analysisBlockStored() =>
@@ -2129,10 +2170,23 @@ class AppSettings extends ChangeNotifier {
   /// Re-read the latch from disk: the background engine (another isolate,
   /// its own preferences cache) may have armed or cleared it since this
   /// one loaded. Called before the resume catch-up.
-  Future<void> reloadAnalysisBlock() async {
+  ///
+  /// [dietaryProfile]: re-read the profile too — the background run's
+  /// latch, before each automatic photo (autoScanLatchFor). That run keeps
+  /// the profile it loaded; once an edit in the open app lifted the
+  /// 'profileTooLong' pause, its next photo carried the old text again
+  /// and re-armed the pause against the shortened profile (review of r171
+  /// C22). Never for the open app: its copy is the one its profile page
+  /// writes, and a reload that overlaps a keystroke's write can read the
+  /// older text back.
+  Future<void> reloadAnalysisBlock({bool dietaryProfile = false}) async {
     final before = (_analysisBlockedUntil, _analysisBlockedKind);
     await _prefs.reload();
     _readAnalysisBlock();
+    if (dietaryProfile) {
+      final profile = (_prefs.getString(_kDietaryProfile) ?? '').trim();
+      _dietaryProfile = profile.isEmpty ? null : profile;
+    }
     if ((_analysisBlockedUntil, _analysisBlockedKind) != before) {
       notifyListeners();
     }

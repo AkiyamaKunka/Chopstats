@@ -248,10 +248,13 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// connectServerAnswered, connectKeyRejected, connectCliMissing,
 /// connectExpired, connectCodeRejected, connectCertificateFailed,
 /// connectFailedReason), and Test AI provider's address fix and unchecked
-/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212
-/// editor-2 lane's 1 (2026-12-12): each kept note's Remove in Edit meal,
-/// named by the note's first words (mealNoteRemoveNamed).
-const _keyCount = 1055;
+/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 latch
+/// lane's 2 (2026-12-12): an automatic scan stopped by an own-server
+/// address no request can be built on, said in Settings and in Recent
+/// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
+/// the h1212 editor-2 lane's 1 (2026-12-12): each kept note's Remove in
+/// Edit meal, named by the note's first words (mealNoteRemoveNamed).
+const _keyCount = 1057;
 
 Directory _appRoot() {
   var dir = Directory.current;
