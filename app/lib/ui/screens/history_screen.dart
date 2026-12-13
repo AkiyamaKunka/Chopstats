@@ -335,25 +335,43 @@ class HistoryScreenState extends State<HistoryScreen> {
     // spans stay collapsed so a new user never sees 29 empty rows. The
     // newest edge extends to TODAY: "nothing logged yet today/yesterday"
     // is exactly the gap worth noticing.
-    final logged = _perDay.keys.toList()..sort();
+    //
+    // Only real dates in isoDate's own form bound the span (C17): an
+    // import stores any date text, and DateTime.parse threw here, in
+    // build, on a hand-edited '2026-11-1' at either end — the whole tab
+    // was an error with no Retry — and rolled '2026-11-00' over to Oct 31.
+    // Any other date keeps a row of its own, labelled as stored (as every
+    // day had before gap rows): its calories are in the average, and the
+    // row opens its meals to be re-dated. The chart is calendar days only.
+    bool onCalendar(String date) {
+      final d = DateTime.tryParse(date);
+      return d != null && isoDate(d) == date;
+    }
+    final logged = _perDay.keys.where(onCalendar).toList()..sort();
     final today = _now();
     var end = DateTime(today.year, today.month, today.day);
-    // The §5.3 query window ends at today, so logged.last can exceed
-    // `end` only through clock skew between reload and this build — the
-    // guard keeps the span covering the data even then.
-    final newest = DateTime.parse(logged.last);
-    if (newest.isAfter(end)) end = newest;
-    final dates = <String>[];
-    final start = DateTime.parse(logged.first);
-    // Day+1 through the CONSTRUCTOR, not Duration(days: 1): a 24h add
-    // drifts across DST in locales that have it and could duplicate or
-    // skip an isoDate.
-    for (var d = start;
-        !d.isAfter(end);
-        d = DateTime(d.year, d.month, d.day + 1)) {
-      dates.add(isoDate(d));
+    final span = <String>[];
+    if (logged.isNotEmpty) {
+      // The §5.3 query window ends at today, so logged.last can exceed
+      // `end` only through clock skew between reload and this build — the
+      // guard keeps the span covering the data even then.
+      final newest = DateTime.parse(logged.last);
+      if (newest.isAfter(end)) end = newest;
+      final start = DateTime.parse(logged.first);
+      // Day+1 through the CONSTRUCTOR, not Duration(days: 1): a 24h add
+      // drifts across DST in locales that have it and could duplicate or
+      // skip an isoDate.
+      for (var d = start;
+          !d.isAfter(end);
+          d = DateTime(d.year, d.month, d.day + 1)) {
+        span.add(isoDate(d));
+      }
     }
-    dates.sort((a, b) => b.compareTo(a));
+    final dates = [
+      ...span,
+      for (final d in _perDay.keys)
+        if (!onCalendar(d)) d,
+    ]..sort((a, b) => b.compareTo(a));
     // Average over days that have data, int truncation (spec §5.3).
     final sum = _perDay.values.fold<num>(0, (a, b) => a + b);
     final avg = (sum / _perDay.length).truncate();
@@ -382,7 +400,7 @@ class HistoryScreenState extends State<HistoryScreen> {
                 // dashed line keeps the headline's days-with-data mean
                 // (spec §5.3) instead of diluting it over the gaps.
                 CalorieTrendChart(
-                  dayTotals: {for (final d in dates) d: _perDay[d] ?? 0},
+                  dayTotals: {for (final d in span) d: _perDay[d] ?? 0},
                   average: sum / _perDay.length,
                   onDayTap: (date) => openDay(date),
                 ),

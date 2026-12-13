@@ -266,4 +266,117 @@ void main() {
     expect(row.hasAction(SemanticsAction.tap), isTrue);
     handle.dispose();
   });
+
+  // C17 (review 171): the span was parsed from the oldest and newest
+  // stored dates with DateTime.parse, in build. An import stores any date
+  // text, and a hand-edited '2026-11-1' at either end threw
+  // FormatException: the whole tab was Flutter's error box, with no Retry,
+  // until another day took that end. Only real dates in isoDate's form
+  // bound the span now; any other date keeps a row of its own, labelled as
+  // stored (as every day had before gap rows), and opens its meals.
+  group('a stored date that is not a calendar day', () {
+    // '2026-11-1' sorts between '2026-11-09' and '2026-11-10', inside
+    // [2026-10-15, 2026-11-13] as SQLite compares the text.
+    final clock = DateTime(2026, 11, 13, 12);
+
+    Future<void> pumpAt(WidgetTester tester, List<Meal> meals) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final dao = FakeDao();
+      var id = 1;
+      for (final m in meals) {
+        dao.meals.add(Meal(
+            id: id++,
+            date: m.date,
+            time: m.time,
+            timestamp: m.timestamp,
+            source: m.source,
+            imageHash: m.imageHash,
+            analysis: m.analysis));
+      }
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: HistoryScreen(dao: dao, days: 30, clock: () => clock))));
+      await tester.pumpAndSettle();
+    }
+
+    List<String> rowKeys(WidgetTester tester) => tester
+        .widgetList(find.byWidgetPredicate((w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('historyDay')))
+        .map((w) => (w.key! as ValueKey<String>).value.substring(10))
+        .toList();
+
+    List<num> chartValues(WidgetTester tester) => ((tester
+                .widget<CustomPaint>(find.byKey(const Key('calorieTrendChart')))
+                .painter as dynamic)
+            .values as List)
+        .cast<num>();
+
+    testWidgets('the only date: its row, as stored, and the average',
+        (tester) async {
+      await pumpAt(tester, [_meal('2026-11-1', cal: 500)]);
+      expect(tester.takeException(), isNull);
+      expect(rowKeys(tester), ['2026-11-1']);
+      expect(find.text('2026-11-1'), findsOneWidget,
+          reason: 'labelled as stored (friendlyHistoryDay)');
+      expect(find.text('~500 kcal'), findsOneWidget);
+      expect(find.text('Average: ~500 kcal / day'), findsOneWidget);
+    });
+
+    testWidgets('the oldest date, before a meal today', (tester) async {
+      await pumpAt(tester, [
+        _meal('2026-11-1', cal: 500),
+        _meal('2026-11-13', cal: 300),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(rowKeys(tester), ['2026-11-13', '2026-11-1']);
+      expect(chartValues(tester), [300],
+          reason: 'the chart is calendar days only');
+      expect(find.text('Average: ~400 kcal / day'), findsOneWidget);
+    });
+
+    testWidgets('the newest date: the span still runs to today',
+        (tester) async {
+      await pumpAt(tester, [
+        _meal('2026-11-09', cal: 700),
+        _meal('2026-11-1', cal: 500),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(rowKeys(tester), [
+        '2026-11-13',
+        '2026-11-12',
+        '2026-11-11',
+        '2026-11-10',
+        '2026-11-1',
+        '2026-11-09',
+      ]);
+      expect(chartValues(tester), [700, 0, 0, 0, 0]);
+      expect(find.text('Average: ~600 kcal / day'), findsOneWidget);
+    });
+
+    testWidgets('an impossible date neither starts the span nor hides',
+        (tester) async {
+      // DateTime.parse rolls '2026-11-00' over to Oct 31: as the oldest
+      // date it started the span on a day nothing was logged, and its
+      // calories were in the average with no row.
+      await pumpAt(tester, [
+        _meal('2026-11-00', cal: 500),
+        _meal('2026-11-12', cal: 300),
+      ]);
+      expect(rowKeys(tester), ['2026-11-13', '2026-11-12', '2026-11-00']);
+      expect(chartValues(tester), [300, 0]);
+    });
+
+    testWidgets('its row opens its meals, to be re-dated', (tester) async {
+      await pumpAt(tester, [_meal('2026-11-1', cal: 500)]);
+      await tester.tap(find.byKey(const Key('historyDay2026-11-1')));
+      await tester.pumpAndSettle();
+      expect(
+          tester.widget<DayDetailScreen>(find.byType(DayDetailScreen)).date,
+          '2026-11-1');
+      expect(find.byKey(const Key('mealRow1')), findsOneWidget);
+    });
+  });
 }
