@@ -3960,15 +3960,15 @@
   },
   "coachEmptyPlay": "Nothing logged today. Log your next meal from a photo, a description or by hand.",
   "@coachEmptyPlay": {
-    "description": "Google Play build: coachEmpty without 'it lands here automatically' — the Play version has no automatic camera-roll logging."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmpty without 'it lands here automatically', which is not so then."
   },
   "coachEmptyYesterdayPlay": "Nothing logged yesterday. Log your next meal from a photo, a description or by hand.",
   "@coachEmptyYesterdayPlay": {
-    "description": "Google Play build: coachEmptyYesterday without 'it lands here automatically'."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyYesterday without 'it lands here automatically'."
   },
   "coachEmptyOnDayPlay": "Nothing logged that day. Log your next meal from a photo, a description or by hand.",
   "@coachEmptyOnDayPlay": {
-    "description": "Google Play build: coachEmptyOnDay without 'it lands here automatically'."
+    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'."
   },
   "settingsAiFooterPausedPlay": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.",
   "@settingsAiFooterPausedPlay": {

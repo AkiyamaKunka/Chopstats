@@ -5951,19 +5951,19 @@ abstract class AppLocalizations {
   /// **'Your server rejected this request ({code}). Update the app and the server to matching versions, then log the photo again.'**
   String errServerRejectedPlay(String code);
 
-  /// Google Play build: coachEmpty without 'it lands here automatically' — the Play version has no automatic camera-roll logging.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmpty without 'it lands here automatically', which is not so then.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged today. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyPlay;
 
-  /// Google Play build: coachEmptyYesterday without 'it lands here automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyYesterday without 'it lands here automatically'.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged yesterday. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyYesterdayPlay;
 
-  /// Google Play build: coachEmptyOnDay without 'it lands here automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged that day. Log your next meal from a photo, a description or by hand.'**
