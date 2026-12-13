@@ -111,6 +111,8 @@ void main() {
         PhotoOutcome(PhotoOutcomeKind.duplicate, 'duplicate'),
         PhotoOutcome(PhotoOutcomeKind.skipped, 'glasses off',
             reason: glassesExcludedReason),
+        PhotoOutcome(PhotoOutcomeKind.inFlight, 'lost to a verdict',
+            retryable: true, reason: settledElsewhereReason),
       ]) {
         expect(scanVerdictOf(o), ScanVerdict.none, reason: o.message);
       }
@@ -205,6 +207,44 @@ void main() {
       expect(dao.meals, hasLength(1));
       expect(events, ['checking asset7', 'sent', 'checked none']);
     });
+
+    // An automatic run that loses its row while the model answers stays
+    // quiet and retryable (the next scan finds the photo settled). Taken
+    // by a verdict reached elsewhere (the Leftovers deduction, a meal
+    // logged by hand, another run's answer), the photo is no longer
+    // waiting for anything: Today's row said "not checked yet", with a
+    // Retry, for a photo just handled (h1212 race-1's takeover).
+    for (final (lostTo, verdict) in const [
+      ('a verdict reached elsewhere', 'none'),
+      ('a release (the launch sweep)', 'waiting'),
+      ('another live run', 'waiting'),
+    ]) {
+      test('an automatic photo whose row was lost to $lostTo: $verdict',
+          () async {
+        analyzer
+          ..nextPhotoOutcome = const AnalysisOutcome(
+              analysis: {'is_food': true, 'meal_description': 'Rice'},
+              isFood: true,
+              wall: Duration.zero)
+          ..onAnalyze = () async {
+            events.add('sent');
+            dao.stamps.remove('hash-7');
+            switch (verdict) {
+              case 'none':
+                dao.ledger['hash-7'] = IngestionStatus.skipped;
+              case _ when lostTo.startsWith('a release'):
+                dao.ledger.remove('hash-7');
+              case _:
+                dao.stamps['hash-7'] = 'another-run';
+            }
+          };
+        final outcome = await pipeline().process(_photo());
+        expect(outcome.kind, PhotoOutcomeKind.inFlight);
+        expect(outcome.retryable, isTrue);
+        expect(dao.meals, isEmpty);
+        expect(events, ['checking asset7', 'sent', '$verdict none']);
+      });
+    }
 
     test('the analyzers\' own failure lines: unreachable, busy and '
         'rate-limited leave the photo waiting; a quota pause and a rejected '

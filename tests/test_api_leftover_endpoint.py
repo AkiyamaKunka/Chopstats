@@ -262,6 +262,36 @@ def test_block_format_matches_the_dart_side_byte_for_byte():
                      "Soy milk (~250 mL) (~110 kcal)")
 
 
+def test_block_rounds_a_half_away_from_zero_as_dart_does():
+    """Dart's num.round() takes a half away from zero ((152.5).round() ==
+    153, (-2.5).round() == -3); Python's round() took it to the even
+    neighbour (152, -2), so the two blocks differed by 1 kcal. x.5 kcal
+    reaches the block as it was stored: a decimal typed for a food's
+    calories in Edit meal or Add meal (52.5 makes the total 152.5) or for
+    a meal with no foods, a model's decimal reply, an imported meal. The
+    linked 4/4/9 numbers, the leftover deduction and a note's answer write
+    whole kcal. Anything short of a half rounds as before, the double just
+    below 0.5 included (a naive floor(x + 0.5) makes it 1)."""
+    block = utils.build_recent_meals_block(utils.compact_recent_meals([{
+        "time": "08:05 AM", "meal_description": "Congee",
+        "total_calories": 152.5,
+        "food_items": [
+            {"name": "congee", "estimated_calories": 77.5},
+            {"name": "pickles", "estimated_calories": 0.5},
+            {"name": "credit", "estimated_calories": -2.5},
+            {"name": "egg", "estimated_calories": 76.49999999999999},
+            {"name": "tea", "estimated_calories": 0.49999999999999994},
+            {"name": "bun", "estimated_calories": 151.6},
+            {"name": "soup", "estimated_calories": 40},
+        ],
+    }]))
+    assert block == (
+        "\nRECENT MEALS (today, for the leftover check):\n"
+        "[0] 08:05 AM — Congee (~153 kcal): congee (~78 kcal), "
+        "pickles (~1 kcal), credit (~-3 kcal), egg (~76 kcal), "
+        "tea (~0 kcal), bun (~152 kcal), soup (~40 kcal)")
+
+
 def test_compact_recent_meals_never_forwards_capture():
     # Design G2a: a meal's analysis.capture (how its photo was taken —
     # device, GPS presence and accuracy, a shutter hash) stays on the phone

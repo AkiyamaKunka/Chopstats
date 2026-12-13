@@ -889,12 +889,16 @@ def test_dispatch_file_never_gives_a_caller_prompt_the_read_tool(monkeypatch):
 
 
 def test_dispatch_file_caller_prompt_refuses_the_file_retry(monkeypatch):
-    """Same knob, stream-shaped failure: still no Read-path retry."""
+    """Same knob, stream-shaped failure: still no Read-path retry. No
+    model answered, so the API caller is told to come back later
+    (test_api_no_answer_verdict.py), never that the photo is junk."""
     _configure(monkeypatch, dispatch="file")
     records = _fake_run_script(monkeypatch, [(1, "error: unknown option")])
 
-    assert claude_analyzer.analyze_food_photo(
-        b"img", allow_file_fallback=False, raise_on_busy=True) is None
+    with pytest.raises(claude_analyzer.AnalyzerUnavailable) as info:
+        claude_analyzer.analyze_food_photo(
+            b"img", allow_file_fallback=False, raise_on_busy=True)
+    assert info.value.reason == "the Claude CLI exited 1"
     assert len(records) == 1
     assert "--allowedTools" not in records[0][0]
     assert claude_analyzer._CLI_LOCK.locked() is False
@@ -1615,6 +1619,7 @@ def test_a_telegram_photo_that_stopped_a_lookup_has_no_busy_line(
     the code, that line was written for this photo too, and every test
     passed (review 2026-11-28). What the journal has for it is the
     lookup's own "pre-empted" line."""
+    from lookup_fakes import preempt_lookup
     _configure(monkeypatch)
     monkeypatch.delenv("CLAUDE_API_BUSY_WAIT_SECONDS", raising=False)
     # The photo's limit for the lookup to let go, raised so that a loaded
@@ -1638,7 +1643,7 @@ def test_a_telegram_photo_that_stopped_a_lookup_has_no_busy_line(
         with caplog.at_level(logging.INFO, logger="claude_analyzer"):
             answer = claude_analyzer.analyze_food_photo(b"img")
     finally:
-        claude_analyzer.preempt_lookup()  # ends the lookup in a failing run
+        preempt_lookup()  # ends the lookup in a failing run
         worker.join(5)
 
     assert answer == GOOD_ANALYSIS and len(calls) == 1

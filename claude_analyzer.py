@@ -102,8 +102,9 @@ class AnalyzerBusy(Exception):
     Distinct from a None return, which means the run HAPPENED and failed
     (junk reply, blind GLM run) — those are terminal for this photo, and
     the app must not spend three more 120 s CLI runs on them. A timeout
-    is neither: see AnalyzerTimeout. The endpoints map busy → retryable
-    503, terminal → non-retryable, timeout → "come back later".
+    or a run that no model answered is neither: see AnalyzerTimeout and
+    AnalyzerUnavailable. The endpoints map busy → retryable 503,
+    terminal → non-retryable, timeout and unanswered → "come back later".
     """
 
 
@@ -124,6 +125,30 @@ class AnalyzerTimeout(Exception):
         super().__init__(f"the analysis timed out after {seconds} s")
         self.seconds = seconds
         self.reason = f"the analysis timed out after {seconds} s"
+
+
+class AnalyzerUnavailable(Exception):
+    """No model answered the run, and nothing about the request says one
+    never will (2026-12-12).
+
+    The CLI could not start, or its run's folder could not be made (no
+    memory, a full disk); the CLI ended with no result (a run the kernel
+    killed for memory, a CLI too old for one of its arguments); or the
+    API turned the run away before any answer: the plan's sign-in or key
+    was refused (401, 403), or the service failed or was overloaded
+    (5xx, 529). Distinct from None, which is terminal for the photo: the
+    model answered junk or nothing, or the API refused the request
+    itself (400, 413: the image or the prompt). Until 2026-12-12 all of
+    these were None as well, and the app burned the photo for good: every
+    automatic photo taken while the server's Claude token was expired,
+    with a message that blamed the photo. [reason] says what happened,
+    for the app to show. Raised ONLY to API callers (raise_on_busy=True),
+    like AnalyzerTimeout; the Telegram path keeps "None → use Gemini".
+    """
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
 
 
 # The CLI is a full Node process (hundreds of MB RSS). Single-flight: only
@@ -478,7 +503,8 @@ def login_state() -> str:
     on /api/auth_check so a freshly provisioned phone can SEE that the
     server is already signed in instead of implying a re-connect is needed
     (2026-09-28). Presence, not validity: validity is proven by the next
-    real analysis, whose auth failure the app reports explicitly.
+    real analysis, whose auth failure the app reports explicitly (an
+    AnalyzerUnavailable that says the sign-in was refused).
     """
     return "token" if (os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or "").strip() else "none"
 
@@ -1010,6 +1036,105 @@ def _log_cli_exit(proc) -> None:
         log.warning(f"Claude CLI exited {proc.returncode}: {snippet}")
 
 
+# API statuses that turn away the REQUEST itself (an image the API cannot
+# read, a request too large): the same request fails the same way again,
+# so they stay terminal for the photo. 401 and 403 refuse the plan's
+# sign-in or key instead, which the owner can put right.
+_REQUEST_REFUSED_STATUSES = (400, 413)
+_SIGN_IN_REFUSED_STATUSES = (401, 403)
+_BACKEND_NAMES = {"claude": "Claude", "glm": "GLM", "doubao": "Doubao"}
+# The CLI's own words in a reason the app shows: at most this many
+# characters.
+_REASON_WORDS_MAX = 200
+
+
+def _cli_words(text) -> Optional[str]:
+    """The CLI's [text] fit for a reason the app shows: no plan key (as
+    in _log_cli_exit, replaced before anything is cut), one line, at most
+    _REASON_WORDS_MAX characters. None when it is not text or blank."""
+    if not isinstance(text, str):
+        return None
+    for backend in _BACKEND_KEY_ENVS:
+        key = _backend_key(backend)
+        if key:
+            text = text.replace(key, "[redacted-plan-key]")
+    words = " ".join(text.split())
+    if len(words) > _REASON_WORDS_MAX:
+        words = words[:_REASON_WORDS_MAX - 3].rstrip() + "..."
+    return words or None
+
+
+def _unanswered(envelope, returncode: int,
+                backend: str) -> Optional[AnalyzerUnavailable]:
+    """Why no model answered a run that gave nothing usable, as an
+    AnalyzerUnavailable (not raised). None when there IS an answer to
+    judge: the model answered (blank, or junk), or the API refused the
+    request itself (_REQUEST_REFUSED_STATUSES). Those stay terminal.
+
+    [envelope] is the run's result envelope, or None when it wrote
+    none; [returncode] is the CLI's exit code."""
+    name = _BACKEND_NAMES.get(backend, backend)
+    if isinstance(envelope, dict):
+        if not envelope.get("is_error"):
+            return None
+        status = envelope.get("api_error_status")
+        if isinstance(status, bool) or not isinstance(status, int):
+            words = _cli_words(envelope.get("result"))
+            return AnalyzerUnavailable(
+                f"the {name} run failed: {words}" if words
+                else f"the {name} run failed")
+        if status in _REQUEST_REFUSED_STATUSES:
+            return None
+        if status in _SIGN_IN_REFUSED_STATUSES:
+            if backend == "claude":
+                return AnalyzerUnavailable(
+                    f"the server's Claude sign-in was refused (API {status}); "
+                    "connect Claude again from the app")
+            return AnalyzerUnavailable(
+                f"the server's {name} plan key was refused (API {status})")
+        return AnalyzerUnavailable(
+            f"the {name} API could not answer (API {status})")
+    if returncode < 0:
+        return AnalyzerUnavailable(
+            f"the Claude CLI was stopped (signal {-returncode})")
+    if returncode > 0:
+        return AnalyzerUnavailable(f"the Claude CLI exited {returncode}")
+    return AnalyzerUnavailable("the Claude CLI gave no result")
+
+
+def _raise_unanswered(proc, backend: str, envelope=None) -> None:
+    """For an API caller, after a run [proc] that gave nothing usable:
+    raise why no model answered it, the plan's refusal (PlanRefused) or
+    AnalyzerUnavailable. Returns when the model did answer, or the API
+    refused the request itself: terminal, the caller's None.
+
+    [envelope] is the result envelope the caller already read; None
+    reads the last result line of the run's output."""
+    refusal = _plan_refusal(proc.stdout)
+    if refusal:
+        # A CLI that reports the refusal with exit 0: as if exit 1.
+        log.warning(
+            f"Claude plan refused the run "
+            f"({'terminal' if refusal.terminal else 'usage window'})"
+            f": {refusal.reason}")
+        raise refusal
+    if envelope is None:
+        envelope = _parse_stream_result(proc.stdout)
+    unanswered = _unanswered(envelope, proc.returncode, backend)
+    if unanswered is not None:
+        log.warning(f"No model answered the run: {unanswered.reason}")
+        raise unanswered
+
+
+def _could_not_start(error: OSError) -> AnalyzerUnavailable:
+    """An OSError before any CLI answer (the run's folder could not be
+    made, the CLI could not be started) as an AnalyzerUnavailable. Its
+    reason names the error, never a path."""
+    why = error.strerror or "its run's folder could not be used"
+    return AnalyzerUnavailable(
+        f"the server could not start the Claude CLI ({why})")
+
+
 def _finish_analysis(
     envelope: Dict, result_text: str, start: float,
     backend: str = "claude",
@@ -1066,6 +1191,7 @@ def _attempt_stream(
     prompt: Optional[str] = None, backend: str = "claude",
     require_is_food: bool = True,
     model: Optional[str] = None, effort: Optional[str] = None,
+    no_answer_raises: bool = False,
 ) -> Tuple[Optional[Dict], bool]:
     """Single-turn dispatch: image on stdin, no temp file, no tool turns.
 
@@ -1076,7 +1202,12 @@ def _attempt_stream(
     double-spend the subscription for the same photo. A timeout raises
     AnalyzerTimeout — never a file-path retry either (it would double the
     wall clock for one photo), but the photo is fine to try again LATER.
-    """
+
+    [no_answer_raises] is for API callers, which take no file-path
+    retry: a failure that no model answered raises AnalyzerUnavailable
+    (or the plan's PlanRefused) instead, the CLI that could not start
+    included (_raise_unanswered); a failure with an answer to judge
+    still returns (None, True)."""
     cmd = [
         cli, "-p",
         # stdin carries the image; --input-format stream-json ERRORS unless
@@ -1114,14 +1245,20 @@ def _attempt_stream(
                     f": {refusal.reason}")
                 raise refusal
             _log_cli_exit(proc)
+            if no_answer_raises:
+                _raise_unanswered(proc, backend)
             return None, True
         envelope = _parse_stream_result(proc.stdout)
         if envelope is None:
             log.warning("Claude CLI stream output had no result line.")
+            if no_answer_raises:
+                _raise_unanswered(proc, backend)
             return None, True
         text = _result_text(envelope)
         if text is None:
             log.warning("Claude CLI stream result envelope was unusable.")
+            if no_answer_raises:
+                _raise_unanswered(proc, backend, envelope)
             return None, True
         return _finish_analysis(envelope, text, start, backend,
                                 require_is_food=require_is_food), False
@@ -1130,11 +1267,18 @@ def _attempt_stream(
         # Raised from inside the handler, so the catch-all below does not
         # see it (sibling clauses never catch each other's raises).
         raise AnalyzerTimeout(_timeout_seconds())
-    except PlanRefused:
+    except (PlanRefused, AnalyzerUnavailable):
         # Must reach the caller: the catch-all below would turn an
         # actionable "this plan cannot serve that model" into a silent
         # None, which is exactly the failure this class exists to end.
         raise
+    except OSError as e:
+        # No CLI ran: its run's folder could not be made, or the CLI
+        # could not be started (no memory, a full disk).
+        log.warning(f"Claude analyzer failed unexpectedly: {type(e).__name__}: {e}")
+        if no_answer_raises:
+            raise _could_not_start(e)
+        return None, False
     except Exception as e:
         log.warning(f"Claude analyzer failed unexpectedly: {type(e).__name__}: {e}")
         return None, False
@@ -1159,8 +1303,13 @@ def _attempt_glm_vision(
     cli: str, image_bytes: bytes, env: Dict[str, str], start: float,
     prompt: Optional[str] = None,
     require_is_food: bool = True,
+    no_answer_raises: bool = False,
 ) -> Optional[Dict]:
     """GLM-backend photo dispatch: temp file + the official zai vision MCP.
+
+    [no_answer_raises] as for _attempt_stream: an API caller is told why
+    no model answered (the plan's PlanRefused, or AnalyzerUnavailable),
+    never None for it.
 
     The GLM coding-plan Anthropic endpoint is TEXT-ONLY — an image content
     block never reaches a vision model there. Zhipu's sanctioned photo path
@@ -1210,7 +1359,8 @@ def _attempt_glm_vision(
             # /proc/<pid>/cmdline), as with the key above: it holds the
             # dietary profile and the recent meals, or a leftover's
             # original meal (review 2026-11-12). The stream and text runs
-            # do the same.
+            # do the same. As text, so with each lone surrogate as U+FFFD
+            # (_utf8_safe), as the text run's.
             cmd = [
                 cli, "-p",
                 "--output-format", "json",
@@ -1228,9 +1378,10 @@ def _attempt_glm_vision(
             _append_model_and_extra_flags(cmd, "glm")
             proc = subprocess.run(
                 cmd,
-                input=(f"Use the zai vision tool to analyze the image file "
-                       f"at {tmp_path}, then answer.\n\n"
-                       f"{prompt or FOOD_DETECTION_PROMPT}"),
+                input=_utf8_safe(
+                    f"Use the zai vision tool to analyze the image file "
+                    f"at {tmp_path}, then answer.\n\n"
+                    f"{prompt or FOOD_DETECTION_PROMPT}"),
                 capture_output=True,
                 text=True,
                 timeout=_timeout_seconds(),
@@ -1239,11 +1390,23 @@ def _attempt_glm_vision(
             )
         if proc.returncode != 0:
             _log_cli_exit(proc)
+            if no_answer_raises:
+                _raise_unanswered(proc, "glm")
             return None
-        envelope = json.loads(proc.stdout)
+        try:
+            envelope = json.loads(proc.stdout)
+        except ValueError as e:
+            log.warning(f"Could not parse GLM CLI output: {e}")
+            if no_answer_raises:
+                # No result to read (nothing, or not the CLI's JSON): no
+                # model answered, as _attempt_stream's no result line.
+                _raise_unanswered(proc, "glm")
+            return None
         text = _result_text(envelope)
         if text is None:
             log.warning("GLM CLI returned an unusable result envelope.")
+            if no_answer_raises:
+                _raise_unanswered(proc, "glm", envelope)
             return None
         # PROVE the vision tool actually ran. If the MCP server fails
         # after launch (npm registry unreachable, startup crash) the CLI
@@ -1263,8 +1426,16 @@ def _attempt_glm_vision(
     except subprocess.TimeoutExpired:
         log.warning(f"GLM CLI timed out after {_timeout_seconds()}s.")
         raise AnalyzerTimeout(_timeout_seconds())
+    except (PlanRefused, AnalyzerUnavailable):
+        raise
     except (json.JSONDecodeError, ValueError) as e:
         log.warning(f"Could not parse GLM CLI output: {e}")
+        return None
+    except OSError as e:
+        # No CLI ran: as in _attempt_stream.
+        log.warning(f"GLM analyzer failed unexpectedly: {type(e).__name__}: {e}")
+        if no_answer_raises:
+            raise _could_not_start(e)
         return None
     except Exception as e:
         log.warning(f"GLM analyzer failed unexpectedly: {type(e).__name__}: {e}")
@@ -1582,6 +1753,22 @@ def clear_answer_memo() -> None:
         _ANSWER_MEMO_EPOCH += 1
 
 
+# A UTF-16 surrogate code point. Python text holds one alone where JSON
+# carried one as an escape (\ud83c), which strict UTF-8 cannot encode.
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
+
+
+def _utf8_safe(text: str) -> str:
+    """[text] with each lone surrogate as U+FFFD, the character a UTF-8
+    reader puts for what it cannot read; all else as it is. The app's
+    jsonEncode writes one for a string cut inside an emoji. subprocess
+    encodes stdin text as strict UTF-8, so the text request, and a GLM
+    photo or leftover, failed after its CLI had started, with retry:
+    false (2026-12-12); the stream run's stdin is JSON, which escapes
+    it."""
+    return _SURROGATE_RE.sub("�", text)
+
+
 def analyze_text_prompt(prompt: str, backend: str = "claude",
                         model: Optional[str] = None,
                         effort: Optional[str] = None,
@@ -1617,7 +1804,7 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         with _cli_run_dir("ct_text_") as work_dir:
             proc = subprocess.run(
                 cmd,
-                input=prompt,
+                input=_utf8_safe(prompt),
                 capture_output=True,
                 text=True,
                 timeout=_timeout_seconds(),
@@ -1639,15 +1826,25 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
                     raise refusal
                 return None
             _log_cli_exit(proc)
+            if raise_on_busy:
+                _raise_unanswered(proc, backend)
             return None
         try:
-            envelope = json.loads(proc.stdout or "{}")
+            envelope = json.loads(proc.stdout or "")
         except ValueError:
             log.warning("Claude CLI text output was not JSON.")
+            if raise_on_busy:
+                # No result to read (nothing, or not the CLI's JSON): no
+                # model answered, as on the photo path (no result line).
+                _raise_unanswered(proc, backend)
             return None
         text = _result_text(envelope)
         if text is None:
             log.warning("Claude CLI text envelope was unusable.")
+            if raise_on_busy:
+                _raise_unanswered(proc, backend,
+                                  envelope if isinstance(envelope, dict)
+                                  else None)
             return None
         parsed = parse_ai_json(text)
         if not isinstance(parsed, (dict, list)):
@@ -1659,12 +1856,18 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
             envelope.get("num_turns"),
         )
         return {"result": parsed}
-    except PlanRefused:
+    except (PlanRefused, AnalyzerUnavailable):
         raise
     except subprocess.TimeoutExpired:
         log.warning(f"Claude CLI text intent timed out after {_timeout_seconds()}s.")
         if raise_on_busy:
             raise AnalyzerTimeout(_timeout_seconds())
+        return None
+    except OSError as e:
+        # No CLI ran: as in _attempt_stream.
+        log.warning(f"Claude text intent failed: {type(e).__name__}: {e}")
+        if raise_on_busy:
+            raise _could_not_start(e)
         return None
     except Exception as e:
         log.warning(f"Claude text intent failed: {type(e).__name__}: {e}")
@@ -1724,12 +1927,14 @@ def analyze_leftover_photo(
         env = _cli_env(backend)
         if backend == "glm":
             analysis = _attempt_glm_vision(cli, image_bytes, env, start,
-                                           prompt, require_is_food=False)
+                                           prompt, require_is_food=False,
+                                           no_answer_raises=raise_on_busy)
         else:
             try:
                 analysis, _retry = _attempt_stream(
                     cli, image_bytes, env, start, prompt, backend,
-                    require_is_food=False, model=model, effort=effort)
+                    require_is_food=False, model=model, effort=effort,
+                    no_answer_raises=raise_on_busy)
             except PlanRefused:
                 if raise_on_busy:
                     raise
@@ -1754,17 +1959,21 @@ def _food_photo_run(
     """One photo run, with _CLI_LOCK held by analyze_food_photo (which
     also turns AnalyzerTimeout into None for callers without
     raise_on_busy): the GLM vision path, the Doubao stream, or the stream
-    with its file fallback."""
+    with its file fallback. A run that no model answered raises
+    AnalyzerUnavailable to raise_on_busy callers only, which never take
+    the file fallback."""
     start = time.time()
     env = _cli_env(backend)
     if backend == "glm":
         # Text-only Anthropic endpoint: the stream dispatch cannot
         # carry the image; the vision MCP path is the ONLY photo path.
-        return _attempt_glm_vision(cli, image_bytes, env, start, prompt)
+        return _attempt_glm_vision(cli, image_bytes, env, start, prompt,
+                                   no_answer_raises=raise_on_busy)
     if backend == "doubao":
         try:
             analysis, _ = _attempt_stream(
-                cli, image_bytes, env, start, prompt, backend)
+                cli, image_bytes, env, start, prompt, backend,
+                no_answer_raises=raise_on_busy)
         except PlanRefused:
             if raise_on_busy:
                 raise
@@ -1777,7 +1986,8 @@ def _food_photo_run(
         try:
             analysis, retry_via_file = _attempt_stream(
                 cli, image_bytes, env, start, prompt,
-                model=model, effort=effort)
+                model=model, effort=effort,
+                no_answer_raises=raise_on_busy and not allow_file_fallback)
         except PlanRefused:
             # Only API callers want the reason; the Telegram path keeps
             # its documented "None -> fall back to Gemini" contract.
@@ -2535,25 +2745,15 @@ def _register_lookup_proc(proc) -> bool:
 
 def _preempt_locked() -> None:
     """Mark the holding lookup pre-empted, wake its reader and kill its
-    process group. Call with _LOOKUP_STATE_LOCK held."""
+    process group. Call with _LOOKUP_STATE_LOCK held. Its caller is
+    _acquire_cli_for_foreground (a photo, leftover or text request), which
+    also keeps the next lookup from taking the lock while the request
+    waits."""
     _LOOKUP_STATE["preempted"] = True
     cancel = _LOOKUP_STATE["cancel"]
     if cancel is not None:
         cancel.set()
     _signal_group(_LOOKUP_STATE["proc"])
-
-
-def preempt_lookup() -> bool:
-    """Kill a lookup that holds the CLI so a foreground request can run.
-    True when a lookup held it. (Foreground callers go through
-    _acquire_cli_for_foreground, which also keeps the next lookup from
-    taking the lock while they wait.)"""
-    with _LOOKUP_STATE_LOCK:
-        if not _LOOKUP_STATE["holding"]:
-            return False
-        _preempt_locked()
-    _lookup_log.info("Restaurant lookup pre-empted by a foreground request.")
-    return True
 
 
 def run_lookup_exclusive(

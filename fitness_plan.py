@@ -191,7 +191,12 @@ def format_pace(sec_per_km):
 
 
 def format_pace_mi(sec_per_km):
-    """Format a seconds-per-km pace as ``"m:ss/mi"``."""
+    """Format a seconds-per-km pace as ``"m:ss/mi"``.
+
+    The server shows paces per km only (:func:`format_pace`). This and
+    :func:`per_mile` are the per-mile view that docs/APP_PORT_SPEC.md
+    section 7.3 names for the app's running features (phase 2, not built
+    yet), so they stay though nothing here calls them."""
     return _mmss(per_mile(sec_per_km)) + "/mi"
 
 

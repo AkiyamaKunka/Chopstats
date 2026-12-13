@@ -193,6 +193,59 @@ void main() {
     });
   }
 
+  // The verdict lands while the screen is still mounted for its exit
+  // transition (300–500 ms after Back: 450 with Android's predictive back,
+  // 500 with Cupertino). The screen is popped, so it is left: its dialog
+  // came up over Today with buttons that did nothing once it was disposed,
+  // and the root snackbar was never said (h1212 race-2).
+  for (final (c, expected) in [
+    (
+      const _Case('not food', PhotoOutcomeKind.skipped,
+          analysis: AnalysisOutcome(
+              analysis: {'is_food': false}, isFood: false, wall: Duration.zero)),
+      zh.outcomeNotFoodMsg
+    ),
+    (
+      const _Case('transient failure', PhotoOutcomeKind.failed,
+          analysis: transient),
+      '这张照片没能分析（服务正在限流）—— 请稍后重新选择它。'
+    ),
+  ]) {
+    testWidgets('a verdict landing during the exit transition is said on '
+        'the root snackbar, with no dialog over Today: ${c.name}',
+        (tester) async {
+      final h = _Harness(c);
+      await h.open(tester);
+      await tester.tap(find.byType(BackButton));
+      await tester.pump(); // the exit transition starts
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(AddPhotoScreen), findsOneWidget,
+          reason: 'premise: still mounted for the transition');
+
+      await h.finish(tester);
+
+      expect(find.text('home'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(h.said, [expected],
+          reason: 'exactly one root snackbar, in the app language');
+      expect(h.outcome!.kind, c.kind);
+    });
+  }
+
+  testWidgets('a save landing during the exit transition is said once, by '
+      'process() itself, with no dialog over Today', (tester) async {
+    final h = _Harness(const _Case('saved', PhotoOutcomeKind.saved));
+    await h.open(tester);
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    await h.finish(tester);
+
+    expect(h.outcome!.kind, PhotoOutcomeKind.saved);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(h.said, hasLength(1));
+  });
+
   testWidgets('staying on the screen: the dialog says it, no snackbar',
       (tester) async {
     final h = _Harness(const _Case('transient', PhotoOutcomeKind.failed,

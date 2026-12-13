@@ -16,13 +16,14 @@ const String filesChannelName = 'dev.calorietracker/files';
 
 /// What a pick gave: the copies' paths, how many were refused for size,
 /// how many could not be copied at all, or that it was cancelled / is
-/// unavailable.
+/// unavailable / waits for an earlier pick.
 class PickedFiles {
   const PickedFiles(this.paths,
       {this.cancelled = false,
       this.tooBig = 0,
       this.failed = 0,
-      this.unavailable = false});
+      this.unavailable = false,
+      this.busy = false});
   final List<String> paths;
   final bool cancelled;
   final int tooBig;
@@ -32,7 +33,22 @@ class PickedFiles {
   /// disk), whatever their size.
   final int failed;
   final bool unavailable;
+
+  /// An earlier pick still holds the system's file window (iOS: its picker
+  /// is on screen; Android: its picker is, or its files are still being
+  /// copied). Nothing was picked, and files can be opened here: it used to
+  /// read as [unavailable], "Files could not be opened here" (r2native-2).
+  final bool busy;
 }
+
+/// The iPhone's answer to a pick (ios/Runner/CloudBackupPlugin.swift
+/// pickFiles: ok | cancelled | busy | unavailable) as a [PickedFiles].
+PickedFiles pickedFilesFromCloud(CloudResult r) => switch (r.kind) {
+      CloudResultKind.ok => PickedFiles(r.paths),
+      CloudResultKind.cancelled => const PickedFiles([], cancelled: true),
+      CloudResultKind.busy => const PickedFiles([], busy: true),
+      _ => const PickedFiles([], unavailable: true),
+    };
 
 abstract class FilePicker {
   Future<PickedFiles> pickJsonFiles();
@@ -47,14 +63,7 @@ class PlatformFilePicker implements FilePicker {
 
   @override
   Future<PickedFiles> pickJsonFiles() async {
-    if (Platform.isIOS) {
-      final r = await ios.pickFiles();
-      return switch (r.kind) {
-        CloudResultKind.ok => PickedFiles(r.paths),
-        CloudResultKind.cancelled => const PickedFiles([], cancelled: true),
-        _ => const PickedFiles([], unavailable: true),
-      };
-    }
+    if (Platform.isIOS) return pickedFilesFromCloud(await ios.pickFiles());
     try {
       final r = await android.invokeMethod<Object?>('pickFiles');
       if (r is! Map) return const PickedFiles([], unavailable: true);
@@ -64,6 +73,7 @@ class PlatformFilePicker implements FilePicker {
             tooBig: (r['tooBig'] as num?)?.toInt() ?? 0,
             failed: (r['failed'] as num?)?.toInt() ?? 0),
         'cancelled' => const PickedFiles([], cancelled: true),
+        'busy' => const PickedFiles([], busy: true),
         _ => const PickedFiles([], unavailable: true),
       };
     } on MissingPluginException {

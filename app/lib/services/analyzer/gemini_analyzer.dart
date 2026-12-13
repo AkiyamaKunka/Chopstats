@@ -13,6 +13,7 @@ import '../../core/coerce.dart';
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
+import '../../core/shared_generated.dart';
 import '../settings/app_settings.dart';
 import 'platform_decode.dart';
 
@@ -171,7 +172,8 @@ bool _imageRefusalAsksRetry(String errorText) =>
     errorText.toUpperCase().contains('PLEASE RETRY');
 
 /// Parse the server's retry hint — `retryDelay: "Ns"`, `retry in Ns`,
-/// `retry in Nms` — ceil to int seconds, clamp [1, 60]; default 5
+/// `retry in Nms` — ceil to int seconds, clamp [1,
+/// gemini_retry_delay_cap_seconds (60, shared/constants.json)]; default 5
 /// (spec §3.3, telegram_bot.py:852-869).
 int parseRetryDelaySeconds(String errorText, {int fallback = 5}) {
   double? seconds;
@@ -187,8 +189,10 @@ int parseRetryDelaySeconds(String errorText, {int fallback = 5}) {
             .firstMatch(errorText);
     if (m != null) seconds = double.parse(m.group(1)!);
   }
-  if (seconds == null) return fallback.clamp(1, 60);
-  return seconds.ceil().clamp(1, 60);
+  if (seconds == null) {
+    return fallback.clamp(1, SharedConstants.geminiRetryDelayCapSeconds);
+  }
+  return seconds.ceil().clamp(1, SharedConstants.geminiRetryDelayCapSeconds);
 }
 
 class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
@@ -206,8 +210,9 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
   final Future<void> Function(Duration) _sleep;
   final Future<Uint8List?> Function(Uint8List) _normalize;
 
-  /// Spec §3.3: GEMINI_ANALYSIS_MAX_ATTEMPTS = 3 (auto-intake path).
-  static const int maxAttempts = 3;
+  /// Spec §3.3: GEMINI_ANALYSIS_MAX_ATTEMPTS = 3 (auto-intake path), from
+  /// shared/constants.json as the bot's.
+  static const int maxAttempts = SharedConstants.geminiAnalysisMaxAttempts;
 
   /// Spec §3.2: GEMINI_HTTP_DEADLINE_SECONDS = 90, hard client-side.
   static const Duration httpDeadline = Duration(seconds: 90);
