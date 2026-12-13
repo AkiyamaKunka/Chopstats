@@ -199,6 +199,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// Set while the picker is open: one pick at a time.
   bool _picking = false;
 
+  /// The listing error last written to the debug log: once, not at every
+  /// rebuild of the error.
+  Object? _loggedLoadError;
+
   /// One photo at a time, from the grid or the picker: a grid tap while
   /// the picker was opening ran a second analysis beside the picked
   /// photo's, two dialogs stacked (review 2026-11-13).
@@ -688,11 +692,27 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
                 return const LoadingState();
               }
               if (snap.hasError) {
+                // The user reads one translated sentence and can list the
+                // library again; the error (a PlatformException, English)
+                // is for the debug log only, and its type is enough there.
+                final error = snap.error;
+                if (!identical(error, _loggedLoadError)) {
+                  _loggedLoadError = error;
+                  debugPrint('Recent photos could not be listed: '
+                      '${error.runtimeType}');
+                }
                 return Center(
-                    child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(context.l10n.addPhotosLoadFailed('${snap.error}')),
-                ));
+                  child: InlineError(
+                    key: const Key('addPhotosLoadError'),
+                    message: context.l10n.addPhotosLoadFailed,
+                    // A block: setState refuses a callback that returns
+                    // the Future.
+                    onRetry: () => setState(() {
+                      _assets = _load();
+                    }),
+                    retryKey: const Key('addPhotosRetry'),
+                  ),
+                );
               }
               final assets = snap.data ?? const <RecentAsset>[];
               if (_pickerOnly || (_pickerRow && assets.isEmpty)) {

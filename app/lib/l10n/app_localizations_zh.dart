@@ -1516,9 +1516,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addPhotoUnreadable => '无法读取这张照片（太大或已被删除）。';
 
   @override
-  String addPhotosLoadFailed(String error) {
-    return '无法加载照片：$error';
-  }
+  String get addPhotosLoadFailed => '无法加载照片。';
 
   @override
   String photoCellLabel(int n, int total, String when) {

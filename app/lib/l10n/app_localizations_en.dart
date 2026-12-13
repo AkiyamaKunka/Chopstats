@@ -1619,9 +1619,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'That photo could not be read (too large or removed).';
 
   @override
-  String addPhotosLoadFailed(String error) {
-    return 'Could not load photos: $error';
-  }
+  String get addPhotosLoadFailed => 'Couldn\'t load your photos.';
 
   @override
   String photoCellLabel(int n, int total, String when) {

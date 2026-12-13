@@ -2628,11 +2628,11 @@ abstract class AppLocalizations {
   /// **'That photo could not be read (too large or removed).'**
   String get addPhotoUnreadable;
 
-  /// No description provided for @addPhotosLoadFailed.
+  /// Log › From recent photos when the photo library could not be listed (a PhotoKit or MediaStore error), above a Retry, like dayLoadFailed and todayLoadFailed. A fixed sentence: the error's own text goes to the debug log only (it used to append the error itself, a raw PlatformException in English; round 3, r3l10n-2).
   ///
   /// In en, this message translates to:
-  /// **'Could not load photos: {error}'**
-  String addPhotosLoadFailed(String error);
+  /// **'Couldn\'t load your photos.'**
+  String get addPhotosLoadFailed;
 
   /// Screen-reader label of one recent-photo grid cell; {when} is the day and clock the photo was taken.
   ///
