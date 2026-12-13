@@ -1705,13 +1705,9 @@
   },
   "editorItemKcalLabel": "kcal",
   "covPermissionRequired": "Photo permission is required for the check.",
-  "covCheckFailed": "Check failed: {error}",
+  "covCheckFailed": "Couldn't check your photos. Try again.",
   "@covCheckFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Photo Coverage error line when the check itself fails (reading the photo library or the log); Run check runs it again (the raw error goes to the debug log only)."
   },
   "covNoAnalysis": "No analysis is possible right now — add a key for the selected provider, or wait for the quota pause to end.",
   "covBulkTitle": "{verb} {count, plural, =1{1 photo} other{{count} photos}}?",

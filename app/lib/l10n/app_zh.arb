@@ -563,7 +563,7 @@
   "editorItemFieldFat": "第 {n} 项食物的脂肪",
   "editorItemKcalLabel": "千卡",
   "covPermissionRequired": "检查需要照片权限。",
-  "covCheckFailed": "检查失败：{error}",
+  "covCheckFailed": "没能检查照片，请再试一次。",
   "covNoAnalysis": "现在无法分析 —— 请为当前服务添加 Key，或等待额度暂停结束。",
   "covBulkTitle": "{verb} {count, plural, other{{count} 张照片}}？",
   "covBulkBody": "每张照片会依次单独分析 —— 预计约 {minutes, plural, other{{minutes} 分钟}}、{count, plural, other{{count} 次模型调用}}。你可以离开此页面，处理会继续。",

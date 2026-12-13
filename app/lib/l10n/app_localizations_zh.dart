@@ -1958,9 +1958,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covPermissionRequired => '检查需要照片权限。';
 
   @override
-  String covCheckFailed(String error) {
-    return '检查失败：$error';
-  }
+  String get covCheckFailed => '没能检查照片，请再试一次。';
 
   @override
   String get covNoAnalysis => '现在无法分析 —— 请为当前服务添加 Key，或等待额度暂停结束。';

@@ -3360,11 +3360,11 @@ abstract class AppLocalizations {
   /// **'Photo permission is required for the check.'**
   String get covPermissionRequired;
 
-  /// No description provided for @covCheckFailed.
+  /// Photo Coverage error line when the check itself fails (reading the photo library or the log); Run check runs it again (the raw error goes to the debug log only).
   ///
   /// In en, this message translates to:
-  /// **'Check failed: {error}'**
-  String covCheckFailed(String error);
+  /// **'Couldn\'t check your photos. Try again.'**
+  String get covCheckFailed;
 
   /// No description provided for @covNoAnalysis.
   ///

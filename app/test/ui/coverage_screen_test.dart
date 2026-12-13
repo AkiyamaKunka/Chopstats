@@ -365,6 +365,52 @@ void main() {
     expect(find.byKey(const Key('coverageSummary')), findsNothing);
   });
 
+  // L4, as Day detail (ui-5): a check that threw printed
+  // covCheckFailed('$e'), sqflite's English text with the statement and
+  // the photo's md5, in the Chinese UI too. One translated sentence now;
+  // the raw error is for the debug log only, and Run check runs it again.
+  for (final (lang, sentence) in const [
+    ('en', "Couldn't check your photos. Try again."),
+    ('zh', '没能检查照片，请再试一次。'),
+  ]) {
+    testWidgets('$lang: a check that fails says one translated sentence',
+        (tester) async {
+      final locked = _LockedDao();
+      auditor = CoverageAuditor(
+          library: library,
+          dao: locked,
+          hasher: testHash,
+          clock: () => DateTime(2026, 7, 26, 12, 0));
+      library.assets = [
+        FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+      ];
+      await tester.pumpWidget(host(locale: Locale(lang)));
+      final logged = <String>[];
+      final debugPrintBefore = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {
+        if (message != null) logged.add(message);
+      };
+      try {
+        await tester.tap(find.byKey(const Key('runCoverageCheck')));
+        await tester.pumpAndSettle();
+      } finally {
+        debugPrint = debugPrintBefore;
+      }
+      expect(tester.widget<Text>(find.byKey(const Key('coverageError'))).data,
+          sentence);
+      expect(find.textContaining('database is locked'), findsNothing,
+          reason: 'the raw exception is for the debug log only');
+      expect(find.textContaining('SELECT'), findsNothing);
+      expect(logged.join('\n'), contains('database is locked'));
+
+      locked.fail = false;
+      await tester.tap(find.byKey(const Key('runCoverageCheck')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('coverageError')), findsNothing);
+      expect(find.byKey(const Key('coverageSummary')), findsOneWidget);
+    });
+  }
+
   testWidgets('fully covered day shows the green summary with no actions',
       (tester) async {
     library.assets = [
@@ -736,4 +782,27 @@ void main() {
     expect(zh.covGlassesOffCount(2), '2 张 Meta 眼镜照片（已在 设置 › 照片 里关闭）');
     expect(zh.covGlassesOffCount(2), contains(zh.settingsSectionPhotos));
   });
+}
+
+/// sqflite's text for a locked database: the statement and its arguments,
+/// a photo's md5 among them.
+class _Locked implements Exception {
+  const _Locked();
+
+  @override
+  String toString() => "DatabaseException(database is locked (code 5)) "
+      "sql 'SELECT status, meal_id FROM photo_ingestions WHERE chat_id = ? "
+      "AND image_hash = ?' args [0, 0cc175b9c0f1b6a831c399e269772661]";
+}
+
+/// A ledger that cannot be read while [fail] holds.
+class _LockedDao extends FakeDao {
+  bool fail = true;
+
+  @override
+  Future<({IngestionStatus status, int? mealId})?> photoStatus(
+      String imageHash) async {
+    if (fail) throw const _Locked();
+    return super.photoStatus(imageHash);
+  }
 }

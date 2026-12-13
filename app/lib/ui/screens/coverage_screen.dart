@@ -139,10 +139,15 @@ class _CoverageScreenState extends State<CoverageScreen> {
         _phase = _Phase.done;
       });
     } catch (e) {
+      // The raw error is for the log; the page says one translated
+      // sentence and Run check runs it again, as Day detail does (L4).
+      // sqflite's text is English and carries the statement and its
+      // arguments (a photo's md5).
+      debugPrint('Coverage: check failed: $e');
       if (!mounted) return;
       setState(() {
         _phase = _Phase.idle;
-        _error = context.l10n.covCheckFailed('$e');
+        _error = context.l10n.covCheckFailed;
       });
     }
   }

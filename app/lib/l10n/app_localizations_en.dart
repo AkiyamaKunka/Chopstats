@@ -2115,9 +2115,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Photo permission is required for the check.';
 
   @override
-  String covCheckFailed(String error) {
-    return 'Check failed: $error';
-  }
+  String get covCheckFailed => 'Couldn\'t check your photos. Try again.';
 
   @override
   String get covNoAnalysis =>
