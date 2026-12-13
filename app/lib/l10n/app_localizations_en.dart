@@ -4457,4 +4457,12 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get assistWhyLeftover =>
       'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.';
+
+  @override
+  String get errServerKeyUnsendable =>
+      'The upload key in Settings has a character that can\'t be sent — copy the key again.';
+
+  @override
+  String get reasonServerKeyUnsendable =>
+      'the upload key has a character that can\'t be sent';
 }

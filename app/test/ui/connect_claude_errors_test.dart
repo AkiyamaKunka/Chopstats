@@ -46,20 +46,26 @@ void main() {
 
   /// The snackbar Connect Claude ends with, in [locale], when the server
   /// answers start with [onStart] and complete with [onComplete].
+  /// [key]: the saved upload key; [sent] collects the requests made;
+  /// [allowed]: whether sharing with the server was allowed already.
   Future<String> connect(WidgetTester tester,
       {required Locale locale,
       required Future<http.Response> Function() onStart,
-      Future<http.Response> Function()? onComplete}) async {
+      Future<http.Response> Function()? onComplete,
+      String key = 'upload-key',
+      List<http.BaseRequest>? sent,
+      bool allowed = true}) async {
     tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    final s = await serverSettings(allowed: true);
+    final s = await serverSettings(key: key, allowed: allowed);
     final analyzer = ServerAnalyzer(s,
         normalizer: (b) async => b,
         sleep: (_) async {},
-        client: MockClient((req) async => req.url.path.endsWith('/start')
-            ? onStart()
-            : onComplete!()));
+        client: MockClient((req) async {
+          sent?.add(req);
+          return req.url.path.endsWith('/start') ? onStart() : onComplete!();
+        }));
     await tester.pumpWidget(MaterialApp(
       locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -191,6 +197,40 @@ void main() {
       expect(shown, noEnglish);
     });
   }
+
+  // Hunt r2setup-2: a saved upload key with a character no request can
+  // carry (a zero-width space from a copy). dart:io refused the header,
+  // and the page said it could not reach the server. Nothing is sent now,
+  // and the page says to copy the key again, in the app's language.
+  // Review of the setup lane: said before the sharing question, as a key
+  // saved for another address is: Allow could only lead to this line.
+  for (final (locale, l) in [
+    (const Locale('zh'), zh),
+    (const Locale('en'), en),
+  ]) {
+    testWidgets('start: an upload key no request can carry is said first, '
+        'asking nothing (${locale.languageCode})', (tester) async {
+      final sent = <http.BaseRequest>[];
+      final shown = await connect(tester,
+          locale: locale,
+          onStart: () async => _ok,
+          key: 'k1234567890abc\u200bdef',
+          sent: sent,
+          allowed: false);
+      expect(find.byKey(const Key('aiConsentDialog')), findsNothing);
+      expect(shown, l.errServerKeyUnsendable);
+      if (locale.languageCode == 'zh') expect(shown, noEnglish);
+      expect(sent, isEmpty);
+    });
+  }
+
+  test('connectClaudeErrorText words the analyzer\'s unsendable-key line',
+      () {
+    expect(connectClaudeErrorText(en, kServerKeyUnsendableMessage),
+        en.errServerKeyUnsendable);
+    expect(connectClaudeErrorText(zh, kServerKeyUnsendableMessage),
+        zh.errServerKeyUnsendable);
+  });
 
   testWidgets('an unknown server reason is shown after a lead in the '
       'app\'s language', (tester) async {

@@ -2069,7 +2069,7 @@
   },
   "outcomeShareFixAddressMsg": "The shared photo was not analyzed. {reason} Then share it again.",
   "@outcomeShareFixAddressMsg": {
-    "description": "Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), or the upload key was saved for another server address (errServerKeyOtherHost). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.",
+    "description": "Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), the upload key was saved for another server address (errServerKeyOtherHost), or the upload key has a character no request can carry (errServerKeyUnsendable). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.",
     "placeholders": {
       "reason": {
         "type": "String"
@@ -4543,5 +4543,13 @@
   "assistWhyLeftover": "Leftovers were deducted from this meal — the published number is one whole serving, so it can't be used here.",
   "@assistWhyLeftover": {
     "description": "Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay."
+  },
+  "errServerKeyUnsendable": "The upload key in Settings has a character that can't be sent — copy the key again.",
+  "@errServerKeyUnsendable": {
+    "description": "A photo was not analyzed (added, shared, retried in Photo Coverage or scanned automatically), or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server). Also the {reason} of outcomeShareFixAddressMsg for a shared photo."
+  },
+  "reasonServerKeyUnsendable": "the upload key has a character that can't be sent",
+  "@reasonServerKeyUnsendable": {
+    "description": "Short reason inside parentheses, like reasonServerKeyOtherHost: the saved server upload key holds a character no request can carry, so nothing was sent."
   }
 }

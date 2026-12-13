@@ -144,6 +144,23 @@ void main() {
     await links.close();
   });
 
+  // Review of the setup lane: a percent-escape that is not UTF-8 (a key's
+  // accented letter escaped as Latin-1) threw out of the parser after the
+  // handler had noted the link: nothing was said at all. It is not valid.
+  testWidgets('a link whose escape is not UTF-8 is said to be not valid',
+      (tester) async {
+    final (services, settings, links) = rig();
+    await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
+    links.add(Uri.parse('bitewise://setup?server=https%3A%2F%2F10.0.0.7'
+        '&key=k1234567890abcd%E9'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('setupLinkConfirm')), findsNothing);
+    expect(find.text('That setup link is not valid.'), findsOneWidget);
+    expect(settings.apiKey, 'old');
+    await links.close();
+  });
+
   // Owner decision 2026-11-13: plain http is refused everywhere. A link
   // naming an http:// server sets nothing up and says why, in both
   // languages; with the https switch off it is confirmed as before.
