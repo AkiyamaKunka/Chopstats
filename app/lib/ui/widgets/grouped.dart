@@ -13,6 +13,7 @@
 /// design tokens (theme/tokens.dart).
 library;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
@@ -629,6 +630,13 @@ class GroupedPage extends StatelessWidget {
 /// title never wraps: a title too wide for the screen shrinks to fit, as a
 /// wrapped second line pushed the first up under the clip ("Your own
 /// server" on a 375-402 pt iPhone at large text lost half its first line).
+///
+/// The title is a heading (and, on Android, the page's name) wherever it
+/// shows. Flutter marks only the toolbar's copy so, and at rest that copy
+/// is at opacity 0 and reads nothing: VoiceOver got the large 'Today' as
+/// plain text, the Headings rotor found no page title until the bar had
+/// collapsed, and TalkBack named a pushed page with nothing (C32). Once
+/// collapsed, the large copy is clipped away and the toolbar's reads.
 Widget appLargeTitleBar(
   BuildContext context, {
   Key? key,
@@ -642,9 +650,21 @@ Widget appLargeTitleBar(
       (MediaQuery.textScalerOf(context).scale(34) / 34).clamp(1.0, 1.34);
   return SliverAppBar.large(
     key: key,
-    title: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(title, maxLines: 1, softWrap: false)),
+    title: Semantics(
+      header: true,
+      // As AppBar names a route: Android names the page, iOS does not.
+      namesRoute: switch (defaultTargetPlatform) {
+        TargetPlatform.android ||
+        TargetPlatform.fuchsia ||
+        TargetPlatform.linux ||
+        TargetPlatform.windows =>
+          true,
+        TargetPlatform.iOS || TargetPlatform.macOS => null,
+      },
+      child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(title, maxLines: 1, softWrap: false)),
+    ),
     leading: leading,
     actions: actions,
     toolbarHeight: AppSpace.toolbarHeight,

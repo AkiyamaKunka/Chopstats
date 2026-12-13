@@ -473,6 +473,61 @@ void main() {
     expect(background(), AppColors.light.chrome);
   });
 
+  // At rest the bar shows the large copy of the title; the toolbar's copy,
+  // the one Flutter makes a heading (and, on Android, the route's name),
+  // is at opacity 0, so it reads nothing. VoiceOver got 'Today' as plain
+  // text, and its Headings rotor found no page title until the bar had
+  // collapsed; TalkBack's name for a pushed page was blank (C32).
+  group('appLargeTitleBar: the title is a heading, at rest and collapsed',
+      () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+    for (final platform in const [TargetPlatform.iOS, TargetPlatform.android]) {
+      testWidgets(platform.name, (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final handle = tester.ensureSemantics();
+        await pumpApp(
+            tester,
+            Builder(
+              builder: (context) => Scaffold(
+                body: CustomScrollView(
+                  slivers: [
+                    appLargeTitleBar(context, title: 'Settings'),
+                    SliverList.list(children: [
+                      for (var i = 0; i < 40; i++)
+                        SizedBox(height: 44, child: Text('row $i')),
+                    ]),
+                  ],
+                ),
+              ),
+            ),
+            padding: const EdgeInsets.only(top: 59));
+        // The stops a screen reader can land on (they have a label).
+        List<String> labelled(bool Function(SemanticsData) test) => [
+              for (final node in spokenNodes(tester))
+                if (node.getSemanticsData().label.isNotEmpty &&
+                    test(node.getSemanticsData()))
+                  node.getSemanticsData().label,
+            ];
+        final android = platform == TargetPlatform.android;
+        for (final state in ['at rest', 'collapsed']) {
+          if (state == 'collapsed') {
+            await tester.drag(find.text('row 3'), const Offset(0, -400));
+            await tester.pumpAndSettle();
+          }
+          expect(labelled((d) => d.label == 'Settings'), ['Settings'],
+              reason: '$state: one stop reads the title');
+          expect(labelled((d) => d.flagsCollection.isHeader), ['Settings'],
+              reason: '$state: and it is a heading');
+          expect(labelled((d) => d.flagsCollection.namesRoute),
+              android ? ['Settings'] : isEmpty,
+              reason: "$state: Android's name for the page, as AppBar's");
+        }
+        debugDefaultTargetPlatformOverride = null;
+        handle.dispose();
+      });
+    }
+  });
+
   // The expanded bar holds one title line. A wrapping title pushed its
   // first line up under the bar's clip: 'Your own server' at xxxLarge on a
   // 375-402 pt iPhone showed 'Your own' with its top half cut off.
