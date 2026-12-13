@@ -474,9 +474,14 @@ class _CoverageScreenState extends State<CoverageScreen> {
                       ),
                     ),
                     const SizedBox(width: AppSpace.s8),
-                    Text(context.l10n.covDaysShort(_days),
-                        style: context.nums.value
-                            .copyWith(color: colors.label)),
+                    // Drawn only: the slider above says its days in full
+                    // ('2 days'). Read, '2 d' merged into the card and was
+                    // heard first, ahead of the slider and the button.
+                    ExcludeSemantics(
+                      child: Text(context.l10n.covDaysShort(_days),
+                          style: context.nums.value
+                              .copyWith(color: colors.label)),
+                    ),
                   ],
                 ),
                 const SizedBox(height: AppSpace.s12),
@@ -492,16 +497,28 @@ class _CoverageScreenState extends State<CoverageScreen> {
                 ),
                 if (busy) ...[
                   const SizedBox(height: AppSpace.s12),
-                  LinearProgressIndicator(
-                    key: const Key('coverageProgress'),
-                    value: _progressTotal == 0
-                        ? null
-                        : _progressDone / _progressTotal,
+                  // The bar and its count are one stop of their own, read
+                  // after the button as drawn: merged into the card, they
+                  // were its label and value, read before the slider.
+                  Semantics(
+                    container: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        LinearProgressIndicator(
+                          key: const Key('coverageProgress'),
+                          value: _progressTotal == 0
+                              ? null
+                              : _progressDone / _progressTotal,
+                        ),
+                        const SizedBox(height: AppSpace.s4),
+                        Text('$_progressDone / $_progressTotal',
+                            style: context.nums.inline
+                                .copyWith(color: colors.secondaryLabel)),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: AppSpace.s4),
-                  Text('$_progressDone / $_progressTotal',
-                      style: context.nums.inline
-                          .copyWith(color: colors.secondaryLabel)),
                 ],
               ],
             ),

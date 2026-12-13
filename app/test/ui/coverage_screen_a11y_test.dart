@@ -1,13 +1,19 @@
 /// Photo coverage, to a screen reader: a photo section's header (with its
 /// bulk action beside it), each photo row and each line under the rows are
-/// stops of their own, in the order drawn.
+/// stops of their own, in the order drawn; so are the window card's
+/// slider, its button and, during a run, the progress.
 ///
 /// The section is one item of the screen's list, and inside a list item
 /// everything that did not conflict merged into the item's node: with one
 /// photo judged not food, the header, the photo row and the help text were
 /// ONE heading-button with the row's tap action (C29's miss; GroupedSection
-/// was fixed in #139, this section draws its own).
+/// was fixed in #139, this section draws its own). A node's own label is
+/// read before its children, so what merged into the window card ('2 d'
+/// beside the slider, the count under the bar) was read before the slider
+/// and the button.
 library;
+
+import 'dart:async';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
@@ -144,4 +150,70 @@ void main() {
     expect(spoken.last, more);
     handle.dispose();
   });
+
+  testWidgets('the window card reads the slider, then its button, then the '
+      'progress, in the order drawn, and the days beside the slider are '
+      'not read again', (tester) async {
+    final handle = tester.ensureSemantics();
+    library.assets = [
+      FakeAsset('a1', 'IMG_1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+    ];
+    final hold = Completer<void>();
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          await hold.future; // Log all stays on the screen until released
+          dao.ledger[await _hash(photo.bytes)] = IngestionStatus.saved;
+          return const PhotoOutcome(PhotoOutcomeKind.saved, 'ok');
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: (_) async => true,
+        library: library,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    /// The stops after the intro: the card's come first.
+    List<String> afterIntro() {
+      final spoken = spokenLabels(tester);
+      return spoken.sublist(spoken.indexOf(l.covIntro(2)) + 1);
+    }
+
+    /// '2 d' read aloud, alone or as a line of a stop: the slider already
+    /// says its days ('Days to check', '2 days').
+    bool readsDaysShort() => spokenLabels(tester)
+        .any((stop) => stop.split(' | ').contains(l.covDaysShort(2)));
+
+    expect(find.text(l.covDaysShort(2)), findsOneWidget,
+        reason: 'still drawn beside the slider');
+    expect(afterIntro().take(2).toList(), [l.covWindowLabel, l.covRun]);
+    expect(readsDaysShort(), isFalse);
+
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('logAllMissing')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle(); // the dialog gone, the first photo held
+
+    // The bar and the count under it are one stop, after the button.
+    expect(afterIntro().take(3).toList(),
+        [l.covWindowLabel, l.working, '0 / 2']);
+    final progress = tester.getSemantics(find.text('0 / 2'));
+    expect(
+        tester.getSemantics(find.byKey(const Key('coverageProgress'))).id,
+        progress.id);
+    expect(progress.getSemanticsData().value, '0');
+    expect(readsDaysShort(), isFalse);
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    handle.dispose();
+  }, variant: TargetPlatformVariant(const {
+    TargetPlatform.iOS,
+    TargetPlatform.android,
+  }));
 }
