@@ -253,8 +253,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// address no request can be built on, said in Settings and in Recent
 /// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
 /// the h1212 editor-2 lane's 1 (2026-12-12): each kept note's Remove in
-/// Edit meal, named by the note's first words (mealNoteRemoveNamed).
-const _keyCount = 1057;
+/// Edit meal, named by the note's first words (mealNoteRemoveNamed); and
+/// the h3 l10n lane's 2 (2026-12-13): a photo whose intake failed on the
+/// phone, said as a fixed sentence and as the why in the lines that ask
+/// for the photo again, never the exception's text (errPhotoNotSaved,
+/// reasonPhotoNotSaved).
+const _keyCount = 1059;
 
 Directory _appRoot() {
   var dir = Directory.current;

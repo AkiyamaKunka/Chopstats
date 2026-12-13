@@ -1174,5 +1174,7 @@
   "usualUnhideNamed": "重新显示「{name}」",
   "autoScanBadServerAddress": "自动记录没有运行：你的服务器地址不是有效的网址，筷拍不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」只填写服务器地址，例如 https://your.server。",
   "diagBgStopBadAddress": "没有运行：服务器地址不是有效的网址。",
-  "mealNoteRemoveNamed": "删除说明「{start}」"
+  "mealNoteRemoveNamed": "删除说明「{start}」",
+  "errPhotoNotSaved": "筷拍没能把这张照片的记录保存到手机上。",
+  "reasonPhotoNotSaved": "无法保存到手机上"
 }

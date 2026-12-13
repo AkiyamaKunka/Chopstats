@@ -3941,4 +3941,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String mealNoteRemoveNamed(String start) {
     return '删除说明「$start」';
   }
+
+  @override
+  String get errPhotoNotSaved => '筷拍没能把这张照片的记录保存到手机上。';
+
+  @override
+  String get reasonPhotoNotSaved => '无法保存到手机上';
 }

@@ -4445,4 +4445,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String mealNoteRemoveNamed(String start) {
     return 'Remove note: $start';
   }
+
+  @override
+  String get errPhotoNotSaved =>
+      'Chopstats couldn\'t save this photo\'s meal on this phone.';
+
+  @override
+  String get reasonPhotoNotSaved => 'it couldn\'t be saved on this phone';
 }

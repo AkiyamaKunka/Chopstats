@@ -6465,6 +6465,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove note: {start}'**
   String mealNoteRemoveNamed(String start);
+
+  /// A photo whose intake failed on the phone itself (outcome_text.dart, intakeFailedReason): the meal's write, the reservation or the duplicate check threw (a full disk, a locked database). The add flow's dialog under outcomeFailed, Photo Coverage's stop line (covStoppedBecause, covStoppedLast) and the kept-for-retry snackbar (outcomeFailedKeptMsg). It replaces the exception's raw text, which named the SQL statement and the meal's values (round 3, r3l10n-1). Paired with reasonPhotoNotSaved, the same in the lines that ask for the photo again.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats couldn\'t save this photo\'s meal on this phone.'**
+  String get errPhotoNotSaved;
+
+  /// The short why of errPhotoNotSaved, inside the parentheses of outcomeRetryLaterMsg, outcomeShareRetryMsg and outcomePickRetryMsg: a photo released because its reservation or the duplicate check failed on the phone (a full disk, a locked database), asked for again. Lower case, no full stop, like the other reason* lines.
+  ///
+  /// In en, this message translates to:
+  /// **'it couldn\'t be saved on this phone'**
+  String get reasonPhotoNotSaved;
 }
 
 class _AppLocalizationsDelegate
