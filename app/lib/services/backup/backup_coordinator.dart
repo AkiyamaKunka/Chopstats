@@ -293,7 +293,7 @@ class BackupCoordinator {
   static const Duration launchStaleAfter = Duration(hours: 1);
   static const Duration firstWriteQuery = Duration(seconds: 60);
   static const Duration firstWriteWait = Duration(hours: 24);
-  static const Duration catchUpLease = Duration(minutes: 30);
+  static const Duration catchUpLease = kCatchUpLease;
   static const int shrinkFloor = 20;
 
   /// How much longer than [gatherWait] [holdsCatchUp] waits, at most, for
@@ -303,7 +303,7 @@ class BackupCoordinator {
 
   /// How far ahead of now a stamp may be and still be read ([_notAhead]):
   /// minutes of slack for NTP nudges.
-  static const Duration clockSlack = Duration(minutes: 2);
+  static const Duration clockSlack = kBackupClockSlack;
 
   late final ValueNotifier<BackupStatus> _status;
   ValueListenable<BackupStatus> get status => _status;
@@ -1360,8 +1360,7 @@ class BackupCoordinator {
   /// long an offer may stay open.
   bool get holdsCatchUpNow {
     if (prompt.value is RestoreOfferPrompt) return true;
-    final until = _prefs.holdCatchUpUntil;
-    return until != null && until.isAfter(_now);
+    return catchUpLeaseHolds(_prefs.holdCatchUpUntil, _now);
   }
 
   /// Whether an AUTOMATIC photo should wait right now: the app's pipeline

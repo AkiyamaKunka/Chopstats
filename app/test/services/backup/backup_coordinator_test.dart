@@ -2309,6 +2309,26 @@ void main() {
     expect(backupHoldsCatchUp(prefs, now.add(const Duration(minutes: 31))),
         isFalse);
   });
+
+  test('a lease that ends further out than 30 min was set under a clock set '
+      'back since: it holds nothing', () async {
+    await otherPhoneBackup();
+    final right = now;
+    now = right.add(const Duration(days: 365));
+    await c.launchCheckForTest(); // the offer, raised a year ahead
+    expect(c.prompt.value, isA<RestoreOfferPrompt>());
+    // The app was closed with it open; the clock is right again.
+    await c.stop();
+    now = right;
+    c = make();
+    expect(backupHoldsCatchUp(prefs, now), isFalse);
+    expect(c.holdsCatchUpNow, isFalse);
+    // A lease set now, even a minute out (NTP), still holds.
+    await BackupPrefs(prefs)
+        .setHoldCatchUpUntil(now.add(const Duration(minutes: 31)));
+    expect(backupHoldsCatchUp(prefs, now), isTrue);
+    expect(c.holdsCatchUpNow, isTrue);
+  });
 }
 
 /// A metadata query in its first minute: each look at it is 10 s later
