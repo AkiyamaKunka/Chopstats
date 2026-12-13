@@ -2213,14 +2213,27 @@ void main() {
       // automatic analysis could succeed (canAutoAnalyze), like every
       // other automatic trigger.
       final gate = ios.liveLateShouldContinue!;
-      expect(settings.canAutoAnalyze, isFalse, reason: 'no key yet');
-      expect(gate(), isFalse);
-      await settings.setGeminiApiKey('test-key');
-      expect(settings.canAutoAnalyze, isTrue);
-      expect(gate(), isTrue);
+      // h4 r4scan-1: the scan after each change has the same gate, on
+      // both platforms.
+      final scan = ios.liveScanShouldContinue!;
       final android =
           createPhotoIntake(settings, loggedAssetIds: logged, isIOS: false)
               as LibraryPhotoIntake;
+      final androidScan = android.liveScanShouldContinue!;
+      expect(settings.canAutoAnalyze, isFalse, reason: 'no key yet');
+      expect(gate(), isFalse);
+      expect(scan(), isFalse);
+      expect(androidScan(), isFalse);
+      await settings.setGeminiApiKey('test-key');
+      expect(settings.canAutoAnalyze, isTrue);
+      expect(gate(), isTrue);
+      expect(scan(), isTrue);
+      expect(androidScan(), isTrue);
+      await settings.blockAutomaticAnalysis('rejectedKey');
+      expect(settings.canAutoAnalyze, isFalse, reason: 'the latch');
+      expect(scan(), isFalse);
+      expect(androidScan(), isFalse);
+      await settings.clearAnalysisBlock();
       expect(android.lateImports, isNull);
       expect(android.onLateImportPass, isNull);
       expect(android.metaAlbumIds, isNull);
@@ -2230,8 +2243,8 @@ void main() {
   );
 
   testWidgets(
-    'the live late-import gate is closed while the app is in the '
-    'background, even with a key',
+    'the live late-import gate, and on iOS the live scan\'s, is closed '
+    'while the app is in the background, even with a key',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await AppSettings.load(
@@ -2239,15 +2252,26 @@ void main() {
         keyStore: _Keys(),
       );
       await settings.setGeminiApiKey('test-key');
-      final gate =
-          (createPhotoIntake(settings, isIOS: true) as LibraryPhotoIntake)
-              .liveLateShouldContinue!;
+      final ios =
+          createPhotoIntake(settings, isIOS: true) as LibraryPhotoIntake;
+      final gate = ios.liveLateShouldContinue!;
+      // h4 r4scan-1: on iOS the live scan too, where the pipeline lets an
+      // automatic photo go in the background; Android analyzes there.
+      final scan = ios.liveScanShouldContinue!;
+      final androidScan =
+          (createPhotoIntake(settings, isIOS: false) as LibraryPhotoIntake)
+              .liveScanShouldContinue!;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(gate(), isTrue);
+      expect(scan(), isTrue);
+      expect(androidScan(), isTrue);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       expect(gate(), isFalse);
+      expect(scan(), isFalse);
+      expect(androidScan(), isTrue, reason: 'Android scans in the background');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(gate(), isTrue);
+      expect(scan(), isTrue);
     },
   );
 }
