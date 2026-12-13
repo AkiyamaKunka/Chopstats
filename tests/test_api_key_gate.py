@@ -1,0 +1,112 @@
+"""The phone API's key gate fails closed in every server shape (review N4,
+2026-12-12).
+
+test_api_analyze_endpoints.test_every_route_refuses_a_caller_without_the_key
+walks the real url_map on a server whose key is set, with no header and a
+wrong key. This file adds the shapes it does not reach, on every route and
+every method:
+
+  * a server with NO key configured. config._clean_env reads an unset or
+    empty variable as None, and str(None) is 'None': without the
+    "no key, no entry" guard, the header `X-API-Key: None` (or an empty
+    one) would open every route of a server set up without a key;
+  * a server with no retiring key, the normal shape: the retiring check
+    must stay off, or 'None' gets in the same way;
+  * a key rotation: the grace window lets the old key in, never an empty
+    or junk one.
+
+Every refusal is the exact 401 body, before any work: no CLI, no session,
+no analysis, no heartbeat, no Telegram message, no meal or ledger row.
+"""
+import claude_analyzer
+import claude_auth
+import telegram_bot
+
+from conftest import _ledger_rows, _meals
+
+# Routes meant to be reachable without the key. Only Flask's own static
+# route; a public route must be added here on purpose.
+_PUBLIC_ENDPOINTS = {"static"}
+
+# One body that would carry every route past its own input checks.
+_BODY = {"timezone": "+0800", "hashes": ["ab" * 16], "date": "2026-08-02",
+         "code": "good-code#state", "image_b64": "aGk=", "prompt": "hi",
+         "original_analysis": "{}", "job_id": "abcdefgh12",
+         "items": [{"name": "taco"}]}
+
+_REFUSED = ({}, {"X-API-Key": ""}, {"X-API-Key": "None"},
+            {"X-API-Key": "wrong"}, {"X-API-Key": "null"})
+
+
+def _record_work(monkeypatch):
+    """Every side effect a route could start, recorded instead of run."""
+    touched = []
+    for module, name in (
+            (telegram_bot, "maybe_warn_android_vpn_inactive"),
+            (telegram_bot.database, "update_android_heartbeat"),
+            (telegram_bot.database, "get_today_hashes"),
+            (telegram_bot.database, "reserve_photo_hash"),
+            (claude_analyzer, "_cli_path"),
+            (claude_analyzer, "analyze_food_photo"),
+            (claude_analyzer, "analyze_leftover_photo"),
+            (claude_analyzer, "analyze_text_prompt"),
+            (claude_auth, "start_session"),
+            (claude_auth, "complete_session"),
+            (claude_auth, "cancel_session")):
+        monkeypatch.setattr(module, name,
+                            lambda *a, _n=name, **k: touched.append(_n))
+    return touched
+
+
+def _guarded_rules(client):
+    app = client.http.application
+    rules = [r for r in app.url_map.iter_rules()
+             if r.endpoint not in _PUBLIC_ENDPOINTS]
+    # 13 at the time of writing: a route that disappears is noticed.
+    assert len(rules) >= 13, [r.rule for r in rules]
+    return rules
+
+
+def _assert_every_route_refuses(client, monkeypatch, refused):
+    touched = _record_work(monkeypatch)
+    meals, ledger = _meals(), _ledger_rows()
+    asked = 0
+    for rule in _guarded_rules(client):
+        for method in sorted(rule.methods - {"HEAD", "OPTIONS"}):
+            for headers in refused:
+                resp = client.http.open(rule.rule, method=method,
+                                        headers=headers, json=_BODY)
+                asked += 1
+                assert resp.status_code == 401, (rule.rule, method, headers)
+                assert resp.get_json() == {"error": "Unauthorized"}, (
+                    rule.rule, method, headers)
+    assert asked >= 13 * len(refused)
+    assert touched == []
+    assert client.bot.messages == []
+    assert (_meals(), _ledger_rows()) == (meals, ledger)
+    assert telegram_bot.database.get_last_android_heartbeat() is None
+
+
+def test_a_server_with_no_key_configured_opens_no_route(client, monkeypatch):
+    # What config gives for an unset (or empty) ANDROID_API_KEY.
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY", None)
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY_RETIRING", None)
+    _assert_every_route_refuses(client, monkeypatch, _REFUSED)
+
+
+def test_with_no_retiring_key_only_the_key_gets_in(client, monkeypatch):
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY_RETIRING", None)
+    _assert_every_route_refuses(client, monkeypatch, _REFUSED)
+    # The gate is not refusing everything: the key itself is let in.
+    resp = client.http.post("/api/auth_check",
+                            headers={"X-API-Key": "secret-key"})
+    assert resp.status_code == 200
+
+
+def test_a_key_rotation_lets_the_old_key_in_and_nothing_else(client,
+                                                              monkeypatch):
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY_RETIRING", "old-key")
+    _assert_every_route_refuses(client, monkeypatch, _REFUSED)
+    for key in ("secret-key", "old-key"):
+        resp = client.http.post("/api/auth_check", headers={"X-API-Key": key})
+        assert resp.status_code == 200, key
