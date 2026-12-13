@@ -180,10 +180,14 @@ class BackupFileWriter {
       for (final m in months) {
         for (final t in await dao.thumbsForMonth(m)) {
           final row = _thumbRow(t);
-          if (row == null) continue;
-          if (!first) out.write(',');
-          first = false;
-          out.write(row);
+          if (row != null) {
+            if (!first) out.write(',');
+            first = false;
+            out.write(row);
+          }
+          // A picture that cannot be cleaned was still read and stripped,
+          // so it counts toward the turn, as in writePictures: a month of
+          // them was otherwise stripped in one turn (#189's notes).
           if (out.countRow()) await out.yieldTurn();
         }
       }
