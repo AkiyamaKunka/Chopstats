@@ -349,9 +349,12 @@ class BackupCoordinator {
   /// to the app ([_onResume]).
   bool _decided = false;
 
-  /// The notice's answer as this engine last read or wrote it: at
-  /// [start], at each look and each check of [_sawAccountChange], and
-  /// when the notice is answered or the switch turned on here.
+  /// The notice's answer as this engine last took it in: only at a check
+  /// ([_sawAccountChange]: at [start], each look, each return, each run of
+  /// this engine and before each answer), when the notice is answered or
+  /// the switch turned on here, and when this engine itself sees another
+  /// account. Never from a plain read of the preferences, which may show
+  /// it gone without the change being taken in.
   bool _noticeAnswered = false;
 
   /// A return to the app is finding out whether the notice's answer is
@@ -372,7 +375,7 @@ class BackupCoordinator {
   }
 
   /// The app's engine, right after it read the preferences again: whether
-  /// the notice's answer is gone since it last read or wrote it
+  /// the notice's answer is gone since it last took it in
   /// ([_noticeAnswered]). Only [_identity]'s branch for another iCloud
   /// account removes it, so the background refresh's engine saw another
   /// account first (Swift reports the change once, to whichever engine
@@ -764,6 +767,11 @@ class BackupCoordinator {
   Future<BackupState?> _runLocked(_Run r, {required bool firstPass}) async {
     final bg = r.background;
     await _prefs.reload();
+    // The app's engine: another account the background refresh saw first
+    // (while the app was in front, after the return's check) is seen here,
+    // before this run goes by the old account's folder or the notice is
+    // asked for it ([_sawAccountChange]).
+    await _sawAccountChange();
     if (!_prefs.enabled) return _set(BackupState.off);
     // G1 (nothing uploads before the notice) comes after G7 in the
     // foreground, so the status says why nothing is copied. Without iCloud
@@ -1209,8 +1217,8 @@ class BackupCoordinator {
     if (!uiEngine) return;
     await _prefs.reload();
     // What the checks for another account go by from here on, whether or
-    // not the launch's look gets as far as deciding ([_sawAccountChange]).
-    _noticeAnswered = _prefs.noticeSeen;
+    // not the launch's look gets as far as deciding.
+    await _sawAccountChange();
     _status.value = _statusFromPrefs();
     _startPolling();
     unawaited(_launchCheck(startWatching: true));
@@ -1284,12 +1292,13 @@ class BackupCoordinator {
       await _holdCatchUp();
       final counts = await _dao.backupCounts();
       _decided = true;
-      _noticeAnswered = _prefs.noticeSeen;
       prompt.value = RestoreOfferPrompt(open.first, counts.meals);
       return false;
     }
     _decided = true;
-    _noticeAnswered = _prefs.noticeSeen;
+    // [_noticeAnswered] stays as this look's check left it: the answer
+    // read here may be one the background refresh removed meanwhile, which
+    // only a check may take in ([_sawAccountChange]).
     if (_prefs.enabled && !_prefs.noticeSeen) {
       prompt.value = const NoticePrompt();
       return false;
@@ -1609,6 +1618,7 @@ class BackupCoordinator {
 
   /// The notice: Keep On or Turn Off. Either way it is not asked again.
   Future<void> answerNotice({required bool keepOn}) async {
+    await _beforeAnswer();
     await _prefs.setNoticeSeen(true);
     _noticeAnswered = true;
     await _prefs.setEnabled(keepOn);
@@ -1618,8 +1628,19 @@ class BackupCoordinator {
     if (keepOn) unawaited(_run(const _Run(_Kind.foreground)));
   }
 
+  /// Before the notice's answer is written: the answer gone since this
+  /// engine last took it in is the only sign that the background
+  /// refresh's engine saw another iCloud account, and writing it again
+  /// would hide that for good. So it is looked at first ([_sawAccountChange]),
+  /// however the notice came to be asked.
+  Future<void> _beforeAnswer() async {
+    await _prefs.reload();
+    await _sawAccountChange();
+  }
+
   /// The switch. Turning it on is an answer to the notice too.
   Future<void> setEnabled(bool on) async {
+    if (on) await _beforeAnswer();
     await _prefs.setEnabled(on);
     if (on) {
       await _prefs.setNoticeSeen(true);

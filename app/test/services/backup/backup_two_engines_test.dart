@@ -403,6 +403,128 @@ void main() {
           reason: 'the look, its query already started again');
     });
 
+    // Review of r2backup-3: a background refresh still running when the app
+    // came to the front sees the new account after the return's check. The
+    // notice answered here before the next return wrote over the only sign
+    // of it.
+    group('seen by a background refresh while the app is in front', () {
+      /// The launch's look decided and backed up; then, with the app in
+      /// front, the user is in another account whose folder has a third
+      /// iPhone's backup, and the background refresh asks iCloud first.
+      Future<void> changedInFront({bool openOffer = false}) async {
+        await seed('2026-12-11');
+        ready();
+        if (openOffer) otherPhonesBackup('Chopstats Backup 2.json', other);
+        await app.launchCheckForTest();
+        if (!openOffer) {
+          expect(app.prompt.value, isNull);
+          expect(cloud.headerOf(kRecordsFileName)!.meals, 1);
+        }
+        cloud.files.clear();
+        otherPhonesBackup(kRecordsFileName, third);
+        cloud.accountChangedOnce = true;
+        await headlessRun();
+        expect(store[BackupPrefs.kNoticeSeen], isNull);
+      }
+
+      /// The next return looks at the new account's folder: the third
+      /// iPhone's backup is offered, and nothing was written over it.
+      Future<void> nextReturnOffersIt() async {
+        expect(cloud.headerOf(kRecordsFileName)!.installId, third);
+        app.onLifecycle(false);
+        app.onLifecycle(true);
+        expect(await app.holdsCatchUp(), isTrue);
+        final offer = app.prompt.value;
+        expect(offer, isA<RestoreOfferPrompt>());
+        expect((offer as RestoreOfferPrompt).candidate.header.installId, third);
+      }
+
+      test('Back Up Now finds the answer gone and starts the query again; '
+          'the notice answered Keep On, the next return still looks at the '
+          'new account', () async {
+        await changedInFront();
+        final calls = cloud.calls.length;
+        expect(await app.backUpNow(), BackupState.needsNotice);
+        expect(cloud.calls.sublist(calls),
+            ['stopWatching', 'startWatching', 'status']);
+        expect(app.status.value.restorable, isEmpty);
+        // data_section.dart: the notice, Keep On, then Back Up Now again.
+        await app.answerNotice(keepOn: true);
+        await settle();
+        expect(await app.backUpNow(), BackupState.never,
+            reason: 'no first backup over an unanswered one (G4)');
+        expect(app.openOffer?.header.installId, third);
+        await nextReturnOffersIt();
+      });
+
+      test('the switch turned off and on again: turning it on finds the '
+          'answer gone first', () async {
+        await changedInFront();
+        final calls = cloud.calls.length;
+        await app.turnOff(deleteFiles: false);
+        await app.setEnabled(true);
+        await settle();
+        expect(cloud.calls.sublist(calls),
+            ['stopWatching', 'startWatching', 'status']);
+        await nextReturnOffersIt();
+      });
+
+      test('seen while the launch\'s look still gathers the folder, and the '
+          'switch turned off meanwhile: the look deciding does not hide it',
+          () async {
+        await app.stop();
+        app = BackupCoordinator(
+          dao: dao,
+          transport: cloud,
+          prefs: _EnginePrefs(store),
+          tempDir: () async => tmp,
+          clock: () => now,
+          gatherWait: const Duration(minutes: 1),
+          gatherPoll: const Duration(milliseconds: 1),
+        );
+        await seed('2026-12-11');
+        ready();
+        cloud.gathered = false;
+        await app.start(); // the launch's look starts its query, and gathers
+        for (var i = 0; i < 400 && !cloud.watching; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        expect(cloud.watching, isTrue, reason: 'the look is gathering');
+        otherPhonesBackup(kRecordsFileName, third);
+        cloud.accountChangedOnce = true;
+        await headlessRun();
+        expect(store[BackupPrefs.kNoticeSeen], isNull);
+        final calls = cloud.calls.length;
+        await app.turnOff(deleteFiles: false); // reads the preferences again
+        cloud.gathered = true;
+        // The look decides (nothing to ask with the switch off), then the
+        // launch's run goes.
+        expect(await app.holdsCatchUp(), isFalse);
+        await settle();
+        expect(cloud.calls.sublist(calls),
+            containsAllInOrder(['stopWatching', 'startWatching']));
+        await app.setEnabled(true);
+        await settle();
+        await nextReturnOffersIt();
+      });
+
+      test('an open restore offer answered Not Now, then the notice it '
+          'brings answered Keep On: answering finds the answer gone first',
+          () async {
+        await changedInFront(openOffer: true);
+        final old = app.prompt.value as RestoreOfferPrompt;
+        expect(old.candidate.header.installId, other);
+        final calls = cloud.calls.length;
+        await app.declineOffer(old.candidate);
+        expect(app.prompt.value, isA<NoticePrompt>());
+        await app.answerNotice(keepOn: true);
+        await settle();
+        expect(cloud.calls.sublist(calls),
+            ['stopWatching', 'startWatching', 'status']);
+        await nextReturnOffersIt();
+      });
+    });
+
     test('a background refresh that saw no other account: the next return '
         'looks at nothing again', () async {
       await seed('2026-12-11');
