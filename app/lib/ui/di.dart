@@ -349,8 +349,10 @@ class AppServices {
         // Open screens re-query instead of showing pre-save data (the
         // signal also asks for the notification permission, below).
         onMealSaved: signalMealsChanged,
-        // A rejected key / blocked region parks the automatic scan.
-        latch: autoScanLatchFor(settings),
+        // A rejected key / blocked region parks the automatic scan. A
+        // notice of it given on screen is the only one: the background
+        // run's card is for a pause said nowhere the user could see.
+        latch: autoScanLatchFor(settings, onScreen: appEngineInForeground),
         // B14's previous-night candidates, under the consent that says so.
         previousDayContext: () => settings.previousDayLeftoverContext,
         // The AI consent, read again at each send: a photo still queued

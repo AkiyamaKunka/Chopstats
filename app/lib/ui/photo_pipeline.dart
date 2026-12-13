@@ -397,7 +397,8 @@ class AutoScanLatch {
       required this.revision,
       required this.block,
       required this.clear,
-      this.refresh});
+      this.refresh,
+      this.said});
 
   /// Re-read the latch from disk before an automatic photo is checked: the
   /// other engine (the background run is another isolate with its own
@@ -421,6 +422,12 @@ class AutoScanLatch {
 
   /// Lift the latch (an analysis succeeded).
   final Future<void> Function() clear;
+
+  /// The pipeline has just given its notice of the pause that now holds:
+  /// recorded when the user could see it (the open app on screen), so the
+  /// background run's card does not say that pause again (h4 r4scan-3).
+  /// Null (the background run's own latch, tests): nothing is recorded.
+  final Future<void> Function()? said;
 }
 
 /// The AI consent (App Store 5.1.2(i)) as the pipeline reads it AT THE
@@ -625,9 +632,8 @@ class PhotoPipeline {
   bool _abandoned = false;
 
   /// Whether this pipeline's own arm began an automatic-scan pause since
-  /// it was built (the latch held no pause of that kind before it).
-  /// The background run posts its paused card for such a pause alone: one
-  /// the open app armed during the run was said there, in its snackbar
+  /// it was built (the latch held no pause of that kind before it): the
+  /// background run then records it was paused, like [heldByPause]
   /// (ui/background_glue.dart headlessBackfillWith, h4 r4scan-3).
   bool get armedPause => _armedPause;
   bool _armedPause = false;
@@ -1728,9 +1734,21 @@ class PhotoPipeline {
           now.isBefore(last) ||
           now.difference(last) >= rejectedKeyNoticeInterval) {
         _lastRejectedKeyNotice = now;
+        var given = false;
         try {
-          notify?.call(released);
+          final sink = notify;
+          if (sink != null) {
+            sink(released);
+            given = true;
+          }
         } catch (_) {}
+        // Said where the user may see it: the background run leaves that
+        // pause to this notice ([AutoScanLatch.said]).
+        if (given && arm.holds) {
+          try {
+            await latch?.said?.call();
+          } catch (_) {}
+        }
       }
       return released;
     }

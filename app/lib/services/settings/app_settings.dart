@@ -391,6 +391,7 @@ class AppSettings extends ChangeNotifier {
   static const String _kAnalysisBlockedKind = 'settings.analysis_blocked_kind';
   static const String _kAnalysisBlockedProvider =
       'settings.analysis_blocked_provider';
+  static const String _kAnalysisBlockedSaid = 'settings.analysis_blocked_said';
   static const String _kCredentialRevision = 'settings.credential_revision';
   static const String _kAiConsentRoutes = 'settings.ai_consent_routes';
   // `route=version` entries: the consent text each grant was given under,
@@ -2195,6 +2196,35 @@ class AppSettings extends ChangeNotifier {
     await _prefs.remove(_kAnalysisBlockedUntil);
     await _prefs.remove(_kAnalysisBlockedKind);
     await _prefs.remove(_kAnalysisBlockedProvider);
+    // Only when this copy has it: one left behind names the end of a pause
+    // that is gone, which no later pause shares.
+    if (_prefs.containsKey(_kAnalysisBlockedSaid)) {
+      await _prefs.remove(_kAnalysisBlockedSaid);
+    }
+  }
+
+  /// The open app said the pause that holds now where the user could see
+  /// it, in its snackbar with the app on screen (autoScanLatchFor's
+  /// onScreen): the background run, which posts a card for a pause armed
+  /// while it ran, leaves this one to that notice
+  /// (ui/background_glue.dart headlessBackfillWith, h4 r4scan-3). Stored
+  /// as that pause's end, which no later arm repeats, so a pause armed
+  /// after it, in either engine, is not taken for it. Nothing while no
+  /// pause holds.
+  Future<void> markAnalysisBlockSaid() async {
+    if (!isAnalysisBlocked) return;
+    final until = _prefs.getString(_kAnalysisBlockedUntil);
+    if (until == null) return;
+    await _prefs.setString(_kAnalysisBlockedSaid, until);
+  }
+
+  /// Whether the pause that holds now was said on screen
+  /// ([markAnalysisBlockSaid]). The other engine reads it after
+  /// [reloadAnalysisBlock].
+  bool get analysisBlockSaid {
+    if (!isAnalysisBlocked) return false;
+    final said = _prefs.getString(_kAnalysisBlockedSaid);
+    return said != null && said == _prefs.getString(_kAnalysisBlockedUntil);
   }
 
   /// Re-read the latch from disk: the background engine (another isolate,

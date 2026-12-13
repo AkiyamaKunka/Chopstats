@@ -207,6 +207,26 @@ void main() {
       );
     });
 
+    // Review of h4 r4scan-3: a pause notice the app engine gives with the
+    // app on screen is recorded with its pause, and the background run
+    // posts no card for that pause; one given with the app in the
+    // background (Android analyzes there) is the run's card to say. The
+    // run's own latch records nothing (auto_scan_latch_test pins it).
+    test('the latch records a pause notice given with the app on screen',
+        () {
+      expect(
+        init(),
+        _wired(
+          r'latch: autoScanLatchFor\(settings, onScreen: '
+          r'appEngineInForeground\)',
+        ),
+      );
+      expect(
+        _source('lib/ui/background_glue.dart'),
+        isNot(contains('onScreen:')),
+      );
+    });
+
     test(
       'a verdict here forgets a photo the background run kept deferring',
       () {

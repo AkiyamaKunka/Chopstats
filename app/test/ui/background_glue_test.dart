@@ -3014,31 +3014,42 @@ void main() {
     // h4 r4scan-3: a pause the open app armed while the run went on (the
     // overlap is expected on Android) was said there, in its snackbar; the
     // run's card said it again, and its record read 'paused' for a run
-    // that had handled every photo before the pause.
+    // that had handled every photo before the pause. Review of r4scan-3:
+    // an Android app engine in the background analyzes too, and its
+    // snackbar waits for the user's return (and dies with the process):
+    // a pause it arms there still gets the run's card.
     group('a pause the open app armed during the run', () {
       const network = AnalysisOutcome(
           error: 'Error contacting the provider (network or service issue).',
           retryable: true,
           wall: Duration.zero);
 
-      Future<({List<(String, String)> cards, String? stop, int calls})> runWith(
-          List<IntakePhoto> batch) async {
+      Future<
+          ({
+            List<(String, String)> cards,
+            String? stop,
+            int calls,
+            String title
+          })> runWith(List<IntakePhoto> batch, {required bool onScreen}) async {
         final settings = await settingsWith(key: 'k');
         final store = await SharedPreferences.getInstance();
-        // The open app's engine: its own AppSettings over the same store.
+        // The open app's engine: its own AppSettings over the same store,
+        // and its own latch, as di.dart builds it.
         final app = await AppSettings.load(
             prefs: store,
             keyStore: MemoryKeyStore()..data['gemini_api_key'] = 'k');
+        final appLatch = autoScanLatchFor(app, onScreen: () => onScreen);
         final cards = <(String, String)>[];
         var calls = 0;
         final analyzer = FakeAnalyzer()
           ..nextPhotoOutcome = network
-          // Meanwhile the app's own scan got 'key rejected' and armed the
-          // pause (and showed its snackbar).
+          // Meanwhile the app's own scan got 'key rejected', armed the
+          // pause and gave its notice (PhotoPipeline._settleFailedAnalysis).
           ..onAnalyze = () async {
             calls++;
-            await app.blockAutomaticAnalysis('rejectedKey',
-                revision: app.credentialRevision);
+            await appLatch.block(
+                AnalysisErrorKind.rejectedKey, appLatch.revision());
+            await appLatch.said!();
           };
         final recorder = BackgroundRunRecorder(store, platform: 'android');
         await recorder.begin();
@@ -3049,7 +3060,7 @@ void main() {
           pipeline: () async => PhotoPipeline(
               dao: FakeDao(),
               analyzer: analyzer,
-              latch: autoScanLatchFor(settings)),
+              latch: autoScanLatchFor(settings, rereadProfile: true)),
           showMealCard: (t, b, {payload}) async => cards.add((t, b)),
           recorder: recorder,
           clock: () => DateTime(2026, 7, 24, 5, 0),
@@ -3060,23 +3071,39 @@ void main() {
         return (
           cards: cards,
           stop: recorder.current?.stopReason,
-          calls: calls
+          calls: calls,
+          title: localizationsFor(settings.appLanguage).autoScanPausedTitle
         );
       }
 
-      test('no card, and a run that handled every photo is recorded done',
-          () async {
-        final r = await runWith([photo(1)]);
-        expect(r.cards, isEmpty, reason: 'this run armed nothing');
+      test('said on screen: no card, and a run that handled every photo is '
+          'recorded done', () async {
+        final r = await runWith([photo(1)], onScreen: true);
+        expect(r.cards, isEmpty, reason: 'the app said it on screen');
         expect(r.stop, BackgroundStop.done);
       });
 
-      test('no card either when it held back a photo of the run, which is '
-          'then recorded paused', () async {
-        final r = await runWith([photo(1), photo(2)]);
+      test('said on screen: no card either when it held back a photo of the '
+          'run, which is then recorded paused', () async {
+        final r = await runWith([photo(1), photo(2)], onScreen: true);
         expect(r.calls, 1, reason: 'photo 2 was let go for the pause');
         expect(r.cards, isEmpty);
         expect(r.stop, BackgroundStop.paused);
+      });
+
+      test('armed with the app in the background: the run posts the one '
+          'card, and records it was paused', () async {
+        for (final batch in [
+          [photo(1)],
+          [photo(1), photo(2)],
+        ]) {
+          SharedPreferences.setMockInitialValues({});
+          final r = await runWith(batch, onScreen: false);
+          expect(r.cards, hasLength(1),
+              reason: 'its snackbar waits for the return (${batch.length})');
+          expect(r.cards.single.$1, r.title);
+          expect(r.stop, BackgroundStop.paused);
+        }
       });
     });
 

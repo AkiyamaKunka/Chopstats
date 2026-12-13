@@ -1692,6 +1692,36 @@ void main() {
           [AnalysisErrorKind.billing, AnalysisErrorKind.profileTooLong]);
     });
 
+    // Review of h4 r4scan-3: the notice the open app gives on screen is
+    // recorded with the pause it said, so the background run's card does
+    // not say it again. One given with the app in the background (Android
+    // analyzes there) waits for the user's return: not recorded, the
+    // run's card says it. No notice, nothing recorded.
+    test('a pause notice given on screen is recorded with that pause; one '
+        'given in the background, or no notice, is not', () async {
+      for (final (onScreen, sink, said) in [
+        (true, true, true),
+        (false, true, false),
+        (true, false, false),
+      ]) {
+        final s = await keyed();
+        final notes = <PhotoOutcome>[];
+        final pipeline = PhotoPipeline(
+            dao: FakeDao(),
+            analyzer: FakeAnalyzer()..nextPhotoOutcome = rejected,
+            notify: sink ? notes.add : null,
+            latch: autoScanLatchFor(s, onScreen: () => onScreen));
+        await pipeline.process(auto(1));
+        expect(s.analysisBlockedKind, 'rejectedKey');
+        expect(notes, hasLength(sink ? 1 : 0));
+        expect(s.analysisBlockSaid, said,
+            reason: 'on screen: $onScreen, notice: $sink');
+      }
+      // The background run's own latch records nothing.
+      expect(autoScanLatchFor(await keyed(), rereadProfile: true).said,
+          isNull);
+    });
+
     test('with the real latch, a backlog against one rejected key is still '
         'ONE notice', () async {
       final s = await keyed();

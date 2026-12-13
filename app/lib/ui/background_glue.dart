@@ -319,8 +319,14 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
 /// the dietary profile with the pause, so a profile shortened in the open
 /// app during the run is what that photo carries
 /// ([AppSettings.reloadAnalysisBlock]). Never for the app's own engine.
+///
+/// [onScreen]: the app's own engine, whether the app is on screen. A pause
+/// notice given then is recorded ([AppSettings.markAnalysisBlockSaid]),
+/// and the background run posts no card for that pause. One given with
+/// the app in the background (Android analyzes there) waits for the
+/// user's return, and dies with the process: the run's card says it.
 AutoScanLatch autoScanLatchFor(AppSettings settings,
-        {bool rereadProfile = false}) =>
+        {bool rereadProfile = false, bool Function()? onScreen}) =>
     AutoScanLatch(
       blockedKind: () => switch (settings.analysisBlockedKind) {
         'rejectedKey' => AnalysisErrorKind.rejectedKey,
@@ -335,6 +341,11 @@ AutoScanLatch autoScanLatchFor(AppSettings settings,
       clear: settings.clearAnalysisBlock,
       refresh: () =>
           settings.reloadAnalysisBlock(dietaryProfile: rereadProfile),
+      said: onScreen == null
+          ? null
+          : () async {
+              if (onScreen()) await settings.markAnalysisBlockSaid();
+            },
     );
 
 /// The pipeline's view of the AI consent at the send (photo_pipeline.dart
@@ -693,18 +704,20 @@ Future<bool> headlessBackfillWith({
   // just the newest; the ledger absorbs them without a model call.
   if (drain.frontier != null) await checkpoint(drain.frontier!);
   await recorder?.releasedUnprocessed(drain.deadlineReleases);
-  // A pause this run's own arm began (it started unpaused — see the guard
-  // above): the background has no snackbar, and without a word the scan
-  // just stops for up to a day. One notice per arm: every later run is
-  // guarded out above until the pause lifts. Only for an arm this run
-  // made ([PhotoPipeline.armedPause]): a pause the open app armed while
-  // this run went on was said there, in its snackbar, and a card on top
-  // announced it twice (h4 r4scan-3). Re-read from disk first: a key
-  // edited in the foreground during this run has already lifted the pause
-  // there, and a notice about it would be stale.
+  // A pause armed while this run went on (it started unpaused — see the
+  // guard above), by this run or by the app's own engine: the background
+  // has no snackbar, and without a word the scan just stops for up to a
+  // day. One notice per arm: every later run is guarded out above until
+  // the pause lifts. Not for a pause the open app said on screen, in its
+  // snackbar ([AppSettings.analysisBlockSaid]): a card on top announced
+  // it twice (h4 r4scan-3). One the app's engine armed in the background
+  // (Android analyzes there) is still said here: its snackbar waits for
+  // the user's return and dies with the process. Re-read from disk first:
+  // a key edited in the foreground during this run has already lifted the
+  // pause there, and a notice about it would be stale.
   await settings.reloadAnalysisBlock();
   final blockedUntil = settings.analysisBlockedUntil;
-  final pausedUntil = run.armedPause ? blockedUntil : null;
+  final pausedUntil = settings.analysisBlockSaid ? null : blockedUntil;
   if (pausedUntil != null) {
     final l = localizationsFor(settings.appLanguage);
     final line = autoScanPausedLine(l,
@@ -721,11 +734,13 @@ Future<bool> headlessBackfillWith({
   if (recorder != null) {
     await recorder.finish(
         // Paused: the pause holds and touched this run, armed by it or
-        // holding back one of its photos. One the open app armed after
-        // this run's photos were all handled left a finished run.
+        // holding back one of its photos, or this run said it (the card
+        // above). One the open app armed and said on screen after this
+        // run's photos were all handled left a finished run.
         await _stopReason(drain,
-            pausedNow: blockedUntil != null &&
-                (run.armedPause || run.heldByPause),
+            pausedNow: pausedUntil != null ||
+                (blockedUntil != null &&
+                    (run.armedPause || run.heldByPause)),
             listedNothing: recorder.current?.enumerated == 0,
             photoAccess: photoAccess),
         watermarkAfter:
