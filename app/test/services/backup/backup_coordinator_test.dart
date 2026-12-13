@@ -540,10 +540,11 @@ void main() {
       final blocked = File('${tmp.path}/blocked')..writeAsStringSync('x');
       final noTemp = other(dao, () async => Directory(blocked.path));
       expect(await noTemp.backUpNow(), BackupState.failed);
-      // The temporary file cannot be opened (a folder is in its place): no
-      // error escapes the run either, not even one nobody awaits.
+      // The temporary file cannot be opened (a folder is in its place, in
+      // the app's engine's own folder): no error escapes the run either,
+      // not even one nobody awaits.
       final inTheWay =
-          Directory('${tmp.path}/icloud_backup/pictures-2026-10.json')
+          Directory('${tmp.path}/icloud_backup/app/pictures-2026-10.json')
             ..createSync(recursive: true);
       expect(await c.backUpNow(), BackupState.failed);
       inTheWay.deleteSync();
@@ -579,6 +580,20 @@ void main() {
       await seed(dao, '2026-11-11');
       expect(await run(), BackupState.changedElsewhere);
       expect(cloud.headerOf(kRecordsFileName)!.seq, 40);
+    });
+
+    test('an older copy of our own file put back (a seq below the last '
+        'one): changedElsewhere', () async {
+      await seed(dao, '2026-11-10');
+      await ready();
+      await run(); // seq 1
+      final older = cloud.files[kRecordsFileName]!;
+      await seed(dao, '2026-11-11');
+      await run(); // seq 2
+      cloud.files[kRecordsFileName] = older;
+      await seed(dao, '2026-11-12');
+      expect(await run(), BackupState.changedElsewhere);
+      expect(cloud.headerOf(kRecordsFileName)!.seq, 1);
     });
 
     test('a file whose header cannot be read: unknownFile', () async {

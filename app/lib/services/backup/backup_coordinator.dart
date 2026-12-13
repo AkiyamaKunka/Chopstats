@@ -480,8 +480,14 @@ class BackupCoordinator {
   DateTime? _notAhead(DateTime? t) =>
       t == null || t.isAfter(_now.add(clockSlack)) ? null : t;
 
+  /// [name] in this engine's own folder: the background refresh's engine
+  /// shares the app's temporary folder, and runs at the same time as the
+  /// app's, so one engine's run never writes over, or deletes, a file the
+  /// other's is still sending (same month, same seq). Within an engine the
+  /// runs, restores and choices take turns ([_locked]).
   Future<String> _tmpPath(String name) async {
-    final dir = Directory('${(await tempDir()).path}/icloud_backup');
+    final dir = Directory('${(await tempDir()).path}/icloud_backup/'
+        '${uiEngine ? 'app' : 'background'}');
     await dir.create(recursive: true);
     return '${dir.path}/$name';
   }
@@ -662,13 +668,47 @@ class BackupCoordinator {
   /// Never throws: runs are started from timers and lifecycle callbacks
   /// that nobody awaits, and anything a step did not expect (a database or
   /// disk error) ends the run as failed.
+  ///
+  /// A run that found the records file changed elsewhere goes once more
+  /// when the file is this install's own write that the other engine
+  /// landed meanwhile ([_otherEngineWrote]): the second pass records it,
+  /// then backs up only what is newer.
   Future<BackupState> _run(_Run r) => _locked(() async {
         try {
-          return await _runLocked(r);
+          final state = await _runLocked(r);
+          if (state == BackupState.changedElsewhere &&
+              await _otherEngineWrote()) {
+            return await _runLocked(r);
+          }
+          return state;
         } catch (_) {
           return _set(BackupState.failed, remember: true);
         }
       });
+
+  /// [h] is this install's own records file: at the last seq it recorded,
+  /// or at one it handed out and has not recorded (a write that landed
+  /// before the app was killed, or one of the other engine's, or its file
+  /// in an iCloud account it left and came back to). Never a seq above
+  /// every one it took, nor an older copy put back.
+  bool _ownSeq(BackupHeader h, String me, int lastSeq) =>
+      h.installId == me &&
+      (h.seq == lastSeq ||
+          (h.seq > lastSeq &&
+              h.seq <= max(_prefs.pendingSeq, _prefs.topSeq)));
+
+  /// After a run said changedElsewhere: whether the file in the way is
+  /// this install's own write that the other engine landed meanwhile. The
+  /// app's engine and the background refresh's each have their own lock
+  /// and their own cache of the preferences, read again here: the run
+  /// expected the seqs it read before that write.
+  Future<bool> _otherEngineWrote() async {
+    final s = _status.value;
+    final other = s.other;
+    if (s.state != BackupState.changedElsewhere || other == null) return false;
+    await _prefs.reload();
+    return _ownSeq(other, _prefs.installId, _prefs.lastSeq);
+  }
 
   Future<BackupState> _runLocked(_Run r) async {
     final bg = r.background;
@@ -735,17 +775,17 @@ class BackupCoordinator {
       case CloudResultKind.ok:
         current = h.header;
         // A write of this install's that landed but was never recorded
-        // (the app was killed first), or this install's file in an iCloud
-        // account it left and came back to (lastSeq was forgotten, not
-        // topSeq): the file is this install's at that seq, recorded now,
+        // (the app was killed first, or the other engine has not recorded
+        // it yet), or this install's file in an iCloud account it left and
+        // came back to (lastSeq was forgotten, not topSeq): the file is
+        // this install's at that seq ([_ownSeq]), recorded now,
         // before the next seq is taken. Otherwise one more run that fails
         // after taking its seq, or the way back, would leave the file at a
         // seq no expected one names (changedElsewhere).
         final pending = _prefs.pendingSeq;
         if (current != null &&
-            current.installId == me &&
             current.seq > lastSeq &&
-            current.seq <= max(pending, _prefs.topSeq)) {
+            _ownSeq(current, me, lastSeq)) {
           lastSeq = current.seq;
           await _prefs.setLastSeq(lastSeq);
           if (pending == lastSeq) await _prefs.setPendingSeq(0);
