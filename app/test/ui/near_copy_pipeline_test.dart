@@ -132,6 +132,20 @@ class _BarrierStore implements NearCopyStore {
       inner.nearCopyOriginalOf(imageHash);
 }
 
+/// Two shots of the plate ("plate…") look alike, nothing else does; it
+/// records which neighbours each photo was compared with.
+class _PlateLooks implements NearLooks {
+  final List<List<String>> asked = [];
+  @override
+  Future<List<bool?>> compare(String assetId, List<NearOther> others) async {
+    asked.add([for (final o in others) o.assetId]);
+    return [
+      for (final o in others)
+        assetId.startsWith('plate') && o.assetId.startsWith('plate'),
+    ];
+  }
+}
+
 /// The library as Log as a separate meal reads it: each photo's original.
 class _Lib implements PhotoLibrary {
   @override
@@ -911,6 +925,68 @@ void main() {
     await e.pipeline.process(
         shot('other', const Duration(minutes: 30), deliberate: true));
     expect(e.analyzer.candidates.last, 2);
+  });
+
+  group('the 8 neighbours nearest in time are compared, not only the '
+      'nearest (nearCopyCompareLimit)', () {
+    // Bug hunt, 2026-12-12 (mut-1): every near-copy above is of the
+    // nearest neighbour in time, so comparing that one alone went
+    // unnoticed, and the plate shot again after another dish on the same
+    // table was logged as a second meal.
+
+    test('the plate shot again after another dish: the plate\'s near-copy',
+        () async {
+      final looks = _PlateLooks();
+      final e = engine(with_: looks);
+      expect((await e.pipeline.process(shot('plate', Duration.zero))).kind,
+          PhotoOutcomeKind.saved);
+      expect(
+          (await e.pipeline.process(shot('soup', const Duration(seconds: 30))))
+              .kind,
+          PhotoOutcomeKind.saved);
+      final again =
+          await e.pipeline.process(shot('plate2', const Duration(seconds: 40)));
+      expect(looks.asked.last, ['soup', 'plate']);
+      expect(again.reason, nearCopyReason);
+      expect(e.analyzer.calls, ['plate', 'soup']);
+      expect(await mealCount(), 2);
+    });
+
+    /// The plate at t0, then [dishes] other dishes 10 s apart from 20 s
+    /// on, then the plate again 10 s after the last: the first plate is
+    /// its (dishes + 1)th neighbour in time.
+    Future<({PhotoOutcome again, List<String> compared})> plateBehind(
+        int dishes) async {
+      final looks = _PlateLooks();
+      final e = engine(with_: looks);
+      expect((await e.pipeline.process(shot('plate', Duration.zero))).kind,
+          PhotoOutcomeKind.saved);
+      for (var i = 0; i < dishes; i++) {
+        expect(
+            (await e.pipeline
+                    .process(shot('dish$i', Duration(seconds: 20 + 10 * i))))
+                .kind,
+            PhotoOutcomeKind.saved);
+      }
+      final again = await e.pipeline
+          .process(shot('plate2', Duration(seconds: 20 + 10 * dishes)));
+      return (again: again, compared: looks.asked.last);
+    }
+
+    test('the 8th nearest is compared', () async {
+      final r = await plateBehind(7);
+      expect(r.compared, hasLength(8));
+      expect(r.compared.last, 'plate');
+      expect(r.again.reason, nearCopyReason);
+    });
+
+    test('the 9th nearest is not: each comparison reads a thumbnail',
+        () async {
+      final r = await plateBehind(8);
+      expect(r.compared, hasLength(8));
+      expect(r.compared, isNot(contains('plate')));
+      expect(r.again.kind, PhotoOutcomeKind.saved);
+    });
   });
 
   group('a photo is never a near-copy of itself', () {
