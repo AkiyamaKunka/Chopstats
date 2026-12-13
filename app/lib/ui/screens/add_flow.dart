@@ -928,6 +928,12 @@ class _AddTextScreenState extends State<AddTextScreen> {
     });
   }
 
+  /// Popped and still mounted for its exit transition (300–500 ms): the
+  /// user has left, and an editor pushed from here lands over the screen
+  /// below (h1213 r3life-2, AddPhotoScreen's twin). Read only while
+  /// [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
+
   /// Describe → PREVIEW → save. The analysis opens in the meal editor
   /// instead of being written straight to the log: a text estimate is the
   /// model's guess about a meal it never saw, so the numbers deserve a look
@@ -942,13 +948,16 @@ class _AddTextScreenState extends State<AddTextScreen> {
     _askingConsent = true;
     final allowed = await ensureAiConsent(context, widget.settings);
     _askingConsent = false;
-    if (!allowed || !mounted || _sending) return;
+    if (!allowed || !mounted || _popped || _sending) return;
     setState(() {
       _sending = true;
       _error = null;
     });
     final outcome = await widget.executor.describeMeal(text);
-    if (!mounted) return;
+    // Back stays free while the text is on its way: a reply for a screen
+    // the user has left is dropped, also one still mounted for its exit
+    // transition, whose editor came up over Today.
+    if (!mounted || _popped) return;
     setState(() => _sending = false);
     if (!outcome.ok) {
       setState(() => _error = outcome.error);
