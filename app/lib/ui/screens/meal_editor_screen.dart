@@ -67,6 +67,7 @@
 /// ([_MealEditorScreenState._linkEdit]).
 library;
 
+import 'dart:async' show Timer;
 import 'dart:convert' show jsonEncode;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
@@ -75,7 +76,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
-import 'package:flutter/semantics.dart' show SemanticsService;
+import 'package:flutter/semantics.dart'
+    show AccessibilityFocusBlockType, SemanticsService;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/coerce.dart'
@@ -332,6 +334,19 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// The last lookup was answered by a saved lookup answer (usual foods
   /// D9): the next press asks the provider, whatever the button.
   bool _freshNext = false;
+
+  /// What [_announce] last said where the platform takes no announcements,
+  /// as a live region's label ([_withLiveLine]) for [_liveLineFor]; null
+  /// when there is none. Each line is a node of its own
+  /// ([_liveLineSerial]): TalkBack says a live region when it appears or
+  /// its label changes, so the same line twice is said twice.
+  String? _liveLine;
+  int _liveLineSerial = 0;
+  Timer? _liveLineTimer;
+
+  /// Long past TalkBack reading the line; after it, the line is gone, so
+  /// it is never found later when it may no longer hold.
+  static const _liveLineFor = Duration(seconds: 10);
 
   /// [_load] is setting the fields one by one: their listener must not copy
   /// a half-updated form into the draft.
@@ -1187,6 +1202,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   void dispose() {
     widget.mealsChanged?.removeListener(_onMealsChanged);
     _hold?.release();
+    _liveLineTimer?.cancel();
     _scroll.dispose();
     for (final c in [_desc, _cal, _pro, _carb, _fat, _note]) {
       c.dispose();
@@ -1483,10 +1499,58 @@ class _MealEditorScreenState extends State<MealEditorScreen>
 
   /// Says [text] to a screen reader only: what the page shows already,
   /// where a sighted user sees it change in place.
+  ///
+  /// Where the platform takes no announcements, a live region says it
+  /// instead ([_liveLine]), as Flutter's own date picker does: Flutter's
+  /// Android bridge marks them unsupported, and from Android 16 the
+  /// announcement it still makes may not be passed on.
   void _announce(String text) {
     if (!mounted) return;
-    SemanticsService.sendAnnouncement(
-        View.of(context), text, Directionality.of(context));
+    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) {
+      SemanticsService.sendAnnouncement(
+          View.of(context), text, Directionality.of(context));
+      return;
+    }
+    _liveLineTimer?.cancel();
+    _liveLineTimer = Timer(_liveLineFor, () {
+      if (mounted) setState(() => _liveLine = null);
+    });
+    setState(() {
+      _liveLine = text;
+      _liveLineSerial++;
+    });
+  }
+
+  /// [page], with [_liveLine]'s live region behind it where the platform
+  /// takes no announcements ([_announce]); elsewhere [page] alone, as
+  /// before. The region draws nothing, takes no touch, and blocks a
+  /// screen reader's focus, as the date picker's does; TalkBack reads it
+  /// as it appears, and it goes after [_liveLineFor].
+  Widget _withLiveLine(Widget page) {
+    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) return page;
+    final line = _liveLine;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        if (line != null)
+          Positioned(
+            key: ValueKey(_liveLineSerial),
+            left: 0,
+            top: 0,
+            width: 1,
+            height: 1,
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              accessibilityFocusBlockType:
+                  AccessibilityFocusBlockType.blockNode,
+              label: line,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        page,
+      ],
+    );
   }
 
   /// What a manual lookup wrote, as its card now shows it (C35): applied,
@@ -3125,7 +3189,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               ),
           ],
         ),
-        body: ListView(
+        body: _withLiveLine(ListView(
           key: _listBox,
           controller: _scroll,
           // Room for the first field's floated label at large text: it was
@@ -3349,7 +3413,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             // the first field and the meal's own numbers first on screen.
             if (_noteOffered) ..._noteSection(theme),
           ],
-        ),
+        )),
         floatingActionButton: KeyedSubtree(
           key: _saveButtonBox,
           child: FloatingActionButton.extended(

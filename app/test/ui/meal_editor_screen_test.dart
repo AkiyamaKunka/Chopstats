@@ -24,6 +24,7 @@ import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1424,9 +1425,84 @@ void main() {
             reason: 'the lookup wrote');
         expect(find.byType(SnackBar), findsNothing,
             reason: 'the card says it on screen');
+        expect(_liveLines(tester), isEmpty,
+            reason: 'announced, so no live region says it a second time');
         semantics.dispose();
       });
     }
+
+    // Flutter marks announcements unsupported on Android: its bridge sets
+    // NO_ANNOUNCE, and from Android 16 the announcement it still makes
+    // may not be passed on (review of C35). There the editor says the same
+    // lines through a live region, which TalkBack reads when it changes,
+    // as Flutter's own date picker does: drawn nowhere, never a stop of
+    // its own, and gone once said.
+    testWidgets('Look up where announcements are not supported (Android): '
+        'a live region says it start and what it wrote, then goes',
+        (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(supportsAnnounce: false);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final semantics = tester.ensureSemantics();
+      late FakeDao store;
+      var hold = Completer<void>();
+      var write = false;
+      await open(
+        tester,
+        bigMacAnalysis(),
+        setUp: (a) {
+          store = a.dao as FakeDao;
+          a.onLookup = (id, _, _) async {
+            await hold.future;
+            if (!write) return const AssistRun(AssistSkip.error);
+            final m = store.meals.first;
+            await store.updateMealAnalysisIfUnchanged(
+              id,
+              expectedRaw: store.rawOf(m),
+              analysis: appliedBigMac(),
+            );
+            return const AssistRun(AssistSkip.applied, wrote: true);
+          };
+        },
+      );
+      tester.takeAnnouncements();
+      expect(_liveLines(tester), isEmpty);
+
+      // A lookup that fails: its snackbar says so (a live region of its
+      // own), and 'Looking up…' is left as it was.
+      await tester.tap(find.byKey(const Key('assistLookUp')));
+      await tester.pump();
+      expect(_liveLines(tester), ['Looking up restaurant nutrition…']);
+      final failing = _liveNodeIds(tester);
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('assistLookupSnack')), findsOneWidget);
+      expect(_liveLines(tester), ['Looking up restaurant nutrition…']);
+
+      // Asked again at once: the same line is a new node, so TalkBack
+      // says it again (a label that did not change would say nothing).
+      write = true;
+      hold = Completer<void>();
+      await tester.tap(find.byKey(const Key('assistLookUp')));
+      await tester.pump();
+      expect(_liveLines(tester), ['Looking up restaurant nutrition…']);
+      expect(_liveNodeIds(tester), isNot(failing));
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(store.meals.first.analysis, appliedBigMac(),
+          reason: 'the lookup wrote');
+      expect(_liveLines(tester),
+          ["Used McDonald's published numbers: 540 → 590 kcal"]);
+      expect(tester.takeAnnouncements(), isEmpty,
+          reason: 'nothing through the channel the platform drops');
+
+      // Said once, then gone: not found later, when it may no longer hold.
+      await tester.pump(const Duration(seconds: 9));
+      expect(_liveLines(tester), hasLength(1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(_liveLines(tester), isEmpty);
+      semantics.dispose();
+    });
 
     testWidgets('Look up: the app leaving the foreground stops the polling '
         '(the sweep collects the job later)', (tester) async {
@@ -2208,3 +2284,30 @@ class _SlowSnapshotDao extends FakeDao {
     return super.mealSnapshot(mealId);
   }
 }
+
+/// The live regions no screen reader lands on (accessibility focus
+/// blocked): what the editor says where the platform takes no
+/// announcements. A snackbar's live region is not one of them.
+List<SemanticsNode> _liveNodes(WidgetTester tester) {
+  final out = <SemanticsNode>[];
+  bool visit(SemanticsNode node) {
+    final flags = node.getSemanticsData().flagsCollection;
+    if (flags.isLiveRegion && flags.isAccessibilityFocusBlocked) out.add(node);
+    node.visitChildren(visit);
+    return true;
+  }
+
+  for (final view in tester.binding.renderViews) {
+    final root = view.owner?.semanticsOwner?.rootSemanticsNode;
+    if (root != null) visit(root);
+  }
+  return out;
+}
+
+/// Their labels, as TalkBack reads them.
+List<String> _liveLines(WidgetTester tester) =>
+    [for (final node in _liveNodes(tester)) node.getSemanticsData().label];
+
+/// Their ids: a new id is a new node, which is said again.
+List<int> _liveNodeIds(WidgetTester tester) =>
+    [for (final node in _liveNodes(tester)) node.id];
