@@ -4247,10 +4247,16 @@ def _nl_delete(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], res
             meal = meals[index]
             analysis = meal.get("analysis", {})
             ids.append(meal["id"])
+            # A whole float total reads bare, as the correction line says
+            # it: '~550 kcal', not '~550.0 kcal' (h1213 review of
+            # r4math-2). Bounded so the app's executor prints the same.
+            total = analysis.get('total_calories') or 0
+            if isinstance(total, float) and total.is_integer() and abs(total) < 1e15:
+                total = int(total)
             labels.append(
                 f"{analysis.get('meal_description', 'Unknown meal')} "
                 f"({meal.get('date', '?')} {meal.get('time', '?')}, "
-                f"~{analysis.get('total_calories') or 0} kcal)"
+                f"~{total} kcal)"
             )
 
     if not ids:

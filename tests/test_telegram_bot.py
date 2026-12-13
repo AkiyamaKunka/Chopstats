@@ -701,6 +701,35 @@ def test_b7_nl_delete_requires_confirmation_then_deletes(mock_db, monkeypatch, t
     assert 12345 not in telegram_bot._pending_nl_deletes
 
 
+def test_nl_delete_label_prints_whole_float_total_bare(mock_db, monkeypatch, tmp_path):
+    """A model's total answered as a whole float ("total_calories": 550.0)
+    printed '~550.0 kcal' in the staging label, beside a correction line
+    that says 550 (h1213 review of r4math-2). Mirrors the app's
+    'a whole double total reads bare in the label (550, not 550.0)'."""
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", tmp_path / "health.json")
+    monkeypatch.setattr(telegram_bot, "ALLOWED_CHAT_ID", 12345)
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    telegram_bot._pending_nl_deletes.clear()
+
+    today = database.user_local_now().date().isoformat()
+    now_iso = datetime.now().isoformat()
+    for i, (desc, cal) in enumerate((("Porridge", 150), ("Noodles", 550.0), ("Rice", 612.4))):
+        database.save_meal(12345, today, f"12:0{i}", now_iso, "test", f"hash{i}", f"file{i}",
+                           {"is_food": True, "meal_description": desc, "total_calories": cal})
+
+    bot = FakeBot()
+    telegram_bot.handle_text_message(_delete_intent_client([0, 1, 2]), bot, 12345, "delete all three")
+
+    labels = telegram_bot._pending_nl_deletes[12345]["labels"]
+    assert sorted(labels) == [
+        f"Noodles ({today} 12:01, ~550 kcal)",
+        f"Porridge ({today} 12:00, ~150 kcal)",
+        f"Rice ({today} 12:02, ~612.4 kcal)",
+    ]
+    assert "550.0" not in bot.sent[-1]["text"]
+
+
 def test_nl_delete_cancel_keeps_meals(mock_db, monkeypatch, tmp_path):
     monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", tmp_path / "health.json")
     monkeypatch.setattr(telegram_bot, "ALLOWED_CHAT_ID", 12345)

@@ -636,11 +636,15 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
         final meal = meals[index];
         final a = meal.analysis;
         ids.add(meal.id);
+        // A whole double total reads bare, as the Fix meals line says it:
+        // '~550 kcal', not '~550.0 kcal' (h1213 review of r4math-2).
+        // Bounded as telegram_bot.py is, so both print the same.
+        final total = _orElse(a['total_calories'], 0);
         labels.add(_l.nlMealLabel(
             _desc(a),
             meal.date,
             _clock(meal.time),
-            _kcal(_orElse(a['total_calories'], 0))));
+            _kcal(total is double && total.abs() < 1e15 ? _g(total) : total)));
       }
     }
     if (ids.isEmpty) return NlReply(_l.nlDeleteNoMatch);

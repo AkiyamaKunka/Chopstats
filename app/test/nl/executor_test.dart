@@ -1195,6 +1195,32 @@ void main() {
       expect(confirmText, contains('白粥'));
     });
 
+    test('a whole double total reads bare in the label (550, not 550.0)',
+        () async {
+      // A model's total answered as a whole double ("total_calories":
+      // 550.0) printed '~550.0 kcal' in the staging label, beside a Fix
+      // meals line that says 550 (h1213 review of r4math-2). Mirrors
+      // test_nl_delete_label_prints_whole_float_total_bare.
+      dao.seed('白粥', 150, time: '08:00 AM');
+      dao.seed('面条', 550.0, time: '12:30 PM');
+      dao.seed('米饭', 612.4, time: '07:00 PM');
+      analyzer.next = {
+        'intent': 'delete',
+        'meal_indices': [0, 1, 2],
+        'reason': 'user asked',
+      };
+      final r = (await exec.handleText('delete all three')).single;
+      expect(r.needsDeleteConfirmation, isTrue);
+      expect(
+          r.pendingDeleteLabels,
+          unorderedEquals([
+            '白粥 (2026-07-17 8:00 AM, ~150 kcal)',
+            '面条 (2026-07-17 12:30 PM, ~550 kcal)',
+            '米饭 (2026-07-17 7:00 PM, ~612.4 kcal)',
+          ]));
+      expect(r.text, isNot(contains('550.0')));
+    });
+
     test('cancel (never confirming) keeps every meal', () async {
       // Mirrors test_nl_delete_cancel_keeps_meals: the modal dialog's Cancel
       // is simply "confirmPendingDelete never called".
