@@ -923,6 +923,45 @@ void main() {
       expect(parseWeightKg('weighed 72,'), 72.0);
       expect(parseWeightKg('ran 5,5 km, weighed 72.5kg'), 72.5);
     });
+
+    // Passing over a decimal-comma number was not enough: the scan went on
+    // and read a later number in its place, so 'Weighed 72,5 this morning,
+    // weighed 73 yesterday' saved 73 kg (C20 review). The candidate the
+    // parser would read with dots decides; with a decimal comma it is the
+    // model's. nutrition.py is the same.
+    test('a decimal-comma weight is not passed over for a later number',
+        () async {
+      for (final text in const [
+        'Weighed 72,5 this morning, weighed 73 yesterday',
+        'I weigh 72,5 kg, was 74 kg last week',
+        'weighed 72,5 kg, 160 lb last month',
+      ]) {
+        dao.savedWeights.clear();
+        analyzer.next = {'intent': 'log_weight', 'weight_kg': 72.5, 'reply': 'ok'};
+        final replies = await exec.handleText(text);
+        expect(dao.savedWeights.single.$2, 72.5, reason: text);
+        expect(replies.single.text, contains('Logged 72.5 kg for'),
+            reason: text);
+      }
+    });
+
+    test('a number with a decimal comma is chosen as its dot twin would be',
+        () {
+      for (final text in const [
+        'weighed 72,5 weighed 73',
+        'weighed 72,5,3 then weighed 73',
+        'weighed 72.5.3 then weighed 73', // nor a run that is no number
+        // The unit path comes first, as for '... 72.5 kg yesterday' (72.5).
+        'weighed 72 this morning; 72,5 kg yesterday',
+      ]) {
+        expect(parseWeightKg(text), isNull, reason: text);
+      }
+      // One its dot twin puts out of range is passed over, as '1.5kg of
+      // chicken, I weigh 72 kg' passes over 1.5 kg.
+      expect(parseWeightKg('1,5kg of chicken, I weigh 72 kg'), 72.0);
+      expect(parseWeightKg('not 20,5kg but really 72kg'), 72.0);
+      expect(parseWeightKg('1,075 kg of flour, weighed 72'), 72.0);
+    });
   });
 
   group('log_activity (spec §4.8)', () {

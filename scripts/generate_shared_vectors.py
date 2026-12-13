@@ -743,6 +743,16 @@ def build_weight():
     case("keyword_comma_decimal", "I weigh 72,5 kg")
     case("comma_decimal_fraction", "72,50 kg")
     case("keyword_clause_comma", "weighed 72, ate 1,200 kcal")
+    # Nor is a later number read in its place: "weighed 73" was saved for
+    # "Weighed 72,5 this morning" (C20 review). A comma number its dot twin
+    # puts out of range is passed over like the dot twin.
+    case("keyword_comma_then_later_weigh",
+         "Weighed 72,5 this morning, weighed 73 yesterday")
+    case("unit_comma_then_later_unit", "I weigh 72,5 kg, was 74 kg last week")
+    case("keyword_dotted_run_then_later_weigh",
+         "weighed 72.5.3 then weighed 73")
+    case("unit_comma_out_of_range_passed_over",
+         "1,5kg of chicken, I weigh 72 kg")
     case("not_a_string", 72.5)
     case("empty", "")
     case("absurd_high", "900kg")

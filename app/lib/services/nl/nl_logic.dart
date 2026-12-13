@@ -6,23 +6,23 @@ const double _lbToKg = 0.45359237; // nutrition.py _LB_TO_KG
 // starting mid-token ("1e72" cannot have its exponent read as 72 kg); the
 // (?![a-z]) lookahead stops the unit matching mid-token ("kilometers" cannot
 // be read as kilograms; the regex is case-insensitive so A-Z is covered too).
-// A decimal comma is not read (the number is the model's), and (?<!\d,)
-// stops the digits after one being read on their own: "72,50 kg" was 50 kg
-// (r171 C20).
+// The number may have a decimal comma ("72,5 kg"), so that parseWeightKg
+// sees it and never reads it, and (?<!\d,) stops the digits after a comma
+// being read on their own: "72,50 kg" was 50 kg (r171 C20).
 final RegExp _weightUnitRe = RegExp(
-  r'(?<![\w.])(?<!\d,)(\d+(?:\.\d+)?)\s*(kgs?|kilograms?|kilos?|lbs?|pounds?)(?![a-z])',
+  r'(?<![\w.])(?<!\d,)(\d+(?:[.,]\d+)?)\s*(kgs?|kilograms?|kilos?|lbs?|pounds?)(?![a-z])',
   caseSensitive: false,
 );
 // Bare number guarded by an explicit weigh(ed/s/t) keyword, read as kg.
 // The (?<![a-z]) boundary keeps the 'weight' inside 'overweight'/
 // 'underweight' from matching — without it "overweight, ate 200 calories"
 // logged a 200 kg weigh-in (pressure-test find, 2026-08-03; nutrition.py
-// carries the same guard). (?![.,]?\d): the number read is a whole one,
-// with no decimal comma — "I weigh 72,5 kg" saved 72 kg, never the model's
-// 72.5 (r171 C20); a comma or full stop that ends a clause ("weighed 72,
-// ate …") still ends it.
+// carries the same guard). The number is the whole run of digits, commas
+// and full stops, so parseWeightKg reads it all or nothing: "I weigh 72,5
+// kg" saved the 72 of 72,5, never the model's 72.5 (r171 C20). A comma or
+// full stop that ends a clause ("weighed 72, ate …") still ends it.
 final RegExp _weightKeywordRe = RegExp(
-  r'(?<![a-z])weigh(?:ed|s|t)?\D{0,12}?(?<![\w.])(\d+(?:\.\d+)?)(?![.,]?\d)',
+  r'(?<![a-z])weigh(?:ed|s|t)?\D{0,12}?(?<![\w.])(\d+(?:[.,]\d+)*)',
   caseSensitive: false,
 );
 
@@ -121,6 +121,13 @@ List<Map> normalizeActions(dynamic result) {
 /// parse_weight_kg (spec §4.7, nutrition.py:433-460): explicit kg/lb units
 /// (lb × 0.45359237) or a bare number guarded by a weigh-keyword; rounded to
 /// 1 decimal; only accepted within [30, 300] kg.
+///
+/// A decimal comma is never read, yet it is weighed: the number this would
+/// read if its commas were full stops decides. When that one has a decimal
+/// comma ("72,5 kg"), nothing is read and the weight is the model's — not
+/// a later number in its place ("Weighed 72,5 this morning, weighed 73
+/// yesterday" saved 73 kg; C20 review). A comma number out of range with a
+/// full stop ("1,5kg of chicken") is passed over like "1.5kg".
 double? parseWeightKg(dynamic input) {
   if (input is! String) return null;
   // Chinese-IME normalization: fullwidth digits (７２．５) become ASCII
@@ -133,17 +140,23 @@ double? parseWeightKg(dynamic input) {
           ? '.'
           : String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0xff10 + 0x30));
   for (final m in _weightUnitRe.allMatches(text)) {
-    final value = double.tryParse(m.group(1)!);
+    final number = m.group(1)!;
+    final value = double.tryParse(number.replaceFirst(',', '.'));
     if (value == null) continue;
     final unit = m.group(2)!.toLowerCase();
     final raw =
         (unit.startsWith('lb') || unit.startsWith('pound')) ? value * _lbToKg : value;
     final kg = _round1(raw);
-    if (kg >= minWeightKg && kg <= maxWeightKg) return kg;
+    if (kg >= minWeightKg && kg <= maxWeightKg) {
+      return number.contains(',') ? null : kg;
+    }
   }
   final m = _weightKeywordRe.firstMatch(text);
   if (m != null) {
-    final kg = _round1(double.parse(m.group(1)!));
+    // Only a plain number parses: '72,5' and '72.5.3' are the model's.
+    final value = double.tryParse(m.group(1)!);
+    if (value == null) return null;
+    final kg = _round1(value);
     if (kg >= minWeightKg && kg <= maxWeightKg) return kg;
   }
   return null;

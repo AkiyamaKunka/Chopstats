@@ -151,6 +151,30 @@
       "expected": 72.0
     },
     {
+      "id": "parse_weight_keyword_comma_then_later_weigh",
+      "fn": "parse_weight_kg",
+      "input": "Weighed 72,5 this morning, weighed 73 yesterday",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_unit_comma_then_later_unit",
+      "fn": "parse_weight_kg",
+      "input": "I weigh 72,5 kg, was 74 kg last week",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_keyword_dotted_run_then_later_weigh",
+      "fn": "parse_weight_kg",
+      "input": "weighed 72.5.3 then weighed 73",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_unit_comma_out_of_range_passed_over",
+      "fn": "parse_weight_kg",
+      "input": "1,5kg of chicken, I weigh 72 kg",
+      "expected": 72.0
+    },
+    {
       "id": "parse_weight_not_a_string",
       "fn": "parse_weight_kg",
       "input": 72.5,
