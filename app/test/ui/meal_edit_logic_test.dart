@@ -63,6 +63,52 @@ void main() {
       expect(v('３５０'), 350); // full-width
       expect(v('١٢٫٥'), 12.5); // Arabic decimal separator
       expect(v('١٢,٥'), 12.5);
+      // A Chinese IME in full-width mode types the point full-width too.
+      expect(v('３５．５'), 35.5);
+      expect(v('35．5'), 35.5);
+    });
+
+    // No test typed a 9 in any of these: one read as 0-8 only went unseen,
+    // and '٩٠' (90 kcal) would have been "not a number" (bug hunt
+    // 2026-12-12, mut-2).
+    test('every digit 0-9 of every numbering system the decimal pad types '
+        'reads as its value, and the next code point is no digit', () {
+      num? v(String s) =>
+          parseNumberField(s, label: 'x', max: maxMealCalories).value;
+      const zeros = {
+        'Arabic-Indic': 0x0660,
+        'Extended Arabic-Indic': 0x06F0,
+        'Devanagari': 0x0966,
+        'Bengali': 0x09E6,
+        'Gurmukhi': 0x0A66,
+        'Gujarati': 0x0AE6,
+        'Oriya': 0x0B66,
+        'Tamil': 0x0BE6,
+        'Telugu': 0x0C66,
+        'Kannada': 0x0CE6,
+        'Malayalam': 0x0D66,
+        'Thai': 0x0E50,
+        'Lao': 0x0ED0,
+        'Tibetan': 0x0F20,
+        'Myanmar': 0x1040,
+        'Khmer': 0x17E0,
+        'full-width': 0xFF10,
+      };
+      for (final MapEntry(key: script, value: zero) in zeros.entries) {
+        String typed(String ascii) => String.fromCharCodes(
+            [for (final c in ascii.codeUnits) zero + c - 0x30]);
+        for (var digit = 0; digit <= 9; digit++) {
+          expect(v(typed('$digit')), digit, reason: '$script $digit');
+        }
+        expect(v(typed('90')), 90, reason: script);
+        expect(v(typed('19')), 19, reason: script);
+        expect(
+            parseNumberField(String.fromCharCode(zero + 10),
+                    label: 'x', max: maxMealCalories)
+                .ok,
+            isFalse,
+            reason: '$script: the code point after its 9');
+      }
     });
 
     test('a comma that may be a thousands separator stays an error', () {
@@ -71,6 +117,15 @@ void main() {
         expect(p.ok, isFalse, reason: '$s must never be read as a decimal');
         expect(p.error, contains('number'));
       }
+    });
+
+    // Only a comma followed by exactly three digits may be a thousands
+    // separator (bug hunt 2026-12-12, mut-8).
+    test('a comma followed by four or more digits is a decimal comma', () {
+      num? v(String s) =>
+          parseNumberField(s, label: 'x', max: maxMealCalories).value;
+      expect(v('1,2345'), 1.2345);
+      expect(v('0,1234'), 0.1234);
     });
 
     test('a decimal comma is saved as the number it reads as', () {
