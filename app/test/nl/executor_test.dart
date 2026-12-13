@@ -594,16 +594,44 @@ void main() {
         expect(dao.byId(plain).analysis.containsKey('leftover'), isFalse);
       });
 
-      test('a second leftover photo still cuts from the whole bowl while '
-          'the total is the cut one; a new total is the newer truth',
+      test('a correction that only renames keeps cutting a second leftover '
+          'photo from the whole bowl', () async {
+        // The model repeats the cut meal's numbers under the new name: the
+        // stamp (total, rows, macros) still matches, so the record still
+        // speaks for the meal and the label is carried over.
+        final renamed = Map<String, dynamic>.from(dao.byId(id).analysis)
+          ..remove('leftover')
+          ..['meal_description'] = '红烧牛肉面'
+          ..['food_items'] = [
+            for (final it in (dao.byId(id).analysis['food_items'] as List))
+              {...(it as Map).cast<String, dynamic>(), 'name': '红烧牛肉面'},
+          ];
+        analyzer.next = {
+          'intent': 'correction',
+          'meal_index': 0,
+          'analysis': renamed,
+        };
+        await exec.handleText('那碗面其实是红烧牛肉面');
+        final stored = dao.byId(id).analysis;
+        expect(stored['leftover'], record);
+        expect(leftoverBase(stored)['total_calories'], 800);
+        final again = cut(stored, 0.2, md5: 'h3');
+        expect(again['total_calories'], 640);
+        expect(again['meal_description'], '红烧牛肉面');
+      });
+
+      test('a correction that rewrites the numbers is the newer truth, as an '
+          'Edit meal save is (h1212 r2leftovers-5); so is a new total',
           () async {
+        // fix(400) keeps the total but writes other macros and a row
+        // without its macros: a later photo cuts from the meal as
+        // corrected, never from the old snapshot that would undo the fix.
         analyzer.next = fix(400);
         await exec.handleText('那碗面其实是红烧牛肉面');
         var stored = dao.byId(id).analysis;
-        expect(leftoverBase(stored)['total_calories'], 800);
-        expect(cut(stored, 0.2, md5: 'h3')['total_calories'], 640);
-        // A fix to another total: the stamp no longer matches, so the
-        // corrected meal is what a later photo cuts from.
+        expect(stored['leftover'], record);
+        expect(leftoverBase(stored)['total_calories'], 400);
+        expect(leftoverBase(stored)['total_protein_g'], 20);
         analyzer.next = fix(550);
         await exec.handleText('那碗面其实有550千卡');
         stored = dao.byId(id).analysis;
