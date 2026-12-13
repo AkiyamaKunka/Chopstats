@@ -429,6 +429,13 @@ unless the photo is saved or held by another run by then (2026-10-12).
 - `delete_meal(meal_id, chat_id)`: deletes the row; if it had an image_hash, the ledger row is
   updated to `status='deleted'`, `meal_id=NULL` (`database.py:578-597`) — this is what stops the
   backfill scan from resurrecting the photo.
+  - App addition (h1212 r2leftovers-4): the leftover photo a deducted meal records
+    (`analysis.leftover.leftover_photo_md5`) is tombstoned the same way in the same transaction
+    while its ledger row is `skipped`; never another meal's `saved` row, a `processing` or a
+    `failed` one. With the meal's leftover block gone, Photo Coverage listed that photo as "not
+    food" and its bulk Analyze again logged the uneaten remains as a meal. The server stores no
+    leftover block, so it has no twin of this rule. Tests: `meals_dao_conformance_test`,
+    `leftover_meal_delete_test` (real SQLite DAO, pipeline and Photo Coverage).
 
 ---
 

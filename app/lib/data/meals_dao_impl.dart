@@ -221,13 +221,14 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     await _db.transaction((txn) async {
       final rows = await txn.query(
         'meals',
-        columns: ['image_hash'],
+        columns: ['image_hash', 'analysis'],
         where: 'id = ? AND chat_id = ?',
         whereArgs: [mealId, localChatId],
         limit: 1,
       );
       if (rows.isEmpty) return;
       final hash = normalizeImageHash(rows.first['image_hash'] as String?);
+      final leftoverPhoto = _leftoverPhotoOf(rows.first['analysis']);
       await txn.delete(
         'meals',
         where: 'id = ? AND chat_id = ?',
@@ -254,7 +255,41 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
         where: 'chat_id = ? AND status = ? AND meal_id = ?',
         whereArgs: [localChatId, IngestionStatus.saved.name, mealId],
       );
+      // App-only: the leftover photo deducted from this meal is 'skipped'
+      // and named only in the meal's leftover block, which goes with the
+      // row. Left 'skipped', Photo Coverage listed it as "not food" and
+      // its bulk Analyze again logged the uneaten remains as a meal of
+      // their own (h1212 r2leftovers-4). 'deleted' is the user's decision
+      // it already is: the scan refuses it, a deliberate pick still
+      // reclaims it. Only a 'skipped' row: never another meal's 'saved'
+      // photo, a live 'processing' row or a 'failed' one.
+      if (leftoverPhoto.isNotEmpty && leftoverPhoto != hash) {
+        await txn.update(
+          'photo_ingestions',
+          {'status': IngestionStatus.deleted.name, 'meal_id': null},
+          where: 'chat_id = ? AND image_hash = ? AND status = ?',
+          whereArgs: [
+            localChatId,
+            leftoverPhoto,
+            IngestionStatus.skipped.name,
+          ],
+        );
+      }
     });
+  }
+
+  /// The leftover photo a stored meal [analysis] records
+  /// (`leftover.leftover_photo_md5`, core/leftover_logic.dart), normalized;
+  /// '' for none or any other shape. Stored analyses are untrusted, and an
+  /// unreadable one must never stop its meal's delete.
+  static String _leftoverPhotoOf(Object? analysis) {
+    try {
+      final leftover = coerceStoredAnalysis(analysis)['leftover'];
+      final md5 = leftover is Map ? leftover['leftover_photo_md5'] : null;
+      return md5 is String ? normalizeImageHash(md5) : '';
+    } catch (_) {
+      return '';
+    }
   }
 
   @override
