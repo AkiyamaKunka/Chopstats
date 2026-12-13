@@ -391,6 +391,78 @@ void main() {
         }
       }
     });
+
+    // sqflite takes null, numbers, text and bytes. On the phone it bound a
+    // list as bytes (sqflite_android SqlCommand.toValue, sqflite_darwin
+    // toSqlValue), and the readers' text casts then threw: the whole Body
+    // tab, or that day's meals. ffi refuses a list at the insert itself, so
+    // the import tests could not see it; this check is where it is pinned.
+    test('a list or an object refuses the row in a text column too', () {
+      const weighIn = {
+        'chat_id': 'INTEGER',
+        'date': 'TEXT',
+        'weight_kg': 'REAL',
+        'source': 'TEXT',
+        'logged_at': 'TEXT',
+      };
+      expect(
+          importableRow({
+            'chat_id': 1,
+            'date': '2026-07-30',
+            'weight_kg': 72.4,
+            'source': [1],
+            'logged_at': '2026-07-30T08:00:00',
+          }, weighIn),
+          isNull);
+      const meal = {
+        'chat_id': 'INTEGER',
+        'date': 'TEXT',
+        'time': 'TEXT',
+        'timestamp': 'TEXT',
+        'analysis': 'TEXT',
+      };
+      expect(
+          importableRow({
+            'chat_id': 1,
+            'date': '2026-07-30',
+            'time': {'h': 13},
+            'timestamp': '2026-07-30T13:00:00.000',
+            'analysis': '{"is_food":true,"total_calories":300}',
+          }, meal),
+          isNull);
+      for (final bad in <Object>[
+        [1],
+        [13, 0],
+        ['manual'],
+        <Object?>[],
+        {'h': 13},
+        <String, Object?>{},
+      ]) {
+        for (final column in ['date', 'note']) {
+          expect(importableRow({'chat_id': 1, column: bad}, columns), isNull,
+              reason: '$column: $bad');
+        }
+      }
+    });
+
+    test('a text column still takes text, a number, true or false, and '
+        'null as they are; a key with no column keeps even a list', () {
+      // SQLite stores a number in a text column as text, and sqflite binds
+      // true or false as 1 or 0. A key with no column: kExportFormat.
+      expect(
+          importableRow({
+            'chat_id': 1,
+            'date': '2026-07-30',
+            'note': 5,
+          }, columns),
+          {'chat_id': 1, 'date': '2026-07-30', 'note': 5});
+      expect(importableRow({'note': true, 'date': null}, columns),
+          {'note': true, 'date': null});
+      expect(importableRow({'chat_id': 1, 'added_later': [1]}, columns), {
+        'chat_id': 1,
+        'added_later': [1],
+      });
+    });
   });
 
   group('exportEncodable: what an export writes for a stored Infinity', () {

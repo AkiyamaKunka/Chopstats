@@ -222,12 +222,18 @@ const int kExportVersion = 2;
 /// - A number that is not finite refuses the row: jsonDecode reads 1e999
 ///   as Infinity, SQLite stored it, and jsonEncode then threw on the row
 ///   in every export and iCloud Backup run (2026-12-12).
+/// - A list or an object refuses the row, in a text column too. sqflite
+///   takes null, numbers, text and bytes: on the phone it bound a list as
+///   bytes, and the readers' text casts then threw (the whole Body tab,
+///   or that day's meals); an object went in as the platform's printout
+///   of it, or the row failed (2026-12-12).
 Map<String, Object?>? importableRow(
     Map<String, Object?> row, Map<String, String> columns) {
   final kept = <String, Object?>{};
   for (final MapEntry(:key, :value) in row.entries) {
     final type = columns[key.toLowerCase()];
     var v = value;
+    if (type != null && (v is List || v is Map)) return null;
     if (type != null && v != null && _numericAffinity(type)) {
       v = switch (v) {
         final bool b => b ? 1 : 0,
