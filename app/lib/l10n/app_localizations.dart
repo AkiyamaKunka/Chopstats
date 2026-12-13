@@ -486,7 +486,7 @@ abstract class AppLocalizations {
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPaused;
 
-  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is the local clock time the pause lifts.
+  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
@@ -2982,11 +2982,11 @@ abstract class AppLocalizations {
   /// **'Your calorie summary, at the time you set'**
   String get notificationChannelDescription;
 
-  /// No description provided for @dayLoadFailed.
+  /// A day's page (opened from History) error state when reading that day's meals fails; shown with a Retry button (the raw error goes to the debug log only).
   ///
   /// In en, this message translates to:
-  /// **'Could not load this day: {error}'**
-  String dayLoadFailed(String error);
+  /// **'Couldn\'t load this day\'s meals.'**
+  String get dayLoadFailed;
 
   /// Today tab error state when the meals query fails; shown with a Retry button (the raw error goes to the debug log only).
   ///
@@ -3354,11 +3354,11 @@ abstract class AppLocalizations {
   /// **'Photo permission is required for the check.'**
   String get covPermissionRequired;
 
-  /// No description provided for @covCheckFailed.
+  /// Photo Coverage error line when the check itself fails (reading the photo library or the log); Run check runs it again (the raw error goes to the debug log only).
   ///
   /// In en, this message translates to:
-  /// **'Check failed: {error}'**
-  String covCheckFailed(String error);
+  /// **'Couldn\'t check your photos. Try again.'**
+  String get covCheckFailed;
 
   /// No description provided for @covNoAnalysis.
   ///
@@ -4152,7 +4152,7 @@ abstract class AppLocalizations {
   /// **'⚠️ Item calories sum to ~{itemSum} but the meal total is ~{total} — if this looks wrong, open the meal on Today to fix it.'**
   String nlItemSumMismatch(String itemSum, String total);
 
-  /// Describe / Fix a meal refusal during the daily-quota pause; no model call is made. until is a local 'yyyy-MM-dd HH:mm' stamp; remaining is nlPauseRemaining.
+  /// Describe / Fix a meal refusal during the daily-quota pause (an Edit meal note gets it too); no model call is made. until is when the pause lifts, as dayTimeLabel writes it for the add flow's and Settings' pause: 'Today 9:30 PM', 'Tomorrow 7:00 AM' ('Tomorrow 07:00' on a 24-hour phone; Chinese is always 24-hour, '明天 07:00'); remaining is nlPauseRemaining.
   ///
   /// In en, this message translates to:
   /// **'⏸️ Gemini is paused right now.\n\nGemini daily free-tier quota is paused until {until} (about {remaining} remaining).\n\nText corrections and manual meal parsing need Gemini too, so I did not send this request.'**
@@ -5081,12 +5081,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t load your usual foods.'**
   String get usualListFailed;
 
-  /// Screen-reader label of the more button at the end of a My usual foods row.
-  ///
-  /// In en, this message translates to:
-  /// **'More actions'**
-  String get usualMoreActions;
-
   /// The only item in a My usual foods row's more menu.
   ///
   /// In en, this message translates to:
@@ -5981,7 +5975,7 @@ abstract class AppLocalizations {
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPausedPlay;
 
-  /// Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is the local clock time the pause lifts.
+  /// Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
@@ -6441,6 +6435,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The upload key could not be checked: no usable answer came from your server.'**
   String get diagServerKeyNotChecked;
+
+  /// My usual foods, the more button (⋯) at the end of a row, whose menu holds usualHide: its tooltip and screen-reader label, naming the row's meal as the row shows it, as editorRemoveItemNamed does. It was the same 'More actions' on every row, so a ⋯ reached by touch, or in a screen reader's list of buttons, did not say which meal it acts on.
+  ///
+  /// In en, this message translates to:
+  /// **'More actions for {name}'**
+  String usualMoreActionsNamed(String name);
+
+  /// The hidden foods sheet (usualHiddenRow): what a screen reader calls a meal's Show again button, naming the meal as the sheet shows it. The button still draws usualUnhide, kept first here because Voice Control users say what they see. Every meal's button was the same 'Show again'.
+  ///
+  /// In en, this message translates to:
+  /// **'Show again: {name}'**
+  String usualUnhideNamed(String name);
 
   /// A photo was not analyzed because the https certificate of the user's own server failed verification: it expired, it is not from an authority the phone trusts (a server's own local CA), it names another host, or the phone's date is wrong. Nothing was analyzed; the photo is kept and the automatic scan tries it again. Shown where errNetwork was shown for it before.
   ///

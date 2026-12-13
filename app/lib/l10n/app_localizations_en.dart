@@ -1843,9 +1843,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your calorie summary, at the time you set';
 
   @override
-  String dayLoadFailed(String error) {
-    return 'Could not load this day: $error';
-  }
+  String get dayLoadFailed => 'Couldn\'t load this day\'s meals.';
 
   @override
   String get todayLoadFailed => 'Couldn\'t load today\'s meals.';
@@ -2114,9 +2112,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Photo permission is required for the check.';
 
   @override
-  String covCheckFailed(String error) {
-    return 'Check failed: $error';
-  }
+  String get covCheckFailed => 'Couldn\'t check your photos. Try again.';
 
   @override
   String get covNoAnalysis =>
@@ -3377,9 +3373,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usualListFailed => 'Couldn\'t load your usual foods.';
 
   @override
-  String get usualMoreActions => 'More actions';
-
-  @override
   String get usualHide => 'Hide from this list';
 
   @override
@@ -4441,6 +4434,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagServerKeyNotChecked =>
       'The upload key could not be checked: no usable answer came from your server.';
+
+  @override
+  String usualMoreActionsNamed(String name) {
+    return 'More actions for $name';
+  }
+
+  @override
+  String usualUnhideNamed(String name) {
+    return 'Show again: $name';
+  }
 
   @override
   String get errServerCertificate =>

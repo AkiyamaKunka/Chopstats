@@ -30,6 +30,15 @@ String _macros(AppLocalizations l, UsualNumbers n) =>
     '${l.macroCarbsShort} ${formatOneDecimal(n.c)}g · '
     '${l.macroFatShort} ${formatOneDecimal(n.f)}g';
 
+/// [_macros] as a screen reader hears them, by their full names: "Protein
+/// 10 g · Carbs 54 g · Fat 6 g" (zh 蛋白质 10 g …), as Today's macro trio
+/// reads. Read aloud, 'P 10g' named nothing, and in Chinese 蛋 alone is
+/// 'egg' and 碳 'carbon' (C31). My usual foods' rows read the same.
+String usualMacrosSpoken(AppLocalizations l, UsualNumbers n) =>
+    '${l.macroProtein} ${formatOneDecimal(n.p)} g · '
+    '${l.macroCarbs} ${formatOneDecimal(n.c)} g · '
+    '${l.macroFat} ${formatOneDecimal(n.f)} g';
+
 /// The line that says what Use changes for [item], named [name]: the AI's
 /// kcal and yours, or, when the kcal hardly moves (an offer on the macros
 /// alone), the AI's macros and yours. The chip and the card both say it.
@@ -38,6 +47,20 @@ String usualItemText(AppLocalizations l, UsualOfferItem item, String name) =>
         ? l.usualItemLineMacros(name, _macros(l, item.ai), _macros(l, item.mine))
         : l.usualItemLine(
             name, formatKcal(item.ai.kcal), formatKcal(item.mine.kcal));
+
+/// [usualItemText] as a screen reader hears it: an offer on the macros
+/// alone names them in full ([usualMacrosSpoken]); null when the line
+/// names kcal alone and reads as drawn.
+String? usualItemSpoken(AppLocalizations l, UsualOfferItem item, String name) =>
+    item.macroOnly
+        ? l.usualItemLineMacros(name, usualMacrosSpoken(l, item.ai),
+            usualMacrosSpoken(l, item.mine))
+        : null;
+
+/// [text] as a screen reader hears it: [spoken] in its place, if any.
+Widget _readAs(String? spoken, Widget text) => spoken == null
+    ? text
+    : Semantics(label: spoken, excludeSemantics: true, child: text);
 
 class UsualOfferCard extends StatelessWidget {
   const UsualOfferCard({
@@ -95,11 +118,15 @@ class UsualOfferCard extends StatelessWidget {
           ),
           for (final item in offer.items) ...[
             const SizedBox(height: AppSpace.s8),
-            unitText(
-              l,
-              usualItemText(l, item, item.name),
-              key: Key('usualOfferItem${item.index}'),
-              style: theme.textTheme.bodyMedium?.copyWith(color: colors.label),
+            _readAs(
+              usualItemSpoken(l, item, item.name),
+              unitText(
+                l,
+                usualItemText(l, item, item.name),
+                key: Key('usualOfferItem${item.index}'),
+                style:
+                    theme.textTheme.bodyMedium?.copyWith(color: colors.label),
+              ),
             ),
             Text(l.usualCardFrom(item.learnedName, item.fromDate),
                 style: muted),

@@ -32,7 +32,8 @@ import UniformTypeIdentifiers
 ///          error{deleted, refused, left} | … (CloudFiles.deleteAll)
 ///   conflicts {path, destDir} → {status, versions: [{tmpPath, header?}]}
 ///   resolveConflicts {path, installIds, timeoutMs} → ok{left} | timeout | …
-///   pickFiles              → ok{paths} | cancelled | unavailable
+///   pickFiles              → ok{paths} | cancelled | busy | unavailable
+///                            (busy: a picker is on screen)
 ///   backgroundTimeRemaining → {status, ms: Int | null}
 ///
 /// Threads: the identity token, identifierForVendor, UIApplication and the
@@ -621,10 +622,23 @@ final class CloudBackupPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate
 
   // MARK: - the document picker (app engine only)
 
+  /// One pick at a time: a call while the picker is on screen is busy. A
+  /// picker off the screen with its call still open will never answer (a
+  /// present() UIKit dropped while another sheet was leaving, or a
+  /// dismissal its delegate never heard): its call is answered cancelled
+  /// here and the new pick goes on. It used to answer busy until the app
+  /// was quit, which Dart showed as "Files could not be opened here"
+  /// (r2native-2). A swipe down needs nothing more: the picker makes
+  /// itself its presentation controller's delegate as its view loads
+  /// (iOS 26.2), replacing any set before present(), and reports the
+  /// swipe as documentPickerWasCancelled.
   private func pickFiles(_ reply: @escaping (Any?) -> Void) {
-    guard pickerReply == nil else {
-      reply(["status": "busy"])
-      return
+    if pickerReply != nil {
+      guard picker?.presentingViewController == nil else {
+        reply(["status": "busy"])
+        return
+      }
+      finishPicking(["status": "cancelled"])
     }
     guard let presenter = CloudBackupPlugin.topViewController() else {
       reply(["status": "unavailable"])
@@ -638,11 +652,15 @@ final class CloudBackupPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate
     presenter.present(picker, animated: true)
   }
 
+  // Each answer is the current picker's: a late one from a picker whose
+  // call was answered cancelled above never answers the next call.
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard controller === picker else { return }
     finishPicking(["status": "ok", "paths": urls.map { $0.path }])
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    guard controller === picker else { return }
     finishPicking(["status": "cancelled"])
   }
 

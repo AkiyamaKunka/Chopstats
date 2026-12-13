@@ -18,7 +18,8 @@ import pytest
 import claude_analyzer
 import lookup_contract
 from lookup_fakes import (DROP, FOUND, INIT_OK, configure, init_with, lines,
-                          make_cli, pid_alive, read_record, wait_for_file)
+                          make_cli, pid_alive, preempt_lookup, read_record,
+                          wait_for_file)
 
 SCHEMA = lookup_contract.lookup_schema_json()
 PROMPT = "Look up SENTINEL_DISH_7731 at SENTINEL_CHAIN_4410.\n<data>{}</data>"
@@ -521,7 +522,7 @@ def test_exclusive_run_declines_while_the_cli_is_busy(monkeypatch, tmp_path):
     try:
         assert claude_analyzer.run_lookup_exclusive(PROMPT, SCHEMA) is None
         # A foreground holder is NOT a lookup: nothing to pre-empt.
-        assert claude_analyzer.preempt_lookup() is False
+        assert preempt_lookup() is False
     finally:
         claude_analyzer._CLI_LOCK.release()
     assert not record.exists()
@@ -609,7 +610,7 @@ def test_preempt_before_spawn_never_spawns(monkeypatch, tmp_path):
     configure(monkeypatch, cli)
 
     def on_start():
-        assert claude_analyzer.preempt_lookup() is True
+        assert preempt_lookup() is True
         return True
 
     start = time.monotonic()
@@ -1028,7 +1029,7 @@ def test_a_finished_lookup_is_not_relabelled_preempted(monkeypatch, tmp_path):
 
     def run_then_preempt(*a, **kw):
         out = real(*a, **kw)
-        claude_analyzer.preempt_lookup()
+        preempt_lookup()
         return out
 
     monkeypatch.setattr(claude_analyzer, "lookup_restaurant", run_then_preempt)
