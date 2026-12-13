@@ -278,6 +278,59 @@ class _FullDiskFile implements File {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+final Map<int, int> _bytesInTurn = {};
+
+/// A disk with room to spare: the sink keeps what is added and notes how
+/// many bytes are added (encoded, hashed and handed to the file) in each
+/// ticker turn.
+class _CountingSink implements IOSink {
+  final BytesBuilder kept = BytesBuilder(copy: true);
+  final Completer<void> _done = Completer<void>();
+
+  @override
+  void add(List<int> data) {
+    _bytesInTurn[_turn] = (_bytesInTurn[_turn] ?? 0) + data.length;
+    kept.add(data);
+  }
+
+  @override
+  Future<void> get done => _done.future;
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  Future<void> close() {
+    if (!_done.isCompleted) _done.complete();
+    return _done.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A file on that disk.
+class _CountingFile implements File {
+  _CountingFile(this.path, this.sink);
+  @override
+  final String path;
+  final _CountingSink sink;
+
+  @override
+  Directory get parent => Directory(FileSystemEntity.parentOf(path));
+
+  @override
+  IOSink openWrite(
+          {FileMode mode = FileMode.write, Encoding encoding = utf8}) =>
+      sink;
+
+  @override
+  void deleteSync({bool recursive = false}) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// Runs [write] on a disk with 64 KB free (the history is a few MB);
 /// returns what it threw and how many rows it encoded.
 Future<(Object?, int)> _onFullDisk(
@@ -534,6 +587,46 @@ void main() {
           reason: '$most of $all pictures were encoded in one turn of the '
               'UI isolate');
       await expectWhole(f);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    // The month file's pictures are all read before it is opened, so the
+    // test above sees none of its writing: the rows (12 MB of utf8, the
+    // sink, SHA-256) are counted here, in bytes per turn. One turn's share
+    // is 128 KB and the row that crosses it (40 KB).
+    test('the month file and the export are written and hashed about '
+        '128 KB per turn', () async {
+      for (final (name, write) in <(
+        String,
+        Future<WrittenBackupFile> Function(String)
+      )>[
+        (
+          'iCloud month file',
+          (path) => writer()
+              .writePictures(path, installId: _me, seq: 2, month: month)
+        ),
+        (
+          'Settings › Export',
+          (path) => writer().writeFull(path, installId: _me)
+        ),
+      ]) {
+        final sink = _CountingSink();
+        _bytesInTurn.clear();
+        late WrittenBackupFile f;
+        await IOOverrides.runZoned(
+            () => _rowsPerTurn(
+                () async => f = await write('${tmp.path}/out.json')),
+            createFile: (path) => _CountingFile(path, sink));
+        final written = sink.kept.takeBytes();
+        expect(f.bytes, written.length, reason: name);
+        expect(f.sha256, sha256.convert(written).toString(), reason: name);
+        expect('"image_hash":'.allMatches(utf8.decode(written)),
+            hasLength(300),
+            reason: name);
+        final most = _bytesInTurn.values.fold<int>(0, (a, b) => a > b ? a : b);
+        expect(most, lessThanOrEqualTo(200 * 1024),
+            reason: '$name: $most of ${written.length} bytes were written '
+                'in one turn of the UI isolate');
+      }
     }, timeout: const Timeout(Duration(minutes: 2)));
 
     test('a file that cannot be written ends in the error, not a hang',
