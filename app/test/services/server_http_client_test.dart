@@ -5,9 +5,11 @@
 // reaches the network, whatever method sends, and no redirect is ever
 // followed (dart:io copies X-API-Key onto the next hop).
 import 'dart:convert';
+import 'dart:io' show HandshakeException, OSError, TlsException;
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/ai_consent.dart' show aiConsentRoute;
+import 'package:calorie_tracker/core/contracts.dart' show KeyProbeResult;
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart';
@@ -359,4 +361,84 @@ void main() {
       expect(inner.seen, isEmpty);
     });
   });
+
+  // settings-5: the server's certificate fails verification (a 160-hour IP
+  // certificate whose renewal failed, docs/SERVER_TLS.md route A; or
+  // Caddy's own local CA). dart:io throws a HandshakeException, which
+  // package:http's IOClient passes through unwrapped: the analyzer filed it
+  // as a dropped connection, three handshakes and 15 s of sleeps per
+  // photo, every scan. Verification stays on; the failure is named.
+  group('a certificate that fails verification', () {
+    HandshakeException expired() => const HandshakeException(
+        'Handshake error in client',
+        OSError('CERTIFICATE_VERIFY_FAILED: certificate has expired'));
+
+    test('is a ServerCertificateException naming the certificate', () async {
+      final inner = _Throwing(expired);
+      final client = HttpsOnlyServerClient(inner, keyFor: (_) => 'k');
+      await expectLater(
+          client.get(Uri.parse('https://203.0.113.7/api/auth_check')),
+          throwsA(isA<ServerCertificateException>()
+              .having((e) => e.message, 'message',
+                  allOf(contains('certificate'),
+                      contains('certificate has expired')))
+              .having((e) => e.uri.toString(), 'uri',
+                  'https://203.0.113.7/api/auth_check')));
+      expect(inner.calls, 1);
+    });
+
+    test('another TLS failure (a dropped handshake) is passed on as it was',
+        () async {
+      final dropped = _Throwing(() => const HandshakeException(
+          'Connection terminated during handshake'));
+      await expectLater(
+          HttpsOnlyServerClient(dropped, keyFor: (_) => 'k')
+              .get(Uri.parse('https://203.0.113.7/')),
+          throwsA(isA<HandshakeException>()));
+      final other = _Throwing(() => const TlsException('bad data'));
+      await expectLater(
+          HttpsOnlyServerClient(other, keyFor: (_) => 'k')
+              .get(Uri.parse('https://203.0.113.7/')),
+          throwsA(isA<TlsException>()
+              .having((e) => e, 'not a certificate failure',
+                  isNot(isA<ServerCertificateException>()))));
+    });
+
+    test('a photo is kept for a later scan, not retried in place, and the '
+        'test of the key says it is the certificate', () async {
+      final s = await _server('https://203.0.113.7');
+      final inner = _Throwing(expired);
+      final sleeps = <Duration>[];
+      final a = ServerAnalyzer(s,
+          client: inner,
+          normalizer: (b) async => b,
+          sleep: (d) async => sleeps.add(d));
+      final out = await a.analyzePhoto(Uint8List.fromList([1, 2, 3]));
+      expect(inner.calls, 1, reason: 'one handshake, not three');
+      expect(sleeps, isEmpty, reason: 'a certificate does not verify 5 s later');
+      expect(out.retryable, isTrue, reason: 'kept: fixed at the server');
+      expect(out.error, contains('certificate'));
+      final text = await a.textIntentOutcome('lunch 500 kcal');
+      expect(text.error, contains('certificate'));
+      expect(await a.validateKey('upload-key'), contains('certificate'));
+      final probe = await a.probeKey('upload-key');
+      expect(probe.result, isNot(KeyProbeResult.rejected),
+          reason: 'the key was never judged');
+      expect(probe.message, contains('certificate'));
+    });
+  });
+}
+
+/// Throws what [error] makes at every request, as dart:io does under
+/// package:http's IOClient, and counts the attempts.
+class _Throwing extends http.BaseClient {
+  _Throwing(this.error);
+  final Object Function() error;
+  int calls = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    calls++;
+    throw error();
+  }
 }

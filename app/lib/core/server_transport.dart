@@ -124,6 +124,26 @@ bool serverAddressNotJustOrigin(String url) {
       u.userInfo.isNotEmpty;
 }
 
+/// What a request to the user's own server reports when the server's https
+/// certificate fails verification (settings-5): it expired (a 160-hour IP
+/// certificate whose renewal failed, docs/SERVER_TLS.md route A), or it is
+/// not from an authority the phone trusts (Caddy's own local CA), or it
+/// names another host. Verification is never turned off; the failure is
+/// named, and no request waits it out in place, as a certificate does not
+/// verify a few seconds later. Until the app has a line of its own for it,
+/// it carries 'network or service', so classifyAnalysisError reads it as a
+/// network problem the photo is kept through, in the app's language.
+const String kServerCertificateMessage =
+    "Your server's https certificate could not be verified (network or "
+    'service issue): it may have expired, or not be from a trusted '
+    "authority. Check the server's https setup.";
+
+/// Whether [message] is [kServerCertificateMessage], with or without the
+/// system's own reason after it.
+bool isServerCertificateMessage(String? message) =>
+    message != null &&
+    message.contains("https certificate could not be verified");
+
 /// What a send to a refused address reports, in English like the
 /// analyzers' other lines. It names the 'server address', so
 /// classifyAnalysisError reads it as user state (the photo is kept, not

@@ -725,6 +725,8 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       return refused('Server answered HTTP $status.');
     } on TimeoutException {
       return notTheKey('Server did not respond (timeout).');
+    } on ServerCertificateException catch (e) {
+      return notTheKey(e.message); // reached, but its certificate failed
     } catch (e) {
       return notTheKey('Could not reach $base.');
     }

@@ -29,7 +29,8 @@ import '../../core/server_transport.dart'
         serverAddressRefused,
         serverAddressUnusable,
         serverKeyForOtherHost;
-import '../server_http_client.dart' show HttpsOnlyServerClient;
+import '../server_http_client.dart'
+    show HttpsOnlyServerClient, ServerCertificateException;
 import '../assist/clients/http_failure.dart'
     show
         isBillingExhausted,
@@ -189,6 +190,13 @@ abstract class _HttpVisionAnalyzer
           .timeout(deadline);
     } on TimeoutException {
       throw const _ProviderException('client deadline hit', transient: true);
+    } on ServerCertificateException catch (e) {
+      // The own server's certificate failed verification: it does not
+      // verify 5 s later, so no retry in place (three handshakes and 15 s
+      // of sleeps per photo, every scan: settings-5). Kept for a later
+      // scan, as the fix is at the server.
+      throw _ProviderException(e.message,
+          transient: true, retryInPlace: false, verbatimMessage: true);
     } catch (e) {
       throw _ProviderException('connection error: $e', transient: true);
     }

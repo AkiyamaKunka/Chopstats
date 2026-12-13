@@ -35,12 +35,21 @@
 /// (review of the privacy lane, finding 3). With redirects off a 3xx is
 /// an answer like any other: the callers already read it as a portal or
 /// proxy page, never as the server.
+///
+/// A server certificate that fails verification is named
+/// ([ServerCertificateException]): dart:io's HandshakeException passes
+/// through package:http unwrapped, and the analyzer took it for a dropped
+/// connection, retried in place (settings-5). Verification itself is
+/// untouched.
 library;
+
+import 'dart:io' show CertificateException, HandshakeException, TlsException;
 
 import 'package:http/http.dart' as http;
 
 import '../core/server_transport.dart'
     show
+        kServerCertificateMessage,
         kServerKeyOtherHostMessage,
         kServerNeedsHttpsMessage,
         serverAddressRefused;
@@ -57,6 +66,29 @@ class ServerNeedsHttpsException extends http.ClientException {
 class ServerKeyOtherHostException extends http.ClientException {
   ServerKeyOtherHostException(Uri url)
       : super(kServerKeyOtherHostMessage, url);
+}
+
+/// Raised when the server's https certificate fails verification
+/// (expired, from an authority the phone does not trust, for another
+/// host). A ClientException, so every caller's transport handling still
+/// treats it as a request that could not be made; the analyzer reads it
+/// as one a retry in place cannot fix. [message] is
+/// [kServerCertificateMessage] with the system's reason after it.
+class ServerCertificateException extends http.ClientException {
+  ServerCertificateException(Uri url, TlsException cause)
+      : super(
+            '$kServerCertificateMessage '
+            '(${cause.osError?.message ?? cause.message})',
+            url);
+
+  /// Whether [e] is a certificate that failed verification, as dart:io
+  /// reports it: a CertificateException, or a HandshakeException whose
+  /// reason is BoringSSL's CERTIFICATE_VERIFY_FAILED. Any other TLS failure
+  /// (a handshake cut off by the network) is not.
+  static bool isCertificateFailure(Object e) =>
+      e is CertificateException ||
+      (e is HandshakeException &&
+          e.toString().contains('CERTIFICATE_VERIFY_FAILED'));
 }
 
 class HttpsOnlyServerClient extends http.BaseClient {
@@ -96,7 +128,14 @@ class HttpsOnlyServerClient extends http.BaseClient {
       }
     }
     request.followRedirects = false;
-    return _inner.send(request);
+    try {
+      return await _inner.send(request);
+    } on TlsException catch (e) {
+      if (ServerCertificateException.isCertificateFailure(e)) {
+        throw ServerCertificateException(request.url, e);
+      }
+      rethrow;
+    }
   }
 
   /// Not passed on: the client given may be shared with the other
