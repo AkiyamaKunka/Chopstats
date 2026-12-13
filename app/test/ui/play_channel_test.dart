@@ -197,6 +197,7 @@ void main() {
               ..isQuotaPaused = true
               ..quotaPauseUntil = until,
             analyzer: FakeAnalyzer(),
+            now: () => DateTime(2026, 11, 19, 12),
           ),
         ),
       );
@@ -211,16 +212,19 @@ void main() {
           .data!;
     }
 
-    final until = DateTime(2026, 11, 19, 23, 30);
+    // A pause on screen lifts later; the banner names its day (ui-4)
+    // against the page's clock, pinned above.
+    final until = DateTime(2026, 11, 20, 23, 30);
     expect(await banner(null), _en.providerQuotaPaused);
-    expect(await banner(until), _en.providerQuotaPausedUntil('11:30 PM'));
+    expect(await banner(until),
+        _en.providerQuotaPausedUntil('Tomorrow 11:30 PM'));
     debugAppChannelOverride = AppChannel.play;
     expect(await banner(null), _en.providerQuotaPausedPlay);
-    expect(await banner(until), _en.providerQuotaPausedUntilPlay('11:30 PM'));
+    expect(await banner(until),
+        _en.providerQuotaPausedUntilPlay('Tomorrow 11:30 PM'));
     expect(await banner(null, lang: 'zh'), _zh.providerQuotaPausedPlay);
     final zh = await banner(until, lang: 'zh');
-    expect(zh, startsWith('分析已暂停到 '));
-    expect(zh, contains('11:30'));
+    expect(zh, startsWith('分析已暂停到 明天 23:30 — '));
     expect(
       zh,
       endsWith(

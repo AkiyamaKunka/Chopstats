@@ -28,9 +28,15 @@ import '../../core/server_transport.dart'
 import '../../core/shared_generated.dart';
 import '../../l10n/app_localizations.dart';
 import '../../ui/coach_strings.dart' show localizationsFor;
-import '../../ui/format.dart' show byMealClock, displayClock;
+import '../../ui/format.dart'
+    show byMealClock, displayClock, kStoredMealPlaceholder;
 import '../../ui/outcome_text.dart'
-    show badModelText, isBadServerAddress, regionProvider, serverReason;
+    show
+        badModelText,
+        dayTimeLabel,
+        isBadServerAddress,
+        regionProvider,
+        serverReason;
 import '../settings/app_settings.dart';
 
 export '../../core/coerce.dart' show mealCalorieMismatch;
@@ -90,11 +96,18 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// A meal name for the reply, or null when the analysis has none. Nothing
   /// guarantees meal_description: a direct-provider photo reply or a partial
   /// chat correction (updateMealAnalysis replaces the JSON wholesale) can
-  /// leave a food row with the key missing or blank.
+  /// leave a food row with the key missing or blank. The placeholder Edit
+  /// meal stores for a meal saved with no description
+  /// ([kStoredMealPlaceholder], 'Meal') is no name either: every screen
+  /// shows that meal as 未命名的一餐 / Unnamed meal (format.mealDescription),
+  /// and the chat said 'Meal' (hunt 2026-12-12). Nor is a value that is not
+  /// text (a model's new_meal or correction JSON is stored as it came):
+  /// the cards and Edit meal read it as unnamed, and the chat printed it
+  /// raw, '42' or '[牛肉面]' (review, same hunt).
   static String? _namedDesc(dynamic d) {
-    if (d == null) return null;
-    final s = '$d'.trim();
-    return s.isEmpty ? null : s;
+    if (d is! String) return null;
+    final s = d.trim();
+    return s.isEmpty || s == kStoredMealPlaceholder ? null : s;
   }
 
   /// The stored name, else the localized "unnamed meal" — never the English
@@ -132,7 +145,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // Spec §4 step 2 (telegram_bot.py:4253-4261): during a daily-quota pause,
     // refuse with the pause summary and make NO model call.
     if (settings.isQuotaPaused) {
-      return [NlReply(_quotaPauseMessage(settings.quotaPauseUntil!, _l))];
+      return [NlReply(quotaPauseMessage(settings.quotaPauseUntil!, _l))];
     }
     final missingKey = _missingKeyMessage();
     if (missingKey != null) return [NlReply(missingKey)];
@@ -201,7 +214,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   @override
   String? noteRefusal() {
     if (settings.isQuotaPaused) {
-      return _quotaPauseMessage(settings.quotaPauseUntil!, _l);
+      return quotaPauseMessage(settings.quotaPauseUntil!, _l);
     }
     return _missingKeyMessage();
   }
@@ -274,7 +287,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
     if (settings.isQuotaPaused) {
       return DescribeOutcome(
-          error: _quotaPauseMessage(settings.quotaPauseUntil!, _l));
+          error: quotaPauseMessage(settings.quotaPauseUntil!, _l));
     }
     final missingKey = _missingKeyMessage();
     if (missingKey != null) return DescribeOutcome(error: missingKey);
@@ -457,7 +470,17 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     final oldCal = safeNumber(old['total_calories']);
     final newCal = safeNumber(sanitized['total_calories']);
     final oldDesc = _desc(old);
-    final newDesc = _namedDesc(sanitized['meal_description']) ?? oldDesc;
+    // The name the meal's card shows after the write. The placeholder
+    // 'Meal' and a value that is not text are stored as the model wrote
+    // them and every card reads them as unnamed, so the line says so; the
+    // old name would claim it was kept. A missing, null or blank name
+    // still shows the old one, as telegram_bot.py's
+    // get('meal_description', old_desc) does for a missing one.
+    final rawNew = sanitized['meal_description'];
+    final newDesc = _namedDesc(rawNew) ??
+        (rawNew == null || (rawNew is String && rawNew.trim().isEmpty)
+            ? oldDesc
+            : _l.nlUnnamedMeal);
     final diff = newCal - oldCal;
     final diffStr = diff > 0 ? '+$diff' : '$diff';
     // Which day's row was rewritten. A correction has no confirmation step

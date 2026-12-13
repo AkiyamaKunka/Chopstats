@@ -111,10 +111,15 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         _error = null;
       });
     } catch (e) {
+      // The raw error is for the log; the page says one translated
+      // sentence and offers Retry, as Today, History and Body do (L4).
+      // sqflite's text is English and carries the statement and its
+      // arguments.
+      debugPrint('Day: load failed: $e');
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = context.l10n.dayLoadFailed('$e');
+        _error = context.l10n.dayLoadFailed;
       });
     }
   }

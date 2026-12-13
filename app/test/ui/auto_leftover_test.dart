@@ -319,6 +319,56 @@ void main() {
     expect(outcomeSnackbar(zh, saved), '已记录：红烧肉 —— 约 485 千卡');
   });
 
+  // The L3 rule (format.dart displayTotalCalories): '1,300', as the saved
+  // meal's card, Today's header and the daily summary print it. The
+  // deduction's line said '−1200 kcal, now ~1300 kcal' (h1212 notif-5).
+  test('a deduction over a thousand kcal is said with separators, like '
+      'every other total, in both languages', () async {
+    final en = AppLocalizationsEn(), zh = AppLocalizationsZh();
+    dao.put(Meal(
+      id: 1,
+      date: isoDate(DateTime.now()),
+      time: '01:34 PM',
+      timestamp: '${isoDate(DateTime.now())}T08:00:01',
+      source: 'app_watch',
+      imageHash: 'orig-1',
+      analysis: {
+        'is_food': true,
+        'meal_description': 'Party platter',
+        'total_calories': 2500,
+        'total_protein_g': 90,
+        'total_carbs_g': 250,
+        'total_fat_g': 110,
+        'food_items': [
+          {'name': 'Fried rice (~800 g)', 'estimated_calories': 1200},
+          {'name': 'Ribs (~600 g)', 'estimated_calories': 1300},
+        ],
+      },
+    ));
+    analyzer.nextPhotoOutcome = AnalysisOutcome(analysis: {
+      'is_food': true,
+      'leftover_of': 0,
+      'confidence': 0.9,
+      'leftover_fraction': 0.48,
+      'items': [
+        {'name': 'Fried rice (~800 g)', 'left_fraction': 1.0},
+        {'name': 'Ribs (~600 g)', 'left_fraction': 0.0},
+      ],
+      'note': 'rice untouched',
+    }, isFood: true, wall: Duration.zero);
+    final out = await pipeline.process(photo());
+    expect(out.kind, PhotoOutcomeKind.leftoverApplied, reason: out.message);
+    expect(dao.meals.single.analysis['total_calories'], 1300);
+    expect(out.deductedKcal, 1200, reason: 'the number itself stays a number');
+    expect(out.message,
+        'Leftovers deducted: Party platter — −1,200 kcal, now ~1,300 kcal');
+    expect(out.detail, 'Party platter — −1,200 kcal, now ~1,300 kcal');
+    expect(out.kcal, '1,300');
+    expect(outcomeSnackbar(en, out), out.message);
+    expect(outcomeBody(zh, out),
+        '已扣除剩菜：Party platter —— 减 1,200 千卡，现约 1,300 千卡');
+  });
+
   test('an out-of-range index falls through to a normal meal', () async {
     dao.put(_meal(1, '01:34 PM', 965));
     analyzer.nextPhotoOutcome = AnalysisOutcome(

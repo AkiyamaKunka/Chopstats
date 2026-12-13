@@ -129,9 +129,8 @@ def test_temp_file_cleaned_up(monkeypatch, tmp_path):
     seen = {}
 
     def run(cmd, **kwargs):
-        prompt = cmd[cmd.index("-p") + 1]
-        # Extract the temp path from the prompt's first line.
-        seen["path"] = prompt.split("Read the image file at ", 1)[1].split(" and analyze", 1)[0]
+        # Extract the temp path from the prompt's first line (on stdin).
+        seen["path"] = _prompt_image_path(kwargs)
         assert os.path.exists(seen["path"])          # exists during the run
         return SimpleNamespace(returncode=0, stdout=_envelope(json.dumps(GOOD_ANALYSIS)), stderr="")
 
@@ -151,8 +150,10 @@ def test_timeout_env_clamped(monkeypatch):
 # Shared helpers for the hardening suite below
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _prompt_image_path(cmd):
-    prompt = cmd[cmd.index("-p") + 1]
+def _prompt_image_path(kwargs):
+    """The photo copy that a Read-file run's prompt names. The prompt goes
+    in on stdin (subprocess.run's input), never in argv."""
+    prompt = kwargs["input"]
     return prompt.split("Read the image file at ", 1)[1].split(" and analyze", 1)[0]
 
 
@@ -340,7 +341,7 @@ def test_subprocess_gets_clamped_timeout_list_args_and_temp_cwd(monkeypatch, tmp
     # where another local user could plant a .claude/settings.json or a
     # CLAUDE.md for this Read-tool run (tests/test_cli_private_workdir.py).
     assert _private_run_folder(kwargs["cwd"])
-    assert os.path.dirname(_prompt_image_path(cmd)) == kwargs["cwd"]
+    assert os.path.dirname(_prompt_image_path(kwargs)) == kwargs["cwd"]
 
 
 def test_timeout_env_lower_bound_and_float_strings(monkeypatch):
@@ -414,7 +415,7 @@ def test_concurrent_analyses_never_stack_cli_runs(monkeypatch, tmp_path):
     release_first_run = threading.Event()
 
     def run(cmd, **kwargs):
-        path = _prompt_image_path(cmd)
+        path = _prompt_image_path(kwargs)
         assert claude_analyzer._CLI_LOCK.locked()
         assert os.path.exists(path)
         seen.append(path)
@@ -585,12 +586,14 @@ def _fake_run_script(monkeypatch, responses):
     return records
 
 
-def _assert_file_cmd_shape(cmd):
-    """The old two-turn shape: temp-file wrapper prompt + Read tool."""
+def _assert_file_cmd_shape(cmd, kwargs):
+    """The old two-turn shape: temp-file wrapper prompt + Read tool. The
+    prompt goes in on stdin, as plain text; argv holds flags only."""
     assert "--allowedTools" in cmd
     assert cmd[cmd.index("--allowedTools") + 1] == "Read"
-    prompt = cmd[cmd.index("-p") + 1]
-    assert "Read the image file at" in prompt and ".jpg" in prompt
+    assert cmd[cmd.index("-p") + 1] == "--output-format"
+    prompt = kwargs["input"]
+    assert prompt.startswith("Read the image file at ") and ".jpg" in prompt
     assert "--input-format" not in cmd
 
 
@@ -707,14 +710,14 @@ def test_cli_shape_failure_falls_back_once_to_file_path(monkeypatch, tmp_path,
     assert "--input-format" in stream_cmd
     assert "input" in stream_kwargs                      # image went via stdin
     file_cmd, file_kwargs = records[1]
-    _assert_file_cmd_shape(file_cmd)
+    _assert_file_cmd_shape(file_cmd, file_kwargs)
     # CLI beside the image, in the private folder the stream attempt had
     # too (2026-11-28: it was the temp dir), made anew for the retry:
     # tests/test_cli_private_workdir.py checks that nothing of the stream
     # attempt is left in it. Until a review of 2026-11-28 the two had
     # folders of their own, and so different cached instructions.
     assert _private_run_folder(file_kwargs["cwd"])
-    assert os.path.dirname(_prompt_image_path(file_cmd)) == file_kwargs["cwd"]
+    assert os.path.dirname(_prompt_image_path(file_kwargs)) == file_kwargs["cwd"]
     assert _private_run_folder(stream_kwargs["cwd"])
     assert stream_kwargs["cwd"] == file_kwargs["cwd"]
     assert "retrying once" in caplog.text                # logged exactly the switch
@@ -861,8 +864,9 @@ def test_dispatch_file_skips_stream_entirely(monkeypatch, tmp_path):
     assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
     assert len(records) == 1
     file_cmd, file_kwargs = records[0]
-    _assert_file_cmd_shape(file_cmd)
-    assert "input" not in file_kwargs          # nothing rides stdin on this path
+    _assert_file_cmd_shape(file_cmd, file_kwargs)
+    # Only the prompt rides stdin on this path: the image is the temp file.
+    assert base64.b64encode(b"img").decode() not in file_kwargs["input"]
     assert _leftover_temp_files(tmp_path) == []
 
 
@@ -885,12 +889,16 @@ def test_dispatch_file_never_gives_a_caller_prompt_the_read_tool(monkeypatch):
 
 
 def test_dispatch_file_caller_prompt_refuses_the_file_retry(monkeypatch):
-    """Same knob, stream-shaped failure: still no Read-path retry."""
+    """Same knob, stream-shaped failure: still no Read-path retry. No
+    model answered, so the API caller is told to come back later
+    (test_api_no_answer_verdict.py), never that the photo is junk."""
     _configure(monkeypatch, dispatch="file")
     records = _fake_run_script(monkeypatch, [(1, "error: unknown option")])
 
-    assert claude_analyzer.analyze_food_photo(
-        b"img", allow_file_fallback=False, raise_on_busy=True) is None
+    with pytest.raises(claude_analyzer.AnalyzerUnavailable) as info:
+        claude_analyzer.analyze_food_photo(
+            b"img", allow_file_fallback=False, raise_on_busy=True)
+    assert info.value.reason == "the Claude CLI exited 1"
     assert len(records) == 1
     assert "--allowedTools" not in records[0][0]
     assert claude_analyzer._CLI_LOCK.locked() is False
@@ -2043,6 +2051,62 @@ def test_glm_photo_uses_the_official_vision_mcp(monkeypatch):
     env = captured["env"]
     assert env["ANTHROPIC_BASE_URL"] == "https://open.bigmodel.cn/api/anthropic"
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
+
+
+# ─── No analysis prompt in argv (review 2026-11-12, C15) ────────────────
+#
+# Every argv element of a running process can be read by every local
+# account for the whole run (ps; /proc/<pid>/cmdline on Linux, the
+# server's documented home), and an analysis prompt is personal: the
+# owner's own profile (config.py appends dietary_profile.txt to
+# FOOD_DETECTION_PROMPT), the app's dietary profile and recent meals, a
+# leftover's original meal. The stream and text runs always took theirs
+# on stdin; the GLM vision and Read-file runs put it in argv until then.
+
+PRIVATE = "Dietary profile: halal, no shellfish; lunch was squid noodles"
+
+PROMPT_SITES = {
+    "stream photo": ("claude", None, lambda: claude_analyzer.analyze_food_photo(
+        b"jpeg", f"Analyze the photo. {PRIVATE}", allow_file_fallback=False)),
+    "Read-file photo": ("claude", "file",
+                        lambda: claude_analyzer.analyze_food_photo(b"jpeg")),
+    "GLM photo": ("glm", None, lambda: claude_analyzer.analyze_food_photo(
+        b"jpeg", f"Analyze the photo. {PRIVATE}", allow_file_fallback=False,
+        backend="glm")),
+    "GLM photo, the server's own prompt": (
+        "glm", None,
+        lambda: claude_analyzer.analyze_food_photo(b"jpeg", backend="glm")),
+    "GLM leftover": ("glm", None, lambda: claude_analyzer.analyze_leftover_photo(
+        b"jpeg", f"How much is left? {PRIVATE}", backend="glm")),
+    "leftover": ("claude", None, lambda: claude_analyzer.analyze_leftover_photo(
+        b"jpeg", f"How much is left? {PRIVATE}")),
+    "text request": ("claude", None, lambda: claude_analyzer.analyze_text_prompt(
+        f"Describe a meal. {PRIVATE}")),
+}
+
+
+@pytest.mark.parametrize("site", list(PROMPT_SITES))
+def test_no_analysis_run_puts_its_prompt_in_argv(monkeypatch, site):
+    backend, dispatch, call = PROMPT_SITES[site]
+    if backend == "glm":
+        _configure_backend(monkeypatch, "glm")
+    else:
+        _configure(monkeypatch)
+    if dispatch:
+        monkeypatch.setenv("CLAUDE_ANALYZER_DISPATCH", dispatch)
+    # The owner's dietary_profile.txt, as config.py appends it.
+    monkeypatch.setattr(
+        claude_analyzer, "FOOD_DETECTION_PROMPT",
+        "Analyze the food.\n\nUser's Dietary Profile / Cultural Context:\n"
+        f"{PRIVATE}\n")
+    captured = _fake_run_capture(
+        monkeypatch, stdout=_envelope(json.dumps(GOOD_ANALYSIS), turns=2))
+
+    assert call()
+
+    (cmd, kwargs), = captured
+    assert [arg for arg in cmd if PRIVATE in str(arg)] == []
+    assert PRIVATE in (kwargs.get("input") or "")
 
 
 def test_glm_photo_without_npx_spends_nothing(monkeypatch):

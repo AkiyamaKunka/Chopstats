@@ -236,7 +236,7 @@
   "providerQuotaPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "providerQuotaPausedUntil": "Analyses are paused until {time} — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedUntil": {
-    "description": "Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is the local clock time the pause lifts.",
+    "description": "Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.",
     "placeholders": {
       "time": {
         "type": "String"
@@ -1435,13 +1435,9 @@
   "@notificationChannelDescription": {
     "description": "The daily summary channel's description, shown under its name in the system notification settings."
   },
-  "dayLoadFailed": "Could not load this day: {error}",
+  "dayLoadFailed": "Couldn't load this day's meals.",
   "@dayLoadFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "A day's page (opened from History) error state when reading that day's meals fails; shown with a Retry button (the raw error goes to the debug log only)."
   },
   "todayLoadFailed": "Couldn't load today's meals.",
   "@todayLoadFailed": {
@@ -1708,13 +1704,9 @@
   },
   "editorItemKcalLabel": "kcal",
   "covPermissionRequired": "Photo permission is required for the check.",
-  "covCheckFailed": "Check failed: {error}",
+  "covCheckFailed": "Couldn't check your photos. Try again.",
   "@covCheckFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Photo Coverage error line when the check itself fails (reading the photo library or the log); Run check runs it again (the raw error goes to the debug log only)."
   },
   "covNoAnalysis": "No analysis is possible right now — add a key for the selected provider, or wait for the quota pause to end.",
   "covBulkTitle": "{verb} {count, plural, =1{1 photo} other{{count} photos}}?",
@@ -2385,7 +2377,7 @@
   },
   "nlQuotaPaused": "⏸️ Gemini is paused right now.\n\nGemini daily free-tier quota is paused until {until} (about {remaining} remaining).\n\nText corrections and manual meal parsing need Gemini too, so I did not send this request.",
   "@nlQuotaPaused": {
-    "description": "Describe / Fix a meal refusal during the daily-quota pause; no model call is made. until is a local 'yyyy-MM-dd HH:mm' stamp; remaining is nlPauseRemaining.",
+    "description": "Describe / Fix a meal refusal during the daily-quota pause (an Edit meal note gets it too); no model call is made. until is when the pause lifts, as dayTimeLabel writes it for the add flow's and Settings' pause: 'Today 9:30 PM', 'Tomorrow 7:00 AM' ('Tomorrow 07:00' on a 24-hour phone; Chinese is always 24-hour, '明天 07:00'); remaining is nlPauseRemaining.",
     "placeholders": {
       "until": {
         "type": "String"
@@ -3988,7 +3980,7 @@
   },
   "providerQuotaPausedUntilPlay": "Analyses are paused until {time} — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedUntilPlay": {
-    "description": "Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is the local clock time the pause lifts.",
+    "description": "Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.",
     "placeholders": {
       "time": {
         "type": "String"
@@ -4461,6 +4453,19 @@
       },
       "n": {
         "type": "int"
+      }
+    }
+  },
+  "errProfileTooLong": "Your dietary profile is too long for your server: shorten it in Settings › Dietary Profile, then retry the photo.",
+  "@errProfileTooLong": {
+    "description": "A photo was not analyzed because the user's own server refused their dietary profile as longer than it accepts (HTTP 413 profile_too_large). The same profile is refused for every photo until it is shortened in Settings › Dietary Profile. English must stay word for word ServerAnalyzer's own line, which the pipeline's message carries."
+  },
+  "autoScanPausedProfile": "Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).",
+  "@autoScanPausedProfile": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused their dietary profile as too long (r171 C22). A photo added by hand whose analysis succeeds lifts the pause. Test This Provider is not offered: its key check never sends the profile (only its photo stage does), so a passing key check proves nothing about it.",
+    "placeholders": {
+      "time": {
+        "type": "String"
       }
     }
   },
