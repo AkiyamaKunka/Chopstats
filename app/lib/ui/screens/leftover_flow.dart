@@ -501,8 +501,8 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             const SizedBox(height: 8),
             unitText(
                 ctx.l10n,
-                ctx.l10n.leftoverResultLine(
-                    '$pct', '${baseKcal - newKcal}', '$newKcal'),
+                ctx.l10n.leftoverResultLine('$pct',
+                    formatKcal(baseKcal - newKcal), formatKcal(newKcal)),
                 key: const Key('leftoverResultLine')),
             if (result.note != null && result.note!.isNotEmpty) ...[
               const SizedBox(height: 6),

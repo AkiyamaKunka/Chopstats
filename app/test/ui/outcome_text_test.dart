@@ -135,6 +135,21 @@ void main() {
       expect(outcomeBody(zh, c), '已扣除剩菜：Ramen —— 减 180 千卡，现约 420 千卡');
     });
 
+    // The L3 rule (format.dart displayTotalCalories): '1,200', as every
+    // other total prints it (h1212 notif-5).
+    test('a deduction over a thousand kcal has its separator', () {
+      const c = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+          'Leftovers deducted: Party platter — −1,200 kcal, now ~1,300 kcal',
+          detail: 'Party platter — −1,200 kcal, now ~1,300 kcal',
+          mealName: 'Party platter',
+          kcal: '1,300',
+          deductedKcal: 1200);
+      expect(outcomeSnackbar(en, c), c.message);
+      expect(outcomeBody(en, c), c.message);
+      expect(outcomeBody(zh, c),
+          '已扣除剩菜：Party platter —— 减 1,200 千卡，现约 1,300 千卡');
+    });
+
     test('a recognised permanent failure has no English in Chinese', () {
       const o = PhotoOutcome(PhotoOutcomeKind.failed, 'raw english line',
           errorKind: AnalysisErrorKind.badPhoto, detail: 'raw english line');

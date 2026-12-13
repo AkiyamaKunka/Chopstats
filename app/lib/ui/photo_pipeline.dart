@@ -1726,17 +1726,20 @@ class PhotoPipeline {
     if (cut != null) {
       final original = cut.meal;
       final applied = cut.applied;
-      final newKcal =
-          safeNumber(applied.adjusted['total_calories']).round();
+      // '1,300', as every other total prints (format.dart
+      // displayTotalCalories, L3); '−1200 … ~1300' read as another
+      // number beside Today's '2,720' (h1212 notif-5).
+      final newKcal = formatKcal(
+          safeNumber(applied.adjusted['total_calories']).round());
       final name = mealDescription(original.analysis);
-      final summary = '$name — −${applied.deductedKcal} '
+      final summary = '$name — −${formatKcal(applied.deductedKcal)} '
           'kcal, now ~$newKcal kcal';
       final leftover = PhotoOutcome(
           PhotoOutcomeKind.leftoverApplied, 'Leftovers deducted: $summary',
           analysis: applied.adjusted,
           detail: summary,
           mealName: name,
-          kcal: '$newKcal',
+          kcal: newKcal,
           deductedKcal: applied.deductedKcal,
           mealId: original.id,
           mealDate: original.date,

@@ -79,7 +79,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
       final name = _shownName(l, o), kcal = o.kcal, cut = o.deductedKcal;
       if (name != null && kcal != null && cut != null) {
         return l.outcomeLeftoverMsg(
-            l.outcomeLeftoverSummary(name, '$cut', kcal));
+            l.outcomeLeftoverSummary(name, formatKcal(cut), kcal));
       }
       return d == null ? o.message : l.outcomeLeftoverMsg(d);
     case PhotoOutcomeKind.skipped:

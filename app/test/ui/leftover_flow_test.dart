@@ -306,6 +306,57 @@ void main() {
     });
   }
 
+  // The L3 rule (format.dart displayTotalCalories): the confirm's numbers
+  // print as every other total does, '1,300' (h1212 notif-5's twin).
+  for (final (locale, line) in [
+    (null, 'deducting 1,200 kcal, this meal is now 1,300 kcal.'),
+    (const Locale('zh'), '扣除 1,200 千卡，这餐现在 1,300 千卡。'),
+  ]) {
+    testWidgets(
+        'the confirm says a deduction over a thousand kcal with separators '
+        '(${locale?.languageCode ?? 'en'})', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      dao.put(Meal(
+        id: 1,
+        date: _today(),
+        time: '13:34',
+        timestamp: '${_today()}T13:34:00',
+        source: 'app_watch',
+        imageHash: 'orig-hash',
+        analysis: {
+          'is_food': true,
+          'meal_description': 'Party platter',
+          'total_calories': 2500,
+          'total_protein_g': 90,
+          'total_carbs_g': 250,
+          'total_fat_g': 110,
+          'food_items': [
+            {'name': 'Rice (~200 g)', 'estimated_calories': 1200},
+            {'name': 'Pork (~150 g)', 'estimated_calories': 1300},
+          ],
+        },
+      ));
+      await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates:
+              locale == null ? null : AppLocalizations.localizationsDelegates,
+          supportedLocales: locale == null
+              ? const [Locale('en', 'US')]
+              : AppLocalizations.supportedLocales,
+          home: LeftoverScreen(
+              services:
+                  makeServices(dao: dao, analyzer: analyzer, picker: picker))));
+      await tester.pumpAndSettle();
+      await runToConfirm(tester);
+      expect(find.textContaining(line), findsOneWidget);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.byId(1).analysis['total_calories'], 1300);
+    });
+  }
+
   // Back stays live under the analyzing overlay. An estimate that lands
   // while the screen is still mounted for its exit transition used to put
   // its confirm over Today, where Save did nothing once the screen was
