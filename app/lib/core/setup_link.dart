@@ -3,6 +3,8 @@
 ///
 ///   `bitewise://setup?server=<http(s) origin>&key=<upload key>[&backend=claude]`
 ///
+/// (backend: claude, glm or doubao; left out, empty or blank means claude)
+///
 /// arrives via the OS (a QR scanned by the camera, or `devicectl
 /// --payload-url` from the Mac) and the app asks ONE question — confirm —
 /// before saving. Parsing is pure and strict: anything malformed is
@@ -69,7 +71,11 @@ SetupLink? _parse(Uri uri) {
   final q = uri.queryParameters;
   final server = (q['server'] ?? '').trim();
   final key = (q['key'] ?? '').trim();
-  final backend = (q['backend'] ?? 'claude').trim().toLowerCase();
+  // An empty or blank backend= is left out, as an optional parameter is:
+  // it meant claude, and the whole link was refused as "not valid" (hunt
+  // r2setup-3; scripts/provision_phone.sh wrote one for a blank BACKEND=).
+  final givenBackend = (q['backend'] ?? '').trim().toLowerCase();
+  final backend = givenBackend.isEmpty ? 'claude' : givenBackend;
 
   final s = Uri.tryParse(server);
   if (s == null) return null;

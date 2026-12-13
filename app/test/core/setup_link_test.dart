@@ -43,6 +43,26 @@ void main() {
         'glm');
     expect(parseSetupLink(link('server=https%3A%2F%2Fh&key=$key&backend=gemini')),
         isNull);
+    expect(parseSetupLink(link('server=https%3A%2F%2Fh&key=$key&backend=GLM'))!
+            .backend,
+        'glm');
+  });
+
+  // Hunt r2setup-3: an empty backend= (scripts/provision_phone.sh wrote one
+  // for a blank BACKEND= line) made the whole link "not valid", though a
+  // link without the parameter means claude. Empty is left out, as an
+  // optional parameter is.
+  test('an empty or blank backend= means claude, as a missing one does', () {
+    for (final qs in ['backend=', 'backend=%20', 'backend=%20%20']) {
+      final uri = link('server=https%3A%2F%2Fh.example&key=$key&$qs');
+      expect(parseSetupLink(uri)?.backend, 'claude', reason: qs);
+      expect(setupLinkNeedsHttps(uri), isFalse, reason: qs);
+    }
+    // An http:// server with it is still "needs https", not malformed.
+    debugRequireHttpsServerOverride = true;
+    final http = link('server=http%3A%2F%2Fh.example&key=$key&backend=');
+    expect(parseSetupLink(http), isNull);
+    expect(setupLinkNeedsHttps(http), isTrue);
   });
 
   // Both switch positions: with plain http refused, an http:// variant

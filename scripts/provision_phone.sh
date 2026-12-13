@@ -9,7 +9,7 @@
 # Env file (default ~/.bitewise/server.env, chmod 600, NOT in the repo):
 #   SERVER_URL=https://your.server.example   # origin only, https only; the app appends /api/...
 #   UPLOAD_KEY=...                       # the server's ANDROID_API_KEY
-#   BACKEND=claude                       # claude | glm | doubao (optional)
+#   BACKEND=claude                       # claude | glm | doubao (optional; blank or left out = claude)
 #
 # Usage: scripts/provision_phone.sh [--qr | --print]
 # The link carries the upload key: it is never echoed unless you ask (--print).
@@ -20,6 +20,16 @@ ENV_FILE="${BITEWISE_SERVER_ENV:-$HOME/.bitewise/server.env}"
 SERVER_URL=""; UPLOAD_KEY=""; BACKEND="claude"
 # shellcheck disable=SC1090
 source "$ENV_FILE"
+# A blank BACKEND= line in the env file means the default, as a left-out
+# one does: it overrode it with nothing, and the app refused the whole link
+# as "not valid" (hunt r2setup-3). One the app does not know is refused here,
+# where it can be named. No ${VAR,,}: macOS ships bash 3.2.
+BACKEND="$(printf '%s' "${BACKEND:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+BACKEND="${BACKEND:-claude}"
+case "$BACKEND" in
+  claude|glm|doubao) ;;
+  *) echo "BACKEND in $ENV_FILE must be claude, glm or doubao (leave it out for claude)" >&2; exit 1 ;;
+esac
 [[ -n "$SERVER_URL" && -n "$UPLOAD_KEY" ]] || { echo "SERVER_URL and UPLOAD_KEY are required in $ENV_FILE" >&2; exit 1; }
 # From 1.7.0 the app refuses a setup link whose server is not https://
 # (app/lib/core/server_transport.dart): such a link would set up nothing.
