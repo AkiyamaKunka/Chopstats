@@ -490,6 +490,45 @@ void main() {
     expect(ledger.single['meal_id'], id);
   });
 
+  // h1213 r3db-1 review: the same import, but the analysis then fails or
+  // answers not food. The run's verdict lands after the import, so the
+  // import's repair never saw it; it yields to the imported meal at the
+  // write, or Photo Coverage listed a photo that is on Today under
+  // "Failed" (whose Retry is refused as already logged) or "Judged not
+  // food" until some later import.
+  for (final verdict in [IngestionStatus.skipped, IngestionStatus.failed]) {
+    test('an import landing MID-ANALYSIS, then a ${verdict.name} verdict: '
+        'the photo names the imported meal (h1213 r3db-1 review)', () async {
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      final held =
+          await daoB.reservePhotoHash('h1', source: MealSource.appWatch);
+      expect(held.kind, PhotoReservation.reserved);
+      final payload = await daoA.exportJson();
+      expect((await daoB.importJson(payload)).added['meals'], 1);
+
+      // Another run's stamp still settles nothing, meal or not.
+      await expectLater(
+          daoB.markPhotoHash('h1', verdict, ownerStamp: 'not-the-stamp'),
+          throwsA(isA<ReservationLost>()));
+      expect((await daoB.photoStatus('h1'))?.status,
+          IngestionStatus.processing);
+
+      await daoB.markPhotoHash('h1', verdict, ownerStamp: held.stamp);
+      final meal = await dbB
+          .query('meals', where: 'image_hash = ?', whereArgs: ['h1']);
+      expect(meal, hasLength(1));
+      final status = await daoB.photoStatus('h1');
+      expect(status?.status, IngestionStatus.saved,
+          reason: 'the imported meal is on Today; a ${verdict.name} row '
+              'files it under the wrong Photo Coverage heading');
+      expect(status?.mealId, meal.single['id']);
+      final before = await dbB.query('photo_ingestions');
+      await daoB.importJson(payload);
+      expect(await dbB.query('photo_ingestions'), before,
+          reason: 'the state no longer waits for a later import');
+    });
+  }
+
   test('two photoless meals in the same minute stay distinct', () async {
     // Without a photo there is no stable anchor, so date+time+analysis is
     // the fallback identity — and a coffee is not a sandwich.

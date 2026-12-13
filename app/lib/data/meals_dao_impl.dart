@@ -450,20 +450,43 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       await _upsertLedger(_db, hash, status, mealId: mealId);
       return;
     }
-    // One conditional UPDATE: the check and the write cannot be split.
-    final updated = await _db.update(
-      'photo_ingestions',
-      {
-        'status': status.name,
-        'meal_id': mealId,
-        'last_seen_at': _clock().toIso8601String(),
-      },
-      where: _heldWhere,
-      whereArgs: [localChatId, hash, IngestionStatus.processing.name,
-          ownerStamp],
-    );
+    final updated =
+        await _settleHeld(_db, hash, status, ownerStamp, mealId: mealId);
     if (updated == 0) throw const ReservationLost();
   }
+
+  /// Settles the 'processing' row [stamp] still holds as [status], in ONE
+  /// conditional UPDATE (the check and the write cannot be split); the rows
+  /// written, 0 when the reservation is lost. A 'skipped' or 'failed'
+  /// verdict yields to a meal of the photo that is here by now: an import
+  /// that landed while the photo was analyzed brought the other phone's
+  /// meal, and the meal outranks the verdict, as importJson's repair and
+  /// the meals-table backstop of reservePhotoHash read it. Without this the
+  /// row stayed (failed or skipped, no meal) beside the meal on Today until
+  /// some later import (h1213 r3db-1 review).
+  Future<int> _settleHeld(DatabaseExecutor executor, String hash,
+      IngestionStatus status, String stamp, {int? mealId, DateTime? at}) {
+    final held = [localChatId, hash, IngestionStatus.processing.name, stamp];
+    final now = (at ?? _clock()).toIso8601String();
+    if (status != IngestionStatus.skipped && status != IngestionStatus.failed) {
+      return executor.update('photo_ingestions',
+          {'status': status.name, 'meal_id': mealId, 'last_seen_at': now},
+          where: _heldWhere, whereArgs: held);
+    }
+    return executor.rawUpdate(
+        'UPDATE photo_ingestions SET '
+        'status = CASE WHEN EXISTS ($_mealOfRow) THEN ? ELSE ? END, '
+        'meal_id = IFNULL(($_mealOfRow ORDER BY m.id LIMIT 1), ?), '
+        'last_seen_at = ? '
+        'WHERE $_heldWhere',
+        [IngestionStatus.saved.name, status.name, mealId, now, ...held]);
+  }
+
+  /// The meals of the photo_ingestions row being updated (same chat_id
+  /// and image_hash), for a correlated subquery.
+  static const String _mealOfRow = 'SELECT m.id FROM meals m '
+      'WHERE m.chat_id = photo_ingestions.chat_id '
+      'AND m.image_hash = photo_ingestions.image_hash';
 
   @override
   Future<bool> applyLeftoverVerdict(
@@ -834,25 +857,14 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       if (copy) {
         // Settled like any verdict, in this transaction: 'skipped', so no
         // engine checks the photo again; a deliberate add still reclaims
-        // it (Log as a separate meal).
+        // it (Log as a separate meal). A meal of the photo that an import
+        // brought meanwhile outranks it ([_settleHeld]).
         if (stamp == null) {
           await _upsertLedger(txn, hash, IngestionStatus.skipped);
         } else {
-          final updated = await txn.update(
-            'photo_ingestions',
-            {
-              'status': IngestionStatus.skipped.name,
-              'meal_id': null,
-              'last_seen_at': now.toIso8601String(),
-            },
-            where: _heldWhere,
-            whereArgs: [
-              localChatId,
-              hash,
-              IngestionStatus.processing.name,
-              stamp
-            ],
-          );
+          final updated =
+              await _settleHeld(txn, hash, IngestionStatus.skipped, stamp,
+                  at: now);
           if (updated == 0) throw const ReservationLost();
         }
       }
@@ -1266,8 +1278,12 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
       // verdict stayed beside the meal and Photo Coverage listed a photo
       // on Today as not food or failed (h1213 r3db-1). The meal outranks
       // the earlier verdict, as the meals-table backstop of
-      // reservePhotoHash already reads it. Only rows that have a meal
-      // here change; 'processing' and 'deleted' rows are never touched.
+      // reservePhotoHash already reads it. This runs at every import (a
+      // pictures-only file too) over EVERY such row with no meal link
+      // whose photo has a meal here, not only meals this file brought: a
+      // row an older build left so is repaired too. A verdict that lands
+      // after the import yields at its own write ([_settleHeld]).
+      // 'processing' and 'deleted' rows are never touched.
       await txn.rawUpdate(
           'UPDATE photo_ingestions SET status = ?, meal_id = ('
           'SELECT m.id FROM meals m '
