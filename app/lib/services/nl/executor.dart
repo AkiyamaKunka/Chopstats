@@ -454,6 +454,20 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (capture is Map) {
       sanitized['capture'] = Map<String, dynamic>.from(capture);
     }
+    // The leftover record (analysis.leftover: the leftover photo's md5,
+    // what the cut left, the meal before the cut) is the leftover flow's,
+    // never a model's: the chat model never sees it (buildMealsList leaves
+    // it out). So the stored record is carried over, as Edit meal's Save
+    // keeps it, and anything the model wrote there is dropped. Without it
+    // Photo Coverage offered the leftover photo as 'not food' to analyze
+    // again, and a second leftover photo cut from the remainder (hunt
+    // r2nlchat-1). leftoverBase's applied_total stamp decides whether the
+    // record's original still applies after this correction.
+    // finiteAnalysis is a deep copy that never throws: an imported row
+    // can hold 1e999, which jsonEncode refuses.
+    sanitized.remove('leftover');
+    final leftover = current['leftover'];
+    if (leftover is Map) sanitized['leftover'] = finiteAnalysis(leftover);
     // The restaurant assist's block (design R6a), likewise never shown to
     // the model: whatever the model wrote there, or as a `published` flag,
     // is dropped, and the stored block is kept as provenance — an applied

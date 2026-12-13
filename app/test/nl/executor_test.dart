@@ -3,14 +3,20 @@
 /// 2026-07-16 production crash-loop payloads.
 library;
 
-import 'package:calorie_tracker/core/coerce.dart' show formatClock, isoDate;
+import 'package:calorie_tracker/core/coerce.dart'
+    show finiteAnalysis, formatClock, isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart'
+    show applyLeftover, leftoverBase;
 import 'package:calorie_tracker/services/nl/executor.dart';
+import 'package:calorie_tracker/services/photo/coverage.dart'
+    show CoverageAuditor;
 import 'package:calorie_tracker/services/photo/glasses.dart'
     show isMetaGlassesAnalysis, metaGlassesDevice;
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
 import 'fakes.dart';
 
 const Map<String, dynamic> roastDuckAnalysis = {
@@ -459,6 +465,170 @@ void main() {
         },
       }, 'fix', await dao.recentMeals());
       expect(dao.byId(lunchId).analysis.containsKey('capture'), isFalse);
+    });
+
+    // The leftover record (analysis.leftover: the leftover photo's md5,
+    // what the cut left, and the meal before it) is the leftover flow's,
+    // never a model's: the chat model never sees it (buildMealsList leaves
+    // it out). Dropped, the leftover photo read as 'not food' in Photo
+    // Coverage, a second leftover photo cut from the remainder, and the
+    // guards that keep a lookup or Log again off an eaten-in-part meal
+    // stopped firing (hunt r2nlchat-1, r2leftovers-4).
+    group('a correction keeps the leftover record', () {
+      Map<String, dynamic> bowl() => {
+            'is_food': true,
+            'meal_description': '牛肉面',
+            'total_calories': 800,
+            'total_protein_g': 30,
+            'total_carbs_g': 100,
+            'total_fat_g': 20,
+            'food_items': [
+              {
+                'name': '牛肉面',
+                'estimated_calories': 800,
+                'protein_g': 30,
+                'carbs_g': 100,
+                'fat_g': 20,
+              },
+            ],
+          };
+      // Half of the bowl was left: the production cut, from photo h2.
+      Map<String, dynamic> cut(Map<String, dynamic> meal, double left,
+              {String md5 = 'h2'}) =>
+          applyLeftover(meal, {'leftover_fraction': left},
+                  leftoverPhotoMd5: md5,
+                  appliedAtIso: '2026-12-12T13:00:00.000')!
+              .adjusted;
+      // What a model answers from the one line the prompt shows of the
+      // meal ('牛肉面 (~400 kcal) — Items: 牛肉面').
+      Map<String, dynamic> fix(num kcal, {Map<String, dynamic>? leftover}) => {
+            'intent': 'correction',
+            'meal_index': 0,
+            'analysis': {
+              'is_food': true,
+              'meal_description': '红烧牛肉面',
+              'total_calories': kcal,
+              'total_protein_g': 20,
+              'food_items': [
+                {'name': '红烧牛肉面', 'estimated_calories': kcal},
+              ],
+              'leftover': ?leftover,
+            },
+          };
+      late int id;
+      late Map<String, dynamic> record;
+
+      setUp(() {
+        final deducted = cut(bowl(), 0.5);
+        expect(deducted['total_calories'], 400);
+        record = finiteAnalysis(deducted['leftover'] as Map);
+        id = dao.put(Meal(
+          id: 0,
+          date: '2026-12-12',
+          time: '12:00 PM',
+          timestamp: '2026-12-12T12:00:00.000',
+          source: 'app_watch',
+          imageHash: 'h1',
+          analysis: deducted,
+        ));
+        dao.ledger['h1'] = IngestionStatus.saved;
+        dao.ledger['h2'] = IngestionStatus.skipped; // the leftover photo
+      });
+
+      test('the stored record stays, and the correction lands', () async {
+        analyzer.next = fix(400);
+        final replies = await exec.handleText('那碗面其实是红烧牛肉面');
+        expect(replies.single.applied, isTrue, reason: replies.single.text);
+        expect(analyzer.lastPrompt, contains('牛肉面 (~400 kcal)'));
+        expect(analyzer.lastPrompt, isNot(contains('leftover_photo_md5')));
+        final stored = dao.byId(id).analysis;
+        expect(stored['meal_description'], '红烧牛肉面');
+        expect(stored['total_protein_g'], 20);
+        expect(stored['leftover'], record);
+      });
+
+      test("the model's own leftover key is never stored", () async {
+        final forged = {
+          'applied_total': 400,
+          'leftover_photo_md5': 'h9',
+          'original': {...bowl(), 'total_calories': 5000},
+        };
+        // On the deducted meal the stored record wins.
+        analyzer.next = fix(400, leftover: forged);
+        await exec.handleText('那碗面其实是红烧牛肉面');
+        expect(dao.byId(id).analysis['leftover'], record);
+        // A meal with none gets none.
+        final plain = dao.seed('白粥', 150, date: '2026-12-11');
+        final replies = await exec.executeParsed(fix(150, leftover: forged),
+            'fix', [dao.byId(plain)]);
+        expect(replies.single.applied, isTrue);
+        expect(dao.byId(plain).analysis.containsKey('leftover'), isFalse);
+      });
+
+      test('a second leftover photo still cuts from the whole bowl while '
+          'the total is the cut one; a new total is the newer truth',
+          () async {
+        analyzer.next = fix(400);
+        await exec.handleText('那碗面其实是红烧牛肉面');
+        var stored = dao.byId(id).analysis;
+        expect(leftoverBase(stored)['total_calories'], 800);
+        expect(cut(stored, 0.2, md5: 'h3')['total_calories'], 640);
+        // A fix to another total: the stamp no longer matches, so the
+        // corrected meal is what a later photo cuts from.
+        analyzer.next = fix(550);
+        await exec.handleText('那碗面其实有550千卡');
+        stored = dao.byId(id).analysis;
+        expect(stored['leftover'], record);
+        expect(leftoverBase(stored)['total_calories'], 550);
+      });
+
+      test('Photo Coverage still counts the leftover photo as deducted, '
+          'not "not food"', () async {
+        final auditor = CoverageAuditor(
+          library: FakePhotoLibrary()
+            ..assets = [
+              FakeAsset('a1', 'IMG_1.jpg', DateTime(2026, 12, 12, 12),
+                  bytesOf(1)),
+              FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 12, 12, 13),
+                  bytesOf(2)),
+            ],
+          dao: dao,
+          hasher: (bytes) async => 'h${bytes.first}',
+          clock: () => DateTime(2026, 12, 12, 20),
+        );
+        final before = await auditor.audit(lookbackDays: 2);
+        expect(before.leftoverApplied, 1);
+        expect(before.skippedNonFood, isEmpty);
+        analyzer.next = fix(400);
+        await exec.handleText('那碗面其实是红烧牛肉面');
+        final after = await auditor.audit(lookbackDays: 2);
+        expect(after.leftoverApplied, 1);
+        expect(after.skippedNonFood.map((i) => i.assetId), isEmpty);
+      });
+
+      test('the record is the row as it is now, not the prompt snapshot',
+          () async {
+        final snapshot = await dao.recentMeals(); // the prompt's view
+        // A second leftover photo is applied while the model call is out.
+        final again = cut(dao.byId(id).analysis, 0.25, md5: 'h3');
+        await dao.updateMealAnalysis(id, again);
+        await exec.executeParsed(fix(400), 'fix', snapshot);
+        final block = dao.byId(id).analysis['leftover'] as Map;
+        expect(block['leftover_photo_md5'], 'h3');
+      });
+
+      test('a record holding a number JSON cannot carry does not stop the '
+          'correction', () async {
+        // An imported row can hold 1e999, which decodes as Infinity.
+        ((dao.byId(id).analysis['leftover'] as Map)['original']
+            as Map)['total_fat_g'] = double.infinity;
+        analyzer.next = fix(400);
+        final replies = await exec.handleText('那碗面其实是红烧牛肉面');
+        expect(replies.single.applied, isTrue, reason: replies.single.text);
+        final block = dao.byId(id).analysis['leftover'] as Map;
+        expect((block['original'] as Map)['total_fat_g'], 0);
+        expect(block['leftover_photo_md5'], 'h2');
+      });
     });
 
     // Design R6a: a chat correction replaces the numbers a restaurant
