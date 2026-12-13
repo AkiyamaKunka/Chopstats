@@ -100,10 +100,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// meal stores for a meal saved with no description
   /// ([kStoredMealPlaceholder], 'Meal') is no name either: every screen
   /// shows that meal as 未命名的一餐 / Unnamed meal (format.mealDescription),
-  /// and the chat said 'Meal' (hunt 2026-12-12).
+  /// and the chat said 'Meal' (hunt 2026-12-12). Nor is a value that is not
+  /// text (a model's new_meal or correction JSON is stored as it came):
+  /// the cards and Edit meal read it as unnamed, and the chat printed it
+  /// raw, '42' or '[牛肉面]' (review, same hunt).
   static String? _namedDesc(dynamic d) {
-    if (d == null) return null;
-    final s = '$d'.trim();
+    if (d is! String) return null;
+    final s = d.trim();
     return s.isEmpty || s == kStoredMealPlaceholder ? null : s;
   }
 
@@ -468,16 +471,16 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     final newCal = safeNumber(sanitized['total_calories']);
     final oldDesc = _desc(old);
     // The name the meal's card shows after the write. The placeholder
-    // 'Meal' is stored as the model wrote it and every card reads it as
-    // unnamed, so the line says so; the old name would claim it was kept.
-    // A missing or blank name still shows the old one, as
-    // telegram_bot.py's get('meal_description', old_desc) does for a
-    // missing one.
+    // 'Meal' and a value that is not text are stored as the model wrote
+    // them and every card reads them as unnamed, so the line says so; the
+    // old name would claim it was kept. A missing, null or blank name
+    // still shows the old one, as telegram_bot.py's
+    // get('meal_description', old_desc) does for a missing one.
     final rawNew = sanitized['meal_description'];
     final newDesc = _namedDesc(rawNew) ??
-        (rawNew is String && rawNew.trim() == kStoredMealPlaceholder
-            ? _l.nlUnnamedMeal
-            : oldDesc);
+        (rawNew == null || (rawNew is String && rawNew.trim().isEmpty)
+            ? oldDesc
+            : _l.nlUnnamedMeal);
     final diff = newCal - oldCal;
     final diffStr = diff > 0 ? '+$diff' : '$diff';
     // Which day's row was rewritten. A correction has no confirmation step

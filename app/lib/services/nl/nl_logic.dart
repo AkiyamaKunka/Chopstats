@@ -179,8 +179,9 @@ String formatFoodResult(Map<String, dynamic> analysis, AppLocalizations l) {
         '${marks[1]}${l.nlMacroAmount(l.macroCarbsShort, '$c')}',
         '${marks[2]}${l.nlMacroAmount(l.macroFatShort, '$f')}',
       ].join(' | ');
-  // A blank name or the stored placeholder 'Meal' is no name, as in the
-  // delete and correction lines and on the meal's card.
+  // A blank name, the stored placeholder 'Meal' or a value that is not
+  // text is no name, as in the delete and correction lines and on the
+  // meal's card.
   final name = DefaultNlExecutor._namedDesc(analysis['meal_description']) ??
       l.nlUnnamedMeal;
   final lines = <String>['🍽️ $name\n'];

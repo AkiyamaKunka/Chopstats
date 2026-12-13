@@ -266,6 +266,93 @@ void main() {
         expect(text, contains('\n牛肉面 → 牛肉面\n'));
       }
     });
+
+    // Review: a stored meal_description that is not text (a model's
+    // new_meal or correction JSON is stored as it came) is no name on every
+    // card (format.mealDescription) and in Edit meal; the chat printed it
+    // raw ('42', '[牛肉面]') in the delete modal, its snackbar, the
+    // correction line and the added-meal card.
+    test('${l10n.localeName}: a description that is not text is $unnamed, '
+        'as on the cards', () async {
+      final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l10n);
+      final lunch = dao.seed('', 400, time: '12:30 PM', analysis: {
+        'is_food': true,
+        'meal_description': 42,
+        'total_calories': 400,
+      });
+      final dinner = dao.seed('', 250, time: '06:00 PM', analysis: {
+        'is_food': true,
+        'meal_description': ['牛肉面'],
+        'total_calories': 250,
+      });
+      final named = dao.seed('牛肉面', 500, time: '08:00 PM');
+      final snapshot = await dao.recentMeals();
+      expect([for (final m in snapshot) m.id], [lunch, dinner, named]);
+      for (final m in snapshot.take(2)) {
+        expect(mealDescription(m.analysis, fallback: l10n.nlUnnamedMeal),
+            unnamed, reason: 'what the meal card shows');
+      }
+
+      final renamed = (await e.executeParsed([
+        {
+          'intent': 'correction',
+          'meal_index': 0,
+          'analysis': {'is_food': true, 'total_calories': 600, 'meal_description': '面条'},
+        },
+      ], 'x', snapshot))
+          .single
+          .text;
+      expect(renamed, contains('\n$unnamed → 面条\n'));
+      final unnamedNow = <String>[];
+      for (final written in [
+        42,
+        ['面条'],
+        {'name': '面条'},
+        true,
+      ]) {
+        final text = (await e.executeParsed([
+          {
+            'intent': 'correction',
+            'meal_index': 2,
+            'analysis': {'is_food': true, 'total_calories': 500, 'meal_description': written},
+          },
+        ], 'x', snapshot))
+            .single
+            .text;
+        expect(text, contains('\n牛肉面 → $unnamed\n'),
+            reason: '$written is stored as is, and the card reads it unnamed');
+        expect(mealDescription(dao.updates.last.$2, fallback: l10n.nlUnnamedMeal),
+            unnamed);
+        unnamedNow.add(text);
+      }
+
+      final staged = (await e.executeParsed([
+        {'intent': 'delete', 'meal_indices': [0, 1]},
+      ], 'x', snapshot))
+          .single;
+      expect(staged.pendingDeleteIds, [lunch, dinner]);
+      expect(staged.pendingDeleteLabels, [lunchLabel, dinnerLabel]);
+      expect(staged.text, contains('\n• $lunchLabel\n• $dinnerLabel\n'));
+      final done = await e.confirmPendingDelete([lunch, dinner]);
+      expect(done, endsWith('\n• $lunchLabel\n• $dinnerLabel'));
+
+      final added = (await e.executeParsed([
+        {
+          'intent': 'new_meal',
+          'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': 42},
+        },
+      ], 'x', const []))
+          .single
+          .text;
+      expect(added, startsWith('${l10n.nlAddedManualMeal}\n\n🍽️ $unnamed\n'));
+
+      for (final text in [renamed, ...unnamedNow, staged.text, done, added]) {
+        expect(text, isNot(contains('42')));
+        expect(text, isNot(contains('[')));
+        expect(text, isNot(contains('{')));
+        expect(text, isNot(contains('true')));
+      }
+    });
   }
 
   test('invalid index, no food, type-first and AI-error lines are Chinese',
