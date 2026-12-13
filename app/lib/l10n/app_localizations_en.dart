@@ -4441,4 +4441,23 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagServerKeyNotChecked =>
       'The upload key could not be checked: no usable answer came from your server.';
+
+  @override
+  String get errServerCertificate =>
+      'Your server\'s https certificate could not be verified: it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong. The photo is kept and retried later.';
+
+  @override
+  String get errServerNotHttps =>
+      'No https answer came from your server: the address may lead to its http port, or a Wi-Fi sign-in page may be answering. The photo is kept and retried later.';
+
+  @override
+  String get reasonServerCertificate =>
+      'the server\'s https certificate could not be verified';
+
+  @override
+  String get reasonServerNotHttps => 'no https answer came from the server';
+
+  @override
+  String get reasonBadServerAddress =>
+      'the server address is not a valid web address';
 }

@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1053 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1058 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -343,8 +343,8 @@ When merging #22 after this PR:
   the Android meal-cards group lane, the Edit meal note lane, the
   background-scan robustness lane, Today's photo-scan row, the iPhone
   background runs lane, the duplicate photos lane, the Edit meal
-  linked numbers lane, the a11y lane, the settings lane and the h1212
-  flows lane
+  linked numbers lane, the a11y lane, the settings lane, the h1212
+  flows lane and the h1212 address lane
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -395,6 +395,11 @@ When merging #22 after this PR:
   `diagServerKeyNotChecked`), the h1212 flows lane's 2
   (`errProfileTooLong` and `autoScanPausedProfile`, a dietary profile
   too long for the own server said for a photo and as the scan's pause),
+  the h1212 address lane's 5 (`errServerCertificate`,
+  `errServerNotHttps`, `reasonServerCertificate` and
+  `reasonServerNotHttps`, the own server's failed handshake said for a
+  photo in full and as a short reason; `reasonBadServerAddress`, a saved
+  address no request can be built on as a short reason),
   none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, and the

@@ -6441,6 +6441,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The upload key could not be checked: no usable answer came from your server.'**
   String get diagServerKeyNotChecked;
+
+  /// A photo was not analyzed because the https certificate of the user's own server failed verification: it expired, it is not from an authority the phone trusts (a server's own local CA), it names another host, or the phone's date is wrong. Nothing was analyzed; the photo is kept and the automatic scan tries it again. Shown where errNetwork was shown for it before.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified: it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong. The photo is kept and retried later.'**
+  String get errServerCertificate;
+
+  /// A photo was not analyzed because what answered at the own server's https:// address does not speak https at all: the address leads to the server's plain http port (such as :5000), or a Wi-Fi sign-in page answered in plain text. Nothing was analyzed; the photo is kept and the automatic scan tries it again. Shown where errNetwork was shown for it before.
+  ///
+  /// In en, this message translates to:
+  /// **'No https answer came from your server: the address may lead to its http port, or a Wi-Fi sign-in page may be answering. The photo is kept and retried later.'**
+  String get errServerNotHttps;
+
+  /// Short reason inside parentheses, like reasonNetwork: the own server's https certificate failed verification (errServerCertificate), so the photo was not analyzed this time.
+  ///
+  /// In en, this message translates to:
+  /// **'the server\'s https certificate could not be verified'**
+  String get reasonServerCertificate;
+
+  /// Short reason inside parentheses, like reasonNetwork: what answered at the own server's https:// address does not speak https (errServerNotHttps: its http port, or a Wi-Fi sign-in page), so the photo was not analyzed this time.
+  ///
+  /// In en, this message translates to:
+  /// **'no https answer came from the server'**
+  String get reasonServerNotHttps;
+
+  /// Short reason inside parentheses, like reasonNoServerKey: the own server's address IS saved, but no request can be built on it (it does not parse, or carries a query or a fragment), or the server answered 404 there (errBadServerAddress). Must not say that the address is missing.
+  ///
+  /// In en, this message translates to:
+  /// **'the server address is not a valid web address'**
+  String get reasonBadServerAddress;
 }
 
 class _AppLocalizationsDelegate

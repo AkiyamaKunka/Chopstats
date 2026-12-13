@@ -3938,4 +3938,21 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagServerKeyNotChecked => '无法检查上传密钥：没有从你的服务器得到可用的回应。';
+
+  @override
+  String get errServerCertificate =>
+      '无法验证你的服务器的 https 证书：它可能已过期，或不是手机信任的机构签发的，也可能是手机的日期不对。照片已保留，稍后会自动重试。';
+
+  @override
+  String get errServerNotHttps =>
+      '你的服务器没有用 https 回应：地址可能指向了它的 http 端口，也可能是 Wi-Fi 登录页面在回应。照片已保留，稍后会自动重试。';
+
+  @override
+  String get reasonServerCertificate => '服务器的 https 证书无法验证';
+
+  @override
+  String get reasonServerNotHttps => '服务器没有用 https 回应';
+
+  @override
+  String get reasonBadServerAddress => '服务器地址不是有效的网址';
 }
