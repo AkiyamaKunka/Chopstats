@@ -199,21 +199,39 @@ const String kExportFormat = 'calorie_tracker_export';
 const int kExportVersion = 2;
 
 /// One row of an import file ([row], its own `id` already removed) with
-/// only the columns this schema has. [columns] holds the table's column
-/// names in lower case (PRAGMA table_info); SQLite matches column names
-/// without regard to case, so a key keeps its own spelling.
+/// only the columns this schema has, or null when the row does not fit
+/// and is skipped. [columns] holds the table's column names in lower case
+/// (PRAGMA table_info); SQLite matches column names without regard to
+/// case, so a key keeps its own spelling.
 ///
-/// A file from a newer app version carries the columns that version
-/// added, and SQLite refused the whole row for the one name it did not
-/// know: such a file imported nothing (2026-12-12). A row left without
-/// a column it needs is still refused at the insert (NOT NULL) and
-/// counted as skipped.
-Map<String, Object?> importableRow(
-        Map<String, Object?> row, Set<String> columns) =>
-    {
-      for (final e in row.entries)
-        if (columns.contains(e.key.toLowerCase())) e.key: e.value,
-    };
+/// - A file from a newer app version carries the columns that version
+///   added, and SQLite refused the whole row for the one name it did not
+///   know: such a file imported nothing (2026-12-12). A row left without
+///   a column it needs is still refused at the insert (NOT NULL) and
+///   counted as skipped.
+/// - A number that is not finite refuses the row: jsonDecode reads 1e999
+///   as Infinity, SQLite stored it, and jsonEncode then threw on the row
+///   in every export and iCloud Backup run (2026-12-12).
+Map<String, Object?>? importableRow(
+    Map<String, Object?> row, Set<String> columns) {
+  final kept = <String, Object?>{};
+  for (final MapEntry(:key, :value) in row.entries) {
+    if (!columns.contains(key.toLowerCase())) continue;
+    if (value is double && !value.isFinite) return null;
+    kept[key] = value;
+  }
+  return kept;
+}
+
+/// jsonEncode's toEncodable for the rows of an export or backup file: a
+/// number that is not finite is written as null. An import before
+/// 2026-12-12 could store a file's 1e999 as Infinity, and jsonEncode
+/// threw on it, so every export and iCloud Backup run failed. Anything
+/// else jsonEncode cannot write still throws.
+Object? exportEncodable(Object? value) {
+  if (value is num && !value.isFinite) return null;
+  throw JsonUnsupportedObjectError(value);
+}
 
 /// A parsed export: the per-table rows plus the stamp for the UI.
 class ParsedExport {

@@ -1128,7 +1128,8 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
     for (final table in kExportTables) {
       tables[table] = await _db.query(table);
     }
-    return jsonEncode(buildExportEnvelope(tables, _clock()));
+    return jsonEncode(buildExportEnvelope(tables, _clock()),
+        toEncodable: exportEncodable);
   }
 
   /// Above this many characters the envelope is decoded on a worker
@@ -1165,9 +1166,14 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           copy.remove('id');
           if (table == 'photo_ingestions') copy['meal_id'] = null;
           try {
-            // Only the columns this schema has: a file from a newer
-            // version still imports (kExportFormat).
+            // Only the columns this schema has, and only values it can
+            // export again (importableRow); a row that does not fit is
+            // skipped.
             final row = importableRow(copy, columns);
+            if (row == null) {
+              s++;
+              continue;
+            }
             if (await _importRowExists(txn, table, row)) {
               s++;
               continue;

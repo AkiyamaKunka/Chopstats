@@ -6,6 +6,8 @@
 /// shape — lives in meals_logic.dart and is verified here.
 library;
 
+import 'dart:convert';
+
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/data/meals_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -313,6 +315,45 @@ void main() {
               {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'},
               {'chat_id', 'date'}),
           {'chat_id': 1, 'Date': '2026-07-30'});
+    });
+
+    test('a number that is not finite refuses the row, unless its column '
+        'is left out anyway', () {
+      const columns = {'chat_id', 'weight_kg'};
+      for (final bad in [
+        double.infinity,
+        double.negativeInfinity,
+        double.nan,
+      ]) {
+        expect(importableRow({'chat_id': 1, 'weight_kg': bad}, columns),
+            isNull,
+            reason: '$bad');
+      }
+      expect(
+          importableRow({
+            'chat_id': 1,
+            'weight_kg': 72.4,
+            'added_later': double.infinity,
+          }, columns),
+          {'chat_id': 1, 'weight_kg': 72.4});
+    });
+  });
+
+  group('exportEncodable: what an export writes for a stored Infinity', () {
+    test('a number that is not finite is written as null', () {
+      final row = {
+        'a': double.infinity,
+        'b': double.negativeInfinity,
+        'c': 1.5,
+      };
+      expect(jsonEncode(row, toEncodable: exportEncodable),
+          '{"a":null,"b":null,"c":1.5}');
+    });
+
+    test('anything else jsonEncode cannot write still throws', () {
+      expect(
+          () => jsonEncode({'a': DateTime(2026)}, toEncodable: exportEncodable),
+          throwsA(isA<JsonUnsupportedObjectError>()));
     });
   });
 

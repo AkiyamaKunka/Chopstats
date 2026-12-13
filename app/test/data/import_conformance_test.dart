@@ -656,6 +656,60 @@ void main() {
     });
   });
 
+  group('a number too large to be finite (1e999)', () {
+    // jsonDecode reads a JSON number past ~1.8e308 as Infinity, and SQLite
+    // stored it: from then on jsonEncode threw on that row, so every export
+    // and every iCloud Backup run failed, and activities and the profile
+    // have no screen to delete the row from (2026-12-12). Written by hand:
+    // jsonEncode cannot write 1e999, a hand edit or another tool can.
+    String file(String tables) =>
+        '{"format":"$kExportFormat","version":2,"tables":{$tables}}';
+    const lunch = '"meals":[{"chat_id":1,"date":"2026-07-30",'
+        '"time":"01:00 PM","timestamp":"2026-07-30T13:00:00.000",'
+        '"source":"app_photo","image_hash":"good",'
+        r'"analysis":"{\"is_food\":true,\"total_calories\":300}"}]';
+
+    test('skips its row; the rest lands and the log still exports',
+        () async {
+      final summary = await daoB.importJson(file('$lunch,'
+          '"body_weight":['
+          '{"chat_id":1,"date":"2026-07-30","weight_kg":1e999,'
+          '"logged_at":"2026-07-30T08:00:00"},'
+          '{"chat_id":1,"date":"2026-07-31","weight_kg":72.1,'
+          '"logged_at":"2026-07-31T08:00:00"}],'
+          '"activities":[{"chat_id":1,"date":"2026-07-30",'
+          '"active_calories":-1e999,"logged_at":"2026-07-30T19:00:00"}],'
+          '"fitness_profile":[{"chat_id":1,"height_cm":1e999}]'));
+      expect(summary.added['meals'], 1);
+      expect(summary.added['body_weight'], 1);
+      expect(summary.skipped['body_weight'], 1);
+      expect(summary.added['activities'], 0);
+      expect(summary.skipped['activities'], 1);
+      expect(summary.added['fitness_profile'], 0);
+      expect(summary.skipped['fitness_profile'], 1);
+      final tables = parseExportEnvelope(await daoB.exportJson()).tables;
+      expect(tables['body_weight']!.single['weight_kg'], 72.1);
+      expect(tables['activities'], isEmpty);
+      expect(tables['fitness_profile'], isEmpty);
+    });
+
+    test('one an earlier import already stored is exported as null',
+        () async {
+      await dbB.insert('activities', {
+        'chat_id': localChatId,
+        'date': '2026-07-30',
+        'active_calories': double.infinity,
+        'logged_at': '2026-07-30T19:00:00',
+      });
+      await dbB.insert('fitness_profile',
+          {'chat_id': localChatId, 'height_cm': double.negativeInfinity});
+      final tables = parseExportEnvelope(await daoB.exportJson()).tables;
+      expect(tables['activities']!.single['active_calories'], isNull);
+      expect(tables['activities']!.single['date'], '2026-07-30');
+      expect(tables['fitness_profile']!.single['height_cm'], isNull);
+    });
+  });
+
   group('refusal', () {
     test('non-JSON, wrong format tag, and missing tables all throw',
         () async {
