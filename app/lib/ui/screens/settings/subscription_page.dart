@@ -543,9 +543,21 @@ class _SubscriptionProviderPageState
   /// makes it). Refused when the saved address is on another host than
   /// that one by now: the field is filled again. The page rebuilds so the
   /// line under the field follows.
+  ///
+  /// While the address field holds an edit it refused (not https://, or
+  /// one it refuses on its own line), the saved address is not the one the
+  /// field shows, and a key typed then is for the address in the field:
+  /// the store refuses it when that names another host than the saved
+  /// address's, so nothing typed for b.example is bound to a.example and
+  /// sent there (review of the settings lane). With no host saved yet, the
+  /// key is kept for the first address saved, as before.
   Future<void> _saveKey(String value) async {
+    final filledAt =
+        _serverUrlEdited && serverKeyHostOf(_keyFilledAt) != null
+            ? _serverUrlController.text.trim()
+            : _keyFilledAt;
     final saved = await widget.settings
-        .setServerKeyFromField(value, filledAt: _keyFilledAt);
+        .setServerKeyFromField(value, filledAt: filledAt);
     if (!mounted) return;
     setState(() {
       if (!saved) _syncKeyField();
