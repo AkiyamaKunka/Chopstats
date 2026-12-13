@@ -141,6 +141,7 @@ void main() {
             rowLabel(tester, name).replaceAll('\n', ' | '),
           more,
         ]));
+    expect(spoken.last, more);
     handle.dispose();
   });
 }
