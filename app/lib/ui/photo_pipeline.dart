@@ -727,7 +727,10 @@ class PhotoPipeline {
 
   /// When the automatic scan last told the user their key was rejected or
   /// their region blocked: a backlog of 40 photos against a revoked key is
-  /// ONE problem, not 40 stacked snackbars.
+  /// ONE problem, not 40 stacked snackbars. Said once per pause the latch
+  /// arms (a key re-entered and rejected again within the interval is a
+  /// new pause, h4 r4scan-2), and once per [rejectedKeyNoticeInterval]
+  /// where no latch holds the kind (tests, a refused arm).
   DateTime? _lastRejectedKeyNotice;
   static const rejectedKeyNoticeInterval = Duration(minutes: 10);
 
@@ -1635,16 +1638,27 @@ class PhotoPipeline {
   }
 
   /// Arms the latch for [kind] with the credentials [revision] read before
-  /// the analysis; whether it now holds [kind]. Never throws: no latch
-  /// (tests, the add flow's own instance) or a refused arm is false.
-  Future<bool> _armLatch(AnalysisErrorKind kind, int? revision) async {
+  /// the analysis: whether it now [holds] [kind], and whether this arm
+  /// began that pause ([began]: the latch held no [kind] before it; a
+  /// pause of another kind, or none, did). Never throws: no latch (tests,
+  /// the add flow's own instance) or a refused arm holds nothing.
+  Future<({bool holds, bool began})> _armLatch(
+      AnalysisErrorKind kind, int? revision) async {
+    const nothing = (holds: false, began: false);
     final gate = latch;
-    if (gate == null || revision == null) return false;
+    if (gate == null || revision == null) return nothing;
+    AnalysisErrorKind? before;
+    try {
+      before = gate.blockedKind();
+    } catch (_) {
+      // Unknown: an arm that holds is taken for a new pause.
+    }
     try {
       await gate.block(kind, revision);
-      return gate.blockedKind() == kind;
+      final holds = gate.blockedKind() == kind;
+      return (holds: holds, began: holds && before != kind);
     } catch (_) {
-      return false;
+      return nothing;
     }
   }
 
@@ -1668,11 +1682,12 @@ class PhotoPipeline {
     // catch-up; a latch that cannot hold the kind leaves the photo the
     // permanent verdict below, the one it always got.
     final latchFirst = errorKind == AnalysisErrorKind.profileTooLong;
-    final held =
-        latchFirst && !photo.deliberate && await _armLatch(errorKind, revision);
+    final firstArm = latchFirst && !photo.deliberate
+        ? await _armLatch(errorKind, revision)
+        : null;
     if (!photo.deliberate &&
         _refusesEveryPhoto(errorKind) &&
-        (!latchFirst || held)) {
+        (!latchFirst || firstArm!.holds)) {
       // A rejected key (or a region the provider does not serve) is
       // the USER's state, like a missing key: every photo of the
       // automatic scan would fail the same way. Burning each to
@@ -1680,17 +1695,19 @@ class PhotoPipeline {
       // reclaims) and stacked one snackbar per photo. Release instead —
       // fixing the key / VPN brings them all back — arm the latch so
       // the rest of this scan and later scans stop uploading, and say
-      // it once per [rejectedKeyNoticeInterval], since a retryable
-      // failure is otherwise never announced. The analyzer still calls
-      // the key non-retryable (probeKey/diagnostics read that);
-      // deliberate adds keep their own verdict below.
+      // so for each pause this arms (a new key rejected too, or another
+      // kind), else once per [rejectedKeyNoticeInterval], since a
+      // retryable failure is otherwise never announced. The analyzer
+      // still calls the key non-retryable (probeKey/diagnostics read
+      // that); deliberate adds keep their own verdict below.
       await dao.releasePhotoHash(hash, ownerStamp: stamp);
       final released = PhotoOutcome(PhotoOutcomeKind.failed, why,
           retryable: true, errorKind: errorKind, detail: why);
-      if (!latchFirst) await _armLatch(errorKind, revision);
+      final arm = firstArm ?? await _armLatch(errorKind, revision);
       final now = _clock();
       final last = _lastRejectedKeyNotice;
-      if (last == null ||
+      if (arm.began ||
+          last == null ||
           now.isBefore(last) ||
           now.difference(last) >= rejectedKeyNoticeInterval) {
         _lastRejectedKeyNotice = now;
