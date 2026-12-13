@@ -179,6 +179,38 @@ void main() {
       expect(await usual.offerFor(dao.byId(id)), isNull);
     });
 
+    // r171 C41: Use moved a missing total from 0 and a total far below its
+    // items past 0 (−250 written, "0 → −250 kcal" said).
+    test('the kcal it says are the total it wrote, for a missing total and '
+        'one far below the items too', () async {
+      seed([item('Fried rice', 450, p: 12, c: 60, f: 16,
+          user: mark([450, 12, 60, 16]))],
+          date: '2026-11-03', source: MealSource.appPhoto, corrected: true);
+      for (final (totals, said) in const [
+        (<String, Object?>{}, (700, 450)),
+        (<String, Object?>{'total_calories': 135}, (135, 0)),
+      ]) {
+        final id = seed([item('Fried rice', 700, p: 14, c: 90, f: 28)]);
+        final i = dao.meals.indexWhere((m) => m.id == id);
+        final m = dao.meals[i];
+        dao.meals[i] = Meal(
+            id: m.id,
+            date: m.date,
+            time: m.time,
+            timestamp: m.timestamp,
+            source: m.source,
+            analysis: {...m.analysis}
+              ..remove('total_calories')
+              ..addAll(totals));
+        final shown = (await usual.offerFor(dao.byId(id)))!;
+        final r = await usual.accept(id, shown: shown);
+        expect(r.status, UsualAcceptStatus.written, reason: '$totals');
+        expect((r.beforeKcal, r.afterKcal), said, reason: '$totals');
+        expect(dao.byId(id).analysis['total_calories'], said.$2,
+            reason: '$totals');
+      }
+    });
+
     test('nothing is written when the shown AI numbers changed', () async {
       final id = learnedAndPhoto();
       final shown = (await usual.offerFor(dao.byId(id)))!;
