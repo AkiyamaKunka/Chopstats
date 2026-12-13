@@ -5,6 +5,7 @@ import 'dart:convert' show base64Decode, jsonEncode;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:calorie_tracker/core/coerce.dart' show formatClock, isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/services/analyzer/normalize.dart'
     show normalizeForAnalysis;
@@ -1300,6 +1301,99 @@ void main() {
       expect(old.existsSync(), isFalse);
       await sub.cancel();
     });
+
+    String exifClock(DateTime t) {
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${t.year}:${two(t.month)}:${two(t.day)} '
+          '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+    }
+
+    /// A JPEG whose EXIF gives the camera's shutter time [shutter].
+    Uint8List jpegShotAt(DateTime shutter) {
+      final image = img.Image(width: 1, height: 1);
+      image.exif.exifIfd['DateTimeOriginal'] = exifClock(shutter);
+      return Uint8List.fromList(img.encodeJpg(image));
+    }
+
+    // A copy is written as it is shared (MainActivity), and one an engine
+    // stopped before reading is offered again at the next start, up to a
+    // day later. With no date of its own (WhatsApp's IMG-…-WA0003 and
+    // WeChat's mmexport… names carry no stamp, and those apps strip EXIF)
+    // it was dated when offered again: a 23:00 meal shared last night
+    // was logged at noon today, on the wrong day (h1212 share-2).
+    test('a copy with no date of its own is dated when it was shared; a '
+        'name stamp or an EXIF shutter time still dates it', () async {
+      // Shared at 23:00 the night before; the app opens again at noon.
+      copyAt('u1', 'IMG-20260716-WA0003.jpg', const Duration(hours: 13));
+      copyAt('u2', 'IMG_20260716_221500.jpg', const Duration(hours: 12));
+      File('$folder/u3/mmexport1752705000000.jpg')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(jpegShotAt(DateTime(2026, 7, 16, 22, 40)))
+        ..setLastModifiedSync(now.subtract(const Duration(hours: 11)));
+      // The launch share is no copy left over: dated as before.
+      final launch = copyAt('u4', 'IMG-20260717-WA0001.jpg', Duration.zero);
+      final source = FakeShareSource()..initial = [launch.path];
+      final got = <String, IntakePhoto>{};
+      final sub = android(source, []).photos().listen((p) {
+        got[p.fileName] = p;
+        p.onSettled!();
+      });
+      await until(() => got.length >= 4, 'four copies emitted');
+      expect(got['IMG-20260716-WA0003.jpg']!.capturedAt,
+          DateTime(2026, 7, 16, 23),
+          reason: 'no capture time: the meal is dated when it is offered '
+              'again, 13 hours late and on the next day');
+      expect(got['IMG_20260716_221500.jpg']!.capturedAt,
+          DateTime(2026, 7, 16, 22, 15),
+          reason: 'its name stamp, as before');
+      expect(got['mmexport1752705000000.jpg']!.capturedAt, isNull,
+          reason: 'the pipeline dates a photo with no capture time by its '
+              'EXIF shutter time (22:40), which a share time would hide');
+      expect(got['IMG-20260717-WA0001.jpg']!.capturedAt, isNull);
+      await sub.cancel();
+    });
+
+    // The same, as the app wires it: the meal is saved on the day it was
+    // shared. The pipeline dates by the wall clock, so this runs around
+    // the real now.
+    for (final withShutter in [false, true]) {
+      test('the meal of a copy left over is saved at the share time'
+          '${withShutter ? ', or at its EXIF shutter time' : ''}', () async {
+        final at = DateTime.now();
+        final sharedAt =
+            DateTime(at.year, at.month, at.day, at.hour, at.minute)
+                .subtract(const Duration(hours: 9));
+        final shutter = sharedAt.subtract(const Duration(hours: 1));
+        final plain = img.encodeJpg(img.Image(width: 1, height: 1));
+        File('$folder/u1/IMG-20260716-WA0003.jpg')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(withShutter ? jpegShotAt(shutter) : plain)
+          ..setLastModifiedSync(sharedAt);
+        final dao = FakeDao();
+        final pipeline = PhotoPipeline(
+            dao: dao,
+            analyzer: FakeAnalyzer()
+              ..nextPhotoOutcome = const AnalysisOutcome(
+                  analysis: {'is_food': true, 'total_calories': 700},
+                  isFood: true,
+                  wall: Duration.zero),
+            hasher: (b) async => 'h-${b.length}',
+            thumbnailer: (_) async => null);
+        final intake = ShareIntake(
+            source: FakeShareSource(),
+            library: FakePhotoLibrary(),
+            readBytes: (path) => File(path).readAsBytes(),
+            sharedFolder: () async => folder,
+            clock: DateTime.now);
+        pipeline.bindStream(SharedPhotoConsentGate(FakeSettings())
+            .gate(intake.photos(), deliveries: intake));
+        await until(() => dao.meals.isNotEmpty, 'the meal saved');
+        final when = withShutter ? shutter : sharedAt;
+        expect('${dao.meals.single.date} ${dao.meals.single.time}',
+            '${isoDate(when)} ${formatClock(when)}');
+        await pipeline.dispose();
+      });
+    }
 
     test('a copy written seconds ago is left to its own share', () async {
       final fresh = copyAt('u1', 'IMG_new.jpg', const Duration(seconds: 2));
