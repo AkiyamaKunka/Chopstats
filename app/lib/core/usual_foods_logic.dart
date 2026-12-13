@@ -1239,6 +1239,13 @@ final class UsualMeal {
   /// Show again clears these too.
   final Set<String> mergedHideIds;
 
+  /// What Hide stores and Show again clears: [hideId] and
+  /// [mergedHideIds]. A row hidden while an alias merged it then stays
+  /// hidden when the alias drops (its renames leave the 90 days, or a
+  /// second rename target appears) and its meals regroup under their own
+  /// keys.
+  Set<String> get hideIds => {hideId, ...mergedHideIds};
+
   /// Hidden by [choices]: its own hide id, or one of [mergedHideIds].
   bool hiddenIn(UsualChoicesView choices) =>
       choices.isHidden(hideId) || mergedHideIds.any(choices.isHidden);

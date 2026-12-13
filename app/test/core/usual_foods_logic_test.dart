@@ -1313,6 +1313,51 @@ void main() {
       expect(sheet.single.mergedHideIds, {row.hideId});
       // With no alias a row merges nothing.
       expect(row.mergedHideIds, isEmpty);
+      expect(row.hideIds, {row.hideId});
+    });
+
+    // Found by the 2026-12-12 hunt (r2usual-3): the other direction.
+    test('a meal hidden while an alias merged it stays hidden once the '
+        'alias lapses', () {
+      Meal renamed(int id, String date) => meal(
+          id,
+          [
+            mine('Overnight oats', [350, 12, 50, 14],
+                at: '${date}T14:00:00.000Z', aiName: 'Oatmeal')
+          ],
+          date: date,
+          source: MealSource.appPhoto,
+          corrected: true,
+          description: 'Overnight oats');
+      Meal oats(int id, String date) => meal(id, [item('Oatmeal', 300)],
+          date: date, description: 'Oatmeal with berries');
+      final meals = [
+        renamed(1, '2026-08-20'),
+        renamed(2, '2026-08-21'),
+        oats(3, '2026-10-20'),
+        oats(4, '2026-10-21'),
+      ];
+      final i1 = buildUsualIndex(meals, now: now);
+      expect(i1.aliases, {'oatmeal': 'oat overnight'});
+      final row = usualMealList(i1, now: now, choices: UsualChoicesView.empty)
+          .more
+          .single;
+      expect(row.title, 'Oatmeal with berries');
+      // What Hide stores: the row's id and the ids of the keys it merged.
+      expect(row.hideIds, {row.hideId, usualHideId('oatmeal')});
+      final hidden = UsualChoicesView(hidden: row.hideIds);
+      // Nov 20: the August renames are past the 90 days, the alias is
+      // gone, and the October meals are a row of their own key.
+      final later = DateTime(2026, 11, 20, 12, 30);
+      final i2 = buildUsualIndex(meals, now: later);
+      expect(i2.aliases, isEmpty);
+      final list = usualMealList(i2, now: later, choices: hidden);
+      expect(list.isEmpty, isTrue);
+      expect(list.hiddenCount, 1);
+      expect([
+        for (final m in usualHiddenMeals(i2, now: later, choices: hidden))
+          m.title
+      ], ['Oatmeal with berries']);
     });
 
     test('"Logged today at" comes from today\'s latest log', () {

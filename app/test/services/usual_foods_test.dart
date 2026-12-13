@@ -537,6 +537,75 @@ void main() {
       expect(await usual.hiddenMeals(), isEmpty);
     });
 
+    // Found by the 2026-12-12 hunt (r2usual-3): Hide stored only the
+    // merged row's id, so the meals came back under their own key once
+    // the alias lapsed.
+    group('a meal hidden while an alias merged it', () {
+      void renamed(String date, {String name = 'Overnight oats'}) => seed([
+            item(name, 350, p: 12, c: 50, f: 14, user: {
+              ...mark([350, 12, 50, 14], at: '${date}T13:00:00.000Z'),
+              'ai_name': 'Oatmeal',
+            })
+          ], date: date, source: MealSource.appPhoto, corrected: true,
+              desc: name);
+
+      /// September's renames confirm oatmeal -> overnight oats; October's
+      /// AI "Oatmeal" photos join that row. Hidden on Nov 15.
+      Future<UsualMeal> hiddenOnNov15() async {
+        renamed('2026-09-01');
+        renamed('2026-09-02');
+        for (final date in ['2026-10-20', '2026-10-21']) {
+          seed([item('Oatmeal', 300)], date: date,
+              desc: 'Oatmeal with berries');
+        }
+        clock = DateTime(2026, 11, 15, 12, 0);
+        final row = [...(await usual.frequentMeals()).more].single;
+        expect(row.key, 'oat overnight');
+        expect(row.title, 'Oatmeal with berries');
+        expect(row.mergedHideIds, {usualHideId('oatmeal')});
+        await usual.hide(row);
+        expect((await usual.frequentMeals()).isEmpty, isTrue);
+        return row;
+      }
+
+      test('stays hidden once the renames leave the 90 days, and Show '
+          'again shows it', () async {
+        await hiddenOnNov15();
+        clock = DateTime(2026, 12, 5, 12, 0);
+        expect((await usual.index()).aliases, isEmpty);
+        final list = await usual.frequentMeals();
+        expect((list.isEmpty, list.hiddenCount), (true, 1));
+        final sheet = await usual.hiddenMeals();
+        expect([for (final m in sheet) m.title], ['Oatmeal with berries']);
+        await usual.unhide(sheet.single);
+        final shown = await usual.frequentMeals();
+        expect([for (final m in [...shown.around, ...shown.more]) m.title],
+            ['Oatmeal with berries']);
+        expect(shown.hiddenCount, 0);
+      });
+
+      test('stays hidden when a second rename target drops the alias',
+          () async {
+        await hiddenOnNov15();
+        renamed('2026-11-16', name: 'Porridge');
+        renamed('2026-11-17', name: 'Porridge');
+        signal.value++;
+        clock = DateTime(2026, 11, 17, 12, 0);
+        expect((await usual.index()).aliases, isEmpty);
+        final list = await usual.frequentMeals();
+        expect([for (final m in [...list.around, ...list.more]) m.title],
+            ['Porridge']);
+      });
+
+      test('Undo of the hide clears every id it stored', () async {
+        final row = await hiddenOnNov15();
+        await usual.unhide(row);
+        expect(choices.view().hidden, isEmpty);
+        clock = DateTime(2026, 12, 5, 12, 0);
+        expect((await usual.frequentMeals()).hiddenCount, 0);
+      });
+    });
+
     // Found by the 2026-12-12 hunt (r2usual-2): once a rename aliased the
     // AI's name, a re-log read only the renamed food's older numbers.
     test('Today\'s offer and Log again agree: the owner\'s newer numbers for '
