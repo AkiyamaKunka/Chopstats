@@ -124,25 +124,42 @@ bool serverAddressNotJustOrigin(String url) {
       u.userInfo.isNotEmpty;
 }
 
-/// What a request to the user's own server reports when the server's https
-/// certificate fails verification (settings-5): it expired (a 160-hour IP
-/// certificate whose renewal failed, docs/SERVER_TLS.md route A), or it is
-/// not from an authority the phone trusts (Caddy's own local CA), or it
-/// names another host. Verification is never turned off; the failure is
-/// named, and no request waits it out in place, as a certificate does not
-/// verify a few seconds later. Until the app has a line of its own for it,
-/// it carries 'network or service', so classifyAnalysisError reads it as a
-/// network problem the photo is kept through, in the app's language.
-const String kServerCertificateMessage =
-    "Your server's https certificate could not be verified (network or "
-    'service issue): it may have expired, or not be from a trusted '
-    "authority. Check the server's https setup.";
+/// What a request to [host] reports when its https certificate fails
+/// verification (settings-5): it expired (a 160-hour IP certificate whose
+/// renewal failed, docs/SERVER_TLS.md route A), or it is not from an
+/// authority the phone trusts (Caddy's own local CA), or it names another
+/// host, or the phone's date is wrong. Verification is never turned off;
+/// the failure is named, and no request waits it out in place, as a
+/// certificate does not verify a few seconds later. It names [host], never
+/// "your server": Test AI provider's reachability probe goes through the
+/// same client for a provider's own address (ui/diagnostics.dart), where
+/// the user may have no server at all (review of the settings lane). Until
+/// the app has a line of its own for it, it carries 'network or service',
+/// so classifyAnalysisError reads it as a network problem the photo is
+/// kept through, in the app's language.
+String serverCertificateMessage(String host) =>
+    'The https certificate could not be verified for $host (network or '
+    'service issue): it may have expired or not be from an authority the '
+    "phone trusts, or the phone's date may be wrong.";
 
-/// Whether [message] is [kServerCertificateMessage], with or without the
+/// Whether [message] is a [serverCertificateMessage], with or without the
 /// system's own reason after it.
 bool isServerCertificateMessage(String? message) =>
     message != null &&
-    message.contains("https certificate could not be verified");
+    message.contains('https certificate could not be verified');
+
+/// What a request to [host] reports when what answers there does not speak
+/// TLS at all (dart:io names it BoringSSL's WRONG_VERSION_NUMBER): an
+/// https:// address on the server's plain http port (http://host:5000 given
+/// https:// alone), or a Wi-Fi sign-in page answering in plain text. Like a
+/// certificate, the same answer comes back a few seconds later, so no
+/// request waits it out in place (review of the settings lane); it carries
+/// 'network or service' for the same reason, and names no 'server
+/// address', which would read as a saved address nothing is sent to.
+String serverNotHttpsMessage(String host) =>
+    'No https answer came from $host (network or service issue): the '
+    "address may lead to the server's http port, or a Wi-Fi sign-in page "
+    'may be answering instead.';
 
 /// Connect Claude's failures (ServerAnalyzer.startClaudeAuth and
 /// completeClaudeAuth), in English like the analyzers' other lines. The

@@ -36,11 +36,12 @@
 /// an answer like any other: the callers already read it as a portal or
 /// proxy page, never as the server.
 ///
-/// A server certificate that fails verification is named
-/// ([ServerCertificateException]): dart:io's HandshakeException passes
-/// through package:http unwrapped, and the analyzer took it for a dropped
-/// connection, retried in place (settings-5). Verification itself is
-/// untouched.
+/// A handshake that fails the same way every time is named
+/// ([ServerHandshakeException]): a certificate that fails verification
+/// (settings-5), or an answer that is not TLS at all (an http port at an
+/// https:// address). dart:io's HandshakeException passes through
+/// package:http unwrapped, and the analyzer took each for a dropped
+/// connection, retried in place. Verification itself is untouched.
 library;
 
 import 'dart:io' show CertificateException, HandshakeException, TlsException;
@@ -49,10 +50,11 @@ import 'package:http/http.dart' as http;
 
 import '../core/server_transport.dart'
     show
-        kServerCertificateMessage,
         kServerKeyOtherHostMessage,
         kServerNeedsHttpsMessage,
-        serverAddressRefused;
+        serverAddressRefused,
+        serverCertificateMessage,
+        serverNotHttpsMessage;
 
 /// Raised instead of sending a request to an address the app sends
 /// nothing to. A ClientException, so every caller's transport handling
@@ -68,18 +70,25 @@ class ServerKeyOtherHostException extends http.ClientException {
       : super(kServerKeyOtherHostMessage, url);
 }
 
-/// Raised when the server's https certificate fails verification
-/// (expired, from an authority the phone does not trust, for another
-/// host). A ClientException, so every caller's transport handling still
-/// treats it as a request that could not be made; the analyzer reads it
-/// as one a retry in place cannot fix. [message] is
-/// [kServerCertificateMessage] with the system's reason after it.
-class ServerCertificateException extends http.ClientException {
-  ServerCertificateException(Uri url, TlsException cause)
-      : super(
-            '$kServerCertificateMessage '
-            '(${cause.osError?.message ?? cause.message})',
+/// Raised when the TLS handshake with the address fails in a way the same
+/// request 5 s later fails again: [ServerCertificateException] or
+/// [ServerNotHttpsException]. A ClientException, so every caller's
+/// transport handling still treats it as a request that could not be made;
+/// the analyzer reads it as one a retry in place cannot fix (the photo is
+/// kept for a later scan). [message] is the line for it with the system's
+/// own reason after it, on one line.
+abstract class ServerHandshakeException extends http.ClientException {
+  ServerHandshakeException(String line, Uri url, TlsException cause)
+      : super('$line (${(cause.osError?.message ?? cause.message).trim()})',
             url);
+}
+
+/// The address's https certificate fails verification (expired, from an
+/// authority the phone does not trust, for another host, or the phone's
+/// date is wrong): [serverCertificateMessage], which names the host asked.
+class ServerCertificateException extends ServerHandshakeException {
+  ServerCertificateException(Uri url, TlsException cause)
+      : super(serverCertificateMessage(url.host), url, cause);
 
   /// Whether [e] is a certificate that failed verification, as dart:io
   /// reports it: a CertificateException, or a HandshakeException whose
@@ -89,6 +98,23 @@ class ServerCertificateException extends http.ClientException {
       e is CertificateException ||
       (e is HandshakeException &&
           e.toString().contains('CERTIFICATE_VERIFY_FAILED'));
+}
+
+/// What answered at the address does not speak TLS at all: an http port
+/// at an https:// address, or a Wi-Fi sign-in page answering in plain
+/// text ([serverNotHttpsMessage], naming the host asked).
+class ServerNotHttpsException extends ServerHandshakeException {
+  ServerNotHttpsException(Uri url, TlsException cause)
+      : super(serverNotHttpsMessage(url.host), url, cause);
+
+  /// Whether [e] is such an answer, as dart:io reports it: a
+  /// HandshakeException whose reason is BoringSSL's WRONG_VERSION_NUMBER
+  /// (the first bytes back were not a TLS record, e.g. 'HTTP/1.1 400').
+  /// A handshake cut off ('Connection terminated during handshake') is
+  /// not: that may be the network, and a retry may get through.
+  static bool isNotTls(Object e) =>
+      e is HandshakeException &&
+      e.toString().contains('WRONG_VERSION_NUMBER');
 }
 
 class HttpsOnlyServerClient extends http.BaseClient {
@@ -133,6 +159,9 @@ class HttpsOnlyServerClient extends http.BaseClient {
     } on TlsException catch (e) {
       if (ServerCertificateException.isCertificateFailure(e)) {
         throw ServerCertificateException(request.url, e);
+      }
+      if (ServerNotHttpsException.isNotTls(e)) {
+        throw ServerNotHttpsException(request.url, e);
       }
       rethrow;
     }

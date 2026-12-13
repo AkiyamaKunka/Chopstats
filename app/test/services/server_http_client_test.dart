@@ -5,11 +5,18 @@
 // reaches the network, whatever method sends, and no redirect is ever
 // followed (dart:io copies X-API-Key onto the next hop).
 import 'dart:convert';
-import 'dart:io' show HandshakeException, OSError, TlsException;
+import 'dart:io'
+    show
+        HandshakeException,
+        InternetAddress,
+        OSError,
+        ServerSocket,
+        TlsException;
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/ai_consent.dart' show aiConsentRoute;
 import 'package:calorie_tracker/core/contracts.dart' show KeyProbeResult;
+import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart';
@@ -425,6 +432,113 @@ void main() {
       expect(probe.result, isNot(KeyProbeResult.rejected),
           reason: 'the key was never judged');
       expect(probe.message, contains('certificate'));
+    });
+
+    // Review of the settings lane: Test AI provider's reachability probe
+    // goes through this client for a provider's own address too
+    // (ui/diagnostics.dart), so a phone whose date is wrong read "Your
+    // server's https certificate … Check the server's https setup" for
+    // OpenAI's. The line names the host asked.
+    test('names the host asked, never "your server"', () async {
+      final notYet = _Throwing(() => const HandshakeException(
+          'Handshake error in client',
+          OSError('\n\tCERTIFICATE_VERIFY_FAILED: certificate is not yet '
+              'valid(handshake.cc:393)')));
+      await expectLater(
+          HttpsOnlyServerClient(notYet, keyFor: (_) => null)
+              .get(Uri.parse('https://api.openai.com/')),
+          throwsA(isA<ServerCertificateException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                  contains('api.openai.com'),
+                  contains('certificate is not yet valid'),
+                  isNot(contains('\n')),
+                  isNot(matches(
+                      RegExp('your server', caseSensitive: false)))))));
+      final message = serverCertificateMessage('203.0.113.7');
+      expect(isServerCertificateMessage(message), isTrue);
+      expect(message, contains('203.0.113.7'));
+      expect(message.toLowerCase(), isNot(contains('your server')));
+    });
+  });
+
+  // Review of the settings lane: an https:// address on the server's plain
+  // http port (http://host:5000 given https:// alone), or a Wi-Fi sign-in
+  // page answering in plain text, fails the handshake the same way every
+  // time: BoringSSL's WRONG_VERSION_NUMBER. Like a certificate (above), a
+  // retry 5 s later cannot fix it, and the analyzer made three handshakes
+  // with 15 s of sleeps per photo, every scan.
+  group('an answer that is not https', () {
+    HandshakeException plain() => const HandshakeException(
+        'Handshake error in client',
+        OSError('\n\tWRONG_VERSION_NUMBER(tls_record.cc:127)'));
+
+    test('is a ServerNotHttpsException naming the host', () async {
+      final inner = _Throwing(plain);
+      await expectLater(
+          HttpsOnlyServerClient(inner, keyFor: (_) => 'k')
+              .get(Uri.parse('https://203.0.113.7:5000/api/auth_check')),
+          throwsA(isA<ServerNotHttpsException>()
+              .having((e) => e.message, 'message',
+                  allOf(contains('203.0.113.7'), contains('https'),
+                      contains('WRONG_VERSION_NUMBER'),
+                      isNot(contains('\n'))))
+              .having((e) => e.uri.toString(), 'uri',
+                  'https://203.0.113.7:5000/api/auth_check')));
+      expect(inner.calls, 1);
+      // Read as network, in the app's language; never the address or key.
+      expect(classifyAnalysisError(serverNotHttpsMessage('h.example')),
+          AnalysisErrorKind.network);
+    });
+
+    test('on real sockets: what dart:io raises for an http listener at an '
+        'https:// address is recognised', () async {
+      // As Flask or Caddy's http listener does: a 400 to the TLS hello.
+      final listener =
+          await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      listener.listen((c) => c.listen((_) {
+            c.write('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n'
+                'Connection: close\r\n\r\n');
+            c.close();
+          }, onError: (_) {}));
+      addTearDown(listener.close);
+      final io = http.Client();
+      addTearDown(io.close);
+      final client = HttpsOnlyServerClient(io, keyFor: (_) => null);
+      await expectLater(
+          client.get(Uri.parse('https://127.0.0.1:${listener.port}/')),
+          throwsA(isA<ServerNotHttpsException>()));
+    });
+
+    test('a handshake cut off is passed on as it was', () async {
+      await expectLater(
+          HttpsOnlyServerClient(
+                  _Throwing(() => const HandshakeException(
+                      'Connection terminated during handshake')),
+                  keyFor: (_) => 'k')
+              .get(Uri.parse('https://203.0.113.7/')),
+          throwsA(isA<HandshakeException>()));
+    });
+
+    test('a photo is kept for a later scan, not retried in place, and the '
+        'key check is not called rejected', () async {
+      final s = await _server('https://203.0.113.7:5000');
+      final inner = _Throwing(plain);
+      final sleeps = <Duration>[];
+      final a = ServerAnalyzer(s,
+          client: inner,
+          normalizer: (b) async => b,
+          sleep: (d) async => sleeps.add(d));
+      final out = await a.analyzePhoto(Uint8List.fromList([1, 2, 3]));
+      expect(inner.calls, 1, reason: 'one handshake, not three');
+      expect(sleeps, isEmpty, reason: 'it answers the same 5 s later');
+      expect(out.retryable, isTrue, reason: 'kept: fixed at the address');
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.network);
+      expect(out.error, contains('https'));
+      final probe = await a.probeKey('upload-key');
+      expect(probe.result, isNot(KeyProbeResult.rejected),
+          reason: 'the key was never judged');
     });
   });
 }

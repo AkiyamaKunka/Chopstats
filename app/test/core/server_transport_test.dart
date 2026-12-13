@@ -134,15 +134,20 @@ void main() {
   // read as a network problem the photo is kept through (in the app's
   // language), never as the key or the address.
   test('the certificate line is recognised, and read as network', () {
-    expect(isServerCertificateMessage(kServerCertificateMessage), isTrue);
+    final line = serverCertificateMessage('203.0.113.7');
+    expect(isServerCertificateMessage(line), isTrue);
     expect(
         isServerCertificateMessage(
-            '$kServerCertificateMessage (CERTIFICATE_VERIFY_FAILED: '
-            'certificate has expired)'),
+            '$line (CERTIFICATE_VERIFY_FAILED: certificate has expired)'),
         isTrue);
     expect(isServerCertificateMessage('Could not reach the server.'), isFalse);
+    expect(isServerCertificateMessage(serverNotHttpsMessage('h.example')),
+        isFalse);
     expect(isServerCertificateMessage(null), isFalse);
-    expect(classifyAnalysisError(kServerCertificateMessage),
+    expect(classifyAnalysisError(line), AnalysisErrorKind.network);
+    expect(
+        classifyAnalysisError(
+            '$line (CERTIFICATE_VERIFY_FAILED: certificate has expired)'),
         AnalysisErrorKind.network);
   });
 
