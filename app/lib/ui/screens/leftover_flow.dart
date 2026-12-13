@@ -56,8 +56,20 @@ import '../widgets/grouped.dart';
 import '../widgets/states.dart';
 
 class LeftoverScreen extends StatefulWidget {
-  const LeftoverScreen({super.key, required this.services, this.systemPicker});
+  const LeftoverScreen(
+      {super.key,
+      required this.services,
+      this.systemPicker,
+      this.onChangedAfterClose});
   final UiServices services;
+
+  /// The reload of the screen below (openAddFlow's onChanged), for a
+  /// deduction that lands after the user went back: Back completes the
+  /// push at once, so the screen below reloaded then, before the write,
+  /// and went on showing the meal uncut. Called once the deduction has
+  /// landed on a screen that was left; nothing is shown. Null: nothing
+  /// to tell.
+  final Future<void> Function()? onChangedAfterClose;
 
   /// Android's system Photo Picker, as on AddPhotoScreen: without full
   /// photo access the photo step never asks for the library — it asks for
@@ -350,6 +362,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   Future<void> _confirmAndApply(Meal meal, String hash, LeftoverResult result,
       {required Map<String, dynamic> reply, required String appliedAt}) async {
     final services = widget.services;
+    final changedAfterClose = widget.onChangedAfterClose;
     // The watcher-collision check: did this leftover photo already become
     // a meal of its own?
     var claim = await _claimOf(hash, meal.id, reserve: false);
@@ -412,8 +425,12 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     }
     // Back during the write (the screen holds no pop): popped, it is left
     // as a disposed one is. Its pop would take the route below, Today
-    // (h1213 r3life-1).
-    if (!mounted || _popped) return;
+    // (h1213 r3life-1). That Back reloaded Today before the write landed:
+    // it is told again, and nothing is shown over it.
+    if (!mounted || _popped) {
+      if (changedAfterClose != null) await changedAfterClose();
+      return;
+    }
     // What the write did, re-based on the meal Save read: a later photo
     // of a meal already cut can put calories back or change nothing, and
     // was still called deducted (h1212 r2reports-1 review).
