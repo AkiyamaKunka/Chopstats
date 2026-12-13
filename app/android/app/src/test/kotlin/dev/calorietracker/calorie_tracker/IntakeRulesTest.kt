@@ -831,15 +831,86 @@ class IntakeRulesTest {
     }
 
     @Test
-    fun aNameThatWouldGrowPastTheLongestFileNameIsKept() {
+    fun aNameThatWouldGrowPastTheLongestFileNameIsCutToTakeItsTypesExtension() {
         val fits = "a".repeat(IntakeRules.MAX_NAME_BYTES - 4)
         assertEquals("$fits.jpg", copyName(fits))
-        val full = "a".repeat(IntakeRules.MAX_NAME_BYTES - 3)
-        assertEquals(full, copyName(full))
+        // Up to four bytes short of the longest file name: kept whole, it
+        // had no extension, and share intake refused it as a kind of file
+        // Chopstats can't read, where a longer one is cut to take its
+        // type's (h1212 share-5, review). It is cut the same way.
+        for (n in IntakeRules.MAX_NAME_BYTES - 3..IntakeRules.MAX_NAME_BYTES) {
+            assertEquals("$n", "$fits.jpg", copyName("a".repeat(n)))
+        }
+        assertEquals("$fits.jpg", copyName("a".repeat(IntakeRules.MAX_NAME_BYTES - 1) + "."))
         // Counted in bytes: each of these is three.
-        val wide = "\u98df".repeat((IntakeRules.MAX_NAME_BYTES - 3) / 3)
-        assertEquals(wide, copyName(wide))
+        assertEquals("\u98df".repeat(83) + ".jpg", copyName("\u98df".repeat(84)))
+        assertEquals("\u98df".repeat(83) + ".jpg", copyName("\u98df".repeat(85)))
+        // Every length gets the extension, and fits.
+        for (n in 240..270) {
+            val copy = copyName("a".repeat(n))
+            assertTrue("$n", copy.endsWith(".jpg") && bytes(copy) <= IntakeRules.MAX_NAME_BYTES)
+        }
         assertEquals(255, IntakeRules.MAX_NAME_BYTES)
+    }
+
+    // --- A copy's name fits in a file name (h1212 share-5). A provider may
+    // show a longer one (a cloud drive's caption of 85 or more Chinese
+    // characters), and no file of that name can be made: a normal JPEG
+    // was refused as unreadable, shared or picked.
+
+    private fun bytes(name: String) = name.toByteArray(Charsets.UTF_8).size
+
+    @Test
+    fun aNameThatFitsIsKept() {
+        for (name in listOf(
+            "IMG_1.jpg", "", "a".repeat(255), "\u98df".repeat(85),
+            "\u98df".repeat(83) + ".jpg", "\ud83c\udf5c".repeat(62) + ".jpg",
+        )) {
+            assertTrue(name, bytes(name) <= IntakeRules.MAX_NAME_BYTES)
+            assertEquals(name, IntakeRules.fittedName(name))
+        }
+    }
+
+    @Test
+    fun aLongerNameIsCutToFitKeepingItsStartAndItsExtension() {
+        // Its start, where a camera's stamp is, which share intake dates a
+        // copy by, and its extension, which share intake takes it by.
+        val caption = "IMG_20261211_193042 " + "\u98df".repeat(100) + ".jpg"
+        val cut = IntakeRules.fittedName(caption)
+        assertEquals("IMG_20261211_193042 " + "\u98df".repeat(77) + ".jpg", cut)
+        assertEquals(255, bytes(cut))
+        assertEquals("a".repeat(250) + ".jpeg", IntakeRules.fittedName("a".repeat(300) + ".jpeg"))
+        assertEquals("a".repeat(251) + ".JPG", IntakeRules.fittedName("a".repeat(256) + ".JPG"))
+        // Never inside a character: a noodle bowl is four bytes, two chars.
+        val bowls = IntakeRules.fittedName("\ud83c\udf5c".repeat(70) + ".png")
+        assertEquals("\ud83c\udf5c".repeat(62) + ".png", bowls)
+        assertEquals(bowls, String(bowls.toByteArray(Charsets.UTF_8), Charsets.UTF_8))
+        // No extension, or a part after the last dot that is none: the
+        // whole name is cut.
+        assertEquals("a".repeat(255), IntakeRules.fittedName("a".repeat(300)))
+        val dotted = IntakeRules.fittedName("Lunch." + "\u98df".repeat(100))
+        assertEquals("Lunch." + "\u98df".repeat(83), dotted)
+        assertEquals(
+            "a".repeat(250) + ".bbbb",
+            IntakeRules.fittedName("a".repeat(250) + "." + "b".repeat(20)),
+        )
+        for (name in listOf(caption, "\u98df".repeat(300), "\ud83c\udf5c".repeat(300), ".".repeat(300))) {
+            val fitted = IntakeRules.fittedName(name)
+            assertTrue(name, bytes(fitted) in 1..IntakeRules.MAX_NAME_BYTES)
+            assertTrue(name, name.startsWith(fitted.substringBeforeLast('.')))
+        }
+    }
+
+    @Test
+    fun aLongerNameWithNoExtensionIsCopiedUnderACutOneWithItsTypesExtension() {
+        // Kept as it was, it could not be made a file at all.
+        val caption = "\u98df".repeat(100)
+        assertEquals("\u98df".repeat(83) + ".jpg", copyName(caption))
+        assertEquals(253, bytes(copyName(caption)))
+        assertEquals("a".repeat(251) + ".png", copyName("a".repeat(300), "png"))
+        // One with an extension Android knows is fitted where it is copied
+        // (MainActivity.copyShare), not here.
+        assertEquals("a".repeat(300) + ".jpg", copyName("a".repeat(300) + ".jpg"))
     }
 
     // --- An image that was not copied (over the share cap, or a copy that
@@ -866,11 +937,13 @@ class IntakeRulesTest {
             // A photo Chopstats reads is still over 25 MB or unreadable
             // there: share intake names only a format it does not read.
             assertEquals("$reason/jpg", failedCopy(refusal, "IMG_1731500000000", "jpg"))
-            // No plain extension from its type, or a name that would grow
-            // too long: the reason alone, as before.
+            // No plain extension from its type: the reason alone, as
+            // before.
             assertEquals(reason, failedCopy(refusal, "IMG_1731500000000", null))
             assertEquals(reason, failedCopy(refusal, "IMG_1731500000000", "j/pg"))
-            assertEquals(reason, failedCopy(refusal, "a".repeat(IntakeRules.MAX_NAME_BYTES - 3), "dng"))
+            // A name too long to take it whole is cut to take it (h1212
+            // share-5, review).
+            assertEquals("$reason/dng", failedCopy(refusal, "a".repeat(IntakeRules.MAX_NAME_BYTES - 3), "dng"))
             // The provider's extension first, known to Android or not: a
             // CR3 shared as a JPEG (copied as IMG_0001.CR3.jpg) is still
             // named a CR3, and a JPEG shared as a DNG is still a JPEG.
@@ -1047,6 +1120,52 @@ class IntakeRulesTest {
         IntakeRules.clearPickFolders(root)
         IntakeRules.clearPickFolders(File(root, "missing"))
         assertTrue(root.isDirectory)
+    }
+
+    // --- A shared image reaches the share folder only whole: share intake
+    // (Dart) takes every file there as a whole photo, and an app stopped
+    // mid-copy left a cut-off one there under its final name (h1212
+    // share-3). MainActivity.copyShare writes it in a folder of its own
+    // outside, and moves that folder in once the copy is whole.
+
+    @Test
+    fun aWholeCopysFolderIsMovedIntoTheShareFolder() {
+        val cache = tmp.newFolder("cache")
+        val shares = File(cache, "shared_photos")
+        val staged = File(cache, "shared_staging/u1").apply { mkdirs() }
+        File(staged, "IMG_1.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        // The share folder is made when there is none yet.
+        assertFalse(shares.exists())
+        assertTrue(IntakeRules.moveIn(staged, File(shares, "u1")))
+        assertEquals(listOf<Byte>(1, 2, 3), File(shares, "u1/IMG_1.jpg").readBytes().toList())
+        assertFalse(staged.exists())
+        // And taken as it is when there is one.
+        val next = File(cache, "shared_staging/u2").apply { mkdirs() }
+        File(next, "IMG_2.jpg").writeBytes(byteArrayOf(4))
+        assertTrue(IntakeRules.moveIn(next, File(shares, "u2")))
+        assertEquals(setOf("u1", "u2"), shares.list()!!.toSet())
+        assertEquals(listOf("IMG_2.jpg"), File(shares, "u2").list()!!.toList())
+    }
+
+    @Test
+    fun aCopyIsNeverMovedOverAnotherOrWhereNoShareFolderCanBe() {
+        val cache = tmp.newFolder("cache")
+        val dir = File(cache, "shared_photos/u1").apply { mkdirs() }
+        val staged = File(cache, "shared_staging/u1").apply { mkdirs() }
+        File(staged, "IMG_2.jpg").writeBytes(byteArrayOf(2))
+        // A folder of that name already, empty or not.
+        assertFalse(IntakeRules.moveIn(staged, dir))
+        File(dir, "IMG_1.jpg").writeBytes(byteArrayOf(1))
+        assertFalse(IntakeRules.moveIn(staged, dir))
+        assertEquals(listOf("IMG_1.jpg"), dir.list()!!.toList())
+        assertTrue(File(staged, "IMG_2.jpg").isFile)
+        // A file where the share folder would be.
+        val blocked = File(cache, "blocked").apply { writeText("x") }
+        assertFalse(IntakeRules.moveIn(staged, File(blocked, "u1")))
+        assertTrue(File(staged, "IMG_2.jpg").isFile)
+        // Nothing to move.
+        assertFalse(IntakeRules.moveIn(File(cache, "shared_staging/missing"), File(cache, "shared_photos/u3")))
+        assertFalse(File(cache, "shared_photos/u3").exists())
     }
 
     // --- A create-document result.

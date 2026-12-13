@@ -16,16 +16,20 @@ import '../services/report/coach_summary.dart';
 import '../services/report/daily_summary.dart' show SummaryDayNaming;
 
 /// [appLanguage] is the persisted 'system' | 'en' | 'zh'.
-CoachStrings coachStringsFor(String appLanguage) {
+///
+/// [watcherEnabled]: Watch Camera Roll's switch (settings.watcherEnabled).
+/// With it off — the default setting — nothing logs on its own either
+/// (hunt 2026-12-12). A caller that leaves it out gets the build's
+/// wording alone.
+CoachStrings coachStringsFor(String appLanguage, {bool watcherEnabled = true}) {
   final l = localizationsFor(appLanguage);
+  final auto = _logsOnItsOwn(watcherEnabled);
   return CoachStrings(
     title: l.coachTitle,
     titleYesterday: l.coachTitleYesterday,
-    // The Play build logs nothing on its own (core/app_channel.dart): no
-    // "it lands here automatically" there.
-    empty: photoLibraryInBuild ? l.coachEmpty : l.coachEmptyPlay,
-    emptyYesterday:
-        photoLibraryInBuild ? l.coachEmptyYesterday : l.coachEmptyYesterdayPlay,
+    // No "it lands here automatically" where nothing logs on its own.
+    empty: auto ? l.coachEmpty : l.coachEmptyPlay,
+    emptyYesterday: auto ? l.coachEmptyYesterday : l.coachEmptyYesterdayPlay,
     underGoal: l.coachUnderGoal,
     underTypical: l.coachUnderTypical,
     partialGoal: l.coachPartialGoal,
@@ -41,15 +45,26 @@ CoachStrings coachStringsFor(String appLanguage) {
 
 /// Android's day-named card wording (SummaryDayNaming, daily_summary.dart)
 /// in [appLanguage]: 'Thu: 1,850 kcal' / '周四：1,850 千卡'.
-SummaryDayNaming summaryDayNamingFor(String appLanguage) {
+/// [watcherEnabled]: as [coachStringsFor]'s.
+SummaryDayNaming summaryDayNamingFor(String appLanguage,
+    {bool watcherEnabled = true}) {
   final l = localizationsFor(appLanguage);
   const keys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
   return SummaryDayNaming(
     dayName: (day) => l.coachWeekday(keys[day.weekday - 1]),
     title: l.coachTitleOnDay,
-    empty: photoLibraryInBuild ? l.coachEmptyOnDay : l.coachEmptyOnDayPlay,
+    empty: _logsOnItsOwn(watcherEnabled)
+        ? l.coachEmptyOnDay
+        : l.coachEmptyOnDayPlay,
   );
 }
+
+/// Whether a meal photo logs itself: the build reads the photo library
+/// (the Play build does not, core/app_channel.dart) and Watch Camera Roll
+/// is on. Where it does not, the empty-day line says how to log one (the
+/// coach*Play keys) instead of "it lands here automatically".
+bool _logsOnItsOwn(bool watcherEnabled) =>
+    photoLibraryInBuild && watcherEnabled;
 
 /// The daily summary's Android notification channel, name and
 /// description, in the app language — Android shows them in its own

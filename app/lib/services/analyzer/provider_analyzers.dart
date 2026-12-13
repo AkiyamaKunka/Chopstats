@@ -127,6 +127,11 @@ abstract class _HttpVisionAnalyzer
   /// generic path. Vendor 400s stay generic — their bodies are prose.
   String? rejectedMessage(String body) => null;
 
+  /// A 413 the provider EXPLAINS (the user's own server's
+  /// `{"error": "profile_too_large"}`): a terminal message naming what to
+  /// change, or null for the generic path.
+  String? tooLargeMessage(String body) => null;
+
   /// Whether this provider appends the reply-language directive to the
   /// prompt itself. ServerAnalyzer does not: it sends `lang` and the
   /// server appends the same directive (no doubled sentence).
@@ -344,6 +349,15 @@ abstract class _HttpVisionAnalyzer
             transient: false,
             verbatimMessage: true,
             modelError: true);
+      }
+    }
+    if (status == 413) {
+      final custom = tooLargeMessage(body);
+      if (custom != null) {
+        // Terminal as the bare 'HTTP 413' was — the same request is refused
+        // again — but the line now says what to shorten (r171 C22).
+        throw _ProviderException(custom,
+            transient: false, verbatimMessage: true);
       }
     }
     if (status >= 300 && status < 400) {

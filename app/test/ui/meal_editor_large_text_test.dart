@@ -73,7 +73,11 @@ Rect _global(RenderBox box) =>
 List<({Rect field, Rect label, String text})> _fields(WidgetTester tester) {
   final out = <({Rect field, Rect label, String text})>[];
   for (final e in find.byType(InputDecorator).evaluate()) {
-    final text = (e.widget as InputDecorator).decoration.labelText;
+    // An item row's number field draws its label as a Text with its own
+    // screen-reader name (C33), the very Text a labelText would be.
+    final decoration = (e.widget as InputDecorator).decoration;
+    final drawn = decoration.label;
+    final text = decoration.labelText ?? (drawn is Text ? drawn.data : null);
     if (text == null) continue;
     final label = find
         .descendant(

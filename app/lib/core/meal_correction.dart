@@ -55,7 +55,9 @@ const String kUserNotesKey = 'user_notes';
 /// At most this many notes are kept on a meal (the newest) and sent again.
 const int kUserNotesMax = 20;
 
-/// One food as the editor shows it.
+/// One food and its four numbers: as a note sends it (as the editor shows
+/// it, except a total none of the meal's foods holds, which goes as this
+/// food's share of it: [MealCorrectionInput]), or as an answer gives it.
 class MealCorrectionItem {
   const MealCorrectionItem({
     required this.name,
@@ -98,8 +100,12 @@ class MealCorrectionTotals {
 }
 
 /// What a note is sent with: the meal as the form shows it (filled rows
-/// only, in screen order; their position is their id) and the meal's
-/// earlier notes, oldest first, which the meal shown already includes.
+/// only, in screen order; their position is their id), except that a
+/// total none of the foods holds (for example a meal typed by hand in
+/// 1.8.0) goes as each food's share of it, so the foods add up to the
+/// totals and the answer keeps that total (ui/meal_edit_logic.dart
+/// MealDraft.correctionInput); and the meal's earlier notes, oldest
+/// first, which the meal shown already includes.
 class MealCorrectionInput {
   const MealCorrectionInput({
     required this.description,
@@ -551,7 +557,10 @@ class MealCorrectionDiff {
   /// Changed and renamed foods in form order, then added, then removed.
   final List<MealCorrectionLine> lines;
 
-  /// Foods the correction left as they were.
+  /// Foods the correction left as they were sent. A food sent as its share
+  /// of a total the foods lacked ([MealCorrectionInput]) counts here when
+  /// the answer leaves it: the form then shows that share, as it does
+  /// after Add item or Remove.
   final int unchangedCount;
   final String reason;
 }

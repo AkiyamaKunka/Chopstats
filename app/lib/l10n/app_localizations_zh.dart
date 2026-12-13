@@ -1872,9 +1872,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorItemLabel => '食物';
 
   @override
-  String get editorRemoveItemTooltip => '移除';
-
-  @override
   String editorItemShowMacros(String item) {
     return '显示「$item」的蛋白质、碳水和脂肪';
   }
@@ -3860,6 +3857,38 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get aiConsentUpdateLeadMealNote =>
       '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
+
+  @override
+  String editorRemoveItemNamed(String item) {
+    return '移除「$item」';
+  }
+
+  @override
+  String editorRemoveItemNth(int n) {
+    return '移除第 $n 项食物';
+  }
+
+  @override
+  String editorItemFieldNamed(String label, String field, String item) {
+    String _temp0 = intl.Intl.selectLogic(field, {
+      'calories': '热量',
+      'protein': '蛋白质',
+      'carbs': '碳水',
+      'other': '脂肪',
+    });
+    return '$label，「$item」的$_temp0';
+  }
+
+  @override
+  String editorItemFieldNth(String label, String field, int n) {
+    String _temp0 = intl.Intl.selectLogic(field, {
+      'calories': '热量',
+      'protein': '蛋白质',
+      'carbs': '碳水',
+      'other': '脂肪',
+    });
+    return '$label，第 $n 项食物的$_temp0';
+  }
 
   @override
   String get serverAddressInvalidField =>

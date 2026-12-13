@@ -99,6 +99,25 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     return null;
   }
 
+  /// The server refuses a dietary profile over its API_PROFILE_MAX_CHARS
+  /// (4000 by default) with 413 profile_too_large — before any CLI run,
+  /// and again for every photo until the profile is shortened. The bare
+  /// 'HTTP 413' named nothing to change (r171 C22). Any other 413 (a
+  /// proxy's size limit, image_too_large) keeps the generic path.
+  @override
+  String? tooLargeMessage(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['error'] == 'profile_too_large') {
+        return 'Your dietary profile is too long for your server: shorten '
+            'it in Settings › Dietary Profile, then retry the photo.';
+      }
+    } on FormatException {
+      // fall through
+    }
+    return null;
+  }
+
   /// The server runs a Claude CLI analysis (up to ~120 s, and up to ~240 s
   /// across its internal stream→file fallback) behind a synchronous Flask
   /// handler, so the 90 s API default would abandon work that is still

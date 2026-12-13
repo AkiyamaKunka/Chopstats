@@ -169,8 +169,11 @@ void _checkOffer(
     if (!kcalDiff) seen.macroOnly++;
     dk += o.mine.kcal - o.ai.kcal;
   }
-  expect(offer.beforeKcal, oNum(a['total_calories']));
-  expect(offer.afterKcal, (offer.beforeKcal + dk).round());
+  expect(
+    offer.beforeKcal,
+    oUseTotal(a, 'total_calories', 'estimated_calories'),
+  );
+  expect(offer.afterKcal, max<num>(0, (offer.beforeKcal + dk).round()));
   seen.offers++;
   seen.offeredItems += offer.items.length;
   if (offer.items.length > 1) seen.manyItems++;
@@ -283,8 +286,9 @@ void _checkUse(
     expect(sameBytes(applied[k], a[k]), isTrue, reason: k);
   }
   // "Totals after apply equal totals before plus the item deltas (kcal
-  // whole, macros to 0.1 g)"; an absent total with nothing to add stays
-  // absent.
+  // whole, macros to 0.1 g)", never below 0; a missing total (absent, or
+  // no number) moves from its items' sum (r171 C41), and with nothing to
+  // add stays as it is.
   for (var i = 0; i < 4; i++) {
     final k = _totalKeys[i];
     final raw = a[k];
@@ -294,7 +298,10 @@ void _checkUse(
       expect(sameBytes(applied[k], a[k]), isTrue, reason: k);
       continue;
     }
-    final want = (total ?? 0) + delta[i];
+    final want = max<num>(
+      0,
+      oUseTotal(a, k, _numberKeys[i]) + delta[i],
+    );
     expect(
       applied[k],
       i == 0 ? want.round() : (want * 10).round() / 10,

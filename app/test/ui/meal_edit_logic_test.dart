@@ -8,6 +8,7 @@ import 'package:calorie_tracker/core/leftover_logic.dart'
     show kLeftoverItemMacrosScaled;
 import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/core/usual_foods_logic.dart';
+import 'package:calorie_tracker/ui/format.dart' show kStoredMealPlaceholder;
 import 'package:calorie_tracker/ui/meal_edit_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -62,6 +63,52 @@ void main() {
       expect(v('３５０'), 350); // full-width
       expect(v('١٢٫٥'), 12.5); // Arabic decimal separator
       expect(v('١٢,٥'), 12.5);
+      // A Chinese IME in full-width mode types the point full-width too.
+      expect(v('３５．５'), 35.5);
+      expect(v('35．5'), 35.5);
+    });
+
+    // No test typed a 9 in any of these: one read as 0-8 only went unseen,
+    // and '٩٠' (90 kcal) would have been "not a number" (bug hunt
+    // 2026-12-12, mut-2).
+    test('every digit 0-9 of every numbering system the decimal pad types '
+        'reads as its value, and the next code point is no digit', () {
+      num? v(String s) =>
+          parseNumberField(s, label: 'x', max: maxMealCalories).value;
+      const zeros = {
+        'Arabic-Indic': 0x0660,
+        'Extended Arabic-Indic': 0x06F0,
+        'Devanagari': 0x0966,
+        'Bengali': 0x09E6,
+        'Gurmukhi': 0x0A66,
+        'Gujarati': 0x0AE6,
+        'Oriya': 0x0B66,
+        'Tamil': 0x0BE6,
+        'Telugu': 0x0C66,
+        'Kannada': 0x0CE6,
+        'Malayalam': 0x0D66,
+        'Thai': 0x0E50,
+        'Lao': 0x0ED0,
+        'Tibetan': 0x0F20,
+        'Myanmar': 0x1040,
+        'Khmer': 0x17E0,
+        'full-width': 0xFF10,
+      };
+      for (final MapEntry(key: script, value: zero) in zeros.entries) {
+        String typed(String ascii) => String.fromCharCodes(
+            [for (final c in ascii.codeUnits) zero + c - 0x30]);
+        for (var digit = 0; digit <= 9; digit++) {
+          expect(v(typed('$digit')), digit, reason: '$script $digit');
+        }
+        expect(v(typed('90')), 90, reason: script);
+        expect(v(typed('19')), 19, reason: script);
+        expect(
+            parseNumberField(String.fromCharCode(zero + 10),
+                    label: 'x', max: maxMealCalories)
+                .ok,
+            isFalse,
+            reason: '$script: the code point after its 9');
+      }
     });
 
     test('a comma that may be a thousands separator stays an error', () {
@@ -70,6 +117,15 @@ void main() {
         expect(p.ok, isFalse, reason: '$s must never be read as a decimal');
         expect(p.error, contains('number'));
       }
+    });
+
+    // Only a comma followed by exactly three digits may be a thousands
+    // separator (bug hunt 2026-12-12, mut-8).
+    test('a comma followed by four or more digits is a decimal comma', () {
+      num? v(String s) =>
+          parseNumberField(s, label: 'x', max: maxMealCalories).value;
+      expect(v('1,2345'), 1.2345);
+      expect(v('0,1234'), 0.1234);
     });
 
     test('a decimal comma is saved as the number it reads as', () {
@@ -127,6 +183,43 @@ void main() {
       expect(draft.items, isEmpty);
       expect(draft.description, '');
     });
+
+    // Save stores 'Meal' for a meal with no description, the word every
+    // other screen reads as unnamed (ui/format.dart kStoredMealPlaceholder:
+    // 未命名的一餐 / Unnamed meal). Loaded again, the editor's field showed
+    // the English word, also in the Chinese UI, and a note went with it as
+    // the meal's name (bug hunt 2026-12-12, link-2).
+    test('a meal Save stored with no description loads with none, a note '
+        'goes with none, and a save keeps it as stored', () {
+      final at = DateTime.utc(2026, 12, 12, 19, 5);
+      final saved = (MealDraft.blank(DateTime(2026, 12, 12, 12))
+            ..calories = '300')
+          .toAnalysis(now: at);
+      expect(saved['meal_description'], kStoredMealPlaceholder);
+      final d = MealDraft.fromMeal(mealWith(saved));
+      expect(d.description, '');
+      expect(d.correctionInput().description, '');
+      expect(d.toAnalysis(now: at)['meal_description'], kStoredMealPlaceholder);
+      // A note that names it holds while the name stays; the field cleared
+      // again, the meal is unnamed as before and the note is not kept.
+      final named = d.withCorrection(
+          const MealCorrectionProposal(description: '番茄炒蛋'),
+          step: 1);
+      bool holds() =>
+          named.holdsNote(1, descBefore: d.correctionInput().description);
+      expect(holds(), isTrue);
+      named.description = '';
+      expect(holds(), isFalse);
+      expect(
+          MealDraft.fromMeal(mealWith({'meal_description': ' Meal '}))
+              .description,
+          '');
+      // A name with the word in it is a name.
+      expect(
+          MealDraft.fromMeal(mealWith({'meal_description': 'Meal deal'}))
+              .description,
+          'Meal deal');
+    });
   });
 
   group('validate', () {
@@ -162,6 +255,24 @@ void main() {
       }
       expect((good()..dateIso = '2024-02-29').validate(), isEmpty,
           reason: 'a real leap day must be accepted');
+    });
+
+    // A note's answer may leave exactly 40 foods (kMealNoteMaxFoods), and
+    // Save must take the form it filled; only 41 is refused. Pinned at 41
+    // only, ">=" would have refused 40 (bug hunt 2026-12-12, mut-6).
+    test('exactly maxItemsPerMeal foods save; one more does not', () {
+      expect(maxItemsPerMeal, kMealNoteMaxFoods);
+      MealDraft foods(int n) => good()
+        ..items = [
+          for (var i = 0; i < n; i++)
+            MealItemDraft(name: 'Food $i', calories: '10'),
+        ];
+      expect(foods(maxItemsPerMeal).validate(), isEmpty);
+      expect(foods(maxItemsPerMeal + 1).validate(),
+          ['Too many items (max $maxItemsPerMeal).']);
+      // A blank row is no food.
+      expect((foods(maxItemsPerMeal)..items.add(MealItemDraft())).validate(),
+          isEmpty);
     });
 
     test('blank item rows are ignored, filled ones are validated', () {
@@ -1232,6 +1343,29 @@ void main() {
             d.holdsNote(5, totalsBefore: ['650', '32', '70', '26']),
             isTrue);
       });
+
+      // How the form is compared with what it was before the note: the old
+      // description typed back with a space around it is the old one, and a
+      // total a few hundredths of a gram off is not (bug hunt 2026-12-12,
+      // mut-7: neither was pinned).
+      test('the old description typed back with spaces; a total 0.04 g off',
+          () {
+        final d = MealDraft.fromMeal(mealWith({
+          'is_food': true,
+          'meal_description': 'Coffee and a pastry',
+          'total_calories': 420,
+          'total_protein_g': 8,
+          'total_carbs_g': 50,
+          'total_fat_g': 20,
+        }));
+        d.description = ' Coffee and a pastry ';
+        expect(d.holdsNote(5, descBefore: 'Coffee and a pastry'), isFalse);
+        const before = ['420', '8', '50', '20'];
+        d.protein = '8.04';
+        expect(d.holdsNote(5, totalsBefore: before), isTrue);
+        d.protein = '8.0';
+        expect(d.holdsNote(5, totalsBefore: before), isFalse);
+      });
     });
 
     test('toAnalysis writes the notes only when given them', () {
@@ -1319,6 +1453,192 @@ void main() {
       final toast =
           (typed.toAnalysis(now: at)['food_items'] as List).single as Map;
       expect((toast['user'] as Map)['at'], '2026-11-20T08:00:00.000Z');
+    });
+  });
+
+  // A meal whose totals hold a number none of its foods holds: typed by
+  // hand in 1.8.0 (each food's kcal, the meal's protein, carbs and fat), or
+  // a provider that gives each food's calories only. A note's answer makes
+  // the totals the rows' sums, so such a total is shared between the rows
+  // first, as Remove shares it (meal_link_logic.dart shareLacking), and the
+  // note goes with the shares: the AI sees foods that add up to the totals.
+  // Before, "also had a coke" set the meal's protein and fat to 0, and a
+  // slice of toast added to 500 kcal of soup and bread saved 80 kcal (bug
+  // hunt 2026-12-12, link-1).
+  group('a note over foods that lack a total', () {
+    final at = DateTime.utc(2026, 12, 12, 19, 5);
+    // Stored with keys of its own and a mark from an earlier save (350 kcal
+    // and nothing else then).
+    Map<String, dynamic> chicken() => {
+          'name': 'Chicken',
+          'estimated_calories': 350,
+          'brand': "Nando's",
+          'qty': 2,
+          'user': {
+            'set': true,
+            'at': '2026-12-01T12:00:00.000Z',
+            'n': [350, 0, 0, 0],
+            'qty': 2,
+          },
+        };
+    Map<String, dynamic> rice() =>
+        {'name': 'Rice', 'estimated_calories': 250, 'note': 'x'};
+    // 600 / 40 / 70 / 20 over two foods with their calories only.
+    MealDraft plate() => MealDraft.fromMeal(mealWith({
+          'is_food': true,
+          'meal_description': 'Chicken and rice',
+          'total_calories': 600,
+          'total_protein_g': 40,
+          'total_carbs_g': 70,
+          'total_fat_g': 20,
+          'food_items': [chicken(), rice()],
+        }));
+    // Two foods with their names only, under 500 / 20 / 30 / 10.
+    MealDraft soupAndBread() => MealDraft.fromMeal(mealWith({
+          'is_food': true,
+          'meal_description': 'Soup and bread',
+          'total_calories': 500,
+          'total_protein_g': 20,
+          'total_carbs_g': 30,
+          'total_fat_g': 10,
+          'food_items': [
+            {'name': 'Soup'},
+            {'name': 'Bread'},
+          ],
+        }));
+    const coke = MealCorrectionProposal(added: [
+      MealCorrectionItem(
+          name: 'Coke', calories: 140, protein: 0, carbs: 39, fat: 0),
+    ]);
+    const halfRice = MealCorrectionProposal(changed: {
+      1: MealCorrectionItem(
+          name: 'Rice (half)',
+          calories: 125,
+          protein: 8.4,
+          carbs: 14.6,
+          fat: 4.2),
+    });
+    List<String> totals(MealDraft d) => [d.calories, d.protein, d.carbs, d.fat];
+    List<Object?> savedTotals(Map<String, dynamic> a) => [
+          a['total_calories'],
+          a['total_protein_g'],
+          a['total_carbs_g'],
+          a['total_fat_g'],
+        ];
+    List<List<String>> rows(MealDraft d) => [
+          for (final it in d.items)
+            [it.name, it.calories, it.protein, it.carbs, it.fat]
+        ];
+    // The shares Remove writes (meal_editor_link_test): protein, carbs and
+    // fat in proportion to the foods' calories, to 0.1 g, adding up.
+    const sharedPlate = [
+      ['Chicken', '350', '23.3', '40.8', '11.7'],
+      ['Rice', '250', '16.7', '29.2', '8.3'],
+    ];
+
+    test('the note goes with each food holding its share; the form is not '
+        'touched', () {
+      final d = plate();
+      final input = d.correctionInput();
+      expect([for (final i in input.items) [i.name, ...i.numbers]], [
+        ['Chicken', 350, 23.3, 40.8, 11.7],
+        ['Rice', 250, 16.7, 29.2, 8.3],
+      ]);
+      expect(input.totals.numbers, [600, 40, 70, 20]);
+      expect(rows(d), [
+        ['Chicken', '350', '', '', ''],
+        ['Rice', '250', '', '', ''],
+      ]);
+      expect(d.items.map((i) => i.shared), [null, null]);
+      expect(totals(d), ['600', '40', '70', '20']);
+    });
+
+    test('a food added: the totals the foods lacked stay', () {
+      final after = plate().withCorrection(coke, step: 1);
+      expect(totals(after), ['740', '40', '109', '20']);
+      expect(rows(after), [
+        ...sharedPlate,
+        ['Coke', '140', '0', '39', '0'],
+      ]);
+    });
+
+    test('a food removed takes its share with it, as Remove does', () {
+      final after = plate()
+          .withCorrection(const MealCorrectionProposal(removed: {1}), step: 1);
+      expect(totals(after), ['350', '23.3', '40.8', '11.7']);
+      expect(rows(after), [sharedPlate.first]);
+    });
+
+    test("a food changed is the AI's; the other keeps its share", () {
+      final after = plate().withCorrection(halfRice, step: 1);
+      expect(totals(after), ['475', '31.7', '55.4', '15.9']);
+      expect(rows(after), [
+        sharedPlate.first,
+        ['Rice (half)', '125', '8.4', '14.6', '4.2'],
+      ]);
+    });
+
+    test('a number the answer leaves out is the share that was sent', () {
+      final d = plate();
+      final reply = parseMealCorrectionReply({
+        'status': 'corrected',
+        'changed': [
+          {'id': 1, 'name': 'Rice (half)', 'estimated_calories': 125},
+        ],
+      }, d.correctionInput());
+      final after = d.withCorrection((reply as MealCorrected).proposal, step: 1);
+      expect(rows(after).last, ['Rice (half)', '125', '16.7', '29.2', '8.3']);
+      expect(totals(after), ['475', '40', '70', '20']);
+    });
+
+    test('foods with their names only, a slice of toast added: 580 kcal, '
+        'not 80', () {
+      final d = soupAndBread();
+      expect([for (final i in d.correctionInput().items) i.numbers], [
+        [250, 10, 15, 5],
+        [250, 10, 15, 5],
+      ]);
+      final after = d.withCorrection(
+          const MealCorrectionProposal(added: [
+            MealCorrectionItem(
+                name: 'Toast', calories: 80, protein: 3, carbs: 15, fat: 1),
+          ]),
+          step: 1);
+      expect(totals(after), ['580', '23', '45', '11']);
+      expect(savedTotals(after.toAnalysis(now: at)), [580, 23, 45, 11]);
+    });
+
+    test('Save: a row that only took its share is stored as it was, with the '
+        'share: every key, its mark as it was, and no mark for the share', () {
+      final after = plate().withCorrection(coke, step: 1);
+      expect(after.items.map((i) => i.holdsShareOnly), [true, true, false]);
+      final out = after.toAnalysis(now: at);
+      expect(savedTotals(out), [740, 40, 109, 20]);
+      expect(out['food_items'], [
+        {...chicken(), 'protein_g': 23.3, 'carbs_g': 40.8, 'fat_g': 11.7},
+        {...rice(), 'protein_g': 16.7, 'carbs_g': 29.2, 'fat_g': 8.3},
+        {
+          'name': 'Coke',
+          'estimated_calories': 140,
+          'protein_g': 0,
+          'carbs_g': 39,
+          'fat_g': 0,
+        },
+      ]);
+    });
+
+    test('a row the note changed remembers what the form showed before it: '
+        'typed back to that, the note is no longer held', () {
+      final after = plate().withCorrection(halfRice, step: 1);
+      expect(after.items[1].noteBefore[1], ('Rice', '250', '', '', ''));
+      expect(after.holdsNote(1), isTrue);
+      after.items[1]
+        ..name = 'Rice'
+        ..calories = '250'
+        ..protein = ''
+        ..carbs = ''
+        ..fat = '';
+      expect(after.holdsNote(1), isFalse);
     });
   });
 }

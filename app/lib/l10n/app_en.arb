@@ -1584,7 +1584,6 @@
   },
   "editorAdd": "Add",
   "editorItemLabel": "Item",
-  "editorRemoveItemTooltip": "Remove item",
   "editorItemShowMacros": "Show protein, carbs and fat for {item}",
   "@editorItemShowMacros": {
     "description": "Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.",
@@ -4416,6 +4415,54 @@
   "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.",
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
+  },
+  "editorRemoveItemNamed": "Remove {item}",
+  "@editorRemoveItemNamed": {
+    "description": "Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.",
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "editorRemoveItemNth": "Remove item {n}",
+  "@editorRemoveItemNth": {
+    "description": "editorRemoveItemNamed for a row with no name yet. {n} is the row's position on screen, from 1, as in editorItemShowMacrosNth.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "editorItemFieldNamed": "{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}",
+  "@editorItemFieldNamed": {
+    "description": "Edit meal, a number field of an item row: what a screen reader calls it (never drawn). {label} is the field's visible label (editorItemKcalLabel, or macroProteinShort / macroCarbsShort / macroFatShort with ' g'), kept first because Voice Control users say what they see. Then which number it is, {field} being calories, protein, carbs or fat (fat is the select's other case), and for which item, by its name as the form shows it. With no name yet, editorItemFieldNth.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "field": {
+        "type": "String"
+      },
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "editorItemFieldNth": "{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for item {n}",
+  "@editorItemFieldNth": {
+    "description": "editorItemFieldNamed for a row with no name yet. {n} is the row's position on screen, from 1.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "field": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "serverAddressInvalidField": "Enter just the server's address, like https://your.server, with nothing after it such as /api",
   "@serverAddressInvalidField": {
