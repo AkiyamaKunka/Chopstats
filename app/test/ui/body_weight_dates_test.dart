@@ -125,6 +125,29 @@ void main() {
     });
 
     testWidgets(
+        "a five-digit year ('20026-11-05') is not a calendar day of the card: "
+        'it sorts first as text but is a day 18,000 years on', (tester) async {
+      // DateTime.parse takes 4- to 6-digit years and isoDate prints them
+      // back, so the round trip alone let it through: it was the chart's
+      // start label, as stored, and its first point.
+      await pump(tester, weights: {
+        '20026-11-05': 95.0,
+        '2026-10-24': 72.0,
+        '2026-10-26': 71.5,
+      });
+      expect(tester.takeException(), isNull);
+      expect(text(tester, 'bodyWeightHeadline'), '71.5');
+      expect(chip(tester), '▼ 0.5 kg');
+      expect(chipSince(tester), 'since Oct 24');
+      final painter = chart(tester);
+      expect([for (final e in painter.entries) e.date],
+          ['2026-10-24', '2026-10-26']);
+      expect(painter.startLabel, 'Oct 24');
+      expect(painter.endLabel, 'Oct 26');
+      expect(find.byKey(const Key('bodyDay20026-11-05')), findsOneWidget);
+    });
+
+    testWidgets(
         'no calendar day at all: the measurements card sits where it does '
         'with no weigh-ins', (tester) async {
       const waist = BodyMeasurements('2026-11-10', waistCm: 84);

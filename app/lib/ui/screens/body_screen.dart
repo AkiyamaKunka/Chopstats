@@ -253,7 +253,7 @@ class BodyScreenState extends State<BodyScreen> {
     // The weight card reads weigh-ins on calendar days only (C17). With
     // none it is not drawn, and the measurements card takes its place; a
     // weigh-in stored under other date text keeps its History row.
-    final hasWeightCard = _weights.any(_onCalendarDay);
+    final hasWeightCard = _weights.any((w) => _onCalendarDay(w.date));
     final now = _now;
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -563,15 +563,20 @@ class _BodySheetHostState extends State<_BodySheetHost> {
 /// 72.4 where the page prints 72.3.
 double _asPrinted(double v) => double.parse(v.toStringAsFixed(1));
 
-/// Whether [w] is dated a calendar day in isoDate's own form: the weight
-/// chart's rule (WeightTrendPainter._dayNumber), so the card reads the
-/// weigh-ins its chart draws (C17). An import stores any date text. The
-/// parse must round-trip: DateTime takes '20261105' and rolls '2026-11-00'
-/// over to Oct 31, and '2026-11-1' does not parse at all.
-bool _onCalendarDay(WeightEntry w) {
-  final d = DateTime.tryParse('${w.date}T00:00:00Z');
-  return d != null && isoDate(d) == w.date;
+/// Whether [date] is a calendar day in isoDate's own form, with a
+/// four-digit year: the cards read what the weight chart draws (C17). An
+/// import stores any date text. The parse must round-trip: DateTime takes
+/// '20261105' and rolls '2026-11-00' over to Oct 31, and '2026-11-1' does
+/// not parse at all. The shape comes first because DateTime also takes 5-
+/// and 6-digit years and isoDate prints them back: '20026-11-05' sorts
+/// before '2026-10-24' as text, and the cards' first and last are by text.
+bool _onCalendarDay(String date) {
+  if (!_isoDayShape.hasMatch(date)) return false;
+  final d = DateTime.tryParse('${date}T00:00:00Z');
+  return d != null && isoDate(d) == date;
 }
+
+final _isoDayShape = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
 class _WeightCard extends StatelessWidget {
   const _WeightCard(
@@ -590,7 +595,8 @@ class _WeightCard extends StatelessWidget {
     // text) was the headline and its date, the chip's earlier weigh-in, a
     // chart date label beside a chart that skips it, or a second point
     // whose chart box drew nothing. It keeps its History row.
-    final weights = this.weights.where(_onCalendarDay).toList();
+    final weights =
+        this.weights.where((w) => _onCalendarDay(w.date)).toList();
     if (weights.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final colors = context.colors;
