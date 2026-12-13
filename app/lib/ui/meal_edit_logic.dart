@@ -997,7 +997,7 @@ class MealDraft {
     num field(String raw, num max) =>
         parseNumberField(raw, label: 'x', max: max).value ?? 0;
     final desc = description.trim();
-    out['meal_description'] = desc.isEmpty ? 'Meal' : desc;
+    out['meal_description'] = desc.isEmpty ? _storedNoDescription : desc;
     out['total_calories'] = field(calories, maxMealCalories);
     out['total_protein_g'] = field(protein, maxMacroGrams);
     out['total_carbs_g'] = field(carbs, maxMacroGrams);
@@ -1042,11 +1042,21 @@ bool _sameNumbers(List<String> a, List<String> b) {
   return true;
 }
 
-/// Description without the display fallback (the editor shows an empty field
-/// rather than the literal word "Meal" for an unset description).
+/// What [MealDraft.toAnalysis] stores for a meal with no description: the
+/// word every other screen reads as unnamed (ui/format.dart
+/// kStoredMealPlaceholder, 未命名的一餐 / Unnamed meal).
+const String _storedNoDescription = 'Meal';
+
+/// Description without the display fallback: the editor shows an empty
+/// field rather than the literal word "Meal", for an unset description and
+/// for the word a save stores for one ([_storedNoDescription]), which the
+/// field showed in English in the Chinese UI and a note sent as the meal's
+/// name. An empty field saves it again.
 String mealDescriptionRaw(Map<String, dynamic> analysis) {
   final d = analysis['meal_description'];
-  return d is String ? d.trim() : '';
+  if (d is! String) return '';
+  final t = d.trim();
+  return t == _storedNoDescription ? '' : t;
 }
 
 /// True only for a calendar date that actually exists. DateTime.parse is NOT

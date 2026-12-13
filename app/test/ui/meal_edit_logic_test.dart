@@ -8,6 +8,7 @@ import 'package:calorie_tracker/core/leftover_logic.dart'
     show kLeftoverItemMacrosScaled;
 import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/core/usual_foods_logic.dart';
+import 'package:calorie_tracker/ui/format.dart' show kStoredMealPlaceholder;
 import 'package:calorie_tracker/ui/meal_edit_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -126,6 +127,43 @@ void main() {
       expect(draft.protein, '');
       expect(draft.items, isEmpty);
       expect(draft.description, '');
+    });
+
+    // Save stores 'Meal' for a meal with no description, the word every
+    // other screen reads as unnamed (ui/format.dart kStoredMealPlaceholder:
+    // 未命名的一餐 / Unnamed meal). Loaded again, the editor's field showed
+    // the English word, also in the Chinese UI, and a note went with it as
+    // the meal's name (bug hunt 2026-12-12, link-2).
+    test('a meal Save stored with no description loads with none, a note '
+        'goes with none, and a save keeps it as stored', () {
+      final at = DateTime.utc(2026, 12, 12, 19, 5);
+      final saved = (MealDraft.blank(DateTime(2026, 12, 12, 12))
+            ..calories = '300')
+          .toAnalysis(now: at);
+      expect(saved['meal_description'], kStoredMealPlaceholder);
+      final d = MealDraft.fromMeal(mealWith(saved));
+      expect(d.description, '');
+      expect(d.correctionInput().description, '');
+      expect(d.toAnalysis(now: at)['meal_description'], kStoredMealPlaceholder);
+      // A note that names it holds while the name stays; the field cleared
+      // again, the meal is unnamed as before and the note is not kept.
+      final named = d.withCorrection(
+          const MealCorrectionProposal(description: '番茄炒蛋'),
+          step: 1);
+      bool holds() =>
+          named.holdsNote(1, descBefore: d.correctionInput().description);
+      expect(holds(), isTrue);
+      named.description = '';
+      expect(holds(), isFalse);
+      expect(
+          MealDraft.fromMeal(mealWith({'meal_description': ' Meal '}))
+              .description,
+          '');
+      // A name with the word in it is a name.
+      expect(
+          MealDraft.fromMeal(mealWith({'meal_description': 'Meal deal'}))
+              .description,
+          'Meal deal');
     });
   });
 
