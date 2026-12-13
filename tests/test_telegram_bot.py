@@ -5532,13 +5532,22 @@ def test_photo_fanout_concurrency_is_capped(monkeypatch):
         # (all 10 unbounded, the cap's 3 bounded), and the fan-out is done
         # when each has entered the analyzer. Waiting for all 10 to enter
         # sat out the whole deadline whenever the cap held (2026-12-12).
-        _wait_until(lambda: state["entered"] == len(spawned),
-                    deadline_seconds=3.0)
-        peak = state["peak"]
+        settled = _wait_until(
+            lambda: bool(spawned) and state["entered"] == len(spawned),
+            deadline_seconds=10.0)
+        peak, entered = state["peak"], state["entered"]
     finally:
         gate.set()
         for t in spawned:
             t.join(timeout=10)
+    # The wait counts on the rig seeing each worker start. A worker
+    # started any other way leaves [spawned] empty, and the wait would be
+    # over at once, before enough photos are in flight to show that the
+    # cap is gone (review, 2026-12-12).
+    assert spawned, "no photo worker was started through telegram_bot.threading"
+    assert settled, (
+        f"only {entered} of the {len(spawned)} photos let in reached the "
+        f"analyzer")
     assert not any(t.is_alive() for t in spawned)
     assert peak <= 4, (
         f"{peak} photo analyses were in flight at once, each pinning its full "
