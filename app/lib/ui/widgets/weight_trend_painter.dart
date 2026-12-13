@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart';
 import '../units.dart';
 
@@ -32,7 +33,8 @@ class WeightTrendPainter extends CustomPainter {
     this.imperial = false,
   });
 
-  final List<WeightEntry> entries; // ascending by date
+  /// Ascending by date. A date that is not a calendar day is not charted.
+  final List<WeightEntry> entries;
   final Color line;
   final Color axis;
 
@@ -89,7 +91,20 @@ class WeightTrendPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (entries.length < 2) return;
+    // Only calendar days are charted (C17). Body passes every stored
+    // weigh-in, and an import stores any date text: a hand-edited
+    // '2026-11-1' threw here on every paint, and '2026-11-00' rolled over
+    // to Oct 31 and was drawn there. Such a row keeps its place in Body's
+    // list; the chart skips it, value and all.
+    final charted = <WeightEntry>[];
+    final days = <int>[];
+    for (final e in entries) {
+      final day = _dayNumber(e.date);
+      if (day == null) continue;
+      charted.add(e);
+      days.add(day);
+    }
+    if (charted.length < 2) return;
     final band = labelBand(labelStyle, textScaler);
     final hasDates = startLabel != null || endLabel != null;
     // Inset by a dot's reach so the end dots are not cut by the box.
@@ -98,10 +113,9 @@ class WeightTrendPainter extends CustomPainter {
         band + 1, size.height - band - (hasDates ? band : 0));
     final plot = Rect.fromLTRB(reach, band, size.width - reach, plotBottom);
 
-    final days = [for (final e in entries) _dayNumber(e.date)];
     final minDay = days.first, maxDay = days.last;
     final span = math.max(1, maxDay - minDay);
-    final values = [for (final e in entries) e.kg];
+    final values = [for (final e in charted) e.kg];
     var minV = values.reduce(math.min), maxV = values.reduce(math.max);
     // Half-kilo floor on the domain: a flat week must read flat, not as
     // dramatic swings across a 0.1 kg range.
@@ -123,7 +137,7 @@ class WeightTrendPainter extends CustomPainter {
         Paint()..color = axis..strokeWidth = 1);
 
     final path = Path()..moveTo(at(0).dx, at(0).dy);
-    for (var i = 1; i < entries.length; i++) {
+    for (var i = 1; i < charted.length; i++) {
       path.lineTo(at(i).dx, at(i).dy);
     }
     canvas.drawPath(
@@ -136,7 +150,7 @@ class WeightTrendPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round);
     final ring = dotRing == null ? null : (Paint()..color = dotRing!);
     final dot = Paint()..color = line;
-    for (var i = 0; i < entries.length; i++) {
+    for (var i = 0; i < charted.length; i++) {
       if (ring != null) canvas.drawCircle(at(i), reach, ring);
       canvas.drawCircle(at(i), _dotRadius, dot);
     }
@@ -194,10 +208,16 @@ class WeightTrendPainter extends CustomPainter {
     }
   }
 
-  /// Days since epoch for YYYY-MM-DD (UTC — only differences matter).
-  static int _dayNumber(String date) =>
-      DateTime.parse('${date}T00:00:00Z').millisecondsSinceEpoch ~/
-      Duration.millisecondsPerDay;
+  /// Days since epoch for YYYY-MM-DD (UTC — only differences matter), or
+  /// null for a date that is not a calendar day in isoDate's own form:
+  /// the parse must round-trip, as History's onCalendar does, because
+  /// DateTime rolls '2026-11-00' over to Oct 31 and takes '20261105'.
+  /// Exact ISO text also sorts by day, so the DAO's ascending order holds.
+  static int? _dayNumber(String date) {
+    final d = DateTime.tryParse('${date}T00:00:00Z');
+    if (d == null || isoDate(d) != date) return null;
+    return d.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+  }
 
   /// Compares the DATA, not its size (B11): editing an older weigh-in
   /// keeps the count and the last point, and the chart kept the old line
