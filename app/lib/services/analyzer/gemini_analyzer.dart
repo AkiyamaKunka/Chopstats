@@ -279,7 +279,10 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
     if (resp.statusCode != 200) {
       throw GeminiException('HTTP ${resp.statusCode}: ${resp.body}');
     }
-    if (_settings.quotaPauseUntil != null) {
+    // The stored end, however far out: quotaPauseUntil hides one armed
+    // under a clock set ahead (r3time3-3), which left on disk came back as
+    // a pause in the last hours before its end.
+    if (_settings.hasStoredQuotaPause) {
       await _settings.setQuotaPauseUntil(null); // spec §3.3 pause-clear rule
     }
     return resp.body;

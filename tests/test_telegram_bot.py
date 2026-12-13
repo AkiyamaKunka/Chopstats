@@ -6588,3 +6588,45 @@ def test_gemini_fallback_still_runs_when_a_client_exists(monkeypatch):
     monkeypatch.setattr(tb, "_record_gemini_health", lambda *a, **kw: None)
     out = tb.analyze_food_photo_with_retries(object(), b"jpegbytes")
     assert out == {"is_food": True}
+
+
+def _store_quota_pause(monkeypatch, tmp_path, until: datetime):
+    health_path = tmp_path / "service_health.json"
+    health_path.write_text(json.dumps({
+        "gemini": {
+            "quota_pause_until": until.isoformat(timespec="seconds"),
+            "quota_pause_reason": "daily free-tier quota exhausted",
+        }
+    }))
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", health_path)
+    return health_path
+
+
+def test_quota_pause_armed_under_a_clock_set_ahead_is_no_pause(monkeypatch, tmp_path):
+    """The app's twin (h1213 r3time3-3): a pause end further out than the
+    cooldown it was armed for (+ minutes of slack) was written while the
+    clock read ahead, and held Gemini off until the clock caught up."""
+    cooldown = timedelta(seconds=telegram_bot.GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS)
+    health_path = _store_quota_pause(
+        monkeypatch, tmp_path, datetime.now() + timedelta(days=30) + cooldown)
+
+    assert telegram_bot._gemini_quota_pause() is None
+    assert telegram_bot._gemini_quota_pause_summary() == ""
+    gemini = json.loads(health_path.read_text())["gemini"]
+    assert "paused" not in telegram_bot._gemini_health_label_from(gemini)
+    # Kept for the next success to clear (_record_gemini_health pops it).
+    assert gemini["quota_pause_until"]
+
+
+@pytest.mark.parametrize("past_cooldown, paused", [
+    (timedelta(minutes=4), True),
+    (timedelta(minutes=6), False),
+])
+def test_quota_pause_cap_has_minutes_of_slack(monkeypatch, tmp_path, past_cooldown, paused):
+    cooldown = timedelta(seconds=telegram_bot.GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS)
+    health_path = _store_quota_pause(
+        monkeypatch, tmp_path, datetime.now() + cooldown + past_cooldown)
+
+    assert (telegram_bot._gemini_quota_pause() is not None) is paused
+    gemini = json.loads(health_path.read_text())["gemini"]
+    assert ("paused" in telegram_bot._gemini_health_label_from(gemini)) is paused
