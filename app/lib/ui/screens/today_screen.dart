@@ -539,6 +539,32 @@ class TodayScreenState extends State<TodayScreen>
     }
     final footnote = theme.textTheme.bodySmall
         ?.copyWith(color: colors.secondaryLabel);
+    // MFP's transparent arithmetic — and it RECONCILES: typical + burn
+    // frame the arc, eaten IS the ring's centre number. With no
+    // typical day yet there is nothing to reconcile, and an Eaten row
+    // would only repeat the centre ('0 kcal today' / 'Eaten 0').
+    final rows = [
+      if (typical != null) ...[
+        ArithmeticRow(
+            label: l.rowTypical,
+            value: '~${formatKcal(typical)}',
+            dot: colors.tertiaryLabel),
+        if (burn > 0)
+          ArithmeticRow(
+              label: l.rowBurn,
+              value: '+${formatKcal(burn)}',
+              dot: scheme.tertiary),
+        // The eaten row is the EMPHASIZED one: it is what the ring's
+        // center restates. No remaining row — the owner tracks intake,
+        // not a countdown (2026-08-06).
+        ArithmeticRow(
+            key: const Key('arithmeticResultRow'),
+            label: l.rowEaten,
+            value: formatKcal(totals.cal.round()),
+            dot: colors.accent,
+            emphasized: true),
+      ],
+    ];
     // The ring's centre is the ONE hero number (U15): the eaten total used
     // to be printed three times (centre, a 'N kcal' title, the Eaten row).
     // The title line is now the meal count; the Eaten row stays as the
@@ -550,30 +576,9 @@ class TodayScreenState extends State<TodayScreen>
         Text(l.mealsToday(totals.meals),
             key: const Key('todayMealCount'),
             style: theme.textTheme.titleMedium?.copyWith(color: colors.label)),
-        // MFP's transparent arithmetic — and it RECONCILES: typical + burn
-        // frame the arc, eaten IS the ring's centre number. With no
-        // typical day yet there is nothing to reconcile, and an Eaten row
-        // would only repeat the centre ('0 kcal today' / 'Eaten 0').
-        if (typical != null) ...[
+        if (rows.isNotEmpty) ...[
           const SizedBox(height: AppSpace.s8),
-          ArithmeticRow(
-              label: l.rowTypical,
-              value: '~${formatKcal(typical)}',
-              dot: colors.tertiaryLabel),
-          if (burn > 0)
-            ArithmeticRow(
-                label: l.rowBurn,
-                value: '+${formatKcal(burn)}',
-                dot: scheme.tertiary),
-          // The eaten row is the EMPHASIZED one: it is what the ring's
-          // center restates. No remaining row — the owner tracks intake,
-          // not a countdown (2026-08-06).
-          ArithmeticRow(
-              key: const Key('arithmeticResultRow'),
-              label: l.rowEaten,
-              value: formatKcal(totals.cal.round()),
-              dot: colors.accent,
-              emphasized: true),
+          ...rows,
         ],
       ],
     );
@@ -584,23 +589,30 @@ class TodayScreenState extends State<TodayScreen>
     // show the arithmetic that produced the answer, macro trio beneath. At
     // accessibility sizes the rows beside the ring got a third of the card
     // and broke a number per line (zh stress shot 18): the ring centres on
-    // top and the rows take the full width under it.
-    final hero = isLargeText(context)
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(child: ring),
-              const SizedBox(height: AppSpace.s16),
-              summary,
-            ],
-          )
-        : Row(
-            children: [
-              ring,
-              const SizedBox(width: AppSpace.s16),
-              Expanded(child: summary),
-            ],
-          );
+    // top and the rows take the full width under it. The same wherever a
+    // row cannot keep its label and number on one line beside the ring:
+    // on a 320-pt phone (Display Zoom) the rows got 96 pt and every label
+    // read 'Ty…' / '日…' at the standard sizes (hunt 2026-12-12).
+    final hero = LayoutBuilder(builder: (context, constraints) {
+      final beside = constraints.maxWidth - ring.size - AppSpace.s16;
+      return isLargeText(context) ||
+              rows.any((row) => row.oneLineWidth(context) > beside)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(child: ring),
+                const SizedBox(height: AppSpace.s16),
+                summary,
+              ],
+            )
+          : Row(
+              children: [
+                ring,
+                const SizedBox(width: AppSpace.s16),
+                Expanded(child: summary),
+              ],
+            );
+    });
     return GroupedCard(
       key: const Key('todayHero'),
       padding: const EdgeInsets.all(AppSpace.cardPadding),
