@@ -547,8 +547,9 @@ final class UsualIndex {
     required this.today,
     required this.records,
     required this.aliases,
+    required Map<String, String> legacyAliases,
     required this.groups,
-  });
+  }) : _legacyAliases = legacyAliases;
 
   /// The local day it was built for (YYYY-MM-DD).
   final String today;
@@ -558,6 +559,11 @@ final class UsualIndex {
 
   /// Confirmed aliases: the AI's name key → the user's name key (D24).
   final Map<String, String> aliases;
+
+  /// The aliases 1.9.0 confirms on the same meals, under the keys it gave
+  /// the names ([_legacyNameKey]): its Hide stored a row's key read
+  /// through them (r2usual-4).
+  final Map<String, String> _legacyAliases;
 
   /// Part 3's meal groups, by meal key ([usualMealKey]).
   final Map<String, UsualGroup> groups;
@@ -717,6 +723,9 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
   ];
   final records = <String, UsualRecord>{};
   final renames = <String, Map<String, Set<int>>>{};
+  // The same renames under the keys 1.9.0 gave the names: its aliases,
+  // which its Hide read a row's key through (r2usual-4).
+  final legacyRenames = <String, Map<String, Set<int>>>{};
   for (final m in window) {
     if (_hasLeftover(m.analysis)) continue;
     final items = safeFoodItems(m.analysis);
@@ -727,17 +736,35 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
       if (held == null || _isLatestOver(r, held)) records[r.key] = r;
       // A re-log copies the rename it was logged from; it is not a second
       // rename, so it never helps confirm an alias (P4).
-      final aiKey = r.aiName == null || m.source == MealSource.appRepeat
-          ? null
-          : usualNameKey(r.aiName);
-      if (aiKey != null && aiKey != r.key) {
-        renames
-            .putIfAbsent(aiKey, () => {})
-            .putIfAbsent(r.key, () => {})
-            .add(r.mealId);
-      }
+      if (r.aiName == null || m.source == MealSource.appRepeat) continue;
+      _countRename(renames, usualNameKey(r.aiName), r.key, r.mealId);
+      _countRename(
+          legacyRenames, _legacyNameKey(r.aiName), r.legacyKey, r.mealId);
     }
   }
+  final aliases = _confirmedAliases(renames);
+  return UsualIndex._(
+    today: today,
+    records: records,
+    aliases: aliases,
+    legacyAliases: _confirmedAliases(legacyRenames),
+    groups: _groupMeals(window, aliases),
+  );
+}
+
+/// One rename of the AI's name key [from] to the user's [to] on meal
+/// [mealId]; none when either has no key or they are one key.
+void _countRename(Map<String, Map<String, Set<int>>> renames, String? from,
+    String? to, int mealId) {
+  if (from == null || to == null || from == to) return;
+  renames.putIfAbsent(from, () => {}).putIfAbsent(to, () => {}).add(mealId);
+}
+
+/// The confirmed aliases of [renames] (D24): an AI name key renamed to
+/// one user key on [kUsualAliasMinMeals] or more meals, and to no other
+/// key that often.
+Map<String, String> _confirmedAliases(
+    Map<String, Map<String, Set<int>>> renames) {
   final aliases = <String, String>{};
   for (final e in renames.entries) {
     final confirmed = [
@@ -746,12 +773,7 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
     ];
     if (confirmed.length == 1) aliases[e.key] = confirmed.single;
   }
-  return UsualIndex._(
-    today: today,
-    records: records,
-    aliases: aliases,
-    groups: _groupMeals(window, aliases),
-  );
+  return aliases;
 }
 
 // ─── Meal keys and groups (spec §3.2 pass 2, §4.2) ─────────────────────
@@ -759,9 +781,12 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
 /// Most items a template may have (the editor's cap).
 const int kUsualMaxItems = 40;
 
-String? _canonicalKey(Object? item, Map<String, String> aliases) {
+/// [item]'s key in My usual foods ([usualCanonicalKey]); [keyOf] gives
+/// the name keys ([_legacyNameKey] for the keys 1.9.0 gave).
+String? _canonicalKey(Object? item, Map<String, String> aliases,
+    [String? Function(Object?) keyOf = usualNameKey]) {
   final m = item is Map ? item : const {};
-  final k = usualNameKey(m['name']);
+  final k = keyOf(m['name']);
   if (k == null) return null;
   final user = m['user'];
   // A row the user renamed: its name is the user's own, never an alias.
@@ -779,33 +804,19 @@ String? _canonicalKey(Object? item, Map<String, String> aliases) {
 String? usualCanonicalKey(Object? item, UsualIndex index) =>
     _canonicalKey(item, index.aliases);
 
-String? _mealKey(Map<String, dynamic> analysis, Map<String, String> aliases) {
+/// [usualMealKey] with [aliases]; [keyOf] gives the name keys
+/// ([_legacyNameKey]: the meal key 1.9.0 gave, which a row hidden then
+/// is hidden under, r2usual-4).
+String? _mealKey(Map<String, dynamic> analysis, Map<String, String> aliases,
+    [String? Function(Object?) keyOf = usualNameKey]) {
   final items = safeFoodItems(analysis);
   if (items.isEmpty) {
-    final d = usualNameKey(analysis['meal_description']);
+    final d = keyOf(analysis['meal_description']);
     return d == null ? null : 'd:$d';
   }
   final keys = <String>[];
   for (final it in items) {
-    final k = _canonicalKey(it, aliases);
-    if (k == null) return null;
-    keys.add(k);
-  }
-  keys.sort();
-  return keys.join(' + ');
-}
-
-/// The meal key 1.9.0 gave [analysis], no alias read: [_mealKey] over
-/// [_legacyNameKey]s. A row hidden then is hidden under it (r2usual-4).
-String? _legacyMealKey(Map<String, dynamic> analysis) {
-  final items = safeFoodItems(analysis);
-  if (items.isEmpty) {
-    final d = _legacyNameKey(analysis['meal_description']);
-    return d == null ? null : 'd:$d';
-  }
-  final keys = <String>[];
-  for (final it in items) {
-    final k = _legacyNameKey(it['name']);
+    final k = _canonicalKey(it, aliases, keyOf);
     if (k == null) return null;
     keys.add(k);
   }
@@ -1354,8 +1365,9 @@ final class UsualMeal {
   /// (its meals' keys read without aliases, other than [key]): a meal the
   /// user hid before the alias was confirmed stays hidden after it, and
   /// Show again clears these too. With them, the keys 1.9.0 gave its meals
-  /// before -ie and -o plurals folded (r2usual-4), so a row hidden then
-  /// stays hidden.
+  /// before -ie and -o plurals folded (r2usual-4), read without aliases
+  /// and through the aliases 1.9.0 confirms, so a row hidden then stays
+  /// hidden.
   final Set<String> mergedHideIds;
 
   /// What Hide stores and Show again clears: [hideId] and
@@ -1453,13 +1465,21 @@ List<UsualMeal> _listable(UsualIndex index, DateTime now) {
     }
     if (dates.length < kUsualListMinDays) continue;
     final written = _logAnalysis(template, index, now);
+    final legacyAliases = index._legacyAliases;
     final merged = {
       for (final m in g.meals) ...[
         if (index.aliases.isNotEmpty)
           if (_mealKey(m.analysis, const {}) case final k? when k != g.key)
             usualHideId(k),
-        if (_legacyMealKey(m.analysis) case final k? when k != g.key)
+        // The keys 1.9.0 gave its meals: read through no alias, and
+        // through 1.9.0's aliases, as its Hide stored them (r2usual-4).
+        if (_mealKey(m.analysis, const {}, _legacyNameKey) case final k?
+            when k != g.key)
           usualHideId(k),
+        if (legacyAliases.isNotEmpty)
+          if (_mealKey(m.analysis, legacyAliases, _legacyNameKey)
+              case final k? when k != g.key)
+            usualHideId(k),
       ],
     };
     out.add(UsualMeal(

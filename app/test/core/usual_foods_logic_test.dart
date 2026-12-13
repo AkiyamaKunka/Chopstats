@@ -2194,6 +2194,69 @@ void main() {
           isNull,
           reason: 'two declines under the key it has now');
     });
+
+    // Found in review of r2usual-4: 1.9.0's Hide stored the key it listed
+    // the row under, its items read through 1.9.0's confirmed aliases. A
+    // row whose key read an item through an alias and held an -ie word
+    // came back after the update.
+    group('a row hidden in 1.9.0 under a key an alias read', () {
+      Meal renamed(int id, String date, String name, String aiName,
+              {List<Map<String, dynamic>> extra = const []}) =>
+          meal(
+              id,
+              [
+                mine(name, [350, 12, 50, 14],
+                    at: '${date}T13:00:00.000Z', aiName: aiName),
+                ...extra,
+              ],
+              date: date,
+              source: MealSource.appPhoto,
+              corrected: true,
+              description: name);
+
+      void staysHidden(List<Meal> meals,
+          {required String was, required String key, required String other}) {
+        final index = buildUsualIndex(meals, now: now);
+        final hidden = UsualChoicesView(hidden: {usualHideId(was)});
+        final list = usualMealList(index, now: now, choices: hidden);
+        expect([for (final r in [...list.around, ...list.more]) r.key],
+            [other],
+            reason: 'hidden in 1.9.0 as "$was"');
+        expect(list.hiddenCount, 1);
+        final row = usualHiddenMeals(index, now: now, choices: hidden).single;
+        expect((row.key, row.title), (key, 'Oatmeal and brownie'));
+        expect(row.hideIds, contains(usualHideId(was)),
+            reason: 'Show again clears it');
+      }
+
+      test('the AI\'s "Oatmeal", renamed "Overnight oats" twice: 1.9.0 '
+          'listed "brownie + oat overnight"', () {
+        staysHidden([
+          renamed(1, '2026-10-01', 'Overnight oats', 'Oatmeal'),
+          renamed(2, '2026-10-02', 'Overnight oats', 'Oatmeal'),
+          for (final (id, date) in const [(3, '2026-11-05'), (4, '2026-11-06')])
+            meal(id, [item('Oatmeal', 300), item('Brownie', 200)],
+                date: date, description: 'Oatmeal and brownie'),
+        ],
+            was: 'brownie + oat overnight',
+            key: 'browny + oat overnight',
+            other: 'oat overnight');
+      });
+
+      test('the alias target holds the -ie word: the AI\'s "Cake", renamed '
+          '"Brownie" twice, 1.9.0 listed "brownie + oatmeal"', () {
+        staysHidden([
+          renamed(1, '2026-10-01', 'Brownie', 'Cake', extra: [item('Tea', 30)]),
+          renamed(2, '2026-10-02', 'Brownie', 'Cake', extra: [item('Tea', 30)]),
+          for (final (id, date) in const [(3, '2026-11-05'), (4, '2026-11-06')])
+            meal(id, [item('Cake', 300), item('Oatmeal', 200)],
+                date: date, description: 'Oatmeal and brownie'),
+        ],
+            was: 'brownie + oatmeal',
+            key: 'browny + oatmeal',
+            other: 'browny + tea');
+      });
+    });
   });
 
   // Found by the 2026-12-12 hunt (r2usual-5): the chip, the card and its

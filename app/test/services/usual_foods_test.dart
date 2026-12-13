@@ -630,6 +630,40 @@ void main() {
           ['chip chocolate cooky']);
     });
 
+    // Found in review of r2usual-4: 1.9.0 read that row's key through a
+    // confirmed alias (the AI's "Oatmeal" is the owner's "Overnight
+    // oats"), and the key holds an -ie word.
+    test('a row hidden in 1.9.0 under a key an alias read stays hidden once '
+        'plurals fold, and Show again clears that id', () async {
+      for (final date in ['2026-10-01', '2026-10-02']) {
+        seed([
+          item('Overnight oats', 350, p: 12, c: 50, f: 14, user: {
+            ...mark([350, 12, 50, 14], at: '${date}T13:00:00.000Z'),
+            'ai_name': 'Oatmeal',
+          })
+        ], date: date, source: MealSource.appPhoto, corrected: true,
+            desc: 'Overnight oats');
+      }
+      for (final date in ['2026-11-05', '2026-11-06']) {
+        seed([item('Oatmeal', 300), item('Brownie', 200)],
+            date: date, desc: 'Oatmeal and brownie');
+      }
+      // What 1.9.0's Hide stored: the hash of the row's key then, its
+      // oatmeal read through the alias.
+      await choices.hide(usualHideId('brownie + oat overnight'));
+      final list = await usual.frequentMeals();
+      expect([for (final m in [...list.around, ...list.more]) m.title],
+          ['Overnight oats']);
+      expect(list.hiddenCount, 1);
+      final sheet = await usual.hiddenMeals();
+      expect(sheet.single.key, 'browny + oat overnight');
+      await usual.unhide(sheet.single);
+      expect(choices.view().hidden, isEmpty);
+      final shown = await usual.frequentMeals();
+      expect([for (final m in [...shown.around, ...shown.more]) m.title],
+          unorderedEquals(['Oatmeal and brownie', 'Overnight oats']));
+    });
+
     // Found by the 2026-12-12 hunt (r2usual-2): once a rename aliased the
     // AI's name, a re-log read only the renamed food's older numbers.
     test('Today\'s offer and Log again agree: the owner\'s newer numbers for '
