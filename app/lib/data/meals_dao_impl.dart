@@ -1251,6 +1251,30 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           'WHERE status = ? AND meal_id IS NULL '
           "AND IFNULL(image_hash, '') != ''",
           [IngestionStatus.saved.name]);
+      // A photo this phone judged 'skipped' or 'failed' while the file's
+      // phone logged it: the merge kept that meal, and the file's own
+      // 'saved' row was skipped by identity (our row exists), so the old
+      // verdict stayed beside the meal and Photo Coverage listed a photo
+      // on Today as not food or failed (h1213 r3db-1). The meal outranks
+      // the earlier verdict, as the meals-table backstop of
+      // reservePhotoHash already reads it. Only rows that have a meal
+      // here change; 'processing' and 'deleted' rows are never touched.
+      await txn.rawUpdate(
+          'UPDATE photo_ingestions SET status = ?, meal_id = ('
+          'SELECT m.id FROM meals m '
+          'WHERE m.chat_id = photo_ingestions.chat_id '
+          'AND m.image_hash = photo_ingestions.image_hash '
+          'ORDER BY m.id LIMIT 1) '
+          'WHERE status IN (?, ?) AND meal_id IS NULL '
+          "AND IFNULL(image_hash, '') != '' "
+          'AND EXISTS (SELECT 1 FROM meals m '
+          'WHERE m.chat_id = photo_ingestions.chat_id '
+          'AND m.image_hash = photo_ingestions.image_hash)',
+          [
+            IngestionStatus.saved.name,
+            IngestionStatus.skipped.name,
+            IngestionStatus.failed.name,
+          ]);
       // Pictures (1.7.0: iCloud Backup files and full exports), after the
       // meals so a file's own meals are here to match. Each goes onto the
       // LOCAL meal of the same photo (chat_id + image_hash) and never
