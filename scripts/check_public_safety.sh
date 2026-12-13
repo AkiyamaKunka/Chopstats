@@ -36,7 +36,11 @@ forbidden_paths=(
 credential_formats=(
   'AIza[0-9A-Za-z_-]{20,}'                          # Google (Gemini)
   '[0-9]{8,}:[A-Za-z0-9_-]{20,}'                    # Telegram bot
-  "PUSHPLUS_TOKEN[\"' =:]+[0-9a-f]{32}"             # PushPlus
+  # PushPlus. Separators \ " ' space = and :, so that escaped JSON
+  # (\"PUSHPLUS_TOKEN\": \"...) matches too. Single quotes keep the
+  # backslash ("\"" is a bare quote), and [\\ holds it in any regex
+  # dialect.
+  'PUSHPLUS_TOKEN[\\"'"'"' =:]+[0-9a-f]{32}'
   'sk-ant-(api|oat|admin)[0-9A-Za-z_-]{20,}'        # Anthropic
   'sk-(proj|svcacct|admin|ws)-[0-9A-Za-z_-]{20,}'   # OpenAI and others
   'sk-[A-Za-z0-9]{32,}'                             # OpenAI, DeepSeek, Qwen
