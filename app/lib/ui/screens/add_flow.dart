@@ -120,13 +120,19 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
   if (!context.mounted) return;
   if (choice == 'photos') {
     // Android: the system Photo Picker (Play's photo policy); null on iOS.
+    // A write that lands after Back (the undo of a wrong leftover verdict,
+    // the deduction) comes after the reload below, so it reloads again.
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddPhotoScreen(
-            services: services, systemPicker: platformSystemPhotoPicker())));
+            services: services,
+            systemPicker: platformSystemPhotoPicker(),
+            onChangedAfterClose: onChanged)));
   } else if (choice == 'leftover') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => LeftoverScreen(
-            services: services, systemPicker: platformSystemPhotoPicker())));
+            services: services,
+            systemPicker: platformSystemPhotoPicker(),
+            onChangedAfterClose: onChanged)));
   } else if (choice == 'text') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddTextScreen(
@@ -167,7 +173,19 @@ class AddPhotoScreen extends StatefulWidget {
   /// opens this picker at once. With full access it keeps the grid and
   /// adds a row that opens the picker. Null on iOS: the grid as before.
   final SystemPhotoPicker? systemPicker;
-  const AddPhotoScreen({super.key, required this.services, this.systemPicker});
+
+  /// The reload of the screen below (openAddFlow's onChanged), for the
+  /// "Not leftovers" undo when it lands after the user went back: Back
+  /// completes the push at once, so the screen below reloaded then,
+  /// before the undo, and went on showing the meal cut. Called once the
+  /// undo has changed the meal on a screen that was left; nothing is
+  /// shown. Null: nothing to tell.
+  final Future<void> Function()? onChangedAfterClose;
+  const AddPhotoScreen(
+      {super.key,
+      required this.services,
+      this.systemPicker,
+      this.onChangedAfterClose});
 
   @override
   State<AddPhotoScreen> createState() => _AddPhotoScreenState();
@@ -621,12 +639,20 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       return;
     }
     if (choice == 'undoLeftover') {
+      final changedAfterClose = widget.onChangedAfterClose;
       final undone = await _undoLeftover(outcome);
       // Backed out while the undo was written: the editor below would open
       // over the screen the user went back to, and a meal saved there pops
       // back to this disposed screen, so Today never reloads for it. As on
-      // a disposed screen, the undo stands and nothing more is shown.
-      if (!mounted || _popped) return;
+      // a disposed screen, the undo stands and nothing more is shown. That
+      // Back reloaded Today before the undo landed: it is told again.
+      if (!mounted || _popped) {
+        if (changedAfterClose != null &&
+            undone != _LeftoverUndo.leftAlone) {
+          await changedAfterClose();
+        }
+        return;
+      }
       final said = switch (undone) {
         _LeftoverUndo.cutUndone => l.outcomeUndoLeftoverDone,
         _LeftoverUndo.updateUndone => l.outcomeUndoLeftoverUpdateDone,

@@ -284,8 +284,11 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// the h3 l10n lane's 2 (2026-12-13): a photo whose intake failed on the
 /// phone, said as a fixed sentence and as the why in the lines that ask for
 /// the photo again, never the exception's text (errPhotoNotSaved,
-/// reasonPhotoNotSaved).
-const _keyCount = 1087;
+/// reasonPhotoNotSaved); and the h4 flows-2 lane's 1 (2026-12-13): Edit
+/// meal's Correct with AI on a meal changed meanwhile whose newer copy could
+/// not be read, said as a note not sent rather than a failed save
+/// (mealNoteReloadFailed).
+const _keyCount = 1088;
 
 Directory _appRoot() {
   var dir = Directory.current;
