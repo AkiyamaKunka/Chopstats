@@ -1343,6 +1343,29 @@ void main() {
             d.holdsNote(5, totalsBefore: ['650', '32', '70', '26']),
             isTrue);
       });
+
+      // How the form is compared with what it was before the note: the old
+      // description typed back with a space around it is the old one, and a
+      // total a few hundredths of a gram off is not (bug hunt 2026-12-12,
+      // mut-7: neither was pinned).
+      test('the old description typed back with spaces; a total 0.04 g off',
+          () {
+        final d = MealDraft.fromMeal(mealWith({
+          'is_food': true,
+          'meal_description': 'Coffee and a pastry',
+          'total_calories': 420,
+          'total_protein_g': 8,
+          'total_carbs_g': 50,
+          'total_fat_g': 20,
+        }));
+        d.description = ' Coffee and a pastry ';
+        expect(d.holdsNote(5, descBefore: 'Coffee and a pastry'), isFalse);
+        const before = ['420', '8', '50', '20'];
+        d.protein = '8.04';
+        expect(d.holdsNote(5, totalsBefore: before), isTrue);
+        d.protein = '8.0';
+        expect(d.holdsNote(5, totalsBefore: before), isFalse);
+      });
     });
 
     test('toAnalysis writes the notes only when given them', () {
