@@ -59,6 +59,39 @@ def test_meal_relay_requires_matching_api_key(monkeypatch):
     assert handler._authorized() is False
 
 
+def test_meal_relay_a_non_ascii_key_is_a_401_not_a_500(monkeypatch, caplog):
+    """The twin of telegram_bot._authorized_api_request (review
+    2026-07-31): hmac.compare_digest raises TypeError on str arguments
+    that are not ASCII, and BaseHTTPRequestHandler decodes headers as
+    latin-1. A key pasted with a smart quote or a no-break space, or any
+    probe, got 500 "internal error" and an ERROR line where every other
+    wrong key gets 401; with a non-ASCII configured key, every request
+    did. The keys are compared as UTF-8 bytes now, as in the twin."""
+    import logging
+
+    monkeypatch.setattr(meal_relay, "TELEGRAM_CHAT_ID", "12345")
+    monkeypatch.setattr(meal_relay, "RELAY_API_KEY", "good-key")
+    with caplog.at_level(logging.ERROR, logger="meal_relay"):
+        for sent in ("good-key”", "good-key\xa0", "\xe9"):
+            handler, statuses = _make_handler(
+                {"X-API-Key": sent, "Content-Length": "2"}, b"{}")
+            assert handler._authorized() is False
+            handler.do_POST()
+            assert statuses == [401], sent
+            assert handler.wfile.getvalue() == b'{"error": "Unauthorized"}'
+
+        # A configured key that is not ASCII: a wrong key is still a 401,
+        # and the key itself (as the stdlib decodes it) is let in.
+        monkeypatch.setattr(meal_relay, "RELAY_API_KEY", "caf\xe9-key")
+        handler, statuses = _make_handler(
+            {"X-API-Key": "wrong-key", "Content-Length": "2"}, b"{}")
+        handler.do_POST()
+        assert statuses == [401]
+        handler, _ = _make_handler({"X-API-Key": "caf\xe9-key"})
+        assert handler._authorized() is True
+    assert [r for r in caplog.records if r.name == "meal_relay"] == []
+
+
 def test_do_post_invalid_content_length_returns_400(monkeypatch):
     monkeypatch.setattr(meal_relay, "RELAY_API_KEY", "good-key")
     monkeypatch.setattr(meal_relay, "TELEGRAM_CHAT_ID", "12345")

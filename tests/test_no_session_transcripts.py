@@ -627,7 +627,7 @@ def _looking_run(seen, outcome):
         cwd = kwargs.get("cwd")
         seen["cwd"] = cwd
         seen["cwd_mode"] = stat.S_IMODE(os.stat(cwd).st_mode)
-        prompt = cmd[2]
+        prompt = kwargs["input"]  # on stdin, never in argv
         photo = next(word.rstrip(",") for word in prompt.split()
                      if word.rstrip(",").endswith(".jpg"))
         seen["photo"] = photo
@@ -763,8 +763,9 @@ def test_the_env_example_says_the_flag_takes_no_value(monkeypatch):
 def test_the_deploy_guide_quotes_the_line_a_cli_without_the_flag_leaves(
         client, runs, caplog):
     """The deploy guide tells the owner what an older CLI that does not
-    know the flag does: the journal line, and the app's 503 retry:false.
-    Both as the code has them."""
+    know the flag does: the journal line, and the app's 503 that keeps
+    the photo for later (no model answered it). Both as the code has
+    them."""
     unknown = "error: unknown option '%s'" % FLAG
     runs.answers = [(1, "", unknown)]
 
@@ -774,12 +775,15 @@ def test_the_deploy_guide_quotes_the_line_a_cli_without_the_flag_leaves(
                                 json={"image_b64": B64})
 
     assert resp.status_code == 503
-    assert resp.get_json()["retry"] is False
+    assert resp.get_json() == {"error": "claude_unavailable",
+                               "reason": "the Claude CLI exited 1",
+                               "retry": "later"}
     line = "Claude CLI exited 1: " + unknown
     assert line in [r.getMessage() for r in caplog.records]
     guide = _flat("docs", "SERVER_DEPLOY.md")
     assert "`%s`" % line in guide
-    assert "the app gets `503` with `retry: false`" in guide
+    assert ("the app gets `503` with `retry: \"later\"` and keeps the "
+            "photo") in guide
 
 
 def test_the_guides_state_the_modes_of_the_photo_copy():

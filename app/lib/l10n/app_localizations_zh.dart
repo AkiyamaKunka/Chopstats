@@ -1716,9 +1716,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get notificationChannelDescription => '在你设定的时间发送当天的热量总结';
 
   @override
-  String dayLoadFailed(String error) {
-    return '无法加载这一天：$error';
-  }
+  String get dayLoadFailed => '无法加载这一天的记录。';
 
   @override
   String get todayLoadFailed => '无法加载今天的记录。';
@@ -1957,9 +1955,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covPermissionRequired => '检查需要照片权限。';
 
   @override
-  String covCheckFailed(String error) {
-    return '检查失败：$error';
-  }
+  String get covCheckFailed => '没能检查照片，请再试一次。';
 
   @override
   String get covNoAnalysis => '现在无法分析 —— 请为当前服务添加 Key，或等待额度暂停结束。';
@@ -3078,9 +3074,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualListFailed => '没能载入你常吃的食物。';
 
   @override
-  String get usualMoreActions => '更多操作';
-
-  @override
   String get usualHide => '不在列表里显示';
 
   @override
@@ -3938,6 +3931,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagServerKeyNotChecked => '无法检查上传密钥：没有从你的服务器得到可用的回应。';
+
+  @override
+  String usualMoreActionsNamed(String name) {
+    return '「$name」的更多操作';
+  }
+
+  @override
+  String usualUnhideNamed(String name) {
+    return '重新显示「$name」';
+  }
 
   @override
   String get autoScanBadServerAddress =>

@@ -41,8 +41,17 @@ log = logging.getLogger("claude_auth")
 SESSION_TTL_SECONDS = 600  # the authorize page's code is short-lived anyway
 _COMPLETE_TIMEOUT_SECONDS = 60
 
-_AUTHORIZE_URL_RE = re.compile(r"https://[^\s\x1b]*oauth[^\s\x1b]*", re.I)
-_TOKEN_RE = re.compile(r"sk-ant-oat[0-9A-Za-z_\-]+")
+# The URL and the token count only once what follows them has arrived
+# too: the harvest reads the PTY in slices, and one written in two pieces
+# with a slice's end between them matched cut, so the phone got a cut link
+# or a cut token was applied with {"ok": true} (2026-12-12). The CLI ends
+# each with a line break (an escape sequence also ends one).
+_AUTHORIZE_URL_RE = re.compile(
+    r"https://[^\s\x1b]*oauth[^\s\x1b]*(?=[\s\x1b])", re.I)
+_TOKEN_RE = re.compile(r"sk-ant-oat[0-9A-Za-z_\-]+(?=[^0-9A-Za-z_\-])")
+# Once the CLI has exited and its output is drained, the end of the output
+# ends a token too.
+_TOKEN_AT_EOF_RE = re.compile(r"sk-ant-oat[0-9A-Za-z_\-]+")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
 
 _lock = threading.Lock()
@@ -115,30 +124,14 @@ def cancel_session() -> bool:
     return True
 
 
-def session_active() -> bool:
-    """True when a live, unexpired session exists — and REAPS an expired
-    one on the way past.
-
-    Without this an abandoned consent (the ordinary "tapped Connect, then
-    closed the sheet" path — the app never calls /cancel) left a full Node
-    process holding a PTY master fd, waiting on stdin forever, on a 1 GB
-    VM. TTL was consulted but nothing ever acted on it.
-    """
-    with _lock:
-        sess = _session
-        if sess is None:
-            return False
-        if not _expired(sess):
-            return True
-        globals()["_session"] = None
-    log.info("Reaping an expired claude setup-token session.")
-    _kill_session(sess)
-    return False
-
-
 def reap_expired_session() -> bool:
     """Sweep for periodic callers (the bot's poll loop). True if a stale
-    session was killed."""
+    session was killed.
+
+    Without it an abandoned consent (the ordinary "tapped Connect, then
+    closed the sheet" path — the app never calls /cancel) left a full Node
+    process holding a PTY master fd, waiting on stdin forever, on a 1 GB
+    VM. TTL was consulted but nothing ever acted on it."""
     with _lock:
         sess = _session
         if sess is None or not _expired(sess):
@@ -272,14 +265,24 @@ def complete_session(code: str, apply_token) -> Dict:
         return {"error": "the sign-in expired — start again"}
 
     code = (code or "").strip()
-    if not code or len(code) > 512 or any(c.isspace() for c in code):
+    try:
+        # Carriage return: the CLI reads its input raw, where only CR is
+        # Enter (a line feed is Ctrl+J and never submits the code).
+        typed = (code + "\r").encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate (a JSON \ud83c escape) has no UTF-8 form. It
+        # used to raise at the write below, past the OSError handler:
+        # a 500, and this session, already taken off _session, was never
+        # killed, so its CLI, PTY and folder stayed until a restart
+        # (2026-12-12).
+        typed = None
+    if (typed is None or not code or len(code) > 512
+            or any(c.isspace() for c in code)):
         _kill_session(sess)
         return {"error": "that does not look like a valid code"}
 
     try:
-        # Carriage return: the CLI reads its input raw, where only CR is
-        # Enter (a line feed is Ctrl+J and never submits the code).
-        os.write(sess["fd"], (code + "\r").encode())
+        os.write(sess["fd"], typed)
     except OSError as e:
         _kill_session(sess)
         return {"error": f"could not hand the code to the CLI: {e}"}
@@ -296,7 +299,7 @@ def complete_session(code: str, apply_token) -> Dict:
         if sess["proc"].poll() is not None and not token:
             # Process ended; one last drain, then give up.
             output += _read_available(sess["fd"], 0.5)
-            m = _TOKEN_RE.search(_strip_ansi(output))
+            m = _TOKEN_AT_EOF_RE.search(_strip_ansi(output))
             token = m.group(0) if m else None
             break
     _kill_session(sess)

@@ -98,6 +98,11 @@ class MealCard extends StatelessWidget {
             // Macro chips carry their FIXED identity hues (research: Apple's
             // color discipline — the same metric wears the same color on
             // every screen; grey chips made Today color-blind).
+            //
+            // The one-letter labels are for the eye: a screen reader hears
+            // each macro's full name and unit ('Protein 53 g'), as Today's
+            // macro trio reads. Read aloud, 'P: 53g' named nothing, and in
+            // Chinese 蛋 alone is 'egg' and 碳 'carbon' (C31).
             Wrap(
               spacing: 6,
               runSpacing: 4,
@@ -106,10 +111,13 @@ class MealCard extends StatelessWidget {
                     '~${context.l10n.kcalAmount(displayTotalCalories(a))}',
                     emphasized: true),
                 _chip(context, '${context.l10n.macroProteinShort}: ${displayMacro(a, 'total_protein_g')}g',
+                    spoken: '${context.l10n.macroProtein} ${displayMacro(a, 'total_protein_g')} g',
                     tint: MacroPalette.of(context).protein),
                 _chip(context, '${context.l10n.macroCarbsShort}: ${displayMacro(a, 'total_carbs_g')}g',
+                    spoken: '${context.l10n.macroCarbs} ${displayMacro(a, 'total_carbs_g')} g',
                     tint: MacroPalette.of(context).carbs),
                 _chip(context, '${context.l10n.macroFatShort}: ${displayMacro(a, 'total_fat_g')}g',
+                    spoken: '${context.l10n.macroFat} ${displayMacro(a, 'total_fat_g')} g',
                     tint: MacroPalette.of(context).fat),
                 // Taken with Meta glasses (design G2a): where the photo
                 // came from, after what the meal holds.
@@ -150,9 +158,14 @@ class MealCard extends StatelessWidget {
 
   /// Macro chips carry their FIXED identity hues; the total wears the
   /// solid accent so it stays the first thing read (see [MealChip]).
+  /// [spoken], when given, is what a screen reader hears in place of the
+  /// drawn [label].
   Widget _chip(BuildContext context, String label,
-      {bool emphasized = false, Color? tint}) {
-    return MealChip(label: label, emphasized: emphasized, tint: tint);
+      {bool emphasized = false, Color? tint, String? spoken}) {
+    final chip = MealChip(label: label, emphasized: emphasized, tint: tint);
+    return spoken == null
+        ? chip
+        : Semantics(label: spoken, excludeSemantics: true, child: chip);
   }
 }
 

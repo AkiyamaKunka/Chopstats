@@ -30,7 +30,11 @@ import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
 import '../widgets/states.dart';
 import '../widgets/usual_offer_card.dart'
-    show kUsualUndoSnackDuration, showUsualSnack, usualUndoPersists;
+    show
+        kUsualUndoSnackDuration,
+        showUsualSnack,
+        usualMacrosSpoken,
+        usualUndoPersists;
 
 /// The Log sheet's row for this screen (in the first section, right after
 /// Add from photos); the sheet pops 'usual'. Its badge is the neutral grey
@@ -422,6 +426,12 @@ class _UsualRow extends StatelessWidget {
         '${l.macroProteinShort}: ${formatOneDecimal(n.p)}g · '
         '${l.macroCarbsShort}: ${formatOneDecimal(n.c)}g · '
         '${l.macroFatShort}: ${formatOneDecimal(n.f)}g';
+    // The one-letter labels are for the eye: a screen reader hears each
+    // macro's full name ('Protein 10 g'), as Today's macro trio reads.
+    // Read aloud, 'P: 10g' named nothing, and in Chinese 蛋 alone is 'egg'
+    // and 碳 'carbon' (C31).
+    final spoken = '${l.kcalAmount(formatKcal(n.kcal))} · '
+        '${usualMacrosSpoken(l, n)}';
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -438,7 +448,9 @@ class _UsualRow extends StatelessWidget {
           // hands its IconButton a colour of its own (black87 or white),
           // which would win over the theme.
           style: theme.iconButtonTheme.style,
-          tooltip: l.usualMoreActions,
+          // Named for its meal, as Edit meal's Remove is (C33): the same
+          // 'More actions' on every row said nothing reached by touch.
+          tooltip: l.usualMoreActionsNamed(meal.title),
           enabled: enabled,
           onSelected: (_) => onHide(),
           itemBuilder: (_) => [
@@ -468,9 +480,13 @@ class _UsualRow extends StatelessWidget {
           Text(meal.title,
               style: theme.textTheme.bodyLarge?.copyWith(color: colors.label)),
           const SizedBox(height: AppSpace.s2),
-          unitText(l, numbers,
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: colors.secondaryLabel)),
+          Semantics(
+            label: spoken,
+            excludeSemantics: true,
+            child: unitText(l, numbers,
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(color: colors.secondaryLabel)),
+          ),
           Text(stats,
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: colors.secondaryLabel)),
@@ -495,10 +511,14 @@ class _HiddenRow extends StatelessWidget {
             .textTheme
             .bodyLarge
             ?.copyWith(color: context.colors.label));
+    // Drawn 'Show again', read with the meal it shows ('Show again:
+    // Oatmeal'): every row's was the same 'Show again' (C33's rule). The
+    // drawn words come first, as Voice Control users say them.
     final show = TextButton(
       key: const Key('usualUnhide'),
       onPressed: onShow,
-      child: Text(context.l10n.usualUnhide),
+      child: Text(context.l10n.usualUnhide,
+          semanticsLabel: context.l10n.usualUnhideNamed(meal.title)),
     );
     // At large text the button goes under the title.
     final stacked = isLargeText(context);

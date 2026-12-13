@@ -929,6 +929,9 @@ class GroupedSheet extends StatelessWidget {
     final type = AppTypography.of(context);
     final inSheet = colors.inSheet();
     final scroll = SingleChildScrollView(
+      // A sheet's decimal pad has no Return key (Log body): a drag of the
+      // sheet puts the keyboard away.
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

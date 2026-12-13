@@ -16,12 +16,16 @@ import 'shared_generated.dart';
 /// Bounded numeric coercion with a NULLABLE fallback — full parity with
 /// Python `safe_number(value, default)` where default may be None. Returns
 /// [fallback] for non-numerics, bools, NaN/Infinity, and absurd magnitudes
-/// (|x| >= 1e9) so accumulations can never throw or poison a total.
+/// (|x| >= calorie_magnitude_limit, 1e9) so accumulations can never throw
+/// or poison a total.
 num? safeNumberOr(dynamic value, num? fallback) {
   if (value is bool || value is! num) return fallback;
   final d = value.toDouble();
   if (d.isNaN || d.isInfinite) return fallback;
-  if (d <= -1e9 || d >= 1e9) return fallback;
+  if (d <= -SharedConstants.calorieMagnitudeLimit ||
+      d >= SharedConstants.calorieMagnitudeLimit) {
+    return fallback;
+  }
   return value;
 }
 

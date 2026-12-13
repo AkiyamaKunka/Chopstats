@@ -923,6 +923,55 @@ void main() {
     }
   });
 
+  // Import › Choose File… on iOS (r2native-2, 2026-12-12). pickFiles
+  // answered busy while any earlier call was open, and only the picker's
+  // two delegate callbacks closed one: a picker that left the screen
+  // without either (a present() UIKit dropped while another sheet was
+  // leaving, or a dismissal its delegate never heard) kept every later
+  // pick busy until the app was quit. No simulator runs here, so the
+  // source is pinned: busy only while the picker is on screen, a silent
+  // one's call answered cancelled, and each answer the current picker's
+  // (a late one from an earlier picker answers nothing). The picker's
+  // presentation controller is left alone (review, 2026-12-12): iOS
+  // 26.2's UIDocumentPickerViewController makes itself its delegate in
+  // viewDidLoad, which present() runs after any delegate set before it,
+  // and reports a swipe down as documentPickerWasCancelled.
+  test('iOS Choose File…: busy only while the picker is on screen, and a '
+      'picker that left without a word is answered cancelled', () {
+    final swift = _kotlinCode(
+        File('${_appRoot().path}/ios/Runner/CloudBackupPlugin.swift')
+            .readAsStringSync());
+    expect(
+        swift,
+        contains('final class CloudBackupPlugin: NSObject, FlutterPlugin, '
+            'UIDocumentPickerDelegate {'));
+    expect(swift, isNot(contains('presentationController')),
+        reason: 'the picker keeps its own presentation delegate');
+    expect(
+        _kotlinFunction(swift, 'private func pickFiles('),
+        '{ if pickerReply != nil { guard picker?.presentingViewController == '
+        'nil else { reply(["status": "busy"]) return } '
+        'finishPicking(["status": "cancelled"]) } guard let presenter = '
+        'CloudBackupPlugin.topViewController() else { '
+        'reply(["status": "unavailable"]) return } let picker = '
+        'UIDocumentPickerViewController(forOpeningContentTypes: [.json], '
+        'asCopy: true) picker.allowsMultipleSelection = true '
+        'picker.delegate = self self.picker = picker pickerReply = reply '
+        'presenter.present(picker, animated: true) }');
+    expect(
+        _kotlinFunction(swift, 'func documentPicker('),
+        r'{ guard controller === picker else { return } '
+        r'finishPicking(["status": "ok", "paths": urls.map { $0.path }]) }');
+    expect(
+        _kotlinFunction(swift, 'func documentPickerWasCancelled('),
+        '{ guard controller === picker else { return } '
+        'finishPicking(["status": "cancelled"]) }');
+    expect(
+        _kotlinFunction(swift, 'private func finishPicking('),
+        '{ let reply = pickerReply pickerReply = nil picker = nil '
+        'reply?(value) }');
+  });
+
   // The iOS background run counts its time budgets from the moment
   // workmanager started its engine (2026-10-19): the AppDelegate stamps it
   // in the registrant callback, which runs right after the engine is

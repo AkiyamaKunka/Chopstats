@@ -251,7 +251,7 @@ void main() {
     testWidgets('the ⋯ menu stands off the cell it opens over '
         '(${brightness.name})', (tester) async {
       await _pumpScreen(tester, brightness: brightness);
-      await tester.tap(find.byTooltip('More actions').first);
+      await tester.tap(find.byType(PopupMenuButton<String>).first);
       await tester.pumpAndSettle();
       final menu = tester.widget<Material>(find
           .ancestor(
