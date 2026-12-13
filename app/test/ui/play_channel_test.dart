@@ -197,6 +197,7 @@ void main() {
               ..isQuotaPaused = true
               ..quotaPauseUntil = until,
             analyzer: FakeAnalyzer(),
+            now: () => DateTime(2026, 11, 19, 12),
           ),
         ),
       );
@@ -211,9 +212,9 @@ void main() {
           .data!;
     }
 
-    // A pause on screen lifts later; the banner names its day (ui-4).
-    final now = DateTime.now();
-    final until = DateTime(now.year, now.month, now.day + 1, 23, 30);
+    // A pause on screen lifts later; the banner names its day (ui-4)
+    // against the page's clock, pinned above.
+    final until = DateTime(2026, 11, 20, 23, 30);
     expect(await banner(null), _en.providerQuotaPaused);
     expect(await banner(until),
         _en.providerQuotaPausedUntil('Tomorrow 11:30 PM'));

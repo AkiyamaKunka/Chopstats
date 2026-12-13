@@ -90,12 +90,13 @@ void main() {
       ..isQuotaPaused = true
       ..quotaPauseUntil = until;
 
-    /// 23:30 tomorrow: a pause on screen lifts later, and the banner names
-    /// the day (ui-4).
-    DateTime tomorrowNight() {
-      final now = DateTime.now();
-      return DateTime(now.year, now.month, now.day + 1, 23, 30);
-    }
+    /// The page's clock, pinned: the banner names the day the pause lifts
+    /// against it (ui-4), and read from the wall clock a run that crossed
+    /// midnight between building the pause and the page said 'Today'.
+    DateTime clock() => DateTime(2026, 7, 31, 12);
+
+    /// 23:30 the next day: a pause on screen lifts later.
+    final tomorrowNight = DateTime(2026, 8, 1, 23, 30);
 
     // Run 7 (U1): only Gemini arms this pause, so the banner names it,
     // says why a free key hits it, and gives the billing remedy (a passing
@@ -116,8 +117,9 @@ void main() {
           tester,
           const Locale('en'),
           ProviderSettingsPage(
-              settings: paused(until: tomorrowNight()),
-              analyzer: FakeAnalyzer()));
+              settings: paused(until: tomorrowNight),
+              analyzer: FakeAnalyzer(),
+              now: clock));
       expect(
           _bannerText(tester),
           "Analyses are paused until Tomorrow 11:30 PM — Gemini's daily "
@@ -133,8 +135,9 @@ void main() {
           tester,
           const Locale('zh'),
           ProviderSettingsPage(
-              settings: paused(until: tomorrowNight()),
-              analyzer: FakeAnalyzer()));
+              settings: paused(until: tomorrowNight),
+              analyzer: FakeAnalyzer(),
+              now: clock));
       final text = _bannerText(tester);
       expect(text, startsWith('分析已暂停'));
       expect(text, contains('明天 23:30'));
@@ -159,8 +162,7 @@ void main() {
         'a 12-hour phone', (tester) async {
       addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
       tester.platformDispatcher.alwaysUse24HourFormatTestValue = false;
-      final now = DateTime.now();
-      final until = DateTime(now.year, now.month, now.day + 1, 16);
+      final until = DateTime(2026, 8, 1, 16);
       for (final (lang, part) in const [
         ('en', 'Analyses are paused until Tomorrow 4:00 PM — '),
         ('zh', '分析已暂停到 明天 16:00 — '),
@@ -169,7 +171,9 @@ void main() {
             tester,
             Locale(lang),
             ProviderSettingsPage(
-                settings: paused(until: until), analyzer: FakeAnalyzer()));
+                settings: paused(until: until),
+                analyzer: FakeAnalyzer(),
+                now: () => DateTime(2026, 7, 31, 18)));
         expect(_bannerText(tester), startsWith(part));
         expect(_bannerText(tester), isNot(contains('下午')));
       }

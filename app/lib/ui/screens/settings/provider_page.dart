@@ -177,10 +177,12 @@ const List<(String, String, String)> kPlanChoices = [
 ];
 
 /// The quota-pause banner's text, with the time the pause lifts when it is
-/// known. The Google Play build keeps no photo for later and retries none
-/// on its own (no Watch Camera Roll, no Photo Coverage;
-/// core/app_channel.dart), so its words say to add the photo again.
-String _quotaPauseText(BuildContext context, DateTime? until) {
+/// known (its day read against [now], the wall clock when null). The
+/// Google Play build keeps no photo for later and retries none on its own
+/// (no Watch Camera Roll, no Photo Coverage; core/app_channel.dart), so
+/// its words say to add the photo again.
+String _quotaPauseText(BuildContext context, DateTime? until,
+    {DateTime? now}) {
   final l = context.l10n;
   if (until == null) {
     return photoLibraryInBuild
@@ -192,7 +194,7 @@ String _quotaPauseText(BuildContext context, DateTime? until) {
   // 12-hour '下午 4:00' on a 12-hour phone, and no day: a pause lifting at
   // 16:00 tomorrow read as today's, already past.
   final time = dayTimeLabel(l, until.toLocal(),
-      use24h: phoneUses24HourClockIn(context));
+      now: now, use24h: phoneUses24HourClockIn(context));
   return photoLibraryInBuild
       ? l.providerQuotaPausedUntil(time)
       : l.providerQuotaPausedUntilPlay(time);
@@ -209,10 +211,15 @@ class ProviderSettingsPage extends StatefulWidget {
     this.openUrl,
     this.dao,
     this.restaurantAssist,
+    this.now,
   });
 
   final SettingsStore settings;
   final AnalyzerService analyzer;
+
+  /// The clock the quota-pause banner reads its day against ('Tomorrow
+  /// 4:00 PM'); null is the wall clock. Tests pin it.
+  final DateTime Function()? now;
 
   /// For Diagnostics' AI-confidence counts (design R7b); null hides them.
   final MealsDao? dao;
@@ -256,7 +263,8 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
                   // Its own key, not settingsAiFooterPaused: that one
                   // points the reader AT this page.
                   child: Text(
-                    _quotaPauseText(context, settings.quotaPauseUntil),
+                    _quotaPauseText(context, settings.quotaPauseUntil,
+                        now: widget.now?.call()),
                     style: theme.textTheme.bodyMedium
                         ?.copyWith(color: context.colors.label),
                   ),
