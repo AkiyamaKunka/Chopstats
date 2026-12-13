@@ -509,7 +509,7 @@
   "todayScanWaiting": "还有 {count} 张照片没有检查。",
   "todayScanWaitingReason": "还有 {count} 张照片没有检查（{reason}）。",
   "historyLoadFailed": "无法加载历史记录。",
-  "dayLoadFailed": "无法加载这一天：{error}",
+  "dayLoadFailed": "无法加载这一天的记录。",
   "dayEmpty": "这一天还没有记录。点 + 添加一餐。",
   "dayAddMealTooltip": "给这一天加一餐",
   "notFoodTag": "非食物",
@@ -562,7 +562,7 @@
   "editorItemFieldFat": "第 {n} 项食物的脂肪",
   "editorItemKcalLabel": "千卡",
   "covPermissionRequired": "检查需要照片权限。",
-  "covCheckFailed": "检查失败：{error}",
+  "covCheckFailed": "没能检查照片，请再试一次。",
   "covNoAnalysis": "现在无法分析 —— 请为当前服务添加 Key，或等待额度暂停结束。",
   "covBulkTitle": "{verb} {count, plural, other{{count} 张照片}}？",
   "covBulkBody": "每张照片会依次单独分析 —— 预计约 {minutes, plural, other{{minutes} 分钟}}、{count, plural, other{{count} 次模型调用}}。你可以离开此页面，处理会继续。",
@@ -1157,6 +1157,8 @@
   "editorRemoveItemNth": "移除第 {n} 项食物",
   "editorItemFieldNamed": "{label}，「{item}」的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}",
   "editorItemFieldNth": "{label}，第 {n} 项食物的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}",
+  "errProfileTooLong": "你的饮食偏好太长，你的服务器不接受：请在「设置 › 饮食偏好」里缩短后，再重试这张照片。",
+  "autoScanPausedProfile": "监控相册已暂停：你的饮食偏好太长，你的服务器不接受。照片都会保留 —— 在「设置 › 饮食偏好」里缩短后，在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
   "usualMoreActionsNamed": "「{name}」的更多操作",
   "usualUnhideNamed": "重新显示「{name}」"
 }

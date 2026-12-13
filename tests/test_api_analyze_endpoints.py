@@ -13,6 +13,7 @@ this VM) instead of a metered API key. The contract they must keep:
 """
 import io
 import json
+import sys
 import threading
 from types import SimpleNamespace
 
@@ -217,6 +218,65 @@ def test_photo_profile_never_reaches_the_read_tool_under_the_file_knob(
     assert cmd[cmd.index("--tools") + 1] == ""
 
 
+def test_glm_photo_and_leftover_keep_the_profile_and_meals_off_argv(
+        client, monkeypatch):
+    """The real analyzer on the GLM backend (review 2026-11-12, C15). Each
+    argv element of a running process can be read by every local account
+    for the whole run (ps, /proc/<pid>/cmdline), so the app's dietary
+    profile, its recent meals and a leftover's original meal reach the
+    CLI on stdin, as on the other backends, never in argv."""
+    import base64 as b64
+    import json
+    from types import SimpleNamespace
+    monkeypatch.setenv("CLAUDE_ANALYZER_ENABLED", "1")
+    monkeypatch.setenv("GLM_PLAN_KEY", "test-plan-key")
+    for knob in ("CLAUDE_ANALYZER_DISPATCH", "CLAUDE_ANALYZER_EXTRA_FLAGS",
+                 "CLAUDE_ANALYZER_MODEL"):
+        monkeypatch.delenv(knob, raising=False)
+    monkeypatch.setattr(claude_analyzer.shutil, "which",
+                        lambda *a, **k: "/usr/local/bin/claude")
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append((list(cmd), kwargs))
+        reply = {"is_food": True, "same_meal": True, "leftover_fraction": 0.5,
+                 "items": [], "total_calories": 450}
+        envelope = {"type": "result", "subtype": "success", "is_error": False,
+                    "num_turns": 2, "result": json.dumps(reply)}
+        return SimpleNamespace(returncode=0, stdout=json.dumps(envelope),
+                               stderr="")
+
+    monkeypatch.setattr(claude_analyzer.subprocess, "run", run)
+    image = b64.b64encode(b"\xff\xd8\xffjpeg").decode()
+    profile = "Halal, no shellfish, training for a marathon"
+    meal = "Squid ink risotto at the canteen"
+    item = "garlic prawns"
+    photo = client.http.post(
+        "/api/analyze_photo", headers={"X-API-Key": "secret-key"},
+        json={"image_b64": image, "backend": "glm",
+              "dietary_profile": profile,
+              "recent_meals": [{"time": "12:30", "meal_description": meal,
+                                "total_calories": 640,
+                                "food_items": [{"name": item,
+                                                "estimated_calories": 210}]}]})
+    leftover = client.http.post(
+        "/api/analyze_leftover", headers={"X-API-Key": "secret-key"},
+        json={"image_b64": image, "backend": "glm",
+              "original_analysis": json.dumps({
+                  "meal_description": meal, "total_calories": 640,
+                  "food_items": [{"name": item,
+                                  "estimated_calories": 210}]})})
+
+    assert photo.status_code == 200 and leftover.status_code == 200
+    assert len(calls) == 2
+    for (cmd, kwargs), private in zip(calls, ((profile, meal, item),
+                                              (meal, item))):
+        assert "--mcp-config" in cmd  # the GLM vision run
+        for text in private:
+            assert [arg for arg in cmd if text in arg] == [], text
+            assert text in kwargs["input"], text
+
+
 def test_photo_rejects_an_oversize_profile(client, monkeypatch):
     import base64 as b64
     monkeypatch.setattr(claude_analyzer, "is_configured", lambda: True)
@@ -228,6 +288,8 @@ def test_photo_rejects_an_oversize_profile(client, monkeypatch):
         json={"image_b64": b64.b64encode(b"x").decode(),
               "dietary_profile": "y" * 11})
     assert resp.status_code == 413
+    # The app tells this 413 from a too-large photo by its error code.
+    assert resp.get_json() == {"error": "profile_too_large"}
 
 
 def test_auth_check_is_a_pure_probe_and_never_stamps_the_watcher_heartbeat(
@@ -1092,3 +1154,209 @@ def test_a_request_still_waiting_at_the_limit_gets_the_unchanged_503(
                                "reason": busy, "retry": True}
     assert resp.headers["Retry-After"] == "5"
     assert starts == []
+
+
+# ─── Numbers that JSON cannot carry (2026-12-12) ───────────────────────
+#
+# json.loads reads a model's NaN, Infinity and -Infinity literals, and
+# turns 1e400 into Infinity. Flask wrote them back as bare NaN/Infinity
+# tokens, which are not JSON: the app's jsonDecode refused the whole reply
+# as a captive-portal page ("Error contacting the provider"), and the
+# answer memo handed the same bytes to every resend. Such a number now
+# goes out as null, which the app reads as it reads the Infinity that its
+# own providers' 1e400 gives: no number (safeNumber's 0, no leftover
+# fraction). The Telegram path keeps the raw value (read-time guards).
+
+def _strict_json(resp):
+    """The body as a strict JSON reader (the app's jsonDecode) reads it."""
+    def refuse(token):
+        raise ValueError(f"non-standard JSON token {token!r}")
+    return json.loads(resp.get_data(as_text=True), parse_constant=refuse)
+
+
+def _cli_answering(monkeypatch, reply):
+    """The real analyzer, with a CLI whose model writes [reply]."""
+    monkeypatch.setenv("CLAUDE_ANALYZER_ENABLED", "1")
+    for knob in ("CLAUDE_ANALYZER_DISPATCH", "CLAUDE_API_BUSY_WAIT_SECONDS",
+                 "CLAUDE_API_ANSWER_MEMO_SECONDS"):
+        monkeypatch.delenv(knob, raising=False)
+    monkeypatch.setattr(claude_analyzer.shutil, "which",
+                        lambda *a, **k: "/usr/local/bin/claude")
+    starts = []
+
+    def run(cmd, **kw):
+        starts.append(cmd)
+        return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({
+            "type": "result", "is_error": False, "result": reply}))
+
+    monkeypatch.setattr(claude_analyzer.subprocess, "run", run)
+    return starts
+
+
+@pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity", "1e400"])
+def test_a_photo_number_json_cannot_carry_goes_out_as_null(client, monkeypatch,
+                                                          literal):
+    starts = _cli_answering(monkeypatch, (
+        '{"is_food": true, "meal_description": "Rice", '
+        '"total_calories": 640, "total_fat_g": %s, "food_items": '
+        '[{"name": "rice", "estimated_calories": %s, "protein_g": 4.5}]}'
+        % (literal, literal)))
+    body = {"image_b64": "/9j/aGk=", "dietary_profile": "No pork"}
+    first = client.http.post("/api/analyze_photo",
+                             headers={"X-API-Key": "secret-key"}, json=body)
+    assert first.status_code == 200
+    reply = _strict_json(first)
+    assert reply["analysis"] == {
+        "is_food": True, "meal_description": "Rice", "total_calories": 640,
+        "total_fat_g": None,
+        "food_items": [{"name": "rice", "estimated_calories": None,
+                        "protein_g": 4.5}]}
+
+    again = client.http.post("/api/analyze_photo",
+                             headers={"X-API-Key": "secret-key"}, json=body)
+    assert again.status_code == 200
+    assert _strict_json(again) == reply, "the memo's copy is JSON too"
+    assert len(starts) == 1
+
+
+def test_a_leftover_fraction_json_cannot_carry_goes_out_as_null(
+        client, monkeypatch):
+    """null, not 0: the app reads a missing fraction as "no estimate",
+    and 0 would say that nothing is left."""
+    _cli_answering(monkeypatch, (
+        '{"same_meal": true, "leftover_fraction": NaN, "confidence": '
+        'Infinity, "items": [{"name": "rice", "left_fraction": 0.5}]}'))
+    resp = client.http.post(
+        "/api/analyze_leftover", headers={"X-API-Key": "secret-key"},
+        json={"image_b64": "/9j/aGk=", "original_analysis": json.dumps({
+            "meal_description": "Rice", "total_calories": 640,
+            "food_items": [{"name": "rice", "estimated_calories": 640}]})})
+    assert resp.status_code == 200
+    assert _strict_json(resp)["leftover"] == {
+        "same_meal": True, "leftover_fraction": None, "confidence": None,
+        "items": [{"name": "rice", "left_fraction": 0.5}]}
+
+
+def test_a_text_reply_number_json_cannot_carry_goes_out_as_null(
+        client, monkeypatch):
+    _cli_answering(monkeypatch, (
+        '[{"action": "update", "total_calories": -Infinity, '
+        '"items": [1e400, 2.5]}]'))
+    resp = client.http.post("/api/text_intent",
+                            headers={"X-API-Key": "secret-key"},
+                            json={"prompt": "fix meal 2"})
+    assert resp.status_code == 200
+    assert _strict_json(resp)["result"] == [
+        {"action": "update", "total_calories": None, "items": [None, 2.5]}]
+
+
+# ─── A JSON body nested too deeply to read (2026-12-12) ────────────────
+#
+# get_json(silent=True) swallows only ValueError. Python's JSON reader
+# gives up on a body nested deeper than its recursion limit with a
+# RecursionError, which escaped every route that reads a JSON body: an
+# authenticated caller got a 500 with a traceback where a 400 belongs.
+# 200 KB, well under MAX_CONTENT_LENGTH.
+
+_TOO_DEEP_BODIES = {
+    "array": "[" * 100000 + "]" * 100000,
+    "object": '{"a":' * 100000 + "1" + "}" * 100000,
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_TOO_DEEP_BODIES))
+@pytest.mark.parametrize("path", _JSON_OBJECT_ENDPOINTS)
+def test_a_json_body_too_deep_to_read_is_a_400_not_a_500(client, monkeypatch,
+                                                         path, shape):
+    """Refused as no object, like any other JSON body that is not one:
+    nothing behind it runs (no CLI, no heartbeat)."""
+    import garmin
+    import claude_auth
+
+    monkeypatch.setattr(telegram_bot, "maybe_warn_android_vpn_inactive",
+                        _REAL_VPN_WARN)
+    monkeypatch.setattr(garmin, "is_configured", lambda: True)
+    monkeypatch.setattr(claude_analyzer, "is_configured", lambda: True)
+    ran = []
+    for module, name in ((garmin, "fetch_daily_activity"),
+                         (claude_auth, "complete_session"),
+                         (claude_analyzer, "analyze_food_photo"),
+                         (claude_analyzer, "analyze_leftover_photo"),
+                         (claude_analyzer, "analyze_text_prompt"),
+                         (telegram_bot.database, "update_android_heartbeat"),
+                         (telegram_bot.database, "get_today_hashes")):
+        monkeypatch.setattr(module, name,
+                            lambda *a, _n=name, **k: ran.append(_n))
+    resp = client.http.post(path, headers={"X-API-Key": "secret-key"},
+                            data=_TOO_DEEP_BODIES[shape],
+                            content_type="application/json")
+    assert resp.status_code == 400, (path, resp.status_code)
+    assert resp.get_json()["error"] == "bad_request_shape"
+    assert ran == []
+
+
+@pytest.mark.parametrize("shape", sorted(_TOO_DEEP_BODIES))
+def test_a_lookup_body_too_deep_to_read_is_a_400_not_a_500(client, monkeypatch,
+                                                           shape):
+    monkeypatch.setenv("CLAUDE_LOOKUP_ENABLED", "1")
+    h = {"X-API-Key": "secret-key"}
+    resp = client.http.post("/api/restaurant_lookup", headers=h,
+                            data=_TOO_DEEP_BODIES[shape],
+                            content_type="application/json")
+    assert resp.status_code == 400
+    assert resp.get_json() == {"error": "bad_request", "reason": "bad_request",
+                               "field": "body"}
+    resp = client.http.post("/api/restaurant_lookup/status", headers=h,
+                            data=_TOO_DEEP_BODIES[shape],
+                            content_type="application/json")
+    assert resp.status_code == 400
+    assert resp.get_json() == {"error": "bad_request", "reason": "bad_request",
+                               "field": "job_id"}
+
+
+# ─── A lone surrogate in a text request (2026-12-12) ──────────────────
+#
+# JSON carries a lone surrogate as an escape (\ud83c), and the app's
+# jsonEncode writes one for a string cut inside an emoji. The photo path
+# hands its prompt to the CLI as JSON (escaped), but the text path wrote
+# it to the CLI's stdin as text, which subprocess encodes as strict UTF-8:
+# UnicodeEncodeError after the CLI had started, and a 503 that told the
+# app the analysis ran and produced nothing (retry false). A real stand-in
+# CLI here, so that subprocess's own encoding is what is tested.
+
+def _echoing_cli(tmp_path, monkeypatch):
+    """A stand-in CLI that answers {"heard": <its stdin>}."""
+    script = tmp_path / "claude"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "heard = sys.stdin.buffer.read().decode('utf-8')\n"
+        "print(json.dumps({'type': 'result', 'is_error': False,\n"
+        "                  'num_turns': 1,\n"
+        "                  'result': json.dumps({'heard': heard})}))\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("CLAUDE_ANALYZER_ENABLED", "1")
+    monkeypatch.setenv("CLAUDE_ANALYZER_BIN", str(script))
+    # config.py loads the developer's .env: no real token near a child.
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fake-oauth-for-tests")
+    for knob in ("CLAUDE_ANALYZER_EXTRA_FLAGS", "CLAUDE_ANALYZER_MODEL",
+                 "CLAUDE_ANALYZER_TIMEOUT_SECONDS",
+                 "CLAUDE_API_BUSY_WAIT_SECONDS"):
+        monkeypatch.delenv(knob, raising=False)
+
+
+def test_a_lone_surrogate_in_a_text_request_reaches_the_cli(client,
+                                                            monkeypatch,
+                                                            tmp_path):
+    """Each lone surrogate goes to the CLI as U+FFFD, the character a
+    UTF-8 reader puts for what it cannot read; the rest of the text, a
+    whole emoji included, is as it was sent."""
+    _echoing_cli(tmp_path, monkeypatch)
+    raw = json.dumps({"prompt": "Add a burger \ud83c and fries \U0001f35f"})
+    assert "\\ud83c" in raw  # escaped, as the app's jsonEncode writes it
+    resp = client.http.post("/api/text_intent",
+                            headers={"X-API-Key": "secret-key"}, data=raw,
+                            content_type="application/json")
+    assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
+    assert resp.get_json()["result"] == {
+        "heard": "Add a burger � and fries \U0001f35f"}

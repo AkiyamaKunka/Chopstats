@@ -136,6 +136,26 @@ void main() {
       await insert(date: '2026-07-17', isFood: false);
       expect(await dao.mealsBetween('2026-07-17', '2026-07-17'), hasLength(1));
     });
+
+    test('a stored corrected that is not a number reads as not corrected, '
+        'and the day still loads (2026-12-12)', () async {
+      // An import before 2026-12-12 could store the text 'true' here (a
+      // BOOLEAN column keeps text that is not a number as text), and the
+      // reader's cast threw for every read of that day.
+      await insert(
+          date: '2026-07-17', timestamp: '2026-07-17T08:00:00.000', cal: 1);
+      final id = await insert(
+          date: '2026-07-17',
+          timestamp: '2026-07-17T12:00:00.000',
+          cal: 2,
+          hash: 'h2');
+      await db.update('meals', {'corrected': 'true'},
+          where: 'id = ?', whereArgs: [id]);
+      final rows = await dao.mealsBetween('2026-07-17', '2026-07-17');
+      expect([for (final m in rows) m.corrected], [false, false]);
+      final recent = await dao.recentMeals();
+      expect(recent.map((m) => m.analysis['total_calories']), [1, 2]);
+    });
   });
 
   group('updateMealFields', () {

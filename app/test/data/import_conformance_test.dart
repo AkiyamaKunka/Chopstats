@@ -654,6 +654,149 @@ void main() {
       expect(summary.thumbsAdded, 0);
       expect(summary.thumbsSkipped, 1);
     });
+
+    // SQLite keeps text that does not read as a number in a number column
+    // as it is, so these rows were ADDED, and every later read threw on
+    // them: that day's meals, or the whole Body tab (2026-12-12).
+    test('a meal whose corrected is the text "true"', () async {
+      final summary = await daoB.importJson(file({
+        'meals': [
+          {...lunch('bad'), 'corrected': 'true'},
+          lunch('good'),
+        ],
+      }));
+      expect(summary.added['meals'], 1);
+      expect(summary.skipped['meals'], 1);
+      final meals = await daoB.mealsBetween('2026-07-30', '2026-07-30');
+      expect(meals.single.imageHash, 'good');
+    });
+
+    test('a weigh-in of "72.4 kg" and girths of "80cm"', () async {
+      Map<String, Object?> day(String date, Map<String, Object?> values) =>
+          {
+            'chat_id': localChatId,
+            'date': date,
+            ...values,
+            'logged_at': '${date}T08:00:00',
+          };
+      final summary = await daoB.importJson(file({
+        'body_weight': [
+          day('2026-07-30', {'weight_kg': '72.4 kg'}),
+          day('2026-07-31', {'weight_kg': 72.1}),
+        ],
+        'body_measurements': [
+          day('2026-07-30', {'waist_cm': '80cm'}),
+          day('2026-07-31', {'waist_cm': 80.5, 'hip_cm': ''}),
+          day('2026-08-01', {'waist_cm': 80.0, 'chest_cm': null}),
+        ],
+      }));
+      expect(summary.added['body_weight'], 1);
+      expect(summary.skipped['body_weight'], 1);
+      expect(summary.added['body_measurements'], 1);
+      expect(summary.skipped['body_measurements'], 2);
+      final weights = await daoB.listBodyWeights('2026-07-01', '2026-08-31');
+      expect([for (final w in weights) (w.date, w.kg)], [('2026-07-31', 72.1)]);
+      final girths =
+          await daoB.listBodyMeasurements('2026-07-01', '2026-08-31');
+      expect([for (final m in girths) (m.date, m.waistCm, m.chestCm)],
+          [('2026-08-01', 80.0, null)]);
+    });
+
+    test('a number written as text is stored as that number, and true or '
+        'false as 1 or 0, so a second import still adds nothing', () async {
+      final payload = file({
+        'meals': [
+          {...lunch('h1'), 'corrected': true},
+          {...lunch('h2'), 'corrected': '0'},
+        ],
+        'body_weight': [
+          {
+            'chat_id': '1',
+            'date': '2026-07-30',
+            'weight_kg': ' 72.4 ',
+            'logged_at': '2026-07-30T08:00:00',
+          },
+        ],
+        'activities': [
+          {
+            'chat_id': localChatId,
+            'date': '2026-07-30',
+            'active_calories': '300',
+            'distance_km': '5.2e0',
+            'logged_at': '2026-07-30T19:00:00',
+          },
+        ],
+      });
+      final summary = await daoB.importJson(payload);
+      expect(summary.added['meals'], 2);
+      expect(summary.added['body_weight'], 1);
+      expect(summary.added['activities'], 1);
+      final meals = await daoB.mealsBetween('2026-07-30', '2026-07-30');
+      expect({for (final m in meals) m.imageHash: m.corrected},
+          {'h1': true, 'h2': false});
+      final weights = await daoB.listBodyWeights('2026-07-01', '2026-07-31');
+      expect(weights.single.kg, 72.4);
+      final activity = (await dbB.query('activities')).single;
+      expect(activity['active_calories'], 300);
+      expect(activity['distance_km'], 5.2);
+
+      final again = await daoB.importJson(payload);
+      expect(again.totalAdded, 0);
+    });
+  });
+
+  group('a number too large to be finite (1e999)', () {
+    // jsonDecode reads a JSON number past ~1.8e308 as Infinity, and SQLite
+    // stored it: from then on jsonEncode threw on that row, so every export
+    // and every iCloud Backup run failed, and activities and the profile
+    // have no screen to delete the row from (2026-12-12). Written by hand:
+    // jsonEncode cannot write 1e999, a hand edit or another tool can.
+    String file(String tables) =>
+        '{"format":"$kExportFormat","version":2,"tables":{$tables}}';
+    const lunch = '"meals":[{"chat_id":1,"date":"2026-07-30",'
+        '"time":"01:00 PM","timestamp":"2026-07-30T13:00:00.000",'
+        '"source":"app_photo","image_hash":"good",'
+        r'"analysis":"{\"is_food\":true,\"total_calories\":300}"}]';
+
+    test('skips its row; the rest lands and the log still exports',
+        () async {
+      final summary = await daoB.importJson(file('$lunch,'
+          '"body_weight":['
+          '{"chat_id":1,"date":"2026-07-30","weight_kg":1e999,'
+          '"logged_at":"2026-07-30T08:00:00"},'
+          '{"chat_id":1,"date":"2026-07-31","weight_kg":72.1,'
+          '"logged_at":"2026-07-31T08:00:00"}],'
+          '"activities":[{"chat_id":1,"date":"2026-07-30",'
+          '"active_calories":-1e999,"logged_at":"2026-07-30T19:00:00"}],'
+          '"fitness_profile":[{"chat_id":1,"height_cm":1e999}]'));
+      expect(summary.added['meals'], 1);
+      expect(summary.added['body_weight'], 1);
+      expect(summary.skipped['body_weight'], 1);
+      expect(summary.added['activities'], 0);
+      expect(summary.skipped['activities'], 1);
+      expect(summary.added['fitness_profile'], 0);
+      expect(summary.skipped['fitness_profile'], 1);
+      final tables = parseExportEnvelope(await daoB.exportJson()).tables;
+      expect(tables['body_weight']!.single['weight_kg'], 72.1);
+      expect(tables['activities'], isEmpty);
+      expect(tables['fitness_profile'], isEmpty);
+    });
+
+    test('one an earlier import already stored is exported as null',
+        () async {
+      await dbB.insert('activities', {
+        'chat_id': localChatId,
+        'date': '2026-07-30',
+        'active_calories': double.infinity,
+        'logged_at': '2026-07-30T19:00:00',
+      });
+      await dbB.insert('fitness_profile',
+          {'chat_id': localChatId, 'height_cm': double.negativeInfinity});
+      final tables = parseExportEnvelope(await daoB.exportJson()).tables;
+      expect(tables['activities']!.single['active_calories'], isNull);
+      expect(tables['activities']!.single['date'], '2026-07-30');
+      expect(tables['fitness_profile']!.single['height_cm'], isNull);
+    });
   });
 
   group('refusal', () {
@@ -684,6 +827,28 @@ void main() {
       final summary = await daoB.importJson(jsonEncode(envelope));
       expect(summary.added['meals'], 1,
           reason: 'a user mid-upgrade must not be stranded');
+    });
+
+    test('a row that carries a COLUMN this version lacks is skipped whole',
+        () async {
+      // The documented rule (APP_PORT_SPEC.md, Data IMPORT; kExportFormat).
+      // Leaving the column out instead would import a newer version's row
+      // without whatever that column means (a soft-delete flag would bring
+      // a deleted meal back), so that is decided with the release that
+      // first adds a column to an export table (2026-12-12).
+      await seed(daoA, date: '2026-07-28', cal: 410);
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      final envelope =
+          jsonDecode(await daoA.exportJson()) as Map<String, dynamic>;
+      envelope['version'] = kExportVersion + 1;
+      for (final row in (envelope['tables'] as Map)['meals'] as List) {
+        (row as Map)['added_later'] = 1;
+      }
+      final summary = await daoB.importJson(jsonEncode(envelope));
+      expect(summary.added['meals'], 0);
+      expect(summary.skipped['meals'], 2);
+      expect(summary.added['photo_ingestions'], 1,
+          reason: 'the other tables still import');
     });
 
     test('a row with junk columns is skipped, not fatal', () async {

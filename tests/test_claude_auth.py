@@ -460,3 +460,74 @@ def test_a_live_session_is_never_reaped(monkeypatch):
                         lambda sess: killed.append(sess))
     assert claude_auth.session_active() is True
     assert killed == []
+
+
+# ─── A URL or a token that arrives in two pieces (2026-12-12) ─────────
+#
+# The harvest reads the PTY in slices and looked for the URL and the token
+# in whatever had arrived when a slice ended. One written in two pieces
+# with the slice's end between them matched cut: the phone opened a cut
+# sign-in link, or a cut token went into os.environ and .env with
+# {"ok": true}, and every Claude analysis then failed on auth. Each piece
+# here comes PIECE_GAP seconds after the one before, longer than a slice,
+# so a slice always ends between them. The stand-ins enter raw mode before
+# they print anything: a code written before that would be flushed.
+
+PIECE_GAP = 1.3
+
+
+def make_piecewise_cli(tmp_path, url_pieces=(FAKE_URL + "\r\n",),
+                       token_pieces=(FAKE_TOKEN + "\r\n",), then="wait"):
+    """setup-token that writes its URL, then (after a code and Enter) its
+    token, each as [pieces] PIECE_GAP seconds apart. [then] is "wait"
+    (stays up, like a CLI still drawing) or "exit"."""
+    script = tmp_path / "piecewise_setup_token.py"
+    script.write_text(textwrap.dedent(f"""
+        import os, sys, time, tty
+        tty.setraw(0)
+        def pieces(parts):
+            for i, part in enumerate(parts):
+                if i:
+                    time.sleep({PIECE_GAP!r})
+                sys.stdout.write(part)
+                sys.stdout.flush()
+        pieces({list(url_pieces)!r})
+        while os.read(0, 1) not in (b"\\r", b""):
+            pass
+        pieces({list(token_pieces)!r})
+        if {then!r} == "wait":
+            time.sleep(60)
+    """))
+    wrapper = tmp_path / "piecewisecli"
+    wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n")
+    wrapper.chmod(0o755)
+    return str(wrapper)
+
+
+def test_a_url_written_in_two_pieces_is_published_whole(tmp_path):
+    cli = make_piecewise_cli(tmp_path, url_pieces=(
+        "Visit: " + FAKE_URL[:60], FAKE_URL[60:] + "\r\n"))
+    assert "oauth" in FAKE_URL[:60]  # the first piece alone looked like one
+    started = claude_auth.start_session(cli, dict(os.environ))
+    assert started == {"url": FAKE_URL}
+
+
+def test_a_token_written_in_two_pieces_is_applied_whole(tmp_path):
+    cli = make_piecewise_cli(tmp_path, token_pieces=(
+        "Success! Your token: " + FAKE_TOKEN[:40], FAKE_TOKEN[40:] + "\r\n"))
+    assert claude_auth.start_session(cli, dict(os.environ)) == {"url": FAKE_URL}
+    applied = []
+    done = claude_auth.complete_session("good-code#state", applied.append)
+    assert [len(t) for t in applied] == [len(FAKE_TOKEN)]
+    assert applied == [FAKE_TOKEN] and done == {"ok": True}
+
+
+def test_a_token_that_ends_the_output_is_applied_once_the_cli_exits(tmp_path):
+    """The CLI's exit ends its output: a token with nothing after it is
+    whole then, and is applied as before."""
+    cli = make_piecewise_cli(tmp_path, token_pieces=(
+        "Success! Your token: " + FAKE_TOKEN,), then="exit")
+    assert claude_auth.start_session(cli, dict(os.environ)) == {"url": FAKE_URL}
+    applied = []
+    done = claude_auth.complete_session("good-code#state", applied.append)
+    assert applied == [FAKE_TOKEN] and done == {"ok": True}

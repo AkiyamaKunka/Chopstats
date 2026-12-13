@@ -41,7 +41,9 @@
 /// version or by a provider that gives each item's calories only can be.
 /// An edit makes the totals the items' sums, so such a total is shared
 /// between the items first. Add item and Remove do the same before the
-/// totals follow the items ([shareLacking]).
+/// totals follow the items ([shareLacking]), and so does a note's answer,
+/// whose note goes with the shares (MealDraft.correctionInput and
+/// withCorrection, [shareLackingTotals]).
 ///
 /// What a field holds is read one way everywhere: its number, and 0 when
 /// it is blank or a text the form cannot read (not a number, negative,
