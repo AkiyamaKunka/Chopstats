@@ -92,12 +92,12 @@ void main() {
             mealId: mealId);
 
     test('none: sent', () {
-      expect(decideNearCopy(const [], const {}), nearCopySend);
+      expect(decideNearCopy('x', const [], const {}), nearCopySend);
     });
 
     test('one with a verdict that looks like it: its near-copy, standing for '
         'its meal', () {
-      final d = decideNearCopy(
+      final d = decideNearCopy('x',
           [n('a', NearCopyState.decided, mealId: 7)], const {'a': true});
       expect(d.action, NearCopyAction.copy);
       expect(d.of, 'a');
@@ -109,7 +109,7 @@ void main() {
       // Review, 2026-11-30: the meal is read from the first photo's ledger
       // row whenever it is needed, so a near-copy names that photo, never
       // another near-copy: there is no chain to follow.
-      final d = decideNearCopy(
+      final d = decideNearCopy('x',
           [n('copy', NearCopyState.decided, mealId: 7, copyOf: 'orig')],
           const {'copy': true});
       expect(d.action, NearCopyAction.copy);
@@ -119,7 +119,7 @@ void main() {
 
     test('one that does not look like it: sent, whatever it stands for', () {
       expect(
-          decideNearCopy([
+          decideNearCopy('x', [
             n('a', NearCopyState.decided, mealId: 7),
             n('b', NearCopyState.pending),
           ], const {'a': false, 'b': false}),
@@ -127,14 +127,14 @@ void main() {
     });
 
     test('one still waiting for its answer: waits for it', () {
-      final d = decideNearCopy(
+      final d = decideNearCopy('x',
           [n('a', NearCopyState.pending)], const {'a': true});
       expect(d.action, NearCopyAction.wait);
       expect(d.of, 'a');
     });
 
     test('a verdict wins over a wait: a near-copy now', () {
-      final d = decideNearCopy([
+      final d = decideNearCopy('x', [
         n('pending', NearCopyState.pending, seconds: 2),
         n('meal', NearCopyState.decided, mealId: 3, seconds: 50),
       ], const {'pending': true, 'meal': true});
@@ -144,7 +144,7 @@ void main() {
 
     test('between two verdicts: the one that stands for a meal, then the '
         'nearest in time', () {
-      final d = decideNearCopy([
+      final d = decideNearCopy('x', [
         n('notfood', NearCopyState.decided, seconds: 1),
         n('meal', NearCopyState.decided, mealId: 9, seconds: 90),
         n('meal2', NearCopyState.decided, mealId: 10, seconds: 100),
@@ -155,18 +155,62 @@ void main() {
 
     test('a neighbour no comparison saw (another engine claimed it since) '
         'makes it wait: unknown is not "different"', () {
-      final d = decideNearCopy([n('late', NearCopyState.pending)], const {});
+      final d =
+          decideNearCopy('x', [n('late', NearCopyState.pending)], const {});
       expect(d.action, NearCopyAction.wait);
-      final decided = decideNearCopy(
+      final decided = decideNearCopy('x',
           [n('late', NearCopyState.decided, mealId: 1)], const {});
       expect(decided.action, NearCopyAction.wait);
     });
 
+    test('a near-copy of the photo itself counts for nothing, compared or '
+        'not: a photo is never its own near-copy, nor waits for itself', () {
+      // Bug hunt, 2026-12-12 (photo-1): the first shot, let go after a
+      // deliberate try failed, was offered again; its own near-copy looked
+      // like it, and it became a near-copy of ITSELF: never sent.
+      for (final state in [NearCopyState.decided, NearCopyState.pending]) {
+        final self = n('n1', state, mealId: 7, copyOf: 'x');
+        expect(decideNearCopy('x', [self], const {'n1': true}), nearCopySend,
+            reason: '$state, alike');
+        expect(decideNearCopy('x', [self], const {}), nearCopySend,
+            reason: '$state, not compared');
+        // Another photo that looks like it still decides.
+        final d = decideNearCopy('x', [
+          self,
+          n('meal', NearCopyState.decided, mealId: 4, seconds: 40),
+          n('wait', NearCopyState.pending, seconds: 50),
+        ], const {
+          'n1': true,
+          'meal': true,
+          'wait': true
+        });
+        expect(d.action, NearCopyAction.copy, reason: '$state');
+        expect(d.of, 'meal');
+        expect(d.mealId, 4);
+        final w = decideNearCopy('x', [
+          self,
+          n('wait', NearCopyState.pending, seconds: 50),
+        ], const {
+          'n1': true,
+          'wait': true
+        });
+        expect(w.action, NearCopyAction.wait, reason: '$state');
+        expect(w.of, 'wait');
+      }
+      // A near-copy of another photo is no near-copy of this one.
+      final other = decideNearCopy(
+          'x',
+          [n('n2', NearCopyState.decided, mealId: 7, copyOf: 'y')],
+          const {'n2': true});
+      expect(other.action, NearCopyAction.copy);
+      expect(other.of, 'y');
+    });
+
     test('a free neighbour counts for nothing, compared or not', () {
-      expect(decideNearCopy([n('f', NearCopyState.free)], const {}),
+      expect(decideNearCopy('x', [n('f', NearCopyState.free)], const {}),
           nearCopySend);
       expect(
-          decideNearCopy([n('f', NearCopyState.free)], const {'f': true}),
+          decideNearCopy('x', [n('f', NearCopyState.free)], const {'f': true}),
           nearCopySend);
     });
   });
