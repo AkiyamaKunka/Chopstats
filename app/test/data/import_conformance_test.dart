@@ -393,6 +393,73 @@ void main() {
         await daoC.mealsBetween('2026-07-01', '2026-07-31'), hasLength(1));
   });
 
+  // h1213 r3db-2: the edited-meal check above is answered from one read of
+  // the photoless meals here instead of one chat-wide query per file row.
+  // It must still see what the same import inserted, and odd value shapes
+  // still go to SQLite's own comparison.
+  group('the edited-meal check, read once per import (h1213 r3db-2)', () {
+    Map<String, Object?> typed(int cal, {Object corrected = 0}) => {
+          'chat_id': localChatId,
+          'date': '2026-07-29',
+          'time': '12:00 PM',
+          'timestamp': '2026-07-29T12:00:00.123456',
+          'source': 'manual_text',
+          'image_hash': '',
+          'analysis': '{"is_food":true,"total_calories":$cal}',
+          'corrected': corrected,
+        };
+    String file(List<Map<String, Object?>> meals) => jsonEncode({
+          'format': kExportFormat,
+          'version': 1,
+          'tables': {'meals': meals},
+        });
+
+    for (final (label, rows) in [
+      ('the plain copy first', [typed(600), typed(450, corrected: 1)]),
+      ('the edited copy first', [typed(450, corrected: 1), typed(600)]),
+    ]) {
+      test('two copies of one typed meal in ONE file stay one meal '
+          '($label)', () async {
+        final summary = await daoB.importJson(file(rows));
+        expect(summary.added['meals'], 1);
+        expect(summary.skipped['meals'], 1,
+            reason: 'the second row sees the meal this import just added');
+        expect(await daoB.mealsBetween('2026-07-01', '2026-07-31'),
+            hasLength(1));
+      });
+    }
+
+    test('a chat_id written as text still finds the edited meal here',
+        () async {
+      await daoB.importJson(file([typed(450, corrected: 1)]));
+      // "1" is read as the number 1.0, which only SQLite's comparison
+      // matches to the stored integer 1.
+      final summary =
+          await daoB.importJson(file([{...typed(600), 'chat_id': '1'}]));
+      expect(summary.added['meals'], 0);
+      expect(await daoB.mealsBetween('2026-07-01', '2026-07-31'),
+          hasLength(1));
+    });
+
+    test('a row written with a text chat_id is seen by a later row of the '
+        'same file', () async {
+      final summary = await daoB.importJson(file([
+        {...typed(450, corrected: 1), 'chat_id': '1'},
+        typed(600),
+      ]));
+      expect(summary.added['meals'], 1);
+      expect(summary.skipped['meals'], 1);
+    });
+
+    test('an edit on a DIFFERENT timestamp is a different meal', () async {
+      await daoB.importJson(file([typed(450, corrected: 1)]));
+      final summary = await daoB.importJson(file([
+        {...typed(600), 'timestamp': '2026-07-29T12:00:00.123457'},
+      ]));
+      expect(summary.added['meals'], 1);
+    });
+  });
+
   test('an import landing MID-ANALYSIS does not double the photo meal',
       () async {
     // The reinstall sequence: 监控相册 is flipped on, backfillScan reserves
