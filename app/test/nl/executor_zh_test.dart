@@ -12,9 +12,13 @@
 /// executor_test.dart / delete_confirmation_test.dart; this file pins zh.
 library;
 
+import 'package:calorie_tracker/core/coerce.dart' show isoDate;
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/format.dart' show mealDescription;
+import 'package:calorie_tracker/ui/outcome_text.dart' show dayTimeLabel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -131,6 +135,226 @@ void main() {
     expect(added.single.text, isNot(contains('Unknown')));
   });
 
+  // Hunt 2026-12-12 (link-2's twin): Edit meal stores the placeholder 'Meal'
+  // for a meal saved with no description (kStoredMealPlaceholder), and every
+  // screen shows that meal as 未命名的一餐 / Unnamed meal
+  // (format.mealDescription). The chat read the placeholder as a name:
+  // 'Meal' in the delete modal, its snackbar, the correction line and the
+  // added-meal card — English inside the Chinese UI.
+  for (final (l10n, unnamed, lunchLabel, dinnerLabel) in [
+    (
+      AppLocalizationsZh(),
+      '未命名的一餐',
+      '未命名的一餐（2026-07-17 12:30，~400 千卡）',
+      '未命名的一餐（2026-07-17 18:00，~250 千卡）',
+    ),
+    (
+      AppLocalizationsEn(),
+      'Unnamed meal',
+      'Unnamed meal (2026-07-17 12:30 PM, ~400 kcal)',
+      'Unnamed meal (2026-07-17 6:00 PM, ~250 kcal)',
+    ),
+  ]) {
+    test('${l10n.localeName}: a meal stored as "Meal" is $unnamed, not "Meal"',
+        () async {
+      final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l10n);
+      final lunch = dao.seed('Meal', 400, time: '12:30 PM');
+      final dinner = dao.seed(' Meal  ', 250, time: '06:00 PM');
+      final named = dao.seed('Meal prep bowl', 500, time: '08:00 PM');
+      final snapshot = await dao.recentMeals();
+
+      final renamed = (await e.executeParsed([
+        {
+          'intent': 'correction',
+          'meal_index': 0,
+          'analysis': {'is_food': true, 'total_calories': 600, 'meal_description': '牛肉面'},
+        },
+      ], 'x', snapshot))
+          .single
+          .text;
+      expect(renamed, contains('\n$unnamed → 牛肉面\n'));
+      // The prompt lists such a meal as "Meal: Meal", and a model can copy
+      // the placeholder back: the meal stays unnamed on both sides.
+      final kept = (await e.executeParsed([
+        {
+          'intent': 'correction',
+          'meal_index': 1,
+          'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': 'Meal'},
+        },
+      ], 'x', snapshot))
+          .single
+          .text;
+      expect(kept, contains('\n$unnamed → $unnamed\n'));
+
+      final staged = (await e.executeParsed([
+        {'intent': 'delete', 'meal_indices': [0, 1, 2]},
+      ], 'x', snapshot))
+          .single;
+      expect(staged.pendingDeleteIds, [lunch, dinner, named]);
+      expect(staged.pendingDeleteLabels[0], lunchLabel);
+      expect(staged.pendingDeleteLabels[1], dinnerLabel);
+      expect(staged.pendingDeleteLabels[2], startsWith('Meal prep bowl'),
+          reason: 'only the exact placeholder is no name, as on the cards');
+      final done = await e.confirmPendingDelete([lunch, dinner]);
+      expect(done, endsWith('\n• $lunchLabel\n• $dinnerLabel'));
+
+      final added = (await e.executeParsed([
+        {
+          'intent': 'new_meal',
+          'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': 'Meal'},
+        },
+      ], 'x', const []))
+          .single
+          .text;
+      expect(added, startsWith('${l10n.nlAddedManualMeal}\n\n🍽️ $unnamed\n'));
+      final blank = (await e.executeParsed([
+        {
+          'intent': 'new_meal',
+          'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': '  '},
+        },
+      ], 'x', const []))
+          .single
+          .text;
+      expect(blank, startsWith('${l10n.nlAddedManualMeal}\n\n🍽️ $unnamed\n'),
+          reason: 'a blank name is no name, as in the delete line');
+
+      for (final text in [renamed, kept, done, added]) {
+        expect(text, isNot(contains('Meal')));
+      }
+    });
+
+    // Review of the test above's fix: on the correction's AFTER side the
+    // placeholder is stored as the model wrote it, so the meal's card then
+    // reads unnamed. The line must say so, not repeat the old name as if
+    // it had been kept ('牛肉面 → 牛肉面').
+    test('${l10n.localeName}: a correction that writes "Meal" reads '
+        '"牛肉面 → $unnamed", as the card then does', () async {
+      final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l10n);
+      final id = dao.seed('牛肉面', 400, time: '12:30 PM');
+      final snapshot = await dao.recentMeals();
+      for (final written in ['Meal', ' Meal  ']) {
+        final text = (await e.executeParsed([
+          {
+            'intent': 'correction',
+            'meal_index': 0,
+            'analysis': {'is_food': true, 'total_calories': 500, 'meal_description': written},
+          },
+        ], 'x', snapshot))
+            .single
+            .text;
+        expect(text, contains('\n牛肉面 → $unnamed\n'));
+        final (updated, stored) = dao.updates.last;
+        expect(updated, id);
+        expect(stored['meal_description'], written,
+            reason: 'stored as the model wrote it');
+        expect(mealDescription(stored, fallback: l10n.nlUnnamedMeal), unnamed,
+            reason: 'what the meal card then shows');
+      }
+      // Unchanged: a correction with no name at all, or a blank one, still
+      // shows the old name on both sides. Whether such a correction should
+      // keep the name is the owner's call (lane handoff).
+      for (final analysis in [
+        {'is_food': true, 'total_calories': 500},
+        {'is_food': true, 'total_calories': 500, 'meal_description': null},
+        {'is_food': true, 'total_calories': 500, 'meal_description': '  '},
+      ]) {
+        final text = (await e.executeParsed([
+          {'intent': 'correction', 'meal_index': 0, 'analysis': analysis},
+        ], 'x', snapshot))
+            .single
+            .text;
+        expect(text, contains('\n牛肉面 → 牛肉面\n'));
+      }
+    });
+
+    // Review: a stored meal_description that is not text (a model's
+    // new_meal or correction JSON is stored as it came) is no name on every
+    // card (format.mealDescription) and in Edit meal; the chat printed it
+    // raw ('42', '[牛肉面]') in the delete modal, its snackbar, the
+    // correction line and the added-meal card.
+    test('${l10n.localeName}: a description that is not text is $unnamed, '
+        'as on the cards', () async {
+      final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l10n);
+      final lunch = dao.seed('', 400, time: '12:30 PM', analysis: {
+        'is_food': true,
+        'meal_description': 42,
+        'total_calories': 400,
+      });
+      final dinner = dao.seed('', 250, time: '06:00 PM', analysis: {
+        'is_food': true,
+        'meal_description': ['牛肉面'],
+        'total_calories': 250,
+      });
+      final named = dao.seed('牛肉面', 500, time: '08:00 PM');
+      final snapshot = await dao.recentMeals();
+      expect([for (final m in snapshot) m.id], [lunch, dinner, named]);
+      for (final m in snapshot.take(2)) {
+        expect(mealDescription(m.analysis, fallback: l10n.nlUnnamedMeal),
+            unnamed, reason: 'what the meal card shows');
+      }
+
+      final renamed = (await e.executeParsed([
+        {
+          'intent': 'correction',
+          'meal_index': 0,
+          'analysis': {'is_food': true, 'total_calories': 600, 'meal_description': '面条'},
+        },
+      ], 'x', snapshot))
+          .single
+          .text;
+      expect(renamed, contains('\n$unnamed → 面条\n'));
+      final unnamedNow = <String>[];
+      for (final written in [
+        42,
+        ['面条'],
+        {'name': '面条'},
+        true,
+      ]) {
+        final text = (await e.executeParsed([
+          {
+            'intent': 'correction',
+            'meal_index': 2,
+            'analysis': {'is_food': true, 'total_calories': 500, 'meal_description': written},
+          },
+        ], 'x', snapshot))
+            .single
+            .text;
+        expect(text, contains('\n牛肉面 → $unnamed\n'),
+            reason: '$written is stored as is, and the card reads it unnamed');
+        expect(mealDescription(dao.updates.last.$2, fallback: l10n.nlUnnamedMeal),
+            unnamed);
+        unnamedNow.add(text);
+      }
+
+      final staged = (await e.executeParsed([
+        {'intent': 'delete', 'meal_indices': [0, 1]},
+      ], 'x', snapshot))
+          .single;
+      expect(staged.pendingDeleteIds, [lunch, dinner]);
+      expect(staged.pendingDeleteLabels, [lunchLabel, dinnerLabel]);
+      expect(staged.text, contains('\n• $lunchLabel\n• $dinnerLabel\n'));
+      final done = await e.confirmPendingDelete([lunch, dinner]);
+      expect(done, endsWith('\n• $lunchLabel\n• $dinnerLabel'));
+
+      final added = (await e.executeParsed([
+        {
+          'intent': 'new_meal',
+          'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': 42},
+        },
+      ], 'x', const []))
+          .single
+          .text;
+      expect(added, startsWith('${l10n.nlAddedManualMeal}\n\n🍽️ $unnamed\n'));
+
+      for (final text in [renamed, ...unnamedNow, staged.text, done, added]) {
+        expect(text, isNot(contains('42')));
+        expect(text, isNot(contains('[')));
+        expect(text, isNot(contains('{')));
+        expect(text, isNot(contains('true')));
+      }
+    });
+  }
+
   test('invalid index, no food, type-first and AI-error lines are Chinese',
       () async {
     dao.seed('白粥', 150);
@@ -212,6 +436,69 @@ void main() {
       expect(text, isNot(contains('T')), reason: 'no ISO "T" in the time');
     }
     expect(analyzer.lastPrompt, isNull); // still NO model call
+  });
+
+  // The time lane's C18 rule (#65): a time the app shows is dayTimeLabel's
+  // — 今天 / 明天, 24-hour in Chinese, the phone's clock in English — as
+  // the add flow's and Settings' quota pause read. This refusal printed a
+  // raw local 'yyyy-MM-dd HH:mm' instead (hunt 2026-12-12).
+  group('the quota-pause refusal names the day as the add flow does', () {
+    final zh = AppLocalizationsZh();
+    final en = AppLocalizationsEn();
+    final now = DateTime(2026, 7, 17, 9);
+    final endsToday = DateTime(2026, 7, 17, 21, 30);
+    final endsTomorrow = DateTime(2026, 7, 18, 7);
+
+    test('zh: 今天 / 明天, 24-hour whatever the phone uses', () {
+      for (final use24h in const [false, true]) {
+        expect(quotaPauseMessage(endsToday, zh, now: now, use24h: use24h),
+            contains('暂停到 今天 21:30（还剩约 12 小时 30 分）'));
+        expect(quotaPauseMessage(endsTomorrow, zh, now: now, use24h: use24h),
+            contains('暂停到 明天 07:00（还剩约 22 小时 00 分）'));
+      }
+    });
+
+    test('en: Today / Tomorrow on the phone\'s 12- or 24-hour clock', () {
+      expect(quotaPauseMessage(endsToday, en, now: now, use24h: false),
+          contains('paused until Today 9:30 PM (about 12h30m remaining)'));
+      expect(quotaPauseMessage(endsTomorrow, en, now: now, use24h: false),
+          contains('paused until Tomorrow 7:00 AM (about 22h00m remaining)'));
+      expect(quotaPauseMessage(endsToday, en, now: now, use24h: true),
+          contains('paused until Today 21:30 (about 12h30m remaining)'));
+      expect(quotaPauseMessage(endsTomorrow, en, now: now, use24h: true),
+          contains('paused until Tomorrow 07:00 (about 22h00m remaining)'));
+    });
+
+    test('an end stored in UTC reads as the local day and clock', () {
+      for (final l in [zh, en]) {
+        expect(
+            quotaPauseMessage(endsTomorrow.toUtc(), l, now: now, use24h: true),
+            quotaPauseMessage(endsTomorrow, l, now: now, use24h: true));
+      }
+    });
+
+    test('Describe, Fix meals and an Edit meal note, in zh and en', () async {
+      final now = DateTime.now();
+      final until = DateTime(now.year, now.month, now.day + 1, 7);
+      await settings.setQuotaPauseUntil(until);
+      for (final (l, day) in [
+        (AppLocalizationsZh(), '暂停到 明天 07:00（'),
+        (AppLocalizationsEn(), 'paused until Tomorrow '),
+      ]) {
+        final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l);
+        final label = dayTimeLabel(l, until);
+        for (final text in [
+          (await e.describeMeal('两个鸡蛋')).error!,
+          (await e.handleText('那碗面改成 500 千卡')).single.text,
+          e.noteRefusal()!,
+        ]) {
+          expect(text, contains(day));
+          expect(text, contains(label), reason: 'the add flow\'s own label');
+          expect(text, isNot(contains(isoDate(until))));
+        }
+      }
+      expect(analyzer.lastPrompt, isNull); // still NO model call
+    });
   });
 
   test('missing key refusal is Chinese and names Settings', () async {
