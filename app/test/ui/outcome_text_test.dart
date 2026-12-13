@@ -2,12 +2,16 @@
 // English must stay byte-identical to the pipeline's own prose (older tests
 // pin it); Chinese must never leak English for a recognised kind; anything
 // unrecognised falls back to the raw line rather than a wrong guess.
+import 'dart:io' show HandshakeException, OSError;
+
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart'
     show kServerKeyOtherHostMessage, kServerNeedsHttpsMessage;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/server_http_client.dart'
+    show ServerCertificateException, ServerNotHttpsException;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -583,6 +587,168 @@ void main() {
     expect(outcomeSnackbar(zh, o), contains(zh.errProfileTooLong));
     expect(retryReason(zh, o), isNull,
         reason: 'no "later": the same profile is refused again');
+  });
+
+  // The own server's failed handshakes (settings-5 and the settings lane's
+  // review): a certificate that fails verification, and an https://
+  // address where what answers does not speak https at all (the server's
+  // http port, a Wi-Fi sign-in page). Each is kept like a request that did
+  // not get through (network: Today counts the photo as waiting), but each
+  // was also worded as one, "Could not reach the provider (network or
+  // service issue)", which sent the user to their Wi-Fi for a certificate
+  // that expired on the server. Each now has a line of its own.
+  group("the own server's failed handshake", () {
+    final uri = Uri.parse('https://203.0.113.7/api/analyze_photo');
+    // As the analyzer passes them on, verbatim (provider_analyzers.dart
+    // _post): the client's line, then the system's reason.
+    final certificate = ServerCertificateException(
+        uri,
+        const HandshakeException(
+            'Handshake error in client',
+            OSError('\n\tCERTIFICATE_VERIFY_FAILED: certificate has '
+                'expired(handshake.cc:393)'))).message;
+    final notHttps = ServerNotHttpsException(
+        uri,
+        const HandshakeException('Handshake error in client',
+            OSError('\n\tWRONG_VERSION_NUMBER(tls_record.cc:127)'))).message;
+
+    PhotoOutcome failed(String line,
+            {bool shared = false, bool picked = false}) =>
+        PhotoOutcome(PhotoOutcomeKind.failed, line,
+            retryable: true,
+            errorKind: classifyAnalysisError(line),
+            detail: line,
+            shared: shared,
+            picked: picked);
+
+    final cases = <(
+      String,
+      String,
+      String Function(AppLocalizations),
+      String Function(AppLocalizations)
+    )>[
+      (
+        'a certificate',
+        certificate,
+        (l) => l.errServerCertificate,
+        (l) => l.reasonServerCertificate
+      ),
+      (
+        'an answer that is not https',
+        notHttps,
+        (l) => l.errServerNotHttps,
+        (l) => l.reasonServerNotHttps
+      ),
+    ];
+    for (final (name, line, body, reason) in cases) {
+      test('$name: a line of its own in both languages, the photo kept and '
+          'waiting as before', () {
+        final o = failed(line);
+        expect(o.errorKind, AnalysisErrorKind.network,
+            reason: 'kept, and waiting on Today, like any request that did '
+                'not get through');
+        for (final l in [en, zh]) {
+          expect(outcomeBody(l, o), body(l), reason: l.localeName);
+          expect(outcomeBody(l, o), isNot(l.errNetwork));
+          expect(retryReason(l, o), reason(l), reason: l.localeName);
+          expect(outcomeBody(l, o, deliberate: true),
+              l.outcomeRetryLaterMsg(reason(l)));
+          expect(outcomeSnackbar(l, failed(line, shared: true)),
+              l.outcomeShareRetryMsg(reason(l)));
+          expect(outcomeSnackbar(l, failed(line, picked: true)),
+              l.outcomePickRetryMsg(reason(l)));
+        }
+        for (final s in [
+          body(zh),
+          reason(zh),
+          outcomeSnackbar(zh, failed(line, shared: true)),
+        ]) {
+          expect(
+              RegExp('[A-Za-z]{4,}')
+                  .hasMatch(s.replaceAll(RegExp('https?'), '')),
+              isFalse,
+              reason: 'no English in zh: $s');
+        }
+      });
+    }
+
+    test('the not-https line is told apart from the certificate line', () {
+      expect(isServerNotHttpsMessage(notHttps), isTrue);
+      expect(isServerNotHttpsMessage(certificate), isFalse);
+      expect(
+          isServerNotHttpsMessage(
+              'Error contacting the provider (network or service issue).'),
+          isFalse);
+    });
+
+    // Control: every other request that did not get through keeps the
+    // network words, as Today's row does (it has the kind, not the line).
+    test('any other network line keeps the network words', () {
+      for (final line in [
+        'Error contacting the provider (network or service issue).',
+        'Error contacting Gemini (network or service issue). Please try '
+            'again.',
+      ]) {
+        final o = failed(line);
+        expect(o.errorKind, AnalysisErrorKind.network);
+        for (final l in [en, zh]) {
+          expect(outcomeBody(l, o), l.errNetwork);
+          expect(retryReason(l, o), l.reasonNetwork);
+        }
+      }
+      final row = PhotoOutcome(PhotoOutcomeKind.failed, '',
+          retryable: true, errorKind: AnalysisErrorKind.network);
+      expect(retryReason(zh, row), zh.reasonNetwork);
+    });
+  });
+
+  // Run 7 (B2) gave a saved address no request can be built on its own
+  // words where the photo is said in full (errBadServerAddress), but the
+  // short reason a picked photo's snackbar puts in parentheses still said
+  // "no server address or upload key is set": the address IS set (settings
+  // lane handoff).
+  test('a bad saved address is never "no server address is set", in the '
+      'short reason either', () {
+    PhotoOutcome failed(String line, {bool retryable = true}) => PhotoOutcome(
+        PhotoOutcomeKind.failed, line,
+        retryable: retryable,
+        errorKind: classifyAnalysisError(line),
+        detail: line,
+        picked: true);
+    final unusable = failed(
+        'Check your server address in Settings — it is not a valid web '
+        'address.');
+    // ServerAnalyzer's 404: the address leads to no Chopstats API. It
+    // fails for good, so no pick line wraps it; the reason is still right.
+    final notFound = failed(
+        'Check your server address in Settings — it is not a valid web '
+        "address for your server (HTTP 404). Enter just the server's "
+        'address, like https://your.server.',
+        retryable: false);
+    for (final o in [unusable, notFound]) {
+      expect(o.errorKind, AnalysisErrorKind.noServerKey);
+      for (final l in [en, zh]) {
+        expect(retryReason(l, o), l.reasonBadServerAddress,
+            reason: '${l.localeName}: ${o.message}');
+      }
+    }
+    for (final l in [en, zh]) {
+      expect(outcomeSnackbar(l, unusable),
+          l.outcomePickRetryMsg(l.reasonBadServerAddress));
+      expect(outcomeSnackbar(l, unusable), isNot(contains(l.reasonNoServerKey)));
+    }
+    expect(RegExp('[A-Za-z]{4,}').hasMatch(zh.reasonBadServerAddress), isFalse);
+    // A missing address or key keeps its reason, and the others theirs.
+    expect(
+        retryReason(
+            en,
+            failed('No server address or upload key is set — add them in '
+                'Settings.')),
+        en.reasonNoServerKey);
+    expect(retryReason(zh, failed(kServerNeedsHttpsMessage)),
+        zh.reasonServerNeedsHttps);
+    expect(retryReason(zh, failed(kServerKeyOtherHostMessage)),
+        zh.reasonServerKeyOtherHost);
   });
 
   // These pin the DAY count, so the clock is fixed at 24-hour (the label

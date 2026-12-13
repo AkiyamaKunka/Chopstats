@@ -1954,18 +1954,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This meal was just updated — please review.';
 
   @override
-  String editorSaveFailed(String error) {
-    return 'Could not save: $error';
-  }
+  String get editorSaveFailed => 'Couldn\'t save this meal. Try again.';
 
   @override
   String get editorPhotoAlreadyLogged =>
       'This photo was already logged — your numbers were not saved; open that meal from Today to edit it.';
 
   @override
-  String editorDeleteFailed(String error) {
-    return 'Could not delete: $error';
-  }
+  String get editorDeleteFailed => 'Couldn\'t delete this meal. Try again.';
 
   @override
   String get editorDeleteTitle => 'Delete this meal?';
@@ -2636,14 +2632,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String importFailed(String error) {
-    return 'Import failed: $error';
-  }
+  String get importFailed => 'Import failed. Try again.';
 
   @override
-  String exportFailed(String error) {
-    return 'Export failed: $error';
-  }
+  String get exportFailed => 'Export failed. Try again.';
 
   @override
   String get exportShareSubject => 'Chopstats data export';
@@ -4448,6 +4440,73 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagBgStopBadAddress =>
       'Not run: the server address is not a valid web address.';
+
+  @override
+  String mealNoteRemoveNamed(String start) {
+    return 'Remove note: $start';
+  }
+
+  @override
+  String get assistWhyRange =>
+      'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.';
+
+  @override
+  String get assistAcceptNothing =>
+      'These published numbers can\'t be used on this meal, so nothing was changed.';
+
+  @override
+  String get assistWhyLeftover =>
+      'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.';
+
+  @override
+  String get errServerKeyUnsendable =>
+      'The upload key in Settings has a character that can\'t be sent — copy the key again.';
+
+  @override
+  String get reasonServerKeyUnsendable =>
+      'the upload key has a character that can\'t be sent';
+
+  @override
+  String get nlCorrectionMealChanged =>
+      '❌ That meal changed while I was working on your fix, so I left it as it is. Please send the fix again.';
+
+  @override
+  String get nlCorrectionMealDeleted =>
+      '❌ That meal was deleted while I was working on your fix, so nothing was changed.';
+
+  @override
+  String get errServerCertificate =>
+      'Your server\'s https certificate could not be verified: it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong. The photo is kept and retried later.';
+
+  @override
+  String get errServerNotHttps =>
+      'No https answer came from your server: the address may lead to its http port, or a Wi-Fi sign-in page may be answering. The photo is kept and retried later.';
+
+  @override
+  String get reasonServerCertificate =>
+      'the server\'s https certificate could not be verified';
+
+  @override
+  String get reasonServerNotHttps => 'no https answer came from the server';
+
+  @override
+  String get reasonBadServerAddress =>
+      'the server address is not a valid web address';
+
+  @override
+  String get diagServerCertificate =>
+      'Your server\'s https certificate could not be verified.';
+
+  @override
+  String get diagFixServerCertificate =>
+      'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.';
+
+  @override
+  String get diagServerNotHttps => 'No https answer came from your server.';
+
+  @override
+  String get diagFixServerNotHttps =>
+      'In Settings › AI Provider › Your own server, check that the address leads to the server\'s https port, not its http port (such as :5000), and sign in to the Wi-Fi if it asks you to. Then re-run.';
 
   @override
   String get outcomeLeftoverUpdated => 'Leftovers updated';

@@ -319,23 +319,28 @@ class PhotoTurnReports {
   final void Function(IntakePhoto photo) sending;
 
   /// The photo's turn ended with [outcome]: every photo process() was
-  /// handed, sent or not.
-  final void Function(IntakePhoto photo, PhotoOutcome outcome) ended;
+  /// handed, sent or not. [hash]: the photo's ledger hash when the turn
+  /// read one (null when it ended before that), so a photo let go waiting,
+  /// say for another run that holds it, can be looked up again.
+  final void Function(IntakePhoto photo, PhotoOutcome outcome,
+      {String? hash}) ended;
 }
 
 /// The app engine's reports to [status] (services/photo/scan_status.dart).
 /// The row counts the AUTOMATIC photos: the scans', which is what it is
 /// about. A deliberate add (picked in the add flow, logged from Photo
 /// Coverage) is not counted, but once it has a verdict a photo of the same
-/// library asset that was waiting waits no longer.
+/// library asset that was waiting waits no longer. A photo let go waiting
+/// keeps its hash, by which the row finds a verdict another run gives it
+/// later (PhotoScanStatus.recheckWaiting).
 PhotoTurnReports scanStatusReports(PhotoScanStatus status) => PhotoTurnReports(
       sending: (photo) {
         if (!photo.deliberate) status.checking(photo.assetId);
       },
-      ended: (photo, outcome) {
+      ended: (photo, outcome, {hash}) {
         if (!photo.deliberate) {
           status.finished(photo.assetId, scanVerdictOf(outcome),
-              kind: outcome.errorKind);
+              kind: outcome.errorKind, hash: hash);
         } else if (!outcome.retryable) {
           status.settled(photo.assetId);
         }
@@ -597,9 +602,10 @@ class PhotoPipeline {
   /// The food check that ran on the photo in flight, for its record.
   FoodCheck? _foodChecked;
 
-  /// Whether the photo [process] has now was hashed: its verdict was
-  /// reached by looking at it. Read and reset by [process].
-  bool _hashed = false;
+  /// The ledger hash of the photo [process] has now, once it was hashed
+  /// (its verdict was reached by looking at it); null before. Read and
+  /// reset by [process].
+  String? _hashed;
 
   final List<StreamSubscription<IntakePhoto>> _subs = [];
 
@@ -1230,7 +1236,7 @@ class PhotoPipeline {
     _running++;
     try {
       _foodChecked = null;
-      _hashed = false;
+      _hashed = null;
       final time = backgroundTime;
       final outcome = !photo.deliberate && _inBackground()
           ? _waitsForForeground
@@ -1243,15 +1249,15 @@ class PhotoPipeline {
       _held = null;
       final checked = _foodChecked;
       _foodChecked = null;
-      final hashed = _hashed;
-      _hashed = false;
+      final hash = _hashed;
+      _hashed = null;
       try {
         onOutcome?.call(photo, outcome);
       } catch (_) {}
       try {
-        scanReports?.ended(photo, outcome);
+        scanReports?.ended(photo, outcome, hash: hash);
       } catch (_) {}
-      await _recordGlasses(photo, outcome, checked, hashed: hashed);
+      await _recordGlasses(photo, outcome, checked, hashed: hash != null);
       return outcome;
     } finally {
       _running--;
@@ -1327,7 +1333,7 @@ class PhotoPipeline {
       final sameShot =
           shotKey != null && await _sameShotLogged(shotKey, shotClock!);
       hash = normalizeImageHash(await _hash(photo.bytes));
-      _hashed = true;
+      _hashed = hash;
       // A glasses preview copy (< 2 MP) waits once for its full-size
       // version: released with no ledger row and nothing sent. Only a
       // photo no run has settled waits. Every catch-up offers the photos

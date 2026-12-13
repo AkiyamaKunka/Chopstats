@@ -26,7 +26,11 @@ import '../core/server_transport.dart'
 import '../l10n/app_localizations.dart';
 import '../services/assist/assist_local_state.dart' show AssistDecisionEntry;
 import '../services/photo/glasses_check.dart';
-import '../services/server_http_client.dart' show HttpsOnlyServerClient;
+import '../services/server_http_client.dart'
+    show
+        HttpsOnlyServerClient,
+        ServerCertificateException,
+        ServerNotHttpsException;
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
 import 'outcome_text.dart' show isBadServerAddress;
@@ -99,10 +103,11 @@ class ProviderDiagnostics {
     final l = l10n;
     final provider = settings.provider;
     final isServer = provider == 'server';
-    // The Google Play build keeps no photo for later and retries none on
-    // its own (no Watch Camera Roll, no Photo Coverage;
-    // core/app_channel.dart): its fix lines say to add the photo again.
-    final keepsPhotos = photoLibraryInBuild;
+    // Where nothing logs a photo on its own, nothing keeps one for later
+    // or retries it: the Google Play build (no Watch Camera Roll, no Photo
+    // Coverage; core/app_channel.dart), and Watch Camera Roll off (hunt
+    // 2026-12-12). Its fix lines say to add the photo again.
+    final keepsPhotos = photoLibraryInBuild && settings.watcherEnabled;
 
     // 1 ── Configuration ────────────────────────────────────────────────
     if (isServer && settings.serverBaseUrl.isEmpty) {
@@ -180,17 +185,37 @@ class ProviderDiagnostics {
                 isServer ? l.diagTargetServer : providerLabel(provider)),
             detail: probeUrl);
       } catch (e) {
+        // The own server answered, but its certificate failed verification
+        // (settings-5): not "could not reach", and the fix is at the
+        // server's certificate or the phone's date, not at the address or
+        // the network. A provider's keeps the lines below, the detail
+        // naming its host: there the network or the VPN is the likelier
+        // cause. Its twin: what answered at the https:// address does not
+        // speak https (the server's http port, a Wi-Fi sign-in page), the
+        // line a photo gets for it (errServerNotHttps), with the fix at
+        // the address's port or the Wi-Fi (review of this lane).
+        final certificate = isServer && e is ServerCertificateException;
+        final notHttps = isServer && e is ServerNotHttpsException;
         yield DiagResult(
             l.diagStageEndpoint,
             DiagStatus.fail,
-            l.diagEndpointUnreachable(
-                isServer ? l.diagTargetYourServer : providerLabel(provider)),
+            certificate
+                ? l.diagServerCertificate
+                : notHttps
+                    ? l.diagServerNotHttps
+                    : l.diagEndpointUnreachable(isServer
+                        ? l.diagTargetYourServer
+                        : providerLabel(provider)),
             detail: '$probeUrl — $e',
-            fix: _vpnNeeded.contains(provider)
-                ? l.diagFixVpn
-                : isServer
-                    ? l.diagFixServerUnreachable
-                    : l.diagFixNetwork);
+            fix: certificate
+                ? l.diagFixServerCertificate
+                : notHttps
+                    ? l.diagFixServerNotHttps
+                    : _vpnNeeded.contains(provider)
+                        ? l.diagFixVpn
+                        : isServer
+                            ? l.diagFixServerUnreachable
+                            : l.diagFixNetwork);
         return;
       }
     }

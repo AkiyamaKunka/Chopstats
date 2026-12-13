@@ -16,7 +16,11 @@ import '../core/coerce.dart' show calendarDaysBetween;
 import '../core/contracts.dart' show RefusedShareFiles, ShareRefusal;
 import '../core/outcome_kind.dart';
 import '../core/server_transport.dart'
-    show isServerKeyOtherHostMessage, isServerNeedsHttpsMessage;
+    show
+        isServerCertificateMessage,
+        isServerKeyOtherHostMessage,
+        isServerKeyUnsendableMessage,
+        isServerNeedsHttpsMessage;
 import '../l10n/app_localizations.dart';
 import '../services/assist/meal_assist.dart' show AssistAppliedNotice;
 import 'format.dart'
@@ -110,7 +114,9 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
                 ? l.errServerNeedsHttps
                 : isBadServerAddress(o.message)
                     ? l.errBadServerAddress
-                    : l.errNoServerKey,
+                    : isServerKeyUnsendableMessage(o.message)
+                        ? l.errServerKeyUnsendable
+                        : l.errNoServerKey,
         AnalysisErrorKind.rejectedKey => l.errRejectedKey,
         AnalysisErrorKind.regionBlocked =>
           l.errRegionBlocked(regionProvider(l, o.message)),
@@ -118,7 +124,13 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
         AnalysisErrorKind.quotaPaused => l.errQuotaPaused,
         AnalysisErrorKind.billing => l.errBilling,
-        AnalysisErrorKind.network => l.errNetwork,
+        // The own server's failed handshake is kept like any request that
+        // did not get through, but it is not the network's doing.
+        AnalysisErrorKind.network => isServerCertificateMessage(o.message)
+            ? l.errServerCertificate
+            : isServerNotHttpsMessage(o.message)
+                ? l.errServerNotHttps
+                : l.errNetwork,
         AnalysisErrorKind.badModel => badModelText(l, o.message),
         AnalysisErrorKind.badResponse => l.errBadResponse,
         AnalysisErrorKind.badPhoto => l.errBadPhoto,
@@ -302,6 +314,12 @@ String _possessive(String name) {
 /// A short "why" for a released (retryable) failure, for the lines that
 /// wrap it in parentheses; null for a kind without one (the caller falls
 /// back to its own wording).
+///
+/// Said by the line where the kind covers several: the own server's
+/// failed handshake is network (kept, waiting) but not the network's
+/// doing, and a saved address no request can be built on is noServerKey
+/// but no missing address. Today's "not checked yet" row passes the kind
+/// alone, so it keeps the kind's words.
 String? retryReason(AppLocalizations l, PhotoOutcome o) {
   // Analyzed, but the meal its leftovers belong to changed (design R6a).
   if (o.reason == leftoverConflictReason) return l.reasonLeftoverConflict;
@@ -311,7 +329,11 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
     AnalysisErrorKind.rateLimited => l.reasonRateLimited,
     AnalysisErrorKind.quotaPaused => l.reasonQuotaPaused,
     AnalysisErrorKind.billing => l.reasonBilling,
-    AnalysisErrorKind.network => l.reasonNetwork,
+    AnalysisErrorKind.network => isServerCertificateMessage(o.message)
+        ? l.reasonServerCertificate
+        : isServerNotHttpsMessage(o.message)
+            ? l.reasonServerNotHttps
+            : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
     AnalysisErrorKind.serverError => l.reasonServerFailed,
     AnalysisErrorKind.noApiKey => l.reasonNoApiKey,
@@ -319,7 +341,11 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
         ? l.reasonServerKeyOtherHost
         : isServerNeedsHttpsMessage(o.message)
             ? l.reasonServerNeedsHttps
-            : l.reasonNoServerKey,
+            : isBadServerAddress(o.message)
+                ? l.reasonBadServerAddress
+                : isServerKeyUnsendableMessage(o.message)
+                    ? l.reasonServerKeyUnsendable
+                    : l.reasonNoServerKey,
     AnalysisErrorKind.regionBlocked =>
       l.reasonRegionBlocked(regionProvider(l, o.message)),
     _ => null,
@@ -332,16 +358,26 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
 bool isBadServerAddress(String message) =>
     message.contains('not a valid web address');
 
+/// The own server's "No https answer came from `host` …"
+/// (core/server_transport.dart serverNotHttpsMessage): what answers at its
+/// https:// address does not speak https at all, the server's http port or
+/// a Wi-Fi sign-in page. Its twin for a certificate that fails verification
+/// is isServerCertificateMessage there.
+bool isServerNotHttpsMessage(String message) =>
+    message.contains('No https answer came from');
+
 /// The saved server address is set but nothing is sent to it: it does not
 /// parse ([isBadServerAddress]), it is not https:// while the https
-/// switch is on (core/server_transport.dart), or the upload key was saved
-/// for another address ([isServerKeyOtherHostMessage]). Either way "check
-/// your server settings", not "AI isn't set up yet", and Retry would fail
-/// the same way.
+/// switch is on (core/server_transport.dart), the upload key was saved
+/// for another address ([isServerKeyOtherHostMessage]), or the key has a
+/// character no request can carry ([isServerKeyUnsendableMessage]).
+/// Either way "check your server settings", not "AI isn't set up yet", and
+/// Retry would fail the same way.
 bool isUnusableServerAddress(String message) =>
     isBadServerAddress(message) ||
     isServerNeedsHttpsMessage(message) ||
-    isServerKeyOtherHostMessage(message);
+    isServerKeyOtherHostMessage(message) ||
+    isServerKeyUnsendableMessage(message);
 
 /// Who refused the network region, out of the analyzers' "`Provider` is
 /// not available from your current network region …" (Gemini's region

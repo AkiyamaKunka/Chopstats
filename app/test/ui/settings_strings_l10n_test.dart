@@ -21,7 +21,9 @@ import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'fakes.dart';
 
 /// One locale's expected copy. The en record IS the pre-l10n literal set,
-/// except that one imported row now reads "1 row" (review r171).
+/// except that one imported row now reads "1 row" (review r171), and that
+/// an import or export that fails says a fixed sentence, without the
+/// error's own text (L4).
 typedef _Copy = ({
   Locale locale,
   String denied,
@@ -64,8 +66,8 @@ const _en = (
   nothingNew: 'Nothing new to import — everything in that file is already '
       'here.',
   notJson: 'That file is not JSON.',
-  importFailed: 'Import failed: Bad state: disk full',
-  exportFailed: 'Export failed: Bad state: disk full',
+  importFailed: 'Import failed. Try again.',
+  exportFailed: 'Export failed. Try again.',
 );
 
 const _zh = (
@@ -85,8 +87,8 @@ const _zh = (
   importedKept: '已导入 2 餐（共 2 行）；1 条已存在。',
   nothingNew: '没有可导入的新内容 —— 那个文件里的记录这里都已经有了。',
   notJson: '这个文件不是 JSON。',
-  importFailed: '导入失败：Bad state: disk full',
-  exportFailed: '导出失败：Bad state: disk full',
+  importFailed: '导入失败，请再试一次。',
+  exportFailed: '导出失败，请再试一次。',
 );
 
 const _validPayload = '{"format":"calorie_tracker_export","version":1,'
@@ -133,7 +135,8 @@ class _KeptDao extends FakeDao {
       const ImportSummary({'meals': 2}, {'meals': 1});
 }
 
-/// A non-format failure on either side: the generic "failed: …" lines.
+/// A non-format failure on either side: the generic "failed" sentences,
+/// without the error's own text (L4; data_section_errors_test).
 class _FailingDao extends FakeDao {
   @override
   Future<ImportSummary> importJson(String json) async =>
@@ -350,18 +353,20 @@ void main() {
         expect(find.text(c.notJson), findsOneWidget);
       });
 
-      testWidgets('a non-format import failure: "Import failed: …"',
+      testWidgets('a non-format import failure: "Import failed."',
           (tester) async {
         await pump(tester, c.locale, dao: _FailingDao());
         await importVia(tester, _validPayload);
         expect(find.text(c.importFailed), findsOneWidget);
+        expect(find.textContaining('disk full'), findsNothing);
       });
 
-      testWidgets('an export failure: "Export failed: …"', (tester) async {
+      testWidgets('an export failure: "Export failed."', (tester) async {
         await pump(tester, c.locale, dao: _FailingDao());
         await tester.tap(find.byKey(const Key('exportButton')));
         await tester.pumpAndSettle();
         expect(find.text(c.exportFailed), findsOneWidget);
+        expect(find.textContaining('disk full'), findsNothing);
       });
     });
   }

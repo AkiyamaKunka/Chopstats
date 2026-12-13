@@ -128,6 +128,13 @@ List<Map> normalizeActions(dynamic result) {
 /// a later number in its place ("Weighed 72,5 this morning, weighed 73
 /// yesterday" saved 73 kg; C20 review). A comma number out of range with a
 /// full stop ("1,5kg of chicken") is passed over like "1.5kg".
+///
+/// Two different weights in one sentence (an old one, a goal, the amount
+/// lost: "went from 90kg to 75kg", "目标60kg，现在68kg") read as null too,
+/// and the model's weight_kg decides: the first one typed was saved as
+/// today's (hunt r2nlchat-2). A keyword's number that is a unit's own
+/// number ("weighed in at 159 lbs") is that one weight, read with its unit;
+/// out of range ("the suitcase weighs 45 lbs"), it is no weight at all.
 double? parseWeightKg(dynamic input) {
   if (input is! String) return null;
   // Chinese-IME normalization: fullwidth digits (７２．５) become ASCII
@@ -139,7 +146,14 @@ double? parseWeightKg(dynamic input) {
       (m) => m.group(0)! == '．'
           ? '.'
           : String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0xff10 + 0x30));
+  final weights = <double>{};
+  // Where each unit number starts, in range or not, so a number written
+  // with a unit is never read again as bare kg ('weighs 45 lbs' is not
+  // 45 kg): the unit regex's number opens its match (its look-behinds take
+  // no text).
+  final unitNumbers = <int>{};
   for (final m in _weightUnitRe.allMatches(text)) {
+    unitNumbers.add(m.start);
     final number = m.group(1)!;
     final value = double.tryParse(number.replaceFirst(',', '.'));
     if (value == null) continue;
@@ -148,18 +162,21 @@ double? parseWeightKg(dynamic input) {
         (unit.startsWith('lb') || unit.startsWith('pound')) ? value * _lbToKg : value;
     final kg = _round1(raw);
     if (kg >= minWeightKg && kg <= maxWeightKg) {
-      return number.contains(',') ? null : kg;
+      if (number.contains(',')) return null;
+      weights.add(kg);
     }
   }
-  final m = _weightKeywordRe.firstMatch(text);
-  if (m != null) {
+  for (final m in _weightKeywordRe.allMatches(text)) {
+    // The keyword regex's number closes its match.
+    final number = m.group(1)!;
+    if (unitNumbers.contains(m.end - number.length)) continue;
     // Only a plain number parses: '72,5' and '72.5.3' are the model's.
-    final value = double.tryParse(m.group(1)!);
+    final value = double.tryParse(number);
     if (value == null) return null;
     final kg = _round1(value);
-    if (kg >= minWeightKg && kg <= maxWeightKg) return kg;
+    if (kg >= minWeightKg && kg <= maxWeightKg) weights.add(kg);
   }
-  return null;
+  return weights.length == 1 ? weights.single : null;
 }
 
 /// Single-meal result card, meal-local portion of format_food_result

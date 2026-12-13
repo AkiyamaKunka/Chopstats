@@ -49,6 +49,7 @@ import '../../../core/server_transport.dart'
         isCleartextServerUrl,
         isServerCertificateMessage,
         isServerKeyOtherHostMessage,
+        isServerKeyUnsendableMessage,
         isServerNeedsHttpsMessage,
         kConnectCliMissingMessage,
         kConnectCodeRejectedMessage,
@@ -59,7 +60,8 @@ import '../../../core/server_transport.dart'
         serverAddressFieldRefuses,
         serverAddressRefused,
         serverAddressUnusable,
-        serverKeyHostOf;
+        serverKeyHostOf,
+        serverKeySendable;
 import '../../ai_consent.dart';
 import '../../services.dart' show SettingsStore, serverKeyForOtherAddress;
 import '../../l10n.dart';
@@ -401,6 +403,13 @@ class _SubscriptionProviderPageState
     if (serverKeyForOtherAddress(widget.settings)) {
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.errServerKeyOtherHost)));
+      return;
+    }
+    // A key no request can carry (core/server_transport.dart): said here,
+    // before the sharing question, as the analyzer would refuse it.
+    if (!serverKeySendable(widget.settings.apiKey.trim())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.errServerKeyUnsendable)));
       return;
     }
     // Busy from the question on, so a second tap stacks no second dialog.
@@ -847,6 +856,7 @@ String connectClaudeErrorText(AppLocalizations l, String error) {
     _ when isServerCertificateMessage(error) => l.connectCertificateFailed,
     _ when isServerNeedsHttpsMessage(error) => l.errServerNeedsHttps,
     _ when isServerKeyOtherHostMessage(error) => l.errServerKeyOtherHost,
+    _ when isServerKeyUnsendableMessage(error) => l.errServerKeyUnsendable,
     _ when isBadServerAddress(error) => l.errBadServerAddress,
     _ => l.connectFailedReason(error),
   };
