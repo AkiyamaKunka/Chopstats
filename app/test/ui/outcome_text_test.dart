@@ -518,8 +518,9 @@ void main() {
   // r171 C22: paused for a dietary profile too long for the own server.
   // The line names where to shorten it, and the path that resumes the
   // scan at once (a photo added by hand, whose analysis lifts the pause).
-  // A passing Test This Provider proves nothing about the profile, so it
-  // is not offered.
+  // Test This Provider is not offered: its key check never sends the
+  // profile (only its photo stage does), so a pass there proves nothing
+  // about it.
   test('the profile pause names where to shorten it and what resumes it',
       () {
     final until = DateTime(2026, 12, 12, 15);
@@ -540,7 +541,7 @@ void main() {
     expect(line(en), contains(dayTimeLabel(en, until, now: now)));
     for (final l in [en, zh]) {
       expect(line(l), isNot(contains(l.testProvider)),
-          reason: 'a key test does not check the profile');
+          reason: 'the key check never sends the profile');
     }
   });
 
