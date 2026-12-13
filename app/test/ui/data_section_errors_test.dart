@@ -124,9 +124,14 @@ void _expectNoRaw() {
 }
 
 void main() {
-  for (final (lang, importFailed, exportFailed) in const [
-    ('en', 'Import failed. Try again.', 'Export failed. Try again.'),
-    ('zh', '导入失败，请再试一次。', '导出失败，请再试一次。'),
+  for (final (lang, importFailed, exportFailed, notJson) in const [
+    (
+      'en',
+      'Import failed. Try again.',
+      'Export failed. Try again.',
+      'That file is not JSON.',
+    ),
+    ('zh', '导入失败，请再试一次。', '导出失败，请再试一次。', '这个文件不是 JSON。'),
   ]) {
     group('[$lang] L4', () {
       testWidgets('a pasted import the database refuses', (tester) async {
@@ -174,6 +179,43 @@ void main() {
         expect(log, contains('Import: a file failed (PathNotFoundException)'));
         expect(log, isNot(contains(dir.path)), reason: log);
         expect(dao.imported, isEmpty);
+      });
+
+      testWidgets('a chosen file that is not UTF-8 is refused as not JSON',
+          (tester) async {
+        // Review of 12a4f159: File.readAsString wraps a decoding failure in
+        // a FileSystemException, which reached the catch for files that
+        // could not be read and said "Import failed. Try again.", though
+        // the same file fails every time. An export saved again as UTF-16
+        // (with its byte-order mark) in a desktop editor is refused as the
+        // parser refuses text it cannot read.
+        final dir = Directory.systemTemp.createTempSync('ct_utf16');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final path = '${dir.path}/chopstats-2026-12-13.json';
+        File(path).writeAsBytesSync([
+          0xFF, 0xFE, // UTF-16LE byte-order mark
+          for (final unit in _valid.codeUnits) ...[unit & 0xFF, unit >> 8],
+        ]);
+        final dao = _Dao();
+        await _pump(tester, lang, dao, picker: _Picker([path]));
+        await tester.tap(find.byKey(const Key('importButton')));
+        await tester.pumpAndSettle();
+        final log = await _logOf(() async {
+          await tester.tap(find.byKey(const Key('importChooseFile')));
+          for (var i = 0; i < 40 && find.byType(SnackBar).evaluate().isEmpty;
+              i++) {
+            await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 10)));
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+        });
+        expect(_snack(tester), notJson);
+        _expectNoRaw();
+        expect(find.textContaining(dir.path), findsNothing);
+        expect(log, isNot(contains(dir.path)), reason: log);
+        expect(dao.imported, isEmpty);
+        expect(File(path).existsSync(), isFalse, reason: 'the copy is deleted');
       });
 
       testWidgets('a clipboard that cannot be read', (tester) async {

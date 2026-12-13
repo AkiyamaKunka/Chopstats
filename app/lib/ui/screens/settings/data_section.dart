@@ -372,8 +372,7 @@ class _DataSectionState extends State<DataSection> {
           a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
       for (final (_, _, path) in order) {
         try {
-          summaries.add(
-              await widget.dao.importJson(await File(path).readAsString()));
+          summaries.add(await widget.dao.importJson(await _readChosen(path)));
         } on FormatException catch (e) {
           refusal = _refusalText(l10n, e);
         }
@@ -406,6 +405,20 @@ class _DataSectionState extends State<DataSection> {
     if (lines.isEmpty) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(lines.join(' '))));
+  }
+
+  /// A chosen file's text. File.readAsString wraps a file that is not
+  /// UTF-8 (an export saved again as UTF-16, say) in a FileSystemException,
+  /// as if it could not be read, and "Import failed. Try again." does not
+  /// help with a file that fails every time: it is refused as the parser
+  /// refuses text that is not JSON.
+  static Future<String> _readChosen(String path) async {
+    final bytes = await File(path).readAsBytes();
+    try {
+      return utf8.decode(bytes);
+    } on FormatException {
+      throw const ExportFormatException(ExportRefusal.notJson, 'not UTF-8');
+    }
   }
 
   /// The parser's refusal in the user's language. [ExportFormatException]
