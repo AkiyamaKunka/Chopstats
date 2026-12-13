@@ -23,7 +23,10 @@ CREDENTIALS = {
     "Gemini": "AI" + "za" + "SyD" + "x" * 32,
     "Telegram bot": "123456789" + ":" + "AA" + "Fx" * 17,
     "PushPlus": "PUSHPLUS_" + 'TOKEN = "' + "0f" * 16 + '"',
-    "Anthropic": "sk-" + "ant-api03-" + "x" * 40,
+    # Inside a JSON string, as a log or .jsonl line holds it: the
+    # separators are \" and \": too (a80394ef's pattern knew the backslash).
+    "PushPlus in escaped JSON": '\\"PUSHPLUS_' + 'TOKEN\\": \\"' + "0f" * 16 + '\\"',
+    "Anthropic":"sk-" + "ant-api03-" + "x" * 40,
     "Anthropic OAuth": "sk-" + "ant-oat01-" + "x" * 40,
     "Anthropic admin": "sk-" + "ant-admin01-" + "x" * 40,
     "OpenAI project": "sk-" + "proj-" + "x" * 40,
