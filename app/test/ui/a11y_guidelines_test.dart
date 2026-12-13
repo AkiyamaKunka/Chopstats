@@ -20,10 +20,12 @@ import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
 import 'package:calorie_tracker/ui/screens/history_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings/api_key_page.dart';
+import 'package:calorie_tracker/ui/screens/settings/profile_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/provider_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/subscription_page.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
+import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -296,6 +298,44 @@ void main() {
         handle.dispose();
       });
     }
+
+    testWidgets('$lang: My usual foods, one row hidden', (tester) async {
+      final handle = tester.ensureSemantics();
+      DateTime now() => DateTime(2026, 11, 7, 12, 30);
+      final dao = FakeDao();
+      for (final (id, date) in [(10, '2026-11-03'), (11, '2026-11-05')]) {
+        dao.seed(foodMeal(
+          id: id,
+          date: date,
+          items: [foodItem('Oatmeal', 320, p: 10, c: 55, f: 6)],
+        ));
+      }
+      for (final (id, date) in [(12, '2026-11-04'), (13, '2026-11-06')]) {
+        dao.seed(foodMeal(
+          id: id,
+          date: date,
+          items: [foodItem('Latte', 190)],
+        ));
+      }
+      final usual = await makeUsualFoods(dao, clock: now);
+      final listed = (await usual.frequentMeals()).more;
+      await usual.hide(listed.firstWhere((m) => m.title.contains('Latte')));
+      await pumpScreen(tester, lang, UsualFoodsScreen(usual: usual, now: now));
+      expect(find.textContaining('Oatmeal'), findsWidgets);
+      await expectGuidelines(tester, android: false);
+      handle.dispose();
+    });
+
+    testWidgets('$lang: Settings > Profile', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        lang,
+        ProfileSettingsPage(settings: FakeSettings()..calorieGoal = 1800),
+      );
+      await expectGuidelines(tester);
+      handle.dispose();
+    });
 
     testWidgets('$lang: AI Provider', (tester) async {
       final handle = tester.ensureSemantics();
