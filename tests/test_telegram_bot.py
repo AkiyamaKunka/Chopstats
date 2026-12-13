@@ -6011,6 +6011,41 @@ def test_main_boot_order_heartbeat_ready_alert_and_stopping(monkeypatch):
     assert order[-2:] == ["STOPPING=1", "clean-shutdown"]
 
 
+@pytest.mark.parametrize("key", [
+    "replace-with-random-upload-api-key",   # docs/SERVER.md, .env.example
+    "Replace-With-Random-Upload-API-Key"])
+def test_main_refuses_to_start_on_the_documented_placeholder_key(
+        monkeypatch, caplog, key):
+    """A server whose ANDROID_API_KEY is still the docs' example value would
+    let anyone who read the public repo in (r3ssec-3): main() stops as it
+    does for an unset key, before anything starts, and says what to do
+    without printing the key."""
+    built = []
+    monkeypatch.setattr(telegram_bot, "TelegramBot",
+                        lambda token: built.append(token))
+    monkeypatch.setattr(telegram_bot, "BOT_TOKEN", "tok")
+    monkeypatch.setattr(telegram_bot, "GEMINI_API_KEY", "key")
+    monkeypatch.setattr(telegram_bot, "ALLOWED_CHAT_ID", 1)
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY", key)
+    monkeypatch.setattr(telegram_bot, "_serve_api",
+                        lambda app, host, port: built.append("api"))
+    monkeypatch.setattr(telegram_bot, "_start_watchdog_heartbeat",
+                        lambda: built.append("heartbeat"))
+    monkeypatch.setattr(telegram_bot, "_sd_notify",
+                        lambda state: built.append(state))
+    monkeypatch.delenv("TELEGRAM_POLLING", raising=False)
+
+    with caplog.at_level("INFO", logger="calorie_bot"):
+        with pytest.raises(SystemExit) as stopped:
+            telegram_bot.main()
+
+    assert stopped.value.code == 1
+    assert built == [], "nothing may start on the placeholder key"
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Generate a random value" in logged
+    assert key.lower() not in logged.lower()
+
+
 def test_poll_outage_alert_fires_wechat_first_then_chat_once(monkeypatch):
     """The streak-6 outage alert goes to BOTH channels exactly once per
     streak — and WeChat via PushPlus goes FIRST: it is the channel that

@@ -20,7 +20,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import database
-from config import ANDROID_API_KEY, TELEGRAM_CHAT_ID
+from config import ANDROID_API_KEY, TELEGRAM_CHAT_ID, is_placeholder_secret
 from utils import ConnectionCapMixIn
 
 # ─── Logging ──────────────────────────────────────────────────
@@ -49,7 +49,8 @@ class MealHandler(BaseHTTPRequestHandler):
     timeout = 30
 
     def _authorized(self) -> bool:
-        if not RELAY_API_KEY:
+        # No key, or still the docs' public example key: no entry.
+        if not RELAY_API_KEY or is_placeholder_secret(RELAY_API_KEY):
             return False
         provided = self.headers.get("X-API-Key", "")
         # BYTES, as in telegram_bot._authorized_api_request: compare_digest

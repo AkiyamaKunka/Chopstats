@@ -76,6 +76,7 @@ from config import (
     ANDROID_API_KEY_RETIRING,
     REPORTS_DIR,
     SUPPORTED_EXTENSIONS,
+    is_placeholder_secret,
 )
 from utils import (
     ConnectionCapMixIn,
@@ -1562,7 +1563,8 @@ def _vpn_status_from_request() -> tuple[Optional[bool], str]:
 
 def _authorized_api_request() -> bool:
     """Check phone upload API auth without leaking timing detail."""
-    if not ANDROID_API_KEY:
+    # No key, or still the docs' public example key: no entry (r3ssec-3).
+    if not ANDROID_API_KEY or is_placeholder_secret(ANDROID_API_KEY):
         return False
     provided = request.headers.get("X-API-Key", "")
     # BYTES, not str: hmac.compare_digest raises TypeError on non-ASCII
@@ -1578,8 +1580,11 @@ def _authorized_api_request() -> bool:
     provided_b = str(provided).encode("utf-8")
     ok_current = hmac.compare_digest(
         provided_b, str(ANDROID_API_KEY).encode("utf-8"))
-    ok_retiring = bool(ANDROID_API_KEY_RETIRING) and hmac.compare_digest(
-        provided_b, str(ANDROID_API_KEY_RETIRING).encode("utf-8"))
+    ok_retiring = (
+        bool(ANDROID_API_KEY_RETIRING)
+        and not is_placeholder_secret(ANDROID_API_KEY_RETIRING)
+        and hmac.compare_digest(
+            provided_b, str(ANDROID_API_KEY_RETIRING).encode("utf-8")))
     return ok_current or ok_retiring
 
 
@@ -6558,6 +6563,14 @@ def main():
     if not ANDROID_API_KEY:
         log.error(
             "ANDROID_API_KEY not set. "
+            "Generate a random value and set it on both the server and phone clients."
+        )
+        sys.exit(1)
+    if is_placeholder_secret(ANDROID_API_KEY):
+        # The docs' example value is public: a server on it is open to
+        # anyone who read the repo. Never print it (or any key).
+        log.error(
+            "ANDROID_API_KEY is still the example value from the docs. "
             "Generate a random value and set it on both the server and phone clients."
         )
         sys.exit(1)

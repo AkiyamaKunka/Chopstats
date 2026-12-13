@@ -25,7 +25,7 @@ Generate `ANDROID_API_KEY` with a high-entropy random value, for example:
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Use the same `ANDROID_API_KEY` in the Android/iOS upload clients.
+Use the same `ANDROID_API_KEY` in the Android/iOS upload clients. A `replace-with-…` example value from the docs counts as no key: the server refuses to start on it, and neither the upload API nor the legacy relay accepts it.
 
 ## Public Repository Checklist
 
