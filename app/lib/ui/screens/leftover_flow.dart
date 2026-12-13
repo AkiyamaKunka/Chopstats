@@ -406,7 +406,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // the backfill scan can never resurrect it (deleteMeal contract).
       await services.dao.deleteMeal(dup);
     }
-    if (!mounted) return;
+    // Back during the write (the screen holds no pop): popped, it is left
+    // as a disposed one is. Its pop would take the route below, Today
+    // (h1213 r3life-1).
+    if (!mounted || _popped) return;
     _snack(context.l10n.leftoverApplied);
     // pop THIS route by name, never 'whatever is topmost'.
     Navigator.of(context).pop(true);

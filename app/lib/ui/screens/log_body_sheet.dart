@@ -121,6 +121,12 @@ class _LogBodySheetState extends State<LogBodySheet> {
 
   bool get _busy => _saving || _deleting;
 
+  /// Popped and still mounted for its exit transition: the user has left,
+  /// and a pop from here takes the route below it, the Body page (h1213
+  /// r3life-1). A write that finishes then is left as on a disposed sheet.
+  /// Read only while [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
+
   /// The stored values as the fields first show them: the baseline that
   /// tells typed text from an untouched prefill. A save that writes the
   /// weight moves its baseline to the text written ('' for a delete), see
@@ -312,7 +318,7 @@ class _LogBodySheetState extends State<LogBodySheet> {
       });
       return;
     }
-    if (mounted) Navigator.pop(context, true);
+    if (mounted && !_popped) Navigator.pop(context, true);
   }
 
   Future<void> _delete() async {
@@ -332,7 +338,7 @@ class _LogBodySheetState extends State<LogBodySheet> {
       }
       return;
     }
-    if (!mounted) return;
+    if (!mounted || _popped) return;
     // The page reloaded already; false tells it not to reload again.
     if (deleted) {
       Navigator.pop(context, false);
@@ -396,9 +402,10 @@ class _LogBodySheetState extends State<LogBodySheet> {
     final onDelete = widget.onDelete;
     final dateLabel = widget.dateLabel;
     _shownTyped = !_typed().isEmpty;
-    // Save and Delete pop with Navigator.pop, which is never held. A drag
-    // down on the sheet's handle closes it without asking (Flutter's
-    // modal sheet pops there directly); see body_screen.dart.
+    // Back waits while Save or Delete runs (busy); they pop with
+    // Navigator.pop, which is never held. A drag down on the sheet's
+    // handle closes it without asking (Flutter's modal sheet pops there
+    // directly); see body_screen.dart.
     return DiscardChangesGuard(
       dirty: _shownTyped,
       busy: _busy,

@@ -443,6 +443,47 @@ void main() {
     });
   }
 
+  // The same exit, later: Back while the confirmed deduction is written.
+  // The write's own pop(true) ran on the popped screen and took the route
+  // below it, Today: an empty navigator, a black screen (h1213 r3life-1).
+  // The deduction lands; the popped screen says and pops nothing, as a
+  // disposed one does.
+  testWidgets('Back while the deduction is written: Today stays, the '
+      'deduction lands', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+        navigatorKey: navigator, home: const Scaffold(body: Text('Today'))));
+    navigator.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => LeftoverScreen(
+            services:
+                makeServices(dao: dao, analyzer: analyzer, picker: picker))));
+    await tester.pumpAndSettle();
+    await runToConfirm(tester);
+    final gate = Completer<void>();
+    dao.beforeCompareAndSet = (_) => gate.future;
+    await tester.tap(find.byKey(const Key('leftoverConfirm')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byType(LeftoverScreen), findsOneWidget,
+        reason: 'premise: still mounted for its exit transition');
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LeftoverScreen), findsNothing);
+    expect(find.text('Today'), findsOneWidget,
+        reason: 'the flow popped only itself');
+    expect(dao.byId(1).analysis['total_calories'], 665);
+    expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+  });
+
   // The deduction and the photo's 'skipped' row are one write, under the
   // flow's own reservation: a deduction that cannot land (the meal kept
   // changing) puts the photo's row back as it was. An unsure automatic
