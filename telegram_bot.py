@@ -192,9 +192,10 @@ _analysis_slots = threading.BoundedSemaphore(MAX_CONCURRENT_ANALYSES)
 # an album burst must not turn into an album of notices).
 _busy_notice_lock = threading.Lock()
 _last_busy_notice_monotonic = float("-inf")
-# Gemini calls carry no client-side socket timeout in google-genai 0.3.0, so a
-# black-holed connection would hang its caller (the polling thread included)
-# forever. All generate_content calls run under this wall-clock deadline.
+# Gemini calls carry no client-side socket timeout (google-genai 0.3.0 and
+# 1.47.0 alike), so a black-holed connection would hang its caller (the
+# polling thread included) forever. All generate_content calls run under
+# this wall-clock deadline.
 GEMINI_HTTP_DEADLINE_SECONDS = _env_int("GEMINI_HTTP_DEADLINE_SECONDS", 90, 15, 600)
 # Captured at import: tests stub the module-level `threading` name with
 # synchronous fakes, and the deadline worker must stay a real thread.
@@ -933,9 +934,10 @@ def _classify_gemini_error(error: Exception) -> str:
     if isinstance(error, json.JSONDecodeError):
         return "parse_error"
 
-    # No reply from Gemini was read, so it is network trouble whatever the
-    # OS's words ("[Errno -3] Temporary failure in name resolution" names
-    # no connection), never a key, quota or model problem.
+    # No full reply from Gemini was read, so it is network trouble whatever
+    # the OS's words ("[Errno -3] Temporary failure in name resolution"
+    # names no connection), never a key, quota or model problem: those
+    # come back as replies.
     if isinstance(error, _GEMINI_TRANSPORT_ERRORS):
         return "network_service"
 
