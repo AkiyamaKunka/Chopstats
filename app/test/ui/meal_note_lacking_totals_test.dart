@@ -210,6 +210,9 @@ void main() {
     expect(find.textContaining('Protein:'), findsNothing,
         reason: 'the protein did not change');
     expect(find.textContaining('Fat:'), findsNothing);
+    // Counted as sent: each food went with its share and the answer left
+    // it (core/meal_correction.dart MealCorrectionDiff.unchangedCount).
+    expect(find.text('2 other foods unchanged'), findsOneWidget);
     final a = await _save(tester, rig);
     expect(_savedTotals(a), [740, 40, 109, 20]);
     expect([
@@ -243,6 +246,10 @@ void main() {
           [250, 10, 15, 5],
         ]);
     expect(find.text('Total: 500 → 580 kcal'), findsOneWidget);
+    // The rows now show the 250 kcal each went with; counted as sent.
+    expect([_field(tester, 'itemCal0'), _field(tester, 'itemCal1')],
+        ['250', '250']);
+    expect(find.text('2 other foods unchanged'), findsOneWidget);
     expect(_savedTotals(await _save(tester, rig)), [580, 23, 45, 11]);
   });
 
