@@ -227,7 +227,11 @@ class AssistSourceCard extends StatelessWidget {
           onPressed: _gate(onUseEstimate),
           child: Text(l.assistUseEstimate),
         ),
-      if (view.kind == AssistViewKind.suggested && onAccept != null)
+      // Only where accepting writes (AssistView.canAccept): a range alone
+      // has nothing to use, and the why line says so.
+      if (view.kind == AssistViewKind.suggested &&
+          view.canAccept &&
+          onAccept != null)
         FilledButton.tonal(
           key: const Key('assistUsePublished'),
           onPressed: _gate(onAccept),

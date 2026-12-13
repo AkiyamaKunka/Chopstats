@@ -3941,4 +3941,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String mealNoteRemoveNamed(String start) {
     return '删除说明「$start」';
   }
+
+  @override
+  String get assistWhyRange => '公布的是热量范围，不是单个数值，无法直接采用。你可以自己输入热量。';
+
+  @override
+  String get assistAcceptNothing => '这些公布的数值无法用于这一餐，所以没有改动。';
+
+  @override
+  String get assistWhyLeftover => '这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。';
 }

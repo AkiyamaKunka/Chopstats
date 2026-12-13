@@ -1174,5 +1174,8 @@
   "usualUnhideNamed": "重新显示「{name}」",
   "autoScanBadServerAddress": "自动记录没有运行：你的服务器地址不是有效的网址，筷拍不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」只填写服务器地址，例如 https://your.server。",
   "diagBgStopBadAddress": "没有运行：服务器地址不是有效的网址。",
-  "mealNoteRemoveNamed": "删除说明「{start}」"
+  "mealNoteRemoveNamed": "删除说明「{start}」",
+  "assistWhyRange": "公布的是热量范围，不是单个数值，无法直接采用。你可以自己输入热量。",
+  "assistAcceptNothing": "这些公布的数值无法用于这一餐，所以没有改动。",
+  "assistWhyLeftover": "这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。"
 }

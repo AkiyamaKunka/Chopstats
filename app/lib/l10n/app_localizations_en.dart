@@ -4445,4 +4445,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String mealNoteRemoveNamed(String start) {
     return 'Remove note: $start';
   }
+
+  @override
+  String get assistWhyRange =>
+      'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.';
+
+  @override
+  String get assistAcceptNothing =>
+      'These published numbers can\'t be used on this meal, so nothing was changed.';
+
+  @override
+  String get assistWhyLeftover =>
+      'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.';
 }

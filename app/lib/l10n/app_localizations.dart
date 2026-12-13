@@ -6465,6 +6465,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove note: {start}'**
   String mealNoteRemoveNamed(String start);
+
+  /// Source card line under a restaurant suggestion whose covered items publish only a calorie range, no single value: 'Use published numbers' is not offered, since there is nothing to use as is. Shown in place of the reason's own line. Never picks or averages a number from the range.
+  ///
+  /// In en, this message translates to:
+  /// **'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.'**
+  String get assistWhyRange;
+
+  /// Meal editor snackbar when 'Use published numbers' wrote nothing (the stored meal's suggestion could not be used, or the write failed). The form then shows the meal as stored.
+  ///
+  /// In en, this message translates to:
+  /// **'These published numbers can\'t be used on this meal, so nothing was changed.'**
+  String get assistAcceptNothing;
+
+  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.'**
+  String get assistWhyLeftover;
 }
 
 class _AppLocalizationsDelegate
