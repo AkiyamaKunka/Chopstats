@@ -42,6 +42,7 @@ from typing import Dict, List, Optional
 
 import threading
 from flask import Flask, request, jsonify
+from werkzeug.serving import ThreadedWSGIServer, WSGIRequestHandler
 
 import requests
 from google import genai
@@ -77,6 +78,7 @@ from config import (
     SUPPORTED_EXTENSIONS,
 )
 from utils import (
+    ConnectionCapMixIn,
     build_recent_meals_block,
     compact_leftover_original,
     compact_recent_meals,
@@ -4952,6 +4954,39 @@ def _api_bind_host() -> str:
         return "0.0.0.0"
 
 
+# The API's connection limits (r3ssec-1). Flask's app.run served it with
+# werkzeug's threaded server: a thread per connection, no socket timeout and
+# no cap. A connection that never finished its request (a probe, a phone
+# gone from the network mid-upload) held its thread and file descriptor
+# forever, before the key gate could run; about a thousand from anywhere
+# used up the process's descriptors (sqlite, Telegram, the CLI spawn).
+# The timeout is per socket read or write, never the whole request: a run
+# of several minutes touches no socket while it runs, and werkzeug closes
+# every connection after its one answer (no keep-alive to cut short).
+_API_SOCKET_TIMEOUT_S = 30
+_API_MAX_CONNECTIONS = 64
+
+
+class _ApiServer(ConnectionCapMixIn, ThreadedWSGIServer):
+    """werkzeug's threaded server, as app.run builds it, with a cap."""
+
+
+def _make_api_server(app, host: str, port: int) -> _ApiServer:
+    """The phone API's server: what app.run(threaded=True) served, plus a
+    socket timeout and a connection cap (both read here, at build time)."""
+
+    class _ApiRequestHandler(WSGIRequestHandler):
+        timeout = _API_SOCKET_TIMEOUT_S
+
+    return _ApiServer(host, port, app, handler=_ApiRequestHandler,
+                      max_connections=_API_MAX_CONNECTIONS)
+
+
+def _serve_api(app, host: str, port: int) -> None:
+    """Serve the phone API until the process ends (main()'s API thread)."""
+    _make_api_server(app, host, port).serve_forever()
+
+
 # ─── Flask REST API ───────────────────────────────────────────────
 
 # date -> (monotonic stamp, DailyActivity|None). Shared across requests;
@@ -6570,7 +6605,8 @@ def main():
 
     # Start Flask in a background thread
     bind_host = _api_bind_host()
-    threading.Thread(target=lambda: app.run(host=bind_host, port=5000, debug=False, use_reloader=False), daemon=True).start()
+    threading.Thread(target=lambda: _serve_api(app, bind_host, 5000),
+                     daemon=True).start()
     log.info("🚀 Flask REST API started on port 5000"
              + (" (loopback only)" if ipaddress.ip_address(bind_host).is_loopback else ""))
 

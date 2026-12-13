@@ -17,10 +17,11 @@ import os
 import sys
 import logging
 from datetime import datetime
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import database
 from config import ANDROID_API_KEY, TELEGRAM_CHAT_ID
+from utils import ConnectionCapMixIn
 
 # ─── Logging ──────────────────────────────────────────────────
 logging.basicConfig(
@@ -34,10 +35,18 @@ PORT = 8765
 HOST = os.environ.get("MEAL_RELAY_HOST", "127.0.0.1")
 RELAY_API_KEY = os.environ.get("MEAL_RELAY_API_KEY") or ANDROID_API_KEY
 MAX_BODY_BYTES = 2 * 1024 * 1024
+# A thread per connection, at most this many at once (r3ssec-1). The stdlib
+# HTTPServer served ONE request at a time with no timeout: a single
+# connection that sent nothing stopped every other client for good.
+MAX_CONNECTIONS = 16
 
 
 class MealHandler(BaseHTTPRequestHandler):
     """Handle incoming meal data from Android."""
+
+    # Seconds a socket read or write may wait: a connection that stops
+    # sending is dropped instead of holding its thread forever.
+    timeout = 30
 
     def _authorized(self) -> bool:
         if not RELAY_API_KEY:
@@ -165,13 +174,22 @@ class MealHandler(BaseHTTPRequestHandler):
         pass
 
 
+class _RelayServer(ConnectionCapMixIn, ThreadingHTTPServer):
+    """The stdlib's threaded HTTP server with a connection cap."""
+
+
+def make_server(host: str, port: int) -> _RelayServer:
+    return _RelayServer((host, port), MealHandler,
+                        max_connections=MAX_CONNECTIONS)
+
+
 def main():
     port = PORT
     if "--port" in sys.argv:
         idx = sys.argv.index("--port")
         port = int(sys.argv[idx + 1])
 
-    server = HTTPServer((HOST, port), MealHandler)
+    server = make_server(HOST, port)
     log.info(f"🔗 Meal Relay Server running on port {port}")
     log.info(f"   Listening on: http://{HOST}:{port}")
     log.info("   Press Ctrl+C to stop.\n")

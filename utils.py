@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import re
+import threading
 from typing import List, Optional
 
 import requests
@@ -141,6 +142,38 @@ def parse_boolish(value) -> Optional[bool]:
     if normalized in {"0", "false", "no", "n", "off"}:
         return False
     return None
+
+
+class ConnectionCapMixIn:
+    """Put before socketserver.ThreadingMixIn (werkzeug's ThreadedWSGIServer,
+    http.server.ThreadingHTTPServer): at most [max_connections] connections
+    are served at once, one thread each. One more is closed at once, before
+    a thread starts for it or a byte of it is read, so a flood of
+    connections cannot use up the process's threads and file descriptors
+    (r3ssec-1). A slot comes back when its connection's thread ends; pair
+    this with a handler timeout, or an idle connection keeps its slot.
+    """
+
+    def __init__(self, *args, max_connections: int, **kwargs):
+        self._connection_slots = threading.BoundedSemaphore(max_connections)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self._connection_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            # No thread started (none left?): the slot is not in use.
+            self._connection_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._connection_slots.release()
 
 
 def push_wechat(title: str, content: str, topic: Optional[str] = None) -> bool:

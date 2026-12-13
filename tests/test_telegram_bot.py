@@ -5993,7 +5993,10 @@ def test_main_boot_order_heartbeat_ready_alert_and_stopping(monkeypatch):
     monkeypatch.setattr(telegram_bot, "_sweep_stranded_pending_uploads",
                         lambda bot: order.append("sweep"))
     monkeypatch.setattr(telegram_bot, "_build_api_app",
-                        lambda bot, client: SimpleNamespace(run=lambda **kw: None))
+                        lambda bot, client: SimpleNamespace())
+    # Never a real server on :5000 from a test.
+    monkeypatch.setattr(telegram_bot, "_serve_api",
+                        lambda app, host, port: None)
     monkeypatch.setattr(telegram_bot, "_record_clean_shutdown",
                         lambda: order.append("clean-shutdown"))
 
@@ -6136,8 +6139,57 @@ def _stub_main_boot(monkeypatch, bot_cls):
                         lambda bot: None)
     monkeypatch.setattr(telegram_bot, "_failed_upload_items", lambda: [])
     monkeypatch.setattr(telegram_bot, "_build_api_app",
-                        lambda bot, client: SimpleNamespace(run=lambda **kw: None))
+                        lambda bot, client: SimpleNamespace())
+    # Never a real server on :5000 from a test.
+    monkeypatch.setattr(telegram_bot, "_serve_api",
+                        lambda app, host, port: None)
     monkeypatch.setattr(telegram_bot, "_record_clean_shutdown", lambda: None)
+
+
+class _ApiServeRecorder:
+    """main()'s _serve_api, recorded: it runs on main()'s own thread."""
+
+    def __init__(self, monkeypatch):
+        import threading as real_threading
+        self.calls = []
+        self.done = real_threading.Event()
+        monkeypatch.setattr(telegram_bot, "_serve_api", self)
+
+    def __call__(self, app, host, port):
+        self.calls.append((app, host, port))
+        self.done.set()
+
+
+class _FirstPollStops:
+    def __init__(self, token):
+        pass
+
+    def get_updates(self, timeout=30):
+        raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize("bind_env, host", [
+    (None, "0.0.0.0"), ("127.0.0.1", "127.0.0.1")])
+def test_main_serves_the_api_through_serve_api_on_port_5000(
+        monkeypatch, bind_env, host):
+    """main() serves the API with _serve_api, the server that times out an
+    idle connection and caps how many it holds (r3ssec-1); Flask's own
+    app.run had neither. API_BIND_HOST still picks the address."""
+    _stub_main_boot(monkeypatch, _FirstPollStops)
+    monkeypatch.delenv("TELEGRAM_POLLING", raising=False)
+    app = SimpleNamespace()  # no run(): app.run is not how it is served
+    monkeypatch.setattr(telegram_bot, "_build_api_app",
+                        lambda bot, client: app)
+    if bind_env is None:
+        monkeypatch.delenv("API_BIND_HOST", raising=False)
+    else:
+        monkeypatch.setenv("API_BIND_HOST", bind_env)
+    served = _ApiServeRecorder(monkeypatch)
+
+    telegram_bot.main()
+
+    assert served.done.wait(5), "main() did not start the API"
+    assert served.calls == [(app, host, 5000)]
 
 
 def _run_main_for_ticks(monkeypatch, ticks):
