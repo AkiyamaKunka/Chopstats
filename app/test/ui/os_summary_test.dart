@@ -8,9 +8,11 @@
 library;
 
 
+import 'package:calorie_tracker/core/app_channel.dart';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/services/report/notifications.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/coach_strings.dart' show localizationsFor;
 import 'package:calorie_tracker/ui/os_summary.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -152,6 +154,80 @@ void main() {
           now: () => DateTime(2026, 11, 14, 0, 50));
       expect(os.shown, isEmpty);
     });
+  });
+
+  // Hunt 2026-12-12 (notif-2): with Watch Camera Roll off — the default —
+  // nothing logs on its own, yet the empty-day card said 'Snap your next
+  // meal and it lands here automatically'. The wording the Play build
+  // already has is the honest one whenever nothing logs on its own.
+  group('the empty-day card follows Watch Camera Roll', () {
+    Future<AppSettings> watching(bool? on, String language,
+        {String reportTime = '21:30'}) async {
+      SharedPreferences.setMockInitialValues({
+        'settings.summary_enabled': true,
+        'settings.report_time': reportTime,
+        'settings.app_language': language,
+        'settings.watcher_enabled': ?on,
+      });
+      return AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+    }
+
+    Future<List<String>> bodies(AppSettings s, {required bool android}) async {
+      os = _FakeOs();
+      notifier = os.notifier();
+      await armOsDailySummary(
+          dao: dao,
+          settings: s,
+          notifier: notifier,
+          now: () => fri19,
+          android: android);
+      return [
+        for (final id in ReportNotifier.dailySetIds)
+          if (os.pending[id] case final c?) c.body,
+      ];
+    }
+
+    tearDown(() => debugAppChannelOverride = null);
+
+    for (final language in ['en', 'zh']) {
+      final l = localizationsFor(language);
+
+      test('[$language] off, the default: no promise of automatic logging',
+          () async {
+        final s = await watching(null, language);
+        expect(s.watcherEnabled, isFalse, reason: 'the default');
+        expect(await bodies(s, android: false), [l.coachEmptyPlay]);
+        expect(await bodies(s, android: true),
+            List.filled(ReportNotifier.dailySetSize, l.coachEmptyOnDayPlay));
+        final night = await watching(null, language, reportTime: '00:30');
+        expect(await bodies(night, android: false),
+            [l.coachEmptyYesterdayPlay]);
+      });
+
+      test('[$language] on: automatic logging is promised, and true',
+          () async {
+        final s = await watching(true, language);
+        expect(await bodies(s, android: false), [l.coachEmpty]);
+        expect(await bodies(s, android: true),
+            List.filled(ReportNotifier.dailySetSize, l.coachEmptyOnDay));
+        final night = await watching(true, language, reportTime: '00:30');
+        expect(
+            await bodies(night, android: false), [l.coachEmptyYesterday]);
+      });
+
+      test('[$language] the Play build: the manual wording either way',
+          () async {
+        debugAppChannelOverride = AppChannel.play;
+        for (final on in [true, false]) {
+          final s = await watching(on, language);
+          expect(await bodies(s, android: true),
+              List.filled(
+                  ReportNotifier.dailySetSize, l.coachEmptyOnDayPlay));
+        }
+      });
+    }
   });
 
   // Hunt 2026-12-12 (notif-3): 'one card a day' knew only the cards the

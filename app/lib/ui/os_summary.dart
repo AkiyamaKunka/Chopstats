@@ -165,8 +165,18 @@ Future<void> _armOnce({
   // permission dialog is answered — arming before that is a card the OS
   // drops silently.
   await notifier.init();
-  final strings = coachStringsFor(settings.appLanguage);
-  final naming = android ? summaryDayNamingFor(settings.appLanguage) : null;
+  // The empty-day line promises automatic logging only where it happens:
+  // with Watch Camera Roll on (hunt 2026-12-12).
+  final strings = coachStringsFor(
+    settings.appLanguage,
+    watcherEnabled: settings.watcherEnabled,
+  );
+  final naming = android
+      ? summaryDayNamingFor(
+          settings.appLanguage,
+          watcherEnabled: settings.watcherEnabled,
+        )
+      : null;
   final time = ReportNotifier.parseHhmm(settings.reportTime);
   final at = now();
 
