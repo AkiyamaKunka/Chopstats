@@ -6363,6 +6363,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for item {n}'**
   String editorItemFieldNth(String label, String field, int n);
+
+  /// A photo was not analyzed because the user's own server refused their dietary profile as longer than it accepts (HTTP 413 profile_too_large). The same profile is refused for every photo until it is shortened in Settings › Dietary Profile. English must stay word for word ServerAnalyzer's own line, which the pipeline's message carries.
+  ///
+  /// In en, this message translates to:
+  /// **'Your dietary profile is too long for your server: shorten it in Settings › Dietary Profile, then retry the photo.'**
+  String get errProfileTooLong;
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused their dietary profile as too long (r171 C22). A photo added by hand whose analysis succeeds lifts the pause. Test This Provider is not offered: its key check never sends the profile (only its photo stage does), so a passing key check proves nothing about it.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
+  String autoScanPausedProfile(String time);
 }
 
 class _AppLocalizationsDelegate

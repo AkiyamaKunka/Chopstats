@@ -208,6 +208,13 @@ const String nearCopyReason = 'near_copy';
 /// released unsent, decided by a later scan once that one has an answer.
 const String nearCopyWaitReason = 'near_copy_wait';
 
+/// [PhotoOutcome.reason] of an automatic photo whose run lost its row to a
+/// verdict reached elsewhere meanwhile: a deduction in Leftovers, a meal
+/// logged by hand, another run's answer. Quiet and retryable like any run
+/// that lost its row ([PhotoOutcomeKind.inFlight]: the next scan finds the
+/// photo settled), but nothing is left to wait for.
+const String settledElsewhereReason = 'settled_elsewhere';
+
 /// The Glasses check card's outcome (glasses_check.dart) for [o], or null
 /// for a verdict that is not this photo's own: already logged, being
 /// analyzed by another run, a deliberate duplicate of minutes ago.
@@ -258,8 +265,11 @@ String? glassesCheckOutcome(PhotoOutcome o) => switch (o.kind) {
 /// preview or allowance, the AI consent, a leftover conflict, a photo this
 /// engine could not decode with its GPU off). And the pauses and settings
 /// every photo shares (the daily quota, a rejected key, a blocked region,
-/// an empty balance, a missing key or server address): no catch-up runs
-/// while one holds, so a Retry could do nothing, and Settings says why.
+/// an empty balance, a dietary profile too long for the own server, a
+/// missing key or server address): no catch-up runs while one holds, so a
+/// Retry could do nothing, and Settings says why. And a photo whose run
+/// lost its row to a verdict reached elsewhere ([settledElsewhereReason]):
+/// Leftovers deducted it, say, while the scan was analyzing it.
 ScanVerdict scanVerdictOf(PhotoOutcome o) => switch (o.kind) {
       PhotoOutcomeKind.saved ||
       PhotoOutcomeKind.leftoverApplied =>
@@ -267,7 +277,9 @@ ScanVerdict scanVerdictOf(PhotoOutcome o) => switch (o.kind) {
       PhotoOutcomeKind.skipped => o.reason == glassesExcludedReason
           ? ScanVerdict.none
           : ScanVerdict.checked,
-      PhotoOutcomeKind.inFlight => ScanVerdict.waiting,
+      PhotoOutcomeKind.inFlight => o.reason == settledElsewhereReason
+          ? ScanVerdict.none
+          : ScanVerdict.waiting,
       PhotoOutcomeKind.failed when !o.retryable => ScanVerdict.checked,
       PhotoOutcomeKind.failed =>
         o.reason == null && couldNotBeHad(o.errorKind)
@@ -379,8 +391,10 @@ class AutoScanLatch {
   final Future<void> Function()? refresh;
 
   /// The armed latch's kind ([AnalysisErrorKind.rejectedKey],
-  /// [AnalysisErrorKind.regionBlocked] or [AnalysisErrorKind.billing]);
-  /// null while automatic analysis may run.
+  /// [AnalysisErrorKind.regionBlocked], [AnalysisErrorKind.billing], or
+  /// [AnalysisErrorKind.profileTooLong] once the store knows it); null
+  /// while automatic analysis may run. Read right after [block] to learn
+  /// whether the arm held.
   final AnalysisErrorKind? Function() blockedKind;
 
   /// The credentials revision, read BEFORE an analysis and handed back to
@@ -703,11 +717,15 @@ class PhotoPipeline {
   /// would come back the same way until the user's setup changes. An empty
   /// balance too (402 / insufficient_quota / Arrearage …): released
   /// silently, it re-uploaded the whole lookback window on every catch-up
-  /// and never said why logging stopped (run 7, B6).
+  /// and never said why logging stopped (run 7, B6). And a dietary profile
+  /// too long for the own server (413 profile_too_large, r171 C22): each
+  /// automatic photo was uploaded, burned to 'failed' and announced, one
+  /// by one, until the profile was shortened.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
       k == AnalysisErrorKind.regionBlocked ||
-      k == AnalysisErrorKind.billing;
+      k == AnalysisErrorKind.billing ||
+      k == AnalysisErrorKind.profileTooLong;
 
   /// Wire the watcher intake with BACKPRESSURE: the intake awaits each
   /// photo's turn through the same global FIFO the share stream uses, so
@@ -1593,6 +1611,20 @@ class PhotoPipeline {
     }
   }
 
+  /// Arms the latch for [kind] with the credentials [revision] read before
+  /// the analysis; whether it now holds [kind]. Never throws: no latch
+  /// (tests, the add flow's own instance) or a refused arm is false.
+  Future<bool> _armLatch(AnalysisErrorKind kind, int? revision) async {
+    final gate = latch;
+    if (gate == null || revision == null) return false;
+    try {
+      await gate.block(kind, revision);
+      return gate.blockedKind() == kind;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// The analyzer gave [outcome] and no analysis. A refusal that every
   /// automatic photo would get releases the photo and arms the latch; a
   /// transient failure, or a photo this engine should leave to one with
@@ -1607,7 +1639,17 @@ class PhotoPipeline {
   }) async {
     final why = outcome.error ?? 'Analysis failed.';
     final errorKind = classifyAnalysisError(outcome.error);
-    if (!photo.deliberate && _refusesEveryPhoto(errorKind)) {
+    // A profile too long for the own server is let go only once the latch
+    // holds it, so the latch is armed first. Let go with nothing to hold
+    // the next scan back, each photo would be uploaded again on every
+    // catch-up; a latch that cannot hold the kind leaves the photo the
+    // permanent verdict below, the one it always got.
+    final latchFirst = errorKind == AnalysisErrorKind.profileTooLong;
+    final held =
+        latchFirst && !photo.deliberate && await _armLatch(errorKind, revision);
+    if (!photo.deliberate &&
+        _refusesEveryPhoto(errorKind) &&
+        (!latchFirst || held)) {
       // A rejected key (or a region the provider does not serve) is
       // the USER's state, like a missing key: every photo of the
       // automatic scan would fail the same way. Burning each to
@@ -1622,11 +1664,7 @@ class PhotoPipeline {
       await dao.releasePhotoHash(hash, ownerStamp: stamp);
       final released = PhotoOutcome(PhotoOutcomeKind.failed, why,
           retryable: true, errorKind: errorKind, detail: why);
-      if (latch != null && revision != null) {
-        try {
-          await latch!.block(errorKind, revision);
-        } catch (_) {}
-      }
+      if (!latchFirst) await _armLatch(errorKind, revision);
       final now = _clock();
       final last = _lastRejectedKeyNotice;
       if (last == null ||
@@ -1726,17 +1764,20 @@ class PhotoPipeline {
     if (cut != null) {
       final original = cut.meal;
       final applied = cut.applied;
-      final newKcal =
-          safeNumber(applied.adjusted['total_calories']).round();
+      // '1,300', as every other total prints (format.dart
+      // displayTotalCalories, L3); '−1200 … ~1300' read as another
+      // number beside Today's '2,720' (h1212 notif-5).
+      final newKcal = formatKcal(
+          safeNumber(applied.adjusted['total_calories']).round());
       final name = mealDescription(original.analysis);
-      final summary = '$name — −${applied.deductedKcal} '
+      final summary = '$name — −${formatKcal(applied.deductedKcal)} '
           'kcal, now ~$newKcal kcal';
       final leftover = PhotoOutcome(
           PhotoOutcomeKind.leftoverApplied, 'Leftovers deducted: $summary',
           analysis: applied.adjusted,
           detail: summary,
           mealName: name,
-          kcal: '$newKcal',
+          kcal: newKcal,
           deductedKcal: applied.deductedKcal,
           mealId: original.id,
           mealDate: original.date,
@@ -1841,16 +1882,23 @@ class PhotoPipeline {
   /// nothing ever logged it. A deliberate run therefore settles the verdict
   /// it holds ONCE more under a fresh deliberate reservation — no second
   /// upload. Automatic runs stay quiet and retryable: if the row was only
-  /// released, the next scan re-offers the photo.
+  /// released, the next scan re-offers the photo. One whose row already
+  /// holds a verdict (Leftovers took the photo for its deduction, h1212
+  /// race-1) leaves nothing waiting on Today's row
+  /// ([settledElsewhereReason]).
   Future<PhotoOutcome> _afterLost(
       IntakePhoto photo, String hash, _HeldVerdict? verdict,
       {required bool retried}) async {
-    if (!photo.deliberate) return _inFlight;
     final IngestionStatus? status;
     try {
       status = (await dao.photoStatus(hash))?.status;
     } catch (_) {
       return _inFlight;
+    }
+    if (!photo.deliberate) {
+      return status == null || status == IngestionStatus.processing
+          ? _inFlight
+          : _settledElsewhere;
     }
     if (status == IngestionStatus.saved) return _alreadyTracked;
     if (status == IngestionStatus.processing || verdict == null) {
@@ -1889,6 +1937,13 @@ class PhotoPipeline {
   static const _inFlight = PhotoOutcome(PhotoOutcomeKind.inFlight,
       'This photo is still being analyzed — check back in a moment.',
       retryable: true);
+
+  /// [_inFlight] for an automatic run that lost its row to a verdict
+  /// reached elsewhere ([settledElsewhereReason]).
+  static const _settledElsewhere = PhotoOutcome(PhotoOutcomeKind.inFlight,
+      'This photo is still being analyzed — check back in a moment.',
+      retryable: true,
+      reason: settledElsewhereReason);
 
   /// An automatic photo met while the app is in the background
   /// ([backgrounded]): released untouched, offered again by the next open
@@ -2010,8 +2065,8 @@ class PhotoPipeline {
 
   static const _latchedMessage =
       'Automatic analysis is paused: the AI service refused the last '
-      'photo for a reason every photo shares (API key, network region or '
-      'account balance).';
+      'photo for a reason every photo shares (API key, network region, '
+      'account balance or dietary profile).';
 
   /// A leftover-shaped reply nothing could be applied from: kept as failed
   /// (no scan offers it again; a retry or the Leftovers flow can). English

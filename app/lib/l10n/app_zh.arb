@@ -1157,5 +1157,7 @@
   "editorRemoveItemNamed": "移除「{item}」",
   "editorRemoveItemNth": "移除第 {n} 项食物",
   "editorItemFieldNamed": "{label}，「{item}」的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}",
-  "editorItemFieldNth": "{label}，第 {n} 项食物的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}"
+  "editorItemFieldNth": "{label}，第 {n} 项食物的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}",
+  "errProfileTooLong": "你的饮食偏好太长，你的服务器不接受：请在「设置 › 饮食偏好」里缩短后，再重试这张照片。",
+  "autoScanPausedProfile": "监控相册已暂停：你的饮食偏好太长，你的服务器不接受。照片都会保留 —— 在「设置 › 饮食偏好」里缩短后，在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。"
 }

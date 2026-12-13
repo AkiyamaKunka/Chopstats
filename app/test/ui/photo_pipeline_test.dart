@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/local_store.dart';
@@ -25,6 +26,7 @@ import 'package:calorie_tracker/services/photo/deferred_assets.dart'
 import 'package:calorie_tracker/services/photo/food_prefilter.dart';
 import 'package:calorie_tracker/services/photo/glasses.dart' show shutterKey;
 import 'package:calorie_tracker/services/photo/glasses_check.dart';
+import 'package:calorie_tracker/services/photo/scan_status.dart' show ScanVerdict;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 
@@ -1780,6 +1782,115 @@ void main() {
               latch: m.latch)
           .process(_photo(deliberate: true));
       expect(m.log, isEmpty);
+    });
+
+    // r171 C22: the own server refuses a dietary profile over its limit
+    // (413 profile_too_large, ServerAnalyzer.tooLargeMessage) for every
+    // photo until the profile is shortened. Each automatic photo was
+    // uploaded and burned to 'failed', with one notice per photo.
+    group('a dietary profile too long for the own server', () {
+      const tooLong = AnalysisOutcome(
+          error: 'Your dietary profile is too long for your server: shorten '
+              'it in Settings › Dietary Profile, then retry the photo.',
+          wall: Duration.zero);
+
+      test('latches like a rejected key: one upload, photos released, ONE '
+          'notice, in the app language', () async {
+        var now = DateTime(2026, 12, 12, 9, 0);
+        var calls = 0;
+        final m = memLatch();
+        final dao = FakeDao();
+        final notes = <PhotoOutcome>[];
+        final pipeline = PhotoPipeline(
+            dao: dao,
+            analyzer: FakeAnalyzer()
+              ..nextPhotoOutcome = tooLong
+              ..onAnalyze = () async => calls++,
+            notify: notes.add,
+            latch: m.latch,
+            clock: () => now);
+        for (var i = 1; i <= 3; i++) {
+          final out = await pipeline.process(
+              IntakePhoto(Uint8List.fromList([i]), 'a$i', 'IMG_$i.jpg'));
+          expect(out.kind, PhotoOutcomeKind.failed);
+          expect(out.retryable, isTrue, reason: 'photo $i is kept');
+          expect(out.errorKind, AnalysisErrorKind.profileTooLong);
+          expect(scanVerdictOf(out), ScanVerdict.none,
+              reason: "Today's row offers no Retry that could only fail");
+          now = now.add(const Duration(seconds: 30));
+        }
+        expect(calls, 1, reason: 'photos 2 and 3 were never uploaded');
+        expect(m.log, ['block:profileTooLong@0']);
+        expect(dao.ledger, isEmpty, reason: 'released, never burned');
+        expect(notes, hasLength(1));
+        final zh = AppLocalizationsZh();
+        expect(outcomeSnackbar(zh, notes.single),
+            contains(zh.errProfileTooLong));
+        expect(zh.errProfileTooLong, contains('「设置 › 饮食偏好」'));
+        expect(outcomeBody(AppLocalizationsEn(), notes.single),
+            tooLong.error, reason: 'English word for word');
+      });
+
+      test('with a latch that cannot hold it, each photo keeps the '
+          'permanent verdict it always got: never released into a '
+          're-upload on every scan', () async {
+        // The persisted latch learns a kind from AppSettings; one it does
+        // not know is never armed (blockAutomaticAnalysis ignores it).
+        AnalysisErrorKind? armed;
+        final latch = AutoScanLatch(
+          blockedKind: () => armed,
+          revision: () => 0,
+          block: (k, r) async {
+            if (k != AnalysisErrorKind.profileTooLong) armed = k;
+          },
+          clear: () async => armed = null,
+        );
+        var calls = 0;
+        final dao = FakeDao();
+        final notes = <PhotoOutcome>[];
+        final pipeline = PhotoPipeline(
+            dao: dao,
+            analyzer: FakeAnalyzer()
+              ..nextPhotoOutcome = tooLong
+              ..onAnalyze = () async => calls++,
+            notify: notes.add,
+            latch: latch);
+        for (var scan = 0; scan < 2; scan++) {
+          for (var i = 1; i <= 2; i++) {
+            final out = await pipeline.process(
+                IntakePhoto(Uint8List.fromList([i]), 'a$i', 'IMG_$i.jpg'));
+            expect(out.kind, scan == 0
+                ? PhotoOutcomeKind.failed
+                : PhotoOutcomeKind.alreadyTracked);
+            if (scan == 0) {
+              expect(out.retryable, isFalse);
+              expect(out.errorKind, AnalysisErrorKind.profileTooLong);
+            }
+          }
+        }
+        expect(calls, 2, reason: 'one upload per photo, never one per scan');
+        expect(dao.ledger.values,
+            everyElement(IngestionStatus.failed));
+        expect(dao.ledger, hasLength(2));
+        expect(notes, hasLength(2));
+      });
+
+      test('a deliberate add keeps the permanent verdict, says why in the '
+          'app language and never arms the latch', () async {
+        final m = memLatch();
+        final dao = FakeDao();
+        final out = await PhotoPipeline(
+                dao: dao,
+                analyzer: FakeAnalyzer()..nextPhotoOutcome = tooLong,
+                latch: m.latch)
+            .process(_photo(deliberate: true));
+        expect(out.retryable, isFalse);
+        expect(out.errorKind, AnalysisErrorKind.profileTooLong);
+        expect(dao.ledger[_hash], IngestionStatus.failed);
+        expect(m.log, isEmpty);
+        final zh = AppLocalizationsZh();
+        expect(outcomeBody(zh, out, deliberate: true), zh.errProfileTooLong);
+      });
     });
   });
 
