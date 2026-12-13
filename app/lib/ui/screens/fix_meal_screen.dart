@@ -11,6 +11,7 @@ import '../../core/contracts.dart';
 import '../ai_consent.dart';
 import '../meal_in_use.dart';
 import '../nl_presenter.dart';
+import '../overflow_scroll_physics.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../services.dart' show SettingsStore;
@@ -210,6 +211,9 @@ class _FixMealScreenState extends State<FixMealScreen> {
                 key: const Key('fixMealField'),
                 controller: _controller,
                 maxLines: 3,
+                // Scrolls inside itself only once its text runs past its
+                // lines; until then a drag from it scrolls the page (iOS).
+                scrollPhysics: const OverflowScrollPhysics(),
                 autofocus: true,
                 enabled: !_sending,
                 textInputAction: TextInputAction.send,
