@@ -796,6 +796,26 @@ void main() {
       );
     });
 
+    // The owner's record of R-F11 (docs/RELEASING.md) names, by key, every
+    // English string the rule above lets through: an exception exempted
+    // here but missing there is one nobody decided, and one named there but
+    // no longer exempted here was dropped without the record saying so
+    // (review of sweep C14, 2026-12-12).
+    test('the decision record names exactly these exceptions', () {
+      final releasing = _readRepo('docs/RELEASING.md');
+      final from = releasing
+          .indexOf('*Mainland-China/VPN text in the English UI* (R-F11)');
+      expect(from, isNot(-1));
+      final to = releasing.indexOf('\n   - *', from);
+      expect(to, greaterThan(from));
+      final named = RegExp(r'`(\w+)`')
+          .allMatches(releasing.substring(from, to))
+          .map((m) => m[1]!)
+          .where(en.containsKey)
+          .toSet();
+      expect(named, disclosures);
+    });
+
     test('the API key page: no reachability notes, no 免费 in English; '
         'Chinese unchanged', () {
       final en = AppLocalizationsEn();

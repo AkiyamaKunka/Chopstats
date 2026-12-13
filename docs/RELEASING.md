@@ -97,11 +97,21 @@ steps 1 and 2 on 2026-10-29 (the recommended answer each time) and they are
      and an empty note shows no value), the Gemini, DeepSeek, Qwen and
      Doubao key footers, Connect Claude, the diagnostics fixes, the
      region-block messages, the Describe/Fix examples, and the model labels
-     (`{free}` is "FREE" in en and "FREE 免费" in zh). zh is unchanged. One
-     deliberate exception: the consent dialog keeps "{company} processes it
-     on servers in mainland China" — that says where the data goes, not how
-     to reach a provider. Provider brand names keep their Chinese name
-     (Qwen 通义千问). Pinned by `release_decisions_test.dart`.
+     (`{free}` is "FREE" in en and "FREE 免费" in zh). zh is unchanged. The
+     deliberate exceptions say where the data goes, not how to reach a
+     provider, and only in a consent. The owner's: the consent dialog keeps
+     "{company} processes it on servers in mainland China"
+     (`aiConsentChinaNote`), shown only for the routes whose company is
+     there (DeepSeek, Qwen, Doubao, GLM and the GLM/Doubao plans). Added by
+     sweep C14 (2026-12-12), awaiting the owner's OK: OpenRouter's consent
+     dialog says that, depending on the model picked, OpenRouter may pass
+     it to a company that processes it there, such as DeepSeek or Alibaba
+     Cloud (`aiConsentRelayChinaNote`). Unlike the first, it shows on every
+     OpenRouter question, the default Gemini model and Claude or Llama
+     picks included, because the model can change without a new question.
+     Provider brand names keep their Chinese name (Qwen 通义千问). Pinned
+     by `release_decisions_test.dart`, which also checks that this entry
+     names every exempt key.
    - *Privacy policy* (R-F7) — **A.** `docs/PRIVACY.md` has a "Third
      parties and your consent" / 第三方与你的同意 section and the effective
      date 2026-10-29: who receives what (the provider you picked, or your
@@ -640,7 +650,9 @@ All done; this is what each one is and where it lives.
    a meal* (the text only), with *Fix or delete a meal* (the last 7
    days of meals) and with a note in *Edit meal* (that one meal's
    description, foods, numbers and earlier notes), and says where DeepSeek, Qwen,
-   Doubao, GLM and the GLM/Doubao plans process data (mainland China). It
+   Doubao, GLM and the GLM/Doubao plans process data (mainland China), and,
+   for OpenRouter, that the model picked may take it to a company there,
+   such as DeepSeek or Alibaba Cloud (sweep C14, 2026-12-12). It
    is asked:
    - before a picked photo's bytes are read, before Describe/Fix a meal,
      Leftovers, *Test This Provider*, Photo Coverage *Log all / Retry* and
