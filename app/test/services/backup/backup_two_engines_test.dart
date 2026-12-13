@@ -266,14 +266,6 @@ void main() {
         '"thumbs_skipped":0,"first_date":null,"last_date":null,'
         '"months":{}},"tables":{"meals":[]}}');
 
-    /// Real SQLite answers from another isolate: wait for [done], 5 s at
-    /// most.
-    Future<void> until(bool Function() done) async {
-      for (var i = 0; i < 500 && !done(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-    }
-
     /// The launch: the old account's folder has this iPhone's backup and
     /// another iPhone's, whose offer was answered Not Now (the Restore
     /// row lists it). Then the app leaves, the user signs in to another
@@ -302,19 +294,25 @@ void main() {
     test('the next return forgets the old account\'s backups and asks the '
         'notice again', () async {
       await accountChangedWhileAway(() {});
+      final calls = cloud.calls.length;
       app.onLifecycle(true);
-      await until(() => app.prompt.value != null);
-      expect(app.prompt.value, isA<NoticePrompt>());
+      expect(await app.holdsCatchUp(), isFalse, reason: 'no offer');
+      expect(app.prompt.value, isA<NoticePrompt>(),
+          reason: 'the photo catch-up of the return waited for the look');
       expect(app.status.value.state, BackupState.needsNotice);
       expect(app.status.value.restorable, isEmpty,
           reason: 'the old account\'s backup is not in this one');
+      expect(cloud.calls.sublist(calls),
+          ['stopWatching', 'status', 'startWatching'],
+          reason: 'the query started for the old account starts again');
     });
 
-    test('the next return offers the new account\'s backup', () async {
+    test('the next return offers the new account\'s backup, and its photo '
+        'catch-up waits for the offer', () async {
       await accountChangedWhileAway(
           () => otherPhonesBackup(kRecordsFileName, third));
       app.onLifecycle(true);
-      await until(() => app.prompt.value != null);
+      expect(await app.holdsCatchUp(), isTrue);
       final offer = app.prompt.value;
       expect(offer, isA<RestoreOfferPrompt>());
       expect((offer as RestoreOfferPrompt).candidate.header.installId, third);
@@ -331,10 +329,13 @@ void main() {
       expect(app.prompt.value, isNull);
       app.onLifecycle(false);
       await headlessRun();
-      final calls = cloud.statusCalls;
+      final statusCalls = cloud.statusCalls;
+      final calls = cloud.calls.length;
       app.onLifecycle(true);
+      expect(await app.holdsCatchUp(), isFalse);
       await settle();
-      expect(cloud.statusCalls, calls, reason: 'no look, no run');
+      expect(cloud.statusCalls, statusCalls, reason: 'no look, no run');
+      expect(cloud.calls.sublist(calls), isEmpty);
       expect(app.prompt.value, isNull);
     });
   });

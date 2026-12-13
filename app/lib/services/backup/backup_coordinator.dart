@@ -356,6 +356,11 @@ class BackupCoordinator {
   /// whichever engine asks): [_onResume] looks at that account's folder.
   bool _noticeAnswered = false;
 
+  /// A return to the app is finding out whether the notice's answer is
+  /// gone, and starting the look if it is ([_onResume]); [holdsCatchUp]
+  /// waits for it.
+  Completer<void>? _resumeCheck;
+
   /// Another iCloud account: nothing this engine knew about the old one's
   /// folder holds, and its folder is looked at on the next return (or at
   /// this one, [_onResume]). The preferences were forgotten already.
@@ -1322,20 +1327,36 @@ class BackupCoordinator {
     if (!_decided && _deciding == null && prompt.value == null) {
       await _launchCheck();
       if (_decided) return;
+    } else if (_noticeAnswered) {
+      // The notice's answer gone: the background refresh's engine saw
+      // another iCloud account while the app was away, and forgot the old
+      // one's backup and that answer ([_noticeAnswered]). This engine
+      // forgets the old folder too and looks at the new account's now; the
+      // photo catch-up of this return waits for that as for the launch's
+      // look ([holdsCatchUp]).
+      final check = _resumeCheck = Completer<void>();
+      try {
+        await _prefs.reload();
+        if (!_prefs.noticeSeen) {
+          _forgetAccount();
+          if (_deciding == null && prompt.value == null) {
+            // This engine's plugin never heard of the change: its metadata
+            // query, started for the old account, starts again after the
+            // status call, as when the change is seen here (CloudQueryPlan).
+            await _t.stopWatching();
+            final look = _launchCheck(startWatching: true);
+            check.complete();
+            await look;
+            if (_decided) return;
+          }
+        }
+      } finally {
+        if (!check.isCompleted) check.complete();
+        if (identical(_resumeCheck, check)) _resumeCheck = null;
+      }
     }
     await refresh();
     await _prefs.reload();
-    if (_noticeAnswered && !_prefs.noticeSeen) {
-      // The background refresh's engine saw another iCloud account while
-      // the app was away, and forgot the old one's backup and the notice's
-      // answer: this engine forgets the old folder too, and looks at the
-      // new account's now.
-      _forgetAccount();
-      if (_deciding == null && prompt.value == null) {
-        await _launchCheck();
-        if (_decided) return;
-      }
-    }
     if (prompt.value != null) return;
     final counts = await _dao.backupCounts();
     if (counts.recordsChange == _prefs.lastRecordsChange &&
@@ -1396,6 +1417,17 @@ class BackupCoordinator {
   /// photo). The launch's look starts after the first frame: never awaited
   /// before runApp.
   Future<bool> holdsCatchUp() async {
+    // A return still finding out whether another iCloud account came in
+    // while the app was away ([_onResume]): the look that starts then
+    // holds this catch-up too.
+    final check = _resumeCheck;
+    if (check != null) {
+      try {
+        await check.future.timeout(lookSlack);
+      } on TimeoutException {
+        // Not waited for longer.
+      }
+    }
     final window = gatherWait + lookSlack;
     if (_deciding != null) _holdForLook();
     // The window moves on once if the look begins while this waits (the
