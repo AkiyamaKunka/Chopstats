@@ -589,6 +589,145 @@
       "expected": {
         "__raises__": true
       }
+    },
+    {
+      "id": "parse_ai_json_prose_bracket_note_after_fence",
+      "fn": "parse_ai_json",
+      "input": "```json\n{\"is_food\": true, \"food_items\": [{\"name\": \"soup\"}]}\n```\n\nNote: the broth is about 500 ml [2 cups].",
+      "expected": {
+        "is_food": true,
+        "food_items": [
+          {
+            "name": "soup"
+          }
+        ]
+      }
+    },
+    {
+      "id": "parse_ai_json_prose_footnote_after",
+      "fn": "parse_ai_json",
+      "input": "{\"is_food\": true, \"total_calories\": 650}\n\nPortions judged from the bowl size [1].",
+      "expected": {
+        "is_food": true,
+        "total_calories": 650
+      }
+    },
+    {
+      "id": "parse_ai_json_prose_bracket_preface",
+      "fn": "parse_ai_json",
+      "input": "[Estimate] Here is the analysis:\n{\"is_food\": true, \"food_items\": []}",
+      "expected": {
+        "is_food": true,
+        "food_items": []
+      }
+    },
+    {
+      "id": "parse_ai_json_prose_brace_preface",
+      "fn": "parse_ai_json",
+      "input": "Answer in the {requested} format:\n{\"a\": [1, 2]}",
+      "expected": {
+        "a": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "parse_ai_json_citation_link_before_fence",
+      "fn": "parse_ai_json",
+      "input": "According to [Menu](https://www.example.com/menu), the numbers are:\n```json\n{\"status\": \"found\", \"matches\": [{\"menu_item\": \"Big Mac\"}]}\n```",
+      "expected": {
+        "status": "found",
+        "matches": [
+          {
+            "menu_item": "Big Mac"
+          }
+        ]
+      }
+    },
+    {
+      "id": "parse_ai_json_citation_link_after_fence",
+      "fn": "parse_ai_json",
+      "input": "```json\n{\"status\": \"found\", \"matches\": []}\n```\nSource: [Menu](https://www.example.com/menu)",
+      "expected": {
+        "status": "found",
+        "matches": []
+      }
+    },
+    {
+      "id": "parse_ai_json_sources_list_after",
+      "fn": "parse_ai_json",
+      "input": "{\"status\": \"found\", \"matches\": [{\"menu_item\": \"Big Mac\"}]}\n\nSources:\n- [Nutrition Calculator](https://www.example.com/nutrition)\n- [Menu](https://www.example.com/menu)",
+      "expected": {
+        "status": "found",
+        "matches": [
+          {
+            "menu_item": "Big Mac"
+          }
+        ]
+      }
+    },
+    {
+      "id": "parse_ai_json_intent_array_then_footnote",
+      "fn": "parse_ai_json",
+      "input": "Here: [{\"intent\": \"delete\", \"meal_indices\": [2]}] (see [1])",
+      "expected": [
+        {
+          "intent": "delete",
+          "meal_indices": [
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "parse_ai_json_escaped_quote_and_bracket_in_string",
+      "fn": "parse_ai_json",
+      "input": "[Note] {\"name\": \"a \\\"[x]\\\" b {\", \"n\": 1} [2]",
+      "expected": {
+        "name": "a \"[x]\" b {",
+        "n": 1
+      }
+    },
+    {
+      "id": "parse_ai_json_two_objects",
+      "fn": "parse_ai_json",
+      "input": "First {\"a\": 1}, then {\"b\": 2} [1].",
+      "expected": {
+        "__raises__": true
+      }
+    },
+    {
+      "id": "parse_ai_json_analysis_plus_leftover",
+      "fn": "parse_ai_json",
+      "input": "{\"is_food\": true, \"total_calories\": 650}\n{\"same_meal\": true, \"leftover_fraction\": 0.3} [1]",
+      "expected": {
+        "__raises__": true
+      }
+    },
+    {
+      "id": "parse_ai_json_broken_object_with_inner_array",
+      "fn": "parse_ai_json",
+      "input": "{\"actions\":[{\"intent\":\"delete\",\"meal_indices\":[2]}], oops}",
+      "expected": {
+        "__raises__": true
+      }
+    },
+    {
+      "id": "parse_ai_json_citation_link_between_values",
+      "fn": "parse_ai_json",
+      "input": "{\"is_food\": true, [src](https://x) \"total_calories\": 650}",
+      "expected": {
+        "__raises__": true
+      }
+    },
+    {
+      "id": "parse_ai_json_scalar_list_and_bad_object",
+      "fn": "parse_ai_json",
+      "input": "Sorry [1], I cannot {see} it",
+      "expected": {
+        "__raises__": true
+      }
     }
   ]
 }

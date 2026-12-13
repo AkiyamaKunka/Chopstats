@@ -218,6 +218,16 @@ def _private_run_folder(path):
                  id="error-envelope-wins-over-good-payload"),
     pytest.param(_envelope('Here {"a": 1} and later {"is_food": true}'),
                  id="two-json-objects-in-prose"),
+    # r3parse-1 (2026-12-13): the bracket-tolerant fallback still refuses
+    # two answers, a broken object and prose with no object or array of
+    # objects in it.
+    pytest.param(_envelope(json.dumps(GOOD_ANALYSIS) + "\n"
+                           + json.dumps({"same_meal": True, "leftover_fraction": 0.3})),
+                 id="analysis-plus-leftover-object"),
+    pytest.param(_envelope('{"is_food": true, [src](https://x) "total_calories": 650}'),
+                 id="citation-link-between-values"),
+    pytest.param(_envelope("Sorry [1], I cannot {see} it"),
+                 id="bracketed-prose-only"),
     pytest.param("{" * 100_000, id="giant-garbage-stdout"),
     pytest.param(_envelope("A" * 1_000_000), id="giant-non-json-result"),
 ])
@@ -243,11 +253,44 @@ def test_empty_stdout_with_stderr_only_crash(monkeypatch, tmp_path):
                  id="prose-wrapped"),
     pytest.param("```\n" + json.dumps(GOOD_ANALYSIS) + "\n```", id="fence-no-language-tag"),
     pytest.param(json.dumps(GOOD_ANALYSIS, indent=2), id="pretty-printed"),
+    # r3parse-1 (2026-12-13): one bracket in the prose around the JSON made
+    # the first-to-last cut undecodable, a failure that is never retried.
+    pytest.param("```json\n" + json.dumps(GOOD_ANALYSIS, indent=2)
+                 + "\n```\n\nNote: the milk is about 250 ml [1 cup].",
+                 id="fenced-then-bracketed-note"),
+    pytest.param(json.dumps(GOOD_ANALYSIS) + "\n\nPortions judged from the cup size [1].",
+                 id="footnote-marker-after"),
+    pytest.param("[Estimate] Here is the analysis:\n" + json.dumps(GOOD_ANALYSIS),
+                 id="bracketed-preface"),
+    pytest.param("Answer in the {requested} format:\n" + json.dumps(GOOD_ANALYSIS),
+                 id="curly-brace-preface"),
+    pytest.param("Per [Starbucks](https://www.starbucks.com/menu), the numbers are:\n"
+                 "```json\n" + json.dumps(GOOD_ANALYSIS) + "\n```",
+                 id="citation-link-before-fence"),
 ])
 def test_tolerated_result_wrappers_still_parse(monkeypatch, result_text):
     _configure(monkeypatch)
     _fake_run(monkeypatch, stdout=_envelope(result_text))
     assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
+
+
+_LEFTOVER = {"same_meal": True, "leftover_fraction": 0.3, "items": []}
+_ACTIONS = {"actions": [{"intent": "delete", "meal_indices": [2]}]}
+
+
+@pytest.mark.parametrize("wrap", [
+    pytest.param(lambda s: s + "\n\nJudged from the bowl's rim [1].", id="footnote-after"),
+    pytest.param(lambda s: "[Estimate] Here it is:\n```json\n" + s + "\n```",
+                 id="bracketed-preface-fenced"),
+])
+def test_leftover_and_text_replies_tolerate_a_bracket_in_the_prose(monkeypatch, wrap):
+    """r3parse-1: the leftover estimate and the text intent read their
+    replies with the same parse_ai_json as the photo."""
+    _configure(monkeypatch)
+    _fake_run(monkeypatch, stdout=_envelope(wrap(json.dumps(_LEFTOVER))))
+    assert claude_analyzer.analyze_leftover_photo(b"img", "prompt") == _LEFTOVER
+    _fake_run(monkeypatch, stdout=_envelope(wrap(json.dumps(_ACTIONS))))
+    assert claude_analyzer.analyze_text_prompt("hi") == {"result": _ACTIONS}
 
 
 def test_real_shaped_envelope_with_extra_fields_and_padding(monkeypatch):

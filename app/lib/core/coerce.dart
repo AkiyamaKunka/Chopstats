@@ -122,8 +122,12 @@ Map<String, dynamic> finiteAnalysis(Map analysis) {
 }
 
 /// Parse JSON out of a model reply, tolerating markdown fences and prose
-/// around the payload (port of utils.parse_ai_json). Throws [FormatException]
-/// on unusable input — callers decide the fallback.
+/// around the payload (port of utils.parse_ai_json, spec §3.4): the whole
+/// reply first, then the cut from its first `{` or `[` to its last `}` or
+/// `]`; when a bracket in the prose breaks that cut, the reply's one
+/// balanced object or array of objects ([_loneJsonValue], r3parse-1,
+/// 2026-12-13). Throws [FormatException] on unusable input (none found,
+/// or two) — callers decide the fallback.
 dynamic parseAiJson(String? text) {
   var content = (text ?? '').trim();
   if (content.startsWith('```')) {
@@ -144,8 +148,89 @@ dynamic parseAiJson(String? text) {
     final endBracket = content.lastIndexOf(']');
     final end = endBrace > endBracket ? endBrace : endBracket;
     if (end <= start) rethrow;
-    return jsonDecode(content.substring(start, end + 1));
+    try {
+      return jsonDecode(content.substring(start, end + 1));
+    } on FormatException {
+      final lone = _loneJsonValue(content);
+      if (lone == null) rethrow;
+      return lone;
+    }
   }
+}
+
+/// At most this many `{` or `[` starts are tried when a reply and its
+/// first-to-last cut both fail to decode (the same cap as utils.py).
+const int _aiJsonMaxStarts = 64;
+
+/// Index of the bracket that closes the `{` or `[` at [start], counting
+/// only that bracket's own kind and nothing inside a JSON string (an
+/// escaped character is skipped); -1 when it never closes. Twin of
+/// utils._balanced_end.
+int _balancedEnd(String text, int start) {
+  final opener = text.codeUnitAt(start);
+  final closer = opener == 0x7B ? 0x7D : 0x5D; // { -> }, [ -> ]
+  var depth = 0;
+  var inString = false;
+  var i = start;
+  while (i < text.length) {
+    final c = text.codeUnitAt(i);
+    if (inString) {
+      if (c == 0x5C) {
+        // A backslash: the next character is escaped.
+        i += 2;
+        continue;
+      }
+      if (c == 0x22) inString = false;
+    } else if (c == 0x22) {
+      inString = true;
+    } else if (c == opener) {
+      depth++;
+    } else if (c == closer) {
+      depth--;
+      if (depth == 0) return i;
+    }
+    i++;
+  }
+  return -1;
+}
+
+/// The one JSON object, or non-empty array of objects, among the balanced
+/// `{…}` and `[…]` spans of [text]; null when there is none or more than
+/// one. Starts are tried left to right (at most [_aiJsonMaxStarts]); a span
+/// that closes is skipped whole, decoded or not, so a piece of a broken
+/// object is never the answer, and a start that never closes gives way to
+/// the next one. Twin of utils._lone_json_value.
+Object? _loneJsonValue(String text) {
+  Object? found;
+  var pos = 0;
+  for (var tries = 0; tries < _aiJsonMaxStarts; tries++) {
+    final brace = text.indexOf('{', pos);
+    final bracket = text.indexOf('[', pos);
+    if (brace == -1 && bracket == -1) break;
+    final start = brace == -1
+        ? bracket
+        : bracket == -1
+            ? brace
+            : math.min(brace, bracket);
+    final end = _balancedEnd(text, start);
+    if (end == -1) {
+      pos = start + 1;
+      continue;
+    }
+    Object? value;
+    try {
+      value = jsonDecode(text.substring(start, end + 1));
+    } on FormatException {
+      value = null;
+    }
+    if (value is Map ||
+        (value is List && value.isNotEmpty && value.every((e) => e is Map))) {
+      if (found != null) return null;
+      found = value;
+    }
+    pos = end + 1;
+  }
+  return found;
 }
 
 /// is_food coercion exactly as claude_analyzer/telegram_bot apply it:
