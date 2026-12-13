@@ -147,11 +147,16 @@ class _FixMealScreenState extends State<FixMealScreen> {
         setState(() => _log.add(text));
       }
     } catch (e) {
-      if (!mounted) return;
       // Executor is spec'd never to throw (§4.9); belt-and-braces anyway.
+      // The note is one translated sentence, as on Day detail (L4), and
+      // the request stays in the field. The log gets the error's type
+      // only: a write's sqflite text carries the meal's analysis, a parse
+      // error the AI's reply, and debugPrint stays in release builds.
+      debugPrint('Fix a meal: request failed (${e.runtimeType})');
+      if (!mounted) return;
       // Not sending any more, so the note shows in the frame it is set in.
       _sending = false;
-      _showNote(context.l10n.fixRequestFailed('$e'));
+      _showNote(context.l10n.fixRequestFailed);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
