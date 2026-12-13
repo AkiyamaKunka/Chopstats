@@ -3074,9 +3074,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualListFailed => '没能载入你常吃的食物。';
 
   @override
-  String get usualMoreActions => '更多操作';
-
-  @override
   String get usualHide => '不在列表里显示';
 
   @override
@@ -3893,5 +3890,55 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String autoScanPausedProfile(String time) {
     return '监控相册已暂停：你的饮食偏好太长，你的服务器不接受。照片都会保留 —— 在「设置 › 饮食偏好」里缩短后，在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String get serverAddressInvalidField =>
+      '只填写服务器地址，例如 https://your.server，后面不要加 /api 等内容';
+
+  @override
+  String get connectUnreachable => '连不上你的服务器。请检查地址，并确认服务器正在运行。';
+
+  @override
+  String connectServerAnswered(String status) {
+    return '无法使用你的服务器的回应（HTTP $status）。请确认它正在运行，并且已经更新。';
+  }
+
+  @override
+  String get connectKeyRejected => '你的服务器没有接受上传密钥。请检查上方的密钥，或从服务器的设置中重新复制。';
+
+  @override
+  String get connectCliMissing => '你的服务器上没有安装 Claude 命令行工具。请先在服务器上安装，然后重试。';
+
+  @override
+  String get connectExpired => '这次登录已过期，或已被新的登录取代。请点「连接 Claude」重新开始。';
+
+  @override
+  String get connectCodeRejected => '代码未被接受。请点「连接 Claude」重新登录，并粘贴完整的代码。';
+
+  @override
+  String get connectCertificateFailed =>
+      '无法验证你的服务器的 https 证书。请检查服务器的 https 设置。';
+
+  @override
+  String connectFailedReason(String reason) {
+    return '无法连接 Claude。服务器的说明：$reason';
+  }
+
+  @override
+  String get diagFixServerAddress =>
+      '在设置 ›「AI 服务」›「你自己的服务器」里只填写服务器地址，例如 https://your.server，然后重新测试。';
+
+  @override
+  String get diagServerKeyNotChecked => '无法检查上传密钥：没有从你的服务器得到可用的回应。';
+
+  @override
+  String usualMoreActionsNamed(String name) {
+    return '「$name」的更多操作';
+  }
+
+  @override
+  String usualUnhideNamed(String name) {
+    return '重新显示「$name」';
   }
 }

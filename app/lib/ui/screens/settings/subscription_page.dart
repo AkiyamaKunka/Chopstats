@@ -10,7 +10,13 @@
 /// that is not is never saved ("Needs https://" under the field), and one
 /// saved before (an older app, the switch off) shows the same line and a
 /// footer saying nothing is sent to it. With the switch off, an http://
-/// address is saved and the footer says it travels unencrypted.
+/// address is saved and the footer says it travels unencrypted. An
+/// address no request can be built on (a query, a fragment, or one that
+/// does not parse) or whose path names the API (/api, the docs' curl URL
+/// pasted: core/server_transport.dart serverAddressFieldRefuses) is not
+/// saved either, under its own line, and one saved before shows that line.
+/// Another path (a path-prefixed proxy) and user:password@ are saved as
+/// before.
 ///
 /// The upload key is sent only to the host it was saved for
 /// (services/server_http_client.dart). The key field shows the saved key
@@ -39,13 +45,25 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../../core/server_transport.dart'
     show
+        connectAnsweredStatusOf,
         isCleartextServerUrl,
+        isServerCertificateMessage,
+        isServerKeyOtherHostMessage,
+        isServerNeedsHttpsMessage,
+        kConnectCliMissingMessage,
+        kConnectCodeRejectedMessage,
+        kConnectExpiredMessage,
+        kConnectKeyRejectedMessage,
+        kConnectUnreachableMessage,
         requireHttpsServer,
+        serverAddressFieldRefuses,
         serverAddressRefused,
+        serverAddressUnusable,
         serverKeyHostOf;
 import '../../ai_consent.dart';
 import '../../services.dart' show SettingsStore, serverKeyForOtherAddress;
 import '../../l10n.dart';
+import '../../outcome_text.dart' show isBadServerAddress;
 import '../../provider_names.dart' show serverPlanName;
 import '../../widgets/grouped.dart';
 import '../../widgets/small_spinner.dart';
@@ -99,6 +117,11 @@ class _SubscriptionProviderPageState
   /// start with https:// (core/server_transport.dart). Cleared by the next
   /// keystroke.
   bool _refusedEdit = false;
+
+  /// The same for an edit the field refuses on its own line: one no
+  /// request can be built on (a query, a fragment, or one that does not
+  /// parse), or whose path names the API (serverAddressFieldRefuses).
+  bool _unusableEdit = false;
 
   /// The key field holds an edit of the user's (typed, pasted, deleted)
   /// since the page last filled it ([_fillKeyField]). Done and a tap
@@ -164,6 +187,7 @@ class _SubscriptionProviderPageState
         _addressSeen = address;
         _serverUrlEdited = false;
         _refusedEdit = false;
+        _unusableEdit = false;
         if (_serverUrlController.text != address) {
           _serverUrlController.text = address;
         }
@@ -208,7 +232,11 @@ class _SubscriptionProviderPageState
   ///
   /// An address the app would send nothing to is not saved: the edit
   /// stays in the field under "Needs https://", and the saved address is
-  /// left as it was. False = refused.
+  /// left as it was. Nor is one no request can be built on, or whose path
+  /// names the API (serverAddressFieldRefuses: '/api', a query or a
+  /// fragment, which the /api/… the app appends turned into a 404 for
+  /// every photo, settings-2; or one that does not parse): the edit stays
+  /// under its own line. False = refused.
   ///
   /// The key field then shows what the store does at the new address
   /// ([_syncKeyField]): an address on another host than the one the upload
@@ -220,6 +248,10 @@ class _SubscriptionProviderPageState
     final url = _serverUrlController.text.trim();
     if (serverAddressRefused(url)) {
       if (mounted) setState(() => _refusedEdit = true);
+      return false;
+    }
+    if (serverAddressFieldRefuses(url)) {
+      if (mounted) setState(() => _unusableEdit = true);
       return false;
     }
     _serverUrlEdited = false;
@@ -237,6 +269,7 @@ class _SubscriptionProviderPageState
     _addressSeen = settings.serverBaseUrl;
     setState(() {
       _refusedEdit = false;
+      _unusableEdit = false;
       _syncKeyField();
     });
     return true;
@@ -255,8 +288,10 @@ class _SubscriptionProviderPageState
   bool _saveServerUrlEdit() {
     if (!_serverUrlEdited || _saveServerUrl()) return true;
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.errServerNeedsHttps)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_unusableEdit
+              ? context.l10n.serverAddressInvalidField
+              : context.l10n.errServerNeedsHttps)));
     }
     return false;
   }
@@ -292,7 +327,7 @@ class _SubscriptionProviderPageState
       final settings = widget.settings;
       final url = _serverUrlController.text.trim();
       // Never an address the app would send nothing to.
-      if (!serverAddressRefused(url)) {
+      if (!serverAddressRefused(url) && !serverAddressFieldRefuses(url)) {
         scheduleMicrotask(() => settings.update(serverBaseUrl: url));
       }
     }
@@ -357,6 +392,11 @@ class _SubscriptionProviderPageState
           SnackBar(content: Text(context.l10n.errServerNeedsHttps)));
       return;
     }
+    if (serverAddressUnusable(widget.settings.serverBaseUrl)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.errBadServerAddress)));
+      return;
+    }
     // A key saved for another server is sent nowhere else: said here.
     if (serverKeyForOtherAddress(widget.settings)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -374,9 +414,11 @@ class _SubscriptionProviderPageState
       final started = await start();
       if (!mounted) return;
       if (started.error != null || started.url == null) {
+        final error = started.error;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content:
-                Text(started.error ?? context.l10n.connectStartFailed)));
+            content: Text(error == null
+                ? context.l10n.connectStartFailed
+                : connectClaudeErrorText(context.l10n, error))));
         return;
       }
       final open = widget.openUrl ??
@@ -429,8 +471,9 @@ class _SubscriptionProviderPageState
       final error = await complete(code);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(
-              error ?? context.l10n.connectDone)));
+          content: Text(error == null
+              ? context.l10n.connectDone
+              : connectClaudeErrorText(context.l10n, error))));
       unawaited(_refreshLoginState());
     } finally {
       if (mounted) setState(() => _authBusy = false);
@@ -500,9 +543,21 @@ class _SubscriptionProviderPageState
   /// makes it). Refused when the saved address is on another host than
   /// that one by now: the field is filled again. The page rebuilds so the
   /// line under the field follows.
+  ///
+  /// While the address field holds an edit it refused (not https://, or
+  /// one it refuses on its own line), the saved address is not the one the
+  /// field shows, and a key typed then is for the address in the field:
+  /// the store refuses it when that names another host than the saved
+  /// address's, so nothing typed for b.example is bound to a.example and
+  /// sent there (review of the settings lane). With no host saved yet, the
+  /// key is kept for the first address saved, as before.
   Future<void> _saveKey(String value) async {
+    final filledAt =
+        _serverUrlEdited && serverKeyHostOf(_keyFilledAt) != null
+            ? _serverUrlController.text.trim()
+            : _keyFilledAt;
     final saved = await widget.settings
-        .setServerKeyFromField(value, filledAt: _keyFilledAt);
+        .setServerKeyFromField(value, filledAt: filledAt);
     if (!mounted) return;
     setState(() {
       if (!saved) _syncKeyField();
@@ -535,6 +590,16 @@ class _SubscriptionProviderPageState
       _refusedEdit ||
       (!_serverUrlEdited &&
           serverAddressRefused(widget.settings.serverBaseUrl));
+
+  /// The line under the field for an edit it refused, or a saved address
+  /// it would refuse (serverAddressFieldRefuses): one no request can be
+  /// built on, or '…/api', which an older app saved and the app still
+  /// sends to as typed (a 404 for every request, said as the address). A
+  /// saved one with another path gets no line.
+  bool get _showUnusable =>
+      _unusableEdit ||
+      (!_serverUrlEdited &&
+          serverAddressFieldRefuses(widget.settings.serverBaseUrl));
 
   @override
   Widget build(BuildContext context) {
@@ -587,7 +652,9 @@ class _SubscriptionProviderPageState
                 ).copyWith(
                     errorText: _showNeedsHttps
                         ? context.l10n.serverNeedsHttpsField
-                        : null,
+                        : _showUnusable
+                            ? context.l10n.serverAddressInvalidField
+                            : null,
                     // The cell is the frame: the error line only, never
                     // the theme's outline (see cellFieldDecoration).
                     errorBorder: InputBorder.none,
@@ -595,9 +662,10 @@ class _SubscriptionProviderPageState
                 // Saved when the edit is over ([_saveServerUrl]), not as
                 // typed.
                 onChanged: (_) {
-                  final wasShown = _showNeedsHttps;
+                  final wasShown = _showNeedsHttps || _showUnusable;
                   _serverUrlEdited = true;
                   _refusedEdit = false;
+                  _unusableEdit = false;
                   if (wasShown) setState(() {});
                 },
                 onSubmitted: (_) => _saveServerUrl(),
@@ -758,4 +826,28 @@ class _SubscriptionProviderPageState
       ],
     );
   }
+}
+
+/// Connect Claude's failure [error] (ServerAnalyzer.startClaudeAuth or
+/// completeClaudeAuth: core/server_transport.dart's kConnect* lines, the
+/// address lines, or the server's own reason) in the app's language
+/// (settings-4). It showed verbatim: English in the Chinese UI, and 'Could
+/// not reach the server.' for a server that answered. A reason the app has
+/// no line for is shown after a lead of its own.
+String connectClaudeErrorText(AppLocalizations l, String error) {
+  final answered = connectAnsweredStatusOf(error);
+  return switch (error) {
+    kConnectUnreachableMessage => l.connectUnreachable,
+    kConnectKeyRejectedMessage => l.connectKeyRejected,
+    kConnectCliMissingMessage => l.connectCliMissing,
+    kConnectExpiredMessage => l.connectExpired,
+    kConnectCodeRejectedMessage => l.connectCodeRejected,
+    'Set the server address and key first.' => l.connectNeedsServer,
+    _ when answered != null => l.connectServerAnswered(answered),
+    _ when isServerCertificateMessage(error) => l.connectCertificateFailed,
+    _ when isServerNeedsHttpsMessage(error) => l.errServerNeedsHttps,
+    _ when isServerKeyOtherHostMessage(error) => l.errServerKeyOtherHost,
+    _ when isBadServerAddress(error) => l.errBadServerAddress,
+    _ => l.connectFailedReason(error),
+  };
 }

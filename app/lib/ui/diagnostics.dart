@@ -18,13 +18,18 @@ import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/coerce.dart'
     show EstimateConfidence, isFoodTruthy, mealContextFields;
 import '../core/contracts.dart';
-import '../core/server_transport.dart' show serverAddressRefused;
+import '../core/server_transport.dart'
+    show
+        isServerKeyCheckedMessage,
+        serverAddressRefused,
+        serverAddressUnusable;
 import '../l10n/app_localizations.dart';
 import '../services/assist/assist_local_state.dart' show AssistDecisionEntry;
 import '../services/photo/glasses_check.dart';
 import '../services/server_http_client.dart' show HttpsOnlyServerClient;
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
+import 'outcome_text.dart' show isBadServerAddress;
 import 'provider_names.dart';
 import 'services.dart';
 
@@ -115,6 +120,17 @@ class ProviderDiagnostics {
           fix: l.diagFixServerHttps);
       return;
     }
+    // One no request can be built on (core/server_transport.dart: it does
+    // not parse, or a query or a fragment swallows the /api/… the app
+    // appends): nothing is sent to it, the probe included. The key check
+    // called the key rejected, and the probe found a letter O in the port
+    // "unreachable" (review of the settings lane).
+    if (isServer && serverAddressUnusable(settings.serverBaseUrl)) {
+      yield DiagResult(l.diagStageConfiguration, DiagStatus.fail,
+          l.errBadServerAddress,
+          fix: l.diagFixServerAddress);
+      return;
+    }
     if (settings.apiKey.trim().isEmpty) {
       yield DiagResult(l.diagStageConfiguration, DiagStatus.fail,
           isServer ? l.diagNoUploadKey : l.diagNoApiKey,
@@ -203,12 +219,24 @@ class ProviderDiagnostics {
             l.diagStageAuth, DiagStatus.warn, l.diagOutOfCredit,
             detail: probe.message, fix: l.diagFixTopUp);
       case KeyProbeResult.rateLimited:
-        yield DiagResult(
-            l.diagStageAuth, DiagStatus.warn, l.diagRateLimited,
-            detail: probe.message,
-            fix: keepsPhotos
-                ? l.diagFixWaitRateLimit
-                : l.diagFixWaitRateLimitPlay);
+        // The own server's check reached no verdict on the key (the proxy
+        // in front of a stopped server answered 502, no answer in time, a
+        // dropped connection, a failed handshake, a sign-in page): "The
+        // key works, but the provider is rate-limiting" claimed what nobody
+        // checked (review of the settings lane). A server that accepted
+        // the key but is not ready for the plan keeps the line it had.
+        if (isServer && !isServerKeyCheckedMessage(probe.message)) {
+          yield DiagResult(
+              l.diagStageAuth, DiagStatus.warn, l.diagServerKeyNotChecked,
+              detail: probe.message, fix: l.diagFixServerUnreachable);
+        } else {
+          yield DiagResult(
+              l.diagStageAuth, DiagStatus.warn, l.diagRateLimited,
+              detail: probe.message,
+              fix: keepsPhotos
+                  ? l.diagFixWaitRateLimit
+                  : l.diagFixWaitRateLimitPlay);
+        }
       case KeyProbeResult.modelNotFound:
         // The key is fine; the text and photo stages would fail on the
         // same model id, so stop here with the one fix that helps.
@@ -225,6 +253,17 @@ class ProviderDiagnostics {
             fix: l.diagFixVpnRegion(providerLabel(provider)));
         return;
       case KeyProbeResult.rejected:
+        // The own server's address, not the key: a 404 (no auth_check
+        // there: '…/api' saved by an older app, or another web server),
+        // said in the address line (outcome_text.dart isBadServerAddress).
+        // "Re-copy the key" sent the user to the wrong field (review of
+        // the settings lane).
+        if (isServer && isBadServerAddress(probe.message ?? '')) {
+          yield DiagResult(
+              l.diagStageAuth, DiagStatus.fail, l.errBadServerAddress,
+              detail: probe.message, fix: l.diagFixServerAddress);
+          return;
+        }
         yield DiagResult(
             l.diagStageAuth, DiagStatus.fail, l.diagKeyRejected,
             detail: probe.message, fix: l.diagFixRecopyKey);
