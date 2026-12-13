@@ -952,14 +952,14 @@ void main() {
       expect(await mealCount(), 2);
     });
 
-    /// The plate at t0, then [dishes] other dishes 10 s apart from 20 s
-    /// on, then the plate again 10 s after the last: the first plate is
-    /// its (dishes + 1)th neighbour in time.
-    Future<({PhotoOutcome again, List<String> compared})> plateBehind(
-        int dishes) async {
+    /// [first] at t0, then [dishes] other dishes 10 s apart from 20 s on,
+    /// then [last] 10 s after the last dish: [first] is [last]'s
+    /// (dishes + 1)th neighbour in time.
+    Future<({PhotoOutcome again, List<String> compared})> behind(int dishes,
+        {String first = 'plate', String last = 'plate2'}) async {
       final looks = _PlateLooks();
       final e = engine(with_: looks);
-      expect((await e.pipeline.process(shot('plate', Duration.zero))).kind,
+      expect((await e.pipeline.process(shot(first, Duration.zero))).kind,
           PhotoOutcomeKind.saved);
       for (var i = 0; i < dishes; i++) {
         expect(
@@ -969,12 +969,12 @@ void main() {
             PhotoOutcomeKind.saved);
       }
       final again = await e.pipeline
-          .process(shot('plate2', Duration(seconds: 20 + 10 * dishes)));
+          .process(shot(last, Duration(seconds: 20 + 10 * dishes)));
       return (again: again, compared: looks.asked.last);
     }
 
     test('the 8th nearest is compared', () async {
-      final r = await plateBehind(7);
+      final r = await behind(7);
       expect(r.compared, hasLength(8));
       expect(r.compared.last, 'plate');
       expect(r.again.reason, nearCopyReason);
@@ -982,9 +982,24 @@ void main() {
 
     test('the 9th nearest is not: each comparison reads a thumbnail',
         () async {
-      final r = await plateBehind(8);
+      final r = await behind(8);
       expect(r.compared, hasLength(8));
       expect(r.compared, isNot(contains('plate')));
+      // The plate's second shot is then sent and logged as a second meal:
+      // a limit of the bound, not behaviour to keep, so nothing here pins
+      // it (review, 2026-12-12). That a neighbour past the bound holds
+      // nothing back is pinned below, with a photo like none of them.
+    });
+
+    test('the 9th nearest holds nothing back: a photo like none of the '
+        'neighbours is sent, never left waiting for one it was not '
+        'compared with', () async {
+      // Review, 2026-12-12: a neighbour past the bound left out of the
+      // comparison's answers reads as "turned up since", and a decided one
+      // then holds the photo for ever (every scan meets the same 9).
+      final r = await behind(8, first: 'soup', last: 'bowl');
+      expect(r.compared, hasLength(8));
+      expect(r.compared, isNot(contains('soup')));
       expect(r.again.kind, PhotoOutcomeKind.saved);
     });
   });
