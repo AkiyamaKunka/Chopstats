@@ -1,7 +1,8 @@
 // Backup and export files are encoded on the UI isolate (iCloud Backup's
 // records file, Settings › Export): a long history must leave the event
-// loop room to draw frames, and a file that cannot be written must end in
-// an error, never in a hang.
+// loop room to draw frames (a turn's share is capped in rows and in
+// bytes), and a file that cannot be written must end in an error soon
+// after the write fails, never in a hang.
 //
 // Counted, not timed: a ticker re-arms Timer.run, and each row notes the
 // ticker's turn when jsonEncode walks it. Before 2026-12-13 every row of
@@ -51,6 +52,9 @@ class _Dao implements MealsDao {
   final Map<String, List<Map<String, Object?>>> tables;
   final Map<String, ThumbMonthPrint> months;
 
+  /// How many months of pictures were read.
+  int monthsRead = 0;
+
   @override
   Future<Map<String, List<Map<String, Object?>>>> backupRecordTables() async =>
       tables;
@@ -60,6 +64,7 @@ class _Dao implements MealsDao {
 
   @override
   Future<List<BackupThumb>> thumbsForMonth(String month) async {
+    monthsRead++;
     // A real query is a round trip to sqflite: event-loop turns pass.
     await Future<void>.delayed(const Duration(milliseconds: 20));
     return const [];
@@ -144,6 +149,123 @@ Map<String, List<Map<String, Object?>>> _history(int meals) {
     'activities': const [],
     'fitness_profile': const [],
   };
+}
+
+/// A big meal's analysis as stored: 40 foods and a long note (a row of
+/// about 8 KB once encoded).
+String _bigAnalysis(int i) => jsonEncode({
+      'is_food': true,
+      'meal_description': 'Hot pot for four: meats, tofu, greens, noodles #$i',
+      'food_items': [
+        for (var k = 0; k < 40; k++)
+          {
+            'name': 'Item $k of meal $i: thin-sliced beef with sesame '
+                'sauce (~${40 + k} g)',
+            'grams': 40 + k,
+            'calories': 90 + k,
+            'protein_g': 6.5 + k,
+            'carbs_g': 2.0 + k,
+            'fat_g': 5.5 + k,
+            'confidence': 'medium',
+          }
+      ],
+      'total_calories': 4200 + i % 90,
+      'notes': 'Counted from the plates in the photo; the broth is not '
+          'counted, the dipping sauce is counted once per person. ' * 6,
+    });
+
+/// [meals] meals with big analyses, and nothing else.
+Map<String, List<Map<String, Object?>>> _bigMeals(int meals) => {
+      'meals': [
+        for (var i = 0; i < meals; i++)
+          _CountingRow({
+            'id': i + 1,
+            'chat_id': 0,
+            'date': '2026-12-${(1 + i % 12).toString().padLeft(2, '0')}',
+            'time': '7:30 PM',
+            'timestamp': '2026-12-01T19:30:00',
+            'source': 'manual_text',
+            'image_hash': '',
+            'file_id': '',
+            'analysis': _bigAnalysis(i),
+            'corrected': 0,
+          })
+      ],
+    };
+
+/// A disk that fills up: the sink takes [room] bytes, then fails. As a
+/// real IOSink does while no flush waits, it says so only through `done`,
+/// and what is added after that goes nowhere.
+class _FullDiskSink implements IOSink {
+  _FullDiskSink(this.room);
+  final int room;
+  int _taken = 0;
+  final Completer<void> _done = Completer<void>();
+
+  @override
+  void add(List<int> data) {
+    if (_done.isCompleted) return;
+    _taken += data.length;
+    if (_taken > room) {
+      _done.completeError(const FileSystemException('Write failed',
+          'chopstats.json', OSError('No space left on device', 28)));
+    }
+  }
+
+  @override
+  Future<void> get done => _done.future;
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  Future<void> close() {
+    if (!_done.isCompleted) _done.complete();
+    return _done.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A file on that disk.
+class _FullDiskFile implements File {
+  _FullDiskFile(this.path, this.room);
+  @override
+  final String path;
+  final int room;
+
+  @override
+  Directory get parent => Directory(FileSystemEntity.parentOf(path));
+
+  @override
+  IOSink openWrite(
+          {FileMode mode = FileMode.write, Encoding encoding = utf8}) =>
+      _FullDiskSink(room);
+
+  @override
+  void deleteSync({bool recursive = false}) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Runs [write] on a disk with 64 KB free (the history is a few MB);
+/// returns what it threw and how many rows it encoded.
+Future<(Object?, int)> _onFullDisk(
+    String dir, Future<WrittenBackupFile> Function(String path) write) async {
+  _turn = 0;
+  _rowsInTurn.clear();
+  Object? thrown;
+  await IOOverrides.runZoned(() async {
+    try {
+      await write('$dir/chopstats.json').timeout(const Duration(seconds: 10));
+      thrown = 'returned';
+    } catch (e) {
+      thrown = e;
+    }
+  }, createFile: (path) => _FullDiskFile(path, 64 * 1024));
+  return (thrown, _rowsInTurn.values.fold<int>(0, (a, b) => a + b));
 }
 
 /// Runs [write] with a ticker going; returns how many rows were encoded
@@ -248,6 +370,24 @@ void main() {
         hasLength(meals));
   }, timeout: const Timeout(Duration(minutes: 2)));
 
+  test('meals with big analyses are encoded about 128 KB per turn, not 200 '
+      'rows', () async {
+    // About 8 KB a row: 200 of them would be about 1.7 MB in one turn.
+    final writer = BackupFileWriter(
+        dao: _Dao(_bigMeals(1000)),
+        platform: 'ios',
+        clock: () => DateTime.utc(2026, 12, 13, 9));
+    final (most, all) = await _rowsPerTurn(() => writer.writeRecords(
+        '${tmp.path}/records.json',
+        installId: _me,
+        seq: 1,
+        months: const {}));
+    expect(all, 1000);
+    expect(most, lessThanOrEqualTo(32),
+        reason: '$most rows of about 8 KB were encoded in one turn of the UI '
+            'isolate');
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   group('a file that cannot be written ends in an error, not a hang', () {
     // The encode lets the event loop run, so the sink's failure can land
     // while no flush waits for it: the sink then reports it only through
@@ -272,6 +412,49 @@ void main() {
           await _failing((path) => writer.writeFull(path, installId: _me));
       expect(thrown, isA<FileSystemException>());
       expect(uncaught, isEmpty);
+    });
+  });
+
+  group('a write that fails part-way stops the encode at the next turn', () {
+    // The disk fills up while the first turn's rows are written. The
+    // writer must stop at its next write: not encode the rest of the
+    // history and read every month's pictures before Export says it
+    // failed (and when the open failed, the sink holds all of that in
+    // memory first).
+    const twoMonths = {
+      '2026-11': ThumbMonthPrint(1, 10, 1),
+      '2026-12': ThumbMonthPrint(1, 10, 2),
+    };
+
+    test('the records file', () async {
+      final writer = BackupFileWriter(
+          dao: _Dao(_history(2000), months: twoMonths),
+          platform: 'ios',
+          clock: () => DateTime.utc(2026, 12, 13, 9));
+      final (thrown, encoded) = await _onFullDisk(
+          tmp.path,
+          (path) => writer.writeRecords(path,
+              installId: _me, seq: 1, months: const {}));
+      expect(thrown, isA<FileSystemException>());
+      expect(encoded, lessThanOrEqualTo(400),
+          reason: '$encoded of 2600 rows were encoded on a disk that was '
+              'full after about 60');
+    });
+
+    test('Settings › Export', () async {
+      final dao = _Dao(_history(2000), months: twoMonths);
+      final writer = BackupFileWriter(
+          dao: dao,
+          platform: 'ios',
+          clock: () => DateTime.utc(2026, 12, 13, 9));
+      final (thrown, encoded) = await _onFullDisk(
+          tmp.path, (path) => writer.writeFull(path, installId: _me));
+      expect(thrown, isA<FileSystemException>());
+      expect(encoded, lessThanOrEqualTo(400),
+          reason: '$encoded of 2600 rows were encoded on a disk that was '
+              'full after about 60');
+      expect(dao.monthsRead, 0,
+          reason: 'no month of pictures is read after the disk was full');
     });
   });
 }
