@@ -409,7 +409,11 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     nearRows.forEach((h, r) {
       if (h == hash) return;
       if (r.takenAt.difference(takenAt).abs() > nearCopyWindow) return;
-      final status = ledger[h];
+      // A live near-copy stands for its original: that photo's ledger row
+      // and claim, as the SQLite DAO reads them.
+      final live = _liveCopy(h);
+      final standsFor = live ? r.copyOf! : h;
+      final status = ledger[standsFor];
       out.add(NearCopyNeighbour(
           imageHash: h,
           assetId: r.assetId,
@@ -419,16 +423,11 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
           state: nearCopyStateOf(
               ledger: status,
               ledgerSeenAt: status == IngestionStatus.processing ? now : null,
-              claimedAt: r.claimedAt,
+              claimedAt: nearRows[standsFor]?.claimedAt ?? r.claimedAt,
               now: now,
               processingStaleAge: appProcessingStaleAge),
-          copyOf: r.copyOf,
-          mealId: switch (status) {
-            IngestionStatus.saved => _savedMealOf(h),
-            IngestionStatus.skipped when r.copyOf != null =>
-              _savedMealOf(r.copyOf),
-            _ => null,
-          }));
+          copyOf: live ? r.copyOf : null,
+          mealId: _savedMealOf(standsFor)));
     });
     out.sort((a, b) => a.takenAt
         .difference(takenAt)
@@ -449,7 +448,8 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     _requireHeld(hash, claim.ownerStamp);
     final decision = claim.deliberate
         ? nearCopySend
-        : decideNearCopy(_neighbours(hash, claim.takenAt), claim.looksNear);
+        : decideNearCopy(
+            hash, _neighbours(hash, claim.takenAt), claim.looksNear);
     if (decision.action == NearCopyAction.wait) return decision;
     final copy = decision.action == NearCopyAction.copy;
     nearRows[hash] = (

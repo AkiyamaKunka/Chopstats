@@ -912,4 +912,84 @@ void main() {
         shot('other', const Duration(minutes: 30), deliberate: true));
     expect(e.analyzer.candidates.last, 2);
   });
+
+  group('a photo is never a near-copy of itself', () {
+    // Bug hunt, 2026-12-12 (photo-1). The first of two shots, let go after
+    // a deliberate try whose send failed, was offered again by the next
+    // scan. Its own near-copy looked like it and read as a verdict, so it
+    // was recorded as a near-copy of ITSELF: never sent, never logged, and
+    // Photo Coverage listed it under "not food" again.
+    const network = AnalysisOutcome(
+        error: 'Error contacting the provider (network or service issue).',
+        retryable: true,
+        wall: Duration.zero);
+    final plateHash = originalBytesMd5(_bytes('plate'));
+
+    test('found not food, analyzed again by hand, the send fails: the next '
+        'scan sends it, and its near-copy follows its meal', () async {
+      final e = engine();
+      e.analyzer.answers['plate'] = const AnalysisOutcome(
+          analysis: {'is_food': false}, wall: Duration.zero);
+      expect((await e.pipeline.process(shot('plate', Duration.zero))).kind,
+          PhotoOutcomeKind.skipped);
+      expect(
+          (await e.pipeline
+                  .process(shot('plate2', const Duration(seconds: 5))))
+              .reason,
+          nearCopyReason);
+      // Photo Coverage's Analyze again: a deliberate try, and the server
+      // cannot be reached this time.
+      e.analyzer.answers['plate'] = network;
+      final retry = await e.pipeline
+          .process(shot('plate', Duration.zero, deliberate: true));
+      expect(retry.retryable, isTrue);
+      expect(await ledgerOf('plate'), isNull, reason: 'let go for a retry');
+      // The next session's scan; the AI now finds a meal.
+      e.analyzer.answers.remove('plate');
+      now = now.add(const Duration(minutes: 40));
+      final scan = await e.pipeline.process(shot('plate', Duration.zero));
+      expect(scan.reason, isNot(nearCopyReason));
+      expect(scan.kind, PhotoOutcomeKind.saved);
+      expect(e.analyzer.calls, ['plate', 'plate', 'plate']);
+      expect(await e.dao.nearCopyOriginalOf(plateHash), isNull);
+      expect(await mealCount(), 1);
+      expect([
+        for (final p in await e.dao.nearCopiesOfMeal(scan.mealId!)) p.assetId,
+      ], [
+        'plate2',
+      ]);
+    });
+
+    test('its meal deleted, picked again, the send fails: the next scan '
+        'sends it, and its near-copy follows the new meal', () async {
+      final e = engine();
+      final first = await e.pipeline.process(shot('plate', Duration.zero));
+      expect(first.kind, PhotoOutcomeKind.saved);
+      expect(
+          (await e.pipeline
+                  .process(shot('plate2', const Duration(seconds: 5))))
+              .reason,
+          nearCopyReason);
+      await e.dao.deleteMeal(first.mealId!);
+      // Picked again in the add flow; the server cannot be reached.
+      e.analyzer.answers['plate'] = network;
+      final retry = await e.pipeline
+          .process(shot('plate', Duration.zero, deliberate: true));
+      expect(retry.retryable, isTrue);
+      expect(await ledgerOf('plate'), isNull, reason: 'let go for a retry');
+      e.analyzer.answers.remove('plate');
+      now = now.add(const Duration(minutes: 40));
+      final scan = await e.pipeline.process(shot('plate', Duration.zero));
+      expect(scan.reason, isNot(nearCopyReason));
+      expect(scan.kind, PhotoOutcomeKind.saved);
+      expect(e.analyzer.calls, ['plate', 'plate', 'plate']);
+      expect(await e.dao.nearCopyOriginalOf(plateHash), isNull);
+      expect(await mealCount(), 1);
+      expect([
+        for (final p in await e.dao.nearCopiesOfMeal(scan.mealId!)) p.assetId,
+      ], [
+        'plate2',
+      ]);
+    });
+  });
 }
