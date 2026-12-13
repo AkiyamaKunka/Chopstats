@@ -393,6 +393,67 @@ void main() {
     });
   });
 
+  group('the backup in iCloud that blocks the first write, for Back Up Now '
+      'to ask about (openOffer, r2backup-4)', () {
+    /// A third install's records file at [path], exported at [at].
+    void thirdPhoneBackup(String path, DateTime at) {
+      final h = BackupHeader(
+          kind: BackupKind.records,
+          installId: _third,
+          seq: 2,
+          meals: 7,
+          exportedAt: at.toIso8601String());
+      cloud.put(path, '${h.envelopePrefix(at)}{"meals":[]}}');
+    }
+
+    test('none with nothing of another install in iCloud', () async {
+      await seed(dao, '2026-11-10');
+      await ready();
+      expect(c.openOffer, isNull, reason: 'nothing looked at yet');
+      expect(await run(), BackupState.uploading);
+      expect(c.openOffer, isNull);
+    });
+
+    test('another phone\'s backup G4 stopped at, until it is answered',
+        () async {
+      await seed(dao, '2026-11-10');
+      await ready();
+      await otherPhoneBackup(path: 'Chopstats Backup 2.json');
+      expect(await run(), BackupState.never);
+      final open = c.openOffer!;
+      expect(open.header.installId, _other);
+      expect(open.path, 'Chopstats Backup 2.json');
+      await c.declineOffer(open); // Not Now
+      expect(c.openOffer, isNull);
+    });
+
+    test('the offer swiped away at launch leaves it to ask', () async {
+      await seed(dao, '2026-11-10');
+      await noticeAnswered();
+      await otherPhoneBackup();
+      await c.launchCheckForTest();
+      final offered = (c.prompt.value as RestoreOfferPrompt).candidate;
+      await c.dismissOffer();
+      expect(c.openOffer?.header.installId, offered.header.installId);
+      expect(prefs.getStringList(BackupPrefs.kOffersAnswered), isNull);
+    });
+
+    test('the newest one not answered: an older one waiting over a newer one '
+        'answered', () async {
+      await seed(dao, '2026-11-10');
+      await ready();
+      await otherPhoneBackup(path: 'Chopstats Backup 2.json'); // exported now
+      thirdPhoneBackup('Chopstats Backup 3.json',
+          now.subtract(const Duration(days: 30)));
+      expect(await run(), BackupState.never);
+      expect(c.openOffer?.header.installId, _other, reason: 'the newest');
+      await prefs.setStringList(BackupPrefs.kOffersAnswered, [_other]);
+      expect(await run(), BackupState.never);
+      expect(c.openOffer?.header.installId, _third);
+      expect(c.openOffer?.path, 'Chopstats Backup 3.json');
+    });
+  });
+
   group('after the first write', () {
     test('records and a file per month of pictures, owned by this install',
         () async {

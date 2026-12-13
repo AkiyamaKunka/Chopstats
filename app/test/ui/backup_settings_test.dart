@@ -37,6 +37,23 @@ class _Picker implements FilePicker {
   Future<PickedFiles> pickJsonFiles() async => PickedFiles(paths);
 }
 
+/// Back Up Now's answers, so a test looks once the row's handler has one.
+class _BackUpNowSpy extends BackupCoordinator {
+  _BackUpNowSpy(
+      {required super.dao,
+      required super.transport,
+      required super.prefs,
+      required super.tempDir,
+      super.gatherWait});
+  final List<BackupState> returned = [];
+  @override
+  Future<BackupState> backUpNow() async {
+    final s = await super.backUpNow();
+    returned.add(s);
+    return s;
+  }
+}
+
 /// A pick that answers when the test says (Android answers only once the
 /// picked files are copied).
 class _SlowPicker implements FilePicker {
@@ -489,6 +506,134 @@ void main() {
     expect(backupHoldsCatchUp(prefs, DateTime.now()), isFalse);
     expect(prefs.getStringList(BackupPrefs.kOffersAnswered), isNull,
         reason: 'unanswered: it comes back at the next launch');
+  });
+
+  group('Back Up Now that wrote nothing says why (r2backup-4)', () {
+    /// One meal to back up, and another iPhone's backup in iCloud.
+    FakeCloudTransport otherPhonesBackup() {
+      dao.seed(const Meal(
+          id: 0,
+          date: '2026-12-12',
+          time: '12:00 PM',
+          timestamp: '2026-12-12T12:00:00.000',
+          source: MealSource.manualText,
+          analysis: {'is_food': true, 'total_calories': 500}));
+      final ok = FakeCloudTransport();
+      final h = BackupHeader(
+          kind: BackupKind.records, installId: _other, seq: 5, meals: 40,
+          exportedAt: '2026-11-01T08:00:00.000Z');
+      ok.put(kRecordsFileName,
+          '${h.envelopePrefix(DateTime.utc(2026, 11, 1))}{"meals":[]}}');
+      return ok;
+    }
+
+    _BackUpNowSpy spyOn(FakeCloudTransport ok) {
+      final b = _BackUpNowSpy(
+          dao: dao,
+          transport: ok,
+          prefs: prefs,
+          tempDir: () async => Directory.systemTemp,
+          gatherWait: Duration.zero);
+      addTearDown(b.stop);
+      return b;
+    }
+
+    /// The launch raised the restore offer and it was swiped away: Not
+    /// Now for this launch only, so the offer is still unanswered.
+    Future<void> offerSwipedAway(
+        WidgetTester tester, BackupCoordinator b) async {
+      await tester.runAsync(() => b.launchCheckForTest());
+      expect(b.prompt.value, isA<RestoreOfferPrompt>());
+      await tester.runAsync(b.dismissOffer);
+      expect(prefs.getStringList(BackupPrefs.kOffersAnswered), isNull);
+    }
+
+    /// Until Back Up Now answered [n] times, then its sheet or snackbar.
+    Future<void> answered(
+        WidgetTester tester, _BackUpNowSpy b, int n) async {
+      for (var i = 0; i < 100 && b.returned.length < n; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(b.returned, hasLength(n));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('another iPhone\'s backup not answered yet: the offer is '
+        'asked, and Not Now backs up as far as it can', (tester) async {
+      await prefs.setBool(BackupPrefs.kNoticeSeen, true);
+      await prefs.setBool(BackupPrefs.kEnabled, true);
+      final ok = otherPhonesBackup();
+      final b = spyOn(ok);
+      await offerSwipedAway(tester, b);
+      await pump(tester, b: b);
+      await tester.tap(find.byKey(const Key('backupNowRow')));
+      await answered(tester, b, 1);
+      expect(b.returned, [BackupState.never], reason: 'G4: no write yet');
+      expect(find.text(_en.backupRestoreTitle), findsOneWidget);
+      expect(find.textContaining('40 meals'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('backupNotNow')));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text(_en.backupRestoreTitle), findsNothing);
+      expect(prefs.getStringList(BackupPrefs.kOffersAnswered), [_other]);
+      expect(b.status.value.state, BackupState.otherDevice,
+          reason: 'past G4: the file is the other iPhone\'s (G3)');
+      expect(ok.log, isEmpty, reason: 'nothing written over it');
+    });
+
+    testWidgets('after a reinstall: the notice, Keep On, then the offer',
+        (tester) async {
+      final ok = otherPhonesBackup();
+      final b = spyOn(ok);
+      await offerSwipedAway(tester, b);
+      await pump(tester, b: b);
+      await tester.tap(find.byKey(const Key('backupNowRow')));
+      await answered(tester, b, 1);
+      expect(find.text(_en.backupNoticeTitle), findsOneWidget);
+      await tester.tap(find.byKey(const Key('backupNoticeKeep')));
+      await answered(tester, b, 2);
+      expect(b.returned, [BackupState.needsNotice, BackupState.never]);
+      expect(find.text(_en.backupRestoreTitle), findsOneWidget);
+      await tester.tap(find.byKey(const Key('backupNotNow')));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(ok.log, isEmpty);
+    });
+
+    testWidgets('iCloud not checked in time: "That did not work"; with '
+        'nothing to back up, nothing is said', (tester) async {
+      await prefs.setBool(BackupPrefs.kNoticeSeen, true);
+      await prefs.setBool(BackupPrefs.kEnabled, true);
+      final ok = FakeCloudTransport()
+        ..watching = true
+        ..gathered = false;
+      final b = spyOn(ok);
+      await pump(tester, b: b);
+      // Nothing to back up (G2).
+      await tester.tap(find.byKey(const Key('backupNowRow')));
+      await answered(tester, b, 1);
+      expect(b.returned, [BackupState.never]);
+      expect(find.byType(SnackBar), findsNothing);
+      // A meal to back up; the folder never gathered (G4).
+      dao.seed(const Meal(
+          id: 0,
+          date: '2026-12-12',
+          time: '12:00 PM',
+          timestamp: '2026-12-12T12:00:00.000',
+          source: MealSource.manualText,
+          analysis: {'is_food': true, 'total_calories': 500}));
+      await tester.tap(find.byKey(const Key('backupNowRow')));
+      await answered(tester, b, 2);
+      expect(b.returned.last, BackupState.never);
+      expect(find.text(_en.backupRestoreTitle), findsNothing);
+      expect(find.widgetWithText(SnackBar, _en.backupActionFailed),
+          findsOneWidget);
+      expect(ok.log, isEmpty);
+    });
   });
 
   testWidgets('with iCloud Backup off, the restore offer says nothing about '

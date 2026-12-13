@@ -1495,6 +1495,20 @@ class BackupCoordinator {
     unawaited(_run(const _Run(_Kind.now, force: true)));
   }
 
+  /// The newest backup of another install seen in iCloud whose restore
+  /// offer is not answered (its offer swiped away: Not Now for this launch
+  /// only), or null. G4 writes no first backup while there is one; Back Up
+  /// Now asks it (data_section.dart), as the Restore From iCloud… row does.
+  BackupCandidate? get openOffer {
+    final answered = _prefs.offersAnswered.toSet();
+    final open = _restorable
+        .where((c) => !answered.contains(c.header.installId))
+        .toList()
+      ..sort((a, b) =>
+          (b.header.exportedAt ?? '').compareTo(a.header.exportedAt ?? ''));
+    return open.isEmpty ? null : open.first;
+  }
+
   /// Back Up Now: no wait for a change or the 24 h. G4's query still
   /// counts: tapped within its first minute, a first write waits the rest
   /// of it out (busy: Checking iCloud…) instead of doing nothing.
