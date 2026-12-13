@@ -391,7 +391,7 @@ void main() {
         isFood: true,
         wall: Duration.zero);
     final out = await pipeline.process(photo());
-    expect(out.kind, PhotoOutcomeKind.saved, reason: '${out.message}');
+    expect(out.kind, PhotoOutcomeKind.saved, reason: out.message);
     expect(dao.meals, hasLength(2));
     expect(dao.meals.first.analysis['total_calories'], 965,
         reason: 'the original is untouched');
