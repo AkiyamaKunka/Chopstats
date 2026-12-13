@@ -14,6 +14,7 @@ import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/shared_generated.dart';
 import '../settings/app_settings.dart';
+import 'api_key_chars.dart';
 import 'model_reply.dart';
 import 'platform_decode.dart';
 
@@ -74,6 +75,9 @@ bool isDailyFreeTierQuotaError(String errorText) {
 /// Spec §3.3 classification order: daily quota first (its text also contains
 /// QUOTA/429), then rate limit, auth, network, model, unknown.
 GeminiErrorClass classifyGeminiError(String errorText) {
+  // A key refused on the phone ([GeminiAnalyzer._post]): the verdict of a
+  // key Google rejects, though nothing was sent.
+  if (isApiKeyUnsendableMessage(errorText)) return GeminiErrorClass.auth;
   final up = errorText.toUpperCase();
   if (up.startsWith(_blockedMarker)) return GeminiErrorClass.contentBlocked;
   if (isDailyFreeTierQuotaError(up)) return GeminiErrorClass.dailyQuotaExhausted;
@@ -242,6 +246,14 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
     if (key.isEmpty) {
       throw const GeminiException('API_KEY missing: no Gemini key configured');
     }
+    // A key no request can carry (api_key_chars.dart). Its percent-encoded
+    // copy went out and came back as a key Google rejected; the other
+    // providers, whose key is a header, never sent it. Nothing is sent: the
+    // line says why and never holds the key.
+    if (!apiKeySendable(key)) {
+      throw GeminiException(
+          apiKeyUnsendableMessage('Gemini', apiKeySites['gemini']!));
+    }
     final body = jsonEncode({
       'contents': [
         {'parts': parts}
@@ -260,7 +272,9 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       // Spec §3.2: a deadline hit is a retryable network error.
       throw const GeminiException('DEADLINE: client-side 90s deadline hit');
     } catch (e) {
-      throw GeminiException('CONNECTION error: $e');
+      // The error's type only: a transport error's text can quote the
+      // address, and the key is in it.
+      throw GeminiException('CONNECTION error: ${e.runtimeType}');
     }
     if (resp.statusCode != 200) {
       throw GeminiException('HTTP ${resp.statusCode}: ${resp.body}');
@@ -334,6 +348,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       case GeminiErrorClass.quotaRateLimit:
         return 'Gemini rate limit hit — please try again shortly.';
       case GeminiErrorClass.auth:
+        if (isApiKeyUnsendableMessage(errorText)) return errorText;
         return 'Gemini rejected the API key. Check the key in Settings.';
       case GeminiErrorClass.regionBlocked:
         return 'Gemini is not available from your current network region '
@@ -581,8 +596,12 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
         // No message for a genuine auth refusal: the diagnostics page
         // shows it as raw evidence, and the generic English sentence only
         // restated the localized summary (loop find 2026-10-08).
+        // A key refused on the phone keeps its line: it says why, and
+        // where to copy the key again.
         case GeminiErrorClass.auth:
-          return const KeyProbe(KeyProbeResult.rejected);
+          return isApiKeyUnsendableMessage(e.message)
+              ? KeyProbe(KeyProbeResult.rejected, message: e.message)
+              : const KeyProbe(KeyProbeResult.rejected);
         // The key was never judged: a different VPN node is the fix.
         case GeminiErrorClass.regionBlocked:
           return KeyProbe(KeyProbeResult.regionBlocked,

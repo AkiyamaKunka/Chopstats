@@ -183,6 +183,75 @@ void main() {
     }
   });
 
+  // Hunt r2setup-2: a port no socket can use passed as an address. dart:io
+  // throws at the connect ('Invalid port'), and the analyzer took that for
+  // a dropped connection: three tries and 15 s of waits per photo, at every
+  // scan, under a "network" line. It is an address no request can be built
+  // on now, with the analyzer's address line, the paused automatic scan
+  // and the field's refusal. A port past any integer made Uri.port throw.
+  // Port 0 stays usable: dart:io sends to the scheme's own port for it.
+  test('a port above 65535, or past any integer, is unusable', () {
+    for (final url in [
+      'https://h.example:65536',
+      'https://h.example:99999',
+      'https://10.0.0.7:123456',
+      'https://h.example:99999999999999999999',
+      'https://[2001:db8::1]:70000',
+    ]) {
+      expect(serverAddressUnusable(url), isTrue, reason: url);
+      expect(serverAddressFieldRefuses(url), isTrue, reason: url);
+    }
+    for (final url in [
+      'https://h.example:1',
+      'https://h.example:65535',
+      'https://[2001:db8::1]:65535',
+      'https://h.example:0',
+    ]) {
+      expect(serverAddressUnusable(url), isFalse, reason: url);
+    }
+  });
+
+  // Hunt r2setup-2: what an HTTP header can carry as the upload key, as
+  // dart:io checks a header value (printable ASCII, a space, a tab). A key
+  // with anything else never left the phone, and the failure read as a
+  // network problem.
+  test('serverKeySendable: what dart:io puts in a header', () {
+    for (final k in [
+      'upload-key',
+      'Ab3-_xYz9_q-7wE2',
+      r'~!@#$%^&*()+=[]{}|;:,.<>?/' "'" '"`',
+      'a space', // sent; the server judges the key
+      'a\ttab',
+      'del\u007f',
+    ]) {
+      expect(serverKeySendable(k), isTrue, reason: '${k.codeUnits}');
+    }
+    for (final k in [
+      'k1234567890abc\u200bdef', // a zero-width space, from a copy
+      'k1234567890abcd\u00e9',
+      'k1234567890abc\u0000def',
+      'line\nbreak',
+      'k\r',
+      'no-break\u00a0space',
+      '\u{1F511}key',
+    ]) {
+      expect(serverKeySendable(k), isFalse, reason: '${k.codeUnits}');
+    }
+    // Its line names the upload key: user state, the photo kept.
+    expect(classifyAnalysisError(kServerKeyUnsendableMessage),
+        AnalysisErrorKind.noServerKey);
+    expect(isServerKeyUnsendableMessage(kServerKeyUnsendableMessage), isTrue);
+    for (final other in [
+      kServerKeyOtherHostMessage,
+      kServerNeedsHttpsMessage,
+      serverCertificateMessage('h.example'),
+    ]) {
+      expect(isServerKeyUnsendableMessage(other), isFalse, reason: other);
+    }
+    expect(kServerKeyUnsendableMessage, isNot(contains('server address')),
+        reason: 'it is the key, not the address');
+  });
+
   // What the address field refuses (settings-2): an address no request can
   // be built on ([serverAddressUnusable]), and a path naming the API —
   // '/api' or '/api/auth_check', the docs' curl URL pasted, less or with
@@ -201,6 +270,8 @@ void main() {
       'https://h.example/?',
       'https://h.example#top',
       'https://h.example:5OOO',
+      'https://h.example:65536',
+      'https://h.example:99999999999999999999',
     ];
     const taken = [
       'https://h.example',

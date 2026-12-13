@@ -90,15 +90,19 @@ class PhotoOutcome {
   /// [PhotoOutcomeKind.saved] / [PhotoOutcomeKind.leftoverApplied]: the
   /// parts of [detail], so the UI says it in the app language (zh 千卡, not
   /// 'kcal'). [kcal] is the saved meal's total, or the cut meal's NEW
-  /// total; [deductedKcal] is the leftover's cut. Null when an outcome was
-  /// built without them — the UI then shows [detail].
+  /// total; [deductedKcal] is what the leftover photo changed, as the
+  /// meal stood: positive for a cut, negative when a later photo of a
+  /// meal already cut put calories back, 0 when it changed nothing
+  /// (LeftoverResult.changeKcal). Null when an outcome was built without
+  /// them — the UI then shows [detail].
   final String? mealName;
   final String? kcal;
   final int? deductedKcal;
 
   /// [PhotoOutcomeKind.leftoverApplied]: the meal that was cut, its day,
   /// and its analysis as it stood just BEFORE this deduction — what the
-  /// add flow's "not leftovers" undo writes back (revertedLeftover).
+  /// add flow's "not leftovers" undo writes back (revertedLeftover), or,
+  /// when that was this same photo's own earlier cut, that cut's snapshot.
   /// [analysis] is then the deducted analysis this run stored.
   /// [PhotoOutcomeKind.saved]: the new meal and the day it was logged for
   /// (the add flow says that day when an old photo went to today); no
@@ -1789,20 +1793,35 @@ class PhotoPipeline {
       final newKcal = formatKcal(
           safeNumber(applied.adjusted['total_calories']).round());
       final name = mealDescription(original.analysis);
-      final summary = '$name — −${formatKcal(applied.deductedKcal)} '
-          'kcal, now ~$newKcal kcal';
+      // The change to the meal as the user saw it (outcome_text.dart
+      // leftoverSummary says the same in the app language). A second
+      // photo of a meal already cut is re-based on its original, so it
+      // can put calories back (more eaten since) or change nothing:
+      // "−150 kcal" was said of a meal that went from 665 up to 815
+      // (h1212 r2reports-1).
+      final change = applied.changeKcal;
+      final summary = change > 0
+          ? '$name — −${formatKcal(change)} kcal, now ~$newKcal kcal'
+          : change < 0
+              ? '$name — +${formatKcal(-change)} kcal, now ~$newKcal kcal'
+              : '$name — no change, still ~$newKcal kcal';
       final leftover = PhotoOutcome(
-          PhotoOutcomeKind.leftoverApplied, 'Leftovers deducted: $summary',
+          PhotoOutcomeKind.leftoverApplied,
+          change > 0
+              ? 'Leftovers deducted: $summary'
+              : 'Leftovers updated: $summary',
           analysis: applied.adjusted,
           detail: summary,
           mealName: name,
           kcal: newKcal,
-          deductedKcal: applied.deductedKcal,
+          deductedKcal: change,
           mealId: original.id,
           mealDate: original.date,
           // The row as THIS application found it, not
           // leftover.original: undoing a wrong second deduction
-          // must keep an earlier, correct one.
+          // must keep an earlier, correct one. A repeat of this same
+          // photo's cut is undone to before that cut
+          // (revertedLeftover).
           previousAnalysis: original.analysis,
           shared: shared);
       try {

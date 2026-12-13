@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1059 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1087 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -344,8 +344,10 @@ When merging #22 after this PR:
   background-scan robustness lane, Today's photo-scan row, the iPhone
   background runs lane, the duplicate photos lane, the Edit meal
   linked numbers lane, the a11y lane, the a11y-2 lane, the h1212 flows
-  lane, the settings lane, the h1212 latch lane, the h1212 editor-2 lane
-  and the h3 l10n lane
+  lane, the settings lane, the h1212 latch lane, the h1212 editor-2
+  lane, the h1212 restaurant lane, the h1212 setup lane, the Fix meals
+  compare-and-set fix, the h1212 address lane, the h1212 leftovers
+  lane, the h3 keysafe lane and the h3 l10n lane
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -402,11 +404,38 @@ When merging #22 after this PR:
   scan stopped by an own-server address no request can be built on,
   said in Settings and in Recent background scans), the h1212 editor-2
   lane's 1 (`mealNoteRemoveNamed`: each kept note's Remove in Edit
-  meal, named by the note's first words), the h3 l10n lane's 2
-  (`errPhotoNotSaved` and `reasonPhotoNotSaved`: a photo whose intake
-  failed on the phone, said as a fixed sentence and as the why in the
-  lines that ask for the photo again, never the exception's text), none
-  shared;
+  meal, named by the note's first words), the h1212 restaurant lane's
+  3 (`assistWhyRange`, `assistWhyLeftover` and `assistAcceptNothing`:
+  why a restaurant suggestion cannot be used, a published range or a
+  leftover deduction since, and the line for a Use published numbers
+  that wrote nothing), the h1212 setup lane's 2
+  (`errServerKeyUnsendable` and `reasonServerKeyUnsendable`: a saved
+  upload key with a character no request can carry), the Fix meals
+  compare-and-set fix's 2 (`nlCorrectionMealChanged` and
+  `nlCorrectionMealDeleted`: a chat fix not applied because the meal
+  changed or was deleted while the request was out), the h1212 address
+  lane's 9 (`errServerCertificate`, `errServerNotHttps`,
+  `reasonServerCertificate` and `reasonServerNotHttps`, the own
+  server's failed handshake said for a photo in full and as a short
+  reason; `reasonBadServerAddress`, a saved address no request can be
+  built on as a short reason; and Test AI provider's
+  `diagServerCertificate`, `diagFixServerCertificate`,
+  `diagServerNotHttps` and `diagFixServerNotHttps`, the own server's
+  certificate that fails verification or answer that is not https, and
+  their fixes), the h1212 leftovers lane's 10
+  (`outcomeLeftoverUpdated`, `outcomeLeftoverUpdatedMsg`,
+  `outcomeLeftoverRiseSummary`, `outcomeLeftoverSameSummary`,
+  `leftoverResultLineRise`, `leftoverResultLineSame`,
+  `leftoverUpdateTitle`, `leftoverUpdated`,
+  `mealCardLeftoverUpdatedTitle` and `outcomeUndoLeftoverUpdateDone`:
+  a later photo of a meal already cut that put calories back or
+  changed nothing, and its undo), the h3 keysafe lane's 2
+  (`diagKeyUnsendable` and `diagFixRecopyKeyFrom`, Test AI provider on
+  a saved key no request can carry, and where to copy it again), the
+  h3 l10n lane's 2 (`errPhotoNotSaved` and `reasonPhotoNotSaved`: a
+  photo whose intake failed on the phone, said as a fixed sentence and
+  as the why in the lines that ask for the photo again, never the
+  exception's text), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more, and

@@ -1279,6 +1279,42 @@ def test_nl_log_activity_saves(mock_db, monkeypatch):
     assert rows[0]["distance_km"] == 5
 
 
+def test_nl_entries_are_logged_on_the_day_the_request_was_sent(mock_db, monkeypatch):
+    """A weigh-in, a workout and a new meal are logged on the day (a new
+    meal at the clock) the prompt called today, not when the reply landed:
+    a request sent at 23:59:50 whose reply came at 00:00:05 went to the
+    next day (hunt r2nlchat-3; the app's executor is the same)."""
+    clock = {"now": datetime(2026, 12, 12, 23, 59, 50)}
+    monkeypatch.setattr(database, "user_local_now", lambda *a, **k: clock["now"])
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    prompts = []
+
+    class _AnswersAfterMidnight:
+        def generate_content(self, **kwargs):
+            prompts.append(kwargs["contents"][0])
+            clock["now"] = datetime(2026, 12, 13, 0, 0, 5)
+            return SimpleNamespace(text=json.dumps({"intent": "multi", "actions": [
+                {"intent": "log_weight", "weight_kg": 72.3},
+                {"intent": "log_activity", "steps": 8000},
+                {"intent": "new_meal", "analysis": {
+                    "is_food": True, "meal_description": "牛肉面", "total_calories": 650}},
+            ]}))
+
+    bot = FakeBot()
+    telegram_bot.handle_text_message(SimpleNamespace(models=_AnswersAfterMidnight()),
+                                     bot, CHAT, "72.3 kg, 8000 steps, a bowl of beef noodles")
+    assert "today is 2026-12-12" in prompts[0]
+    everything = ("1970-01-01", "9999-12-31")
+    assert [w["date"] for w in database.get_body_weights(CHAT, *everything)] == ["2026-12-12"]
+    assert [a["date"] for a in database.get_activities(CHAT, *everything)] == ["2026-12-12"]
+    assert [(m["date"], m["time"]) for m in database.get_meals(CHAT, *everything)] \
+        == [("2026-12-12", "11:59 PM")]
+    replies = "\n".join(m["text"] for m in bot.sent)
+    assert "for 2026-12-12." in replies
+    assert "(2026-12-12)." in replies
+
+
 # ── Deterministic zero-Gemini fast path ──
 def test_run_query_answered_without_gemini(mock_db, monkeypatch):
     _stable_tz(monkeypatch)
@@ -1638,6 +1674,34 @@ def test_correction_reply_escapes_hostile_meal_and_gemini_text(mock_db, monkeypa
     assert "&lt;img src=x onerror=alert(1)&gt;" in reply
 
 
+@pytest.mark.parametrize("extra", [{}, {"meal_description": None},
+                                   {"meal_description": "   "}])
+def test_nl_correction_without_description_keeps_the_stored_name(mock_db, monkeypatch, extra):
+    """The model sent only the numbers it changed: the write erased the
+    meal's name while the reply said it was kept ('白粥 → 白粥', or '白粥 → '
+    for a null one). A correction with no name keeps the stored one
+    (hunt r2nlchat-5; the app's twin is the same)."""
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    today = database.user_local_now().date().isoformat()
+    database.save_meal(CHAT, today, "08:00", datetime.now().isoformat(), "t", "hp", "f",
+                       {"is_food": True, "meal_description": "白粥", "total_calories": 150})
+    bot = FakeBot()
+    telegram_bot.handle_text_message(_intent_client({
+        "intent": "correction", "meal_index": 0,
+        "analysis": {"is_food": True, "total_calories": 300,
+                     "food_items": [{"name": "白粥", "estimated_calories": 300}],
+                     **extra},
+    }), bot, CHAT, "早饭的粥改成两碗")
+    stored = _wide_recent_meals(CHAT)[0]["analysis"]
+    assert stored["meal_description"] == "白粥"
+    assert stored["total_calories"] == 300
+    reply = bot.sent[-1]["text"]
+    assert "<b>白粥</b> → <b>白粥</b>" in reply
+    assert "→ <b></b>" not in reply
+
+
 # ── Quota-pause resilience: all nine fitness commands are pure DB ──
 _FITNESS_COMMAND_CALLS = [
     ("/weight", lambda bot: telegram_bot._cmd_weight(bot, CHAT, [])),
@@ -1697,6 +1761,45 @@ def test_nl_log_weight_numeric_field_fallback_saves(mock_db, monkeypatch):
     latest = database.get_latest_body_weight(CHAT)
     assert latest is not None
     assert latest["weight_kg"] == 72.5
+
+
+# A weigh-in told with an old weight, a goal or the amount lost: the first
+# weight typed was saved as today's, over the model's answer ("went from
+# 90kg to 75kg" logged 90 kg). Two different weights read as none, and the
+# model's weight_kg decides (hunt r2nlchat-2; the app's twin is the same).
+@pytest.mark.parametrize("text,today", [
+    ("went from 90kg to 75kg since March", 75.0),
+    ("目标60kg，现在68kg", 68.0),
+    ("lost 30 kg so far, now at 95 kg", 95.0),
+])
+def test_nl_log_weight_two_weights_saves_the_models(mock_db, monkeypatch, text, today):
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    bot = FakeBot()
+    client = _intent_client({"intent": "log_weight", "weight_kg": today, "reply": "ok"})
+    telegram_bot.handle_text_message(client, bot, CHAT, text)
+    latest = database.get_latest_body_weight(CHAT)
+    assert latest is not None and latest["weight_kg"] == today
+
+
+@pytest.mark.parametrize("bad_field", [None, "75", -50])
+def test_nl_log_weight_two_weights_without_the_models_saves_nothing(mock_db, monkeypatch, bad_field):
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    bot = FakeBot()
+    client = _intent_client({"intent": "log_weight", "weight_kg": bad_field, "reply": "ok"})
+    telegram_bot.handle_text_message(client, bot, CHAT, "went from 90kg to 75kg since March")
+    assert database.get_latest_body_weight(CHAT) is None
+    assert any("couldn't read a valid body weight" in m["text"] for m in bot.sent)
+
+
+def test_weight_command_with_two_weights_saves_nothing(mock_db, monkeypatch):
+    # /weight has no model to decide, so it asks again instead of guessing.
+    _stable_tz(monkeypatch)
+    bot = FakeBot()
+    telegram_bot._cmd_weight(bot, CHAT, ["90kg", "75kg"])
+    assert database.get_latest_body_weight(CHAT) is None
+    assert any("couldn't read a weight" in m["text"] for m in bot.sent)
 
 
 @pytest.mark.parametrize("payload", [
@@ -1906,6 +2009,14 @@ def test_nl_unhashable_or_nonstring_intent_falls_back_to_chat(mock_db, monkeypat
     "burned 450 kcal on today's run",
     "log my run today: 9.2km",
     "chicken salad wrap, trying to hit my macros",
+    # A food logged in other words, with a question: answered with the
+    # macro card, the food was never saved (hunt r2nlchat-6).
+    "drank a protein shake, how's my protein now?",
+    "just finished a protein bar - how are my macros?",
+    "snacked on almonds, macros so far?",
+    "eating a salad now, how are my macros?",
+    "having a protein shake, how's my protein?",
+    "chicken salad wrap, how are my macros?",
 ])
 def test_fitness_fastpath_ignores_logging_shaped_messages(mock_db, monkeypatch, text):
     """Meal/activity LOGGING sentences that merely contain 'today's run' or
@@ -1941,6 +2052,59 @@ def test_fitness_fastpath_still_answers_plain_questions(mock_db, monkeypatch):
     assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, "what should I run today?") is True
     assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, "how's my protein?") is True
     assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, "what's this week's plan?") is True
+
+
+@pytest.mark.parametrize("text", [
+    "today's run?", "how are my macros?", "macros so far?", "my macros",
+    "how are my macros looking today?", "what are my macros?",
+    "hey, how's my protein looking?", "what's my run today?",
+    "my training plan this week?", "this week's run plan",
+    "how's my protein intake?", "How are my macros going so far?",
+    # Phone keyboards type a curly apostrophe.
+    "how\u2019s my macros?", "what\u2019s my run today?",
+])
+def test_fitness_fastpath_answers_a_question_that_is_the_whole_message(
+        mock_db, monkeypatch, text):
+    _stable_tz(monkeypatch)
+    bot = FakeBot()
+    assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, text) is True
+    assert len(bot.sent) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "how's my fat loss going this month?",
+    "what's my running pace been lately?",
+])
+def test_fitness_fastpath_leaves_other_questions_to_the_model(mock_db, monkeypatch, text):
+    """A question that only starts like a macro or run one is not that
+    question: the macro or run card was the wrong answer (hunt r2nlchat-6)."""
+    _stable_tz(monkeypatch)
+    bot = FakeBot()
+    assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, text) is False
+    assert bot.sent == []
+
+
+def test_fitness_fastpath_food_logged_with_a_question_is_saved(mock_db, monkeypatch):
+    """End to end: the shake goes through exactly one Gemini call and is
+    saved, instead of a macro card saying "describe a meal" right after the
+    user did (hunt r2nlchat-6)."""
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    client, calls = _counting_client({
+        "intent": "new_meal",
+        "analysis": {"is_food": True, "meal_description": "Protein shake",
+                     "food_items": [{"name": "Protein shake", "estimated_calories": 160,
+                                     "protein_g": 30, "carbs_g": 6, "fat_g": 2}],
+                     "total_calories": 160, "total_protein_g": 30,
+                     "total_carbs_g": 6, "total_fat_g": 2},
+    })
+    bot = FakeBot()
+    telegram_bot.handle_text_message(client, bot, CHAT,
+                                     "drank a protein shake, how's my protein now?")
+    assert len(calls) == 1
+    rows = database.get_meals(CHAT, "1970-01-01", "9999-12-31")
+    assert [r["analysis"]["meal_description"] for r in rows] == ["Protein shake"]
 
 
 @pytest.mark.parametrize("captured_at,expect_capture_dating", [

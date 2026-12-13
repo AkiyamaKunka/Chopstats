@@ -773,7 +773,11 @@ void main() {
     // /api/… the app appends; a letter O in the port does not parse):
     // nothing is sent to it, the probe included, and the key check would
     // only have called the key rejected.
-    for (final url in ['https://10.0.0.5/?', 'https://10.0.0.5:5OOO']) {
+    for (final url in [
+      'https://10.0.0.5/?',
+      'https://10.0.0.5:5OOO',
+      'https://10.0.0.5:65536', // hunt r2setup-2
+    ]) {
       test('Test AI provider ($locale): "$url" stops at Configuration, '
           'contacting nothing', () async {
         final s = await serverSettings(url: url, allowed: true);
@@ -2308,5 +2312,180 @@ void main() {
       ]);
       expect(seen.first.headers['X-API-Key'], 'upload-key');
     });
+  });
+
+  // Hunt r2setup-2: a port no socket can use ('…:65536', a digit too many;
+  // or one past any integer, which made Uri.port throw) was sent to:
+  // dart:io threw 'Invalid port' at the connect, and every photo was tried
+  // three times with 15 s of waits under a "network" line, at every scan.
+  // It is an address no request can be built on now: the address line,
+  // the photo kept, nothing decoded, nothing sent, no wait.
+  group('a port no socket can use', () {
+    for (final url in [
+      'https://h.example:65536',
+      'https://h.example:99999999999999999999',
+    ]) {
+      test('"$url": the address line on every path, nothing sent or '
+          'decoded, no wait', () async {
+        final s = await serverSettings(url: url, allowed: true);
+        final seen = <http.BaseRequest>[];
+        final sleeps = <Duration>[];
+        var decodes = 0;
+        final a = ServerAnalyzer(s,
+            normalizer: (b) async {
+              decodes++;
+              return b;
+            },
+            sleep: (d) async => sleeps.add(d),
+            client: MockClient((req) async {
+              seen.add(req);
+              return http.Response('{}', 200);
+            }));
+        final photo = await a.analyzePhoto(jpeg());
+        expect(photo.analysis, isNull);
+        expect(photo.retryable, isTrue, reason: 'kept for a fixed address');
+        expect(isBadServerAddress(photo.error!), isTrue, reason: photo.error);
+        expect(classifyAnalysisError(photo.error),
+            AnalysisErrorKind.noServerKey);
+        final text = await a.textIntentOutcome('lunch 500 kcal');
+        expect(isBadServerAddress(text.error!), isTrue, reason: text.error);
+        expect(await a.leftoverIntent(jpeg(), '{}'), isNull);
+        expect(isBadServerAddress(await a.validateKey('upload-key') ?? ''),
+            isTrue);
+        expect((await a.probeKey('upload-key')).result,
+            KeyProbeResult.rejected);
+        expect(isBadServerAddress((await a.startClaudeAuth()).error ?? ''),
+            isTrue);
+        expect(isBadServerAddress(await a.completeClaudeAuth('c#s') ?? ''),
+            isTrue);
+        expect(await a.serverLoginState(), 'unreachable');
+        expect(await a.serverFeatures(), isNull);
+        expect(seen, isEmpty);
+        expect(sleeps, isEmpty, reason: 'no wait in place');
+        expect(decodes, 0, reason: 'checked before the decode');
+        // The automatic scan pauses for it, as for any such address.
+        expect(s.autoAnalysisBadAddress, isTrue);
+      });
+    }
+  });
+
+  // Hunt r2setup-2: an upload key with a character no HTTP header carries
+  // (a zero-width space picked up by a copy, an accented letter, a control
+  // character), saved by the key field or by a setup link before the link
+  // refused it. dart:io refused the header before anything left the phone,
+  // and the analyzer took that for a dropped connection: three tries and
+  // 15 s of waits per photo at every scan, under a "network" line that
+  // pointed away from the key. Nothing is built with such a key now; each
+  // path says it is the key, and the photo is kept for a key copied again.
+  group('an upload key no request can carry', () {
+    const zeroWidth = 'k1234567890abc\u200bdef';
+
+    test('nothing is sent on any path, each says it is the key', () async {
+      final s = await serverSettings(key: zeroWidth, allowed: true);
+      expect(s.serverApiKey, zeroWidth, reason: 'saved as it was copied');
+      final seen = <http.BaseRequest>[];
+      final sleeps = <Duration>[];
+      var decodes = 0;
+      final a = ServerAnalyzer(s,
+          normalizer: (b) async {
+            decodes++;
+            return b;
+          },
+          sleep: (d) async => sleeps.add(d),
+          client: MockClient((req) async {
+            seen.add(req);
+            return http.Response(
+                jsonEncode({'ok': true, 'url': 'https://claude.ai/oauth/x'}),
+                200);
+          }));
+      final photo = await a.analyzePhoto(jpeg());
+      expect(photo.error, kServerKeyUnsendableMessage);
+      expect(photo.retryable, isTrue, reason: 'kept for the key copied again');
+      expect(classifyAnalysisError(photo.error),
+          AnalysisErrorKind.noServerKey);
+      expect(decodes, 0, reason: 'checked before the decode');
+      expect((await a.textIntentOutcome('lunch 500 kcal')).error,
+          kServerKeyUnsendableMessage);
+      expect(await a.leftoverIntent(jpeg(), '{}'), isNull);
+      expect(await a.validateKey(zeroWidth), kServerKeyUnsendableMessage);
+      final probe = await a.probeKey(zeroWidth);
+      expect(probe.result, KeyProbeResult.rejected,
+          reason: 'Test AI provider says to copy the key again');
+      expect(probe.message, kServerKeyUnsendableMessage);
+      expect(await a.serverLoginState(), 'rejected');
+      expect(await a.serverFeatures(), isNull);
+      expect((await a.startClaudeAuth()).error, kServerKeyUnsendableMessage);
+      expect(await a.completeClaudeAuth('code#state'),
+          kServerKeyUnsendableMessage);
+      expect(seen, isEmpty, reason: 'not one request was built with it');
+      expect(sleeps, isEmpty, reason: 'no wait in place');
+      // Through the multi-provider front door too.
+      final multi = MultiProviderAnalyzer(s,
+          client: MockClient((req) async {
+        seen.add(req);
+        return http.Response('{}', 200);
+      }));
+      expect((await multi.analyzePhoto(jpeg())).error,
+          kServerKeyUnsendableMessage);
+      expect(seen, isEmpty);
+
+      // The same key copied again, clean: sent as always.
+      await s.setServerApiKey('k1234567890abcdef');
+      expect(await a.serverFeatures(), isNotNull);
+      expect(seen.single.headers['X-API-Key'], 'k1234567890abcdef');
+    });
+
+    test('the user is told to copy the key again, in the app language',
+        () async {
+      final s = await serverSettings(key: zeroWidth);
+      final out = await ServerAnalyzer(s,
+              normalizer: (b) async => b,
+              sleep: (_) async {},
+              client: MockClient((_) async => http.Response('{}', 200)))
+          .analyzePhoto(jpeg());
+      final o = PhotoOutcome(PhotoOutcomeKind.failed, out.error!,
+          retryable: true,
+          errorKind: classifyAnalysisError(out.error),
+          detail: out.error);
+      final zh = AppLocalizationsZh(), en = AppLocalizationsEn();
+      expect(outcomeBody(en, o), en.errServerKeyUnsendable);
+      expect(outcomeBody(zh, o, deliberate: true), zh.errServerKeyUnsendable);
+      expect(retryReason(zh, o), zh.reasonServerKeyUnsendable);
+      expect(retryReason(en, o), en.reasonServerKeyUnsendable);
+      // A shared photo: fix it, then share again (as for the address).
+      expect(isUnusableServerAddress(o.message), isTrue);
+    });
+
+    for (final (locale, l) in [
+      ('en', AppLocalizationsEn() as AppLocalizations),
+      ('zh', AppLocalizationsZh() as AppLocalizations),
+    ]) {
+      test('Test AI provider ($locale): the key is not accepted, copy it '
+          'again; the key goes nowhere', () async {
+        final s = await serverSettings(key: zeroWidth, allowed: true);
+        final sent = <http.BaseRequest>[];
+        final client = MockClient((req) async {
+          sent.add(req);
+          return http.Response('', 200);
+        });
+        final results = await ProviderDiagnostics(
+          settings: createSettingsStore(s),
+          analyzer: ServerAnalyzer(s,
+              client: client,
+              normalizer: (b) async => b,
+              sleep: (_) async {}),
+          l10n: l,
+          client: client,
+        ).run().toList();
+        final auth = results.last;
+        expect(auth.stage, l.diagStageAuth);
+        expect(auth.status, DiagStatus.fail);
+        expect(auth.summary, l.diagKeyRejected);
+        expect(auth.fix, l.diagFixRecopyKey);
+        expect(sent.where((r) => r.headers.keys
+                .any((k) => k.toLowerCase() == 'x-api-key')),
+            isEmpty);
+      });
+    }
   });
 }

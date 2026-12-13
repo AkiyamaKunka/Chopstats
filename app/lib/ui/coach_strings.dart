@@ -6,9 +6,8 @@
 /// of wording, two delivery paths.
 library;
 
-import 'dart:ui' show PlatformDispatcher;
-
 import '../core/app_channel.dart' show photoLibraryInBuild;
+import '../core/app_locales.dart' show systemAppLanguage;
 import '../l10n/app_localizations.dart';
 import '../l10n/app_localizations_en.dart';
 import '../l10n/app_localizations_zh.dart';
@@ -100,8 +99,12 @@ bool _logsOnItsOwn(bool watcherEnabled) =>
 AppLocalizations localizationsFor(String appLanguage) {
   if (appLanguage == 'zh') return AppLocalizationsZh();
   if (appLanguage == 'en') return AppLocalizationsEn();
-  // 'system': the background isolate still knows the platform locale, so a
-  // headless notification matches the UI the user reads.
-  final code = PlatformDispatcher.instance.locale.languageCode.toLowerCase();
-  return code == 'zh' ? AppLocalizationsZh() : AppLocalizationsEn();
+  // 'system': the language the UI shows for it, chosen over the phone's
+  // whole language list as MaterialApp chooses it (core/app_locales.dart;
+  // a phone set to [ja-JP, zh-Hans-CN] gets the Chinese app, hunt
+  // r2setup-1). The background isolate still knows the phone's languages,
+  // so a headless notification matches the UI the user reads.
+  return systemAppLanguage() == 'zh'
+      ? AppLocalizationsZh()
+      : AppLocalizationsEn();
 }

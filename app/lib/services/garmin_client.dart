@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/ai_consent.dart' show aiConsentRoute;
 import '../core/coerce.dart' show safeNumber;
+import '../core/server_transport.dart' show serverAddressUnusable;
 import 'server_http_client.dart' show HttpsOnlyServerClient;
 import 'settings/app_settings.dart';
 
@@ -44,7 +45,11 @@ typedef GarminDailyFetch = Future<GarminDaily?> Function(String date);
 /// through an HttpsOnlyServerClient (server_http_client.dart), which
 /// refuses any other (plain http would carry the upload key in clear) and
 /// never follows a redirect. A refusal is a failure like any other here:
-/// no line today.
+/// no line today. Nor is anything asked at an address no request can be
+/// built on ([serverAddressUnusable]: one an older app saved with a query
+/// or a fragment, which would swallow /api/garmin_daily and send the date
+/// and the upload key to the server's root; or one that does not parse),
+/// as ServerAnalyzer sends nothing there.
 GarminDailyFetch makeGarminDailyFetch(AppSettings settings,
     {http.Client? client}) {
   final http.Client c = HttpsOnlyServerClient.wrap(client,
@@ -52,7 +57,9 @@ GarminDailyFetch makeGarminDailyFetch(AppSettings settings,
   return (String date) async {
     final base = settings.serverBaseUrl.trim();
     final key = settings.serverApiKey?.trim() ?? '';
-    if (base.isEmpty || key.isEmpty) return null;
+    if (base.isEmpty || key.isEmpty || serverAddressUnusable(base)) {
+      return null;
+    }
     if (!settings.hasAiConsent(
         aiConsentRoute('server', settings.serverBackend))) {
       return null;

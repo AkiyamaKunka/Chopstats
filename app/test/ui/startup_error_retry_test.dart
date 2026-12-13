@@ -28,8 +28,10 @@ void main() {
 
   testWidgets('a Chinese phone reads the screen in Chinese, raw error kept',
       (tester) async {
-    tester.platformDispatcher.localeTestValue = const Locale('zh', 'CN');
-    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    // The phone's language list, as the platform hands it to the app (the
+    // screen reads the whole list, as the app does on 'system').
+    tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     await tester.pumpWidget(StartupErrorApp(
         error: 'PlatformException(-25308)', onRetry: () async {}));
     expect(find.text('筷拍无法启动。'), findsOneWidget);

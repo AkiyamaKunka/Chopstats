@@ -3941,6 +3941,107 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get assistWhyRange => '公布的是热量范围，不是单个数值，无法直接采用。你可以自己输入热量。';
+
+  @override
+  String get assistAcceptNothing => '这些公布的数值无法用于这一餐，所以没有改动。';
+
+  @override
+  String get assistWhyLeftover => '这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。';
+
+  @override
+  String get errServerKeyUnsendable => '设置里的上传密钥含有无法发送的字符 —— 请重新复制密钥。';
+
+  @override
+  String get reasonServerKeyUnsendable => '上传密钥含有无法发送的字符';
+
+  @override
+  String get nlCorrectionMealChanged => '❌ 处理修正期间那顿餐被改动了，所以没有应用这次修正。请再发一次。';
+
+  @override
+  String get nlCorrectionMealDeleted => '❌ 处理修正期间那顿餐被删除了，所以没有做任何改动。';
+
+  @override
+  String get errServerCertificate =>
+      '无法验证你的服务器的 https 证书：它可能已过期，或不是手机信任的机构签发的，也可能是手机的日期不对。照片已保留，稍后会自动重试。';
+
+  @override
+  String get errServerNotHttps =>
+      '你的服务器没有用 https 回应：地址可能指向了它的 http 端口，也可能是 Wi-Fi 登录页面在回应。照片已保留，稍后会自动重试。';
+
+  @override
+  String get reasonServerCertificate => '服务器的 https 证书无法验证';
+
+  @override
+  String get reasonServerNotHttps => '服务器没有用 https 回应';
+
+  @override
+  String get reasonBadServerAddress => '服务器地址不是有效的网址';
+
+  @override
+  String get diagServerCertificate => '无法验证你的服务器的 https 证书。';
+
+  @override
+  String get diagFixServerCertificate =>
+      '请检查你的服务器上的 https 证书（它可能已过期，或不是手机信任的机构签发的），并确认手机的日期和时间正确。';
+
+  @override
+  String get diagServerNotHttps => '你的服务器没有用 https 回应。';
+
+  @override
+  String get diagFixServerNotHttps =>
+      '在设置 ›「AI 服务」›「你自己的服务器」里确认地址指向服务器的 https 端口，而不是它的 http 端口（例如 :5000）；如果 Wi-Fi 要求登录，请先登录。然后重新测试。';
+
+  @override
+  String get outcomeLeftoverUpdated => '已更新剩菜';
+
+  @override
+  String outcomeLeftoverUpdatedMsg(String summary) {
+    return '已更新剩菜：$summary';
+  }
+
+  @override
+  String outcomeLeftoverRiseSummary(String name, String delta, String total) {
+    return '$name —— 加 $delta 千卡，现约 $total 千卡';
+  }
+
+  @override
+  String outcomeLeftoverSameSummary(String name, String total) {
+    return '$name —— 没有变化，仍约 $total 千卡';
+  }
+
+  @override
+  String leftoverResultLineRise(String pct, String was, String now) {
+    return '吃了约 $pct% — 这餐从 $was 千卡改为 $now 千卡。';
+  }
+
+  @override
+  String leftoverResultLineSame(String pct, String now) {
+    return '吃了约 $pct% — 没有变化，这餐仍是 $now 千卡。';
+  }
+
+  @override
+  String get leftoverUpdateTitle => '确认更新剩菜？';
+
+  @override
+  String get leftoverUpdated => '已更新剩菜。';
+
+  @override
+  String get mealCardLeftoverUpdatedTitle => '🍽️ 已更新剩菜';
+
+  @override
+  String get outcomeUndoLeftoverUpdateDone => '已撤销更新，之前那一餐已恢复原样。';
+
+  @override
+  String get diagKeyUnsendable =>
+      '保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），所以没有用它发送任何内容。';
+
+  @override
+  String diagFixRecopyKeyFrom(String site) {
+    return '从 $site 重新复制 Key，粘贴到设置里，然后重新测试。';
+  }
+
+  @override
   String get errPhotoNotSaved => '筷拍没能把这张照片的记录保存到手机上。';
 
   @override
