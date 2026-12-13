@@ -664,7 +664,12 @@ Future<bool> headlessBackfillWith({
         await showMealCard(
             o.kind == PhotoOutcomeKind.saved
                 ? l.mealCardAutoTitle
-                : l.mealCardLeftoverTitle,
+                // "Updated" for a later photo of a meal already cut that
+                // put calories back or changed nothing, as the body says
+                // (h1212 r2reports-1 review).
+                : isLeftoverCut(o)
+                    ? l.mealCardLeftoverTitle
+                    : l.mealCardLeftoverUpdatedTitle,
             mealCardBody(l, o),
             // The meal logged, or the one the leftovers were deducted
             // from: a tap on the card goes to it.
@@ -765,9 +770,12 @@ String mealCardBody(AppLocalizations l, PhotoOutcome o) {
         return l.outcomeSavedSummary(name, kcal);
       }
     case PhotoOutcomeKind.leftoverApplied:
-      final cut = o.deductedKcal;
-      if (name != null && kcal != null && cut != null) {
-        return l.outcomeLeftoverSummary(name, '$cut', kcal);
+      // The snackbar's own summary: '−1,200', not '−1200' beside
+      // '~1,300' (h1212 notif-5), and '+N' or no change for a second
+      // photo that put calories back or changed nothing (r2reports-1).
+      final change = o.deductedKcal;
+      if (name != null && kcal != null && change != null) {
+        return leftoverSummary(l, name, change, kcal);
       }
     default:
   }

@@ -73,6 +73,12 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
   if (e.contains('rate limit') || e.contains('rate/spend limit')) {
     return AnalysisErrorKind.rateLimited;
   }
+  // The own server's failed handshakes land here on purpose (core/
+  // server_transport.dart: a certificate that fails verification, an answer
+  // that is not https): kept like any request that did not get through, and
+  // waiting on Today. outcome_text tells them apart by their line
+  // (isServerCertificateMessage, isServerNotHttpsMessage) and says each in
+  // words of its own.
   if (e.contains('network or service')) return AnalysisErrorKind.network;
   // 'model not found': the Doubao and OpenRouter 404 hints name neither
   // the "model name" nor a "model error" (2026-10-12).

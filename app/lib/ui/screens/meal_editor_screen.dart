@@ -120,6 +120,7 @@ import '../meal_edit_logic.dart';
 import '../meal_in_use.dart';
 import '../meal_link_logic.dart';
 import '../outcome_text.dart' show assistAppliedSnackbar;
+import '../overflow_scroll_physics.dart';
 import '../photo_pipeline.dart' show unannouncedOutcome;
 import '../provider_names.dart' show providerDisplayLabel;
 import '../restaurant_assist_controls.dart';
@@ -1831,6 +1832,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     await _refreshBasis();
     if (!mounted) return;
+    if (result.status == AssistActionStatus.nothing &&
+        action == AssistUserAction.acceptSuggestion) {
+      // Never a silent no-op: the button shows only where accepting
+      // writes (AssistView.canAccept), so a write that failed, or a block
+      // the stored meal no longer has. The form shows the meal as stored.
+      _say(l.assistAcceptNothing, key: const Key('assistAcceptNothingSnack'));
+    }
     if (result.status == AssistActionStatus.done) {
       if (action == AssistUserAction.notFromRestaurant) {
         _say(l.assistNotRestaurantDone, key: const Key('assistDoneSnack'));
@@ -2688,7 +2696,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               maxLines: isLargeText(context) ? null : 4,
               // Scrolls inside itself only once its text runs past its
               // lines; until then a drag from it scrolls the form.
-              scrollPhysics: const _OverflowScrollPhysics(),
+              scrollPhysics: const OverflowScrollPhysics(),
               textCapitalization: TextCapitalization.sentences,
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _sendNote(),
@@ -3315,7 +3323,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               // text keyboard, no newline. A short one stays one line high.
               maxLines: null,
               // It grows with its text, so it never scrolls inside: a
-              // drag from it scrolls the form (_OverflowScrollPhysics).
+              // drag from it scrolls the form (OverflowScrollPhysics).
               scrollPhysics: const NeverScrollableScrollPhysics(),
               keyboardType: TextInputType.text,
               // A blank new meal starts here, keyboard up; Next goes on to
@@ -3698,33 +3706,6 @@ class _ErrorSnackTextState extends State<_ErrorSnackText> {
   @override
   Widget build(BuildContext context) =>
       widget.snack.blank ? const SizedBox.shrink() : Text(widget.text);
-}
-
-/// A multi-line field's own scrolling that takes a drag only when the
-/// field has something to scroll: its text runs past its lines (the note,
-/// four lines high at the standard text sizes), or it is scrolled.
-///
-/// A multi-line field has a Scrollable of its own, with the app's physics.
-/// On iOS those are always scrollable (ui/app.dart), so a field took every
-/// vertical drag that started on it, even with all its text in view, and
-/// the form under the finger did not scroll. Android's, which clamp, never
-/// took a drag from a field that fits. The description and an item's name
-/// grow with their text and never scroll inside:
-/// [NeverScrollableScrollPhysics] there.
-class _OverflowScrollPhysics extends ScrollPhysics {
-  const _OverflowScrollPhysics({super.parent});
-
-  @override
-  _OverflowScrollPhysics applyTo(ScrollPhysics? ancestor) =>
-      _OverflowScrollPhysics(parent: buildParent(ancestor));
-
-  /// Flutter's own rule for physics with no parent, which the app's
-  /// [AlwaysScrollableScrollPhysics] parent would otherwise overrule.
-  @override
-  bool shouldAcceptUserOffset(ScrollMetrics position) =>
-      allowUserScrolling &&
-      (position.pixels != position.minScrollExtent ||
-          position.minScrollExtent != position.maxScrollExtent);
 }
 
 /// One number field of the form: a total, or a number of an item's row.
@@ -4129,7 +4110,7 @@ class _ItemRow extends StatelessWidget {
       // with the portion it assumed ('(~170 g)'), and one line cut that
       // off first.
       maxLines: null,
-      // Never scrolls inside, as the description ([_OverflowScrollPhysics]).
+      // Never scrolls inside, as the description ([OverflowScrollPhysics]).
       scrollPhysics: const NeverScrollableScrollPhysics(),
       keyboardType: TextInputType.text,
       textInputAction: TextInputAction.done,

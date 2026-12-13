@@ -27,6 +27,7 @@ import '../../../services/backup/save_file_channel.dart';
 import '../../backup_sheets.dart';
 import '../../format.dart' show isoDate;
 import '../../l10n.dart';
+import '../../overflow_scroll_physics.dart';
 import '../../theme/app_dialog.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/grouped.dart';
@@ -265,6 +266,10 @@ class _DataSectionState extends State<DataSection> {
                 key: const Key('importField'),
                 controller: _importController,
                 maxLines: 4,
+                // Scrolls inside itself only once its text runs past its
+                // lines; until then a drag from it scrolls the dialog
+                // (iOS).
+                scrollPhysics: const OverflowScrollPhysics(),
                 decoration: InputDecoration(
                   hintText: l10n.importFieldHint,
                 ),

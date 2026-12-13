@@ -3,10 +3,12 @@
 // feature (the watcher already logged the leftover photo as a new meal)
 // must repair itself in the same confirmation.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/app_channel.dart';
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -16,6 +18,7 @@ import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
 import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
 import 'package:calorie_tracker/ui/meal_in_use.dart';
 import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
 import 'package:calorie_tracker/ui/services.dart'
@@ -103,6 +106,17 @@ class _FailingDao extends FakeDao {
   Future<void> deleteMeal(int mealId) async {
     if (failDelete) throw StateError('disk I/O error');
     return super.deleteMeal(mealId);
+  }
+}
+
+/// A near-copy store whose link cannot be read (a database error).
+class _NearLinkFailsDao extends FakeDao {
+  int linkReads = 0;
+
+  @override
+  Future<String?> nearCopyOriginalOf(String imageHash) async {
+    linkReads++;
+    throw StateError('database is locked');
   }
 }
 
@@ -517,6 +531,266 @@ void main() {
   // The meal-picker rows were bare InkWells: VoiceOver read each as text
   // with a tap action, never as a button (the A11 class), and with a single
   // meal the section header was read as part of the row (review 1.7.1).
+  // h1212 r2reports-1: a meal already cut is re-based on its original,
+  // and the line said "deducting 150 kcal, this meal is now 815 kcal"
+  // under the chosen row's ~665 kcal: the meal went UP by 150. It now
+  // says the change to the meal as that row showed it.
+  group('a meal already cut once: the line agrees with its row', () {
+    /// Meal 1 as the first leftovers photo left it: [first] applied to
+    /// the 965 kcal tray.
+    Meal cutMeal(Map<String, dynamic> first) => Meal(
+          id: 1,
+          date: _today(),
+          time: '12:30',
+          timestamp: '${_today()}T12:30:00',
+          source: 'app_watch',
+          imageHash: 'orig-hash',
+          analysis: applyLeftover(_meal(1, '12:30', 965).analysis, first,
+                  leftoverPhotoMd5: 'first-photo', appliedAtIso: 't1')!
+              .adjusted,
+        );
+
+    Map<String, dynamic> reply(double riceLeft, double porkLeft) => {
+          'same_meal': true,
+          'confidence': 0.9,
+          'items': [
+            {'name': 'Rice (~200 g)', 'left_fraction': riceLeft},
+            {'name': 'Pork (~150 g)', 'left_fraction': porkLeft},
+          ],
+        };
+
+    String text(WidgetTester tester, Finder f) {
+      final w = tester.widget<Text>(f);
+      return w.data ?? w.textSpan!.toPlainText();
+    }
+
+    Future<(String row, String line)> confirmFor(WidgetTester tester,
+        {required Map<String, dynamic> first,
+        required Map<String, dynamic> second,
+        Locale? locale}) async {
+      dao.put(cutMeal(first));
+      analyzer.nextLeftover = second;
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: LeftoverScreen(
+              services: makeServices(
+                  dao: dao, analyzer: analyzer, picker: picker))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      final row = text(
+          tester,
+          find
+              .descendant(
+                  of: find.byKey(const Key('leftoverChosenMeal')),
+                  matching: find.textContaining(RegExp(r'kcal|千卡')))
+              .first);
+      await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+      await tester.pumpAndSettle();
+      return (row, text(tester, find.byKey(const Key('leftoverResultLine'))));
+    }
+
+    Future<num> save(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      return dao.byId(1).analysis['total_calories'] as num;
+    }
+
+    testWidgets('more eaten since: the meal goes from the row\'s total up',
+        (tester) async {
+      final (row, line) = await confirmFor(tester,
+          first: reply(1.0, 0.0), second: reply(0.5, 0.0));
+      expect(row, contains('665'));
+      expect(line, 'Eaten ~84% — this meal goes from 665 to 815 kcal.');
+      expect(await save(tester), 815);
+    });
+
+    testWidgets('the same remains again: no change', (tester) async {
+      final (row, line) = await confirmFor(tester,
+          first: {'leftover_fraction': 0.5},
+          second: {'leftover_fraction': 0.5, 'same_meal': true});
+      expect(row, contains('483'));
+      expect(line, 'Eaten ~50% — no change, this meal stays at 483 kcal.');
+      expect(await save(tester), 483);
+    });
+
+    testWidgets('less left than the first photo said: the further cut '
+        'from the row\'s total', (tester) async {
+      final (row, line) = await confirmFor(tester,
+          first: {'leftover_fraction': 0.1},
+          second: {'leftover_fraction': 0.5, 'same_meal': true});
+      expect(row, contains('869'));
+      expect(line, 'Eaten ~50% — deducting 386 kcal, this meal is now 483 '
+          'kcal.');
+      expect(await save(tester), 483);
+    });
+
+    // h1212 r2leftovers-5: a rename in Edit meal kept the total, so the
+    // screen re-based on the snapshot from before it: the prompt named
+    // the old food and Save put the old name back.
+    testWidgets('a row renamed in Edit meal since: the prompt and Save keep '
+        "the user's name, with the original's numbers", (tester) async {
+      final cut = cutMeal(reply(1.0, 0.0));
+      final draft = MealDraft.fromMeal(cut)
+        ..items[1].name = 'Braised pork (~150 g)';
+      dao.put(Meal(
+          id: 1,
+          date: cut.date,
+          time: cut.time,
+          timestamp: cut.timestamp,
+          source: cut.source,
+          imageHash: cut.imageHash,
+          analysis: draft.toAnalysis()));
+      analyzer.nextLeftover = {
+        'same_meal': true,
+        'confidence': 0.9,
+        'items': [
+          {'name': 'Rice (~200 g)', 'left_fraction': 0.5},
+          {'name': 'Braised pork (~150 g)', 'left_fraction': 0.0},
+        ],
+      };
+      await pump(tester);
+      await runToConfirm(tester);
+      final told = jsonDecode(analyzer.lastLeftoverCompact!) as Map;
+      expect(told['total_calories'], 965);
+      expect((told['food_items'] as List).map((r) => r['name']),
+          ['Rice (~200 g)', 'Braised pork (~150 g)']);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      final after = dao.byId(1).analysis;
+      expect(after['total_calories'], 815);
+      expect((after['food_items'] as List).map((r) => r['name']),
+          ['Rice (~200 g)', 'Braised pork (~150 g)']);
+    });
+
+    testWidgets('zh: the same lines in Chinese', (tester) async {
+      final (_, up) = await confirmFor(tester,
+          first: reply(1.0, 0.0),
+          second: reply(0.5, 0.0),
+          locale: const Locale('zh'));
+      expect(up, '吃了约 84% — 这餐从 665 千卡改为 815 千卡。');
+      expect(AppLocalizationsZh().leftoverResultLineSame('50', '483'),
+          '吃了约 50% — 没有变化，这餐仍是 483 千卡。');
+    });
+
+    // h1212 r2reports-1 review: the line said "goes from 665 to 815"
+    // under "Deduct leftovers?", and Save said "Leftovers deducted.".
+    // The screen pushed over a page of its own, as Today pushes it, so
+    // the snackbar after Save shows on the page it goes back to.
+    Future<void> confirmPushed(WidgetTester tester,
+        {required Meal meal,
+        required Map<String, dynamic> second,
+        Locale? locale}) async {
+      dao.put(meal);
+      analyzer.nextLeftover = second;
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+              builder: (ctx) => Scaffold(
+                  body: TextButton(
+                      key: const Key('openLeftovers'),
+                      onPressed: () => Navigator.of(ctx).push(
+                          MaterialPageRoute<bool>(
+                              builder: (_) => LeftoverScreen(
+                                  services: makeServices(
+                                      dao: dao,
+                                      analyzer: analyzer,
+                                      picker: picker)))),
+                      child: const Text('open'))))));
+      await tester.tap(find.byKey(const Key('openLeftovers')));
+      await tester.pumpAndSettle();
+      await runToConfirm(tester);
+    }
+
+    for (final (what, first, second, title, said, total) in [
+      (
+        'more eaten since',
+        reply(1.0, 0.0),
+        reply(0.5, 0.0),
+        'Update leftovers?',
+        'Leftovers updated.',
+        815,
+      ),
+      (
+        'the same remains again',
+        <String, dynamic>{'leftover_fraction': 0.5},
+        <String, dynamic>{'leftover_fraction': 0.5, 'same_meal': true},
+        'Update leftovers?',
+        'Leftovers updated.',
+        483,
+      ),
+      (
+        'less left than the first photo said',
+        <String, dynamic>{'leftover_fraction': 0.1},
+        <String, dynamic>{'leftover_fraction': 0.5, 'same_meal': true},
+        'Deduct leftovers?',
+        'Leftovers deducted.',
+        483,
+      ),
+    ]) {
+      testWidgets('$what: the dialog asks "$title" and Save says "$said"',
+          (tester) async {
+        await confirmPushed(tester, meal: cutMeal(first), second: second);
+        expect(find.text(title), findsOneWidget);
+        await tester.tap(find.byKey(const Key('leftoverConfirm')));
+        await tester.pumpAndSettle();
+        expect(dao.byId(1).analysis['total_calories'], total);
+        expect(find.byType(LeftoverScreen), findsNothing);
+        expect(find.text(said), findsOneWidget);
+        expect(
+            find.text(said == 'Leftovers updated.'
+                ? 'Leftovers deducted.'
+                : 'Leftovers updated.'),
+            findsNothing);
+      });
+    }
+
+    testWidgets('zh: asked and said as an update', (tester) async {
+      await confirmPushed(tester,
+          meal: cutMeal(reply(1.0, 0.0)),
+          second: reply(0.5, 0.0),
+          locale: const Locale('zh'));
+      expect(find.text('确认更新剩菜？'), findsOneWidget);
+      expect(find.text('确认扣除剩菜？'), findsNothing);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('已更新剩菜。'), findsOneWidget);
+      expect(find.text('已扣除剩菜。'), findsNothing);
+    });
+
+    // Save re-reads the meal and writes the reply re-based on it: the
+    // snackbar says what that write did, not what the dialog showed.
+    testWidgets('the snackbar goes by the change Save wrote: a meal cut '
+        'further meanwhile goes back up', (tester) async {
+      await confirmPushed(tester,
+          meal: _meal(1, '12:30', 965, hash: 'orig-hash'),
+          second: {'leftover_fraction': 0.5, 'same_meal': true});
+      expect(find.text('Deduct leftovers?'), findsOneWidget);
+      expect(
+          text(tester, find.byKey(const Key('leftoverResultLine'))),
+          'Eaten ~50% — deducting 482 kcal, this meal is now 483 kcal.');
+      // Another photo of the tray cuts it to 96 while the dialog is up.
+      await dao.updateMealAnalysis(
+          1, cutMeal({'leftover_fraction': 0.9}).analysis);
+      expect(dao.byId(1).analysis['total_calories'], 96);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.byId(1).analysis['total_calories'], 483);
+      expect(find.text('Leftovers updated.'), findsOneWidget);
+      expect(find.text('Leftovers deducted.'), findsNothing);
+    });
+  });
+
   group('screen reader: the meal-picker rows', () {
     testWidgets('each row is a button of its own that picks its meal',
         (tester) async {
@@ -581,6 +855,134 @@ void main() {
         reason: 'the 690 kcal double-count is gone');
     expect(dao.meals.singleWhere((m) => m.id == 1).analysis['total_calories'],
         665);
+  });
+
+  // h1212 r2leftovers-2: the leftovers shot twice; the scan logged shot 1
+  // as a meal of its own and recorded the picked photo (shot 2) as its
+  // near-copy, 'skipped' with no meal. The flow read only the picked
+  // photo's own row, so the meal stayed counted beside the deduction.
+  // test/ui/leftover_near_copy_test.dart runs it on the real stack.
+  group('a recorded near-copy stands for the photo it copies', () {
+    const shot1 = '0123456789abcdef0123456789abcdef';
+
+    /// The picked photo recorded as [original]'s near-copy, as the scan's
+    /// near-copy rule leaves it (core/near_copy.dart).
+    void nearCopyOf(String original) {
+      final at = DateTime.now().subtract(const Duration(minutes: 40));
+      dao.nearRows[original] =
+          (assetId: 'lp0', takenAt: at, claimedAt: at, copyOf: null);
+      dao.ledger[_photoMd5] = IngestionStatus.skipped;
+      dao.nearRows[_photoMd5] = (
+        assetId: 'lp1',
+        takenAt: at.add(const Duration(seconds: 6)),
+        claimedAt: at,
+        copyOf: original,
+      );
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the meal the scan logged from the photo it copies is named '
+        'and removed with the deduction', (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.put(_meal(2, '13:44', 690,
+          hash: shot1, desc: 'Chinese cafeteria meal (mostly eaten)'));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.text('This photo was also logged as its own 690 kcal meal '
+          '— that duplicate will be removed.'), findsOneWidget);
+      await save(tester);
+      expect(dao.meals.where((m) => m.id == 2), isEmpty);
+      expect(dao.byId(1).analysis['total_calories'], 665);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped,
+          reason: 'the picked photo stays the near-copy it was');
+      expect(dao.byId(1).analysis['leftover']['leftover_photo_md5'],
+          _photoMd5);
+    });
+
+    testWidgets('Cancel writes nothing', (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.put(_meal(2, '13:44', 690, hash: shot1));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.byKey(const Key('leftoverDupLine')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(dao.meals, hasLength(2));
+      expect(dao.updates, isEmpty);
+      expect(dao.deletedIds, isEmpty);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+    });
+
+    testWidgets("a near-copy of the chosen meal's own photo is no duplicate",
+        (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: shot1));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+      await save(tester);
+      expect(dao.deletedIds, isEmpty);
+      expect(dao.byId(1).analysis['total_calories'], 665);
+    });
+
+    for (final status in [IngestionStatus.skipped, IngestionStatus.deleted]) {
+      testWidgets('a copied photo with no meal (${status.name}) is no '
+          'duplicate', (tester) async {
+        dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+        dao.ledger[shot1] = status;
+        nearCopyOf(shot1);
+        await pump(tester);
+        await runToConfirm(tester);
+        expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+        await save(tester);
+        expect(dao.deletedIds, isEmpty);
+        expect(dao.byId(1).analysis['total_calories'], 665);
+      });
+    }
+
+    testWidgets('a copy logged as a separate meal since is no near-copy: '
+        'only its own row counts', (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.put(_meal(2, '13:44', 690, hash: shot1));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      dao.put(_meal(3, '13:45', 300, hash: _photoMd5, desc: 'Rice'));
+      dao.ledger[_photoMd5] = IngestionStatus.saved;
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.text('This photo was also logged as its own 300 kcal meal '
+          '— that duplicate will be removed.'), findsOneWidget);
+      await save(tester);
+      expect(dao.deletedIds, [3], reason: 'its own meal, not the copied one');
+      expect(dao.meals.map((m) => m.id), containsAll([1, 2]));
+    });
+
+    testWidgets('a link that cannot be read is no link: the deduction still '
+        'lands', (tester) async {
+      final failing = _NearLinkFailsDao();
+      failing.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      failing.put(_meal(2, '13:44', 690, hash: shot1));
+      failing.ledger[shot1] = IngestionStatus.saved;
+      failing.ledger[_photoMd5] = IngestionStatus.skipped;
+      await pump(tester,
+          services:
+              makeServices(dao: failing, analyzer: analyzer, picker: picker));
+      await runToConfirm(tester);
+      expect(failing.linkReads, greaterThan(0));
+      expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+      await save(tester);
+      expect(failing.deletedIds, isEmpty);
+      expect(failing.byId(1).analysis['total_calories'], 665);
+    });
   });
 
   // The duplicate line was drawn in the info indigo, which is 4.05:1 on

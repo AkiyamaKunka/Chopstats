@@ -2,6 +2,8 @@
 // exact line the analyzers emit is pinned to its kind here — a reworded
 // message that silently fell to `unknown` would show English again.
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/core/server_transport.dart'
+    show serverCertificateMessage, serverNotHttpsMessage;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -84,6 +86,35 @@ void main() {
     cases.forEach((line, kind) {
       expect(classifyAnalysisError(line), kind, reason: line);
     });
+  });
+
+  // The own server's failed handshakes (services/server_http_client.dart),
+  // as the analyzer passes them on: the line, then the system's reason.
+  // Kept like any request that did not get through, so Today counts the
+  // photo as waiting; outcome_text words each on its own
+  // (errServerCertificate, errServerNotHttps). Never the key, the address
+  // or a busy server, whatever the host is called.
+  test('a failed handshake with the own server is network, for any host',
+      () {
+    for (final host in [
+      '203.0.113.7',
+      'my.server.example',
+      'busy.example',
+      'quota-paused.example',
+      '[2001:db8::1]',
+    ]) {
+      expect(
+          classifyAnalysisError('${serverCertificateMessage(host)} '
+              '(CERTIFICATE_VERIFY_FAILED: certificate has '
+              'expired(handshake.cc:393))'),
+          AnalysisErrorKind.network,
+          reason: host);
+      expect(
+          classifyAnalysisError('${serverNotHttpsMessage(host)} '
+              '(WRONG_VERSION_NUMBER(tls_record.cc:127))'),
+          AnalysisErrorKind.network,
+          reason: host);
+    }
   });
 
   test('empty / null is none, not unknown', () {

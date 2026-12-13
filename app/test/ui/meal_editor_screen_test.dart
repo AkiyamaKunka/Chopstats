@@ -11,13 +11,19 @@ import 'package:calorie_tracker/core/restaurant_assist_logic.dart'
     show
         AssistDecision,
         AssistReason,
+        AssistStatus,
         acceptAssistSuggestion,
         recordAssistDecision;
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart'
     show LookupRecipient, LookupSupport;
 import 'package:calorie_tracker/services/assist/meal_assist.dart'
-    show AssistRun, AssistSkip, AssistUserAction;
+    show
+        AssistActionResult,
+        AssistActionStatus,
+        AssistRun,
+        AssistSkip,
+        AssistUserAction;
 import 'package:calorie_tracker/services/usual/usual_foods.dart'
     show UsualChoices, UsualFoods, UsualOffer;
 import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
@@ -2198,6 +2204,107 @@ void main() {
         const AssistRun(AssistSkip.dailyCap),
         "Today's restaurant lookups are used up. Try again tomorrow.",
       );
+    });
+
+    // Hunt r2assist-1: Use published numbers was offered where accepting
+    // writes nothing (a published range alone, a leftover deduction
+    // since), and the tap did nothing and said nothing.
+    testWidgets('a suggestion accepting cannot write: no Use published '
+        'numbers, so no confirm; a range says why, and so does a leftover '
+        'since', (tester) async {
+      for (final a in [suggestedBigMacRange(), suggestedBigMacMealRange()]) {
+        final (dao, assist) = await open(tester, a);
+        final reason = '${(a['assist'] as Map)['reason']}';
+        expect(find.byKey(const Key('assistSourceCard')), findsOneWidget);
+        expect(
+          find.byKey(const Key('assistUsePublished')),
+          findsNothing,
+          reason: reason,
+        );
+        expect(
+          find.text(
+            'Published as a range, not one number, so there is nothing to '
+            'use as is. You can type the calories yourself.',
+          ),
+          findsOneWidget,
+          reason: reason,
+        );
+        expect(find.byKey(const Key('assistWrongRestaurant')), findsOneWidget);
+        expect(find.byKey(const Key('assistAcceptConfirm')), findsNothing);
+        expect(assist.acts, isEmpty);
+        expect(dao.rawOf(dao.meals.first), dao.rawOf(assistMeal(a)));
+      }
+
+      // A leftover deduction since: why, and none of Look up (the editor
+      // could look up this meal, but the answer can only be has_leftover,
+      // written over the suggestion; review of r2assist-1). Not from a
+      // restaurant still turns the suggestion down, and sends nothing.
+      final (dao, assist) = await open(tester, suggestedBigMacThenLeftover());
+      expect(find.byKey(const Key('assistUsePublished')), findsNothing);
+      expect(
+        find.text(
+          'Leftovers were deducted from this meal — the published number is '
+          "one whole serving, so it can't be used here.",
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('assistStale')), findsNothing);
+      expect(find.byKey(const Key('assistLookUp')), findsNothing);
+      expect(find.byKey(const Key('assistWrongRestaurant')), findsOneWidget);
+      expect(assist.acts, isEmpty);
+      await tester.tap(find.byKey(const Key('assistNotRestaurant')));
+      await tester.pumpAndSettle();
+      expect(assist.acts.single.action, AssistUserAction.notFromRestaurant);
+      final block = dao.meals.first.analysis['assist'] as Map;
+      expect(block['status'], AssistStatus.declined);
+      expect(dao.meals.first.analysis['total_calories'], 700);
+      expect(dao.meals.first.analysis['leftover'], isA<Map>());
+      expect(assist.lookups, isEmpty);
+    });
+
+    testWidgets('Use published numbers that writes nothing says so, and the '
+        'form shows the meal as stored', (tester) async {
+      const says =
+          "These published numbers can't be used on this meal, so nothing "
+          'was changed.';
+      // The answer wrote nothing (a write that failed, say): the meal
+      // stands as it was, and the button with it.
+      var (dao, assist) = await open(
+        tester,
+        suggestedBigMac(),
+        setUp: (a) =>
+            a.onAct = (_, _) async =>
+                const AssistActionResult(AssistActionStatus.nothing),
+      );
+      final stored = dao.rawOf(dao.meals.first);
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      expect(assist.acts.single.action, AssistUserAction.acceptSuggestion);
+      expect(find.byKey(const Key('assistAcceptNothingSnack')), findsOneWidget);
+      expect(find.text(says), findsOneWidget);
+      expect(dao.rawOf(dao.meals.first), stored);
+      expect(fieldText(tester, 'editorCalories'), '540');
+      expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
+
+      // By the time it answered, the meal had changed (a Leftovers
+      // deduction landed, say): the form shows the newer meal.
+      (dao, assist) = await open(
+        tester,
+        suggestedBigMac(),
+        setUp: (a) => a.onAct = (id, _) async {
+          a.dao.meals[0] = assistMeal(
+            editedFirstItem(suggestedBigMac(), 700)..['total_calories'] = 700,
+            id: id,
+          );
+          return const AssistActionResult(AssistActionStatus.nothing);
+        },
+      );
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      expect(find.text(says), findsOneWidget);
+      expect(fieldText(tester, 'editorCalories'), '700');
+      expect(find.byKey(const Key('assistUsePublished')), findsNothing);
+      expect(find.byKey(const Key('assistStale')), findsOneWidget);
     });
   });
 }
