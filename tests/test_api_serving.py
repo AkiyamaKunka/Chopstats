@@ -257,37 +257,100 @@ def test_serve_api_serves_what_make_api_server_builds(monkeypatch):
 # nothing stopped every other client, the phone's meal posts and the
 # health check included.
 
-def test_the_relay_answers_its_health_check_while_a_connection_idles(
-        monkeypatch):
-    assert isinstance(meal_relay.MealHandler.timeout, (int, float))
-    assert 0 < meal_relay.MealHandler.timeout <= 60
-    monkeypatch.setattr(meal_relay.MealHandler, "timeout", 1)
+@contextlib.contextmanager
+def _relay_server():
     server = meal_relay.make_server("127.0.0.1", 0)
-    port = server.server_address[1]
     serving = threading.Thread(
         target=lambda: server.serve_forever(poll_interval=0.05), daemon=True)
     serving.start()
-    idle = socket.create_connection(("127.0.0.1", port), timeout=10)
     try:
-        idle.sendall(b"GET / HTTP/1.1\r\n")  # never finished, no key
-        time.sleep(0.2)
-        probe = socket.create_connection(("127.0.0.1", port), timeout=5)
-        try:
-            probe.sendall(b"GET / HTTP/1.0\r\n\r\n")
-            answer = b""
-            while chunk := probe.recv(4096):
-                answer += chunk
-        finally:
-            probe.close()
-        assert answer.startswith(b"HTTP/"), answer[:80]
-        assert b'"status": "ok"' in answer
-        # And the idle connection itself is dropped after the timeout.
-        assert _dropped_by(idle, time.monotonic() + 1 + 3)
+        yield server
     finally:
-        idle.close()
         server.shutdown()
         server.server_close()
         serving.join(5)
+
+
+def _relay_health(port, wait_s):
+    """The relay's health check, answered within [wait_s] seconds."""
+    probe = socket.create_connection(("127.0.0.1", port), timeout=wait_s)
+    try:
+        probe.sendall(b"GET / HTTP/1.0\r\n\r\n")
+        answer = b""
+        while chunk := probe.recv(4096):
+            answer += chunk
+        return answer
+    finally:
+        probe.close()
+
+
+def test_the_relay_answers_its_health_check_while_a_connection_idles(
+        monkeypatch):
+    """Answered at once, not after the idle connection's timeout: a
+    single-threaded server would make the probe wait the 5 s out."""
+    assert isinstance(meal_relay.MealHandler.timeout, (int, float))
+    assert 0 < meal_relay.MealHandler.timeout <= 60
+    monkeypatch.setattr(meal_relay.MealHandler, "timeout", 5)
+    with _relay_server() as server:
+        port = server.server_address[1]
+        idle = socket.create_connection(("127.0.0.1", port), timeout=10)
+        try:
+            idle.sendall(b"GET / HTTP/1.1\r\n")  # never finished, no key
+            time.sleep(0.2)
+            started = time.monotonic()
+            answer = _relay_health(port, wait_s=1)
+            assert time.monotonic() - started < 1
+            assert answer.startswith(b"HTTP/"), answer[:80]
+            assert b'"status": "ok"' in answer
+            assert _still_open(idle)
+        finally:
+            idle.close()
+
+
+def test_the_relay_drops_an_idle_connection_after_its_timeout(monkeypatch):
+    monkeypatch.setattr(meal_relay.MealHandler, "timeout", 1)
+    with _relay_server() as server:
+        idle = socket.create_connection(
+            ("127.0.0.1", server.server_address[1]), timeout=10)
+        try:
+            idle.sendall(b"GET / HTTP/1.1\r\n")
+            assert _dropped_by(idle, time.monotonic() + 1 + 3)
+        finally:
+            idle.close()
+
+
+def test_the_relay_gives_every_slot_back(monkeypatch):
+    """More requests one after another than the cap: a slot that never
+    came back would close every connection from the fourth on."""
+    monkeypatch.setattr(meal_relay, "MAX_CONNECTIONS", 3)
+    with _relay_server() as server:
+        for _ in range(8):
+            answer = _relay_health(server.server_address[1], wait_s=5)
+            assert b'"status": "ok"' in answer, answer[:80]
+
+
+def test_the_api_gives_every_slot_back(client, monkeypatch):
+    with _api_server(client, monkeypatch, timeout_s=5,
+                     max_connections=2) as server:
+        for _ in range(6):
+            answer = _post(server.port, "/api/auth_check", {},
+                           headers=[("X-API-Key", KEY)])
+            assert answer.startswith(b"HTTP/1.1 200"), answer[:120]
+
+
+def test_the_cap_refuses_a_server_without_a_thread_per_connection():
+    """Without ThreadingMixIn no handler thread ends, so no slot would
+    ever come back: refused when the server is built."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from utils import ConnectionCapMixIn
+
+    class _OneAtATime(ConnectionCapMixIn, HTTPServer):
+        pass
+
+    with pytest.raises(TypeError):
+        _OneAtATime(("127.0.0.1", 0), BaseHTTPRequestHandler,
+                    max_connections=4)
 
 
 def test_the_relay_main_serves_through_its_factory(monkeypatch):

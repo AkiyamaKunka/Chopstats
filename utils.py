@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import re
+import socketserver
 import threading
 from typing import List, Optional
 
@@ -155,6 +156,13 @@ class ConnectionCapMixIn:
     """
 
     def __init__(self, *args, max_connections: int, **kwargs):
+        if not isinstance(self, socketserver.ThreadingMixIn):
+            # A slot comes back when its connection's thread ends: with no
+            # thread per connection none would, and after [max_connections]
+            # requests every connection would be closed unanswered.
+            raise TypeError(
+                f"{type(self).__name__}: ConnectionCapMixIn needs a "
+                "socketserver.ThreadingMixIn server")
         self._connection_slots = threading.BoundedSemaphore(max_connections)
         super().__init__(*args, **kwargs)
 
