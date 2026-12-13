@@ -34,6 +34,30 @@ esac
 # From 1.7.0 the app refuses a setup link whose server is not https://
 # (app/lib/core/server_transport.dart): such a link would set up nothing.
 [[ "$SERVER_URL" == https://* ]] || { echo "SERVER_URL in $ENV_FILE must start with https:// — Chopstats refuses plain-http servers (docs/SERVER_TLS.md sets up https)" >&2; exit 1; }
+# The app refuses a link whose port no socket can use, or whose key holds
+# anything but printable ASCII or is not 8 to 256 characters long
+# (app/lib/core/setup_link.dart), and the phone can only say "not valid".
+# Refused here instead, where the line can be named; the key is never echoed.
+HOSTPORT="${SERVER_URL#https://}"; HOSTPORT="${HOSTPORT%%/*}"
+case "$HOSTPORT" in
+  \[*\]:*) PORT="${HOSTPORT##*\]:}" ;;
+  \[*\]) PORT="" ;;
+  *:*) PORT="${HOSTPORT##*:}" ;;
+  *) PORT="" ;;
+esac
+if [[ -n "$PORT" ]]; then
+  DIGITS="${PORT#"${PORT%%[!0]*}"}"   # leading zeros dropped, as the app reads them
+  if [[ "$PORT" == *[!0-9]* || ${#DIGITS} -gt 5 ]] \
+      || (( 10#${DIGITS:-0} < 1 || 10#${DIGITS:-0} > 65535 )); then
+    echo "SERVER_URL in $ENV_FILE has the port :$PORT — a port must be a number from 1 to 65535, or left out for https's own" >&2; exit 1
+  fi
+fi
+# Anything left after deleting printable ASCII (bytewise, LC_ALL=C); the x
+# keeps a trailing newline from being dropped by the substitution.
+KEY_REST="$(printf '%s' "$UPLOAD_KEY" | LC_ALL=C tr -d '!-~'; echo x)"
+if [[ "$KEY_REST" != x || ${#UPLOAD_KEY} -lt 8 || ${#UPLOAD_KEY} -gt 256 ]]; then
+  echo "UPLOAD_KEY in $ENV_FILE must be 8 to 256 printable ASCII characters with no spaces — copy the server's ANDROID_API_KEY again" >&2; exit 1
+fi
 
 urlenc() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"; }
 LINK="bitewise://setup?server=$(urlenc "$SERVER_URL")&key=$(urlenc "$UPLOAD_KEY")&backend=$(urlenc "$BACKEND")"
