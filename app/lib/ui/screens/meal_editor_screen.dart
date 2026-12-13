@@ -75,10 +75,16 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/coerce.dart'
-    show addCalendarDays, finiteAnalysis, isFoodTruthy, normalizeImageHash;
+    show
+        addCalendarDays,
+        finiteAnalysis,
+        isFoodTruthy,
+        normalizeImageHash,
+        safeNumber;
 import '../../core/contracts.dart';
 import '../../core/meal_correction.dart';
 import '../../core/near_copy.dart' show NearCopyPhoto;
@@ -88,6 +94,7 @@ import '../../services/assist/meal_assist.dart'
     show
         AssistActionResult,
         AssistActionStatus,
+        AssistAppliedNotice,
         AssistRun,
         AssistSkip,
         AssistUserAction,
@@ -110,6 +117,7 @@ import '../unit_text.dart';
 import '../meal_edit_logic.dart';
 import '../meal_in_use.dart';
 import '../meal_link_logic.dart';
+import '../outcome_text.dart' show assistAppliedSnackbar;
 import '../photo_pipeline.dart' show unannouncedOutcome;
 import '../provider_names.dart' show providerDisplayLabel;
 import '../restaurant_assist_controls.dart';
@@ -1473,6 +1481,43 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         SnackBar(key: key, content: unitText(context.l10n, text)));
   }
 
+  /// Says [text] to a screen reader only: what the page shows already,
+  /// where a sighted user sees it change in place.
+  void _announce(String text) {
+    if (!mounted) return;
+    SemanticsService.sendAnnouncement(
+        View.of(context), text, Directionality.of(context));
+  }
+
+  /// What a manual lookup wrote, as its card now shows it (C35): applied,
+  /// the chain and the meal's total before and after, as the automatic
+  /// lookup's snackbar says it; a suggestion, the card's first two lines;
+  /// nothing published, its line. [before] and [after] are the meal's
+  /// analysis either side of the write.
+  String? _lookupWroteLine(
+      Map<String, dynamic> before, Map<String, dynamic> after, int mealId) {
+    final l = context.l10n;
+    final view = AssistView.of(after);
+    final chainKey = view.chainKey;
+    return switch (view.kind) {
+      AssistViewKind.applied when chainKey != null => assistAppliedSnackbar(
+          l,
+          AssistAppliedNotice(
+            mealId: mealId,
+            chainKey: chainKey,
+            brandName: view.brandName,
+            oldKcal: safeNumber(before['total_calories']).round(),
+            newKcal: safeNumber(after['total_calories']).round(),
+            // Only its words are used: nothing here offers an Undo.
+            undo: () async => false,
+          )),
+      AssistViewKind.suggested => '${view.brandLabel(l)}\n'
+          '${l.assistCardSuggested}',
+      AssistViewKind.contextOnly => l.assistContextOnly,
+      _ => null,
+    };
+  }
+
   /// Re-reads the row behind the form after an assist write: an untouched
   /// form shows the newer meal; typing over an older copy becomes the
   /// save's conflict ([_confirmBasis]).
@@ -1788,6 +1833,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // keyboard back up when the lookup ends.
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _lookingUp = true);
+    // Look up gives way to 'Looking up…', which no screen reader was told.
+    _announce(l.assistLookingUp);
     var run = const AssistRun(AssistSkip.error);
     try {
       final tries = kAssistPollWindow.inMicroseconds ~/
@@ -1827,6 +1874,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         final on = run.decision?.fetchedOn ??
             AssistView.of((_meal ?? meal).analysis).fetchedOn;
         _say(l.assistFoundSaved(on), key: const Key('assistFoundSavedSnack'));
+      } else if (_lookupWroteLine(before, (_meal ?? meal).analysis, meal.id)
+          case final line?) {
+        // The card and the numbers change in place, which a screen reader
+        // was never told: the Calories field went 540 → 590 unsaid.
+        _announce(line);
       }
       return;
     }

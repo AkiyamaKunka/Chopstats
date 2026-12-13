@@ -1376,6 +1376,58 @@ void main() {
       expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
     });
 
+    // A manual lookup was silent to a screen reader: the Look up button
+    // went, 'Looking up…' was not announced, and a write that changed the
+    // Calories field (540 → 590) said nothing; failures and a saved answer
+    // speak through their snackbars (C35). The screen reader hears both;
+    // on screen nothing changes (the card says it), so no snackbar.
+    for (final (what, analysis, said) in [
+      (
+        'applied',
+        appliedBigMac,
+        "Used McDonald's published numbers: 540 → 590 kcal",
+      ),
+      (
+        'a suggestion',
+        suggestedBigMac,
+        "McDonald's\nSuggestion: your AI's numbers are unchanged",
+      ),
+    ]) {
+      testWidgets('Look up, $what: a screen reader hears it start and what it '
+          'wrote (C35)', (tester) async {
+        final semantics = tester.ensureSemantics();
+        late FakeDao store;
+        await open(
+          tester,
+          bigMacAnalysis(),
+          setUp: (a) {
+            store = a.dao as FakeDao;
+            a.onLookup = (id, _, _) async {
+              final m = store.meals.first;
+              await store.updateMealAnalysisIfUnchanged(
+                id,
+                expectedRaw: store.rawOf(m),
+                analysis: analysis(),
+              );
+              return const AssistRun(AssistSkip.applied, wrote: true);
+            };
+          },
+        );
+        tester.takeAnnouncements();
+        await tester.tap(find.byKey(const Key('assistLookUp')));
+        await tester.pumpAndSettle();
+        expect(tester.takeAnnouncements().map((a) => a.message), [
+          'Looking up restaurant nutrition…',
+          said,
+        ]);
+        expect(store.meals.first.analysis, analysis(),
+            reason: 'the lookup wrote');
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'the card says it on screen');
+        semantics.dispose();
+      });
+    }
+
     testWidgets('Look up: the app leaving the foreground stops the polling '
         '(the sweep collects the job later)', (tester) async {
       final (_, assist) = await open(
