@@ -59,6 +59,12 @@ Future<Object?> _askDiscardChanges(BuildContext context) => showDialog<Object?>(
 /// when the write's own pop ran, and that pop took the route below it
 /// (from Today, the tabs: a black screen; h1213 r3life-1).
 ///
+/// A held pop is one the shell cannot go past at once, so while a clean
+/// screen's write runs a meal reveal waits, and an open 'View' to a
+/// logged meal is taken away as it is while the user types or a dirty
+/// screen is open (meal_reveal.dart: offered only while the shell could
+/// go there at once).
+///
 /// If the screen pops itself while the question is open anyway (an
 /// asynchronous path that is not [busy]), that pop closes the question
 /// instead: the guard hands its result on, so the screen still closes
