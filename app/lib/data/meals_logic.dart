@@ -191,10 +191,13 @@ Map<String, dynamic> buildExportEnvelope(
     };
 
 /// The export format the importer accepts. Bump-tolerant on purpose: a
-/// file from a NEWER app version still imports (unknown tables are
-/// skipped, unknown columns left out of each row: [importableRow]),
-/// because refusing outright would strand a user moving between devices
-/// mid-upgrade.
+/// file from a NEWER app version still imports, because refusing outright
+/// would strand a user moving between devices mid-upgrade. Tables this
+/// version does not know are skipped, and so is a row that carries a
+/// column this version lacks: SQLite refuses it whole (APP_PORT_SPEC.md,
+/// Data IMPORT). Leaving such a column out instead is decided with the
+/// release that first adds a column to an export table: a column an
+/// older app drops can change what the row means.
 const String kExportFormat = 'calorie_tracker_export';
 
 /// 2 since 1.7.0 (iCloud Backup): a backup file adds a `backup` header
@@ -203,17 +206,14 @@ const String kExportFormat = 'calorie_tracker_export';
 /// it: any version from 1 up, and only the tables it knows are read.
 const int kExportVersion = 2;
 
-/// One row of an import file ([row], its own `id` already removed) as
-/// this schema stores it, or null when the row does not fit and is
-/// skipped. [columns] is the table's PRAGMA table_info: each column's name
-/// in lower case → its declared type. SQLite matches column names without
-/// regard to case, so a key keeps its own spelling.
+/// One row of an import file ([row], its own `id` already removed) with
+/// its values as this schema stores them, or null when a value does not
+/// fit and the row is skipped. [columns] is the table's PRAGMA
+/// table_info: each column's name in lower case → its declared type
+/// (SQLite matches column names without regard to case). A key with no
+/// column here stays as it is, and SQLite refuses the row at the insert,
+/// as before (kExportFormat).
 ///
-/// - A file from a newer app version carries the columns that version
-///   added, and SQLite refused the whole row for the one name it did not
-///   know: such a file imported nothing (2026-12-12). Those columns are
-///   left out. A row then without a column it needs is still refused at
-///   the insert (NOT NULL) and counted as skipped.
 /// - A column of a number type (INTEGER, REAL, BOOLEAN) takes null, a
 ///   number, true or false (1 or 0, as sqflite binds them on the phone),
 ///   or text that reads as a number, written as that number. Other text
@@ -227,9 +227,8 @@ Map<String, Object?>? importableRow(
   final kept = <String, Object?>{};
   for (final MapEntry(:key, :value) in row.entries) {
     final type = columns[key.toLowerCase()];
-    if (type == null) continue;
     var v = value;
-    if (v != null && _numericAffinity(type)) {
+    if (type != null && v != null && _numericAffinity(type)) {
       v = switch (v) {
         final bool b => b ? 1 : 0,
         final num n => n,

@@ -829,55 +829,26 @@ void main() {
           reason: 'a user mid-upgrade must not be stranded');
     });
 
-    test('a newer version\'s file with one more COLUMN in every table still '
-        'brings every row, and only once', () async {
-      // exportJson is SELECT * per table, so the release that adds a column
-      // exports it in every row of that table. SQLite refused the whole row
-      // for the one name it did not know: such a file imported no meal at
-      // all, and the summary read as "already here".
+    test('a row that carries a COLUMN this version lacks is skipped whole',
+        () async {
+      // The documented rule (APP_PORT_SPEC.md, Data IMPORT; kExportFormat).
+      // Leaving the column out instead would import a newer version's row
+      // without whatever that column means (a soft-delete flag would bring
+      // a deleted meal back), so that is decided with the release that
+      // first adds a column to an export table (2026-12-12).
       await seed(daoA, date: '2026-07-28', cal: 410);
       await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
-      await daoA.saveBodyWeight('2026-07-29', 72.4);
-      await daoA.saveBodyMeasurements('2026-07-29', waistCm: 80);
-      await daoA.saveActivity('2026-07-29', activeCalories: 300);
-      await dbA.insert('workouts', {
-        'chat_id': localChatId,
-        'date': '2026-07-29',
-        'duration_min': 45,
-        'logged_at': '2026-07-29T07:00:00',
-      });
-      await dbA.insert('fitness_profile',
-          {'chat_id': localChatId, 'target_calories': 2100});
       final envelope =
           jsonDecode(await daoA.exportJson()) as Map<String, dynamic>;
       envelope['version'] = kExportVersion + 1;
-      for (final rows in (envelope['tables'] as Map).values) {
-        for (final row in rows as List) {
-          (row as Map)['added_later'] = '2026-08-01T09:00:00.000';
-        }
+      for (final row in (envelope['tables'] as Map)['meals'] as List) {
+        (row as Map)['added_later'] = 1;
       }
-      final file = jsonEncode(envelope);
-
-      final summary = await daoB.importJson(file);
-      expect(summary.added, {
-        'meals': 2,
-        'photo_ingestions': 1,
-        'body_weight': 1,
-        'body_measurements': 1,
-        'workouts': 1,
-        'activities': 1,
-        'fitness_profile': 1,
-      });
-      expect(summary.totalSkipped, 0);
-      expect(
-          (await daoB.mealsBetween('2026-07-01', '2026-07-31'))
-              .map((m) => m.analysis['total_calories']),
-          [410, 610]);
-      expect(await daoB.listBodyWeights('2026-07-01', '2026-07-31'),
-          hasLength(1));
-
-      final again = await daoB.importJson(file);
-      expect(again.totalAdded, 0, reason: 'the identity rules still match');
+      final summary = await daoB.importJson(jsonEncode(envelope));
+      expect(summary.added['meals'], 0);
+      expect(summary.skipped['meals'], 2);
+      expect(summary.added['photo_ingestions'], 1,
+          reason: 'the other tables still import');
     });
 
     test('a row with junk columns is skipped, not fatal', () async {

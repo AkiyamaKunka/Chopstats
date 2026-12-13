@@ -327,12 +327,14 @@ void main() {
       'note': 'TEXT',
     };
 
-    test('a column this schema lacks is dropped; a known one stays, '
-        'whatever the case of its name', () {
+    test('a key with no column here stays as it is, for SQLite to refuse '
+        'the row; a known one is matched whatever its case', () {
       expect(
           importableRow(
               {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'}, columns),
-          {'chat_id': 1, 'Date': '2026-07-30'});
+          {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'});
+      expect(importableRow({'WEIGHT_KG': '72.4'}, columns),
+          {'WEIGHT_KG': 72.4});
     });
 
     test('a number column takes null, a number, true or false as 1 or 0, '
@@ -377,24 +379,17 @@ void main() {
       }
     });
 
-    test('a number that is not finite refuses the row, unless its column '
-        'is left out anyway', () {
+    test('a number that is not finite refuses the row, in any column', () {
       for (final bad in [
         double.infinity,
         double.negativeInfinity,
         double.nan,
       ]) {
-        expect(importableRow({'chat_id': 1, 'weight_kg': bad}, columns),
-            isNull,
-            reason: '$bad');
+        for (final column in ['weight_kg', 'note']) {
+          expect(importableRow({'chat_id': 1, column: bad}, columns), isNull,
+              reason: '$column: $bad');
+        }
       }
-      expect(
-          importableRow({
-            'chat_id': 1,
-            'weight_kg': 72.4,
-            'added_later': double.infinity,
-          }, columns),
-          {'chat_id': 1, 'weight_kg': 72.4});
     });
   });
 

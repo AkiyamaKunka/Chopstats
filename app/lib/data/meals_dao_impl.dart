@@ -1175,9 +1175,8 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           copy.remove('id');
           if (table == 'photo_ingestions') copy['meal_id'] = null;
           try {
-            // Only the columns this schema has, and only values its
-            // readers and the export can take (importableRow); a row that
-            // does not fit is skipped.
+            // Only values this schema's readers and the export can take
+            // (importableRow); a row that does not fit is skipped.
             final row = importableRow(copy, columns);
             if (row == null) {
               s++;
