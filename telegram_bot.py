@@ -90,6 +90,7 @@ from utils import (
     parse_ai_json,
     parse_boolish,
     push_wechat,
+    report_number,
     safe_food_items,
     safe_number,
     telegram_message_chunks,
@@ -3067,10 +3068,13 @@ def format_daily_totals(chat_id: int) -> str:
     total_p = sum(max(0, safe_number(m["analysis"].get("total_protein_g"))) for m in meals)
     total_c = sum(max(0, safe_number(m["analysis"].get("total_carbs_g"))) for m in meals)
     total_f = sum(max(0, safe_number(m["analysis"].get("total_fat_g"))) for m in meals)
+    # report_number: a sum printed its binary noise, 'C: 0.30000000000000004g'
+    # (h1213 review of r4math-1/2).
     lines = [
         f"📋 <b>Today's Total ({len(meals)} meals):</b>",
-        f"🔥 {total_cal:,} kcal",
-        f"🥩 P: {total_p}g | 🍞 C: {total_c}g | 🧈 F: {total_f}g",
+        f"🔥 {report_number(total_cal):,} kcal",
+        f"🥩 P: {report_number(total_p)}g | 🍞 C: {report_number(total_c)}g"
+        f" | 🧈 F: {report_number(total_f)}g",
     ]
     return "\n".join(lines)
 
@@ -4007,12 +4011,14 @@ def format_today_summary(chat_id: int) -> str:
     total_c = sum(safe_number(m["analysis"].get("total_carbs_g")) for m in meals)
     total_f = sum(safe_number(m["analysis"].get("total_fat_g")) for m in meals)
 
+    # report_number: a sum of one-decimal values printed its binary noise,
+    # 'Carbs: 0.30000000000000004g' (h1213 review of r4math-1/2).
     lines = [
         "📋 <b>Today's Summary</b>\n",
-        f"🔥 <b>{total_cal:,} kcal</b>",
-        f"🥩 Protein: {total_p}g",
-        f"🍞 Carbs: {total_c}g",
-        f"🧈 Fat: {total_f}g",
+        f"🔥 <b>{report_number(total_cal):,} kcal</b>",
+        f"🥩 Protein: {report_number(total_p)}g",
+        f"🍞 Carbs: {report_number(total_c)}g",
+        f"🧈 Fat: {report_number(total_f)}g",
         f"📸 Meals: {len(meals)}",
     ]
 
@@ -4044,9 +4050,9 @@ def format_today_summary(chat_id: int) -> str:
         lines.append("")
         lines.append(f"📊 Typical day: ~{typical:,} kcal")
         if total_cal <= typical:
-            lines.append(f"⏳ ~{typical - total_cal:,} kcal headroom vs typical")
+            lines.append(f"⏳ ~{report_number(typical - total_cal):,} kcal headroom vs typical")
         else:
-            lines.append(f"📈 ~{total_cal - typical:,} kcal above typical")
+            lines.append(f"📈 ~{report_number(total_cal - typical):,} kcal above typical")
 
     return "\n".join(lines)
 
@@ -4076,7 +4082,8 @@ def format_meals_list(chat_id: int) -> str:
         lines.append(f"   ~{cal} kcal | P:{p}g C:{c}g F:{f}g")
 
     lines.append("\n━━━━━━━━━━━━━━━━━━")
-    lines.append(f"🔥 <b>Total: ~{total_cal:,} kcal</b> ({len(meals)} meals)")
+    # report_number: a day's sum printed its binary noise (h1213).
+    lines.append(f"🔥 <b>Total: ~{report_number(total_cal):,} kcal</b> ({len(meals)} meals)")
     return "\n".join(lines)
 
 
@@ -4100,7 +4107,8 @@ def format_history(chat_id: int, days: int = 7) -> str:
                 friendly_date = "Today"
         except ValueError:
             friendly_date = _html(d)
-        lines.append(f"• {friendly_date}: <b>~{daily_cals[d]} kcal</b>")
+        # report_number: a day's sum printed its binary noise (h1213).
+        lines.append(f"• {friendly_date}: <b>~{report_number(daily_cals[d])} kcal</b>")
         
     avg = sum(daily_cals.values()) / len(daily_cals)
     lines.append(f"\n📊 <b>Average:</b> ~{int(avg)} kcal / day")
@@ -4179,7 +4187,18 @@ def _nl_correction(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
     new_cal = safe_number(new_analysis.get("total_calories"), 0)
     old_desc = old_analysis.get("meal_description", "Unknown")
     new_desc = new_analysis.get("meal_description", old_desc)
-    diff = new_cal - old_cal
+    # The change to 0.1 kcal, a whole one bare: a total with a decimal
+    # printed the raw float difference, '(-32.39999999999998)' (h1213
+    # r4math-2). The magnitude is rounded and the sign put back, as the
+    # app's executor does (its round half to even matches only that way).
+    # The old and new totals read the same way, so a whole float total is
+    # '550', not '550.0', next to a bare change (h1213 review of r4math-2).
+    def tenth(x):
+        mag = round(abs(x), 1)
+        v = -mag if x < 0 else mag
+        return int(v) if isinstance(v, float) and v.is_integer() else v
+
+    diff = tenth(new_cal - old_cal)
     diff_str = f"+{diff}" if diff > 0 else str(diff)
 
     # Update by the DB id from the snapshot Gemini indexed, so a meal
@@ -4190,7 +4209,7 @@ def _nl_correction(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
         f"✏️ <b>Corrected meal {meal_index + 1}!</b>",
         "",
         f"<b>{_html(old_desc)}</b> → <b>{_html(new_desc)}</b>",
-        f"🔥 {_html(old_cal)} kcal → {_html(new_cal)} kcal ({_html(diff_str)})",
+        f"🔥 {_html(tenth(old_cal))} kcal → {_html(tenth(new_cal))} kcal ({_html(diff_str)})",
     ]
     if reason:
         reply_lines.append(f"\n💬 {_html(reason)}")

@@ -2,6 +2,7 @@
 // prints as a whole number. Use, a re-log and an applied lookup round the
 // totals to 0.1 g, and a model reply can say 12.0 too; the card showed
 // "12.0g" beside "9g" (seen in the simulator, 2026-11-09).
+import 'package:calorie_tracker/core/contracts.dart' show Meal;
 import 'package:calorie_tracker/ui/format.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -34,6 +35,38 @@ void main() {
     expect(formatOneDecimal(179.8933), '179.9');
     expect(formatOneDecimal(-3.5), '-3.5');
     expect(formatOneDecimal(1e6), '1000000');
+  });
+
+  // A whole number that arithmetic left a binary hair off is whole: 150 lb
+  // stored as kg reads back as 149.99999999999997 lb, 13 in as
+  // 13.000000000000002 in, and three cards' 23.7 + 69.4 + 14.9 g add up to
+  // 108.00000000000001 g. Each printed 'N.0' (150.0 lb on the Body tab)
+  // beside a bare '151' (h1213 r4math-1). Only that noise counts: a value
+  // genuinely off a whole number is the open decision pinned below.
+  test('formatOneDecimal: binary noise around a whole number prints bare',
+      () {
+    expect(formatOneDecimal(149.99999999999997), '150');
+    expect(formatOneDecimal(13.000000000000002), '13');
+    expect(formatOneDecimal(108.00000000000001), '108');
+    expect(formatOneDecimal(-1e-12), '0');
+    expect(formatOneDecimal(-2.9999999999999996), '-3');
+  });
+
+  test('formatOneDecimal: a day\'s summed one-decimal grams print bare', () {
+    Meal m(int id, num protein) => Meal(
+        id: id,
+        date: '2026-12-13',
+        time: '12:00 PM',
+        timestamp: '',
+        source: 'test',
+        analysis: {
+          'is_food': true,
+          'total_calories': 500,
+          'total_protein_g': protein,
+        });
+    // Day detail's total card legend: '${formatOneDecimal(grams)} g'.
+    final totals = todayTotals([m(1, 23.7), m(2, 69.4), m(3, 14.9)]);
+    expect(formatOneDecimal(totals.protein), '108');
   });
 
   // OPEN OWNER DECISION (review 171, 2026-11-13). Wholeness is checked on

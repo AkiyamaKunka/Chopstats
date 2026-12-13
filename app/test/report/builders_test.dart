@@ -104,6 +104,20 @@ void main() {
   });
 
   group('coercion helpers (spec §3.5)', () {
+    test('reportNumber drops only float noise (utils.report_number twin)', () {
+      // The same values as test_report_number_drops_only_float_noise.
+      expect('${reportNumber(23.7 + 69.4 + 14.9)}', '108.0');
+      expect('${reportNumber(0.1 + 0.2)}', '0.3');
+      expect('${reportNumber(600.3 - 480)}', '120.3');
+      expect('${reportNumber(12.25)}', '12.25');
+      expect('${reportNumber(550.0)}', '550.0');
+      // A noise-sized negative is zero, never '-0.0'.
+      expect('${reportNumber(479.99999999999994 - 480)}', '0.0');
+      expect(reportNumber(550), isA<int>());
+      expect(reportNumber(550), 550);
+      expect(reportNumber(-12), -12);
+    });
+
     test('isFoodTruthy reproduces Python truthiness across JSON shapes', () {
       expect(isFoodTruthy(true), isTrue);
       expect(isFoodTruthy(1), isTrue);
@@ -206,6 +220,40 @@ void main() {
   });
 
   group('todaySummary (spec §5.1/§5.2)', () {
+    test('totals and the typical-day gap carry no float noise', () async {
+      // Summed one-decimal values printed the binary noise of the sum:
+      // 'Protein: 108.00000000000001g' (h1213 review of r4math-1/2). The
+      // same strings as test_today_summary_totals_and_typical_gap_carry_no_
+      // float_noise; a sum's own decimals stay as stored (12.25).
+      dao.meals.addAll([
+        meal(
+            date: '2026-07-17',
+            analysis: food(300.1, p: 23.7, c: 0.1, f: 12.25)),
+        meal(date: '2026-07-17', analysis: food(200.2, p: 69.4, c: 0.2)),
+        meal(date: '2026-07-17', analysis: food(100, p: 14.9)),
+        meal(date: '2026-07-16', analysis: food(480)),
+        meal(date: '2026-07-15', analysis: food(480)),
+      ]);
+      final out = await builder.todaySummary();
+      expect(out, contains('🔥 600.3 kcal\n'));
+      expect(out, contains('🥩 Protein: 108.0g\n'));
+      expect(out, contains('🍞 Carbs: 0.3g\n'));
+      expect(out, contains('🧈 Fat: 12.25g\n'));
+      expect(out, contains('📊 Typical day: ~480 kcal'));
+      expect(out, contains('📈 ~120.3 kcal above typical'));
+    });
+
+    test('the headroom line carries no float noise', () async {
+      dao.meals.addAll([
+        meal(date: '2026-07-17', analysis: food(360.3)),
+        meal(date: '2026-07-16', analysis: food(480)),
+        meal(date: '2026-07-15', analysis: food(480)),
+      ]);
+      // 480 - 360.3 is 119.69999999999999 in binary.
+      expect(await builder.todaySummary(),
+          contains('⏳ ~119.7 kcal headroom vs typical'));
+    });
+
     test('empty day', () async {
       expect(await builder.todaySummary(),
           '📋 Today\'s Summary\n\nNo meals logged yet today.');
@@ -325,6 +373,20 @@ void main() {
   });
 
   group('history (spec §5.3)', () {
+    test('a day total carries no float noise', () async {
+      // 612.4 + 300.2 read '~912.5999999999999 kcal' (h1213 review of
+      // r4math-1/2); the same strings as test_history_and_meals_list_day_
+      // totals_carry_no_float_noise.
+      dao.meals.addAll([
+        meal(date: '2026-07-17', analysis: food(612.4)),
+        meal(date: '2026-07-17', analysis: food(300.2)),
+        meal(date: '2026-07-16', analysis: food(12.25)),
+      ]);
+      final out = await builder.history();
+      expect(out, contains('• Today: ~912.6 kcal\n'));
+      expect(out, contains(': ~12.25 kcal\n'));
+    });
+
     test('empty window message uses the requested day count', () async {
       expect(await builder.history(),
           '📅 30-Day History\n\nNo meals logged in the past 30 days.');
@@ -351,6 +413,28 @@ void main() {
   });
 
   group('dailyReport (spec §5.5)', () {
+    test('totals and the delta carry no float noise', () async {
+      // 'Carbs: 0.30000000000000004g', 'Today vs avg: +120.29999999999995
+      // kcal' (h1213 review of r4math-1/2). The same strings as
+      // test_generate_report_totals_and_delta_carry_no_float_noise.
+      dao.meals.addAll([
+        meal(
+            date: '2026-07-17',
+            analysis: food(300.1, p: 23.7, c: 0.1, f: 12.25)),
+        meal(date: '2026-07-17', analysis: food(200.2, p: 69.4, c: 0.2)),
+        meal(date: '2026-07-17', analysis: food(100, p: 14.9)),
+        meal(date: '2026-07-16', analysis: food(480)),
+        meal(date: '2026-07-15', analysis: food(480)),
+      ]);
+      final out = await builder.dailyReport('2026-07-17');
+      expect(out, contains('🔥 Total Calories: ~600.3 kcal\n'));
+      expect(out, contains('🥩 Protein: 108.0g\n'));
+      expect(out, contains('🍞 Carbs: 0.3g\n'));
+      expect(out, contains('🧈 Fat: 12.25g\n'));
+      expect(out, contains('📈 7-day avg: ~480 kcal'));
+      expect(out, contains('    Today vs avg: +120.3 kcal (+25%)'));
+    });
+
     test('no meals: header + empty-day message', () async {
       expect(await builder.dailyReport('2026-07-17'),
           '📊 Daily Calorie Report\n📅 Friday, July 17, 2026\n\nNo meals logged today. 🍽️');
