@@ -1537,22 +1537,14 @@
   "fixApply": "Apply the fix",
   "fixAppliedHeader": "Applied this session",
   "editorSaveConflict": "This meal was just updated — please review.",
-  "editorSaveFailed": "Could not save: {error}",
+  "editorSaveFailed": "Couldn't save this meal. Try again.",
   "@editorSaveFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Edit meal's error card when Save fails (the database refused the write), or when a meal changed meanwhile could not be read again after editorSaveConflict. The form keeps what was typed and Save can be tapped again (the raw error goes to the debug log only, its type)."
   },
   "editorPhotoAlreadyLogged": "This photo was already logged — your numbers were not saved; open that meal from Today to edit it.",
-  "editorDeleteFailed": "Could not delete: {error}",
+  "editorDeleteFailed": "Couldn't delete this meal. Try again.",
   "@editorDeleteFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Edit meal's error card when deleting the meal fails; the editor stays open and Delete can be tapped again (the raw error goes to the debug log only, its type)."
   },
   "editorDeleteTitle": "Delete this meal?",
   "editorDeleteBody": "It will be removed from your history and totals. This cannot be undone.",
@@ -2209,21 +2201,13 @@
       }
     }
   },
-  "importFailed": "Import failed: {error}",
+  "importFailed": "Import failed. Try again.",
   "@importFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Settings › Your Data › Import when the import stops on an error that is not one of the parser's refusals (importErr*): the clipboard could not be read (shown in the import dialog), or a chosen file could not be read or the database refused the rows (a snackbar, after the line for what the files before it imported). Importing again adds nothing twice (the raw error goes to the debug log only, its type)."
   },
-  "exportFailed": "Export failed: {error}",
+  "exportFailed": "Export failed. Try again.",
   "@exportFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Settings › Your Data › Export snackbar when the export file could not be read from the database, written (a full disk) or handed to the share sheet (the raw error goes to the debug log only, its type)."
   },
   "exportShareSubject": "Chopstats data export",
   "importErrNotJson": "That file is not JSON.",

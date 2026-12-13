@@ -1804,18 +1804,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorSaveConflict => '这餐刚刚被更新，请查看。';
 
   @override
-  String editorSaveFailed(String error) {
-    return '保存失败：$error';
-  }
+  String get editorSaveFailed => '没能保存这一餐，请再试一次。';
 
   @override
   String get editorPhotoAlreadyLogged =>
       '这张照片已经记录过了 —— 你填的数字没有保存，可以在今天里打开那一餐修改。';
 
   @override
-  String editorDeleteFailed(String error) {
-    return '删除失败：$error';
-  }
+  String get editorDeleteFailed => '没能删除这一餐，请再试一次。';
 
   @override
   String get editorDeleteTitle => '删除这一餐？';
@@ -2390,14 +2386,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String importFailed(String error) {
-    return '导入失败：$error';
-  }
+  String get importFailed => '导入失败，请再试一次。';
 
   @override
-  String exportFailed(String error) {
-    return '导出失败：$error';
-  }
+  String get exportFailed => '导出失败，请再试一次。';
 
   @override
   String get exportShareSubject => '筷拍数据导出';

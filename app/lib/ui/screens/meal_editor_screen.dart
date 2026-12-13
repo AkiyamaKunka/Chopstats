@@ -1361,10 +1361,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       if (!mounted) return;
       Navigator.of(context).pop(true); // changed
     } catch (e) {
+      // One translated sentence, as Day detail says it (L4). The log gets
+      // the error's type, never its text: sqflite's carries the
+      // statement's arguments, the meal as typed, and debugPrint stays in
+      // release builds.
+      debugPrint('Meal editor: save failed (${e.runtimeType})');
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _errors = [context.l10n.editorSaveFailed('$e')];
+        _errors = [context.l10n.editorSaveFailed];
       });
     }
   }
@@ -1446,8 +1451,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     try {
       snap = await widget.dao.mealSnapshot(_meal!.id);
     } catch (e) {
+      // As a failed save says it ([_save]); the log gets the type only.
+      debugPrint('Meal editor: reading the meal again failed '
+          '(${e.runtimeType})');
       if (!mounted) return;
-      setState(() => _errors = [context.l10n.editorSaveFailed('$e')]);
+      setState(() => _errors = [context.l10n.editorSaveFailed]);
       return;
     }
     if (!mounted) return;
@@ -2795,10 +2803,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
+      // As a failed save says it ([_save]); the log gets the type only.
+      debugPrint('Meal editor: delete failed (${e.runtimeType})');
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _errors = [context.l10n.editorDeleteFailed('$e')];
+        _errors = [context.l10n.editorDeleteFailed];
       });
     }
   }

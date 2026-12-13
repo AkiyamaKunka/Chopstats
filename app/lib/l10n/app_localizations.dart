@@ -3132,11 +3132,11 @@ abstract class AppLocalizations {
   /// **'This meal was just updated — please review.'**
   String get editorSaveConflict;
 
-  /// No description provided for @editorSaveFailed.
+  /// Edit meal's error card when Save fails (the database refused the write), or when a meal changed meanwhile could not be read again after editorSaveConflict. The form keeps what was typed and Save can be tapped again (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Could not save: {error}'**
-  String editorSaveFailed(String error);
+  /// **'Couldn\'t save this meal. Try again.'**
+  String get editorSaveFailed;
 
   /// No description provided for @editorPhotoAlreadyLogged.
   ///
@@ -3144,11 +3144,11 @@ abstract class AppLocalizations {
   /// **'This photo was already logged — your numbers were not saved; open that meal from Today to edit it.'**
   String get editorPhotoAlreadyLogged;
 
-  /// No description provided for @editorDeleteFailed.
+  /// Edit meal's error card when deleting the meal fails; the editor stays open and Delete can be tapped again (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Could not delete: {error}'**
-  String editorDeleteFailed(String error);
+  /// **'Couldn\'t delete this meal. Try again.'**
+  String get editorDeleteFailed;
 
   /// No description provided for @editorDeleteTitle.
   ///
@@ -3966,17 +3966,17 @@ abstract class AppLocalizations {
   /// **'Imported {meals, plural, =1{1 meal} other{{meals} meals}} ({rows, plural, =1{1 row} other{{rows} rows}} total); {kept} already here.'**
   String importDoneKept(int meals, int rows, int kept);
 
-  /// No description provided for @importFailed.
+  /// Settings › Your Data › Import when the import stops on an error that is not one of the parser's refusals (importErr*): the clipboard could not be read (shown in the import dialog), or a chosen file could not be read or the database refused the rows (a snackbar, after the line for what the files before it imported). Importing again adds nothing twice (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Import failed: {error}'**
-  String importFailed(String error);
+  /// **'Import failed. Try again.'**
+  String get importFailed;
 
-  /// No description provided for @exportFailed.
+  /// Settings › Your Data › Export snackbar when the export file could not be read from the database, written (a full disk) or handed to the share sheet (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Export failed: {error}'**
-  String exportFailed(String error);
+  /// **'Export failed. Try again.'**
+  String get exportFailed;
 
   /// No description provided for @exportShareSubject.
   ///
