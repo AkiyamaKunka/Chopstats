@@ -613,7 +613,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     }
     if (choice == 'undoLeftover') {
       final undone = await _undoLeftover(outcome);
-      if (!mounted) return;
+      // Backed out while the undo was written: the editor below would open
+      // over the screen the user went back to, and a meal saved there pops
+      // back to this disposed screen, so Today never reloads for it. As on
+      // a disposed screen, the undo stands and nothing more is shown.
+      if (!mounted || _popped) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(undone
               ? l.outcomeUndoLeftoverDone
