@@ -270,11 +270,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       // contacting AI", which sent the user to retry a request that went
       // through (iPhone check, 2026-11-24). Only where the app itself read
       // the AI's text: the own server's 503 "... produced no usable
-      // result" is one body for a reply in prose and for a run that never
-      // answered (a lapsed login, an overloaded API, a crashed CLI), so it
-      // stays "Error contacting AI", as Fix meals and Describe say it; its
-      // "Try saying it another way" would not help those (review,
-      // 2026-11-24).
+      // result" stays "Error contacting AI", as Fix meals and Describe say
+      // it, because a server from before 2026-12-12 sends that one body
+      // for a reply in prose and for a run that never answered (a lapsed
+      // login, an overloaded API, a crashed CLI); its "Try saying it
+      // another way" would not help those (review, 2026-11-24). A newer
+      // server answers a run no model answered with retry "later" and its
+      // own reason.
       if (reply.notJson) {
         return const MealNoteOutcome(reply: MealReplyUnusable());
       }
