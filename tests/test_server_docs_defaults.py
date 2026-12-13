@@ -522,7 +522,7 @@ def test_the_guides_promise_no_meal_row_not_nothing_on_disk(monkeypatch):
     def run(cmd, **kwargs):
         seen.append(cmd)
         path = re.search(r"image file at (\S+), then answer",
-                         cmd[2]).group(1)
+                         kwargs["input"]).group(1)
         with open(path, "rb") as f:
             seen.append(f.read())
         return type("Proc", (), {"returncode": 1, "stdout": "",
