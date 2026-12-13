@@ -171,11 +171,28 @@ void main() {
     }
   }
 
+  /// Every status the app's engine sets from now on: what Settings › Your
+  /// Data would show, if it is open meanwhile.
+  List<BackupStatus> shownFromNow() {
+    final shown = <BackupStatus>[];
+    app.status.addListener(() => shown.add(app.status.value));
+    return shown;
+  }
+
+  /// Settings never said "changed outside Chopstats", nor offered Back Up
+  /// From This iPhone… for this install's own backup.
+  void neverChangedElsewhere(List<BackupStatus> shown) {
+    expect([for (final s in shown) s.state],
+        isNot(contains(BackupState.changedElsewhere)));
+    expect([for (final s in shown) s.canTakeOver], isNot(contains(true)));
+  }
+
   test('the background refresh lands its write while the app\'s run is '
       'between taking its seq and writing: the app says the backup is done, '
-      'not changed outside Chopstats, and a return to the app agrees',
-      () async {
+      'never changed outside Chopstats, not even while it reads the file '
+      'again, and a return to the app agrees', () async {
     await backedUpOnce();
+    final shown = shownFromNow();
     var fired = false;
     cloud.onWrite = (path) async {
       if (path != kRecordsFileName || fired) return;
@@ -186,6 +203,7 @@ void main() {
     cloud.onWrite = null;
     expect(fired, isTrue);
     expect(state, anyOf(BackupState.ok, BackupState.uploading));
+    neverChangedElsewhere(shown);
     final h = cloud.headerOf(kRecordsFileName)!;
     expect(h.installId, store[BackupPrefs.kInstallId]);
     expect(h.meals, 2);
@@ -195,12 +213,14 @@ void main() {
     await settle();
     expect(app.status.value.state, isNot(BackupState.changedElsewhere));
     expect(app.status.value.canTakeOver, isFalse);
+    neverChangedElsewhere(shown);
   });
 
   test('the background refresh lands its write after the app\'s run read '
-      'the preferences and before it read the file: not changed outside '
+      'the preferences and before it read the file: never changed outside '
       'Chopstats either', () async {
     await backedUpOnce();
+    final shown = shownFromNow();
     final gate = Completer<void>();
     final entered = Completer<void>();
     cloud.statusGate = gate;
@@ -215,6 +235,7 @@ void main() {
     final state = await appRun;
     expect(state, isNot(BackupState.changedElsewhere));
     expect(app.status.value.canTakeOver, isFalse);
+    neverChangedElsewhere(shown);
   });
 
   test('both engines write the same month: neither deletes the other\'s '

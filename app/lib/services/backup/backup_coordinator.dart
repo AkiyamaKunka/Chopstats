@@ -691,18 +691,15 @@ class BackupCoordinator {
   /// that nobody awaits, and anything a step did not expect (a database or
   /// disk error) ends the run as failed.
   ///
-  /// A run that found the records file changed elsewhere goes once more
-  /// when the file is this install's own write that the other engine
-  /// landed meanwhile ([_otherEngineWrote]): the second pass records it,
-  /// then backs up only what is newer.
+  /// A run that found in the way this install's own write that the other
+  /// engine landed meanwhile goes once more, without saying anything about
+  /// it first ([_changedElsewhere] answers null): the second pass records
+  /// it, then backs up only what is newer.
   Future<BackupState> _run(_Run r) => _locked(() async {
         try {
-          final state = await _runLocked(r);
-          if (state == BackupState.changedElsewhere &&
-              await _otherEngineWrote()) {
-            return await _runLocked(r);
-          }
-          return state;
+          final state = await _runLocked(r, firstPass: true);
+          if (state != null) return state;
+          return await _runLocked(r, firstPass: false) ?? _skip();
         } catch (_) {
           return _set(BackupState.failed, remember: true);
         }
@@ -719,20 +716,27 @@ class BackupCoordinator {
           (h.seq > lastSeq &&
               h.seq <= max(_prefs.pendingSeq, _prefs.topSeq)));
 
-  /// After a run said changedElsewhere: whether the file in the way is
-  /// this install's own write that the other engine landed meanwhile. The
-  /// app's engine and the background refresh's each have their own lock
-  /// and their own cache of the preferences, read again here: the run
-  /// expected the seqs it read before that write.
-  Future<bool> _otherEngineWrote() async {
-    final s = _status.value;
-    final other = s.other;
-    if (s.state != BackupState.changedElsewhere || other == null) return false;
-    await _prefs.reload();
-    return _ownSeq(other, _prefs.installId, _prefs.lastSeq);
+  /// The records file [other] is in the way of this run's write: the
+  /// status says it changed outside Chopstats (Back Up From This iPhone…
+  /// is offered). Except on the [firstPass] when [other] is this install's
+  /// own write that the other engine landed meanwhile: then nothing is
+  /// said (Settings may be open) and the answer is null, for [_run] to go
+  /// once more. The app's engine and the background refresh's each have
+  /// their own lock and their own cache of the preferences, read again
+  /// here: the run expected the seqs it read before that write.
+  Future<BackupState?> _changedElsewhere(BackupHeader? other, String me,
+      {required bool firstPass}) async {
+    if (firstPass && other != null && other.installId == me) {
+      await _prefs.reload();
+      if (_ownSeq(other, me, _prefs.lastSeq)) return null;
+    }
+    return _set(BackupState.changedElsewhere, other: other);
   }
 
-  Future<BackupState> _runLocked(_Run r) async {
+  /// One pass of a run. Null only on the [firstPass], when the file in the
+  /// way is this install's own write that the other engine landed
+  /// meanwhile ([_changedElsewhere]): no status was set for it.
+  Future<BackupState?> _runLocked(_Run r, {required bool firstPass}) async {
     final bg = r.background;
     await _prefs.reload();
     if (!_prefs.enabled) return _set(BackupState.off);
@@ -824,7 +828,7 @@ class BackupCoordinator {
           return _set(BackupState.otherDevice, other: current);
         }
         if (verdict == OwnerVerdict.changedElsewhere) {
-          return _set(BackupState.changedElsewhere, other: current);
+          return _changedElsewhere(current, me, firstPass: firstPass);
         }
       case CloudResultKind.missing:
         if (firstWrite || r.allowMissing) {
@@ -922,7 +926,7 @@ class BackupCoordinator {
       case CloudResultKind.ownedByOther:
         return _set(BackupState.otherDevice, other: w.header);
       case CloudResultKind.changedElsewhere:
-        return _set(BackupState.changedElsewhere, other: w.header);
+        return _changedElsewhere(w.header, me, firstPass: firstPass);
       case CloudResultKind.unknownOwner:
         return _set(BackupState.unknownFile);
       case CloudResultKind.twoCopies:
