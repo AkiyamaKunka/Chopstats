@@ -823,6 +823,40 @@
       "expected": {
         "__raises__": true
       }
+    },
+    {
+      "id": "parse_ai_json_empty_list_in_prose_is_no_second_answer",
+      "fn": "parse_ai_json",
+      "input": "{\"is_food\": true, \"total_calories\": 300} (no other items: [])",
+      "expected": {
+        "is_food": true,
+        "total_calories": 300
+      }
+    },
+    {
+      "id": "parse_ai_json_mixed_list_in_prose_is_no_second_answer",
+      "fn": "parse_ai_json",
+      "input": "Notes [1, {\"a\": 1}] -> {\"is_food\": true, \"total_calories\": 300}",
+      "expected": {
+        "is_food": true,
+        "total_calories": 300
+      }
+    },
+    {
+      "id": "parse_ai_json_cut_inside_nested_array",
+      "fn": "parse_ai_json",
+      "input": "Here: [[{\"is_food\": true}]",
+      "expected": {
+        "__raises__": true
+      }
+    },
+    {
+      "id": "parse_ai_json_cut_inside_array_after_a_string",
+      "fn": "parse_ai_json",
+      "input": "Here: [\"note\", {\"is_food\": true}",
+      "expected": {
+        "__raises__": true
+      }
     }
   ]
 }

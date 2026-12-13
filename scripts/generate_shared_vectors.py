@@ -359,6 +359,15 @@ def build_coerce():
     notes_64 = " ".join(f"[{i}]" for i in range(64))
     paj("answer_past_the_64_start_cap",
         f"Notes {notes_64} -> " + '{"is_food": true, "total_calories": 300}')
+    # Spec §3.4: an answer is one object or a non-empty array of objects, so
+    # an empty or mixed list in the prose is no second answer; and a '['
+    # before '[' or '"' that never closes means the reply was cut short.
+    paj("empty_list_in_prose_is_no_second_answer",
+        '{"is_food": true, "total_calories": 300} (no other items: [])')
+    paj("mixed_list_in_prose_is_no_second_answer",
+        'Notes [1, {"a": 1}] -> {"is_food": true, "total_calories": 300}')
+    paj("cut_inside_nested_array", 'Here: [[{"is_food": true}]')
+    paj("cut_inside_array_after_a_string", 'Here: ["note", {"is_food": true}')
 
     return {"generator": GENERATOR, "encoding": ENCODING_NOTE, "cases": cases}
 
