@@ -216,7 +216,10 @@ abstract class MealsDao {
       DateTime? capturedAt});
 
   /// With [ownerStamp], only a 'processing' row carrying that stamp is
-  /// settled, else [ReservationLost] (see [PhotoReservationResult]).
+  /// settled, else [ReservationLost] (see [PhotoReservationResult]). A
+  /// 'skipped' or 'failed' verdict settled so for a photo that has a meal
+  /// here by then (an import landed it mid-analysis) is written as 'saved'
+  /// naming that meal: the meal outranks the verdict, as at the import.
   Future<void> markPhotoHash(String imageHash, IngestionStatus status,
       {int? mealId, String? ownerStamp});
   Future<void> releasePhotoHash(String imageHash, {String? ownerStamp});
