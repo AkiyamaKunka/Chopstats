@@ -573,7 +573,9 @@ Future<bool> headlessBackfillWith({
         ? BackgroundStop.noKey
         : settings.autoAnalysisNeedsHttps
             ? BackgroundStop.needsHttps
-            : BackgroundStop.paused);
+            : settings.autoAnalysisBadAddress
+                ? BackgroundStop.badAddress
+                : BackgroundStop.paused);
     return true;
   }
   // Sharing with the AI service the settings name is stopped: the send

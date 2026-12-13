@@ -1171,5 +1171,6 @@
   "connectFailedReason": "无法连接 Claude。服务器的说明：{reason}",
   "diagFixServerAddress": "在设置 ›「AI 服务」›「你自己的服务器」里只填写服务器地址，例如 https://your.server，然后重新测试。",
   "diagServerKeyNotChecked": "无法检查上传密钥：没有从你的服务器得到可用的回应。",
-  "autoScanBadServerAddress": "自动记录没有运行：你的服务器地址不是有效的网址，筷拍不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」只填写服务器地址，例如 https://your.server。"
+  "autoScanBadServerAddress": "自动记录没有运行：你的服务器地址不是有效的网址，筷拍不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」只填写服务器地址，例如 https://your.server。",
+  "diagBgStopBadAddress": "没有运行：服务器地址不是有效的网址。"
 }

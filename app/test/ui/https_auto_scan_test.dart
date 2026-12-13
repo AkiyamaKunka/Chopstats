@@ -157,9 +157,57 @@ void main() {
       expect(r.scans, 0);
       expect(r.offered, 0);
       expect(r.requests, 0);
-      expect(r.stop, BackgroundStop.paused);
+      // Its own reason (the settings lane's handoff): recorded as
+      // 'paused', Recent background scans could not say why.
+      expect(r.stop, BackgroundStop.badAddress);
     });
   }
+
+  test('an address that is not https:// and carries a query is said as '
+      'not https://, as Settings says it', () async {
+    debugRequireHttpsServerOverride = true;
+    final (s, prefs) = await serverAt('http://10.0.0.5/?x');
+    expect(s.autoAnalysisNeedsHttps, isTrue);
+    expect(s.autoAnalysisBadAddress, isTrue);
+    expect((await runs(s, prefs)).stop, BackgroundStop.needsHttps);
+  });
+
+  test('Recent background scans names the address stop in both languages',
+      () {
+    for (final locale in ['en', 'zh']) {
+      final l = lookupAppLocalizations(Locale(locale));
+      final line = backgroundRunVerdict(
+          l,
+          BackgroundRunRecord(
+              start: DateTime.utc(2026, 12, 12, 9),
+              end: DateTime.utc(2026, 12, 12, 9, 0, 1),
+              platform: 'ios',
+              stopReason: BackgroundStop.badAddress));
+      expect(line, l.diagBgStopBadAddress, reason: locale);
+      expect(line, isNot(l.diagBgStopError(BackgroundStop.badAddress)),
+          reason: '$locale: a stop the page has no line for reads as an '
+              'error');
+    }
+    final en = lookupAppLocalizations(const Locale('en'));
+    final zh = lookupAppLocalizations(const Locale('zh'));
+    expect(en.diagBgStopBadAddress, startsWith('Not run:'));
+    expect(zh.diagBgStopBadAddress, startsWith('没有运行：'));
+  });
+
+  test('runs the address stopped are not "stuck": opening the app would '
+      'not fix them', () {
+    final now = DateTime.utc(2026, 12, 12, 12);
+    final stopped = [
+      for (var i = 1; i <= 6; i++)
+        BackgroundRunRecord(
+            start: now.subtract(Duration(hours: 12 * i)),
+            end: now.subtract(Duration(hours: 12 * i)),
+            platform: 'android',
+            stage: BackgroundRunStage.done,
+            stopReason: BackgroundStop.badAddress),
+    ];
+    expect(backgroundScanLooksStuck(stopped, now: now), isFalse);
+  });
 
   test('an address saved before with a path is scanned as before', () async {
     debugRequireHttpsServerOverride = true;

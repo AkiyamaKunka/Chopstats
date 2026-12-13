@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1054 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1055 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -395,9 +395,10 @@ When merging #22 after this PR:
   `diagServerKeyNotChecked`), the h1212 flows lane's 2
   (`errProfileTooLong` and `autoScanPausedProfile`, a dietary profile
   too long for the own server said for a photo and as the scan's pause),
-  the h1212 latch lane's `autoScanBadServerAddress` 1 (Settings' line
-  for an automatic scan stopped by an own-server address no request
-  can be built on), none shared;
+  the h1212 latch lane's 2 (`autoScanBadServerAddress` and
+  `diagBgStopBadAddress`, an automatic scan stopped by an own-server
+  address no request can be built on, said in Settings and in Recent
+  background scans), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, and the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more). If

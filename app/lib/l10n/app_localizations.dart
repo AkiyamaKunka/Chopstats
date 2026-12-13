@@ -6447,6 +6447,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Automatic logging is not running: your server address is not a valid web address, and Chopstats sends nothing to it. Enter just the server\'s address, like https://your.server, in AI Provider › Your own server.'**
   String get autoScanBadServerAddress;
+
+  /// Test AI provider › Recent background scans: how a run ended when the own server's saved address is one no request can be built on (a query ?…, a fragment #…, or it does not parse; AppSettings.autoAnalysisBadAddress), like diagBgStopNeedsHttps: nothing was read or sent. Settings says the same with autoScanBadServerAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Not run: the server address is not a valid web address.'**
+  String get diagBgStopBadAddress;
 }
 
 class _AppLocalizationsDelegate
