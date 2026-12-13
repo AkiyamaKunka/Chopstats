@@ -456,6 +456,83 @@ void main() {
       expect(paused, findsNothing);
     });
 
+    // Review of sweep C14 (2026-12-12): an OpenRouter lookup is answered by
+    // the model picked in Settings, with no provider pinned
+    // (openrouter_lookup_client.dart), so for a DeepSeek or Qwen model
+    // OpenRouter can hand the chain and food names to DeepSeek's or Alibaba
+    // Cloud's own service, in mainland China. The photo consent says so for
+    // OpenRouter (aiConsentRelayChinaNote); this consent says it of the
+    // lookups, whatever the model: the stamp is 'openrouter' alone, so a
+    // model picked later is never asked about.
+    for (final location in [true, false]) {
+      final phone = location ? 'iPhone' : 'Android';
+      test('$phone, en and zh: the OpenRouter sheet says the model picked '
+          'may take lookups to mainland China, right after the bullet that '
+          'names OpenRouter; no other recipient\'s sheet does', () {
+        for (final locale in const [Locale('en'), Locale('zh')]) {
+          final l = lookupAppLocalizations(locale);
+          final name = l.restaurantRecipientNameOpenrouter;
+          final sent = location
+              ? l.restaurantConsentSent(name)
+              : l.restaurantConsentSentAndroid(name);
+          final bullets = restaurantConsentBullets(l,
+              support: _openrouter, locationSupported: location);
+          expect(bullets.where((b) => b == l.restaurantConsentRelayChinaNote),
+              hasLength(1),
+              reason: '${locale.languageCode} $phone');
+          expect(bullets.indexOf(l.restaurantConsentRelayChinaNote),
+              bullets.indexOf(sent) + 1,
+              reason: '${locale.languageCode} $phone');
+          for (final other in [_plan, _planHttp, _anthropic]) {
+            expect(
+                restaurantConsentBullets(l,
+                    support: other, locationSupported: location),
+                isNot(contains(l.restaurantConsentRelayChinaNote)),
+                reason: '${locale.languageCode} $phone ${other.recipient}');
+          }
+        }
+      });
+    }
+
+    testWidgets('OpenRouter: the sheet itself says where the model picked '
+        'may take lookups, in en and zh', (tester) async {
+      for (final (locale, words) in const [
+        (
+          Locale('en'),
+          'Depending on the model you pick, OpenRouter may pass your '
+              'lookups to a company that processes them on servers in '
+              'mainland China, such as DeepSeek or Alibaba Cloud (Qwen).'
+        ),
+        (
+          Locale('zh'),
+          '根据你所选的模型，OpenRouter 可能会把你的查询转交给在中国大陆的服务器上'
+              '处理它们的公司，例如深度求索（DeepSeek）或阿里云（通义千问）。'
+        ),
+      ]) {
+        debugResetRestaurantConsentSheet();
+        final settings = _planSettings()..provider = 'openrouter';
+        final c = _Controls(_openrouter);
+        await pump(tester, settings, c, locale: locale);
+        await pickMode(tester, 'auto');
+        expect(sheet(), findsOneWidget);
+        expect(inSheet(words), findsOneWidget, reason: locale.languageCode);
+        await tester.tap(find.byKey(const Key('restaurantConsentDecline')));
+        await tester.pumpAndSettle();
+        expect(settings.restaurantAssistConsentRecipient, isNull);
+        // Another recipient's sheet: no such line.
+        debugResetRestaurantConsentSheet();
+        final other = _planSettings()..provider = 'anthropic';
+        await pump(tester, other, _Controls(_anthropic), locale: locale);
+        await pickMode(tester, 'auto');
+        expect(sheet(), findsOneWidget);
+        final china =
+            locale.languageCode == 'en' ? 'mainland China' : '中国大陆';
+        expect(inSheet(china), findsNothing, reason: locale.languageCode);
+        await tester.tap(find.byKey(const Key('restaurantConsentDecline')));
+        await tester.pumpAndSettle();
+      }
+    });
+
     testWidgets('coming back from the AI provider page with another '
         'recipient asks at once', (tester) async {
       final settings = _planSettings()

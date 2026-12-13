@@ -225,10 +225,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (2026-12-05): what the button that opens or closes an item's row is
 /// called, by the item's name or, with no name yet, by its place
 /// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
-/// editorItemHideMacrosNth); and the privacy lane's 1 (2026-12-12, sweep
-/// C14): the OpenRouter consent's line that the model picked may take it
-/// to a company in mainland China (aiConsentRelayChinaNote).
-const _keyCount = 1038;
+/// editorItemHideMacrosNth); and the privacy lane's 2 (2026-12-12, sweep
+/// C14 and its review): the OpenRouter consent's and the Restaurant
+/// nutrition sheet's lines that the model picked may take the data to a
+/// company in mainland China (aiConsentRelayChinaNote,
+/// restaurantConsentRelayChinaNote).
+const _keyCount = 1039;
 
 Directory _appRoot() {
   var dir = Directory.current;

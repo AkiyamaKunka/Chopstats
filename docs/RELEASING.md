@@ -106,8 +106,10 @@ steps 1 and 2 on 2026-10-29 (the recommended answer each time) and they are
      sweep C14 (2026-12-12), awaiting the owner's OK: OpenRouter's consent
      dialog says that, depending on the model picked, OpenRouter may pass
      it to a company that processes it there, such as DeepSeek or Alibaba
-     Cloud (`aiConsentRelayChinaNote`). Unlike the first, it shows on every
-     OpenRouter question, the default Gemini model and Claude or Llama
+     Cloud (`aiConsentRelayChinaNote`), and OpenRouter's Restaurant
+     nutrition sheet says the same of the lookups
+     (`restaurantConsentRelayChinaNote`). Unlike the first, these show for
+     every OpenRouter key, the default Gemini model and Claude or Llama
      picks included, because the model can change without a new question.
      Provider brand names keep their Chinese name (Qwen 通义千问). Pinned
      by `release_decisions_test.dart`, which also checks that this entry
@@ -345,7 +347,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1038 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1039 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -395,9 +397,10 @@ When merging #22 after this PR:
   (`editorItemShowMacros`, `editorItemHideMacros` and their two `*Nth`
   forms: what the button that opens or closes an item's row is called,
   by the item's name or, with no name yet, by its place), the privacy
-  lane's `aiConsentRelayChinaNote` 1 (the OpenRouter consent's line that
-  the model picked may take it to a company in mainland China), none
-  shared;
+  lane's 2 (`aiConsentRelayChinaNote` and
+  `restaurantConsentRelayChinaNote`: the OpenRouter consent's and the
+  Restaurant nutrition sheet's lines that the model picked may take the
+  data to a company in mainland China), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`). If either
   side adds keys before both merge, change the number in that test to the

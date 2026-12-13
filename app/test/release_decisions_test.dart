@@ -758,9 +758,14 @@ void main() {
     // Provider brand names may carry their Chinese name; nothing else may.
     const brandNames = ['深度求索', '通义千问', '豆包', '智谱'];
     // Where a provider PROCESSES the data is a privacy disclosure, not
-    // reachability advice: the consent dialog keeps it. OpenRouter's says
-    // the model picked may take it there (sweep C14).
-    const disclosures = {'aiConsentChinaNote', 'aiConsentRelayChinaNote'};
+    // reachability advice: the consent dialog keeps it. OpenRouter's photo
+    // consent and its Restaurant nutrition sheet say the model picked may
+    // take it there (sweep C14 and its review).
+    const disclosures = {
+      'aiConsentChinaNote',
+      'aiConsentRelayChinaNote',
+      'restaurantConsentRelayChinaNote',
+    };
     final mainlandOrVpn = RegExp(
       r'\bvpn\b|mainland|\bchina\b|chinese|hong kong|firewall',
       caseSensitive: false,
