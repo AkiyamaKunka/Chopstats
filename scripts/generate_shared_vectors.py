@@ -287,6 +287,69 @@ def build_coerce():
     paj("unterminated_object", '{"broken": ')
     paj("close_before_open", '}{')
     paj("fence_only", '```json\n```')
+    # r3parse-1 (2026-12-13): one bracket in the prose around the answer
+    # made the first-to-last cut undecodable. When both tries fail, the one
+    # balanced object (or array of objects) that decodes is the answer.
+    paj("prose_bracket_note_after_fence",
+        '```json\n{"is_food": true, "food_items": [{"name": "soup"}]}\n```\n\n'
+        'Note: the broth is about 500 ml [2 cups].')
+    paj("prose_footnote_after", '{"is_food": true, "total_calories": 650}\n\n'
+        'Portions judged from the bowl size [1].')
+    paj("prose_bracket_preface", '[Estimate] Here is the analysis:\n'
+        '{"is_food": true, "food_items": []}')
+    paj("prose_brace_preface", 'Answer in the {requested} format:\n{"a": [1, 2]}')
+    paj("citation_link_before_fence",
+        'According to [Menu](https://www.example.com/menu), the numbers are:\n'
+        '```json\n{"status": "found", "matches": [{"menu_item": "Big Mac"}]}\n```')
+    paj("citation_link_after_fence",
+        '```json\n{"status": "found", "matches": []}\n```\n'
+        'Source: [Menu](https://www.example.com/menu)')
+    paj("sources_list_after",
+        '{"status": "found", "matches": [{"menu_item": "Big Mac"}]}\n\nSources:\n'
+        '- [Nutrition Calculator](https://www.example.com/nutrition)\n'
+        '- [Menu](https://www.example.com/menu)')
+    paj("intent_array_then_footnote",
+        'Here: [{"intent": "delete", "meal_indices": [2]}] (see [1])')
+    paj("escaped_quote_and_bracket_in_string",
+        '[Note] {"name": "a \\"[x]\\" b {", "n": 1} [2]')
+    # ...and what still raises: two answers, a broken object, an answer
+    # that is no object or array of objects.
+    paj("two_objects", 'First {"a": 1}, then {"b": 2} [1].')
+    paj("analysis_plus_leftover",
+        '{"is_food": true, "total_calories": 650}\n'
+        '{"same_meal": true, "leftover_fraction": 0.3} [1]')
+    paj("broken_object_with_inner_array",
+        '{"actions":[{"intent":"delete","meal_indices":[2]}], oops}')
+    paj("citation_link_between_values",
+        '{"is_food": true, [src](https://x) "total_calories": 650}')
+    paj("scalar_list_and_bad_object", 'Sorry [1], I cannot {see} it')
+    # r3parse-1 review (2026-12-13): a start that opens a JSON value (JSON
+    # whitespace skipped) and never closes means the reply was cut short;
+    # a complete piece inside it is no answer. A prose start that never
+    # closes still gives way to the next.
+    paj("cut_compound_intent",
+        '{"intent": "multi", "actions": [{"intent": "new_meal", '
+        '"meal_description": "Beef noodle soup", "food_items": '
+        '[{"name": "Beef noodle soup", "estimated_calories": 650}]}, '
+        '{"intent": "log_weight", "weight_k')
+    paj("cut_item_list",
+        '{\r\n\t"is_food": true,\r\n\t"food_items": [{"name": "Rice", '
+        '"estimated_calories": 200}, {"name": "Chi')
+    paj("cut_bare_array",
+        '[ {"intent": "new_meal", "meal_description": "Noodles"}, '
+        '{"intent": "log_weight", "weight_k')
+    paj("cut_after_closed_item_list",
+        '{\r\n\t"is_food": true,\r\n\t"food_items": [{"name": "Rice", '
+        '"estimated_calories": 200}],\r\n\t"meal_description": "Rice and chi')
+    paj("cut_bare_array_after_first_item",
+        '[\n  {"intent": "new_meal", "meal_description": "Noodles"},\n  ')
+    paj("cut_after_bracketed_preface",
+        '[Estimate] {"is_food": true, "food_items": [\n  {"name": "Rice"}, {"na')
+    paj("cut_right_after_opener", '[1] {"is_food": true} {\n')
+    paj("unclosed_prose_bracket_then_object",
+        '[Estimate: {"is_food": true, "food_items": [{"name": "Rice"}]}')
+    paj("unclosed_prose_brace_then_object",
+        'Answer {note: blurry photo\n{"is_food": true, "total_calories": 650}')
 
     return {"generator": GENERATOR, "encoding": ENCODING_NOTE, "cases": cases}
 

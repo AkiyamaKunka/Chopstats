@@ -535,8 +535,20 @@ Port `analyze_food_photo_with_retries` (`telegram_bot.py:1286-1380`) in simplifi
 
 `parse_ai_json`: strip; if it starts with ``` ``` ``` remove the opening fence (optionally
 `json`-tagged) and the closing fence; try full-string JSON parse; on failure find the earliest of
-`{`/`[` and the latest of `}`/`]` and parse that slice; if the slice is invalid or absent,
-propagate the parse error (→ `parse_error`, no retry).
+`{`/`[` and the latest of `}`/`]` and parse that slice; if the slice is absent, propagate the
+parse error (→ `parse_error`, no retry). If the slice is invalid (a bracket in the prose around
+the payload — `[1]`, `[2 cups]`, a `[Title](url)` citation — widens it), scan left to right over
+at most 64 `{`/`[` starts: each start's balanced end counts only its own bracket kind and nothing
+inside a JSON string (escapes skipped); a span that closes is skipped whole, decoded or not, so a
+piece of a broken object is never the answer. A start that never closes gives way to the next only
+when it is prose (`[Estimate:`, `{note`); one that opens a JSON value (after JSON whitespace —
+space, tab, CR, LF — a `{` before `"` or `}`, a `[` before `{`, `[` or `"`, or the reply's end)
+means the reply was cut short, and no complete piece inside it is the answer. The reply is the ONE
+span that decodes to an object or a non-empty array of objects; none, two or a cut-short reply
+propagate the slice's parse error (2026-12-13, r3parse-1 and its review; `coerce.dart` is the twin
+and `shared/vectors/coerce.json` pins both). The app's restaurant-lookup reader
+(`decodeAnswerJson`) stops at the slice and then takes its own fallback, which leaves out the
+citation links inside a broken answer first.
 
 ### 3.5 The analysis contract and EVERY coercion rule
 

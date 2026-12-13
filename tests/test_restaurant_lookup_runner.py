@@ -106,12 +106,26 @@ def test_structured_results_ignore_link_shaped_prose(monkeypatch, tmp_path):
     assert "https://evil.example/forged" not in run.cited_urls
 
 
+_LINK = "[Nutrition Calculator](https://www.example.com/nutrition)"
+
+
+# The CLI's WebSearch tool requires a "Sources:" section of markdown links
+# after an answer; a link's brackets used to push parse_ai_json's
+# first-to-last cut into prose (r3parse-2, 2026-12-13).
+@pytest.mark.parametrize("wrap", [
+    pytest.param(lambda s: "```json\n" + s + "\n```", id="fenced"),
+    pytest.param(lambda s: "```json\n" + s + "\n```\n\nSources:\n- " + _LINK
+                 + "\n- [Menu](https://www.example.com/menu)", id="sources-list-after"),
+    pytest.param(lambda s: "According to " + _LINK + ", the published numbers are:"
+                 "\n\n```json\n" + s + "\n```", id="citation-link-before"),
+    pytest.param(lambda s: s + "\n\nSource: " + _LINK, id="citation-link-after"),
+])
 def test_result_text_is_parsed_when_structured_output_is_missing(
-        monkeypatch, tmp_path):
+        monkeypatch, tmp_path, wrap):
     events = [dict(e) for e in FOUND]
     answer = events[-1]["structured_output"]
     events[-1] = {"type": "result", "subtype": "success", "is_error": False,
-                  "result": "```json\n" + json.dumps(answer) + "\n```"}
+                  "result": wrap(json.dumps(answer, indent=2))}
     run, _ = _run(monkeypatch, tmp_path, lines(events))
     assert run.status == "ok"
     assert run.result == answer

@@ -45,6 +45,27 @@ def test_parse_ai_json_roundtrips_and_tolerates_fences_and_prose():
         assert utils.parse_ai_json(f"Here you go: {s}") == obj
 
 
+# Prose a model writes around its answer, none of it an object or a list of
+# objects: footnotes, asides, citation links, a placeholder in braces, and
+# a prose bracket that never closes (it gives way; r3parse-1 review).
+_BRACKETED_PROSE = ["[1]", "[2 cups]", "[Estimate]", "{requested}", "[]", "(see [3])",
+                    "[Title](https://example.com/a)", "Note:", "Sources:\n-",
+                    "[Estimate:", "{note"]
+
+
+def test_parse_ai_json_reads_an_object_next_to_bracketed_prose():
+    """r3parse-1 (2026-12-13): one bracket in the prose used to push the
+    first-to-last cut into text that cannot decode."""
+    rng = _rng()
+    for _ in range(400):
+        obj = {f"key{i}": _rand_json_value(rng) for i in range(rng.randint(0, 4))}
+        s = json.dumps(obj, indent=rng.choice([None, 2]))
+        before = " ".join(rng.choice(_BRACKETED_PROSE) for _ in range(rng.randint(0, 3)))
+        after = " ".join(rng.choice(_BRACKETED_PROSE) for _ in range(rng.randint(0, 3)))
+        assert utils.parse_ai_json(f"{before}\n{s}\n{after}") == obj
+        assert utils.parse_ai_json(f"{before}\n```json\n{s}\n```\n{after}") == obj
+
+
 def test_safe_number_is_idempotent_bounded_and_passes_valid_through():
     rng = _rng()
     samples = [

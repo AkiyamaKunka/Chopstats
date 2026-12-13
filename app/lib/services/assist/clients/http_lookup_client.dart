@@ -94,15 +94,18 @@ final List<RegExp> _citationLinks = [
 ];
 
 /// The JSON object inside a model's answer text: fences stripped, then the
-/// outermost `{…}` (parseAiJson's rules). When that cut is not an object —
-/// a citation link before or after the JSON widens it, one inside breaks
-/// it — the first `{` whose brace-balanced object decodes once the citation
-/// links outside its strings are left out. A link INSIDE a string is that
-/// string's value and stays. Null when neither finds one.
+/// outermost `{…}` (parseAiJson's rules up to its cut, without its
+/// one-object fallback). When that cut is not an object — a citation link
+/// before or after the JSON widens it, one inside breaks it — the first `{`
+/// whose brace-balanced object decodes once the citation links outside its
+/// strings are left out. A link INSIDE a string is that string's value and
+/// stays. Null when neither finds one. (parseAiJson's fallback would read a
+/// later clean object before the answer a link broke: r3parse-1 review,
+/// 2026-12-13.)
 Object? decodeAnswerJson(String text) {
   Object? cut;
   try {
-    cut = parseAiJson(text);
+    cut = parseAiJson(text, loneValue: false);
     if (cut is Map) return cut;
   } on FormatException {
     cut = null;

@@ -459,4 +459,24 @@ void main() {
     reply['confidence'] = 0.95;
     expect(autoLeftoverIndex(reply, candidateCount: 1), 0);
   });
+
+  test('a leftover_of that is no finite number is no index, never a throw',
+      () {
+    // jsonDecode reads an overflowing literal (1e999) as Infinity, and a
+    // direct provider's reply reaches the gate raw (r3parse-3).
+    for (final raw in [
+      double.infinity,
+      double.negativeInfinity,
+      double.nan,
+    ]) {
+      final reply = <String, dynamic>{
+        'is_food': true,
+        'leftover_of': raw,
+        'confidence': 0.9,
+        'leftover_fraction': 0.3,
+      };
+      expect(autoLeftoverIndex(reply, candidateCount: 3), isNull,
+          reason: '$raw');
+    }
+  });
 }

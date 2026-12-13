@@ -8,6 +8,12 @@
 // object, a bare array carried as {'actions': [...]}, or "not JSON". A
 // leftover reply is a JSON object or nothing.
 //
+// Prose around the JSON is tolerated, brackets in it included: when the
+// whole reply and its first-to-last cut both fail, the one balanced
+// object (or array of objects) in it that decodes is the reply; two of
+// them, a broken one, or a reply cut short, are no reply (r3parse-1,
+// 2026-12-13).
+//
 // core/outcome_kind.dart turns those English lines into localized text by
 // substring, so each line is pinned here word for word, with its kind: a
 // reworded line would show English in the Chinese app, and nothing else
@@ -58,6 +64,14 @@ const _photoFailures = <String, String>{
   '{"total_calories": 500}': _unusable, // no is_food
   '{"is_food": "maybe", "total_calories": 500}': _unusable,
   '{"is_food": null}': _unusable,
+  // Prose with brackets: two answers, a broken object, no object at all.
+  '{"is_food": true} and {"is_food": false}': _unreadable,
+  '{"is_food": true, [src](https://x) "total_calories": 650}': _unreadable,
+  'Sorry [1], I cannot {see} it': _unreadable,
+  // A reply cut short: the complete item inside it is no analysis
+  // (r3parse-1 review).
+  '{"is_food": true, "food_items": [{"name": "Rice", '
+      '"estimated_calories": 200}, {"name": "Chi': _unreadable,
 };
 
 /// Photo replies that are analyses: is_food is coerced and written back,
@@ -68,6 +82,29 @@ const _photoAnalyses = <String, Map<String, Object?>>{
     'total_calories': 'lots',
   },
   '{"is_food": 0, "reason": "a sock"}': {'is_food': false, 'reason': 'a sock'},
+  // One bracket in the prose around the JSON (r3parse-1).
+  '```json\n{"is_food": true, "total_calories": 650}\n```\n\n'
+      'Note: the broth is about 500 ml [2 cups].': {
+    'is_food': true,
+    'total_calories': 650,
+  },
+  '{"is_food": true, "total_calories": 650}\n\n'
+      'Portions judged from the bowl size [1].': {
+    'is_food': true,
+    'total_calories': 650,
+  },
+  '[Estimate] Here is the analysis:\n'
+      '{"is_food": "yes", "total_calories": 650}': {
+    'is_food': true,
+    'total_calories': 650,
+  },
+  'Answer in the {requested} format:\n'
+      '{"is_food": 1, "food_items": [{"name": "soup"}]}': {
+    'is_food': true,
+    'food_items': [
+      {'name': 'soup'}
+    ],
+  },
 };
 
 /// Text replies and the JSON each carries; null = "not JSON".
@@ -85,6 +122,28 @@ const _textReplies = <String, Map<String, Object?>?>{
   'true': null,
   '"a coffee"': null,
   'null': null,
+  // One bracket in the prose around the JSON (r3parse-1).
+  '{"intent": "chat", "reply": "hi"}\n\nSee [1].': {
+    'intent': 'chat',
+    'reply': 'hi',
+  },
+  'Here: [{"intent": "delete", "meal_indices": [2]}] (see [1])': {
+    'actions': [
+      {
+        'intent': 'delete',
+        'meal_indices': [2]
+      }
+    ],
+  },
+  '{"actions":[{"intent":"delete","meal_indices":[2]}], oops}': null,
+  'Sorry [1], I cannot {see} it': null,
+  // A reply cut short: the complete action inside it is no reply, so a
+  // meal is not logged while the weight after it is lost (r3parse-1
+  // review).
+  '{"intent": "multi", "actions": [{"intent": "new_meal", '
+      '"meal_description": "Beef noodle soup"}, '
+      '{"intent": "log_weight", "weight_k': null,
+  '[{"intent": "new_meal", "meal_description": "Noodles"},\n  ': null,
 };
 
 /// Leftover replies and the map each gives; null = nothing.
@@ -97,6 +156,16 @@ const _leftoverReplies = <String, Map<String, Object?>?>{
   'Half of it is left.': null,
   '42': null,
   'null': null,
+  // One bracket in the prose around the JSON (r3parse-1); two answers.
+  '[Estimate] {"same_meal": true, "leftover_fraction": 0.5}': {
+    'same_meal': true,
+    'leftover_fraction': 0.5,
+  },
+  '{"same_meal": true, "leftover_fraction": 0.5}\n{"same_meal": false}':
+      null,
+  // A reply cut short (r3parse-1 review).
+  '{"same_meal": true, "leftover_fraction": 0.5, "items": '
+      '[{"name": "rice", "fraction": 0.5}, {"na': null,
 };
 
 const _utf8Json = {'content-type': 'application/json; charset=utf-8'};
@@ -313,6 +382,7 @@ void main() {
           'is_food written back and the rest raw', () async {
         for (final MapEntry(key: reply, value: analysis)
             in _photoAnalyses.entries) {
+          if (!p.carries(reply)) continue;
           final (a, sent) =
               await _analyzer(p, body: p.body(reply, photo: true));
           final out = await a.analyzePhoto(photo);

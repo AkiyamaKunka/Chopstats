@@ -25,8 +25,97 @@ from shared_generated import (
 )
 
 
+# At most this many '{' or '[' starts are tried when a reply and its
+# first-to-last cut both fail to decode (the same cap as coerce.dart).
+_AI_JSON_MAX_STARTS = 64
+
+
+def _balanced_end(text: str, start: int) -> int:
+    """Index of the bracket that closes the '{' or '[' at [start], counting
+    only that bracket's own kind and nothing inside a JSON string (an
+    escaped character is skipped); -1 when it never closes."""
+    opener = text[start]
+    closer = "}" if opener == "{" else "]"
+    depth = 0
+    in_string = False
+    i = start
+    while i < len(text):
+        c = text[i]
+        if in_string:
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                in_string = False
+        elif c == '"':
+            in_string = True
+        elif c == opener:
+            depth += 1
+        elif c == closer:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _opens_json_value(text: str, start: int) -> bool:
+    """Whether the '{' or '[' at [start] opens a JSON value rather than
+    prose such as '{note' or '[Estimate': after JSON whitespace (space,
+    tab, CR, LF) a '{' is followed by '"' or '}', a '[' by '{', '[' or
+    '"', or the reply ends there."""
+    i = start + 1
+    while i < len(text) and text[i] in " \t\r\n":
+        i += 1
+    if i == len(text):
+        return True
+    return text[i] in ('"}' if text[start] == "{" else '{["')
+
+
+def _lone_json_value(text: str):
+    """The one JSON object, or non-empty array of objects, among the
+    balanced '{...}' and '[...]' spans of [text]; None when there is none
+    or more than one. Starts are tried left to right (at most
+    _AI_JSON_MAX_STARTS); a span that closes is skipped whole, decoded or
+    not, so a piece of a broken object is never the answer. A start that
+    never closes gives way to the next one only when it is prose
+    (_opens_json_value): one that opens a JSON value means the reply was
+    cut short, and a complete piece inside it is no answer either (r3parse-1
+    review, 2026-12-13)."""
+    found = []
+    pos = 0
+    for _ in range(_AI_JSON_MAX_STARTS):
+        starts = [p for p in (text.find("{", pos), text.find("[", pos)) if p != -1]
+        if not starts:
+            break
+        start = min(starts)
+        end = _balanced_end(text, start)
+        if end == -1:
+            if _opens_json_value(text, start):
+                return None
+            pos = start + 1
+            continue
+        try:
+            value = json.loads(text[start:end + 1])
+        except (ValueError, RecursionError):
+            value = None
+        if isinstance(value, dict) or (
+                isinstance(value, list) and value
+                and all(isinstance(item, dict) for item in value)):
+            found.append(value)
+            if len(found) > 1:
+                return None
+        pos = end + 1
+    return found[0] if found else None
+
+
 def parse_ai_json(text: str) -> dict:
-    """Parse JSON from a Gemini response, tolerating common markdown wrappers."""
+    """Parse JSON from a model's reply, tolerating markdown fences and prose
+    around the payload (spec §3.4). The whole reply first, then the cut from
+    its first '{' or '[' to its last '}' or ']'; when a bracket in the prose
+    breaks that cut, the reply's one balanced object or array of objects
+    (_lone_json_value). Raises the cut's JSONDecodeError when none is
+    found, two are or the reply was cut short (r3parse-1, 2026-12-13)."""
     content = (text or "").strip()
     if content.startswith("```"):
         content = re.sub(r"^```(?:json)?\s*", "", content, flags=re.IGNORECASE)
@@ -46,7 +135,13 @@ def parse_ai_json(text: str) -> dict:
         if end <= start:
             raise
 
-        return json.loads(content[start:end + 1])
+        try:
+            return json.loads(content[start:end + 1])
+        except json.JSONDecodeError:
+            lone = _lone_json_value(content)
+            if lone is None:
+                raise
+            return lone
 
 
 def finite_for_json(value):

@@ -498,6 +498,24 @@ void main() {
     expect(dao.meals.last.analysis['total_calories'], 520);
   });
 
+  test('an overflowing index (1e999 reads as Infinity) falls through to a '
+      'normal meal, not a failed photo', () async {
+    // r3parse-3: autoLeftoverIndex threw on Infinity.toInt(), and the
+    // photo failed with raw English exception text.
+    dao.put(_meal(1, '01:34 PM', 965));
+    analyzer.nextPhotoOutcome = AnalysisOutcome(
+        analysis: _dualReply(index: double.infinity),
+        isFood: true,
+        wall: Duration.zero);
+    final out = await pipeline.process(photo());
+    expect(out.kind, PhotoOutcomeKind.saved, reason: out.message);
+    expect(dao.meals, hasLength(2));
+    expect(dao.meals.first.analysis['total_calories'], 965,
+        reason: 'the original is untouched');
+    expect(dao.meals.last.analysis['total_calories'], 520);
+    expect(dao.ledger['leftover-hash-1'], IngestionStatus.saved);
+  });
+
   // A direct provider's reply is decoded on the phone, where a literal
   // 1e999 reads as Infinity. The gate threw on it: the photo failed with
   // 'Photo intake failed: Unsupported operation: …' and the reply's own
