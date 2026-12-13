@@ -2745,25 +2745,15 @@ def _register_lookup_proc(proc) -> bool:
 
 def _preempt_locked() -> None:
     """Mark the holding lookup pre-empted, wake its reader and kill its
-    process group. Call with _LOOKUP_STATE_LOCK held."""
+    process group. Call with _LOOKUP_STATE_LOCK held. Its caller is
+    _acquire_cli_for_foreground (a photo, leftover or text request), which
+    also keeps the next lookup from taking the lock while the request
+    waits."""
     _LOOKUP_STATE["preempted"] = True
     cancel = _LOOKUP_STATE["cancel"]
     if cancel is not None:
         cancel.set()
     _signal_group(_LOOKUP_STATE["proc"])
-
-
-def preempt_lookup() -> bool:
-    """Kill a lookup that holds the CLI so a foreground request can run.
-    True when a lookup held it. (Foreground callers go through
-    _acquire_cli_for_foreground, which also keeps the next lookup from
-    taking the lock while they wait.)"""
-    with _LOOKUP_STATE_LOCK:
-        if not _LOOKUP_STATE["holding"]:
-            return False
-        _preempt_locked()
-    _lookup_log.info("Restaurant lookup pre-empted by a foreground request.")
-    return True
 
 
 def run_lookup_exclusive(

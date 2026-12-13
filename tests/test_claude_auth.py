@@ -119,7 +119,7 @@ def test_no_url_from_cli_is_a_clean_error(tmp_path):
     cli = make_fake_cli(tmp_path, behavior="no_url")
     started = claude_auth.start_session(cli, dict(os.environ))
     assert "error" in started
-    assert not claude_auth.session_active()
+    assert claude_auth._session is None
 
 
 def test_expired_session_refuses_completion(tmp_path, monkeypatch):
@@ -438,12 +438,13 @@ def test_expired_sessions_are_reaped_not_just_reported(monkeypatch):
     })
     monkeypatch.setattr(claude_auth, "_kill_session",
                         lambda sess: killed.append(sess))
-    # monotonic() is far past started_at=0 in any real process.
-    assert claude_auth.session_active() is False
+    # monotonic() is far past started_at=0 in any real process. The poll
+    # loop's sweep (telegram_bot) is what reaps it.
+    assert claude_auth.reap_expired_session() is True
     assert killed, "the expired session must be KILLED, not just reported"
     assert claude_auth._session is None
 
-    # And the explicit sweep is idempotent.
+    # And the sweep is idempotent.
     killed.clear()
     assert claude_auth.reap_expired_session() is False
     assert killed == []
@@ -458,8 +459,9 @@ def test_a_live_session_is_never_reaped(monkeypatch):
     killed = []
     monkeypatch.setattr(claude_auth, "_kill_session",
                         lambda sess: killed.append(sess))
-    assert claude_auth.session_active() is True
+    assert claude_auth.reap_expired_session() is False
     assert killed == []
+    assert claude_auth._session is not None
 
 
 # ─── A URL or a token that arrives in two pieces (2026-12-12) ─────────
