@@ -1172,9 +1172,10 @@ void main() {
     testWidgets('removing one is an unsaved change: Back asks, Discard keeps '
         'it, Save removes it, and it is not sent again', (tester) async {
       var rig = await _open(tester, meal: _meal(notes: stored));
+      // Named by how the note starts (C33; meal_note_remove_names_test).
       expect(
           tester.widget<IconButton>(_key('mealNoteRemove0')).tooltip,
-          'Remove this note');
+          'Remove note: the pork was lean');
       await tester.tap(_key('mealNoteRemove0'));
       await tester.pumpAndSettle();
       expect(find.text('the pork was lean'), findsNothing);

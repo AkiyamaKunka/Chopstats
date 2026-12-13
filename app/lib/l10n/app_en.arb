@@ -1529,22 +1529,14 @@
   "fixApply": "Apply the fix",
   "fixAppliedHeader": "Applied this session",
   "editorSaveConflict": "This meal was just updated — please review.",
-  "editorSaveFailed": "Could not save: {error}",
+  "editorSaveFailed": "Couldn't save this meal. Try again.",
   "@editorSaveFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Edit meal's error card when Save fails (the database refused the write), or when a meal changed meanwhile could not be read again after editorSaveConflict. The form keeps what was typed and Save can be tapped again (the raw error goes to the debug log only, its type)."
   },
   "editorPhotoAlreadyLogged": "This photo was already logged — your numbers were not saved; open that meal from Today to edit it.",
-  "editorDeleteFailed": "Could not delete: {error}",
+  "editorDeleteFailed": "Couldn't delete this meal. Try again.",
   "@editorDeleteFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Edit meal's error card when deleting the meal fails; the editor stays open and Delete can be tapped again (the raw error goes to the debug log only, its type)."
   },
   "editorDeleteTitle": "Delete this meal?",
   "editorDeleteBody": "It will be removed from your history and totals. This cannot be undone.",
@@ -2201,21 +2193,13 @@
       }
     }
   },
-  "importFailed": "Import failed: {error}",
+  "importFailed": "Import failed. Try again.",
   "@importFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Settings › Your Data › Import when the import stops on an error that is not one of the parser's refusals (importErr*): the clipboard could not be read (shown in the import dialog), or a chosen file could not be read or the database refused the rows (a snackbar, after the line for what the files before it imported). Importing again adds nothing twice (the raw error goes to the debug log only, its type)."
   },
-  "exportFailed": "Export failed: {error}",
+  "exportFailed": "Export failed. Try again.",
   "@exportFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Settings › Your Data › Export snackbar when the export file could not be read from the database, written (a full disk) or handed to the share sheet (the raw error goes to the debug log only, its type)."
   },
   "exportShareSubject": "Chopstats data export",
   "importErrNotJson": "That file is not JSON.",
@@ -4390,7 +4374,7 @@
   },
   "mealNoteRemoveLabel": "Remove this note",
   "@mealNoteRemoveLabel": {
-    "description": "Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal. Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are."
+    "description": "What the button beside a note kept on a meal was called beside every note, before each was named by its note (mealNoteRemoveNamed, C33). No screen shows it now: docs/SUPPORT.md quotes it for the App Store version, and copy_consistency_test checks the page against it, until a version with mealNoteRemoveNamed is live; then the page names the button as mealNoteRemoveNamed does, and this key can go."
   },
   "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.",
   "@aiConsentUpdateLeadMealNote": {
@@ -4538,5 +4522,14 @@
   "diagBgStopBadAddress": "Not run: the server address is not a valid web address.",
   "@diagBgStopBadAddress": {
     "description": "Test AI provider › Recent background scans: how a run ended when the own server's saved address is one no request can be built on (a query ?…, a fragment #…, or it does not parse; AppSettings.autoAnalysisBadAddress), like diagBgStopNeedsHttps: nothing was read or sent. Settings says the same with autoScanBadServerAddress."
+  },
+  "mealNoteRemoveNamed": "Remove note: {start}",
+  "@mealNoteRemoveNamed": {
+    "description": "Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' (mealNoteRemoveLabel) beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.",
+    "placeholders": {
+      "start": {
+        "type": "String"
+      }
+    }
   }
 }
