@@ -1393,34 +1393,53 @@ class _StartupErrorAppState extends State<StartupErrorApp>
       home: Builder(builder: (context) {
         final text = Theme.of(context).textTheme;
         final colors = context.colors;
+        // Scrolls when it does not fit: in a bare Center, AX5 on a 320-pt
+        // SE overflowed by 480 px, the error was cut and Retry was laid
+        // out below the screen, out of a tap's reach (C37). Centred as
+        // before when it fits; clear of the status bar and the home
+        // indicator, by the same margin above and below so the centre
+        // does not move.
+        final insets = MediaQuery.paddingOf(context);
+        final vertical = [24.0, insets.top, insets.bottom]
+            .reduce((a, b) => a > b ? a : b);
         return Scaffold(
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ExcludeSemantics(
-                    child: Icon(Icons.error_outline_rounded,
-                        size: 44, color: colors.secondaryLabel),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(zh ? '筷拍无法启动。' : 'Chopstats could not start.',
-                      textAlign: TextAlign.center, style: text.titleMedium),
-                  const SizedBox(height: 8),
-                  Text(widget.error,
-                      textAlign: TextAlign.center,
-                      style: text.bodySmall
-                          ?.copyWith(color: colors.secondaryLabel)),
-                  if (widget.onRetry != null) ...[
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      key: const Key('startupRetry'),
-                      onPressed: _retry,
-                      child: Text(zh ? '重试' : 'Retry'),
+          body: LayoutBuilder(
+            builder: (context, viewport) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: viewport.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: 24, vertical: vertical),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ExcludeSemantics(
+                          child: Icon(Icons.error_outline_rounded,
+                              size: 44, color: colors.secondaryLabel),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                            zh ? '筷拍无法启动。' : 'Chopstats could not start.',
+                            textAlign: TextAlign.center,
+                            style: text.titleMedium),
+                        const SizedBox(height: 8),
+                        Text(widget.error,
+                            textAlign: TextAlign.center,
+                            style: text.bodySmall
+                                ?.copyWith(color: colors.secondaryLabel)),
+                        if (widget.onRetry != null) ...[
+                          const SizedBox(height: 20),
+                          FilledButton(
+                            key: const Key('startupRetry'),
+                            onPressed: _retry,
+                            child: Text(zh ? '重试' : 'Retry'),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                ],
+                  ),
+                ),
               ),
             ),
           ),
