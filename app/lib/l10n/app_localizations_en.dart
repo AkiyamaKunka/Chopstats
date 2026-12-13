@@ -4465,4 +4465,12 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get reasonServerKeyUnsendable =>
       'the upload key has a character that can\'t be sent';
+
+  @override
+  String get nlCorrectionMealChanged =>
+      '❌ That meal changed while I was working on your fix, so I left it as it is. Please send the fix again.';
+
+  @override
+  String get nlCorrectionMealDeleted =>
+      '❌ That meal was deleted while I was working on your fix, so nothing was changed.';
 }

@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1062 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1064 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -345,7 +345,8 @@ When merging #22 after this PR:
   background runs lane, the duplicate photos lane, the Edit meal
   linked numbers lane, the a11y lane, the a11y-2 lane, the h1212 flows
   lane, the settings lane, the h1212 latch lane, the h1212 editor-2
-  lane, the h1212 restaurant lane and the h1212 setup lane
+  lane, the h1212 restaurant lane, the h1212 setup lane and the Fix
+  meals compare-and-set fix
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -408,7 +409,10 @@ When merging #22 after this PR:
   leftover deduction since, and the line for a Use published numbers
   that wrote nothing), the h1212 setup lane's 2
   (`errServerKeyUnsendable` and `reasonServerKeyUnsendable`: a saved
-  upload key with a character no request can carry), none shared;
+  upload key with a character no request can carry), the Fix meals
+  compare-and-set fix's 2 (`nlCorrectionMealChanged` and
+  `nlCorrectionMealDeleted`: a chat fix not applied because the meal
+  changed or was deleted while the request was out), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more, and

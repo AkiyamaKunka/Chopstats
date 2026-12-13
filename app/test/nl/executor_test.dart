@@ -3,14 +3,20 @@
 /// 2026-07-16 production crash-loop payloads.
 library;
 
-import 'package:calorie_tracker/core/coerce.dart' show formatClock, isoDate;
+import 'package:calorie_tracker/core/coerce.dart'
+    show finiteAnalysis, formatClock, isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart'
+    show applyLeftover, leftoverBase;
 import 'package:calorie_tracker/services/nl/executor.dart';
+import 'package:calorie_tracker/services/photo/coverage.dart'
+    show CoverageAuditor;
 import 'package:calorie_tracker/services/photo/glasses.dart'
     show isMetaGlassesAnalysis, metaGlassesDevice;
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
 import 'fakes.dart';
 
 const Map<String, dynamic> roastDuckAnalysis = {
@@ -24,6 +30,35 @@ const Map<String, dynamic> roastDuckAnalysis = {
     {'name': '烧鸭饭', 'estimated_calories': 780, 'protein_g': 35, 'carbs_g': 90, 'fat_g': 28},
   ],
 };
+
+/// A model whose answer comes back after [duringCall] ran: a write that
+/// lands while the request is out.
+class _AnswersAfter extends FakeAnalyzer {
+  _AnswersAfter(this.duringCall);
+  final Future<void> Function() duringCall;
+
+  @override
+  Future<Map<String, dynamic>?> textIntent(String prompt) async {
+    final answer = await super.textIntent(prompt);
+    await duringCall();
+    return answer;
+  }
+}
+
+/// A store where [write] lands just before the [at]th read of a meal's
+/// row: a writer that gets in between two actions of one reply.
+class _WritesBeforeRead extends FakeDao {
+  _WritesBeforeRead(this.at, this.write);
+  final int at;
+  final Future<void> Function() write;
+  int reads = 0;
+
+  @override
+  Future<MealSnapshot?> mealSnapshot(int mealId) async {
+    if (++reads == at) await write();
+    return super.mealSnapshot(mealId);
+  }
+}
 
 void main() {
   late FakeDao dao;
@@ -461,6 +496,176 @@ void main() {
       expect(dao.byId(lunchId).analysis.containsKey('capture'), isFalse);
     });
 
+    // The leftover record (analysis.leftover: the leftover photo's md5,
+    // what the cut left, and the meal before it) is the leftover flow's,
+    // never a model's: the chat model never sees it (buildMealsList leaves
+    // it out). Dropped, the leftover photo read as 'not food' in Photo
+    // Coverage, a second leftover photo cut from the remainder, and the
+    // guards that keep a lookup or Log again off an eaten-in-part meal
+    // stopped firing (hunt r2nlchat-1, r2leftovers-4).
+    group('a correction keeps the leftover record', () {
+      Map<String, dynamic> bowl() => {
+            'is_food': true,
+            'meal_description': '牛肉面',
+            'total_calories': 800,
+            'total_protein_g': 30,
+            'total_carbs_g': 100,
+            'total_fat_g': 20,
+            'food_items': [
+              {
+                'name': '牛肉面',
+                'estimated_calories': 800,
+                'protein_g': 30,
+                'carbs_g': 100,
+                'fat_g': 20,
+              },
+            ],
+          };
+      // Half of the bowl was left: the production cut, from photo h2.
+      Map<String, dynamic> cut(Map<String, dynamic> meal, double left,
+              {String md5 = 'h2'}) =>
+          applyLeftover(meal, {'leftover_fraction': left},
+                  leftoverPhotoMd5: md5,
+                  appliedAtIso: '2026-12-12T13:00:00.000')!
+              .adjusted;
+      // What a model answers from the one line the prompt shows of the
+      // meal ('牛肉面 (~400 kcal) — Items: 牛肉面').
+      Map<String, dynamic> fix(num kcal, {Map<String, dynamic>? leftover}) => {
+            'intent': 'correction',
+            'meal_index': 0,
+            'analysis': {
+              'is_food': true,
+              'meal_description': '红烧牛肉面',
+              'total_calories': kcal,
+              'total_protein_g': 20,
+              'food_items': [
+                {'name': '红烧牛肉面', 'estimated_calories': kcal},
+              ],
+              'leftover': ?leftover,
+            },
+          };
+      late int id;
+      late Map<String, dynamic> record;
+
+      setUp(() {
+        final deducted = cut(bowl(), 0.5);
+        expect(deducted['total_calories'], 400);
+        record = finiteAnalysis(deducted['leftover'] as Map);
+        id = dao.put(Meal(
+          id: 0,
+          date: '2026-12-12',
+          time: '12:00 PM',
+          timestamp: '2026-12-12T12:00:00.000',
+          source: 'app_watch',
+          imageHash: 'h1',
+          analysis: deducted,
+        ));
+        dao.ledger['h1'] = IngestionStatus.saved;
+        dao.ledger['h2'] = IngestionStatus.skipped; // the leftover photo
+      });
+
+      test('the stored record stays, and the correction lands', () async {
+        analyzer.next = fix(400);
+        final replies = await exec.handleText('那碗面其实是红烧牛肉面');
+        expect(replies.single.applied, isTrue, reason: replies.single.text);
+        expect(analyzer.lastPrompt, contains('牛肉面 (~400 kcal)'));
+        expect(analyzer.lastPrompt, isNot(contains('leftover_photo_md5')));
+        final stored = dao.byId(id).analysis;
+        expect(stored['meal_description'], '红烧牛肉面');
+        expect(stored['total_protein_g'], 20);
+        expect(stored['leftover'], record);
+      });
+
+      test("the model's own leftover key is never stored", () async {
+        final forged = {
+          'applied_total': 400,
+          'leftover_photo_md5': 'h9',
+          'original': {...bowl(), 'total_calories': 5000},
+        };
+        // On the deducted meal the stored record wins.
+        analyzer.next = fix(400, leftover: forged);
+        await exec.handleText('那碗面其实是红烧牛肉面');
+        expect(dao.byId(id).analysis['leftover'], record);
+        // A meal with none gets none.
+        final plain = dao.seed('白粥', 150, date: '2026-12-11');
+        final replies = await exec.executeParsed(fix(150, leftover: forged),
+            'fix', [dao.byId(plain)]);
+        expect(replies.single.applied, isTrue);
+        expect(dao.byId(plain).analysis.containsKey('leftover'), isFalse);
+      });
+
+      test('a second leftover photo still cuts from the whole bowl while '
+          'the total is the cut one; a new total is the newer truth',
+          () async {
+        analyzer.next = fix(400);
+        await exec.handleText('那碗面其实是红烧牛肉面');
+        var stored = dao.byId(id).analysis;
+        expect(leftoverBase(stored)['total_calories'], 800);
+        expect(cut(stored, 0.2, md5: 'h3')['total_calories'], 640);
+        // A fix to another total: the stamp no longer matches, so the
+        // corrected meal is what a later photo cuts from.
+        analyzer.next = fix(550);
+        await exec.handleText('那碗面其实有550千卡');
+        stored = dao.byId(id).analysis;
+        expect(stored['leftover'], record);
+        expect(leftoverBase(stored)['total_calories'], 550);
+      });
+
+      test('Photo Coverage still counts the leftover photo as deducted, '
+          'not "not food"', () async {
+        final auditor = CoverageAuditor(
+          library: FakePhotoLibrary()
+            ..assets = [
+              FakeAsset('a1', 'IMG_1.jpg', DateTime(2026, 12, 12, 12),
+                  bytesOf(1)),
+              FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 12, 12, 13),
+                  bytesOf(2)),
+            ],
+          dao: dao,
+          hasher: (bytes) async => 'h${bytes.first}',
+          clock: () => DateTime(2026, 12, 12, 20),
+        );
+        final before = await auditor.audit(lookbackDays: 2);
+        expect(before.leftoverApplied, 1);
+        expect(before.skippedNonFood, isEmpty);
+        analyzer.next = fix(400);
+        await exec.handleText('那碗面其实是红烧牛肉面');
+        final after = await auditor.audit(lookbackDays: 2);
+        expect(after.leftoverApplied, 1);
+        expect(after.skippedNonFood.map((i) => i.assetId), isEmpty);
+      });
+
+      test('a second leftover photo applied while the request is out '
+          'stays, and the fix is not applied', () async {
+        final snapshot = await dao.recentMeals(); // the prompt's view
+        final again = cut(dao.byId(id).analysis, 0.25, md5: 'h3');
+        await dao.updateMealAnalysis(id, again);
+        final replies = await exec.executeParsed(fix(400), 'fix', snapshot);
+        expect(replies.single.applied, isFalse);
+        expect(replies.single.text,
+            '❌ That meal changed while I was working on your fix, so I left '
+            'it as it is. Please send the fix again.');
+        final stored = dao.byId(id).analysis;
+        // The second cut starts from the whole meal: 800 × 0.75.
+        expect(stored['meal_description'], '牛肉面');
+        expect(stored['total_calories'], 600);
+        expect((stored['leftover'] as Map)['leftover_photo_md5'], 'h3');
+      });
+
+      test('a record holding a number JSON cannot carry does not stop the '
+          'correction', () async {
+        // An imported row can hold 1e999, which decodes as Infinity.
+        ((dao.byId(id).analysis['leftover'] as Map)['original']
+            as Map)['total_fat_g'] = double.infinity;
+        analyzer.next = fix(400);
+        final replies = await exec.handleText('那碗面其实是红烧牛肉面');
+        expect(replies.single.applied, isTrue, reason: replies.single.text);
+        final block = dao.byId(id).analysis['leftover'] as Map;
+        expect((block['original'] as Map)['total_fat_g'], 0);
+        expect(block['leftover_photo_md5'], 'h2');
+      });
+    });
+
     // Design R6a: a chat correction replaces the numbers a restaurant
     // lookup stamped, so the stored block is kept as provenance only, and
     // the model (which never sees it) writes none of its own.
@@ -573,18 +778,28 @@ void main() {
         expect(dao.byId(lunchId).analysis.containsKey('assist'), isFalse);
       });
 
-      test('a new_meal keeps no capture or assist block a model wrote',
-          () async {
+      test('a new_meal keeps no capture, leftover or assist block a model '
+          'wrote', () async {
         await exec.executeParsed({
           'intent': 'new_meal',
           'analysis': {
             ...forged,
             'capture': {'device': metaGlassesDevice, 'has_gps': true},
+            // A text meal was never photographed half-eaten: a leftover
+            // record read it as eaten in part everywhere (no lookup, no
+            // Log again), and a later cut started from its 'original'.
+            'leftover': {
+              'leftover_photo_md5': 'h9',
+              'applied_total': forged['total_calories'],
+              'original': {'is_food': true, 'total_calories': 5000},
+            },
           },
         }, 'I had roast duck rice', const []);
         final saved = dao.saved.single.analysis;
         expect(saved.containsKey('assist'), isFalse);
         expect(saved.containsKey('capture'), isFalse);
+        expect(saved.containsKey('leftover'), isFalse);
+        expect(leftoverBase(saved)['total_calories'], forged['total_calories']);
         expect((saved['food_items'] as List).single.containsKey('published'),
             isFalse);
       });
@@ -680,6 +895,178 @@ void main() {
       expect(dao.updates.single.$1, olderId);
       expect(replies.single.text, contains('📅 2026-07-15 8:00 AM'));
       expect(replies.single.text, isNot(contains('2026-07-17')));
+    });
+
+    // Every other analysis writer is compare-and-set (meal_in_use.dart): a
+    // correction the model built from the prompt's older line wrote over a
+    // leftover deduction, an Edit meal save or another fix that landed
+    // while the request was out, and said '800 kcal → 800 kcal (0)' (hunt
+    // r2nlchat-4). A restaurant lookup that landed meanwhile is still
+    // superseded (design R6a, 'carried from the row as it is NOW' above).
+    group('a meal changed while the request was out', () {
+      const changed = '❌ That meal changed while I was working on your fix, '
+          'so I left it as it is. Please send the fix again.';
+      const deleted = '❌ That meal was deleted while I was working on your '
+          'fix, so nothing was changed.';
+      Map<String, dynamic> noodles(num kcal) => {
+            'is_food': true,
+            'meal_description': '面条',
+            'total_calories': kcal,
+            'food_items': [
+              {'name': '面条', 'estimated_calories': kcal},
+            ],
+          };
+      // What a model answers from the prompt's line '面条 (~800 kcal)'.
+      final beefNoodles = {
+        'intent': 'correction',
+        'meal_index': 0,
+        'analysis': {
+          'is_food': true,
+          'meal_description': '牛肉面',
+          'total_calories': 800,
+          'food_items': [
+            {'name': '牛肉面', 'estimated_calories': 800},
+          ],
+        },
+      };
+      late int id;
+      setUp(() => id = dao.seed('面条', 800, analysis: noodles(800)));
+
+      Future<NlReply> fixWhile(Future<void> Function() write) async {
+        final model = _AnswersAfter(write)..next = beefNoodles;
+        final replies = await createExecutor(dao, model, settings)
+            .handleText('那碗面其实是牛肉面');
+        expect(model.lastPrompt, contains('面条 (~800 kcal)'));
+        return replies.single;
+      }
+
+      test('a leftover deduction stays, and the reply says the fix was '
+          'not applied', () async {
+        final reply = await fixWhile(() async {
+          final snap = (await dao.mealSnapshot(id))!;
+          final cut = applyLeftover(
+              snap.meal.analysis, const {'leftover_fraction': 0.5},
+              leftoverPhotoMd5: 'b2',
+              appliedAtIso: '2026-07-17T13:00:00.000')!;
+          expect(
+              await dao.applyLeftoverVerdict('b2', id, cut.adjusted,
+                  expectedRaw: snap.rawAnalysis),
+              isTrue);
+        });
+        expect(reply.applied, isFalse);
+        expect(reply.text, changed);
+        final stored = dao.byId(id).analysis;
+        expect(stored['total_calories'], 400);
+        expect(stored['leftover'], isA<Map>());
+        expect(stored['meal_description'], '面条');
+      });
+
+      test('an Edit meal save stays', () async {
+        final reply = await fixWhile(() async {
+          final snap = (await dao.mealSnapshot(id))!;
+          expect(
+              await dao.updateMealFieldsIfUnchanged(id,
+                  expectedRaw: snap.rawAnalysis, analysis: noodles(650)),
+              isTrue);
+        });
+        expect(reply.applied, isFalse);
+        expect(reply.text, changed);
+        expect(dao.byId(id).analysis['total_calories'], 650);
+      });
+
+      test('a meal deleted meanwhile is not called corrected, and the '
+          'reply says it was deleted', () async {
+        final reply = await fixWhile(() => dao.deleteMeal(id));
+        expect(reply.applied, isFalse);
+        // Not 'send the fix again': the meal it was for is gone, and the
+        // same words would now fix another day's 面条.
+        expect(reply.text, deleted);
+        expect(dao.meals, isEmpty);
+        expect(dao.updates, isEmpty);
+      });
+
+      test('a meal deleted between its read and its write says so too',
+          () async {
+        dao.beforeCompareAndSet = (mealId) => dao.deleteMeal(mealId);
+        final reply = await fixWhile(() async {});
+        expect(reply.applied, isFalse);
+        expect(reply.text, deleted);
+        expect(dao.meals, isEmpty);
+      });
+
+      // '那碗面是牛肉面，而且只有600千卡': one reply, two corrections of one
+      // meal in the order the user said them. Only this reply changed the
+      // meal between them, so the second builds on the first.
+      Map<String, dynamic> beef(num kcal) => {
+            'intent': 'correction',
+            'meal_index': 0,
+            'analysis': {
+              'is_food': true,
+              'meal_description': '牛肉面',
+              'total_calories': kcal,
+              'food_items': [
+                {'name': '牛肉面', 'estimated_calories': kcal},
+              ],
+            },
+          };
+      final twoFixes = {
+        'intent': 'multi',
+        'actions': [beef(800), beef(600)],
+      };
+
+      test('two corrections of one meal in one reply both land', () async {
+        analyzer.next = twoFixes;
+        final replies = await exec.handleText('那碗面是牛肉面，而且只有600千卡');
+        expect(replies, hasLength(2));
+        for (final r in replies) {
+          expect(r.applied, isTrue, reason: r.text);
+        }
+        // Each line measures from the meal the prompt showed, as before
+        // compare-and-set (and as telegram_bot.py does).
+        expect(replies[0].text, contains('面条 → 牛肉面\n🔥 800 kcal → 800 kcal (0)'));
+        expect(replies[1].text, contains('面条 → 牛肉面\n🔥 800 kcal → 600 kcal (-200)'));
+        final stored = dao.byId(id).analysis;
+        expect(stored['meal_description'], '牛肉面');
+        expect(stored['total_calories'], 600);
+        expect(dao.updates, hasLength(2));
+      });
+
+      test('a write that lands between them still stops the second',
+          () async {
+        // An Edit meal save lands just before the second action reads the
+        // row (the first action's read is read 1).
+        late final _WritesBeforeRead store;
+        late final int seeded;
+        store = _WritesBeforeRead(
+            2, () => store.updateMealAnalysis(seeded, noodles(650)));
+        seeded = store.seed('面条', 800, analysis: noodles(800));
+        analyzer.next = twoFixes;
+        final replies = await createExecutor(store, analyzer, settings)
+            .handleText('那碗面是牛肉面，而且只有600千卡');
+        expect(replies, hasLength(2));
+        expect(replies[0].applied, isTrue, reason: replies[0].text);
+        expect(replies[1].applied, isFalse);
+        expect(replies[1].text, changed);
+        expect(store.byId(seeded).analysis['total_calories'], 650);
+      });
+
+      test('a write between its read of the row and its write stays',
+          () async {
+        dao.beforeCompareAndSet =
+            (mealId) => dao.updateMealAnalysis(mealId, noodles(650));
+        final reply = await fixWhile(() async {});
+        expect(reply.applied, isFalse);
+        expect(reply.text, changed);
+        expect(dao.byId(id).analysis['total_calories'], 650);
+        expect(dao.compareMisses, 1);
+      });
+
+      test('with nothing changed meanwhile the fix lands', () async {
+        final reply = await fixWhile(() async {});
+        expect(reply.applied, isTrue, reason: reply.text);
+        expect(dao.byId(id).analysis['meal_description'], '牛肉面');
+        expect(dao.byId(id).corrected, isTrue);
+      });
     });
   });
 
@@ -782,14 +1169,18 @@ void main() {
           '🥩 P: 35g | 🍞 C: 90g | 🧈 F: 28g'));
     });
 
-    test('is stored at the hh:mm AM/PM clock of its own timestamp', () async {
+    test('is stored at the hh:mm AM/PM clock of the moment it was sent',
+        () async {
+      final sent = DateTime(2026, 7, 17, 13, 5, 30);
       await exec.executeParsed(
-          {'intent': 'new_meal', 'analysis': roastDuckAnalysis}, 'duck', []);
+          {'intent': 'new_meal', 'analysis': roastDuckAnalysis}, 'duck', [],
+          now: sent);
       final saved = dao.savedMeals.single;
-      final at = DateTime.parse(saved.timestamp);
       expect(saved.time, matches(RegExp(r'^(0[1-9]|1[0-2]):[0-5]\d [AP]M$')));
-      expect(saved.time, formatClock(at));
-      expect(saved.date, isoDate(at));
+      expect(saved.time, formatClock(sent));
+      expect(saved.time, '01:05 PM');
+      expect(saved.date, isoDate(sent));
+      expect(DateTime.tryParse(saved.timestamp), isNotNull);
     });
 
     test('an item sum that misses the total warns without Telegram wording',
@@ -961,6 +1352,76 @@ void main() {
       expect(parseWeightKg('1,5kg of chicken, I weigh 72 kg'), 72.0);
       expect(parseWeightKg('not 20,5kg but really 72kg'), 72.0);
       expect(parseWeightKg('1,075 kg of flour, weighed 72'), 72.0);
+    });
+
+    // A weigh-in told with an old weight, a goal or the amount lost: the
+    // first weight typed was saved as today's, over the model's answer
+    // ('went from 90kg to 75kg' logged 90 kg). Two different weights read
+    // as none, and the model's weight_kg decides, as for a decimal comma
+    // (hunt r2nlchat-2). nutrition.py is the same.
+    const twoWeights = <(String, double)>[
+      ('went from 90kg to 75kg since March', 75),
+      ('lost 30 kg so far, now at 95 kg', 95),
+      ('目标60kg，现在68kg', 68),
+      ('从90kg降到75kg了', 75),
+      ('down from 200 lbs to 180 lbs!', 81.6),
+      ('my weight goal is 65, I weigh 72 now', 72),
+      ('was 74 kg last week, I weigh 72 kg now', 72),
+      ('my weight goal is 65 kg, I weigh 72', 72),
+      ('weighed my 100g steak, I weigh 72', 72),
+      ('I weigh 72 kg, was 74 kg last week', 72),
+    ];
+
+    test("a sentence with two different weights saves the model's", () async {
+      for (final (text, today) in twoWeights) {
+        expect(parseWeightKg(text), isNull, reason: text);
+        dao.savedWeights.clear();
+        analyzer.next = {
+          'intent': 'log_weight',
+          'weight_kg': today,
+          'reply': 'ok',
+        };
+        final replies = await exec.handleText(text);
+        expect(dao.savedWeights.single.$2, today, reason: text);
+        final shown = today == today.truncateToDouble()
+            ? '${today.toInt()}'
+            : '$today';
+        expect(replies.single.text, contains('Logged $shown kg for'),
+            reason: text);
+      }
+    });
+
+    test('with no usable weight_kg from the model it saves nothing', () async {
+      for (final (text, _) in twoWeights) {
+        analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+        final replies = await exec.handleText(text);
+        expect(replies.single.text,
+            contains("couldn't read a valid body weight"),
+            reason: text);
+      }
+      expect(dao.savedWeights, isEmpty);
+    });
+
+    test('one weight is read, said once or twice', () {
+      // A keyword's number that is a unit's own number is that weight,
+      // read with its unit; a number out of range is no weight.
+      expect(parseWeightKg('weighed in at 159 lbs'), 72.1);
+      expect(parseWeightKg('weighed 80kg'), 80.0);
+      expect(parseWeightKg('my dog weighs 8 kg, I weigh 72'), 72.0);
+      expect(parseWeightKg('I weigh 72 kg, yes, 72 kg'), 72.0);
+    });
+
+    test('a unit number out of range is never read again as kg', () async {
+      // '45 lbs' is 20.4 kg, out of range; after 'weighs' it was read as
+      // a 45 kg second weight, and the one real weight read as none.
+      expect(parseWeightKg('the suitcase weighs 45 lbs, I weigh 80 kg'), 80.0);
+      expect(parseWeightKg('my dog weighs 66 lbs, I weigh 72 kg'), 72.0);
+      expect(parseWeightKg('the bag weighs 1,5 kg, I weigh 80 kg'), 80.0);
+      expect(parseWeightKg('my bag weighs 50 lbs'), isNull);
+      // With no usable weight_kg from the model, the one weight is saved.
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+      await exec.handleText('the suitcase weighs 45 lbs, I weigh 80 kg');
+      expect(dao.savedWeights.single.$2, 80.0);
     });
   });
 

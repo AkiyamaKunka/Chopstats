@@ -259,8 +259,11 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// line for a Use published numbers that wrote nothing (assistWhyRange,
 /// assistWhyLeftover, assistAcceptNothing); and the setup lane's 2
 /// (2026-12-12): a saved upload key with a character no request can carry
-/// (errServerKeyUnsendable, reasonServerKeyUnsendable).
-const _keyCount = 1062;
+/// (errServerKeyUnsendable, reasonServerKeyUnsendable); and the Fix meals
+/// compare-and-set fix's 2 (2026-12-12): a chat fix not applied because the
+/// meal changed or was deleted while the request was out
+/// (nlCorrectionMealChanged, nlCorrectionMealDeleted).
+const _keyCount = 1064;
 
 Directory _appRoot() {
   var dir = Directory.current;
