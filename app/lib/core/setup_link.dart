@@ -68,7 +68,15 @@ bool setupLinkNeedsHttps(Uri uri) {
 SetupLink? _parse(Uri uri) {
   if (!isSetupLinkScheme(uri)) return null;
   if (uri.host.toLowerCase() != 'setup') return null;
-  final q = uri.queryParameters;
+  // A percent-escape that is not UTF-8 (%FF, or an accented letter escaped
+  // as Latin-1) makes queryParameters throw: not a link, never a throw
+  // (review of the setup lane; app.dart's handler said nothing for it).
+  final Map<String, String> q;
+  try {
+    q = uri.queryParameters;
+  } on FormatException {
+    return null;
+  }
   final server = (q['server'] ?? '').trim();
   final key = (q['key'] ?? '').trim();
   // An empty or blank backend= is left out, as an optional parameter is:
@@ -86,7 +94,10 @@ SetupLink? _parse(Uri uri) {
   // A port a socket can use, 1 to 65535: a digit too many in the script's
   // SERVER_URL was taken, and every request then failed at the connect
   // (hunt r2setup-2). Read with care: one past any integer parses, and
-  // Uri.port throws for it.
+  // Uri.port throws for it. Stricter than a saved address on purpose: :0
+  // works there (dart:io sends to the scheme's port; serverAddressUnusable
+  // takes it), but a link names the port it means, so a :0 in one is a
+  // typo and is refused, as scripts/provision_phone.sh refuses it.
   int? port;
   if (s.hasPort) {
     try {
@@ -113,5 +124,8 @@ SetupLink? _parse(Uri uri) {
 /// space picked up by a copy, an accented letter, a control character) was
 /// saved, and no request could carry it in its header: every one failed
 /// before it left the phone (hunt r2setup-2; core/server_transport.dart
-/// serverKeySendable).
+/// serverKeySendable). Stricter than serverKeySendable on purpose: DEL
+/// (0x7F) and a tab can go in a header, and a key saved with one is still
+/// sent, but no server key holds one, so a link carrying one is a bad copy
+/// and is refused, as scripts/provision_phone.sh refuses it.
 final RegExp _keyCharacters = RegExp(r'^[\x21-\x7E]+$');

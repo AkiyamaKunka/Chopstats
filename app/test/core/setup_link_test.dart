@@ -132,6 +132,31 @@ void main() {
     }
   });
 
+  // Review of the setup lane: a percent-escape that is not UTF-8 (the
+  // accented-letter key, escaped as Latin-1 %E9 by an encoder that is not
+  // UTF-8, or any %FF) made Uri.queryParameters throw out of the parser.
+  // The app's link handler had already noted the link, so no "not valid"
+  // line came, and the error escaped. It is not a link, as anything
+  // malformed is not.
+  test('a percent-escape that is not UTF-8 is not a link, and never a throw',
+      () {
+    for (final qs in [
+      'server=https%3A%2F%2Fh.example&key=k1234567890%FFabc',
+      'server=https%3A%2F%2Fh.example&key=k1234567890abcd%E9',
+      'server=https%3A%2F%2Fh.example%FF&key=$key',
+      'server=https%3A%2F%2Fh.example&key=$key&backend=%FF',
+      'server=https%3A%2F%2Fh.example&key=$key&x%FF=1',
+      'server=http%3A%2F%2Fh.example&key=k1234567890%FFabc',
+    ]) {
+      for (final require in [true, false]) {
+        debugRequireHttpsServerOverride = require;
+        expect(parseSetupLink(link(qs)), isNull, reason: '$qs $require');
+        expect(setupLinkNeedsHttps(link(qs)), isFalse,
+            reason: '$qs $require');
+      }
+    }
+  });
+
   // Hunt r2setup-2: dart:io refuses a header value with a character
   // outside printable ASCII, so a key carrying one (a zero-width space
   // from a copy, an accented letter, a control character) was saved and
