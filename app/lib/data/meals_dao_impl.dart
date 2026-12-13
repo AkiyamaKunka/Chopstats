@@ -588,20 +588,41 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     // With a stamp, only OUR processing row: a run that woke up after
     // another reclaimed the photo must not delete that run's live row.
     if (ownerStamp == null) {
-      await _db.delete(
-        'photo_ingestions',
-        where: 'chat_id = ? AND image_hash = ? AND status = ?',
-        whereArgs: [localChatId, hash, IngestionStatus.processing.name],
-      );
+      await _releaseProcessing(
+          'chat_id = ? AND image_hash = ? AND status = ?',
+          [localChatId, hash, IngestionStatus.processing.name]);
       return;
     }
-    final deleted = await _db.delete(
-      'photo_ingestions',
-      where: _heldWhere,
-      whereArgs: [localChatId, hash, IngestionStatus.processing.name,
-          ownerStamp],
-    );
-    if (deleted == 0) throw const ReservationLost();
+    final released = await _releaseProcessing(_heldWhere,
+        [localChatId, hash, IngestionStatus.processing.name, ownerStamp]);
+    if (released == 0) throw const ReservationLost();
+  }
+
+  /// Releases the 'processing' rows [where] matches (it must match only
+  /// 'processing' rows), in one transaction; the rows released. A row
+  /// whose photo has a meal here by then is not deleted but settled
+  /// 'saved' naming that meal, as [_settleHeld] settles a verdict: an
+  /// import that landed while the photo was held brought the other phone's
+  /// meal and skipped the file's own ledger row (ours was there). Deleted,
+  /// that meal had no ledger row: Photo Coverage listed a photo on Today
+  /// as not logged, and once the meal was deleted nothing tombstoned the
+  /// photo, so the scan logged it again (h1213 r4regress review).
+  Future<int> _releaseProcessing(String where, List<Object?> whereArgs) {
+    return _db.transaction((txn) async {
+      final kept = await txn.rawUpdate(
+          'UPDATE photo_ingestions SET status = ?, '
+          'meal_id = ($_mealOfRow ORDER BY m.id LIMIT 1), '
+          'last_seen_at = ? '
+          'WHERE $where AND EXISTS ($_mealOfRow)',
+          [
+            IngestionStatus.saved.name,
+            _clock().toIso8601String(),
+            ...whereArgs,
+          ]);
+      final deleted = await txn.delete('photo_ingestions',
+          where: where, whereArgs: whereArgs);
+      return kept + deleted;
+    });
   }
 
   /// The ledger row a reservation stamp still holds: 'processing', and
@@ -652,12 +673,14 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     // scan re-offers the photo — marking them 'failed' silently dropped
     // every interrupted photo forever (watch intake never reclaims failed;
     // observed live 2026-07-23: three of the user's photos burned this way).
+    // A row whose photo has a meal here by now (an import landed it while
+    // the photo was held) is settled 'saved' naming that meal by all three
+    // writes below, never released or failed ([_releaseProcessing]).
     final cutoff =
         _clock().subtract(staleProcessingAge).toIso8601String();
-    await _db.delete(
-      'photo_ingestions',
-      where: 'chat_id = ? AND status = ? AND source = ? AND last_seen_at < ?',
-      whereArgs: [
+    await _releaseProcessing(
+      'chat_id = ? AND status = ? AND source = ? AND last_seen_at < ?',
+      [
         localChatId,
         IngestionStatus.processing.name,
         MealSource.appWatch,
@@ -685,11 +708,9 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     // verdict it holds once more under a fresh reservation, with no second
     // upload, unless the photo is saved or held by another run by then
     // (PhotoPipeline._afterLost); never a second meal.
-    await _db.delete(
-      'photo_ingestions',
-      where:
-          'chat_id = ? AND status = ? AND source = ? AND last_seen_at >= ?',
-      whereArgs: [
+    await _releaseProcessing(
+      'chat_id = ? AND status = ? AND source = ? AND last_seen_at >= ?',
+      [
         localChatId,
         IngestionStatus.processing.name,
         MealSource.appPhoto,
@@ -704,16 +725,23 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     // Coverage's retry if it is also in the phone's library (not in the
     // Play build). One shared from another app (a chat app, a browser)
     // usually is not: only sharing it again logs it, and nothing says so.
-    await _db.update(
-      'photo_ingestions',
-      {
-        'status': IngestionStatus.failed.name,
-        'meal_id': null,
-        'last_seen_at': _clock().toIso8601String(),
-      },
-      where: 'chat_id = ? AND status = ? AND last_seen_at < ?',
-      whereArgs: [localChatId, IngestionStatus.processing.name, cutoff],
-    );
+    // A photo with a meal here is 'saved' for it instead, as _settleHeld
+    // settles a held 'failed': left failed, Coverage listed it under
+    // Failed, and its Retry was refused as already logged.
+    await _db.rawUpdate(
+        'UPDATE photo_ingestions SET '
+        'status = CASE WHEN EXISTS ($_mealOfRow) THEN ? ELSE ? END, '
+        'meal_id = ($_mealOfRow ORDER BY m.id LIMIT 1), '
+        'last_seen_at = ? '
+        'WHERE chat_id = ? AND status = ? AND last_seen_at < ?',
+        [
+          IngestionStatus.saved.name,
+          IngestionStatus.failed.name,
+          _clock().toIso8601String(),
+          localChatId,
+          IngestionStatus.processing.name,
+          cutoff,
+        ]);
     // The near-copy rule's rows past their 45 days (core/near_copy.dart),
     // whatever Skip near-copy photos says: off, no claim deletes them.
     await _pruneNearCopies(_db);

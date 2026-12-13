@@ -15,9 +15,12 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/data/db.dart';
 import 'package:calorie_tracker/data/meals_dao_impl.dart';
 import 'package:calorie_tracker/data/meals_logic.dart';
+import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/ui/meal_edit_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -595,6 +598,109 @@ void main() {
         reason: "the photo's own meal is still on Today; a 'deleted' row "
             'is never repaired by an import');
     expect(status?.mealId, meal.single['id']);
+  });
+
+  // h1213 r4regress review: the hold can also end with NO verdict. A
+  // transient failure (or a deferral) releases the photo, and the next cold
+  // launch's sweep releases or fails a row whose run is gone. The import
+  // skipped the file's own 'saved' row (ours was there), so deleting ours
+  // left the imported meal with no ledger row: Photo Coverage listed a
+  // photo on Today as not logged (its Log answered "already logged"), and
+  // once that meal was deleted nothing tombstoned the photo, so the scan
+  // logged it again. A photo with no meal here is released (or failed) as
+  // before.
+  group('an import landing MID-ANALYSIS, then no verdict: the photo names '
+      'the imported meal (h1213 r4regress review)', () {
+    Future<String?> held(String hash, String source) async {
+      final r = await daoB.reservePhotoHash(hash,
+          source: source, reclaimDeliberate: source == MealSource.appPhoto);
+      expect(r.kind, PhotoReservation.reserved);
+      return r.stamp;
+    }
+
+    Future<void> importA() async {
+      expect((await daoB.importJson(await daoA.exportJson())).added['meals'],
+          1);
+    }
+
+    Future<void> expectNamesImportedMeal() async {
+      final meal =
+          await dbB.query('meals', where: 'image_hash = ?', whereArgs: ['h1']);
+      expect(meal, hasLength(1));
+      final status = await daoB.photoStatus('h1');
+      expect(status?.status, IngestionStatus.saved,
+          reason: 'the imported meal is on Today');
+      expect(status?.mealId, meal.single['id']);
+      // The user deletes that meal: the photo is tombstoned, so the scan
+      // does not log it again.
+      await daoB.deleteMeal(meal.single['id'] as int);
+      expect((await daoB.photoStatus('h1'))?.status, IngestionStatus.deleted);
+      expect(
+          (await daoB.reservePhotoHash('h1', source: MealSource.appWatch))
+              .kind,
+          PhotoReservation.claimed);
+    }
+
+    test('released after a transient failure', () async {
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      final stamp = await held('h1', MealSource.appWatch);
+      await importA();
+
+      // Another run's stamp still releases nothing, meal or not.
+      await expectLater(
+          daoB.releasePhotoHash('h1', ownerStamp: 'not-the-stamp'),
+          throwsA(isA<ReservationLost>()));
+      expect((await daoB.photoStatus('h1'))?.status,
+          IngestionStatus.processing);
+
+      await daoB.releasePhotoHash('h1', ownerStamp: stamp);
+      final library = FakePhotoLibrary()
+        ..assets = [
+          FakeAsset('a1', 'IMG_1.jpg', DateTime(2026, 7, 29, 12), bytesOf(1))
+        ];
+      final report = await CoverageAuditor(
+              library: library,
+              dao: daoB,
+              hasher: (bytes) async => 'h${bytes.first}',
+              clock: () => now)
+          .audit(lookbackDays: 7);
+      expect(report.logged.map((i) => i.assetId).toList(), ['a1']);
+      expect(report.missing, isEmpty);
+      await expectNamesImportedMeal();
+    });
+
+    test('released without a stamp (Leftovers lets go of a run that holds '
+        'the photo)', () async {
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      await held('h1', MealSource.appWatch);
+      await held('h2', MealSource.appWatch);
+      await importA();
+      await daoB.releasePhotoHash('h1');
+      await daoB.releasePhotoHash('h2');
+      expect(await daoB.photoStatus('h2'), isNull);
+      await expectNamesImportedMeal();
+    });
+
+    // [source] and how long after the hold the sweep runs pick which of
+    // its three writes meets the row; 'h2' has no meal and goes as before.
+    for (final (source, later, h2After) in [
+      (MealSource.appWatch, const Duration(minutes: 25), null),
+      (MealSource.appPhoto, Duration.zero, null),
+      (MealSource.appPhoto, const Duration(minutes: 25),
+          IngestionStatus.failed),
+    ]) {
+      test('the launch sweep: a $source row, ${later.inMinutes} min old',
+          () async {
+        await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+        await held('h1', source);
+        await held('h2', source);
+        await importA();
+        await SqfliteMealsDao(dbB, clock: () => now.add(later))
+            .reclaimStaleProcessing();
+        expect((await daoB.photoStatus('h2'))?.status, h2After);
+        await expectNamesImportedMeal();
+      });
+    }
   });
 
   test('two photoless meals in the same minute stay distinct', () async {
