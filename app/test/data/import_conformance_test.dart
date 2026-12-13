@@ -689,7 +689,7 @@ void main() {
       (MealSource.appPhoto, const Duration(minutes: 25),
           IngestionStatus.failed),
     ]) {
-      test('the launch sweep: a $source row, ${later.inMinutes} min old',
+      test('the launch sweep, $source row held ${later.inMinutes} min',
           () async {
         await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
         await held('h1', source);
