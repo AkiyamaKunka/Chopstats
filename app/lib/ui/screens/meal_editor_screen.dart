@@ -3396,6 +3396,7 @@ class _NumberField extends StatefulWidget {
     required this.controller,
     required this.label,
     required this.scrollPadding,
+    this.semanticsLabel,
     this.suffixText,
     this.readOnly = false,
     this.onChanged,
@@ -3405,6 +3406,10 @@ class _NumberField extends StatefulWidget {
   final Key fieldKey;
   final TextEditingController controller;
   final String label;
+
+  /// What a screen reader calls the field in place of [label], which is
+  /// drawn as before. Null reads [label].
+  final String? semanticsLabel;
 
   /// What the field's reveal keeps in view around the line being typed
   /// ([_MealEditorScreenState._fieldReveal]): Save never covers it.
@@ -3467,7 +3472,14 @@ class _NumberFieldState extends State<_NumberField> {
         onChanged: widget.onChanged,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
-          labelText: widget.label,
+          labelText: widget.semanticsLabel == null ? widget.label : null,
+          // The Text InputDecorator draws for a labelText, with the name a
+          // screen reader hears.
+          label: widget.semanticsLabel == null
+              ? null
+              : Text(widget.label,
+                  overflow: TextOverflow.ellipsis,
+                  semanticsLabel: widget.semanticsLabel),
           suffixText: widget.suffixText,
           border: const OutlineInputBorder(),
           isDense: true,
@@ -3771,16 +3783,31 @@ class _ItemRow extends StatelessWidget {
         isDense: true,
       ),
     );
+    // A screen reader hears which item the row's fields and Remove change,
+    // by its name as it is typed or, with no name yet, by its place (as
+    // _ItemToggle does): each row's were 'kcal', 'P g' … and 'Remove item'
+    // alike (C33), and zh 蛋 alone is 'egg' (C31).
+    final n = index + 1;
+    Widget named(Widget Function(String item) build) =>
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: ctrls.name,
+          builder: (context, value, _) => build(value.text.trim()),
+        );
     // One of the row's four numbers, wired to the links by the row itself.
-    _NumberField number(String key, LinkField field, String label) =>
-        _NumberField(
+    // Its visible label stays first in what is read (Voice Control users
+    // say what they see).
+    Widget number(String key, LinkField field, String label) =>
+        named((item) => _NumberField(
             fieldKey: Key('$key$index'),
             controller: ctrls[field],
             readOnly: locked,
             scrollPadding: scrollPadding,
             label: label,
+            semanticsLabel: item.isEmpty
+                ? l.editorItemFieldNth(label, field.name, n)
+                : l.editorItemFieldNamed(label, field.name, item),
             onChanged: (text) => onNumberTyped(ctrls, field, text),
-            onFocusChange: (focused) => onNumberFocus(ctrls, field, focused));
+            onFocusChange: (focused) => onNumberFocus(ctrls, field, focused)));
     // Its label is its unit, as before: 'kcal' / '千卡'.
     final kcal = number('itemCal', LinkField.calories, l.editorItemKcalLabel);
     final toggle = _ItemToggle(
@@ -3792,12 +3819,14 @@ class _ItemRow extends StatelessWidget {
     ];
     // A minus in a ring, not the cross it was beside the name: under the
     // button that closes the row, a cross would read as "close".
-    final remove = IconButton(
-      key: Key('removeItem$index'),
-      tooltip: l.editorRemoveItemTooltip,
-      icon: const Icon(Icons.remove_circle_outline),
-      onPressed: locked ? null : onRemove,
-    );
+    final remove = named((item) => IconButton(
+          key: Key('removeItem$index'),
+          tooltip: item.isEmpty
+              ? l.editorRemoveItemNth(n)
+              : l.editorRemoveItemNamed(item),
+          icon: const Icon(Icons.remove_circle_outline),
+          onPressed: locked ? null : onRemove,
+        ));
     return Padding(
       padding: EdgeInsets.only(top: gap, bottom: 6),
       child: Column(

@@ -1154,5 +1154,9 @@
   "mealNoteUnsentSave": "仍然保存",
   "mealNoteSavedHeader": "这一餐的说明",
   "mealNoteRemoveLabel": "删除这条说明",
-  "aiConsentUpdateLeadMealNote": "新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。"
+  "aiConsentUpdateLeadMealNote": "新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。",
+  "editorRemoveItemNamed": "移除「{item}」",
+  "editorRemoveItemNth": "移除第 {n} 项食物",
+  "editorItemFieldNamed": "{label}，「{item}」的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}",
+  "editorItemFieldNth": "{label}，第 {n} 项食物的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}"
 }

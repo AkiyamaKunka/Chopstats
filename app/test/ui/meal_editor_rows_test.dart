@@ -350,7 +350,7 @@ void main() {
       expect(_key('removeItem0'), findsOneWidget);
       expect(_key('removeItem1'), findsNothing);
       expect(tester.widget<IconButton>(_key('removeItem0')).tooltip,
-          'Remove item');
+          'Remove Grilled chicken (~150 g)');
 
       await _tap(tester, 'removeItem0');
       expect(_text(tester, 'itemName0'), 'Steamed rice (~180 g)');
@@ -628,14 +628,98 @@ void main() {
             isSemantics(
                 tooltip: showThird, hasExpandedState: true, isExpanded: false));
 
-        // Remove, in the open row, is a button of its own.
+        // Remove, in the open row, is a button of its own, named by its
+        // item too (C33).
         expect(
             tester.getSemantics(_key('removeItem0')),
             isSemantics(
-              tooltip: locale.languageCode == 'zh' ? '移除' : 'Remove item',
+              tooltip: locale.languageCode == 'zh'
+                  ? '移除「Chicken thigh」'
+                  : 'Remove Chicken thigh',
               isButton: true,
               hasTapAction: true,
             ));
+        semantics.dispose();
+      });
+    }
+
+    // Every row's fields and Remove had the same names: 'kcal', 'P g',
+    // 'C g', 'F g' and 'Remove item' in each row (zh 千卡, 蛋 g … and 移除;
+    // 蛋 alone is 'egg'), so a control reached by touch, or mid-row, did not
+    // say which food it changes (C33, C31). Each keeps its visible label
+    // first (what Voice Control users say), then which number it is and
+    // for which item, following the name as it is typed; with no name yet,
+    // the row's place.
+    for (final (locale, kcal, pro, carb, fat, remove, renamedFat,
+            renamedRemove, nthCarb, nthRemove) in [
+      (
+        const Locale('en'),
+        'kcal, calories for Grilled chicken (~150 g)',
+        'P g, protein for Grilled chicken (~150 g)',
+        'C g, carbs for Grilled chicken (~150 g)',
+        'F g, fat for Grilled chicken (~150 g)',
+        'Remove Grilled chicken (~150 g)',
+        'F g, fat for Chicken thigh',
+        'Remove Chicken thigh',
+        'C g, carbs for item 2',
+        'Remove item 2',
+      ),
+      (
+        const Locale('zh'),
+        '千卡，「Grilled chicken (~150 g)」的热量',
+        '蛋 g，「Grilled chicken (~150 g)」的蛋白质',
+        '碳 g，「Grilled chicken (~150 g)」的碳水',
+        '脂 g，「Grilled chicken (~150 g)」的脂肪',
+        '移除「Grilled chicken (~150 g)」',
+        '脂 g，「Chicken thigh」的脂肪',
+        '移除「Chicken thigh」',
+        '碳 g，第 2 项食物的碳水',
+        '移除第 2 项食物',
+      ),
+    ]) {
+      testWidgets(
+          '${locale.languageCode}: its fields and Remove say which item they '
+          'change (C33)', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await _open(tester, locale: locale);
+        await _tap(tester, 'itemToggle0');
+        await _tap(tester, 'itemToggle1');
+        String field(String key) => tester
+            .getSemantics(find.descendant(
+                of: _key(key), matching: find.byType(EditableText)))
+            .getSemanticsData()
+            .label;
+        expect(field('itemCal0'), kcal);
+        expect(field('itemPro0'), pro);
+        expect(field('itemCarb0'), carb);
+        expect(field('itemFat0'), fat);
+        expect(tester.getSemantics(_key('removeItem0')),
+            isSemantics(tooltip: remove, isButton: true, hasTapAction: true));
+        expect(tester.widget<IconButton>(_key('removeItem0')).tooltip, remove);
+        // The other row's say its own item.
+        expect(field('itemFat1'), isNot(fat));
+        expect(tester.widget<IconButton>(_key('removeItem1')).tooltip,
+            isNot(remove));
+        // Drawn as before: the short label, the unit.
+        expect(
+            find.descendant(
+                of: _key('itemPro0'),
+                matching: find.text(locale.languageCode == 'zh' ? '蛋 g' : 'P g')),
+            findsOneWidget);
+
+        // They follow the name as it is typed.
+        await tester.enterText(_key('itemName0'), 'Chicken thigh');
+        await tester.pump();
+        expect(field('itemFat0'), renamedFat);
+        expect(tester.widget<IconButton>(_key('removeItem0')).tooltip,
+            renamedRemove);
+
+        // A row with no name yet goes by its place.
+        await tester.enterText(_key('itemName1'), '  ');
+        await tester.pump();
+        expect(field('itemCarb1'), nthCarb);
+        expect(tester.widget<IconButton>(_key('removeItem1')).tooltip,
+            nthRemove);
         semantics.dispose();
       });
     }

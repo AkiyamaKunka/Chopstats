@@ -225,8 +225,11 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (2026-12-05): what the button that opens or closes an item's row is
 /// called, by the item's name or, with no name yet, by its place
 /// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
-/// editorItemHideMacrosNth).
-const _keyCount = 1037;
+/// editorItemHideMacrosNth); and the a11y lane's 4 (2026-12-12): what a
+/// screen reader calls an item row's Remove and number fields, by the
+/// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
+/// editorItemFieldNamed, editorItemFieldNth).
+const _keyCount = 1041;
 
 Directory _appRoot() {
   var dir = Directory.current;
