@@ -24,11 +24,22 @@ import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/server_transport.dart'
     show
+        kConnectCliMissingMessage,
+        kConnectCodeRejectedMessage,
+        kConnectExpiredMessage,
+        kConnectKeyRejectedMessage,
+        kConnectUnreachableMessage,
+        kServerKeyCheckedLead,
         kServerKeyOtherHostMessage,
         kServerNeedsHttpsMessage,
         serverAddressRefused,
+        serverAddressUnusable,
         serverKeyForOtherHost;
-import '../server_http_client.dart' show HttpsOnlyServerClient;
+import '../server_http_client.dart'
+    show
+        HttpsOnlyServerClient,
+        ServerCertificateException,
+        ServerHandshakeException;
 import '../assist/clients/http_failure.dart'
     show
         isBillingExhausted,
@@ -193,6 +204,14 @@ abstract class _HttpVisionAnalyzer
           .timeout(deadline);
     } on TimeoutException {
       throw const _ProviderException('client deadline hit', transient: true);
+    } on ServerHandshakeException catch (e) {
+      // The own server's certificate failed verification (settings-5), or
+      // what answers at its address is not https at all (an http port): it
+      // fails the same way 5 s later, so no retry in place (three
+      // handshakes and 15 s of sleeps per photo, every scan). Kept for a
+      // later scan, as the fix is at the server or its address.
+      throw _ProviderException(e.message,
+          transient: true, retryInPlace: false, verbatimMessage: true);
     } catch (e) {
       throw _ProviderException('connection error: $e', transient: true);
     }

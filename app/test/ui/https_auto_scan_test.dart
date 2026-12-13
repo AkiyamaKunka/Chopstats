@@ -135,6 +135,42 @@ void main() {
     expect((await runs(s, prefs)).stop, BackgroundStop.noKey);
   });
 
+  // settings-6: an https:// address no request can be built on (a letter
+  // O in the port, a query, a fragment: serverAddressUnusable) had the same
+  // waste. Each photo was refused before the decode and released, every
+  // resume, library change and background run. The address field refuses
+  // these now; one saved before stops the automatic scan, as http:// does.
+  for (final url in [
+    'https://my.server.example:5OOO',
+    'https://10.0.0.5/?x',
+    'https://10.0.0.5#top',
+  ]) {
+    test('"$url": no automatic scan reads a photo; a deliberate add may '
+        'still try (and is told why)', () async {
+      debugRequireHttpsServerOverride = true;
+      final (s, prefs) = await serverAt(url);
+      expect(s.canAnalyze, isTrue);
+      expect(s.canAutoAnalyze, isFalse);
+      expect(s.autoAnalysisBadAddress, isTrue);
+      expect(s.autoAnalysisNeedsHttps, isFalse);
+      final r = await runs(s, prefs);
+      expect(r.scans, 0);
+      expect(r.offered, 0);
+      expect(r.requests, 0);
+      expect(r.stop, BackgroundStop.paused);
+    });
+  }
+
+  test('an address saved before with a path is scanned as before', () async {
+    debugRequireHttpsServerOverride = true;
+    final (s, prefs) = await serverAt('https://h.example/chopstats');
+    expect(s.autoAnalysisBadAddress, isFalse);
+    expect(s.canAutoAnalyze, isTrue);
+    final r = await runs(s, prefs);
+    expect(r.scans, greaterThan(0));
+    expect(r.offered, greaterThan(0));
+  });
+
   test('the fake store follows the same rule', () {
     debugRequireHttpsServerOverride = true;
     final f = FakeSettings(keys: {'server': 'k'})
@@ -144,6 +180,9 @@ void main() {
     expect(f.canAutoAnalyze, isFalse);
     f.serverBaseUrl = 'https://10.0.0.5';
     expect(f.canAutoAnalyze, isTrue);
+    f.serverBaseUrl = 'https://10.0.0.5:5OOO';
+    expect(f.canAnalyze, isTrue);
+    expect(f.canAutoAnalyze, isFalse);
   });
 
   test('Test AI provider names the stop in both languages', () {

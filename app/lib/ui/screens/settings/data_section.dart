@@ -324,7 +324,9 @@ class _DataSectionState extends State<DataSection> {
     // row is busy from the start, so no second pick runs meanwhile
     // (MainActivity.kt holds its own call busy too). iOS answers after
     // its picker's own copy, and a picker swiped away is reported not to
-    // answer on some iOS versions: the row stays usable while it is up.
+    // answer on some iOS versions: the row stays usable while it is up,
+    // and the next pick answers a silent one cancelled
+    // (CloudBackupPlugin.swift pickFiles).
     final busyFirst = widget.platform == 'android';
     if (busyFirst) setState(() => _importing = true);
     final PickedFiles picked;
@@ -335,6 +337,14 @@ class _DataSectionState extends State<DataSection> {
       if (busyFirst && mounted) setState(() => _importing = false);
     }
     if (!mounted) return;
+    // An earlier pick still holds the file window: that, not "Files could
+    // not be opened here", which sends the user to paste a file no
+    // clipboard carries (r2native-2).
+    if (picked.busy) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.exportSaveBusy)));
+      return;
+    }
     if (picked.unavailable) {
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.importPickUnavailable)));
@@ -730,6 +740,20 @@ class _DataSectionState extends State<DataSection> {
                   if (state == BackupState.uploading ||
                       state == BackupState.ok) {
                     _say(l.backupDone);
+                  } else if (state == BackupState.never) {
+                    // No first backup while another iPhone's backup in
+                    // iCloud waits for an answer (G4; its offer swiped away
+                    // at launch): it is asked here, and every answer backs
+                    // up. Else iCloud was not checked in time.
+                    final open = backup.openOffer;
+                    if (open != null) {
+                      final local = await _localMeals();
+                      if (!context.mounted) return;
+                      await showRestoreOffer(context, backup, open, local);
+                    } else if ((await widget.dao.backupCounts()).records >
+                        0) {
+                      _say(l.backupActionFailed);
+                    }
                   }
                 },
         ),

@@ -3,29 +3,29 @@
 //
 // On an iPhone the number fields bring up the decimal pad, which has no
 // Return key; a tap outside a field does not put the keyboard away, and
-// neither does scrolling the form. Once Calories has the focus, the
-// keyboard stays up until the meal is saved or the screen is left. A blank
-// new meal also opens with nothing focused, a tap before any typing.
+// neither did scrolling the form. Once Calories had the focus, the
+// keyboard stayed up until the meal was saved or the screen was left. A
+// blank new meal also opened with nothing focused, a tap before any
+// typing.
 //
-// The change is in meal_editor_screen.dart and widgets/grouped.dart (the
-// h1212 tests-lane report hands it off). Until it lands:
-// - the first group runs: what the editor does today that the change must
-//   keep;
-// - the second group is skipped ([_awaitsKeyboardFix]): what the change
-//   adds. Set it to false with the change, and in the same commit:
-//   - meal_editor_large_text_test, the description's two pins: 'at AX5
-//     the description and item names wrap…' expects TextInputAction.next;
-//     'at the default size on 375 pt…' expects and sends .next for
-//     editorDescription (itemName0 keeps .done). Return still never adds
-//     a line.
-//   - large_text_overflow_test, 'new meal number labels rest uncut':
-//     before measuring editorDescription, take the focus away
-//     (`FocusManager.instance.primaryFocus?.unfocus(); await
-//     tester.pumpAndSettle();`) and expect the field's focus node not to
-//     have focus. With autofocus its label floats on open, and a floating
-//     label is laid out a third wider, so a resting label cut at AX5 would
-//     pass unseen (write-up condition 6). The last group here measures the
-//     resting label that way already.
+// The change (meal_editor_screen.dart, widgets/grouped.dart):
+// - the first group: what the editor did before that the change keeps;
+// - the second group: what the change adds. A blank new meal opens on the
+//   description; Next there goes on to Calories, the keyboard staying up;
+//   a drag of the form or of a grouped sheet puts the keyboard away;
+// - the third group: a refused Save. The error card goes in above the
+//   form and the totals are made again under it. Calories now holds the
+//   form's focus node (Next goes there) and still gives the focus up as it
+//   did with a node of its own, as Protein does: back to the field focused
+//   before it, or to none. Never a field drawn focused with no keyboard
+//   and no caret (review of the change, 2026-12-12).
+// With it, meal_editor_large_text_test pins the description's Return as
+// Next (Return still never adds a line), and large_text_overflow_test's
+// 'new meal number labels rest uncut' takes the focus away before it
+// measures the description: with autofocus its label floats on open, and
+// a floating label is laid out a third wider, so a resting label cut at
+// AX5 would pass unseen (write-up condition 6). The last group here
+// measures the resting label that way too.
 import 'package:calorie_tracker/ui/app.dart' show appScrollBehavior;
 import 'package:calorie_tracker/ui/screens/body_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
@@ -37,9 +37,6 @@ import '../support/app_theme_harness.dart'
     show haveIphoneFonts, loadIphoneFonts, pumpApp;
 import 'fakes.dart';
 import 'meal_editor_screen_test.dart' show meal, useTallSurface;
-
-/// The tests of what the keyboard change adds wait for it.
-const bool _awaitsKeyboardFix = true;
 
 /// iPhone only: the app's own scrolling (bounce, always scrollable) and
 /// the iOS keyboard rules.
@@ -69,8 +66,30 @@ Future<void> _dragForm(WidgetTester tester, Offset by) async {
   await tester.pumpAndSettle();
 }
 
+/// An open meal ('Chicken salad', 450 kcal), nothing focused.
+Future<void> _openMeal(WidgetTester tester) async {
+  useTallSurface(tester);
+  final dao = FakeDao()..seed(meal());
+  await tester.pumpWidget(
+      _app(MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock)));
+  await tester.pumpAndSettle();
+}
+
+/// 99999 typed into the total [key], over its cap, and Save, which refuses
+/// it: the error card goes in first in the form.
+Future<void> _refusedSave(WidgetTester tester, String key) async {
+  final field = find.byKey(Key(key));
+  await tester.showKeyboard(field);
+  await tester.enterText(field, '99999');
+  await tester.pump();
+  await tester.tap(find.byKey(const Key('saveMealButton')));
+  await tester.pumpAndSettle();
+  expect(find.byKey(const Key('editorErrors')), findsOneWidget);
+  expect(_textOf(tester, key), '99999');
+}
+
 void main() {
-  group('today, kept by the change', () {
+  group('as before, kept by the change', () {
     testWidgets('an open meal opens with nothing focused', (tester) async {
       useTallSurface(tester);
       final dao = FakeDao()..seed(meal());
@@ -201,14 +220,65 @@ void main() {
       expect(title, findsOneWidget);
       expect(_textOf(tester, 'bodyWeightField'), '81.2');
     }, variant: _iPhone);
-  }, skip: _awaitsKeyboardFix);
+  });
+
+  // Protein's node is its own, as Calories' was before the change: these
+  // pin what Calories must still do with the form's node.
+  group('a refused Save: the totals are made again under the error card',
+      () {
+    for (final total in const ['editorCalories', 'editorProtein']) {
+      testWidgets('$total, the only field used: no field keeps the focus, '
+          'the keyboard goes', (tester) async {
+        await _openMeal(tester);
+        await _refusedSave(tester, total);
+        expect(_focusOf(tester, total).hasFocus, isFalse,
+            reason: 'drawn focused, with no keyboard and no caret');
+        expect(_focusOf(tester, 'editorDescription').hasFocus, isFalse);
+        expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
+        expect(tester.testTextInput.isVisible, isFalse);
+      }, variant: _iPhone);
+
+      testWidgets('$total after the description: the description takes the '
+          'focus back, and the keyboard types there', (tester) async {
+        await _openMeal(tester);
+        await tester.showKeyboard(find.byKey(const Key('editorDescription')));
+        await _refusedSave(tester, total);
+        expect(_focusOf(tester, total).hasFocus, isFalse);
+        expect(_focusOf(tester, 'editorDescription').hasPrimaryFocus, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        tester.testTextInput.enterText('Chicken soup');
+        await tester.pump();
+        expect(_textOf(tester, 'editorDescription'), 'Chicken soup');
+        expect(_textOf(tester, total), '99999');
+      }, variant: _iPhone);
+    }
+
+    testWidgets('a new meal, Next on to Calories: the description takes the '
+        'focus back, and the keyboard types there', (tester) async {
+      useTallSurface(tester);
+      await tester.pumpWidget(_app(MealEditorScreen(
+          dao: FakeDao(), initialDate: '2026-07-20', now: _clock)));
+      await tester.pumpAndSettle();
+      tester.testTextInput.enterText('Soup');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      expect(_focusOf(tester, 'editorCalories').hasPrimaryFocus, isTrue);
+      await _refusedSave(tester, 'editorCalories');
+      expect(_focusOf(tester, 'editorCalories').hasFocus, isFalse);
+      expect(_focusOf(tester, 'editorDescription').hasPrimaryFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('Pea soup');
+      await tester.pump();
+      expect(_textOf(tester, 'editorDescription'), 'Pea soup');
+      expect(_textOf(tester, 'editorCalories'), '99999');
+    }, variant: _iPhone);
+  });
 
   // At the largest text size a new meal's empty description rests its
-  // label at full size, and the label must show whole. Today nothing has
-  // the focus when the editor opens; with the change a blank new meal
-  // opens on the description and its label floats. So the focus is taken
-  // away first: what is measured is the resting label, with the change or
-  // without it (write-up condition 6).
+  // label at full size, and the label must show whole. A blank new meal
+  // opens on the description, its label floated, so the focus is taken
+  // away first: what is measured is the resting label (write-up condition
+  // 6).
   group('the largest text size, 390 pt (SF + Hiragino)', () {
     setUpAll(loadIphoneFonts);
     for (final lang in const ['en', 'zh']) {

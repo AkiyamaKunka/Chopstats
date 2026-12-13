@@ -26,6 +26,11 @@ enum AnalysisErrorKind {
   serverError,
   serverRejected,
 
+  /// The own server refused the user's dietary profile as longer than it
+  /// accepts (413 profile_too_large, r171 C22): the same profile is
+  /// refused for every photo until it is shortened in Settings.
+  profileTooLong,
+
   /// Not an analyzer error: the model answered that the photo shows the
   /// leftovers of an earlier meal, but nothing could be applied (it was
   /// unsure, or named a meal not in the list) and the reply carries no meal
@@ -38,6 +43,11 @@ enum AnalysisErrorKind {
 AnalysisErrorKind classifyAnalysisError(String? error) {
   if (error == null || error.trim().isEmpty) return AnalysisErrorKind.none;
   final e = error.toLowerCase();
+  // First: ServerAnalyzer's 413 line names "your server", and it is the
+  // profile that was refused, never the address, the key or the photo.
+  if (e.contains('dietary profile is too long')) {
+    return AnalysisErrorKind.profileTooLong;
+  }
   if (e.contains('server upload key') || e.contains('server address')) {
     return AnalysisErrorKind.noServerKey;
   }

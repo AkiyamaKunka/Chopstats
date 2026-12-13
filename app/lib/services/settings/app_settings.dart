@@ -19,6 +19,7 @@ import '../../core/ai_consent.dart';
 import '../../core/server_transport.dart'
     show
         serverAddressRefused,
+        serverAddressUnusable,
         serverKeyForOtherHost,
         serverKeyHostOf,
         serverKeyShownAt;
@@ -1947,15 +1948,17 @@ class AppSettings extends ChangeNotifier {
 
   /// [canAnalyze] for the AUTOMATIC scan (watcher, launch/resume catch-up,
   /// background run): also false while the automatic-analysis latch below
-  /// is armed, while [autoAnalysisNeedsHttps], and while the upload key was
-  /// saved for another address ([serverKeyForOtherAddress]: each photo
-  /// would be read only to be refused, as for an http:// address).
-  /// Deliberate adds (picker, share, 照片覆盖检查) keep using [canAnalyze] —
-  /// a deliberate photo is how the user checks the fix, and it is told why.
+  /// is armed, while [autoAnalysisNeedsHttps] or [autoAnalysisBadAddress],
+  /// and while the upload key was saved for another address
+  /// ([serverKeyForOtherAddress]: each photo would be read only to be
+  /// refused, as for an http:// address). Deliberate adds (picker, share,
+  /// 照片覆盖检查) keep using [canAnalyze] — a deliberate photo is how the
+  /// user checks the fix, and it is told why.
   bool get canAutoAnalyze =>
       canAnalyze &&
       !isAnalysisBlocked &&
       !autoAnalysisNeedsHttps &&
+      !autoAnalysisBadAddress &&
       !serverKeyForOtherAddress;
 
   /// The own server is the provider and its saved address is one the app
@@ -1966,6 +1969,17 @@ class AppSettings extends ChangeNotifier {
   /// lane, finding 1): the scan does not run, and Settings says why.
   bool get autoAnalysisNeedsHttps =>
       _provider == AiProvider.server && serverAddressRefused(_serverBaseUrl);
+
+  /// The own server is the provider and its saved address is one no request
+  /// can be built on (core/server_transport.dart serverAddressUnusable: it
+  /// does not parse — a letter O in the port — or carries a query or a
+  /// fragment). The analyzer refuses each photo before the decode, so, as
+  /// for [autoAnalysisNeedsHttps], every automatic scan read, hashed and
+  /// reserved the window for nothing (settings-6): the scan does not run.
+  /// The address field refuses such an address; this covers one saved
+  /// before.
+  bool get autoAnalysisBadAddress =>
+      _provider == AiProvider.server && serverAddressUnusable(_serverBaseUrl);
 
   /// How long a refusal parks the automatic scan. A rejected key stays
   /// rejected until the user edits it (which clears the latch at once);
