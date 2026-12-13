@@ -485,20 +485,28 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// fails the JSON contract, so a perfectly good setup was reported as
   /// "The key was not accepted" — and the readiness verdicts this class
   /// exists to produce were lost (regression caught 2026-07-31).
+  ///
+  /// Only a refusal of the key is [KeyProbeResult.rejected]: the server's
+  /// own JSON 401/403, or a check that could not be made with the key at
+  /// all ([_authCheck]). Everything else never judged the key, and is
+  /// rate-limited, the closest class that rejects nothing ("try again"),
+  /// with the verbatim message: a portal or proxy page, a server-side
+  /// configuration fact ("not ready", "update the server"), and the rule
+  /// the base probeKey has followed since 2026-07-31 — a 5xx, a 429, a
+  /// timeout or a dropped connection. The probe called those "The key was
+  /// not accepted" with "Re-copy the key": Caddy answers an empty 502
+  /// while Flask is down or restarting (docs/SERVER_TLS.md), which is
+  /// when the page gets opened, and the server answers a wrong key with
+  /// its own JSON 401.
   @override
   Future<KeyProbe> probeKey(String apiKey) async {
-    final error = await validateKey(apiKey);
+    final check = await _authCheck(apiKey);
+    final error = check.error;
     if (error == null) return const KeyProbe(KeyProbeResult.ok);
-    // "backend not ready" / "predates backend selection" are SERVER-side
-    // configuration facts, not a rejected upload key: the key reached the
-    // server and was accepted. A captive portal / proxy page never reached
-    // the server at all. Rate-limited is the closest non-rejecting class
-    // ("try again"), and it carries the verbatim message.
-    final notTheKey = error.contains('not ready') ||
-        error.contains('update the server') ||
-        error == _interceptedMessage;
     return KeyProbe(
-        notTheKey ? KeyProbeResult.rateLimited : KeyProbeResult.rejected,
+        check.keyRefused
+            ? KeyProbeResult.rejected
+            : KeyProbeResult.rateLimited,
         message: error);
   }
 
@@ -592,18 +600,30 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// watcher's liveness channel, and stamping it from here would forge
   /// watcher liveness and mute the stale-watcher outage alert.
   @override
-  Future<String?> validateKey(String apiKey) async {
+  Future<String?> validateKey(String apiKey) async =>
+      (await _authCheck(apiKey)).error;
+
+  /// [validateKey]'s check, with whether the key itself was refused
+  /// ([probeKey] reads that, never the English text): by the server's own
+  /// JSON 401/403, or before any request, when the check cannot be made
+  /// with it — no address or key, an address nothing is sent to, a key
+  /// saved for another one. Any other failure says nothing about the key.
+  Future<({String? error, bool keyRefused})> _authCheck(String apiKey) async {
+    ({String? error, bool keyRefused}) refused(String error) =>
+        (error: error, keyRefused: true);
+    ({String? error, bool keyRefused}) notTheKey(String? error) =>
+        (error: error, keyRefused: false);
     final base = settings.serverBaseUrl;
-    if (base.isEmpty) return 'Add your server address first.';
-    if (_refused) return kServerNeedsHttpsMessage;
+    if (base.isEmpty) return refused('Add your server address first.');
+    if (_refused) return refused(kServerNeedsHttpsMessage);
     final key = apiKey.trim();
-    if (key.isEmpty) return 'Enter your server upload key.';
-    if (_keyElsewhere) return kServerKeyOtherHostMessage;
+    if (key.isEmpty) return refused('Enter your server upload key.');
+    if (_keyElsewhere) return refused(kServerKeyOtherHostMessage);
     final Uri url;
     try {
       url = _uri('/api/auth_check');
     } on FormatException {
-      return _badAddressMessage; // used to throw out of validateKey
+      return refused(_badAddressMessage); // used to throw out of validateKey
     }
     final req = http.Request('POST', url)
       ..headers['content-type'] = 'application/json'
@@ -617,10 +637,11 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           .send(req)
           .then(http.Response.fromStream)
           .timeout(deadline);
-      if (resp.statusCode >= 300 && resp.statusCode < 400) {
-        return _interceptedMessage;
+      final status = resp.statusCode;
+      if (status >= 300 && status < 400) {
+        return notTheKey(_interceptedMessage);
       }
-      if (resp.statusCode == 200) {
+      if (status == 200) {
         // auth_check answers JSON. A non-JSON 200 is a captive portal or
         // proxy page answering INSTEAD of the server (plain HTTP on port
         // 80 is exactly what hotel Wi-Fi intercepts) — "null" here said
@@ -632,7 +653,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
         try {
           decoded = jsonDecode(resp.body);
         } on FormatException {
-          return _interceptedMessage;
+          return notTheKey(_interceptedMessage);
         }
         // The server reports per-backend readiness — surface a chosen
         // backend whose plan key is missing NOW, at test time, instead of
@@ -642,36 +663,41 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           if (decoded is Map) {
             final backends = decoded['backends'];
             if (backends is Map) {
-              final status = backends[backend]?.toString();
-              if (status != null && status != 'ready') {
-                return 'Server reachable, but its $backend backend is not '
-                    'ready: $status.';
+              final readiness = backends[backend]?.toString();
+              if (readiness != null && readiness != 'ready') {
+                return notTheKey('Server reachable, but its $backend '
+                    'backend is not ready: $readiness.');
               }
             } else {
               // A real auth_check reply WITHOUT a backends map is the
               // pre-upgrade server — which ignores the backend field and
               // silently analyzes on the CLAUDE plan. The user chose a
               // different payer; say so here, not never.
-              return 'Server reachable, but it predates backend selection '
-                  '— update the server, or analyses will use the Claude '
-                  'plan instead of $backend.';
+              return notTheKey('Server reachable, but it predates backend '
+                  'selection — update the server, or analyses will use '
+                  'the Claude plan instead of $backend.');
             }
           }
         }
-        return null;
+        return notTheKey(null);
       }
-      if (resp.statusCode == 401 || resp.statusCode == 403) {
+      if (status == 401 || status == 403) {
         // The server's own 401 is JSON; an HTML/text one is a web filter
         // or portal on the plain-HTTP path, not a verdict on the key.
         return isJsonObjectBody(resp.body)
-            ? 'Your server rejected that key.'
-            : _interceptedMessage;
+            ? refused('Your server rejected that key.')
+            : notTheKey(_interceptedMessage);
       }
-      return 'Server answered HTTP ${resp.statusCode}.';
+      // A proxy's 5xx (Flask down behind Caddy) or a 429 never reached a
+      // verdict on the key.
+      final answered = 'Server answered HTTP $status.';
+      return _isTransientStatus(status)
+          ? notTheKey(answered)
+          : refused(answered);
     } on TimeoutException {
-      return 'Server did not respond (timeout).';
+      return notTheKey('Server did not respond (timeout).');
     } catch (e) {
-      return 'Could not reach $base.';
+      return notTheKey('Could not reach $base.');
     }
   }
 }

@@ -11,11 +11,15 @@ import 'dart:typed_data';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart' show aiSendGateFor;
+import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
+import 'package:calorie_tracker/ui/diagnostics.dart'
+    show DiagStatus, ProviderDiagnostics;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -653,6 +657,83 @@ void main() {
         .probeKey('upload-key');
     expect(bad.result, KeyProbeResult.rejected);
   });
+
+  // Caddy in front of Flask (docs/SERVER_TLS.md) answers an empty 502 while
+  // Flask is down or restarting, and that is when people open Test AI
+  // provider. The probe called it "The key was not accepted" with "Re-copy
+  // the key", for a key the server never saw: the server answers a wrong
+  // key with its own JSON 401. The base probeKey's rule holds here too: a
+  // transient failure is "try again", with the evidence verbatim.
+  test('probeKey: a proxy 5xx, a 429, a timeout or a dropped connection is '
+      'not a rejected key', () async {
+    final s = await serverSettings();
+    Future<KeyProbe> probe(Future<http.Response> Function() answer) =>
+        ServerAnalyzer(s,
+                normalizer: (b) async => b,
+                sleep: (_) async {},
+                client: MockClient((_) => answer()))
+            .probeKey('upload-key');
+
+    for (final status in [500, 502, 503, 504]) {
+      for (final body in ['', '<html><body>$status</body></html>']) {
+        final p = await probe(() async => http.Response(body, status,
+            headers: {'content-type': 'text/html'}));
+        expect(p.result, KeyProbeResult.rateLimited,
+            reason: 'HTTP $status "$body": ${p.message}');
+        expect(p.message, 'Server answered HTTP $status.');
+      }
+    }
+    final limited = await probe(() async => http.Response('', 429));
+    expect(limited.result, KeyProbeResult.rateLimited);
+    expect(limited.message, 'Server answered HTTP 429.');
+    final slow = await probe(() async => throw TimeoutException('t'));
+    expect(slow.result, KeyProbeResult.rateLimited);
+    expect(slow.message, 'Server did not respond (timeout).');
+    final dropped = await probe(
+        () async => throw http.ClientException('Connection reset'));
+    expect(dropped.result, KeyProbeResult.rateLimited);
+    expect(dropped.message, 'Could not reach https://10.0.0.5.');
+
+    // The server's own refusal still rejects, 401 and 403 alike.
+    for (final status in [401, 403]) {
+      final refused = await probe(
+          () async => http.Response('{"error": "Unauthorized"}', status));
+      expect(refused.result, KeyProbeResult.rejected, reason: '$status');
+      expect(refused.message, 'Your server rejected that key.');
+    }
+  });
+
+  // The same on the page, through the store and stages the Test AI provider
+  // button builds.
+  for (final (locale, l) in [
+    ('en', AppLocalizationsEn() as AppLocalizations),
+    ('zh', AppLocalizationsZh() as AppLocalizations),
+  ]) {
+    test('Test AI provider ($locale): a server down behind its proxy is not '
+        'a rejected key, and the checks go on', () async {
+      final s = await serverSettings(allowed: true);
+      final sent = <String>[];
+      final client = MockClient((req) async {
+        sent.add('${req.method} ${req.url.path}');
+        return http.Response('', 502);
+      });
+      final results = await ProviderDiagnostics(
+        settings: createSettingsStore(s),
+        analyzer: ServerAnalyzer(s,
+            client: client, normalizer: (b) async => b, sleep: (_) async {}),
+        l10n: l,
+        client: client,
+      ).run().toList();
+      expect(sent, contains('POST /api/auth_check'));
+      final auth = results.singleWhere((r) => r.stage == l.diagStageAuth);
+      expect(auth.status, DiagStatus.warn);
+      expect(auth.summary, isNot(l.diagKeyRejected));
+      expect(auth.fix, isNot(l.diagFixRecopyKey));
+      expect(auth.detail, 'Server answered HTTP 502.');
+      final photo = results.singleWhere((r) => r.stage == l.diagStagePhoto);
+      expect(photo.summary, l.diagPhotoTempFail);
+    });
+  }
 
   test('a reply analyzed by the WRONG backend is refused, not logged',
       () async {
