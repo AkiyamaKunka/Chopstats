@@ -842,6 +842,66 @@ class IntakeRulesTest {
         assertEquals(255, IntakeRules.MAX_NAME_BYTES)
     }
 
+    // --- A copy's name fits in a file name (h1212 share-5). A provider may
+    // show a longer one (a cloud drive's caption of 85 or more Chinese
+    // characters), and no file of that name can be made: a normal JPEG
+    // was refused as unreadable, shared or picked.
+
+    private fun bytes(name: String) = name.toByteArray(Charsets.UTF_8).size
+
+    @Test
+    fun aNameThatFitsIsKept() {
+        for (name in listOf(
+            "IMG_1.jpg", "", "a".repeat(255), "\u98df".repeat(85),
+            "\u98df".repeat(83) + ".jpg", "\ud83c\udf5c".repeat(62) + ".jpg",
+        )) {
+            assertTrue(name, bytes(name) <= IntakeRules.MAX_NAME_BYTES)
+            assertEquals(name, IntakeRules.fittedName(name))
+        }
+    }
+
+    @Test
+    fun aLongerNameIsCutToFitKeepingItsStartAndItsExtension() {
+        // Its start, where a camera's stamp is, which share intake dates a
+        // copy by, and its extension, which share intake takes it by.
+        val caption = "IMG_20261211_193042 " + "\u98df".repeat(100) + ".jpg"
+        val cut = IntakeRules.fittedName(caption)
+        assertEquals("IMG_20261211_193042 " + "\u98df".repeat(77) + ".jpg", cut)
+        assertEquals(255, bytes(cut))
+        assertEquals("a".repeat(250) + ".jpeg", IntakeRules.fittedName("a".repeat(300) + ".jpeg"))
+        assertEquals("a".repeat(251) + ".JPG", IntakeRules.fittedName("a".repeat(256) + ".JPG"))
+        // Never inside a character: a noodle bowl is four bytes, two chars.
+        val bowls = IntakeRules.fittedName("\ud83c\udf5c".repeat(70) + ".png")
+        assertEquals("\ud83c\udf5c".repeat(62) + ".png", bowls)
+        assertEquals(bowls, String(bowls.toByteArray(Charsets.UTF_8), Charsets.UTF_8))
+        // No extension, or a part after the last dot that is none: the
+        // whole name is cut.
+        assertEquals("a".repeat(255), IntakeRules.fittedName("a".repeat(300)))
+        val dotted = IntakeRules.fittedName("Lunch." + "\u98df".repeat(100))
+        assertEquals("Lunch." + "\u98df".repeat(83), dotted)
+        assertEquals(
+            "a".repeat(250) + ".bbbb",
+            IntakeRules.fittedName("a".repeat(250) + "." + "b".repeat(20)),
+        )
+        for (name in listOf(caption, "\u98df".repeat(300), "\ud83c\udf5c".repeat(300), ".".repeat(300))) {
+            val fitted = IntakeRules.fittedName(name)
+            assertTrue(name, bytes(fitted) in 1..IntakeRules.MAX_NAME_BYTES)
+            assertTrue(name, name.startsWith(fitted.substringBeforeLast('.')))
+        }
+    }
+
+    @Test
+    fun aLongerNameWithNoExtensionIsCopiedUnderACutOneWithItsTypesExtension() {
+        // Kept as it was, it could not be made a file at all.
+        val caption = "\u98df".repeat(100)
+        assertEquals("\u98df".repeat(83) + ".jpg", copyName(caption))
+        assertEquals(253, bytes(copyName(caption)))
+        assertEquals("a".repeat(251) + ".png", copyName("a".repeat(300), "png"))
+        // One with an extension Android knows is fitted where it is copied
+        // (MainActivity.copyShare), not here.
+        assertEquals("a".repeat(300) + ".jpg", copyName("a".repeat(300) + ".jpg"))
+    }
+
     // --- An image that was not copied (over the share cap, or a copy that
     // failed) carries the extension of the name its provider shows, else
     // of its copy's name: a DNG whose provider showed no extension was

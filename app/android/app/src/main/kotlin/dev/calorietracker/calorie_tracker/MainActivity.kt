@@ -648,12 +648,14 @@ class MainActivity : FlutterActivity() {
     /// away, killed) left a cut-off one there under its final name, which
     /// the next start sent to the AI (h1212 share-3). What such a copy
     /// leaves under SHARE_STAGING_FOLDER goes at the next start (onCreate).
+    /// A [name] longer than a file name can be is cut to fit
+    /// (IntakeRules.fittedName; h1212 share-5).
     private fun copyShare(uri: Uri, name: String): Pair<File?, Copied> {
         if (isOwnFile(uri)) return null to Copied.FAILED
         val id = UUID.randomUUID().toString()
         val staged = File(File(cacheDir, SHARE_STAGING_FOLDER), id)
         if (!staged.mkdirs()) return null to Copied.FAILED
-        val out = File(staged, name)
+        val out = File(staged, IntakeRules.fittedName(name))
         val copied = copyAtMost(uri, out, MAX_SHARE_BYTES)
         val dir = File(File(cacheDir, SHARE_FOLDER), id)
         if (copied == Copied.OK && IntakeRules.moveIn(staged, dir)) return File(dir, out.name) to copied
@@ -1184,7 +1186,9 @@ class MainActivity : FlutterActivity() {
                         failed++
                         return@forEach
                     }
-                    val out = File(dir, name)
+                    // Cut to fit in a file name; Dart is told the one its
+                    // provider shows (h1212 share-5).
+                    val out = File(dir, IntakeRules.fittedName(name))
                     when (copyAtMost(uri, out, MAX_SHARE_BYTES)) {
                         Copied.OK -> {
                             val item = mutableMapOf<String, Any>("path" to out.absolutePath, "name" to name)

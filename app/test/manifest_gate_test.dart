@@ -2461,7 +2461,8 @@ void main() {
         '{ if (isOwnFile(uri)) return null to Copied.FAILED val id = '
         'UUID.randomUUID().toString() val staged = File(File(cacheDir, '
         'SHARE_STAGING_FOLDER), id) if (!staged.mkdirs()) return null to '
-        'Copied.FAILED val out = File(staged, name) val copied = '
+        'Copied.FAILED val out = File(staged, IntakeRules.fittedName(name)) '
+        'val copied = '
         'copyAtMost(uri, out, MAX_SHARE_BYTES) val dir = File(File(cacheDir, '
         'SHARE_FOLDER), id) if (copied == Copied.OK && IntakeRules.moveIn('
         'staged, dir)) return File(dir, out.name) to copied out.delete() '
@@ -2490,6 +2491,45 @@ void main() {
       'aCopyIsNeverMovedOverAnotherOrWhereNoShareFolderCanBe',
       'IntakeRules.moveIn(',
       'startingClearsEveryCopyEarlierPicksLeftButNotTheFolder',
+    ]);
+  });
+
+  // A provider may show a name longer than a file name can be (255 bytes:
+  // a cloud drive's caption of 85 or more Chinese characters), and no
+  // copy of that name could be made: a normal JPEG, shared or picked, was
+  // refused as one that could not be read (h1212 share-5). Each copy is
+  // now made under a name cut to fit (IntakeRules.fittedName), which keeps
+  // the start of its name, where a camera's stamp is, and its extension,
+  // by which share intake takes it; a shared one with no extension gets
+  // its type's, as a shorter one does (IntakeRules.copyName). A pick still
+  // tells Dart the name its provider shows.
+  test('a copy whose name is longer than a file name can be is made under '
+      'one cut to fit', () {
+    final code = _kotlinCode(_mainActivity());
+    expect(_kotlinFunction(code, 'private fun copyShare('),
+        contains('val out = File(staged, IntakeRules.fittedName(name))'));
+    final picked = _kotlinFunction(code, 'private fun onPhotosPicked(');
+    expect(
+        picked,
+        contains('val out = File(dir, IntakeRules.fittedName(name)) when '
+            '(copyAtMost(uri, out, MAX_SHARE_BYTES)) { Copied.OK -> { val '
+            'item = mutableMapOf<String, Any>("path" to out.absolutePath, '
+            '"name" to name)'));
+    expect(RegExp(r'File\((staged|dir), name\)').allMatches(code), isEmpty,
+        reason: 'no copy is made under the name its provider shows');
+    final rules = _kotlinCode(_intakeRules());
+    expect(
+        rules,
+        contains('val named = if (name.endsWith(\'.\')) name + ext else '
+            '"\$name.\$ext" return when { named.toByteArray(Charsets.UTF_8)'
+            '.size <= MAX_NAME_BYTES -> named name.toByteArray('
+            'Charsets.UTF_8).size <= MAX_NAME_BYTES -> name else -> '
+            'fittedName(named) } }'));
+    _expectJvmTests([
+      'aNameThatFitsIsKept',
+      'aLongerNameIsCutToFitKeepingItsStartAndItsExtension',
+      'aLongerNameWithNoExtensionIsCopiedUnderACutOneWithItsTypesExtension',
+      'IntakeRules.fittedName(',
     ]);
   });
 
