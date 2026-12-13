@@ -10,6 +10,7 @@ import 'package:calorie_tracker/services/assist/meal_assist.dart'
     show AssistMode, AssistSettingsView;
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/usual/usual_foods.dart';
+import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -534,6 +535,66 @@ void main() {
           ['oat overnight']);
       expect(shown.hiddenCount, 0);
       expect(await usual.hiddenMeals(), isEmpty);
+    });
+
+    // Found by the 2026-12-12 hunt (r2usual-2): once a rename aliased the
+    // AI's name, a re-log read only the renamed food's older numbers.
+    test('Today\'s offer and Log again agree: the owner\'s newer numbers for '
+        'a food the AI names, though a rename aliased that name', () async {
+      // October: the AI's "Oatmeal" renamed to "Overnight oats" at 350 on
+      // two meals, a confirmed alias.
+      for (final date in ['2026-10-01', '2026-10-02']) {
+        seed([
+          item('Overnight oats', 350, p: 12, c: 50, f: 14, user: {
+            ...mark([350, 12, 50, 14], at: '${date}T13:00:00.000Z'),
+            'ai_name': 'Oatmeal',
+          })
+        ], date: date, source: MealSource.appPhoto, corrected: true);
+      }
+      // Nov 4: in Edit meal the owner types 320 on the AI's own "Oatmeal"
+      // row, with no rename, and saves.
+      clock = DateTime(2026, 11, 4, 8, 30);
+      final nov4 = seed([item('Oatmeal', 300)], date: '2026-11-04');
+      final before = dao.byId(nov4);
+      final draft = MealDraft.fromMeal(before);
+      draft.items.single
+        ..calories = '320'
+        ..protein = '11'
+        ..carbs = '48'
+        ..fat = '12';
+      draft
+        ..calories = '320'
+        ..protein = '11'
+        ..carbs = '48'
+        ..fat = '12';
+      expect(
+          await dao.updateMealFieldsIfUnchanged(nov4,
+              expectedRaw: dao.rawOf(before),
+              analysis: draft.toAnalysis(now: clock),
+              date: draft.dateIso,
+              time: draft.time),
+          isTrue);
+      signal.value++;
+      // Today: a photo of "Oatmeal" is offered 320, and the owner taps Use.
+      clock = DateTime(2026, 11, 7, 12, 30);
+      final photo = seed([item('Oatmeal', 260)]);
+      final offer = (await usual.offerFor(dao.byId(photo)))!;
+      expect(offer.items.single.mine.kcal, 320);
+      expect((await usual.accept(photo, shown: offer)).status,
+          UsualAcceptStatus.written);
+      // Tomorrow that meal is My usual foods' template: the row shows 320,
+      // and one tap logs 320.
+      clock = DateTime(2026, 11, 8, 12, 30);
+      usual.invalidate();
+      final list = await usual.frequentMeals();
+      final row = [...list.around, ...list.more].single;
+      expect(row.template.id, photo);
+      expect(row.numbers.kcal, 320);
+      final r = (await usual.logAgain(row))!;
+      expect(r.kcal, 320);
+      final logged = (dao.byId(r.mealId).analysis['food_items'] as List).single
+          as Map;
+      expect((logged['estimated_calories'], logged['protein_g']), (320, 11));
     });
 
     test('logAgain saves one app_repeat meal now, with no photo and no '

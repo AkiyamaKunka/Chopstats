@@ -1470,7 +1470,11 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
     final q = usualItemQty(item);
     final unit = cleanUnit(item['unit']);
     final own = _storedItemNumbers(item);
-    final k = _canonicalKey(item, index.aliases);
+    // The record as an offer reads it: by the row's own name key, the
+    // newer of its direct record and its confirmed alias target's. The
+    // canonical key (through the alias) is for grouping only: read here,
+    // it hid the numbers the user set on the AI's name since the rename.
+    final k = usualNameKey(item['name']);
     final r = k == null ? null : index.recordFor(k, excludeMealId: -1)?.record;
     final ownAiName = _aiNameOf(item);
     UsualNumbers numbers = own;
@@ -1487,10 +1491,14 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
       } else {
         numbers = r.numbers;
         // The row's own old name; else the record's, when this row bears
-        // the record's (renamed) name. A row still named by the AI keeps
-        // no ai_name, so its key still reads through the alias.
+        // the record's (renamed) name and its key reads through no alias.
+        // A row still named by the AI keeps no ai_name, so its key still
+        // reads through the alias and the copy stays in its row: another
+        // food's old name would make it a renamed row, in another group.
         final aiName = ownAiName ??
-            (usualNameKey(item['name']) == r.key ? r.aiName : null);
+            (k == r.key && _canonicalKey(item, index.aliases) == k
+                ? r.aiName
+                : null);
         user = {
           'set': true,
           // The record's moment as an instant (UTC), never the text it
@@ -1570,12 +1578,15 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
 /// keys: is_food, meal_description, food_items (name, the four numbers,
 /// qty when not 1, unit when set, user), the four totals (the item sums)
 /// and `logged_again` (now, so two same-minute re-logs stay two meals on
-/// import). An item whose canonical key has a record takes the user's
-/// numbers when its count is 1 and the portions agree; otherwise it keeps
-/// the template's, read as Edit meal reads them (a numeric string is its
-/// number, never 0), with its own mark only from a trusted meal and only
-/// while the mark vouches for the numbers as written (the editor's bounds
-/// may move them). Of a row's `user` map only a mark's own parts are
+/// import). An item whose name key has a record ([UsualIndex.recordFor]:
+/// the newer of its own and its confirmed alias target's, as an offer
+/// reads it) takes the user's numbers when its count is 1 and the
+/// portions agree; otherwise it keeps the template's, read as Edit meal
+/// reads them (a numeric string is its number, never 0), with its own
+/// mark only from a trusted meal and only while the mark vouches for the
+/// numbers as written (the editor's bounds may move them). A row whose
+/// name reads through an alias is given no AI name, so the copy stays in
+/// its row. Of a row's `user` map only a mark's own parts are
 /// copied (set, at, n, qty, ai_name), whatever else it held. Never a
 /// photo hash, a capture, an assist block, a published flag, a leftover
 /// block, a brand or any other key.

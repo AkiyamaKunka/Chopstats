@@ -576,13 +576,14 @@ void _checkLog(
     if (unit.isNotEmpty) expect(o['unit'], unit, reason: at);
 
     // The numbers: the user's from the latest teaching row under the
-    // item's key (directly or through a confirmed alias, the newer of the
-    // two) when the count is 1 and the portions agree — kcal alone from a
-    // kcal-only row — else the template's own, a quoted number read as
-    // the number it is (r2usual-1).
+    // item's own name key (directly or through a confirmed alias, the
+    // newer of the two, as an offer reads it: r2usual-2) when the count
+    // is 1 and the portions agree — kcal alone from a kcal-only row —
+    // else the template's own, a quoted number read as the number it is
+    // (r2usual-1).
     final got = oNumbers(o);
     final own = _clamped(oStoredNumbers(t));
-    final ck = oCanonical(t, aliases);
+    final ck = usualNameKey(t['name']);
     final direct = ck == null ? null : latest[ck];
     final via = ck == null || aliases[ck] == null ? null : latest[aliases[ck]];
     final pick = via != null && (direct == null || via.laterThan(direct))
@@ -616,7 +617,8 @@ void _checkLog(
     //   * numbers replaced: a mark for them with the record's own `at`
     //     and a count of 1 — none for a kcal-only record, whose mixed
     //     numbers nothing vouches for; the AI's old name of the row, else
-    //     the record's when the row bears the record's name;
+    //     the record's when the row bears the record's name and reads
+    //     through no alias;
     //   * else the row's own map cut to a mark's parts: set, at and n
     //     only on a trusted meal, only while the index reads the row's
     //     numbers as the re-log does (no quoted number read otherwise)
@@ -630,9 +632,13 @@ void _checkLog(
       if (pick.kcalOnly) {
         if (ownAiName != null) wantUser = {'qty': 1, 'ai_name': ownAiName};
       } else {
+        // A row whose key reads through an alias takes no AI name: the
+        // copy stays in its row.
         final aiName =
             ownAiName ??
-            (usualNameKey(t['name']) == pick.key ? pick.aiName : null);
+            (ck == pick.key && oCanonical(t, aliases) == ck
+                ? pick.aiName
+                : null);
         wantUser = {
           'set': true,
           'at': usualStamp(pick.at),
@@ -721,6 +727,19 @@ void _checkLog(
     expect(out['total_protein_g'], (p * 10).round() / 10, reason: why);
     expect(out['total_carbs_g'], (c * 10).round() / 10, reason: why);
     expect(out['total_fat_g'], (f * 10).round() / 10, reason: why);
+  }
+  // "A re-log stays in its row" (r2usual-2): its meal key is the row's,
+  // wherever the names it copies keep their keys (a copy cuts a name to
+  // 300 characters and cleans it, which can change a malformed one).
+  final keysKept = src.isEmpty
+      ? usualNameKey(desc) == usualNameKey(template.analysis['meal_description'])
+      : src.every(
+          (t) =>
+              usualNameKey(cleanShortText(t['name'], 300, keepWidth: true)) ==
+              usualNameKey(t['name']),
+        );
+  if (keysKept) {
+    expect(usualMealKey(out, index), row.key, reason: '$why left its row');
   }
   expect(row.numbers, (
     kcal: out['total_calories'],

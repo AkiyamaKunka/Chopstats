@@ -1608,6 +1608,110 @@ void main() {
       expect(usualMealKey(out, index), row.key);
     });
 
+    // Found by the 2026-12-12 hunt (r2usual-2): a row the AI named read
+    // its numbers through the alias only, so the owner's newer numbers for
+    // that very name lost to the renamed food's older ones. Today's offer
+    // took the newer (the latest record wins, recordFor), and My usual
+    // foods showed and logged the older.
+    group('an AI-named row whose name has a confirmed alias', () {
+      Meal renamed(int id, String date, {String aiName = 'Oatmeal'}) => meal(
+          id,
+          [
+            mine('Overnight oats', [350, 12, 50, 14],
+                at: '${date}T13:00:00.000Z', aiName: aiName)
+          ],
+          date: date,
+          source: MealSource.appPhoto,
+          corrected: true);
+      // The owner's numbers set on the AI's own row, with no rename.
+      Meal edited(int id, String date, {String? aiName}) => meal(
+          id,
+          [
+            mine('Oatmeal', [320, 11, 48, 12],
+                at: '${date}T13:00:00.000Z', aiName: aiName)
+          ],
+          date: date,
+          source: MealSource.appPhoto,
+          corrected: true);
+      Meal ai(int id, String date) =>
+          meal(id, [item('Oatmeal', 260)], date: date);
+
+      test('is logged again with the newer of its own record and the alias '
+          'target\'s, as Today offers it', () {
+        final meals = [
+          renamed(1, '2026-10-01'),
+          renamed(2, '2026-10-02'),
+          edited(3, '2026-11-04'),
+          ai(4, '2026-11-05'),
+        ];
+        final index = buildUsualIndex(meals, now: now);
+        expect(index.aliases, {'oatmeal': 'oat overnight'});
+        final offered = usualOfferFor(ai(9, today), index,
+                now: now,
+                lookupTakesIt: false,
+                choices: UsualChoicesView.empty)!
+            .items
+            .single
+            .mine;
+        expect(offered.kcal, 320);
+        final row = usualMealList(index,
+                now: now, choices: UsualChoicesView.empty)
+            .more
+            .single;
+        expect(row.key, 'oat overnight');
+        expect(row.template.id, 4);
+        expect(row.numbers.kcal, 320, reason: 'the row shows what Today offers');
+        final out = usualLogAnalysis(row, index, now: now);
+        final it = (out['food_items'] as List).single as Map;
+        expect((it['estimated_calories'], it['protein_g']), (320, 11));
+        expect((it['user'] as Map).containsKey('ai_name'), isFalse);
+        expect(usualMealKey(out, index), row.key, reason: 'it stays in its row');
+      });
+
+      test('the alias target still wins when it is the newer', () {
+        final meals = [
+          edited(3, '2026-09-20'),
+          renamed(1, '2026-10-01'),
+          renamed(2, '2026-10-02'),
+          ai(4, '2026-11-05'),
+        ];
+        final index = buildUsualIndex(meals, now: now);
+        final row = usualMealList(index,
+                now: now, choices: UsualChoicesView.empty)
+            .more
+            .single;
+        final out = usualLogAnalysis(row, index, now: now);
+        expect(((out['food_items'] as List).single as Map)['estimated_calories'],
+            350);
+        expect(row.numbers.kcal, 350);
+      });
+
+      test('a re-log takes no other food\'s AI name, so it stays in its row',
+          () {
+        // The newest "oatmeal" numbers come from a rename Porridge ->
+        // Oatmeal: copying that old name onto the row would make it a row
+        // the user renamed, read without the alias, in another group.
+        final meals = [
+          renamed(1, '2026-10-01'),
+          renamed(2, '2026-10-02'),
+          edited(3, '2026-11-01', aiName: 'Porridge'),
+          ai(4, '2026-11-04'),
+          ai(5, '2026-11-05'),
+        ];
+        final index = buildUsualIndex(meals, now: now);
+        expect(index.aliases, {'oatmeal': 'oat overnight'});
+        final row = [
+          ...usualMealList(index, now: now, choices: UsualChoicesView.empty)
+              .more
+        ].firstWhere((m) => m.key == 'oat overnight');
+        final out = usualLogAnalysis(row, index, now: now);
+        final it = (out['food_items'] as List).single as Map;
+        expect(it['estimated_calories'], 320);
+        expect((it['user'] as Map).containsKey('ai_name'), isFalse);
+        expect(usualMealKey(out, index), 'oat overnight');
+      });
+    });
+
     // Found by the 2026-12-12 hunt (r2usual-1): the analyzers store a
     // model's reply as it came, so an item can hold "350". The meal card
     // shows it and Edit meal loads it, but a re-log read it as 0 and
