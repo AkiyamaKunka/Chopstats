@@ -77,6 +77,67 @@ void main() {
       expect(await notifier.scheduledDailyAt(), isNull);
     });
 
+    // Hunt 2026-12-12 (notif-4): the time moved to before now replaced
+    // today's card, armed for the old, later time, with tomorrow's: today
+    // had no summary. Android posts it then (review 2026-11-19, R7).
+    group('the time moved to before now', () {
+      Future<void> arm(AppSettings s, DateTime at, {ReportNotifier? via}) =>
+          armOsDailySummary(
+              dao: dao, settings: s, notifier: via ?? notifier, now: () => at);
+
+      setUp(() {
+        os = _FakeOs(ios: true);
+        notifier = os.notifier();
+      });
+
+      test('today\'s card is posted then, once, clear of the armed card',
+          () async {
+        final s = await settingsAt(); // 21:30
+        dao.seed(_meal('2026-11-13', 1200));
+        await arm(s, fri19);
+        await s.setReportTime('20:00');
+        await arm(s, DateTime(2026, 11, 13, 20, 30));
+        expect(os.shown.map((c) => c.title), ['Today: 1,200 kcal']);
+        expect(os.shown.single.id, isNot(_id),
+            reason: 'on iOS a card on the armed card\'s id replaces it');
+        expect(os.pending.keys, [_id]);
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 14, 20, 0));
+        // Later arms, from either engine, post nothing more, and the OS
+        // has no second Friday card to deliver.
+        for (final at in [
+          DateTime(2026, 11, 13, 20, 31),
+          DateTime(2026, 11, 13, 21, 45),
+        ]) {
+          await arm(s, at);
+          await arm(s, at, via: os.notifier());
+        }
+        await s.setReportTime('21:30'); // later again that evening
+        await arm(s, DateTime(2026, 11, 13, 21, 0));
+        os.deliverDue(DateTime(2026, 11, 14, 23, 0));
+        expect(os.shown, hasLength(1));
+        expect(os.delivered.map((c) => c.title), ['Today: 0 kcal']);
+      });
+
+      test('after midnight it is about yesterday, and says so', () async {
+        final s = await settingsAt(reportTime: '01:00');
+        dao.seed(_meal('2026-11-13', 900));
+        await arm(s, fri19); // Sat 01:00 holds Friday
+        await s.setReportTime('00:15');
+        await arm(s, DateTime(2026, 11, 14, 0, 30));
+        expect(os.shown.map((c) => c.title), ['Yesterday: 900 kcal']);
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 15, 0, 15));
+      });
+
+      test('a later time is armed for today; nothing posted', () async {
+        final s = await settingsAt();
+        await arm(s, fri19);
+        await s.setReportTime('22:00');
+        await arm(s, DateTime(2026, 11, 13, 20, 30));
+        expect(os.shown, isEmpty);
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 22, 0));
+      });
+    });
+
     test('a card past its slot is never posted; a 00:30 card says Yesterday',
         () async {
       final s = await settingsAt(reportTime: '00:30');
@@ -752,6 +813,13 @@ typedef _Card = ({String title, String body, DateTime when, String payload});
 /// The OS side: the pending cards by id, what was posted and delivered,
 /// and the order of the calls.
 class _FakeOs {
+  _FakeOs({this.ios = false});
+
+  /// iOS: a card posted on an id the OS holds a pending card on replaces
+  /// that card (a UNNotificationRequest's identifier is its id). Android
+  /// posts it beside the alarm.
+  final bool ios;
+
   final pending = <int, _Card>{};
   final shown = <({int id, String title, String body})>[];
   final delivered = <_Card>[];
@@ -768,6 +836,7 @@ class _FakeOs {
         presenter: (id, title, body) async {
           log.add('show:$id');
           shown.add((id: id, title: title, body: body));
+          if (ios) pending.remove(id);
         },
         scheduler: (id, title, body, when, payload) async {
           log.add('schedule:$id');

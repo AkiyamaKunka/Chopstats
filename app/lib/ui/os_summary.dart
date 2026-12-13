@@ -19,7 +19,11 @@
 ///
 /// One card a day, on both phones: a day already said — its card
 /// delivered by the OS, or posted by the app — is not armed again when
-/// the time is moved later that evening (hunt 2026-12-12).
+/// the time is moved later that evening (hunt 2026-12-12). Today's card,
+/// armed for a later time, is posted when the time is moved to before
+/// now, which the card for the new time would replace before it came —
+/// once, by whichever engine gets there first (iOS too since the hunt of
+/// 2026-12-12; there on an id of its own, [ReportNotifier.iosDailyPostId]).
 ///
 /// Android, besides ([armOsDailySummary]'s `android`):
 ///   * the 7 nights after the next one are armed too, on their own ids,
@@ -31,10 +35,7 @@
 ///   * titles name the day ('Thu: 1,850 kcal'), since a card can come late;
 ///   * a card still pending past its slot (a late inexact alarm, or one a
 ///     force stop took) is posted before the set replaces it — once, by
-///     whichever engine gets there first; so is today's card when the time
-///     is moved to before now, which the set for the new time would
-///     replace before it came. A day whose card the app posted is not
-///     armed again (the time moved later that evening);
+///     whichever engine gets there first;
 ///   * the first arm after the update posts the last slot's summary if it
 ///     passed within the grace window and the old scheme had not posted
 ///     it.
@@ -121,7 +122,7 @@ class _ArmSerial {
 ///
 /// [android]: the Android extras (the week armed ahead, day-named titles,
 /// the overdue post, the update-day post). iOS passes false and arms one
-/// card, as before.
+/// card.
 Future<void> armOsDailySummary({
   required MealsDao dao,
   required AppSettings settings,
@@ -173,8 +174,9 @@ Future<void> _armOnce({
   final p = await _freshPrefs(prefs);
   await _noteDelivered(p, notifier, at);
 
-  // 1. A card for a slot that has passed, to post: the update day's, or
-  //    one the OS still holds past its time. Built, not posted yet.
+  // 1. A card to post: on Android the update day's, or one the OS still
+  //    holds past its time; on both phones today's, armed for a later
+  //    time than the new one. Built, not posted yet.
   ({DateTime slot, PendingDailyCard? pending, CoachSummary card})? toPost;
   if (android) {
     if (p != null && !(p.getBool(summaryOsSchemePrefsKey) ?? false)) {
@@ -190,17 +192,17 @@ Future<void> _armOnce({
       at,
       p,
     );
-    toPost ??= await _unsaidCard(
-      dao,
-      settings,
-      notifier,
-      strings,
-      naming!,
-      time,
-      at,
-      p,
-    );
   }
+  toPost ??= await _unsaidCard(
+    dao,
+    settings,
+    notifier,
+    strings,
+    naming,
+    time,
+    at,
+    p,
+  );
 
   // 2. The cards to arm: the next slot with the day as it stands, and on
   //    Android the 7 after it with the empty-day text — for a day not
@@ -297,7 +299,13 @@ Future<void> _armOnce({
   // 5. Post (claimed in step 1, so once across both engines).
   final post = toPost;
   if (post != null) {
-    await notifier.showDailySummary(post.card.title, post.card.body);
+    await notifier.showDailySummary(
+      post.card.title,
+      post.card.body,
+      id: android
+          ? ReportNotifier.dailyReportNotificationId
+          : ReportNotifier.iosDailyPostId,
+    );
   }
   if (android) {
     try {
@@ -371,14 +379,16 @@ _overdueCard(
 /// card of a day still unsaid — today's, armed for the old, later time.
 /// The old scheme's 30-minute job posted the passed slot that evening
 /// (review 2026-11-19); it is posted now, claimed like an overdue card,
-/// with the day's meals as they stand.
+/// with the day's meals as they stand. iOS too (hunt 2026-12-12): there
+/// the day had no summary at all. [naming]: Android's; null on iOS, whose
+/// title says Today or Yesterday as it is posted.
 Future<({DateTime slot, PendingDailyCard? pending, CoachSummary card})?>
 _unsaidCard(
   MealsDao dao,
   AppSettings settings,
   ReportNotifier notifier,
   CoachStrings strings,
-  SummaryDayNaming naming,
+  SummaryDayNaming? naming,
   ({int hour, int minute}) time,
   DateTime at,
   SharedPreferences? p,
@@ -403,6 +413,7 @@ _unsaidCard(
       day: dayOf(card),
       calorieGoal: settings.calorieGoal,
       strings: strings,
+      forYesterday: summaryIsAboutYesterday(dayOf(card), at),
       onDay: naming,
     ),
   );

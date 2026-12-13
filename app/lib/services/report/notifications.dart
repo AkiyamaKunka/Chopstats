@@ -100,6 +100,14 @@ class ReportNotifier {
   static List<int> get dailySetIds =>
       [for (var i = 0; i < dailySetSize; i++) dailyReportNotificationId + i];
 
+  /// iPhone: the id of a daily card the app posts itself (os_summary.dart:
+  /// today's, when the time is moved to before now). Not
+  /// [dailyReportNotificationId]: iOS takes a card posted on the id of a
+  /// pending one for its replacement (a request's identifier is its id),
+  /// so the next slot's card, armed there just before, would never come.
+  /// Clear of the daily set and of the meal cards' ids.
+  static const int iosDailyPostId = dailyReportNotificationId + dailySetSize;
+
   /// Android: a daily card leaves the shade on its own after this long.
   /// Each night's card has its own id now (one id holds one alarm), so a
   /// card no longer replaces the night before's; 20 hours keeps about one
@@ -838,9 +846,11 @@ class ReportNotifier {
 
   /// The daily coach summary. Shares the daily-report id so a re-post
   /// REPLACES rather than stacks — one summary per day, by construction
-  /// (user request 2026-08-06).
-  Future<void> showDailySummary(String title, String body) =>
-      _present(dailyReportNotificationId, title, body);
+  /// (user request 2026-08-06). [id]: [iosDailyPostId] on iOS, where a
+  /// post on the daily id would replace the card armed on it.
+  Future<void> showDailySummary(String title, String body,
+          {int id = dailyReportNotificationId}) =>
+      _present(id, title, body);
 
   /// Posts the card; true when it went in the meal group ([group] and on
   /// the meal channel).

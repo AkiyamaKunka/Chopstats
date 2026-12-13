@@ -1296,6 +1296,26 @@ void main() {
     expect(await notifier.scheduledDailyAt(), when);
   });
 
+  // Hunt 2026-12-12 (notif-4): iOS takes a card posted on the id of a
+  // pending one for its replacement, so the card the app posts there goes
+  // on an id of its own, never on the armed card's.
+  test('the daily card the app posts on iOS has an id of its own', () async {
+    expect(ReportNotifier.dailySetIds,
+        isNot(contains(ReportNotifier.iosDailyPostId)));
+    expect(ReportNotifier.iosDailyPostId,
+        isNot(ReportNotifier.mealGroupSummaryId));
+    final shown = <int>[];
+    final notifier =
+        ReportNotifier(presenter: (id, _, _) async => shown.add(id));
+    await notifier.showDailySummary('Today', '1800 kcal');
+    await notifier.showDailySummary('Today', '1800 kcal',
+        id: ReportNotifier.iosDailyPostId);
+    expect(shown, [
+      ReportNotifier.dailyReportNotificationId,
+      ReportNotifier.iosDailyPostId,
+    ]);
+  });
+
   // The daily summary off switch (2026-10-10): cancelDaily only stops this
   // process's Timer; the card already handed to the OS (iOS one-shot, or
   // an unread Android card) has to be withdrawn by id.
