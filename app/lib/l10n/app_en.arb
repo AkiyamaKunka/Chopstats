@@ -92,13 +92,9 @@
   "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.",
   "fabLog": "Log",
   "shareDayTooltip": "Share today as an image",
-  "shareDayFailed": "Could not build the image: {error}",
+  "shareDayFailed": "Couldn't share today as an image. Try again.",
   "@shareDayFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Today: snackbar when Share today as an image fails (drawing the image, saving it, or opening the share sheet); the button can be tapped again (the raw error goes to the debug log only)."
   },
   "historyAverage": "Average: ~{kcal} kcal / day",
   "@historyAverage": {
@@ -1520,13 +1516,9 @@
   "@captureMetaGlasses": {
     "description": "Badge on a meal (Today card and meal editor) whose photo was taken with Meta smart glasses (Ray-Ban/Oakley Meta) and imported by the Meta AI app. 'Meta' is the brand; keep it untranslated."
   },
-  "fixRequestFailed": "That request failed: {error}",
+  "fixRequestFailed": "That request failed.",
   "@fixRequestFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Fix a meal: note under the field when a request failed in a way the app did not expect, in practice a confirmed delete that could not be written. Other parts of the request may already be saved, so the note does not ask to send it again; the request stays in the field (only the error's type goes to the debug log, never its text)."
   },
   "fixTitle": "Fix a meal",
   "fixIntro": "Say what to change or delete — describe the meal however you like (\"the noodles\", \"breakfast\", \"the 600 kcal one\"), in any language. To move a meal to another day or time, tap it on Today or in History and change its date or time.",
@@ -4538,6 +4530,14 @@
         "type": "String"
       }
     }
+  },
+  "autoScanBadServerAddress": "Automatic logging is not running: your server address is not a valid web address, and Chopstats sends nothing to it. Enter just the server's address, like https://your.server, in AI Provider › Your own server.",
+  "@autoScanBadServerAddress": {
+    "description": "Settings › Photos footer while Watch Camera Roll is on (and the snackbar when it is turned on), like autoScanNeedsHttps: the own server's saved address is one no request can be built on (a query ?…, a fragment #…, or it does not parse, e.g. a letter O in the port; AppSettings.autoAnalysisBadAddress), so the automatic scan does not run at all (no photo is read). The address field refuses such an address; this is for one saved before. A photo added by hand is still tried and gets errBadServerAddress. 'AI Provider' and 'Your own server' are the Settings row and page names; the example is the address field's hint text, not translated."
+  },
+  "diagBgStopBadAddress": "Not run: the server address is not a valid web address.",
+  "@diagBgStopBadAddress": {
+    "description": "Test AI provider › Recent background scans: how a run ended when the own server's saved address is one no request can be built on (a query ?…, a fragment #…, or it does not parse; AppSettings.autoAnalysisBadAddress), like diagBgStopNeedsHttps: nothing was read or sent. Settings says the same with autoScanBadServerAddress."
   },
   "assistWhyRange": "Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.",
   "@assistWhyRange": {

@@ -248,12 +248,15 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// connectServerAnswered, connectKeyRejected, connectCliMissing,
 /// connectExpired, connectCodeRejected, connectCertificateFailed,
 /// connectFailedReason), and Test AI provider's address fix and unchecked
-/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212
-/// restaurant lane's 3 (2026-12-12): why a restaurant suggestion cannot be
-/// used, a published range or a leftover deduction since, and the line for
-/// a Use published numbers that wrote nothing (assistWhyRange,
+/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 latch
+/// lane's 2 (2026-12-12): an automatic scan stopped by an own-server
+/// address no request can be built on, said in Settings and in Recent
+/// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
+/// the h1212 restaurant lane's 3 (2026-12-12): why a restaurant suggestion
+/// cannot be used, a published range or a leftover deduction since, and the
+/// line for a Use published numbers that wrote nothing (assistWhyRange,
 /// assistWhyLeftover, assistAcceptNothing).
-const _keyCount = 1057;
+const _keyCount = 1059;
 
 Directory _appRoot() {
   var dir = Directory.current;
