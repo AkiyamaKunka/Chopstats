@@ -21,6 +21,7 @@ import '../../services/analyzer/platform_decode.dart';
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
 import '../outcome_text.dart';
+import '../overflow_scroll_physics.dart';
 import '../photo_pipeline.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
@@ -996,6 +997,9 @@ class _AddTextScreenState extends State<AddTextScreen> {
               key: const Key('addTextField'),
               controller: _controller,
               maxLines: 4,
+              // Scrolls inside itself only once its text runs past its
+              // lines; until then a drag from it scrolls the page (iOS).
+              scrollPhysics: const OverflowScrollPhysics(),
               autofocus: true,
               textInputAction: TextInputAction.newline,
               decoration: InputDecoration(
