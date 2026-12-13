@@ -278,7 +278,11 @@ LeftoverResult? applyLeftover(
   final macroOnEveryRow = {for (final k in _itemMacroKeys) k: true};
   for (final it in baseItems) {
     final name = '${it['name'] ?? '?'}';
-    final cal = safeNumber(it['estimated_calories']).toDouble();
+    // Read as the row's macros below are (and as Edit meal reads it): model
+    // output is stored raw, and a row quoting "500" was written back as
+    // 0 kcal (h1212 r2leftovers-6). This write only; how a string TOTAL
+    // reads is the open P1, safeNumber's pinned '500' -> 0 unchanged.
+    final cal = _rowNumber(it['estimated_calories']) ?? 0;
     final left = _leftFractionFor(name, modelItems, fallback);
     final eaten = cal * (1 - left);
     baseSum += cal;

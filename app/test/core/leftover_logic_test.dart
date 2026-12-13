@@ -391,6 +391,91 @@ void main() {
         reason: 'the manual 100 is the truth — never resurrect the 965');
   });
 
+  // h1212 r2leftovers-6: model output is stored raw, and a row's calories
+  // read with safeNumber, where its macros use the editor's reader: a row
+  // quoting "500" was written back as 0 kcal with its protein scaled. Only
+  // this write is closed; how a string TOTAL is read stays the owner's
+  // open P1 (safeNumber '500' -> 0 is a pinned parity vector).
+  group('a row whose calories are a numeric string', () {
+    test('keeps its eaten part, as its macros do', () {
+      final r = applyLeftover({
+        'meal_description': 'Noodles',
+        'total_calories': 500,
+        'food_items': [
+          {
+            'name': 'Beef noodles',
+            'estimated_calories': '500',
+            'protein_g': '30',
+          },
+        ],
+      }, {
+        'leftover_fraction': 0.5,
+        'items': [
+          {'name': 'Beef noodles', 'left_fraction': 0.5},
+        ],
+      }, leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+      final row = (r.adjusted['food_items'] as List).single as Map;
+      expect(row['estimated_calories'], 250);
+      expect(row['protein_g'], 15.0);
+      expect(r.adjusted['total_calories'], 250);
+    });
+
+    test('beside numeric rows: the deduction lands, the row is cut', () {
+      final r = applyLeftover({
+        'total_calories': 1000,
+        'food_items': [
+          {'name': 'Fried rice', 'estimated_calories': ' 600 '},
+          {'name': 'Wings', 'estimated_calories': 400},
+        ],
+      }, {
+        'leftover_fraction': 0.3,
+        'items': [
+          {'name': 'Fried rice', 'left_fraction': 0.5},
+          {'name': 'Wings', 'left_fraction': 0.0},
+        ],
+      }, leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+      expect(r.adjusted['total_calories'], 700);
+      expect(r.deductedKcal, 300);
+      expect(
+          [
+            for (final row in r.adjusted['food_items'] as List)
+              row['estimated_calories']
+          ],
+          [300, 400]);
+    });
+
+    test('per-item fractions alone still give a result', () {
+      final r = applyLeftover({
+        'total_calories': 500,
+        'food_items': [
+          {'name': 'Beef noodles', 'estimated_calories': '500'},
+        ],
+      }, {
+        'items': [
+          {'name': 'Beef noodles', 'left_fraction': 0.2},
+        ],
+      }, leftoverPhotoMd5: 'aa', appliedAtIso: 't');
+      expect(r, isNotNull);
+      expect(r!.adjusted['total_calories'], 400);
+    });
+
+    test('a string that is not a number still reads 0', () {
+      final r = applyLeftover({
+        'total_calories': 400,
+        'food_items': [
+          {'name': 'Soup', 'estimated_calories': 'about 100'},
+          {'name': 'Bread', 'estimated_calories': 300},
+        ],
+      }, {
+        'items': [
+          {'name': 'Bread', 'left_fraction': 0.5},
+        ],
+      }, leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+      expect((r.adjusted['food_items'] as List).first['estimated_calories'],
+          0);
+    });
+  });
+
   // h1212 r2leftovers-5: the staleness guard compared the total alone, so
   // an Edit meal Save that kept it (a rename, calories moved between rows,
   // a macro fixed) was undone by the next leftover photo, which re-based
