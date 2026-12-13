@@ -578,9 +578,10 @@ void _checkLog(
     // The numbers: the user's from the latest teaching row under the
     // item's key (directly or through a confirmed alias, the newer of the
     // two) when the count is 1 and the portions agree — kcal alone from a
-    // kcal-only row — else the template's own.
+    // kcal-only row — else the template's own, a quoted number read as
+    // the number it is (r2usual-1).
     final got = oNumbers(o);
-    final own = _clamped(oNumbers(t));
+    final own = _clamped(oStoredNumbers(t));
     final ck = oCanonical(t, aliases);
     final direct = ck == null ? null : latest[ck];
     final via = ck == null || aliases[ck] == null ? null : latest[aliases[ck]];
@@ -617,9 +618,10 @@ void _checkLog(
     //     numbers nothing vouches for; the AI's old name of the row, else
     //     the record's when the row bears the record's name;
     //   * else the row's own map cut to a mark's parts: set, at and n
-    //     only on a trusted meal and only while they vouch for the
-    //     numbers as written; its count (when not 1, or beside set); its
-    //     AI name.
+    //     only on a trusted meal, only while the index reads the row's
+    //     numbers as the re-log does (no quoted number read otherwise)
+    //     and only while they vouch for the numbers as written; its
+    //     count (when not 1, or beside set); its AI name.
     final ownAiName = tAiName is String && tAiName.trim().isNotEmpty
         ? tAiName
         : null;
@@ -642,6 +644,7 @@ void _checkLog(
     } else if (tUser is Map) {
       final vouches =
           oTrusted(template) &&
+          oNumbers(t) == oStoredNumbers(t) &&
           oMarkValid({
             'estimated_calories': own.kcal,
             'protein_g': own.p,
@@ -703,13 +706,13 @@ void _checkLog(
     final a = template.analysis;
     expect(
       out['total_calories'],
-      _clamp(oNum(a['total_calories']), 20000).round(),
+      _clamp(oStored(a['total_calories']), 20000).round(),
       reason: why,
     );
     for (final key in _totalKeys.skip(1)) {
       expect(
         out[key],
-        (_clamp(oNum(a[key]), 2000) * 10).round() / 10,
+        (_clamp(oStored(a[key]), 2000) * 10).round() / 10,
         reason: '$why $key',
       );
     }

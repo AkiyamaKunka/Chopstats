@@ -256,7 +256,9 @@ bool _finiteNum(Object? v) => v is num && v.isFinite;
 /// Calories and the three macros (g), in that order.
 typedef UsualNumbers = ({num kcal, num p, num c, num f});
 
-/// The item's four numbers as every reader coerces them (safeNumber).
+/// The item's four numbers as sums, marks, records, offers and Use read
+/// them (safeNumber): a numeric string ("350") reads 0. Edit meal and a
+/// re-log of a template read such a string as its number ([_storedNum]).
 UsualNumbers usualItemNumbers(Object? item) {
   final m = item is Map ? item : const {};
   return (
@@ -1432,6 +1434,24 @@ Map<String, dynamic> _ownMark(Map user) {
   };
 }
 
+/// A template's stored number as Edit meal loads it (meal_edit_logic.dart
+/// _storedNumber): a number, or a string that is wholly one (the
+/// analyzers store a model's reply as it came, so "350" is a real stored
+/// shape, and the meal card shows it), within safeNumber's bounds; else 0.
+num _storedNum(Object? v) {
+  var n = safeNumberOr(v, null);
+  if (n == null && v is String) n = safeNumberOr(num.tryParse(v.trim()), null);
+  return n ?? 0;
+}
+
+/// [item]'s four numbers as a re-log copies them ([_storedNum]).
+UsualNumbers _storedItemNumbers(Map item) => (
+      kcal: _storedNum(item['estimated_calories']),
+      p: _storedNum(item['protein_g']),
+      c: _storedNum(item['carbs_g']),
+      f: _storedNum(item['fat_g']),
+    );
+
 /// An item's four numbers as a re-log writes them: inside the editor's
 /// bounds.
 Map<String, dynamic> _logNumbers(UsualNumbers n) => {
@@ -1449,7 +1469,7 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
   for (final item in safeFoodItems(a).take(kUsualMaxItems)) {
     final q = usualItemQty(item);
     final unit = cleanUnit(item['unit']);
-    final own = usualItemNumbers(item);
+    final own = _storedItemNumbers(item);
     final k = _canonicalKey(item, index.aliases);
     final r = k == null ? null : index.recordFor(k, excludeMealId: -1)?.record;
     final ownAiName = _aiNameOf(item);
@@ -1491,10 +1511,14 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
     } else {
       final mark = item['user'];
       if (mark is Map) {
-        // The row's own mark stays a mark only on a trusted meal, and only
-        // while it vouches for the numbers WRITTEN: the editor's bounds
-        // may have moved them, and a mark over other numbers is void.
+        // The row's own mark stays a mark only on a trusted meal, only
+        // while the index reads the row's numbers as the re-log does (a
+        // mark over quoted numbers is void there, and a copy must not
+        // bring it back), and only while it vouches for the numbers
+        // WRITTEN: the editor's bounds may have moved them, and a mark
+        // over other numbers is void.
         user = trusted &&
+                usualItemNumbers(item) == own &&
                 usualMarkValid({..._logNumbers(own), 'user': mark}, now)
             ? _ownMark(mark)
             : _noSetMark(mark);
@@ -1518,13 +1542,13 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
   };
   if (items.isEmpty) {
     out['total_calories'] =
-        _clamp(safeNumber(a['total_calories']), kUsualMaxKcal).round();
+        _clamp(_storedNum(a['total_calories']), kUsualMaxKcal).round();
     out['total_protein_g'] =
-        _round1(_clamp(safeNumber(a['total_protein_g']), kUsualMaxGrams));
+        _round1(_clamp(_storedNum(a['total_protein_g']), kUsualMaxGrams));
     out['total_carbs_g'] =
-        _round1(_clamp(safeNumber(a['total_carbs_g']), kUsualMaxGrams));
+        _round1(_clamp(_storedNum(a['total_carbs_g']), kUsualMaxGrams));
     out['total_fat_g'] =
-        _round1(_clamp(safeNumber(a['total_fat_g']), kUsualMaxGrams));
+        _round1(_clamp(_storedNum(a['total_fat_g']), kUsualMaxGrams));
   } else {
     num k = 0, p = 0, c = 0, f = 0;
     for (final it in items) {
@@ -1548,7 +1572,8 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
 /// and `logged_again` (now, so two same-minute re-logs stay two meals on
 /// import). An item whose canonical key has a record takes the user's
 /// numbers when its count is 1 and the portions agree; otherwise it keeps
-/// the template's, with its own mark only from a trusted meal and only
+/// the template's, read as Edit meal reads them (a numeric string is its
+/// number, never 0), with its own mark only from a trusted meal and only
 /// while the mark vouches for the numbers as written (the editor's bounds
 /// may move them). Of a row's `user` map only a mark's own parts are
 /// copied (set, at, n, qty, ai_name), whatever else it held. Never a

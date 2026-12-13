@@ -1607,6 +1607,149 @@ void main() {
       final out = usualLogAnalysis(row, index, now: now);
       expect(usualMealKey(out, index), row.key);
     });
+
+    // Found by the 2026-12-12 hunt (r2usual-1): the analyzers store a
+    // model's reply as it came, so an item can hold "350". The meal card
+    // shows it and Edit meal loads it, but a re-log read it as 0 and
+    // saved a 0 kcal, 0 g meal (the editor had the same bug, fd31f3d0).
+    group('a template whose numbers are stored as numeric strings', () {
+      Map<String, dynamic> quoted(Object? kcal, Object? p, Object? c,
+              Object? f, {Map<String, dynamic>? user}) =>
+          {
+            'name': 'Oatmeal with berries',
+            'estimated_calories': kcal,
+            'protein_g': p,
+            'carbs_g': c,
+            'fat_g': f,
+            'user': ?user,
+          };
+      Meal stored(int id, String date, List<Map<String, dynamic>> items,
+              {bool corrected = false,
+              Map<String, dynamic> totals = const {
+                'total_calories': 350,
+                'total_protein_g': 12,
+                'total_carbs_g': 50,
+                'total_fat_g': 14,
+              }}) =>
+          Meal(
+            id: id,
+            date: date,
+            time: '07:40 AM',
+            timestamp: '${date}T07:40:00.000',
+            source: MealSource.appWatch,
+            corrected: corrected,
+            analysis: {
+              'is_food': true,
+              'meal_description': 'Oatmeal with berries',
+              ...totals,
+              'food_items': items,
+            },
+          );
+      List<Meal> twice(Map<String, dynamic> it, {bool corrected = false}) => [
+            stored(5, '2026-11-04', [it], corrected: corrected),
+            stored(6, '2026-11-05', [it], corrected: corrected),
+          ];
+      List<Object?> numbersOf(Map<String, dynamic> out) {
+        final it = (out['food_items'] as List).single as Map;
+        return [
+          it['estimated_calories'],
+          it['protein_g'],
+          it['carbs_g'],
+          it['fat_g'],
+        ];
+      }
+
+      List<Object?> totalsOf(Map<String, dynamic> out) => [
+            out['total_calories'],
+            out['total_protein_g'],
+            out['total_carbs_g'],
+            out['total_fat_g'],
+          ];
+
+      test('are logged again as those numbers, and the row shows them', () {
+        final meals = twice(quoted('350', '12', '50', '14'));
+        expect(rowOf(meals).numbers, (kcal: 350, p: 12, c: 50, f: 14));
+        final out = logOf(meals);
+        expect(numbersOf(out), [350, 12, 50, 14]);
+        expect(numbersOf(out), everyElement(isA<num>()),
+            reason: 'written as numbers, as the editor saves them');
+        expect(totalsOf(out), [350, 12, 50, 14]);
+        // Numeric kcal beside quoted macros keeps the macros.
+        expect(numbersOf(logOf(twice(quoted(350, '12', '50', ' 14 ')))),
+            [350, 12, 50, 14]);
+      });
+
+      test('only a string that is wholly a finite number is read, inside '
+          'the editor\'s bounds', () {
+        num kcal(Object? v) => numbersOf(logOf(twice(quoted(v, 1, 1, 1))))[0]
+            as num;
+        expect(kcal(' 350 '), 350);
+        expect(kcal('12.5'), 12.5);
+        expect(kcal('25000'), kUsualMaxKcal, reason: 'clamped like a number');
+        expect(kcal('-40'), 0, reason: 'never below 0');
+        for (final junk in <Object?>[
+          'abc',
+          '350 kcal',
+          '',
+          'NaN',
+          'Infinity',
+          '1e12',
+          true,
+          null,
+        ]) {
+          expect(kcal(junk), 0, reason: '$junk');
+        }
+      });
+
+      test('a kcal-only record keeps the template\'s quoted macros', () {
+        final out = logOf([
+          meal(1, [mine('Oatmeal with berries', [300, 0, 0, 0])],
+              date: '2026-11-03', corrected: true),
+          ...twice(quoted('350', '12', '50', '14')),
+        ]);
+        expect(numbersOf(out), [300, 12, 50, 14]);
+        expect(((out['food_items'] as List).single as Map).containsKey('user'),
+            isFalse);
+      });
+
+      test('a template with no items and quoted totals is logged again at '
+          'those totals', () {
+        final meals = [
+          for (final (id, date) in [(5, '2026-11-04'), (6, '2026-11-05')])
+            stored(id, date, const [], totals: {
+              'total_calories': '650',
+              'total_protein_g': '21.26',
+              'total_carbs_g': ' 80 ',
+              'total_fat_g': 'lots',
+            }),
+        ];
+        expect(totalsOf(logOf(meals)), [650, 21.3, 80, 0]);
+        expect(rowOf(meals).numbers, (kcal: 650, p: 21.3, c: 80, f: 0));
+      });
+
+      test('a mark over quoted numbers is not brought back to life', () {
+        // The index reads the row strictly (usualItemNumbers), so for it
+        // this mark vouches for nothing; the re-log must not write it
+        // over the numbers it now reads.
+        final row = quoted('350', '12', '50', '14',
+            user: mark([350, 12, 50, 14], aiName: 'Oatmeal'));
+        expect(usualMarkValid(row, now), isFalse);
+        final out = logOf(twice(row, corrected: true));
+        expect(numbersOf(out), [350, 12, 50, 14]);
+        expect(((out['food_items'] as List).single as Map)['user'],
+            {'ai_name': 'Oatmeal'});
+        // A string the index reads as the same number ("0") leaves the
+        // mark as valid as it was, and it is copied.
+        final zero = quoted(350, '0', 50, 14,
+            user: mark([350, 0, 50, 14], aiName: 'Oatmeal'));
+        expect(usualMarkValid(zero, now), isTrue);
+        final kept =
+            (logOf(twice(zero, corrected: true))['food_items'] as List).single
+                as Map;
+        expect(kept['user'], mark([350, 0, 50, 14], aiName: 'Oatmeal'));
+        expect(usualMarkValid(kept, now), isTrue);
+      });
+    });
   });
 
   group('usualLogAnalysis: the whitelist (T39)', () {
@@ -1682,7 +1825,8 @@ void main() {
         'estimated_calories': 20000,
         'protein_g': 2000,
         'carbs_g': 0,
-        'fat_g': 0,
+        // A quoted number is read as the editor reads it (r2usual-1).
+        'fat_g': 40,
         'qty': 2,
         'unit': 'bowl',
       });

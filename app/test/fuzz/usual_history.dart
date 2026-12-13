@@ -112,13 +112,34 @@ String anyClock(Random r) {
 
 // ─── The oracle's readings ─────────────────────────────────────────────
 
-/// A stored number as every reader takes it: a finite number under 1e9 in
-/// size, else 0.
+/// A stored number as sums, marks, records, offers and Use take it: a
+/// finite number under 1e9 in size, else 0.
 num oNum(Object? v) {
   if (v is! num) return 0;
   if (v.isNaN || v.isInfinite) return 0;
   if (v <= -1e9 || v >= 1e9) return 0;
   return v;
+}
+
+/// A template's stored number as a re-log copies it (as Edit meal loads
+/// it): [oNum]'s number, or a string that is wholly a number inside the
+/// same bounds ("350", " 12 "); else 0.
+num oStored(Object? v) {
+  if (v is String) {
+    final n = num.tryParse(v.trim());
+    return n == null ? 0 : oNum(n);
+  }
+  return oNum(v);
+}
+
+ONumbers oStoredNumbers(Object? item) {
+  final m = item is Map ? item : const {};
+  return (
+    kcal: oStored(m['estimated_calories']),
+    p: oStored(m['protein_g']),
+    c: oStored(m['carbs_g']),
+    f: oStored(m['fat_g']),
+  );
 }
 
 /// The total a Use moves (spec §3.5): the stored [totalKey] when it is a
