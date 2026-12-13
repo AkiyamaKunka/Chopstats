@@ -169,7 +169,10 @@ void main() {
     // the footer says to add it again (review, 2026-11-19).
     testWidgets("the paused-analysis footer: the Play build's says to add "
         'the photo again, not that it is kept and retried', (tester) async {
-      FakeSettings paused() => FakeSettings(apiKey: 'k')..isQuotaPaused = true;
+      // Watch Camera Roll on: off, nothing logs on its own on any build
+      // (below).
+      FakeSettings paused() =>
+          FakeSettings(apiKey: 'k', watcherEnabled: true)..isQuotaPaused = true;
       await pump(tester, paused());
       expect(find.text(_en.settingsAiFooterPaused), findsOneWidget);
       debugAppChannelOverride = AppChannel.play;
@@ -178,6 +181,25 @@ void main() {
       expect(find.text(_en.settingsAiFooterPaused), findsNothing);
       await pump(tester, paused(), locale: const Locale('zh'));
       expect(find.text(_zh.settingsAiFooterPausedPlay), findsOneWidget);
+    });
+
+    // Hunt 2026-12-12 (notif-2's twins): with Watch Camera Roll off, the
+    // default, nothing logs a photo on its own on any build (no watcher,
+    // no catch-up, no background scan), yet the footer said new photos
+    // were kept and retried. The Play wording is the one whenever nothing
+    // logs on its own.
+    testWidgets('the paused-analysis footer with Watch Camera Roll off, on '
+        'a build that has it: the Play wording', (tester) async {
+      FakeSettings paused({required bool watching}) =>
+          FakeSettings(apiKey: 'k', watcherEnabled: watching)
+            ..isQuotaPaused = true;
+      await pump(tester, paused(watching: false));
+      expect(find.text(_en.settingsAiFooterPausedPlay), findsOneWidget);
+      expect(find.text(_en.settingsAiFooterPaused), findsNothing);
+      await pump(tester, paused(watching: false), locale: const Locale('zh'));
+      expect(find.text(_zh.settingsAiFooterPausedPlay), findsOneWidget);
+      await pump(tester, paused(watching: true));
+      expect(find.text(_en.settingsAiFooterPaused), findsOneWidget);
     });
   });
 
@@ -193,7 +215,9 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: ProviderSettingsPage(
-            settings: FakeSettings(apiKey: 'k')
+            // Watch Camera Roll on: off, nothing logs on its own on any
+            // build (tested at the end).
+            settings: FakeSettings(apiKey: 'k', watcherEnabled: true)
               ..isQuotaPaused = true
               ..quotaPauseUntil = until,
             analyzer: FakeAnalyzer(),
@@ -404,7 +428,10 @@ void main() {
             message: 'Rate limit hit.',
           );
         final results = await ProviderDiagnostics(
-          settings: FakeSettings(apiKey: 'k')..isQuotaPaused = true,
+          // Watch Camera Roll on: off, nothing logs on its own on any
+          // build (tested at the end).
+          settings: FakeSettings(apiKey: 'k', watcherEnabled: true)
+            ..isQuotaPaused = true,
           analyzer: analyzer,
           l10n: l,
           client: MockClient((_) async => http.Response('ok', 404)),
@@ -484,6 +511,93 @@ void main() {
           expect(text, isNot(contains(l.settingsRowCoverage)), reason: text);
         }
       }
+    });
+  });
+
+  // Hunt 2026-12-12 (notif-2's twins): the AI Provider page and Test This
+  // Provider promised kept and retried photos with Watch Camera Roll off
+  // too, where nothing logs a photo on its own on any build.
+  group('Watch Camera Roll off, on a build that has it: no promise of a '
+      'kept or retried photo', () {
+    testWidgets("the AI Provider page's pause banner", (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      Future<String> banner(DateTime? until,
+          {required bool watching, String lang = 'en'}) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            locale: Locale(lang),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: ProviderSettingsPage(
+              settings: FakeSettings(apiKey: 'k', watcherEnabled: watching)
+                ..isQuotaPaused = true
+                ..quotaPauseUntil = until,
+              analyzer: FakeAnalyzer(),
+              now: () => DateTime(2026, 11, 19, 12),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byKey(const Key('quotaPauseBanner')),
+                matching: find.byType(Text),
+              ),
+            )
+            .data!;
+      }
+
+      final until = DateTime(2026, 11, 20, 23, 30);
+      expect(await banner(null, watching: false), _en.providerQuotaPausedPlay);
+      expect(await banner(until, watching: false),
+          _en.providerQuotaPausedUntilPlay('Tomorrow 11:30 PM'));
+      expect(await banner(null, watching: false, lang: 'zh'),
+          _zh.providerQuotaPausedPlay);
+      expect(await banner(null, watching: true), _en.providerQuotaPaused);
+      expect(await banner(until, watching: true),
+          _en.providerQuotaPausedUntil('Tomorrow 11:30 PM'));
+    });
+
+    test("Test This Provider's fix lines: rate limit, temporary photo "
+        'failure, quota pause', () async {
+      Future<Map<String, String?>> fixes(AppLocalizations l,
+          {required bool watching}) async {
+        final analyzer = FakeAnalyzer()
+          ..nextTextIntent = {'ok': true}
+          ..nextPhotoOutcome = const AnalysisOutcome(
+            error: 'The provider is busy.',
+            retryable: true,
+            wall: Duration.zero,
+          )
+          ..onProbeKey = (_) async => const KeyProbe(
+            KeyProbeResult.rateLimited,
+            message: 'Rate limit hit.',
+          );
+        final results = await ProviderDiagnostics(
+          settings: FakeSettings(apiKey: 'k', watcherEnabled: watching)
+            ..isQuotaPaused = true,
+          analyzer: analyzer,
+          l10n: l,
+          client: MockClient((_) async => http.Response('ok', 404)),
+          testImage: () => Uint8List(32),
+        ).run().toList();
+        return {for (final r in results) r.stage: r.fix};
+      }
+
+      for (final l in [_en as AppLocalizations, _zh as AppLocalizations]) {
+        final off = await fixes(l, watching: false);
+        expect(off[l.diagStageAuth], l.diagFixWaitRateLimitPlay);
+        expect(off[l.diagStagePhoto], l.diagFixPhotoTempPlay);
+        expect(off[l.diagStageQuota], l.diagFixQuotaPlay);
+      }
+      final on = await fixes(_en, watching: true);
+      expect(on[_en.diagStageAuth], _en.diagFixWaitRateLimit);
+      expect(on[_en.diagStagePhoto], _en.diagFixPhotoTemp);
+      expect(on[_en.diagStageQuota], _en.diagFixQuota);
     });
   });
 }

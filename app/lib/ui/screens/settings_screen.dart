@@ -791,11 +791,13 @@ class _SettingsScreenState extends State<SettingsScreen>
         if (widget.settings.apiKey.trim().isEmpty) _firstRunCard(theme),
         GroupedSection(
           header: context.l10n.settingsSectionAi,
-          // The Play build keeps no photo for later and retries none on
-          // its own (core/app_channel.dart): its words say to add it again.
+          // Where nothing logs a photo on its own, nothing keeps one for
+          // later or retries it: the Play build (core/app_channel.dart),
+          // and Watch Camera Roll off (hunt 2026-12-12). Its words say to
+          // add the photo again.
           footer: !widget.settings.isQuotaPaused
               ? context.l10n.settingsAiFooter
-              : photoLibraryInBuild
+              : photoLibraryInBuild && widget.settings.watcherEnabled
                   ? context.l10n.settingsAiFooterPaused
                   : context.l10n.settingsAiFooterPausedPlay,
           children: [
