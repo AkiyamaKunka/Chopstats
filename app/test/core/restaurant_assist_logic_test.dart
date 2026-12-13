@@ -2774,6 +2774,35 @@ void main() {
         expect(jsonEncode(reverted), jsonEncode(a));
       });
 
+      // With no kcal change the kcal total fell back to 0: a lookup that
+      // confirmed the 900-kcal bowl left the card at '0 kcal' beside the
+      // moved macros, and Use published numbers previewed a 0 total.
+      test('a missing kcal total with no kcal change is its items\' sum', () {
+        final a = analysis()
+          ..remove('total_calories')
+          ..remove('total_protein_g')
+          ..remove('total_carbs_g')
+          ..remove('total_fat_g');
+        final d = decide(
+          a: a,
+          r: result(
+            matches: [
+              match(options: [option(kcal: 900, p: 45, c: 95, f: 36)]),
+            ],
+          ),
+        );
+        expect(d.outcome, AssistOutcome.apply);
+        final out = applyAssist(a, d)!;
+        expect(out['total_calories'], 900);
+        expect(out['total_protein_g'], 45);
+        expect(out['total_carbs_g'], 95);
+        expect(out['total_fat_g'], 36);
+        expect((out['assist'] as Map)['applied_total'], 900);
+        expect(assistStampValid(out), isTrue);
+        final reverted = revertAssist(out)!..remove('assist');
+        expect(jsonEncode(reverted), jsonEncode(a));
+      });
+
       test('a total below its items stops at 0', () {
         final a = {
           ...analysis(),

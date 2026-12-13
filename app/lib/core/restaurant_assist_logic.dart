@@ -2481,17 +2481,20 @@ Map<String, dynamic>? applyAssist(
   // (or that is no number) moves from its items' sum in [base], so it
   // ends as their sum, and no total goes below 0. Moved from 0, a meal
   // with items but no total got the change itself as its total (-110
-  // kcal), and a total far below its items went negative.
-  num? moved(num? total, String itemKey, num delta, {bool whole = false}) {
-    if (total == null && delta.abs() < _eps) return null;
+  // kcal), and a total far below its items went negative. A missing macro
+  // total with no delta stays missing; the kcal total is always written
+  // (applied_total stamps it), so with no kcal change it is the items'
+  // sum: it was 0, and a lookup that confirmed a 900-kcal bowl showed
+  // '0 kcal'.
+  num? moved(num? total, String itemKey, num delta, {bool kcal = false}) {
+    if (!kcal && total == null && delta.abs() < _eps) return null;
     var v = (total ?? _itemsSum(base, itemKey)) + delta;
     if (v < 0) v = 0;
-    return whole ? v.round() : _round1(v);
+    return kcal ? v.round() : _round1(v);
   }
 
   final after = AssistNumbers(
-    calories:
-        moved(before.calories, 'estimated_calories', dk, whole: true) ?? 0,
+    calories: moved(before.calories, 'estimated_calories', dk, kcal: true),
     proteinG: moved(before.proteinG, 'protein_g', dp),
     carbsG: moved(before.carbsG, 'carbs_g', dc),
     fatG: moved(before.fatG, 'fat_g', df),
