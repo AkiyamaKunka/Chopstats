@@ -12,10 +12,14 @@
 // substring, so each line is pinned here word for word, with its kind: a
 // reworded line would show English in the Chinese app, and nothing else
 // would fail. GeminiAnalyzer and _HttpVisionAnalyzer (OpenAI, Anthropic,
-// the user's own server and the six OpenAI-compatible providers) both
-// answer every row. Each carried its own copy of these rules until they
-// moved to lib/services/analyzer/model_reply.dart; the last group fails
-// if a copy comes back.
+// the user's own server and the six OpenAI-compatible providers) answer
+// every row they can carry. The own server parses the model's reply
+// itself and sends JSON, so it skips prose and null payloads; its
+// leftover is the server's `leftover` object as sent, never read by
+// model_reply.dart, so its leftover rows run in a test of their own.
+// GeminiAnalyzer and _HttpVisionAnalyzer each carried a copy of these
+// rules until they moved to lib/services/analyzer/model_reply.dart; the
+// last group fails if a copy comes back.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -138,6 +142,11 @@ bool _serverCarries(String text) {
     return false;
   }
 }
+
+/// The user's own server parses the model's leftover reply itself too and
+/// sends the estimate as JSON under `leftover`.
+String _serverLeftoverBody(String text) =>
+    jsonEncode({'ok': true, 'leftover': jsonDecode(text)});
 
 class _Provider {
   const _Provider(this.provider, this.make, this.body, {this.server = false});
@@ -369,6 +378,26 @@ void main() {
             final why = '${p.name} <- $reply';
             expect(out, leftover, reason: why);
             expect(sent, hasLength(1), reason: why);
+          }
+        });
+      } else {
+        // ServerAnalyzer.leftoverIntent takes the server's `leftover`
+        // object as sent: leftoverFromReply never sees it. The same table
+        // runs here, so a row added for the other nine fails here unless
+        // the server's own path agrees.
+        test('a leftover reply is a JSON object or nothing, read from its '
+            'own envelope', () async {
+          for (final MapEntry(key: reply, value: leftover)
+              in _leftoverReplies.entries) {
+            if (!p.carries(reply)) continue;
+            final (a, sent) =
+                await _analyzer(p, body: _serverLeftoverBody(reply));
+            final out = await a.leftoverIntent(photo, '{}');
+            final why = '${p.name} <- $reply';
+            expect(out, leftover, reason: why);
+            expect(sent, hasLength(1), reason: why);
+            expect(sent.single.url.path, '/api/analyze_leftover',
+                reason: why);
           }
         });
       }
