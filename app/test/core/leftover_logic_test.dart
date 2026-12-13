@@ -3,11 +3,14 @@
 // clamped, and re-basable here — and that hostile model output can never
 // inflate a meal or crash the flow.
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/shared_generated.dart';
 import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
+import 'package:calorie_tracker/ui/meal_link_logic.dart'
+    show LinkField, LinkFlags, RowTexts, linkTotals;
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> meal() => {
@@ -817,6 +820,172 @@ void main() {
           {'name': 'Rice', 'left_fraction': 1.0},
         ];
       expect(autoLeftoverIndex(itemsOnly, candidateCount: 1), 0);
+    });
+  });
+
+  // Each row was rounded on its own, so the rows stopped adding up to the
+  // meal's new total: 33/33/34 kcal with half left were written 17/17/17
+  // (51) under a 50 kcal total, and the first row edit in Edit meal then
+  // moved the meal by the hidden difference (h1213 r4math-3). The rows now
+  // share the rounded total by largest remainder, as Edit meal's linked
+  // numbers share a typed total: kcal whole, grams to 0.1 g.
+  group('the rows add up to the meal\'s new total', () {
+    Map<String, dynamic> plate(List<num> kcal, {num? total}) {
+      final grams = [for (final k in kcal) k / 10];
+      num sum(List<num> v) => v.fold<num>(0, (a, b) => a + b);
+      return {
+        'is_food': true,
+        'meal_description': 'Plate',
+        'total_calories': total ?? sum(kcal),
+        'total_protein_g': sum(grams),
+        'total_carbs_g': sum(grams),
+        'total_fat_g': sum(grams),
+        'food_items': [
+          for (var i = 0; i < kcal.length; i++)
+            {
+              'name': 'Food $i',
+              'estimated_calories': kcal[i],
+              'protein_g': grams[i],
+              'carbs_g': grams[i],
+              'fat_g': grams[i],
+            },
+        ],
+      };
+    }
+
+    LeftoverResult half(Map<String, dynamic> m) =>
+        applyLeftover(m, {'leftover_fraction': 0.5},
+            leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+
+    List<Object?> column(LeftoverResult r, String key) =>
+        [for (final row in rowsOf(r)) row[key]];
+
+    test('33/33/34 kcal, half left: 17/16/17 under 50 kcal, and the grams '
+        'add up too', () {
+      final r = half(plate([33, 33, 34]));
+      expect(column(r, 'estimated_calories'), [17, 16, 17]);
+      expect(r.adjusted['total_calories'], 50);
+      for (final (row, total) in [
+        ('protein_g', 'total_protein_g'),
+        ('carbs_g', 'total_carbs_g'),
+        ('fat_g', 'total_fat_g'),
+      ]) {
+        expect(column(r, row), [1.7, 1.6, 1.7], reason: row);
+        expect(r.adjusted[total], 5.0, reason: total);
+      }
+      expect(r.changeKcal, 50);
+    });
+
+    test('ten rows of 33 kcal, half left: the rows make the 165 kcal total',
+        () {
+      final r = half(plate(List<num>.filled(10, 33)));
+      final rows = column(r, 'estimated_calories').cast<int>();
+      expect(rows.fold<int>(0, (a, b) => a + b), 165);
+      expect(r.adjusted['total_calories'], 165);
+      expect(rows, [17, 17, 17, 17, 17, 16, 16, 16, 16, 16]);
+    });
+
+    test('101 and 99 kcal, half left: 51 and 49 under 100 kcal', () {
+      final r = half(plate([101, 99]));
+      expect(column(r, 'estimated_calories'), [51, 49]);
+      expect(r.adjusted['total_calories'], 100);
+    });
+
+    test('the rows are what Edit meal writes when that total is typed', () {
+      RowTexts row(String name, String kcal, String grams) => (
+            name: name,
+            calories: kcal,
+            protein: grams,
+            carbs: grams,
+            fat: grams,
+          );
+      final rows = [
+        row('Food 0', '33', '3.3'),
+        row('Food 1', '33', '3.3'),
+        row('Food 2', '34', '3.4'),
+      ];
+      final typed = linkTotals(
+        totals: (calories: '100', protein: '10', carbs: '10', fat: '10'),
+        rows: rows,
+        flags: LinkFlags.linked,
+        rowFlags: [for (final _ in rows) LinkFlags.linked],
+        field: LinkField.calories,
+        typed: '50',
+      );
+      final r = half(plate([33, 33, 34]));
+      expect([for (final k in column(r, 'estimated_calories')) '$k'],
+          [for (final t in typed.rows) t.calories]);
+    });
+
+    test('a stored total that is not the rows\' sum keeps its own share',
+        () {
+      final r = half(plate([200, 240], total: 450));
+      expect(r.adjusted['total_calories'], 225);
+      expect(column(r, 'estimated_calories'), [100, 120]);
+    });
+
+    test('right after the cut the meal still re-bases on its original', () {
+      final r = half(plate([33, 33, 34]));
+      final base = leftoverBase(r.adjusted);
+      expect(base['total_calories'], 100);
+      final rows = base['food_items'] as List;
+      expect([for (final row in rows) row['estimated_calories']],
+          [33, 33, 34]);
+      // A second photo of the same remains says no change.
+      final again = half(r.adjusted);
+      expect(again.adjusted['total_calories'], 50);
+      expect(again.changeKcal, 0);
+      expect(column(again, 'estimated_calories'), [17, 16, 17]);
+    });
+
+    test('a seeded sweep: rows add up, stay within their base and their '
+        'exact share', () {
+      final rnd = math.Random(20261213);
+      const fractions = [0.0, 0.1, 0.2, 0.25, 0.33, 0.4, 0.5, 0.6, 0.67,
+          0.75, 0.9, 1.0];
+      for (var n = 0; n < 400; n++) {
+        final count = 1 + rnd.nextInt(7);
+        final kcal = [for (var i = 0; i < count; i++) rnd.nextInt(900)];
+        final tenths = [for (var i = 0; i < count; i++) rnd.nextInt(800)];
+        final m = plate(kcal);
+        final rowsIn = m['food_items'] as List;
+        for (var i = 0; i < count; i++) {
+          rowsIn[i]['protein_g'] = tenths[i] / 10;
+        }
+        m['total_protein_g'] = tenths.fold<int>(0, (a, b) => a + b) / 10;
+        final left = [
+          for (var i = 0; i < count; i++)
+            fractions[rnd.nextInt(fractions.length)]
+        ];
+        final r = applyLeftover(m, {
+          'leftover_fraction': fractions[rnd.nextInt(fractions.length)],
+          'items': [
+            for (var i = 0; i < count; i++)
+              if (rnd.nextInt(4) > 0)
+                {'name': 'Food $i', 'left_fraction': left[i]},
+          ],
+        }, leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+        final rows = rowsOf(r);
+        final why = 'plate $n: $kcal / $tenths';
+        var kcalSum = 0, tenthSum = 0;
+        for (var i = 0; i < count; i++) {
+          final k = rows[i]['estimated_calories'] as int;
+          final f = 1 - (rows[i]['leftover_left_fraction'] as double);
+          expect(k, inInclusiveRange(0, kcal[i]), reason: why);
+          expect((k - kcal[i] * f).abs(), lessThan(1.01), reason: why);
+          kcalSum += k;
+          final p = rows[i]['protein_g'] as num;
+          final pTenths = (p * 10).round();
+          expect((p * 10 - pTenths).abs(), lessThan(1e-9), reason: why);
+          expect(pTenths, inInclusiveRange(0, tenths[i]), reason: why);
+          tenthSum += pTenths;
+        }
+        expect(kcalSum, r.adjusted['total_calories'], reason: why);
+        expect(r.changeKcal, m['total_calories'] - kcalSum, reason: why);
+        final total = r.adjusted['total_protein_g'] as num;
+        expect((total * 10).round(), tenthSum, reason: why);
+        expect((total * 10 - tenthSum).abs(), lessThan(1e-9), reason: why);
+      }
     });
   });
 }
