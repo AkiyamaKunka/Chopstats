@@ -656,6 +656,47 @@ void main() {
           isNotNull);
     });
 
+    // Review of h4 r4scan-3: the open app records a pause it said on
+    // screen, and the background run posts no card for that pause; a
+    // pause armed after it, in either engine, is not taken for it.
+    test('a pause said on screen is that pause only, and goes with it',
+        () async {
+      final (s, prefs, keys) = await freshSettings();
+      Iterable<String> stored() => prefs
+          .getKeys()
+          .where((k) => k.startsWith('settings.analysis_blocked'));
+      await s.markAnalysisBlockSaid();
+      expect(stored(), isEmpty, reason: 'no pause: nothing to say');
+      expect(s.analysisBlockSaid, isFalse);
+
+      final now = DateTime.now();
+      await s.blockAutomaticAnalysis('rejectedKey', now: now);
+      expect(s.analysisBlockSaid, isFalse, reason: 'armed, not said yet');
+      await s.markAnalysisBlockSaid();
+      expect(s.analysisBlockSaid, isTrue);
+      // Its end only: kind, time and provider, nothing from the key.
+      expect(stored(), hasLength(4));
+      expect(prefs.getString('settings.analysis_blocked_said'),
+          prefs.getString('settings.analysis_blocked_until'));
+
+      // The other engine, over the same store, reads it from disk.
+      final other = await AppSettings.load(prefs: prefs, keyStore: keys);
+      expect(other.analysisBlockSaid, isTrue);
+      // A later arm there is another pause, said by nobody yet.
+      await other.blockAutomaticAnalysis('rejectedKey',
+          now: now.add(const Duration(minutes: 1)));
+      await s.reloadAnalysisBlock();
+      expect(s.analysisBlockSaid, isFalse);
+      expect(other.analysisBlockSaid, isFalse);
+
+      // Lifted: nothing of it is left.
+      await s.markAnalysisBlockSaid();
+      expect(s.analysisBlockSaid, isTrue);
+      await s.clearAnalysisBlock();
+      expect(stored(), isEmpty);
+      expect(s.analysisBlockSaid, isFalse);
+    });
+
     test('expires by itself: 24 h for a rejected key, 2 h for a region',
         () async {
       final (s, _, _) = await freshSettings();

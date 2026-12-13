@@ -27,6 +27,7 @@ import 'package:calorie_tracker/services/photo/food_prefilter.dart';
 import 'package:calorie_tracker/services/photo/glasses.dart' show shutterKey;
 import 'package:calorie_tracker/services/photo/glasses_check.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart' show ScanVerdict;
+import 'package:calorie_tracker/ui/background_glue.dart' show autoScanLatchFor;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 
@@ -1616,6 +1617,157 @@ void main() {
           analysis: _foodAnalysis(), isFood: true, wall: Duration.zero);
       expect((await pipeline.process(photos.first)).kind,
           PhotoOutcomeKind.saved);
+    });
+
+    // h4 r4scan-2: the 10-minute throttle outlived the pause it was about.
+    // A key re-entered and rejected too, minutes later, paused the scan
+    // again (24 h) with no notice at all.
+    Future<AppSettings> keyed() async {
+      SharedPreferences.setMockInitialValues({});
+      final s = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: _MemoryKeyStore());
+      await s.setGeminiApiKey('k');
+      return s;
+    }
+
+    IntakePhoto auto(int i) =>
+        IntakePhoto(Uint8List.fromList([i, i, 7]), 'a$i', 'IMG_$i.jpg');
+
+    test('a new pause within the interval is said again: a re-entered key '
+        'rejected too', () async {
+      final s = await keyed();
+      final notes = <PhotoOutcome>[];
+      var now = DateTime(2026, 12, 13, 12, 0);
+      final pipeline = PhotoPipeline(
+          dao: FakeDao(),
+          analyzer: FakeAnalyzer()..nextPhotoOutcome = rejected,
+          notify: notes.add,
+          clock: () => now,
+          latch: autoScanLatchFor(s));
+      expect((await pipeline.process(auto(1))).errorKind,
+          AnalysisErrorKind.rejectedKey);
+      expect(s.analysisBlockedKind, 'rejectedKey');
+      expect(notes, hasLength(1));
+
+      await s.setGeminiApiKey('k2'); // lifts the pause
+      expect(s.analysisBlockedKind, isNull);
+      now = now.add(const Duration(minutes: 2));
+      expect((await pipeline.process(auto(2))).errorKind,
+          AnalysisErrorKind.rejectedKey);
+      expect(s.analysisBlockedKind, 'rejectedKey', reason: 'paused again');
+      expect(notes, hasLength(2), reason: 'a new pause, for a new key');
+    });
+
+    test('a pause of another kind within the interval is said too',
+        () async {
+      final s = await keyed();
+      final notes = <PhotoOutcome>[];
+      var now = DateTime(2026, 12, 13, 12, 0);
+      final analyzer = FakeAnalyzer()
+        ..nextPhotoOutcome = const AnalysisOutcome(
+            error: 'Provider balance or credits exhausted — check your '
+                'DeepSeek billing.',
+            retryable: true,
+            wall: Duration.zero);
+      final pipeline = PhotoPipeline(
+          dao: FakeDao(),
+          analyzer: analyzer,
+          notify: notes.add,
+          clock: () => now,
+          latch: autoScanLatchFor(s));
+      await pipeline.process(auto(1));
+      expect(s.analysisBlockedKind, 'billing');
+      expect(notes.map((n) => n.errorKind), [AnalysisErrorKind.billing]);
+
+      await s.clearAnalysisBlock(); // topped up: an analysis went through
+      now = now.add(const Duration(minutes: 2));
+      analyzer.nextPhotoOutcome = const AnalysisOutcome(
+          error: 'Your dietary profile is too long for your server: shorten '
+              'it in Settings › Dietary Profile, then retry the photo.',
+          wall: Duration.zero);
+      await pipeline.process(auto(2));
+      expect(s.analysisBlockedKind, 'profileTooLong');
+      expect(notes.map((n) => n.errorKind),
+          [AnalysisErrorKind.billing, AnalysisErrorKind.profileTooLong]);
+    });
+
+    // Review of h4 r4scan-3: the notice the open app gives on screen is
+    // recorded with the pause it said, so the background run's card does
+    // not say it again. One given with the app in the background (Android
+    // analyzes there) waits for the user's return: not recorded, the
+    // run's card says it. No notice, nothing recorded.
+    test('a pause notice given on screen is recorded with that pause; one '
+        'given in the background, or no notice, is not', () async {
+      for (final (onScreen, sink, said) in [
+        (true, true, true),
+        (false, true, false),
+        (true, false, false),
+      ]) {
+        final s = await keyed();
+        final notes = <PhotoOutcome>[];
+        final pipeline = PhotoPipeline(
+            dao: FakeDao(),
+            analyzer: FakeAnalyzer()..nextPhotoOutcome = rejected,
+            notify: sink ? notes.add : null,
+            latch: autoScanLatchFor(s, onScreen: () => onScreen));
+        await pipeline.process(auto(1));
+        expect(s.analysisBlockedKind, 'rejectedKey');
+        expect(notes, hasLength(sink ? 1 : 0));
+        expect(s.analysisBlockSaid, said,
+            reason: 'on screen: $onScreen, notice: $sink');
+      }
+      // The background run's own latch records nothing.
+      expect(autoScanLatchFor(await keyed(), rereadProfile: true).said,
+          isNull);
+    });
+
+    test('with the real latch, a backlog against one rejected key is still '
+        'ONE notice', () async {
+      final s = await keyed();
+      final notes = <PhotoOutcome>[];
+      var calls = 0;
+      var now = DateTime(2026, 12, 13, 12, 0);
+      final pipeline = PhotoPipeline(
+          dao: FakeDao(),
+          analyzer: FakeAnalyzer()
+            ..nextPhotoOutcome = rejected
+            ..onAnalyze = () async => calls++,
+          notify: notes.add,
+          clock: () => now,
+          latch: autoScanLatchFor(s));
+      for (var i = 1; i <= 5; i++) {
+        expect((await pipeline.process(auto(i))).retryable, isTrue);
+        now = now.add(const Duration(seconds: 30));
+      }
+      expect(calls, 1);
+      expect(notes, hasLength(1));
+    });
+
+    test('an arm the latch refuses (the key edited during the analysis) '
+        'is said once per interval, as with no latch', () async {
+      final s = await keyed();
+      final notes = <PhotoOutcome>[];
+      var now = DateTime(2026, 12, 13, 12, 0);
+      var edits = 0;
+      final pipeline = PhotoPipeline(
+          dao: FakeDao(),
+          analyzer: FakeAnalyzer()
+            ..nextPhotoOutcome = rejected
+            ..onAnalyze = () => s.setGeminiApiKey('k${++edits}'),
+          notify: notes.add,
+          clock: () => now,
+          latch: autoScanLatchFor(s));
+      await pipeline.process(auto(1));
+      expect(s.analysisBlockedKind, isNull, reason: 'the arm was refused');
+      expect(notes, hasLength(1));
+      now = now.add(const Duration(minutes: 2));
+      await pipeline.process(auto(2));
+      expect(s.analysisBlockedKind, isNull);
+      expect(notes, hasLength(1), reason: 'inside the interval');
+      now = now.add(PhotoPipeline.rejectedKeyNoticeInterval);
+      await pipeline.process(auto(3));
+      expect(notes, hasLength(2));
     });
 
     test('a deliberate add keeps the permanent verdict and its dialog text',

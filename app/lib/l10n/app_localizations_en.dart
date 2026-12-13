@@ -4562,4 +4562,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reasonPhotoNotSaved => 'it couldn\'t be saved on this phone';
+
+  @override
+  String get mealNoteReloadFailed =>
+      'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.';
 }

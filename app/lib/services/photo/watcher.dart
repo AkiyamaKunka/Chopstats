@@ -74,7 +74,11 @@ DateTime lookbackCutoff(DateTime now, int lookbackDays) {
 /// live watcher's late-import pass reads a photo only while an automatic
 /// analysis could succeed and the app is open
 /// ([LibraryPhotoIntake.liveLateShouldContinue]), as every other automatic
-/// trigger does. [liveHeld]: see [LibraryPhotoIntake.liveHeld].
+/// trigger does, and its scan after each change only while an automatic
+/// analysis could succeed and, on iOS, the app is open
+/// ([LibraryPhotoIntake.liveScanShouldContinue]): an Android pipeline
+/// analyzes in the background, an iPhone's lets the photo go there.
+/// [liveHeld]: see [LibraryPhotoIntake.liveHeld].
 /// [scanStatus], [checkedThrough]: the app's own engine only, for Today's
 /// "Checking photos" row (see [LibraryPhotoIntake.scanStatus]).
 PhotoIntake createPhotoIntake(AppSettings settings,
@@ -108,6 +112,9 @@ PhotoIntake createPhotoIntake(AppSettings settings,
       liveLateShouldContinue: changes == null
           ? null
           : () => settings.canAutoAnalyze && appEngineInForeground(),
+      liveScanShouldContinue: () =>
+          settings.canAutoAnalyze &&
+          (changes == null || appEngineInForeground()),
       liveHeld: liveHeld,
       scanStatus: scanStatus,
       checkedThrough: checkedThrough,
@@ -208,6 +215,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       @visibleForTesting this.loggedTimeout = loggedLookupTimeout,
       this.onLateImportPass,
       this.liveLateShouldContinue,
+      this.liveScanShouldContinue,
       this.liveHeld,
       this.scanStatus,
       this.checkedThrough,
@@ -321,6 +329,19 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// next catch-up or pass that can analyze offers them. Null: always.
   final bool Function()? liveLateShouldContinue;
 
+  /// The live watcher's scan after each library change reads the next
+  /// photo only while this says yes: in production while an automatic
+  /// analysis could succeed (AppSettings.canAutoAnalyze: a key, no quota
+  /// pause, no rejected-key / region / balance / profile pause) and, on
+  /// iOS, the app is open, where the pipeline lets an automatic photo go
+  /// in the background. Otherwise each photo taken since was read in full
+  /// only for the pipeline to release it, and since a released photo
+  /// halts the cutoff, every later change read them all again (h4
+  /// r4scan-1). Left unread, a photo halts the cutoff as a held one does
+  /// ([liveHeld]); the next change or catch-up that can analyze it reads
+  /// it. A probe that throws reads as yes. Null: always.
+  final bool Function()? liveScanShouldContinue;
+
   /// The live watcher (the scan after each library change, and that
   /// change's late-import pass) reads no photo while this says yes: in
   /// production while iCloud Backup holds the automatic intake
@@ -364,6 +385,24 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
         return true;
       }
     };
+  }
+
+  /// The live scan's read gate for [_emit]: [liveScanShouldContinue]
+  /// (contained: a throw reads as yes) and [_liveReads]; null when there
+  /// is neither.
+  bool Function()? get _liveScanReads {
+    final gate = liveScanShouldContinue;
+    final reads = _liveReads;
+    if (gate == null) return reads;
+    bool open() {
+      try {
+        return gate();
+      } catch (_) {
+        return true;
+      }
+    }
+
+    return reads == null ? open : () => open() && reads();
   }
 
   /// The background run's photos to count covered WITHOUT reading them:
@@ -498,7 +537,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       try {
         frontier = await _emit(assets,
             reportFrontier: !truncated,
-            shouldContinue: _liveReads,
+            shouldContinue: _liveScanReads,
             glassesQuota: GlassesQuota(limit: glassesPerScan));
       } finally {
         scan?.end();

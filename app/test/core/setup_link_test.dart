@@ -132,6 +132,36 @@ void main() {
     }
   });
 
+  // Hunt r4input2-2: a host no DNS name or IP holds was taken, and the
+  // saved address could reach nothing (Uri percent-encodes the character
+  // into the host, which dart:io looks up as written).
+  test('a host no DNS name or IP can be is not an address', () {
+    for (final server in [
+      'https://chop.example.com\u200b',
+      'https://203.0.113.5\uff1a8443',
+      'https://chop\u3002example.com',
+      'https://chop example.com',
+      'https://b\u00fccher.example',
+      // Malformed before it is http: not "needs https".
+      'http://chop.example.com\u200b',
+    ]) {
+      final uri = link('server=${Uri.encodeQueryComponent(server)}&key=$key');
+      expect(parseSetupLink(uri), isNull, reason: server);
+      expect(setupLinkNeedsHttps(uri), isFalse, reason: server);
+    }
+    for (final server in [
+      'https://chop.example.com',
+      'https://[2001:db8::1]:8443',
+      'https://my_server.lan',
+    ]) {
+      expect(
+          parseSetupLink(
+                  link('server=${Uri.encodeQueryComponent(server)}&key=$key'))!
+              .server,
+          server);
+    }
+  });
+
   // Review of the setup lane: a percent-escape that is not UTF-8 (the
   // accented-letter key, escaped as Latin-1 %E9 by an encoder that is not
   // UTF-8, or any %FF) made Uri.queryParameters throw out of the parser.

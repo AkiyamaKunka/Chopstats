@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../core/coerce.dart' show parseAiJson;
+import '../../analyzer/api_key_chars.dart';
 import 'citation_check.dart';
 import 'http_failure.dart';
 import 'lookup_client.dart';
@@ -245,6 +246,20 @@ abstract class HttpLookupClient implements LookupClient {
           LookupFailure(LookupFailureCode.noKey,
               transient: true,
               message: 'No $providerLabel API key — add one in Settings.'),
+          run);
+    }
+    if (!apiKeySendable(key)) {
+      // A key no header can carry (a zero-width space from a copy, an
+      // accented letter, a line break): dart:io would refuse it before
+      // anything left the phone, and the error read as a dropped
+      // connection, transient, charged against the day and asked again.
+      // Refused here like a rejected key: zero calls, nothing counted, a
+      // line that never quotes the key (services/analyzer/api_key_chars).
+      return _failed(
+          LookupFailure(LookupFailureCode.auth,
+              transient: false,
+              message: apiKeyUnsendableMessage(providerLabel,
+                  apiKeySites[recipient.wire] ?? "$providerLabel's site")),
           run);
     }
     if (request.items.isEmpty) {

@@ -723,9 +723,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// _nl_log_weight (spec §4.7, telegram_bot.py:4112-4128): deterministic
   /// text parse first; the model's weight_kg is only a bounded-numeric
   /// fallback (string numerics are deliberately NOT trusted). Logged for
-  /// the day of [sentAt], when the request was sent.
+  /// the day of [sentAt], when the request was sent. A bare number is read
+  /// in the unit the Body tab shows (ui/units.dart useImperial: pounds only
+  /// in the English UI); the reply stays in kg.
   Future<NlReply> _logWeight(String text, Map action, DateTime sentAt) async {
-    var kg = parseWeightKg(text);
+    var kg = parseWeightKg(text,
+        bareInPounds: settings.units == 'imperial' &&
+            !_l.localeName.startsWith('zh'));
     if (kg == null) {
       final field = safeNumber(action['weight_kg']);
       if (field >= minWeightKg && field <= maxWeightKg) kg = _round1(field);

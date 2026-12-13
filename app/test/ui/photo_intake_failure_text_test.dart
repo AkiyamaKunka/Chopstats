@@ -10,6 +10,7 @@
 // stop line quoted it too. They now say a fixed sentence in the app
 // language (intakeFailedReason): errPhotoNotSaved, and reasonPhotoNotSaved
 // inside the lines that ask for the photo again.
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -134,6 +135,85 @@ void main() {
           "Chopstats couldn't save this photo's meal on this phone.");
       expect(outcomeBody(zh, out, deliberate: true),
           '筷拍没能把这张照片的记录保存到手机上。');
+    });
+  });
+
+  // h4-flows2: the outer catch never announced, and unannouncedOutcome
+  // leaves a permanent failure to process() (it says the others itself:
+  // _settleFailedAnalysis, the leftover it cannot use), so a meal the
+  // automatic scan could not write was never said: the photo was burned
+  // to failed in silence. It is now said once, by process(), on the same
+  // snackbar channel and in the same fixed sentence.
+  group('a meal that cannot be written is said once, by process()', () {
+    IntakePhoto automatic() => IntakePhoto(
+        Uint8List.fromList([1, 2, 3]), 'asset1', 'IMG_20260716_193042.jpg');
+
+    test('the automatic scan: one snackbar, the fixed sentence', () async {
+      final notes = <PhotoOutcome>[];
+      final dao = _SaveFailsDao();
+      final out =
+          await PhotoPipeline(dao: dao, analyzer: _ramen(), notify: notes.add)
+              .process(automatic());
+      expect(out.retryable, isFalse);
+      expect(out.reason, intakeFailedReason);
+      expect(dao.ledger.values, [IngestionStatus.failed]);
+      expect(notes, hasLength(1), reason: 'said once, by process()');
+      final said = notes.single;
+      expect(said.kind, PhotoOutcomeKind.failed);
+      expect(said.retryable, isFalse);
+      expect(said.reason, intakeFailedReason);
+      for (final l in [en as AppLocalizations, zh]) {
+        final snack = outcomeSnackbar(l, said);
+        expect(snack, contains(l.errPhotoNotSaved));
+        _expectNoRaw(snack);
+      }
+      // Nobody says it a second time (the share sheet, a pick backed out
+      // of): the filter leaves permanent failures to process().
+      expect(unannouncedOutcome(out, shared: true), isNull);
+      expect(unannouncedOutcome(out, picked: true), isNull);
+    });
+
+    test('as the permanent analysis failure is said: the same channel',
+        () async {
+      final notes = <PhotoOutcome>[];
+      final analyzer = FakeAnalyzer()
+        ..nextPhotoOutcome = const AnalysisOutcome(
+            error: 'The model returned no JSON.', wall: Duration.zero);
+      final out = await PhotoPipeline(
+              dao: FakeDao(), analyzer: analyzer, notify: notes.add)
+          .process(automatic());
+      expect(out.retryable, isFalse);
+      expect(notes, hasLength(1));
+    });
+
+    test('a share whose meal cannot be written: one snackbar', () async {
+      final notes = <PhotoOutcome>[];
+      final dao = _SaveFailsDao();
+      final pipeline =
+          PhotoPipeline(dao: dao, analyzer: _ramen(), notify: notes.add);
+      final stream = StreamController<IntakePhoto>();
+      pipeline.bindStream(stream.stream);
+      stream.add(_photo());
+      await stream.close();
+      for (var i = 0; i < 200 && dao.ledger.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await pipeline.dispose();
+      expect(dao.ledger.values, [IngestionStatus.failed]);
+      expect(notes, hasLength(1));
+      expect(outcomeSnackbar(en, notes.single), contains(en.errPhotoNotSaved));
+    });
+
+    test('a failure before the reservation is still not said by process()',
+        () async {
+      final notes = <PhotoOutcome>[];
+      final out = await PhotoPipeline(
+              dao: _ReserveFailsDao(), analyzer: _ramen(), notify: notes.add)
+          .process(automatic());
+      expect(out.retryable, isTrue,
+          reason: 'released: a later scan offers it again');
+      expect(notes, isEmpty);
     });
   });
 
