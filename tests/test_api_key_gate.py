@@ -18,16 +18,25 @@ every method:
 Every refusal is the exact 401 body, before any work: no CLI, no session,
 no analysis, no heartbeat, no Telegram message, no meal or ledger row.
 
+  * a server still on the docs' example key (r3ssec-3). docs/SERVER.md and
+    .env.example show ANDROID_API_KEY=replace-with-random-upload-api-key,
+    and generating the real key is a separate step: a server started
+    before it was done was open to anyone who had read the public repo
+    (text_intent ran a stranger's prompt on the owner's Claude plan).
+
 The legacy meal relay (meal_relay.py) keeps its own copy of the gate, so
 the same shapes are checked there too (the last tests below).
 """
 import io
 import json
+import re
+from pathlib import Path
 
 import pytest
 
 import claude_analyzer
 import claude_auth
+import config
 import database
 import meal_relay
 import telegram_bot
@@ -122,6 +131,73 @@ def test_a_key_rotation_lets_the_old_key_in_and_nothing_else(client,
         assert resp.status_code == 200, key
 
 
+# ── The docs' example key (r3ssec-3) ─────────────────────────────────────
+
+_ROOT = Path(__file__).resolve().parent.parent
+
+# Every file that shows a self-hoster an example key to paste.
+_EXAMPLE_FILES = ("docs/SERVER.md", ".env.example",
+                  "android/install_and_start.sh",
+                  "android/calorie_tracker_upload.example.json")
+
+
+def _example_values():
+    """Each 'replace-with…' example value those files show, by file."""
+    found = {}
+    for name in _EXAMPLE_FILES:
+        text = (_ROOT / name).read_text(encoding="utf-8")
+        found[name] = set(re.findall(r"replace-with[\w-]*", text))
+    return found
+
+
+def _documented_key(name):
+    text = (_ROOT / name).read_text(encoding="utf-8")
+    m = re.search(r"^ANDROID_API_KEY=(\S+)$", text, re.M)
+    assert m, f"{name} no longer shows an ANDROID_API_KEY line"
+    return m.group(1)
+
+
+@pytest.mark.parametrize("doc", ["docs/SERVER.md", ".env.example"])
+def test_a_server_still_on_the_documented_placeholder_opens_no_route(
+        client, monkeypatch, doc):
+    placeholder = _documented_key(doc)
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY", placeholder)
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY_RETIRING", None)
+    monkeypatch.setattr(claude_analyzer, "backend_available",
+                        lambda *a, **k: True)
+    _assert_every_route_refuses(
+        client, monkeypatch, _REFUSED + ({"X-API-Key": placeholder},))
+
+
+def test_the_placeholder_as_the_retiring_key_lets_only_the_real_key_in(
+        client, monkeypatch):
+    placeholder = _documented_key("docs/SERVER.md")
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY_RETIRING", placeholder)
+    _assert_every_route_refuses(
+        client, monkeypatch, _REFUSED + ({"X-API-Key": placeholder},))
+    resp = client.http.post("/api/auth_check",
+                            headers={"X-API-Key": "secret-key"})
+    assert resp.status_code == 200
+
+
+def test_every_example_value_in_the_docs_reads_as_a_placeholder():
+    """A docs edit cannot quietly reopen the gate: whatever example value
+    the files show is still recognised, in any case or padding."""
+    found = _example_values()
+    assert "replace-with-random-upload-api-key" in found["docs/SERVER.md"]
+    assert "replace-with-random-upload-api-key" in found[".env.example"]
+    assert "replace-with-the-same-random-value-as-server" in found[
+        "android/install_and_start.sh"]
+    for name, values in found.items():
+        assert values, name
+        for value in values:
+            for shown in (value, value.upper(), f"  {value}\n"):
+                assert config.is_placeholder_secret(shown), (name, shown)
+    for real in ("k" * 43, "secret-key", "replace", "my-replace-with-key",
+                 "", None, 0):
+        assert not config.is_placeholder_secret(real), real
+
+
 # ── The legacy meal relay ────────────────────────────────────────────────
 # RELAY_API_KEY is MEAL_RELAY_API_KEY or ANDROID_API_KEY: None (config's
 # _clean_env) or '' when neither is set. hmac.compare_digest(str(provided),
@@ -185,3 +261,10 @@ def test_a_meal_relay_lets_its_key_in_and_nothing_else(relay, monkeypatch):
     assert statuses == [200]
     assert json.loads(body) == {"status": "saved"}
     assert _meals() == 1
+
+
+def test_a_meal_relay_still_on_the_documented_placeholder_saves_nothing(
+        relay, monkeypatch):
+    placeholder = _documented_key("docs/SERVER.md")
+    monkeypatch.setattr(meal_relay, "RELAY_API_KEY", placeholder)
+    _assert_the_relay_refuses(_REFUSED + ({"X-API-Key": placeholder},))

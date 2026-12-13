@@ -262,6 +262,73 @@ void main() {
       expect(again.totalAdded, 0);
       expect(await dbB.query('photo_ingestions'), before);
     });
+
+    // h1213 r3db-1: this phone's own automatic run settled the photo as
+    // 'skipped' (not food, a near-copy) or 'failed', the other phone logged
+    // it, and the import brought that meal here. The file's 'saved' row is
+    // skipped by identity (our row exists), so the ledger kept its old
+    // verdict beside the meal, and Photo Coverage listed a photo that is
+    // on Today under "Judged not food" or "Failed".
+    Future<void> judgeOnB(String hash, IngestionStatus verdict) async {
+      final held = await daoB.reservePhotoHash(hash,
+          source: MealSource.appWatch,
+          assetId: 'asset-$hash',
+          capturedAt: now);
+      expect(held.kind, PhotoReservation.reserved);
+      await daoB.markPhotoHash(hash, verdict, ownerStamp: held.stamp);
+    }
+
+    for (final verdict in [IngestionStatus.skipped, IngestionStatus.failed]) {
+      test('a photo this phone judged ${verdict.name} names the meal the '
+          'import brought (h1213 r3db-1)', () async {
+        await seed(daoA, date: '2026-07-29', cal: 650, hash: 'h1');
+        await judgeOnB('h1', verdict);
+        final summary = await daoB.importJson(await daoA.exportJson());
+        expect(summary.added['meals'], 1);
+        final meal = await dbB
+            .query('meals', where: 'image_hash = ?', whereArgs: ['h1']);
+        final status = await daoB.photoStatus('h1');
+        expect(status?.status, IngestionStatus.saved,
+            reason: 'the meal is on Today; a stale ${verdict.name} row '
+                'files it under the wrong Photo Coverage heading');
+        expect(status?.mealId, meal.single['id']);
+      });
+    }
+
+    test('verdicts with no meal, live runs and a re-import are left as they '
+        'are (h1213 r3db-1)', () async {
+      await seed(daoA, date: '2026-07-29', cal: 650, hash: 'h1');
+      await seed(daoA, date: '2026-07-29', cal: 400, hash: 'h2');
+      await judgeOnB('h1', IngestionStatus.skipped);
+      // Judged not food here, and no meal of it anywhere.
+      await judgeOnB('alone', IngestionStatus.skipped);
+      await judgeOnB('alone-failed', IngestionStatus.failed);
+      // A run still analyzing h2 here keeps its row: its own saveMeal
+      // finds the imported meal ('an import landing MID-ANALYSIS').
+      expect(
+          (await daoB.reservePhotoHash('h2', source: MealSource.appWatch))
+              .kind,
+          PhotoReservation.reserved);
+      final payload = await daoA.exportJson();
+      await daoB.importJson(payload);
+
+      final alone = await daoB.photoStatus('alone');
+      expect(alone?.status, IngestionStatus.skipped);
+      expect(alone?.mealId, isNull);
+      final aloneFailed = await daoB.photoStatus('alone-failed');
+      expect(aloneFailed?.status, IngestionStatus.failed);
+      expect(aloneFailed?.mealId, isNull);
+      final live = await daoB.photoStatus('h2');
+      expect(live?.status, IngestionStatus.processing);
+      expect(live?.mealId, isNull);
+
+      final before =
+          await dbB.query('photo_ingestions', orderBy: 'image_hash');
+      expect((await daoB.importJson(payload)).totalAdded, 0);
+      expect(await dbB.query('photo_ingestions', orderBy: 'image_hash'),
+          before,
+          reason: 'a second import of the same file changes no ledger row');
+    });
   });
 
   test('an EDITED meal does not re-import as a duplicate of its backup',
@@ -326,6 +393,73 @@ void main() {
         await daoC.mealsBetween('2026-07-01', '2026-07-31'), hasLength(1));
   });
 
+  // h1213 r3db-2: the edited-meal check above is answered from one read of
+  // the photoless meals here instead of one chat-wide query per file row.
+  // It must still see what the same import inserted, and odd value shapes
+  // still go to SQLite's own comparison.
+  group('the edited-meal check, read once per import (h1213 r3db-2)', () {
+    Map<String, Object?> typed(int cal, {Object corrected = 0}) => {
+          'chat_id': localChatId,
+          'date': '2026-07-29',
+          'time': '12:00 PM',
+          'timestamp': '2026-07-29T12:00:00.123456',
+          'source': 'manual_text',
+          'image_hash': '',
+          'analysis': '{"is_food":true,"total_calories":$cal}',
+          'corrected': corrected,
+        };
+    String file(List<Map<String, Object?>> meals) => jsonEncode({
+          'format': kExportFormat,
+          'version': 1,
+          'tables': {'meals': meals},
+        });
+
+    for (final (label, rows) in [
+      ('the plain copy first', [typed(600), typed(450, corrected: 1)]),
+      ('the edited copy first', [typed(450, corrected: 1), typed(600)]),
+    ]) {
+      test('two copies of one typed meal in ONE file stay one meal '
+          '($label)', () async {
+        final summary = await daoB.importJson(file(rows));
+        expect(summary.added['meals'], 1);
+        expect(summary.skipped['meals'], 1,
+            reason: 'the second row sees the meal this import just added');
+        expect(await daoB.mealsBetween('2026-07-01', '2026-07-31'),
+            hasLength(1));
+      });
+    }
+
+    test('a chat_id written as text still finds the edited meal here',
+        () async {
+      await daoB.importJson(file([typed(450, corrected: 1)]));
+      // "1" is read as the number 1.0, which only SQLite's comparison
+      // matches to the stored integer 1.
+      final summary =
+          await daoB.importJson(file([{...typed(600), 'chat_id': '1'}]));
+      expect(summary.added['meals'], 0);
+      expect(await daoB.mealsBetween('2026-07-01', '2026-07-31'),
+          hasLength(1));
+    });
+
+    test('a row written with a text chat_id is seen by a later row of the '
+        'same file', () async {
+      final summary = await daoB.importJson(file([
+        {...typed(450, corrected: 1), 'chat_id': '1'},
+        typed(600),
+      ]));
+      expect(summary.added['meals'], 1);
+      expect(summary.skipped['meals'], 1);
+    });
+
+    test('an edit on a DIFFERENT timestamp is a different meal', () async {
+      await daoB.importJson(file([typed(450, corrected: 1)]));
+      final summary = await daoB.importJson(file([
+        {...typed(600), 'timestamp': '2026-07-29T12:00:00.123457'},
+      ]));
+      expect(summary.added['meals'], 1);
+    });
+  });
+
   test('an import landing MID-ANALYSIS does not double the photo meal',
       () async {
     // The reinstall sequence: 监控相册 is flipped on, backfillScan reserves
@@ -355,6 +489,45 @@ void main() {
     expect(ledger.single['status'], 'saved');
     expect(ledger.single['meal_id'], id);
   });
+
+  // h1213 r3db-1 review: the same import, but the analysis then fails or
+  // answers not food. The run's verdict lands after the import, so the
+  // import's repair never saw it; it yields to the imported meal at the
+  // write, or Photo Coverage listed a photo that is on Today under
+  // "Failed" (whose Retry is refused as already logged) or "Judged not
+  // food" until some later import.
+  for (final verdict in [IngestionStatus.skipped, IngestionStatus.failed]) {
+    test('an import landing MID-ANALYSIS, then a ${verdict.name} verdict: '
+        'the photo names the imported meal (h1213 r3db-1 review)', () async {
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      final held =
+          await daoB.reservePhotoHash('h1', source: MealSource.appWatch);
+      expect(held.kind, PhotoReservation.reserved);
+      final payload = await daoA.exportJson();
+      expect((await daoB.importJson(payload)).added['meals'], 1);
+
+      // Another run's stamp still settles nothing, meal or not.
+      await expectLater(
+          daoB.markPhotoHash('h1', verdict, ownerStamp: 'not-the-stamp'),
+          throwsA(isA<ReservationLost>()));
+      expect((await daoB.photoStatus('h1'))?.status,
+          IngestionStatus.processing);
+
+      await daoB.markPhotoHash('h1', verdict, ownerStamp: held.stamp);
+      final meal = await dbB
+          .query('meals', where: 'image_hash = ?', whereArgs: ['h1']);
+      expect(meal, hasLength(1));
+      final status = await daoB.photoStatus('h1');
+      expect(status?.status, IngestionStatus.saved,
+          reason: 'the imported meal is on Today; a ${verdict.name} row '
+              'files it under the wrong Photo Coverage heading');
+      expect(status?.mealId, meal.single['id']);
+      final before = await dbB.query('photo_ingestions');
+      await daoB.importJson(payload);
+      expect(await dbB.query('photo_ingestions'), before,
+          reason: 'the state no longer waits for a later import');
+    });
+  }
 
   test('two photoless meals in the same minute stay distinct', () async {
     // Without a photo there is no stable anchor, so date+time+analysis is

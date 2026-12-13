@@ -25,6 +25,15 @@ def _clean_env(name: str, default: Optional[str] = None) -> Optional[str]:
     return value or None
 
 
+def is_placeholder_secret(value) -> bool:
+    """True for an example value the docs show in place of a secret
+    ('replace-with-random-upload-api-key' in docs/SERVER.md and
+    .env.example): a key every reader of the public repo knows, so the key
+    gates treat it as no key at all (r3ssec-3)."""
+    return (isinstance(value, str)
+            and value.strip().lower().startswith("replace-with"))
+
+
 # ─── Prompts and shared values ─────────────────────────────────────
 # Single source of truth: shared/prompts/*.txt and shared/constants.json,
 # generated into shared_generated.py by scripts/sync_shared.py (drift-gated

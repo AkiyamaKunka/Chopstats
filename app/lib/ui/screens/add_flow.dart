@@ -120,13 +120,19 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
   if (!context.mounted) return;
   if (choice == 'photos') {
     // Android: the system Photo Picker (Play's photo policy); null on iOS.
+    // A write that lands after Back (the undo of a wrong leftover verdict,
+    // the deduction) comes after the reload below, so it reloads again.
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddPhotoScreen(
-            services: services, systemPicker: platformSystemPhotoPicker())));
+            services: services,
+            systemPicker: platformSystemPhotoPicker(),
+            onChangedAfterClose: onChanged)));
   } else if (choice == 'leftover') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => LeftoverScreen(
-            services: services, systemPicker: platformSystemPhotoPicker())));
+            services: services,
+            systemPicker: platformSystemPhotoPicker(),
+            onChangedAfterClose: onChanged)));
   } else if (choice == 'text') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddTextScreen(
@@ -167,7 +173,19 @@ class AddPhotoScreen extends StatefulWidget {
   /// opens this picker at once. With full access it keeps the grid and
   /// adds a row that opens the picker. Null on iOS: the grid as before.
   final SystemPhotoPicker? systemPicker;
-  const AddPhotoScreen({super.key, required this.services, this.systemPicker});
+
+  /// The reload of the screen below (openAddFlow's onChanged), for the
+  /// "Not leftovers" undo when it lands after the user went back: Back
+  /// completes the push at once, so the screen below reloaded then,
+  /// before the undo, and went on showing the meal cut. Called once the
+  /// undo has changed the meal on a screen that was left; nothing is
+  /// shown. Null: nothing to tell.
+  final Future<void> Function()? onChangedAfterClose;
+  const AddPhotoScreen(
+      {super.key,
+      required this.services,
+      this.systemPicker,
+      this.onChangedAfterClose});
 
   @override
   State<AddPhotoScreen> createState() => _AddPhotoScreenState();
@@ -621,8 +639,20 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       return;
     }
     if (choice == 'undoLeftover') {
+      final changedAfterClose = widget.onChangedAfterClose;
       final undone = await _undoLeftover(outcome);
-      if (!mounted) return;
+      // Backed out while the undo was written: the editor below would open
+      // over the screen the user went back to, and a meal saved there pops
+      // back to this disposed screen, so Today never reloads for it. As on
+      // a disposed screen, the undo stands and nothing more is shown. That
+      // Back reloaded Today before the undo landed: it is told again.
+      if (!mounted || _popped) {
+        if (changedAfterClose != null &&
+            undone != _LeftoverUndo.leftAlone) {
+          await changedAfterClose();
+        }
+        return;
+      }
       final said = switch (undone) {
         _LeftoverUndo.cutUndone => l.outcomeUndoLeftoverDone,
         _LeftoverUndo.updateUndone => l.outcomeUndoLeftoverUpdateDone,
@@ -970,6 +1000,12 @@ class _AddTextScreenState extends State<AddTextScreen> {
     });
   }
 
+  /// Popped and still mounted for its exit transition (300–500 ms): the
+  /// user has left, and an editor pushed from here lands over the screen
+  /// below (h1213 r3life-2, AddPhotoScreen's twin). Read only while
+  /// [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
+
   /// Describe → PREVIEW → save. The analysis opens in the meal editor
   /// instead of being written straight to the log: a text estimate is the
   /// model's guess about a meal it never saw, so the numbers deserve a look
@@ -984,13 +1020,16 @@ class _AddTextScreenState extends State<AddTextScreen> {
     _askingConsent = true;
     final allowed = await ensureAiConsent(context, widget.settings);
     _askingConsent = false;
-    if (!allowed || !mounted || _sending) return;
+    if (!allowed || !mounted || _popped || _sending) return;
     setState(() {
       _sending = true;
       _error = null;
     });
     final outcome = await widget.executor.describeMeal(text);
-    if (!mounted) return;
+    // Back stays free while the text is on its way: a reply for a screen
+    // the user has left is dropped, also one still mounted for its exit
+    // transition, whose editor came up over Today.
+    if (!mounted || _popped) return;
     setState(() => _sending = false);
     if (!outcome.ok) {
       setState(() => _error = outcome.error);

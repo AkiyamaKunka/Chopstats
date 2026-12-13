@@ -6646,6 +6646,12 @@ abstract class AppLocalizations {
   /// **'it couldn\'t be saved on this phone'**
   String get reasonPhotoNotSaved;
 
+  /// Edit meal's error card and snackbar when Correct with AI (mealNoteSend) found that the meal changed since the form was loaded (editorSaveConflict, typed over a newer meal) and reading the newer meal then failed (a database error): nothing was sent, the note stays in its field and the form still shows the older meal. Sending again shows the newer meal. Used there instead of editorSaveFailed, as Save was never tapped (the raw error goes to the debug log only, its type).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.'**
+  String get mealNoteReloadFailed;
+
   /// Added to the consent dialog for OpenRouter whatever the model (core/ai_consent.dart aiRoutesMaybeInMainlandChina; sweep C14): OpenRouter hands a request to one of the services that host the model picked, and for a DeepSeek or Qwen model that can be DeepSeek's or Alibaba Cloud's own, in mainland China. Hedged ('may'): most requests go elsewhere, and the model can change without a new question. The company names are aiConsentCompany's. A processing-location disclosure like aiConsentChinaNote, which R-F11 keeps in English.
   ///
   /// In en, this message translates to:

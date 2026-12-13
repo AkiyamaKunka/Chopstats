@@ -535,8 +535,20 @@ Port `analyze_food_photo_with_retries` (`telegram_bot.py:1286-1380`) in simplifi
 
 `parse_ai_json`: strip; if it starts with ``` ``` ``` remove the opening fence (optionally
 `json`-tagged) and the closing fence; try full-string JSON parse; on failure find the earliest of
-`{`/`[` and the latest of `}`/`]` and parse that slice; if the slice is invalid or absent,
-propagate the parse error (→ `parse_error`, no retry).
+`{`/`[` and the latest of `}`/`]` and parse that slice; if the slice is absent, propagate the
+parse error (→ `parse_error`, no retry). If the slice is invalid (a bracket in the prose around
+the payload — `[1]`, `[2 cups]`, a `[Title](url)` citation — widens it), scan left to right over
+at most 64 `{`/`[` starts: each start's balanced end counts only its own bracket kind and nothing
+inside a JSON string (escapes skipped); a span that closes is skipped whole, decoded or not, so a
+piece of a broken object is never the answer. A start that never closes gives way to the next only
+when it is prose (`[Estimate:`, `{note`); one that opens a JSON value (after JSON whitespace —
+space, tab, CR, LF — a `{` before `"` or `}`, a `[` before `{`, `[` or `"`, or the reply's end)
+means the reply was cut short, and no complete piece inside it is the answer. The reply is the ONE
+span that decodes to an object or a non-empty array of objects; none, two or a cut-short reply
+propagate the slice's parse error (2026-12-13, r3parse-1 and its review; `coerce.dart` is the twin
+and `shared/vectors/coerce.json` pins both). The app's restaurant-lookup reader
+(`decodeAnswerJson`) stops at the slice and then takes its own fallback, which leaves out the
+citation links inside a broken answer first.
 
 ### 3.5 The analysis contract and EVERY coercion rule
 
@@ -1100,7 +1112,7 @@ one SQLite file). Each is pinned by tests named alongside.
 | Photo-coverage audit | n/a | manual md5 sweep vs the ledger + one-tap log/retry/re-analyze | the watcher can be frozen by the OS for a whole day; the user needs a way to ask "did you get everything?" | `coverage_test`, `coverage_screen_test` |
 | Describe-a-meal | any NL intent in one channel | dedicated screen forcing new-meal semantics (empty meals list) with an editor PREVIEW before insert | a model guess about food it never saw must not enter totals unreviewed | `describe_meal_test`, `add_text_screen_test` |
 | Analysis provider | Claude CLI → Gemini fallback | SEVEN selectable providers: Gemini, OpenAI, Anthropic, own-server → subscription, plus mainland-China Qwen/Doubao/GLM (2026-07-29) | zero API cost via the subscription; the China trio because Gemini/OpenAI/Anthropic are unreachable there without a VPN — for those users a domestic provider is the only way the app works | `provider_analyzers` suites, `server_analyzer_test` |
-| Data IMPORT (2026-07-31) | export only (`/export` sends a file; no import path) | `MealsDao.importJson` MERGES an exported envelope: per-table dedup keys (PHOTO meal = chat+image_hash so a corrected meal never re-imports as a duplicate of its own backup; photoless meal = chat+date+time+analysis; ledger = chat+hash; weight = chat+date; activity = chat+date+source+external_id+logged_at+the numbers, since many activities share a day), ids dropped so no primary key is reused, `photo_ingestions.meal_id` nulled, unknown tables/rows skipped, whole thing in one transaction; strict format check refuses anything that is not a CalorieTracker export | a re-signed APK or a new phone otherwise means starting the food log from zero — and re-importing the same file must never double the owner's calories | `test/data/import_conformance_test.dart` (real SQLite, two DBs) |
+| Data IMPORT (2026-07-31) | export only (`/export` sends a file; no import path) | `MealsDao.importJson` MERGES an exported envelope: per-table dedup keys (PHOTO meal = chat+image_hash so a corrected meal never re-imports as a duplicate of its own backup; photoless meal = chat+date+time+analysis; ledger = chat+hash; weight = chat+date; activity = chat+date+source+external_id+logged_at+the numbers, since many activities share a day), ids dropped so no primary key is reused, `photo_ingestions.meal_id` nulled and then re-linked to this DB's meal of the same chat+hash (a 'saved' row with no link, and, at every import with pictures-only files included, any 'skipped'/'failed' row with no link whose photo has a meal here, whichever file brought it, becomes 'saved' with that meal, h1213 r3db-1; a run's 'skipped'/'failed' verdict that lands after the import yields to the meal the same way at its own write; 'processing' and 'deleted' rows are never touched), unknown tables/rows skipped, whole thing in one transaction; strict format check refuses anything that is not a CalorieTracker export | a re-signed APK or a new phone otherwise means starting the food log from zero — and re-importing the same file must never double the owner's calories | `test/data/import_conformance_test.dart` (real SQLite, two DBs) |
 | History gap days (2026-07-31) | server `/history` lists only days WITH meals | app renders interior gap days (oldest logged day → today) as dimmed "no meals logged" rows, tappable to the day editor; leading empty span collapsed | a watcher outage looked identical to a normal list — the missed day simply vanished | `test/ui/history_gaps_test.dart` |
 | Provider diagnostics (2026-07-31) | `/doctor` prints server-side state | app-only "Test AI provider" page: six staged checks (config → reachability+VPN hint → auth vs out-of-credit → text round-trip → photo round-trip → quota) streamed live with per-stage evidence and a user-facing fix | a refused backend and a dead network produced the same generic error; diagnosing cost an hour of server-log reading | `test/ui/diagnostics_test.dart` |
 | Meals sheet owns corrections (2026-07-31) | Telegram chat is always present for corrections | the pinned Today chat bar was REMOVED; the Meals button's sheet holds all four actions (photo / describe / manual / fix-or-delete → `FixMealScreen`), same §4 executor semantics incl. the delete-confirmation modal | two competing entry points for "change a meal" on one screen | `test/widget_test.dart`, `test/ui/delete_confirmation_test.dart` |

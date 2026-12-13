@@ -284,12 +284,15 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// the h3 l10n lane's 2 (2026-12-13): a photo whose intake failed on the
 /// phone, said as a fixed sentence and as the why in the lines that ask for
 /// the photo again, never the exception's text (errPhotoNotSaved,
-/// reasonPhotoNotSaved); and the privacy lane's 2 (2026-12-12, sweep C14
+/// reasonPhotoNotSaved); and the h4 flows-2 lane's 1 (2026-12-13): Edit
+/// meal's Correct with AI on a meal changed meanwhile whose newer copy could
+/// not be read, said as a note not sent rather than a failed save
+/// (mealNoteReloadFailed); and the privacy lane's 2 (2026-12-12, sweep C14
 /// and its review): the OpenRouter consent's and the Restaurant nutrition
 /// sheet's lines that the model picked may take the data to a company in
 /// mainland China (aiConsentRelayChinaNote,
 /// restaurantConsentRelayChinaNote).
-const _keyCount = 1089;
+const _keyCount = 1090;
 
 Directory _appRoot() {
   var dir = Directory.current;

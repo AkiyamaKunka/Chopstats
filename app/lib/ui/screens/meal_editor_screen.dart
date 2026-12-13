@@ -1258,6 +1258,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
   }
 
+  /// Popped and still mounted for its exit transition (300–500 ms): the
+  /// user has left, and a pop from here takes the route below it (from
+  /// Today, the tabs: a black screen; h1213 r3life-1). A write that
+  /// finishes then is left as on a disposed editor. Read only while
+  /// [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
+
   Future<void> _save() async {
     // Not while a note is being answered: a save now would drop the answer
     // in silence (the button is disabled meanwhile too).
@@ -1342,6 +1349,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           // which is where the snackbar sends the user to edit it.
           if (!mounted) return;
           _dropErrorSnack();
+          if (_popped) return;
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               key: const Key('editorPhotoAlreadyLogged'),
               content: Text(context.l10n.editorPhotoAlreadyLogged)));
@@ -1359,12 +1367,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           }
         }
       } else if (!await _saveExisting(analysis)) {
-        if (!mounted) return;
+        if (!mounted || _popped) return;
         await _conflict();
         return;
       }
       if (!mounted) return;
       _dropErrorSnack();
+      if (_popped) return;
       Navigator.of(context).pop(true); // changed
     } catch (e) {
       // One translated sentence, as Day detail says it (L4). The log gets
@@ -1462,8 +1471,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// The meal changed while the editor was open: say so, then show it as
   /// it is now. The user's typed changes are not written over the newer
   /// meal; they redo them on the fresh form. A meal deleted meanwhile
-  /// closes the editor.
-  Future<void> _conflict() async {
+  /// closes the editor. [fromNote]: Correct with AI ran into it, not Save,
+  /// so a failed read says the note was not sent ("Couldn't save this
+  /// meal" there named a Save the user never tapped).
+  Future<void> _conflict({bool fromNote = false}) async {
     // The spinner stops before the dialog (an animating FAB behind a modal
     // never settles), and until the reload below every save is this
     // conflict again.
@@ -1493,10 +1504,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       debugPrint('Meal editor: reading the meal again failed '
           '(${e.runtimeType})');
       if (!mounted) return;
-      await _sayErrors([context.l10n.editorSaveFailed]);
+      final l = context.l10n;
+      await _sayErrors(
+          [fromNote ? l.mealNoteReloadFailed : l.editorSaveFailed]);
       return;
     }
-    if (!mounted) return;
+    if (!mounted || _popped) return;
     if (snap == null) {
       Navigator.of(context).pop(true);
       return;
@@ -1778,7 +1791,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     } catch (_) {
       return;
     }
-    if (!mounted) return;
+    if (!mounted || _popped) return;
     if (snap == null) {
       Navigator.of(context).pop(true);
       return;
@@ -2378,7 +2391,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     // Typed over a newer meal: the save's conflict; nothing is sent.
     if (_basisStale) {
-      await _conflict();
+      await _conflict(fromNote: true);
       return;
     }
     // Only a form a Save could write is sent (the editor's own bounds).
@@ -2420,7 +2433,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     if (!identical(meal, _meal) || !_noteTyped || _noteBusy) return;
     if (_basisStale) {
-      await _conflict();
+      await _conflict(fromNote: true);
       return;
     }
     _harvest();
@@ -2858,6 +2871,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       await widget.dao.deleteMeal(meal.id);
       if (!mounted) return;
       _dropErrorSnack();
+      if (_popped) return;
       Navigator.of(context).pop(true);
     } catch (e) {
       // As a failed save says it ([_save]); the log gets the type only.
@@ -3239,8 +3253,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // Where Save floats once this frame is laid out, for the next reveal.
     _measureSaveReach();
     final reveal = _fieldReveal;
-    // Back asks first while something is unsaved; Save, Delete and the
-    // conflict paths pop with Navigator.pop, which is never held.
+    // Back asks first while something is unsaved, and waits while Save or
+    // Delete runs; Save, Delete and the conflict paths pop with
+    // Navigator.pop, which is never held.
     return DiscardChangesGuard(
       dirty: _shownUnsaved,
       busy: _saving,

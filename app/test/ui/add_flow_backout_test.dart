@@ -14,6 +14,7 @@ import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
+import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +29,18 @@ const _food = AnalysisOutcome(
     },
     isFood: true,
     wall: Duration.zero);
+
+/// describeMeal held open until [gate] completes: the request on its way.
+class _HeldDescribe extends FakeExecutor {
+  final gate = Completer<void>();
+
+  @override
+  Future<DescribeOutcome> describeMeal(String text) async {
+    describedTexts.add(text);
+    await gate.future;
+    return nextDescribe;
+  }
+}
 
 class _Case {
   const _Case(this.name, this.kind,
@@ -257,5 +270,58 @@ void main() {
     expect(find.text('分析失败'), findsOneWidget);
     expect(h.said, isEmpty);
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  // Describe, the same exit (h1213 r3life-2): Back while the description
+  // is on its way (leaving is free then), and a reply landing during the
+  // exit transition pushed Edit meal over Today with its warning; a meal
+  // saved there reloaded nothing. The popped screen drops the reply, as a
+  // disposed one does.
+  testWidgets('Describe: a reply landing during the exit transition opens '
+      'no editor over Today', (tester) async {
+    final executor = _HeldDescribe()
+      ..nextDescribe = const DescribeOutcome(analysis: {
+        'is_food': true,
+        'meal_description': 'Noodles',
+        'total_calories': 500,
+      }, warning: 'Only the first meal is shown.');
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                      builder: (_) => AddTextScreen(
+                          executor: executor,
+                          dao: FakeDao(),
+                          settings: FakeSettings()))),
+              child: const Text('home'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('home'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('addTextField')), 'noodles');
+    await tester.tap(find.byKey(const Key('addTextSend')));
+    await tester.pump();
+    expect(executor.describedTexts, ['noodles']);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pump(); // the exit transition starts
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byType(AddTextScreen), findsOneWidget,
+        reason: 'premise: still mounted for the transition');
+
+    executor.gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AddTextScreen), findsNothing);
+    expect(find.byType(MealEditorScreen), findsNothing,
+        reason: 'no editor over the screen the user went back to');
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.text('home'), findsOneWidget);
   });
 }

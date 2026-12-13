@@ -2,13 +2,15 @@
 // REAL SQLite: the rows, the states read from the ledger beside them, the
 // deciding transaction, Edit meal's list, and the schema upgrade from what
 // 1.6.0 and 1.8.0 phones have.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/near_copy.dart';
 import 'package:calorie_tracker/data/db.dart';
 import 'package:calorie_tracker/data/meals_dao_impl.dart';
-import 'package:calorie_tracker/data/meals_logic.dart' show localChatId;
+import 'package:calorie_tracker/data/meals_logic.dart'
+    show kExportFormat, localChatId;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -132,6 +134,50 @@ void main() {
       'failed': NearCopyState.free,
       'notfood': NearCopyState.decided,
     });
+  });
+
+  test('a near-copy claim for a photo an import logged meanwhile names '
+      'that meal, as the import does (h1213 r3db-1 review)', () async {
+    final original = await logged('orig', taken);
+    final stamp = await reserve('copy');
+    // The other phone logged this shot; its file lands while it is held.
+    final summary = await dao.importJson(jsonEncode({
+      'format': kExportFormat,
+      'version': 1,
+      'tables': {
+        'meals': [
+          {
+            'chat_id': localChatId,
+            'date': '2026-11-30',
+            'time': '11:59 AM',
+            'timestamp': '2026-11-30T11:59:30.000',
+            'source': MealSource.appWatch,
+            'image_hash': 'copy',
+            'file_id': 'asset-copy',
+            'analysis': '{"is_food":true,"total_calories":580}',
+            'corrected': 0,
+          }
+        ],
+      },
+    }));
+    expect(summary.added['meals'], 1);
+    final d = await dao.claimNearCopy(NearCopyClaim(
+        imageHash: 'copy',
+        assetId: 'asset-copy',
+        takenAt: taken.add(const Duration(seconds: 60)),
+        ownerStamp: stamp,
+        looksNear: const {'orig': true}));
+    expect(d.action, NearCopyAction.copy);
+    final own = (await db.query('meals',
+            where: 'image_hash = ?', whereArgs: ['copy']))
+        .single['id'];
+    final status = await dao.photoStatus('copy');
+    expect(status?.status, IngestionStatus.saved,
+        reason: 'its own meal is on Today');
+    expect(status?.mealId, own);
+    expect(await dao.nearCopiesOfMeal(original), isEmpty,
+        reason: 'Edit meal of the first shot does not list a photo that '
+            'is a meal of its own');
   });
 
   test('a near-copy: its row names the photo it copies, and its ledger '

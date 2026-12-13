@@ -4564,6 +4564,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reasonPhotoNotSaved => 'it couldn\'t be saved on this phone';
 
   @override
+  String get mealNoteReloadFailed =>
+      'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.';
+
+  @override
   String get aiConsentRelayChinaNote =>
       'Depending on the model you pick, OpenRouter may pass it to a company that processes it on servers in mainland China, such as DeepSeek or Alibaba Cloud (Qwen).';
 

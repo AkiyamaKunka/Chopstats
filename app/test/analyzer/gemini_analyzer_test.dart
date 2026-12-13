@@ -370,6 +370,43 @@ void main() {
       expect(await h.analyzer.textIntent('hello'), isNull);
       expect(s.isQuotaPaused, isTrue);
     });
+
+    test('AppSettings caps a pause at the cooldown this analyzer arms', () {
+      // app_settings.dart cannot import the analyzer (a cycle): pinned here.
+      expect(AppSettings.quotaPauseMaxSpan, GeminiAnalyzer.dailyQuotaCooldown);
+    });
+
+    test(
+        'a pause armed under a clock set ahead does not hold, and a success '
+        'still clears it from disk (h1213 r3time3-3)', () async {
+      final s = await freshSettings();
+      await s.setQuotaPauseUntil(
+          DateTime.now()
+              .add(const Duration(days: 30))
+              .add(GeminiAnalyzer.dailyQuotaCooldown),
+          forProvider: AiProvider.gemini);
+      expect(s.isQuotaPaused, isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('settings.quota_pause_until'), isNotNull);
+
+      // Test This Provider: one 200.
+      final h = Harness(s, [ok('{"ok": true}')]);
+      expect(await h.analyzer.validateKey('test-key'), isNull);
+      expect(h.requests, hasLength(1));
+      expect(prefs.getString('settings.quota_pause_until'), isNull,
+          reason: 'left on disk, it came back as a pause in the last 12 h '
+              'before its far end');
+      expect(s.hasStoredQuotaPause, isFalse);
+
+      // And a photo, as the automatic scan sends one.
+      await s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(days: 30, hours: 12)),
+          forProvider: AiProvider.gemini);
+      final photoRun = Harness(s, [ok(foodJson)]);
+      final out = await photoRun.analyzer.analyzePhoto(photo);
+      expect(out.isFood, isTrue, reason: 'not skipped as paused');
+      expect(prefs.getString('settings.quota_pause_until'), isNull);
+    });
   });
 
   group('normalization fallback (spec §3.1 step 6)', () {

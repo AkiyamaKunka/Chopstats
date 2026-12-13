@@ -456,6 +456,109 @@ void main() {
       expect(find.textContaining('changed or deleted'), findsOneWidget);
     });
 
+    // h3-life review: Back while the undo is written popped the screen,
+    // which stays mounted for its exit transition, and Edit meal then
+    // opened over the screen below; a meal saved there popped back to the
+    // disposed screen, so the screen below never reloaded for it.
+    testWidgets('Back while the undo is written: the undo lands, and no '
+        'Edit meal opens over the screen below', (tester) async {
+      final f = setUpFlow();
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const Key('openAddPhoto'),
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => AddPhotoScreen(services: f.services))),
+                child: const Text('home'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.byKey(const Key('openAddPhoto')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      expect(find.text('Leftovers deducted'), findsOneWidget);
+
+      final gate = Completer<void>();
+      f.dao.beforeCompareAndSet = (_) => gate.future;
+      await tester.tap(find.byKey(const Key('undoLeftoverButton')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(AddPhotoScreen), findsOneWidget,
+          reason: 'premise: popped, still mounted for its exit transition');
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(AddPhotoScreen), findsNothing);
+      expect(find.byType(MealEditorScreen), findsNothing,
+          reason: 'no editor over the screen the user went back to');
+      expect(find.byKey(const Key('openAddPhoto')), findsOneWidget);
+      expect(f.dao.byId(1).analysis['total_calories'], 965,
+          reason: 'the undo the user asked for still lands');
+    });
+
+    // h4-flows2: that Back completes the push at once, so openAddFlow's
+    // onChanged reloaded Today then, before the undo landed, and nothing
+    // reloaded it after: Today kept the cut total until its next reload.
+    // The undo that lands after the flow was left now calls onChanged once
+    // more; still nothing is shown over the screen the user went back to.
+    testWidgets('Back while the undo is written: Today reloads once it lands',
+        (tester) async {
+      final f = setUpFlow();
+      final reloads = <Object?>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const Key('openAdd'),
+                onPressed: () => openAddFlow(context, f.services,
+                    onChanged: () async => reloads
+                        .add(f.dao.byId(1).analysis['total_calories'])),
+                child: const Text('home'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.byKey(const Key('openAdd')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('addFromPhotos')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      expect(find.text('Leftovers deducted'), findsOneWidget);
+
+      final gate = Completer<void>();
+      f.dao.beforeCompareAndSet = (_) => gate.future;
+      await tester.tap(find.byKey(const Key('undoLeftoverButton')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(reloads, [665],
+          reason: 'premise: Today reloaded at Back, before the undo landed');
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(f.dao.byId(1).analysis['total_calories'], 965);
+      expect(reloads, [665, 965],
+          reason: 'Today reloads once the undo has landed');
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byType(SnackBar), findsNothing,
+          reason: 'nothing is said over the screen the user went back to');
+      expect(find.byKey(const Key('openAdd')), findsOneWidget);
+    });
+
     testWidgets('no undo offer on an ordinary save', (tester) async {
       final services = makeServices(
           picker: FakePicker()..photos = [_photo('a0')],

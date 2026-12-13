@@ -1628,9 +1628,22 @@ class PhotoPipeline {
       debugPrint('Photo intake failed: ${e.runtimeType}');
       // Said as a fixed sentence (intakeFailedReason), never the
       // exception's text.
-      return PhotoOutcome(PhotoOutcomeKind.failed, 'Photo intake failed: $e',
+      final failed = PhotoOutcome(
+          PhotoOutcomeKind.failed, 'Photo intake failed: $e',
           retryable: !reserved, errorKind: AnalysisErrorKind.unknown,
           detail: '$e', reason: intakeFailedReason);
+      // Burned to failed under our reservation: a permanent failure, which
+      // process() announces itself like every other (unannouncedOutcome
+      // leaves those to it). Unsaid, a meal the automatic scan could not
+      // write (a full disk after the analysis) failed in silence. Nothing
+      // on this path announced before the throw, so it is said once; a
+      // released photo is not (a later scan offers it again).
+      if (reserved) {
+        try {
+          notify?.call(failed);
+        } catch (_) {}
+      }
+      return failed;
     }
   }
 
