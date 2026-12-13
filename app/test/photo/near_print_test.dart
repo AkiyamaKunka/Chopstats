@@ -99,6 +99,29 @@ class _Scores {
   double get closest => both.reduce((a, b) => a < b ? a : b);
 }
 
+/// A stopwatch the test moves by hand: LibraryNearLooks measures its
+/// totalLimit on it.
+class _HandStopwatch implements Stopwatch {
+  @override
+  Duration elapsed = Duration.zero;
+  @override
+  int get elapsedMicroseconds => elapsed.inMicroseconds;
+  @override
+  int get elapsedMilliseconds => elapsed.inMilliseconds;
+  @override
+  int get elapsedTicks => elapsed.inMicroseconds;
+  @override
+  int get frequency => Duration.microsecondsPerSecond;
+  @override
+  bool get isRunning => true;
+  @override
+  void reset() => elapsed = Duration.zero;
+  @override
+  void start() {}
+  @override
+  void stop() {}
+}
+
 /// The corpus at [light] of its light: each scene's second shots and other
 /// photos against its first shot, all at that light, both ways round, kind
 /// by kind. [pairs], when given, gets the looks of half the scenes' pairs.
@@ -373,16 +396,29 @@ void main() {
         'is read, and what was compared still counts', () async {
       // Review, 2026-11-30: eight neighbours whose reads each stalled for
       // their 3 s took longer than an iPhone background run lasts (~22 s).
+      // The budget runs on a stopwatch the test moves, so a busy machine
+      // cannot change what is read (CI, 2026-12-12: with real delays, slow4
+      // was read). A VM timer counts whole milliseconds, so the timeout of
+      // a stalled read can fire up to one before the budget's end: slow3's
+      // fires 0.4 ms short of it, and what is left must start no read.
+      final clock = _HandStopwatch();
+      final own = thumbOf(1);
       final reads = <String>[];
-      final looks = LibraryNearLooks((id) async {
+      final looks = LibraryNearLooks((id) {
         reads.add(id);
-        if (id.startsWith('slow')) {
-          await Future<void>.delayed(const Duration(milliseconds: 120));
+        switch (id) {
+          case 'slow1' || 'slow2':
+            clock.elapsed += const Duration(milliseconds: 120);
+          case 'slow3':
+            clock.elapsed = const Duration(milliseconds: 300) -
+                const Duration(microseconds: 400);
+            return Completer<Uint8List?>().future;
         }
-        return id == 'a' ? thumbOf(1) : again;
+        return Future.value(id == 'a' ? own : again);
       },
           readLimit: const Duration(milliseconds: 200),
           totalLimit: const Duration(milliseconds: 300),
+          stopwatch: () => clock,
           scorer: (job) async => nearCopyScores(job));
       final out = await looks.compare('a', [
         const NearOther('near'),
@@ -392,10 +428,8 @@ void main() {
         const NearOther('slow4'),
         const NearOther('late'),
       ]);
-      expect(out.first, isTrue);
-      expect(out.last, isNull);
-      expect(reads, isNot(contains('late')));
-      expect(reads, isNot(contains('slow4')));
+      expect(out, [true, true, true, null, null, null]);
+      expect(reads, ['a', 'near', 'slow1', 'slow2', 'slow3']);
     });
 
     test('a meal\'s stored thumbnail is read before the other library '
