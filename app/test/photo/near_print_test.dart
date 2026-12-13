@@ -392,6 +392,41 @@ void main() {
           [false, true]);
     });
 
+    test('either picture that looks like the photo makes it a near-copy, '
+        'whichever of the two is read last', () async {
+      // Bug hunt, 2026-12-12 (mut-3): only "the library picture far, the
+      // stored one near" was pinned, so letting the last picture decide
+      // survived. A burst of shots: the plate (a meal), its near-copy
+      // (whose stored picture is the plate's meal thumbnail), then a shot
+      // that drifted, near the near-copy's library picture and far from the
+      // meal's: with the last picture deciding, it was logged as a second
+      // meal.
+      const near = nearCopyMaxScore - 4, far = nearCopyMaxScore + 20;
+      final pic = Uint8List.fromList([1, 2, 3]);
+      // The scores of the neighbour's library picture and its stored one,
+      // in the order they are read.
+      Future<bool?> one(double? library, double? stored) async {
+        final looks = LibraryNearLooks((id) async => pic,
+            scorer: (job) async => [library, stored]);
+        return (await looks
+                .compare('photo', [NearOther('meal', stored: () async => pic)]))
+            .single;
+      }
+      expect(await one(near, far), isTrue);
+      expect(await one(far, near), isTrue);
+      expect(await one(near, near), isTrue);
+      expect(await one(far, far), isFalse);
+      // A picture that cannot be compared tells nothing either way.
+      expect(await one(near, null), isTrue);
+      expect(await one(null, near), isTrue);
+      expect(await one(far, null), isFalse);
+      expect(await one(null, far), isFalse);
+      expect(await one(null, null), isNull);
+      // The threshold itself is near, in either place.
+      expect(await one(nearCopyMaxScore, far), isTrue);
+      expect(await one(far, nearCopyMaxScore), isTrue);
+    });
+
     test('all the reads together get at most totalLimit: past it nothing more '
         'is read, and what was compared still counts', () async {
       // Review, 2026-11-30: eight neighbours whose reads each stalled for
