@@ -249,4 +249,93 @@ void main() {
     final state = await app.runForTest();
     expect(state, anyOf(BackupState.ok, BackupState.uploading));
   });
+
+  group('another iCloud account, first seen by the background refresh '
+      '(r2backup-3)', () {
+    const other = 'fedcba9876543210fedcba9876543210';
+    const third = 'abcdefabcdefabcdefabcdefabcdefab';
+
+    /// Another iPhone's records file at [path] in the folder of the
+    /// account signed in to now.
+    void otherPhonesBackup(String path, String installId) => cloud.put(
+        path,
+        '{"format":"calorie_tracker_export","version":2,'
+        '"exported_at":"2026-11-01T08:00:00.000Z",'
+        '"backup":{"kind":"records","install_id":"$installId","seq":5,'
+        '"platform":"ios","app_version":"1.9.0","meals":40,"thumbs":0,'
+        '"thumbs_skipped":0,"first_date":null,"last_date":null,'
+        '"months":{}},"tables":{"meals":[]}}');
+
+    /// Real SQLite answers from another isolate: wait for [done], 5 s at
+    /// most.
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 500 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    /// The launch: the old account's folder has this iPhone's backup and
+    /// another iPhone's, whose offer was answered Not Now (the Restore
+    /// row lists it). Then the app leaves, the user signs in to another
+    /// Apple ID with [newFolder] in its iCloud Drive, and the background
+    /// refresh is the first to ask iCloud (Swift reports the change once).
+    Future<void> accountChangedWhileAway(
+        void Function() newFolder) async {
+      await seed('2026-12-11');
+      ready();
+      otherPhonesBackup('Chopstats Backup 2.json', other);
+      store[BackupPrefs.kOffersAnswered] = [other];
+      await app.launchCheckForTest();
+      expect(app.prompt.value, isNull, reason: 'nothing to ask');
+      expect(cloud.headerOf(kRecordsFileName)!.meals, 1);
+      expect(app.status.value.restorable, hasLength(1));
+      app.onLifecycle(false);
+      cloud.files.clear();
+      newFolder();
+      cloud.accountChangedOnce = true;
+      await headlessRun();
+      expect(cloud.accountChangedOnce, isFalse, reason: 'the refresh saw it');
+      expect(store[BackupPrefs.kNoticeSeen], isNull,
+          reason: 'the old account\'s answer is forgotten');
+    }
+
+    test('the next return forgets the old account\'s backups and asks the '
+        'notice again', () async {
+      await accountChangedWhileAway(() {});
+      app.onLifecycle(true);
+      await until(() => app.prompt.value != null);
+      expect(app.prompt.value, isA<NoticePrompt>());
+      expect(app.status.value.state, BackupState.needsNotice);
+      expect(app.status.value.restorable, isEmpty,
+          reason: 'the old account\'s backup is not in this one');
+    });
+
+    test('the next return offers the new account\'s backup', () async {
+      await accountChangedWhileAway(
+          () => otherPhonesBackup(kRecordsFileName, third));
+      app.onLifecycle(true);
+      await until(() => app.prompt.value != null);
+      final offer = app.prompt.value;
+      expect(offer, isA<RestoreOfferPrompt>());
+      expect((offer as RestoreOfferPrompt).candidate.header.installId, third);
+      expect([
+        for (final c in app.status.value.restorable) c.header.installId
+      ], [third]);
+    });
+
+    test('a background refresh that saw no other account: the next return '
+        'looks at nothing again', () async {
+      await seed('2026-12-11');
+      ready();
+      await app.launchCheckForTest();
+      expect(app.prompt.value, isNull);
+      app.onLifecycle(false);
+      await headlessRun();
+      final calls = cloud.statusCalls;
+      app.onLifecycle(true);
+      await settle();
+      expect(cloud.statusCalls, calls, reason: 'no look, no run');
+      expect(app.prompt.value, isNull);
+    });
+  });
 }

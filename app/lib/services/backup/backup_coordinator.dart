@@ -349,6 +349,25 @@ class BackupCoordinator {
   /// to the app ([_onResume]).
   bool _decided = false;
 
+  /// The notice was answered when this engine's look last decided, or
+  /// when it was answered here. Found unanswered at a return to the app,
+  /// it was forgotten by the background refresh's engine, which saw
+  /// another iCloud account first (Swift reports the change once, to
+  /// whichever engine asks): [_onResume] looks at that account's folder.
+  bool _noticeAnswered = false;
+
+  /// Another iCloud account: nothing this engine knew about the old one's
+  /// folder holds, and its folder is looked at on the next return (or at
+  /// this one, [_onResume]). The preferences were forgotten already.
+  void _forgetAccount() {
+    _restorable = const [];
+    _headerCache.clear();
+    _listing = null;
+    _decided = false;
+    _noticeAnswered = false;
+    _set(_prefs.enabled ? BackupState.needsNotice : BackupState.off);
+  }
+
   void _endDeciding() {
     final d = _deciding;
     _deciding = null;
@@ -527,9 +546,7 @@ class BackupCoordinator {
       // stays. Either engine may do this (it creates nothing).
       await _prefs.forgetBackup(keepNotice: false);
       await _prefs.setOffersAnswered(const []);
-      _restorable = const [];
-      _decided = false; // its folder is looked at on the next return
-      _set(_prefs.enabled ? BackupState.needsNotice : BackupState.off);
+      _forgetAccount();
       return null;
     }
     final key = await _t.deviceKey();
@@ -1227,10 +1244,12 @@ class BackupCoordinator {
       await _holdCatchUp();
       final counts = await _dao.backupCounts();
       _decided = true;
+      _noticeAnswered = _prefs.noticeSeen;
       prompt.value = RestoreOfferPrompt(open.first, counts.meals);
       return false;
     }
     _decided = true;
+    _noticeAnswered = _prefs.noticeSeen;
     if (_prefs.enabled && !_prefs.noticeSeen) {
       prompt.value = const NoticePrompt();
       return false;
@@ -1306,6 +1325,17 @@ class BackupCoordinator {
     }
     await refresh();
     await _prefs.reload();
+    if (_noticeAnswered && !_prefs.noticeSeen) {
+      // The background refresh's engine saw another iCloud account while
+      // the app was away, and forgot the old one's backup and the notice's
+      // answer: this engine forgets the old folder too, and looks at the
+      // new account's now.
+      _forgetAccount();
+      if (_deciding == null && prompt.value == null) {
+        await _launchCheck();
+        if (_decided) return;
+      }
+    }
     if (prompt.value != null) return;
     final counts = await _dao.backupCounts();
     if (counts.recordsChange == _prefs.lastRecordsChange &&
@@ -1501,6 +1531,7 @@ class BackupCoordinator {
   /// The notice: Keep On or Turn Off. Either way it is not asked again.
   Future<void> answerNotice({required bool keepOn}) async {
     await _prefs.setNoticeSeen(true);
+    _noticeAnswered = true;
     await _prefs.setEnabled(keepOn);
     if (!keepOn) await _dropUnwrittenAdoption();
     prompt.value = null;
@@ -1511,7 +1542,10 @@ class BackupCoordinator {
   /// The switch. Turning it on is an answer to the notice too.
   Future<void> setEnabled(bool on) async {
     await _prefs.setEnabled(on);
-    if (on) await _prefs.setNoticeSeen(true);
+    if (on) {
+      await _prefs.setNoticeSeen(true);
+      _noticeAnswered = true;
+    }
     if (!on) await _dropUnwrittenAdoption();
     _dropNotice();
     _status.value = _statusFromPrefs();
