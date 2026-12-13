@@ -179,9 +179,11 @@ String formatFoodResult(Map<String, dynamic> analysis, AppLocalizations l) {
         '${marks[1]}${l.nlMacroAmount(l.macroCarbsShort, '$c')}',
         '${marks[2]}${l.nlMacroAmount(l.macroFatShort, '$f')}',
       ].join(' | ');
-  final lines = <String>[
-    '🍽️ ${analysis['meal_description'] ?? l.nlUnnamedMeal}\n'
-  ];
+  // A blank name or the stored placeholder 'Meal' is no name, as in the
+  // delete and correction lines and on the meal's card.
+  final name = DefaultNlExecutor._namedDesc(analysis['meal_description']) ??
+      l.nlUnnamedMeal;
+  final lines = <String>['🍽️ $name\n'];
   for (final item in safeFoodItems(analysis)) {
     dynamic cals =
         item.containsKey('estimated_calories') ? item['estimated_calories'] : '?';

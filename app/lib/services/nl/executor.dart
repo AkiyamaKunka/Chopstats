@@ -28,7 +28,8 @@ import '../../core/server_transport.dart'
 import '../../core/shared_generated.dart';
 import '../../l10n/app_localizations.dart';
 import '../../ui/coach_strings.dart' show localizationsFor;
-import '../../ui/format.dart' show byMealClock, displayClock;
+import '../../ui/format.dart'
+    show byMealClock, displayClock, kStoredMealPlaceholder;
 import '../../ui/outcome_text.dart'
     show badModelText, isBadServerAddress, regionProvider, serverReason;
 import '../settings/app_settings.dart';
@@ -90,11 +91,15 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// A meal name for the reply, or null when the analysis has none. Nothing
   /// guarantees meal_description: a direct-provider photo reply or a partial
   /// chat correction (updateMealAnalysis replaces the JSON wholesale) can
-  /// leave a food row with the key missing or blank.
+  /// leave a food row with the key missing or blank. The placeholder Edit
+  /// meal stores for a meal saved with no description
+  /// ([kStoredMealPlaceholder], 'Meal') is no name either: every screen
+  /// shows that meal as 未命名的一餐 / Unnamed meal (format.mealDescription),
+  /// and the chat said 'Meal' (hunt 2026-12-12).
   static String? _namedDesc(dynamic d) {
     if (d == null) return null;
     final s = '$d'.trim();
-    return s.isEmpty ? null : s;
+    return s.isEmpty || s == kStoredMealPlaceholder ? null : s;
   }
 
   /// The stored name, else the localized "unnamed meal" — never the English

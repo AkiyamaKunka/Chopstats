@@ -12,6 +12,7 @@
 /// executor_test.dart / delete_confirmation_test.dart; this file pins zh.
 library;
 
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
@@ -130,6 +131,95 @@ void main() {
     expect(added.single.text, startsWith('✅ 已添加手动记录的一餐：\n\n🍽️ 未命名的一餐\n'));
     expect(added.single.text, isNot(contains('Unknown')));
   });
+
+  // Hunt 2026-12-12 (link-2's twin): Edit meal stores the placeholder 'Meal'
+  // for a meal saved with no description (kStoredMealPlaceholder), and every
+  // screen shows that meal as 未命名的一餐 / Unnamed meal
+  // (format.mealDescription). The chat read the placeholder as a name:
+  // 'Meal' in the delete modal, its snackbar, the correction line and the
+  // added-meal card — English inside the Chinese UI.
+  for (final (l10n, unnamed, lunchLabel, dinnerLabel) in [
+    (
+      AppLocalizationsZh(),
+      '未命名的一餐',
+      '未命名的一餐（2026-07-17 12:30，~400 千卡）',
+      '未命名的一餐（2026-07-17 18:00，~250 千卡）',
+    ),
+    (
+      AppLocalizationsEn(),
+      'Unnamed meal',
+      'Unnamed meal (2026-07-17 12:30 PM, ~400 kcal)',
+      'Unnamed meal (2026-07-17 6:00 PM, ~250 kcal)',
+    ),
+  ]) {
+    test('${l10n.localeName}: a meal stored as "Meal" is $unnamed, not "Meal"',
+        () async {
+      final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l10n);
+      final lunch = dao.seed('Meal', 400, time: '12:30 PM');
+      final dinner = dao.seed(' Meal  ', 250, time: '06:00 PM');
+      final named = dao.seed('Meal prep bowl', 500, time: '08:00 PM');
+      final snapshot = await dao.recentMeals();
+
+      final renamed = (await e.executeParsed([
+        {
+          'intent': 'correction',
+          'meal_index': 0,
+          'analysis': {'is_food': true, 'total_calories': 600, 'meal_description': '牛肉面'},
+        },
+      ], 'x', snapshot))
+          .single
+          .text;
+      expect(renamed, contains('\n$unnamed → 牛肉面\n'));
+      // The prompt lists such a meal as "Meal: Meal", and a model can copy
+      // the placeholder back: the meal stays unnamed on both sides.
+      final kept = (await e.executeParsed([
+        {
+          'intent': 'correction',
+          'meal_index': 1,
+          'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': 'Meal'},
+        },
+      ], 'x', snapshot))
+          .single
+          .text;
+      expect(kept, contains('\n$unnamed → $unnamed\n'));
+
+      final staged = (await e.executeParsed([
+        {'intent': 'delete', 'meal_indices': [0, 1, 2]},
+      ], 'x', snapshot))
+          .single;
+      expect(staged.pendingDeleteIds, [lunch, dinner, named]);
+      expect(staged.pendingDeleteLabels[0], lunchLabel);
+      expect(staged.pendingDeleteLabels[1], dinnerLabel);
+      expect(staged.pendingDeleteLabels[2], startsWith('Meal prep bowl'),
+          reason: 'only the exact placeholder is no name, as on the cards');
+      final done = await e.confirmPendingDelete([lunch, dinner]);
+      expect(done, endsWith('\n• $lunchLabel\n• $dinnerLabel'));
+
+      final added = (await e.executeParsed([
+        {
+          'intent': 'new_meal',
+          'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': 'Meal'},
+        },
+      ], 'x', const []))
+          .single
+          .text;
+      expect(added, startsWith('${l10n.nlAddedManualMeal}\n\n🍽️ $unnamed\n'));
+      final blank = (await e.executeParsed([
+        {
+          'intent': 'new_meal',
+          'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': '  '},
+        },
+      ], 'x', const []))
+          .single
+          .text;
+      expect(blank, startsWith('${l10n.nlAddedManualMeal}\n\n🍽️ $unnamed\n'),
+          reason: 'a blank name is no name, as in the delete line');
+
+      for (final text in [renamed, kept, done, added]) {
+        expect(text, isNot(contains('Meal')));
+      }
+    });
+  }
 
   test('invalid index, no food, type-first and AI-error lines are Chinese',
       () async {
