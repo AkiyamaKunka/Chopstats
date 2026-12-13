@@ -313,11 +313,24 @@ def compact_recent_meals(raw) -> "Optional[list]":
     return out
 
 
+def _dart_round(value) -> int:
+    """Dart's num.round(): the nearest integer, a half away from zero
+    ((152.5).round() == 153, (-2.5).round() == -3). Python's round() takes
+    a half to the even neighbour (152, -2). [value] is finite
+    (safe_number). value - trunc(value) is exact, so only a true half is
+    moved; all else is round()'s nearest integer."""
+    whole = math.trunc(value)
+    if abs(value - whole) == 0.5:
+        return whole + (1 if value > 0 else -1)
+    return round(value)
+
+
 def build_recent_meals_block(compacts) -> str:
     """The RECENT MEALS prompt block — BYTE-IDENTICAL to the Dart
     formatRecentMealsBlock (core/leftover_logic.dart), pinned by
     tests: same analysis text on both platforms or the model behaves
-    differently per provider path.
+    differently per provider path. Its kcal round as Dart's .round()
+    does (_dart_round).
     """
     if not compacts:
         return ""
@@ -325,12 +338,12 @@ def build_recent_meals_block(compacts) -> str:
     for i, c in enumerate(compacts):
         items = c.get("food_items") or []
         bits = ", ".join(
-            f"{it.get('name', '?')} (~{round(safe_number(it.get('estimated_calories'), 0))} kcal)"
+            f"{it.get('name', '?')} (~{_dart_round(safe_number(it.get('estimated_calories'), 0))} kcal)"
             for it in items
         )
         line = (
             f"[{i}] {c.get('time', '')} — {c.get('meal_description', 'Meal')} "
-            f"(~{round(safe_number(c.get('total_calories'), 0))} kcal)"
+            f"(~{_dart_round(safe_number(c.get('total_calories'), 0))} kcal)"
         )
         if bits:
             line += f": {bits}"
