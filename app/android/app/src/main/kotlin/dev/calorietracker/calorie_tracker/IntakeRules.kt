@@ -295,9 +295,11 @@ internal object IntakeRules {
     /// without one (IMG_1731500000000, "Lunch with.Sarah"), and share
     /// intake takes a copy by its name's type: such a JPEG was refused as a
     /// kind of file Chopstats can't read. Unchanged when the type gives no
-    /// plain extension, or the name would grow past MAX_NAME_BYTES; but a
-    /// name already past it, which no file can have, gets the extension
-    /// too, cut to fit (fittedName; h1212 share-5).
+    /// plain extension. A name that would grow past MAX_NAME_BYTES with it
+    /// is cut to fit, keeping its start and the extension (fittedName;
+    /// h1212 share-5): kept whole, one of up to four bytes short of that
+    /// had no extension and was refused, while a longer one was logged
+    /// (review).
     fun copyName(name: String, isKnownExtension: (String) -> Boolean, typeExtension: () -> String?): String {
         val dot = name.lastIndexOf('.')
         if (dot in 0 until name.length - 1 &&
@@ -307,11 +309,7 @@ internal object IntakeRules {
             e.isNotEmpty() && e.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
         } ?: return name
         val named = if (name.endsWith('.')) name + ext else "$name.$ext"
-        return when {
-            named.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES -> named
-            name.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES -> name
-            else -> fittedName(named)
-        }
+        return fittedName(named)
     }
 
     /// The longest part after a name's last dot that fittedName keeps as

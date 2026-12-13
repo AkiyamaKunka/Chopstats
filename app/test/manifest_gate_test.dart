@@ -2501,8 +2501,10 @@ void main() {
   // now made under a name cut to fit (IntakeRules.fittedName), which keeps
   // the start of its name, where a camera's stamp is, and its extension,
   // by which share intake takes it; a shared one with no extension gets
-  // its type's, as a shorter one does (IntakeRules.copyName). A pick still
-  // tells Dart the name its provider shows.
+  // its type's, as a shorter one does (IntakeRules.copyName), and so does
+  // one that only grows too long with it: kept whole, that had none and
+  // was refused (review). A pick still tells Dart the name its provider
+  // shows.
   test('a copy whose name is longer than a file name can be is made under '
       'one cut to fit', () {
     final code = _kotlinCode(_mainActivity());
@@ -2521,14 +2523,12 @@ void main() {
     expect(
         rules,
         contains('val named = if (name.endsWith(\'.\')) name + ext else '
-            '"\$name.\$ext" return when { named.toByteArray(Charsets.UTF_8)'
-            '.size <= MAX_NAME_BYTES -> named name.toByteArray('
-            'Charsets.UTF_8).size <= MAX_NAME_BYTES -> name else -> '
-            'fittedName(named) } }'));
+            '"\$name.\$ext" return fittedName(named) }'));
     _expectJvmTests([
       'aNameThatFitsIsKept',
       'aLongerNameIsCutToFitKeepingItsStartAndItsExtension',
       'aLongerNameWithNoExtensionIsCopiedUnderACutOneWithItsTypesExtension',
+      'aNameThatWouldGrowPastTheLongestFileNameIsCutToTakeItsTypesExtension',
       'IntakeRules.fittedName(',
     ]);
   });
@@ -2576,7 +2576,7 @@ void main() {
       'aNameWithNoExtensionGetsTheOneItsTypeGives',
       'aNameWithAKnownExtensionIsKeptAndItsTypeNotAskedFor',
       'aTypeThatGivesNoPlainExtensionLeavesTheNameAsItIs',
-      'aNameThatWouldGrowPastTheLongestFileNameIsKept',
+      'aNameThatWouldGrowPastTheLongestFileNameIsCutToTakeItsTypesExtension',
       'IntakeRules.copyName(',
     ]);
   });

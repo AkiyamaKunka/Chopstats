@@ -831,14 +831,25 @@ class IntakeRulesTest {
     }
 
     @Test
-    fun aNameThatWouldGrowPastTheLongestFileNameIsKept() {
+    fun aNameThatWouldGrowPastTheLongestFileNameIsCutToTakeItsTypesExtension() {
         val fits = "a".repeat(IntakeRules.MAX_NAME_BYTES - 4)
         assertEquals("$fits.jpg", copyName(fits))
-        val full = "a".repeat(IntakeRules.MAX_NAME_BYTES - 3)
-        assertEquals(full, copyName(full))
+        // Up to four bytes short of the longest file name: kept whole, it
+        // had no extension, and share intake refused it as a kind of file
+        // Chopstats can't read, where a longer one is cut to take its
+        // type's (h1212 share-5, review). It is cut the same way.
+        for (n in IntakeRules.MAX_NAME_BYTES - 3..IntakeRules.MAX_NAME_BYTES) {
+            assertEquals("$n", "$fits.jpg", copyName("a".repeat(n)))
+        }
+        assertEquals("$fits.jpg", copyName("a".repeat(IntakeRules.MAX_NAME_BYTES - 1) + "."))
         // Counted in bytes: each of these is three.
-        val wide = "\u98df".repeat((IntakeRules.MAX_NAME_BYTES - 3) / 3)
-        assertEquals(wide, copyName(wide))
+        assertEquals("\u98df".repeat(83) + ".jpg", copyName("\u98df".repeat(84)))
+        assertEquals("\u98df".repeat(83) + ".jpg", copyName("\u98df".repeat(85)))
+        // Every length gets the extension, and fits.
+        for (n in 240..270) {
+            val copy = copyName("a".repeat(n))
+            assertTrue("$n", copy.endsWith(".jpg") && bytes(copy) <= IntakeRules.MAX_NAME_BYTES)
+        }
         assertEquals(255, IntakeRules.MAX_NAME_BYTES)
     }
 
@@ -926,11 +937,13 @@ class IntakeRulesTest {
             // A photo Chopstats reads is still over 25 MB or unreadable
             // there: share intake names only a format it does not read.
             assertEquals("$reason/jpg", failedCopy(refusal, "IMG_1731500000000", "jpg"))
-            // No plain extension from its type, or a name that would grow
-            // too long: the reason alone, as before.
+            // No plain extension from its type: the reason alone, as
+            // before.
             assertEquals(reason, failedCopy(refusal, "IMG_1731500000000", null))
             assertEquals(reason, failedCopy(refusal, "IMG_1731500000000", "j/pg"))
-            assertEquals(reason, failedCopy(refusal, "a".repeat(IntakeRules.MAX_NAME_BYTES - 3), "dng"))
+            // A name too long to take it whole is cut to take it (h1212
+            // share-5, review).
+            assertEquals("$reason/dng", failedCopy(refusal, "a".repeat(IntakeRules.MAX_NAME_BYTES - 3), "dng"))
             // The provider's extension first, known to Android or not: a
             // CR3 shared as a JPEG (copied as IMG_0001.CR3.jpg) is still
             // named a CR3, and a JPEG shared as a DNG is still a JPEG.
