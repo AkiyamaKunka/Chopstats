@@ -6621,6 +6621,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Update undone — the earlier meal is back as it was.'**
   String get outcomeUndoLeftoverUpdateDone;
+
+  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat get the rejected-key line (errRejectedKey). Followed by diagFixRecopyKeyFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.'**
+  String get diagKeyUnsendable;
+
+  /// Test AI provider: the fix under diagKeyUnsendable, worded like diagFixPasteKey. {site} is where the provider's keys are made, as the Settings key field's footer names it (for example platform.openai.com/api-keys); it is never translated.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the key again from {site}, paste it in Settings, then re-run.'**
+  String diagFixRecopyKeyFrom(String site);
 }
 
 class _AppLocalizationsDelegate

@@ -278,8 +278,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// outcomeLeftoverRiseSummary, outcomeLeftoverSameSummary,
 /// leftoverResultLineRise, leftoverResultLineSame, leftoverUpdateTitle,
 /// leftoverUpdated, mealCardLeftoverUpdatedTitle), and its undo
-/// (outcomeUndoLeftoverUpdateDone).
-const _keyCount = 1083;
+/// (outcomeUndoLeftoverUpdateDone); and the h3 keysafe lane's 2
+/// (2026-12-13): Test AI provider on a saved key no request can carry, and
+/// where to copy it again (diagKeyUnsendable, diagFixRecopyKeyFrom).
+const _keyCount = 1085;
 
 Directory _appRoot() {
   var dir = Directory.current;
