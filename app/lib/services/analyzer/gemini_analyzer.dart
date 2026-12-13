@@ -422,15 +422,21 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
 
     for (var attempt = 1;; attempt++) {
       String text;
+      // The credentials this request carries: _post reads the key before
+      // its first await, with nothing awaited in between.
+      final revision = _settings.credentialRevision;
       try {
         text = _extractText(await _post(parts));
       } on GeminiException catch (e) {
         if (isDailyFreeTierQuotaError(e.message)) {
           // Spec §3.3: latch pause-until = now + cooldown, persisted. The
-          // photo can succeed once the pause lifts → retryable.
-          await _settings
-              .setQuotaPauseUntil(DateTime.now().add(dailyQuotaCooldown),
-                  forProvider: AiProvider.gemini);
+          // photo can succeed once the pause lifts → retryable. Not armed
+          // when a key saved since has replaced the one refused
+          // ([AppSettings.setQuotaPauseUntil]).
+          await _settings.setQuotaPauseUntil(
+              DateTime.now().add(dailyQuotaCooldown),
+              forProvider: AiProvider.gemini,
+              revision: revision);
           return AnalysisOutcome(
               error: _pausedMessage(), retryable: true, wall: sw.elapsed);
         }
@@ -485,6 +491,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
         unprocessedFallback(originalBytes, maxBytes: maxOriginalFallbackBytes);
     if (sendBytes == null) return null;
     final prompt = sharedLeftoverPrompt(originalAnalysis: originalCompact);
+    final revision = _settings.credentialRevision; // as analyzePhoto's
     String text;
     try {
       text = _extractText(await _post(<Map<String, Object?>>[
@@ -500,7 +507,8 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       if (isDailyFreeTierQuotaError(e.message)) {
         await _settings.setQuotaPauseUntil(
             DateTime.now().add(dailyQuotaCooldown),
-            forProvider: AiProvider.gemini);
+            forProvider: AiProvider.gemini,
+            revision: revision);
       }
       return null;
     }
@@ -517,6 +525,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
   Future<TextIntentOutcome> textIntentOutcome(String prompt) async {
     // Single attempt: spec §3.3's retry loop is the photo path; the text
     // handler surfaces transport errors to the user directly (spec §4 step 4).
+    final revision = _settings.credentialRevision; // as analyzePhoto's
     String text;
     try {
       text = _extractText(
@@ -528,9 +537,10 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       ]));
     } on GeminiException catch (e) {
       if (isDailyFreeTierQuotaError(e.message)) {
-        await _settings
-            .setQuotaPauseUntil(DateTime.now().add(dailyQuotaCooldown),
-                  forProvider: AiProvider.gemini);
+        await _settings.setQuotaPauseUntil(
+            DateTime.now().add(dailyQuotaCooldown),
+            forProvider: AiProvider.gemini,
+            revision: revision);
       }
       return TextIntentOutcome(null, error: _userMessageFor(e.message));
     }
