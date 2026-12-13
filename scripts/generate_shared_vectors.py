@@ -816,6 +816,27 @@ def build_weight():
          "weighed 72.5.3 then weighed 73")
     case("unit_comma_out_of_range_passed_over",
          "1,5kg of chicken, I weigh 72 kg")
+    # Two different weights (an old one, a goal, the amount lost) read as
+    # none, and the model's weight_kg decides: the first one typed was
+    # saved as today's (hunt r2nlchat-2). A keyword's number that is a
+    # unit's own number is that one weight.
+    case("two_weights_old_first", "went from 90kg to 75kg since March")
+    case("two_weights_lbs", "down from 200 lbs to 180 lbs!")
+    case("goal_then_weigh", "my weight goal is 65, I weigh 72 now")
+    case("zh_from_to", "从90kg降到75kg了")
+    case("zh_goal_now", "目标60kg，现在68kg")
+    case("loss_then_now", "lost 30 kg so far, now at 95 kg")
+    case("today_first_two_weights", "I weigh 72 kg, was 74 kg last week")
+    case("keyword_number_is_the_unit_number", "weighed in at 159 lbs")
+    case("out_of_range_keyword_then_weigh", "my dog weighs 8 kg, I weigh 72")
+    # A number written with a unit is never read again as bare kg, in
+    # range or not: '45 lbs' (20.4 kg) after 'weighs' was a 45 kg second
+    # weight, and the one real weight read as none.
+    case("out_of_range_lb_after_keyword_then_weight",
+         "the suitcase weighs 45 lbs, I weigh 80 kg")
+    case("out_of_range_comma_kg_after_keyword_then_weight",
+         "the bag weighs 1,5 kg, I weigh 80 kg")
+    case("out_of_range_lb_after_keyword_alone", "my bag weighs 50 lbs")
     case("not_a_string", 72.5)
     case("empty", "")
     case("absurd_high", "900kg")

@@ -175,6 +175,78 @@
       "expected": 72.0
     },
     {
+      "id": "parse_weight_two_weights_old_first",
+      "fn": "parse_weight_kg",
+      "input": "went from 90kg to 75kg since March",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_two_weights_lbs",
+      "fn": "parse_weight_kg",
+      "input": "down from 200 lbs to 180 lbs!",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_goal_then_weigh",
+      "fn": "parse_weight_kg",
+      "input": "my weight goal is 65, I weigh 72 now",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_zh_from_to",
+      "fn": "parse_weight_kg",
+      "input": "从90kg降到75kg了",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_zh_goal_now",
+      "fn": "parse_weight_kg",
+      "input": "目标60kg，现在68kg",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_loss_then_now",
+      "fn": "parse_weight_kg",
+      "input": "lost 30 kg so far, now at 95 kg",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_today_first_two_weights",
+      "fn": "parse_weight_kg",
+      "input": "I weigh 72 kg, was 74 kg last week",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_keyword_number_is_the_unit_number",
+      "fn": "parse_weight_kg",
+      "input": "weighed in at 159 lbs",
+      "expected": 72.1
+    },
+    {
+      "id": "parse_weight_out_of_range_keyword_then_weigh",
+      "fn": "parse_weight_kg",
+      "input": "my dog weighs 8 kg, I weigh 72",
+      "expected": 72.0
+    },
+    {
+      "id": "parse_weight_out_of_range_lb_after_keyword_then_weight",
+      "fn": "parse_weight_kg",
+      "input": "the suitcase weighs 45 lbs, I weigh 80 kg",
+      "expected": 80.0
+    },
+    {
+      "id": "parse_weight_out_of_range_comma_kg_after_keyword_then_weight",
+      "fn": "parse_weight_kg",
+      "input": "the bag weighs 1,5 kg, I weigh 80 kg",
+      "expected": 80.0
+    },
+    {
+      "id": "parse_weight_out_of_range_lb_after_keyword_alone",
+      "fn": "parse_weight_kg",
+      "input": "my bag weighs 50 lbs",
+      "expected": null
+    },
+    {
       "id": "parse_weight_not_a_string",
       "fn": "parse_weight_kg",
       "input": 72.5,

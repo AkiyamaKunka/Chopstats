@@ -10,8 +10,10 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
@@ -247,16 +249,21 @@ void main() {
           },
         );
 
-    ({FakeDao dao, FakePicker picker, UiServices services}) setUpFlow() {
-      final dao = FakeDao()..seed(tray());
+    ({
+      FakeDao dao,
+      FakePicker picker,
+      UiServices services,
+      PhotoPipeline pipeline
+    }) setUpFlow({Meal? meal, double riceLeft = 1.0}) {
+      final dao = FakeDao()..seed(meal ?? tray());
       final analyzer = FakeAnalyzer()
-        ..nextPhotoOutcome = const AnalysisOutcome(analysis: {
+        ..nextPhotoOutcome = AnalysisOutcome(analysis: {
           'is_food': true,
           'leftover_of': 0,
           'confidence': 0.9,
           'leftover_fraction': 0.4,
           'items': [
-            {'name': 'Rice (~200 g)', 'left_fraction': 1.0},
+            {'name': 'Rice (~200 g)', 'left_fraction': riceLeft},
             {'name': 'Pork (~150 g)', 'left_fraction': 0.0},
           ],
         }, isFood: true, wall: Duration.zero);
@@ -270,6 +277,7 @@ void main() {
         picker: picker,
         services: makeServices(
             dao: dao, picker: picker, processPhoto: pipeline.process),
+        pipeline: pipeline,
       );
     }
 
@@ -311,6 +319,92 @@ void main() {
           reason: 'both meals count, neither cut');
       expect(f.dao.ledger[hash], IngestionStatus.saved,
           reason: 'the photo is attached to its new meal');
+    });
+
+    // h1212 r2leftovers-1: picking the photo again is the only way to say
+    // "not leftovers" about a cut the scan made, and the repeat found the
+    // tray already cut by that same photo: the undo restored that cut and
+    // said the meal was back as it was.
+    testWidgets('a cut the scan made from the photo: picking it and "not '
+        'leftovers" puts the meal back as it was before the photo',
+        (tester) async {
+      final f = setUpFlow();
+      final hash = originalBytesMd5(_photo('a0').bytes);
+      await tester.runAsync(() async {
+        // The scan's own photo: automatic, not picked.
+        final auto = await f.pipeline.process(_photo('a0'));
+        expect(auto.kind, PhotoOutcomeKind.leftoverApplied);
+      });
+      expect(f.dao.byId(1).analysis['total_calories'], 665);
+      expect(f.dao.ledger[hash], IngestionStatus.skipped);
+
+      await tester.pumpWidget(
+          MaterialApp(home: AddPhotoScreen(services: f.services)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      // The same remains again change nothing, and the dialog says so,
+      // not "deducted" (h1212 r2reports-1).
+      expect(find.text('Leftovers updated'), findsOneWidget);
+      expect(find.textContaining('— no change, still ~665 kcal'),
+          findsOneWidget);
+      await tester.tap(find.byKey(const Key('undoLeftoverButton')));
+      await tester.pumpAndSettle();
+
+      final restored = f.dao.byId(1);
+      expect(restored.analysis['total_calories'], 965);
+      expect(restored.analysis.containsKey('leftover'), isFalse);
+      expect(find.textContaining('Deduction undone'), findsOneWidget);
+      expect(find.byType(MealEditorScreen), findsOneWidget);
+    });
+
+    // h1212 r2reports-1 review: undoing a photo that put calories back
+    // on a meal another photo had cut said "Deduction undone".
+    testWidgets('undoing an update that put calories back says the update '
+        'was undone, and the earlier cut stays', (tester) async {
+      final cut = applyLeftover(tray().analysis, {
+        'items': [
+          {'name': 'Rice (~200 g)', 'left_fraction': 1.0},
+          {'name': 'Pork (~150 g)', 'left_fraction': 0.0},
+        ],
+      }, leftoverPhotoMd5: 'other-photo', appliedAtIso: 't0')!
+          .adjusted;
+      final t = tray();
+      final f = setUpFlow(
+          meal: Meal(
+              id: t.id,
+              date: t.date,
+              time: t.time,
+              timestamp: t.timestamp,
+              source: t.source,
+              imageHash: t.imageHash,
+              analysis: cut),
+          riceLeft: 0.5);
+      expect(f.dao.byId(1).analysis['total_calories'], 665);
+      await tester.pumpWidget(
+          MaterialApp(home: AddPhotoScreen(services: f.services)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      expect(find.text('Leftovers updated'), findsOneWidget);
+      expect(find.textContaining('— +150 kcal, now ~815 kcal'),
+          findsOneWidget);
+      expect(f.dao.byId(1).analysis['total_calories'], 815);
+
+      await tester.tap(find.byKey(const Key('undoLeftoverButton')));
+      await tester.pumpAndSettle();
+
+      final restored = f.dao.byId(1).analysis;
+      expect(restored['total_calories'], 665);
+      expect(restored['leftover']['leftover_photo_md5'], 'other-photo',
+          reason: 'the earlier, correct cut survives the undo');
+      expect(
+          find.text('Update undone — the earlier meal is back as it was.'),
+          findsOneWidget);
+      expect(find.textContaining('Deduction undone'), findsNothing);
+      expect(find.byType(MealEditorScreen), findsOneWidget);
+      expect(AppLocalizationsZh().outcomeUndoLeftoverUpdateDone,
+          '已撤销更新，之前那一餐已恢复原样。');
     });
 
     testWidgets('a meal changed since the deduction is left alone',

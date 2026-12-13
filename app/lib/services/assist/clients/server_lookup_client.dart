@@ -45,7 +45,11 @@
 /// request and no upload key. The brand-only http path above is what the
 /// switch turned off brings back. Every request goes through an
 /// HttpsOnlyServerClient (services/server_http_client.dart), which refuses
-/// such an address too and never follows a redirect.
+/// such an address too and never follows a redirect. An address no request
+/// can be built on (core/server_transport.dart serverAddressUnusable: one
+/// an older app saved with a query or a fragment, or one that does not
+/// parse) is no usable address either: the request and the upload key went
+/// to the server's root, whose 404 read as an outdated server.
 ///
 /// The server's own request gate is stricter about coordinate-shaped text
 /// than the composer (LookupRequestForClients.withoutGateCoordinates), so
@@ -65,7 +69,7 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:http/http.dart' as http;
 
 import '../../../core/server_transport.dart'
-    show serverAddressRefused, serverKeyForOtherHost;
+    show serverAddressRefused, serverAddressUnusable, serverKeyForOtherHost;
 import '../../server_http_client.dart' show HttpsOnlyServerClient;
 import '../../settings/app_settings.dart';
 import 'http_lookup_client.dart' show LookupAbort, countOf, dedupe, redactRaw;
@@ -113,7 +117,13 @@ class _Server {
   /// Built like ServerAnalyzer's URLs: the path appended to the address.
   Uri endpoint(String path) => Uri.parse('$base$path');
 
+  /// Null for an address no request can be built on
+  /// ([serverAddressUnusable]: it does not parse, or a query or a fragment
+  /// would swallow the path appended to it and send the request and the
+  /// upload key to the server's root), as ServerAnalyzer sends nothing
+  /// there; and for one with no host, or not http(s).
   static _Server? parse(String base) {
+    if (serverAddressUnusable(base)) return null;
     final u = Uri.tryParse(base);
     if (u == null ||
         u.host.isEmpty ||
@@ -150,7 +160,8 @@ class ServerLookupClient implements LookupClient {
       );
     }
     final base = _settings.serverBaseUrl;
-    // Not https:// with the switch on: no usable address, nothing sent.
+    // Not https:// with the switch on, or no request can be built on it:
+    // no usable address, nothing sent.
     final server = serverAddressRefused(base) ? null : _Server.parse(base);
     if (server == null) {
       return (

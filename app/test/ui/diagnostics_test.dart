@@ -262,6 +262,130 @@ void main() {
     expect(endpoint.detail!.toLowerCase(), isNot(contains("server's")));
   });
 
+  // settings-5: the own server's certificate failed verification (a
+  // renewal that failed, the server's own local CA, the phone's date). The
+  // page said "Could not reach your server at all." with "Check the server
+  // address, that the server is running, and your network": the server had
+  // answered with its certificate, and the address was right. It now names
+  // the certificate and where it is fixed, and still stops there.
+  for (final (locale, l) in [
+    ('en', AppLocalizationsEn() as AppLocalizations),
+    ('zh', AppLocalizationsZh() as AppLocalizations),
+  ]) {
+    test("the own server's certificate failure names the certificate and "
+        'its fix ($locale)', () async {
+      var probes = 0;
+      final analyzer = _okAnalyzer()
+        ..onProbeKey = (_) async => fail('no key check after the handshake '
+            'failed');
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'server'
+          ..apiKey = 'k'
+          ..serverBaseUrl = 'https://203.0.113.7',
+        analyzer: analyzer,
+        l10n: l,
+        client: MockClient((_) async {
+          probes++;
+          throw const HandshakeException(
+              'Handshake error in client',
+              OSError('\n\tCERTIFICATE_VERIFY_FAILED: certificate has '
+                  'expired(handshake.cc:393)'));
+        }),
+      ).run().toList();
+      expect(probes, 1);
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary, l.diagServerCertificate);
+      expect(endpoint.fix, l.diagFixServerCertificate);
+      expect(endpoint.detail, contains('certificate has expired'));
+      expect(endpoint.detail, contains('203.0.113.7'));
+    });
+
+    // Its twin (review of this lane): an https:// address where what
+    // answers does not speak https at all (Flask's http port, :5000, or a
+    // Wi-Fi sign-in page). The page said "Could not reach your server at
+    // all." with "check that the server is running, and your network",
+    // while a photo at the same moment said errServerNotHttps. It now says
+    // what the photo line says, with the fix at the port or the Wi-Fi.
+    test('an own server that answers without https says so, with its fix '
+        '($locale)', () async {
+      var probes = 0;
+      final analyzer = _okAnalyzer()
+        ..onProbeKey = (_) async => fail('no key check after the handshake '
+            'failed');
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'server'
+          ..apiKey = 'k'
+          ..serverBaseUrl = 'https://203.0.113.7:5000',
+        analyzer: analyzer,
+        l10n: l,
+        client: MockClient((_) async {
+          probes++;
+          throw const HandshakeException(
+              'Handshake error in client',
+              OSError('\n\tWRONG_VERSION_NUMBER(tls_record.cc:242)'));
+        }),
+      ).run().toList();
+      expect(probes, 1);
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary, l.diagServerNotHttps);
+      expect(endpoint.fix, l.diagFixServerNotHttps);
+      expect(endpoint.summary,
+          isNot(l.diagEndpointUnreachable(l.diagTargetYourServer)));
+      expect(endpoint.fix, isNot(l.diagFixServerUnreachable));
+      expect(endpoint.detail, contains('WRONG_VERSION_NUMBER'));
+      expect(endpoint.detail, contains('203.0.113.7'));
+    });
+
+    // Control: a provider's address answered without https (a Wi-Fi
+    // sign-in page, likelier there) keeps the "could not reach" line and
+    // the network fix; the user has no server or port to check.
+    test("a provider's answer without https keeps its lines ($locale)",
+        () async {
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'qwen'
+          ..apiKey = 'k',
+        l10n: l,
+        client: MockClient((_) async => throw const HandshakeException(
+            'Handshake error in client',
+            OSError('\n\tWRONG_VERSION_NUMBER(tls_record.cc:242)'))),
+      ).run().toList();
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary,
+          l.diagEndpointUnreachable(providerLabel('qwen')));
+      expect(endpoint.fix, l.diagFixNetwork);
+      expect(endpoint.detail, contains('dashscope.aliyuncs.com'));
+    });
+
+    // Control: a server nothing answers for keeps the lines it had.
+    test('an own server that cannot be reached keeps its lines ($locale)',
+        () async {
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'server'
+          ..apiKey = 'k'
+          ..serverBaseUrl = 'https://203.0.113.7',
+        l10n: l,
+        client: MockClient(
+            (_) async => throw http.ClientException('Connection refused')),
+      ).run().toList();
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary,
+          l.diagEndpointUnreachable(l.diagTargetYourServer));
+      expect(endpoint.fix, l.diagFixServerUnreachable);
+    });
+  }
+
   test('a passing key probe tells the store the credentials work — the '
       'automatic-scan pause lifts without a key edit', () async {
     // Review 2026-10-12: the owner who fixed the account at the provider's

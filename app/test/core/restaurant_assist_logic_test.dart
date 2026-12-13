@@ -990,6 +990,81 @@ void main() {
         outcome: AssistOutcome.suggest,
         reason: AssistReason.macroMismatch,
       ),
+      // The macro check's line (kAssistMacroTolerance, 35% of the kcal)
+      // and its floor (kAssistMacroCheckMinKcal, 100 kcal): the row above
+      // is ~84% off, so a line twice as wide still refused it.
+      (
+        name: 'macros 40% off the published kcal → suggest',
+        // 4 × 50 + 4 × 150 + 9 × 67 = 1403 against 1000.
+        run: () => decide(
+          a: thousandKcalBowl(),
+          r: bowlAt(1000, p: 50, c: 150, f: 67),
+        ),
+        outcome: AssistOutcome.suggest,
+        reason: AssistReason.macroMismatch,
+      ),
+      (
+        name: 'macros 34% off the published kcal → apply',
+        // 4 × 50 + 4 × 150 + 9 × 60 = 1340 against 1000.
+        run: () => decide(
+          a: thousandKcalBowl(),
+          r: bowlAt(1000, p: 50, c: 150, f: 60),
+        ),
+        outcome: AssistOutcome.apply,
+        reason: AssistReason.ok,
+      ),
+      (
+        name: 'macros 36% off the published kcal → suggest',
+        // 4 × 55 + 4 × 150 + 9 × 60 = 1360 against 1000.
+        run: () => decide(
+          a: thousandKcalBowl(),
+          r: bowlAt(1000, p: 55, c: 150, f: 60),
+        ),
+        outcome: AssistOutcome.suggest,
+        reason: AssistReason.macroMismatch,
+      ),
+      (
+        name: 'macros exactly 35% off the published kcal → apply',
+        // 4 × 48 + 4 × 150 + 9 × 62 = 1350 against 1000: the line itself
+        // passes ("≤ this share of kcal"); 0.35 × 1000 is exactly 350.0.
+        run: () => decide(
+          a: thousandKcalBowl(),
+          r: bowlAt(1000, p: 48, c: 150, f: 62),
+        ),
+        outcome: AssistOutcome.apply,
+        reason: AssistReason.ok,
+      ),
+      (
+        name: 'a 250 kcal item whose macros make 420 → suggest',
+        // 4 × 30 + 4 × 30 + 9 × 20 = 420: checked from 100 kcal up.
+        run: () => decide(
+          a: analysis(items: [food(kcal: 250, p: 10, c: 30, f: 10)]),
+          r: bowlAt(250, p: 30, c: 30, f: 20),
+        ),
+        outcome: AssistOutcome.suggest,
+        reason: AssistReason.macroMismatch,
+      ),
+      (
+        name: 'an item of exactly 100 kcal is checked: 43% off → suggest',
+        // 4 × 10 + 4 × 10 + 9 × 7 = 143. Under 100 the check is skipped
+        // (the chips row below).
+        run: () => decide(
+          a: analysis(items: [food(kcal: 100, p: 5, c: 10, f: 5)]),
+          r: bowlAt(100, p: 10, c: 10, f: 7),
+        ),
+        outcome: AssistOutcome.suggest,
+        reason: AssistReason.macroMismatch,
+      ),
+      (
+        name: 'an item of 99 kcal is not checked: 44% off → apply',
+        // The same macros, 143 against 99: the floor is exactly 100.
+        run: () => decide(
+          a: analysis(items: [food(kcal: 100, p: 5, c: 10, f: 5)]),
+          r: bowlAt(99, p: 10, c: 10, f: 7),
+        ),
+        outcome: AssistOutcome.apply,
+        reason: AssistReason.ok,
+      ),
       (
         name: 'food without published macros → suggest',
         run: () => decide(
@@ -1650,6 +1725,13 @@ void main() {
         if (d.outcome == AssistOutcome.reject) expect(d.status, '');
       });
     }
+
+    // The rows above bracket them (34/35/36% off, 99/100 kcal); these say
+    // where they stand.
+    test('the macro check: 35% of the kcal, from 100 kcal', () {
+      expect(kAssistMacroTolerance, 0.35);
+      expect(kAssistMacroCheckMinKcal, 100);
+    });
   });
 
   group('decideAssist: what a decision carries', () {
@@ -3513,6 +3595,326 @@ void main() {
         lessThanOrEqualTo(kAssistNotesMax),
       );
       expect(block['source']['url'], isNull);
+    });
+
+    // Hunt r2assist-1: the editor offered 'Use published numbers' on
+    // suggestions accepting writes nothing for (a published range alone,
+    // a leftover deduction since), and the tap did nothing and said
+    // nothing. One predicate now gates the button and the write.
+    group('assistSuggestionUsable', () {
+      Map<String, dynamic> suggested({
+        Map<String, dynamic>? a,
+        Map<String, dynamic>? r,
+      }) {
+        final meal = a ?? analysis();
+        final out = recordAssistDecision(
+          meal,
+          decide(
+            a: meal,
+            r: r ?? result(type: 'third_party_db'),
+          ),
+        )!;
+        expect(out['assist']['status'], AssistStatus.suggested);
+        return out;
+      }
+
+      /// [a] with [f] applied to a copy of its block (an imported meal can
+      /// carry anything).
+      Map<String, dynamic> tampered(
+        Map<String, dynamic> a,
+        void Function(Map<String, dynamic> block) f,
+      ) {
+        final block = (jsonDecode(jsonEncode(a['assist'])) as Map)
+            .cast<String, dynamic>();
+        f(block);
+        return Map<String, dynamic>.from(a)..['assist'] = block;
+      }
+
+      Map<String, dynamic> rangeOnly() => suggested(
+        r: result(
+          matches: [
+            match(
+              options: [
+                option(kcal: null, range: [900, 1100]),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      /// A combo published as a range, as US menu boards publish them.
+      Map<String, dynamic> comboRange() => suggested(
+        a: analysis(items: [food(name: 'Burrito bowl meal', kcal: 1100)]),
+        r: result(
+          matches: [
+            match(
+              menu: 'Burrito Bowl Meal',
+              options: [
+                option(kcal: null, range: [950, 1300]),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      /// The bowl published as one number, the chips and guacamole as a
+      /// range only.
+      Map<String, dynamic> mixed() => suggested(
+        a: analysis(
+          items: [
+            food(),
+            food(
+              name: 'Chips and guacamole',
+              kcal: 800,
+              p: 10,
+              c: 80,
+              f: 50,
+              unit: 'order',
+            ),
+          ],
+        ),
+        r: result(
+          type: 'third_party_db',
+          matches: [
+            match(),
+            match(
+              index: 1,
+              menu: 'Chips & Guacamole',
+              options: [
+                option(
+                  serving: '1 order',
+                  unit: 'order',
+                  kcal: null,
+                  range: [770, 1100],
+                  p: null,
+                  c: null,
+                  f: null,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      /// A suggestion for the bowl, then a Leftovers deduction: the bowl
+      /// eaten whole, half the chips left. The bowl is as stamped.
+      Map<String, dynamic> leftover() {
+        final a = analysis(
+          items: [
+            food(),
+            food(name: 'Chips', kcal: 540, p: 7, c: 58, f: 29, brand: ''),
+          ],
+        );
+        final out = applyLeftover(
+          suggested(a: a),
+          {
+            'items': [
+              {'name': 'Chips', 'left_fraction': 0.5},
+            ],
+          },
+          leftoverPhotoMd5: 'a' * 32,
+          appliedAtIso: '2026-10-23T13:30:00.000',
+        )!.adjusted;
+        expect(out['leftover'], isA<Map>());
+        expect(assistStampValid(out), isTrue);
+        return out;
+      }
+
+      test('holds exactly where acceptAssistSuggestion writes', () {
+        final a = analysis();
+        final edited = suggested();
+        edited['food_items'] = [
+          {
+            ...(edited['food_items'] as List).first as Map,
+            'estimated_calories': 700,
+          },
+        ];
+        expect(rangeOnly()['assist']['reason'], AssistReason.range);
+        expect(comboRange()['assist']['reason'], AssistReason.combo);
+        expect(mixed()['assist']['matches'], hasLength(2));
+        final rows = <(String, Map<String, dynamic>, bool)>[
+          ('a suggestion', suggested(), true),
+          ('a range alone', rangeOnly(), false),
+          ('a combo published as a range', comboRange(), false),
+          ('a range beside a single value', mixed(), true),
+          ('a leftover deduction since', leftover(), false),
+          ('the user changed the item since', edited, false),
+          ('no suggestion', a, false),
+          ('applied numbers', applyAssist(a, decide())!, false),
+          ('a declined record', declineAssistSuggestion(suggested())!, false),
+          (
+            'another block version',
+            tampered(suggested(), (b) => b['v'] = kAssistVersion + 1),
+            false,
+          ),
+          (
+            'a chain outside the table',
+            tampered(suggested(), (b) => b['chain_key'] = 'joes_diner'),
+            false,
+          ),
+          (
+            'no chain',
+            tampered(suggested(), (b) => b.remove('chain_key')),
+            false,
+          ),
+          (
+            'a fractional published value',
+            tampered(
+              suggested(),
+              (b) => b['matches'][0]['published']['calories'] = 1050.5,
+            ),
+            false,
+          ),
+          (
+            'no published numbers',
+            tampered(suggested(), (b) => b['matches'][0]['published'] = 'x'),
+            false,
+          ),
+          (
+            'a malformed match',
+            tampered(
+              suggested(),
+              (b) => b['matches'] = [...b['matches'] as List, 'junk'],
+            ),
+            false,
+          ),
+          (
+            'a match past the items',
+            tampered(suggested(), (b) => b['matches'][0]['item_index'] = 3),
+            false,
+          ),
+        ];
+        for (final (name, x, usable) in rows) {
+          expect(assistSuggestionUsable(x), usable, reason: name);
+          expect(
+            acceptAssistSuggestion(x, now: now) != null,
+            usable,
+            reason: name,
+          );
+        }
+        expect(assistSuggestionUsable(null), isFalse);
+        expect(assistSuggestionUsable('junk'), isFalse);
+
+        // Beside a range, the single value is used and the range item
+        // keeps the AI's numbers.
+        final m = mixed();
+        final accepted = acceptAssistSuggestion(m, now: now)!;
+        final items = accepted['food_items'] as List;
+        expect(items[0]['estimated_calories'], 1050);
+        expect(items[0]['published'], isTrue);
+        expect(items[1], (m['food_items'] as List)[1]);
+        expect(accepted['total_calories'], 1050 + 800);
+        expect((accepted['assist']['matches'] as List).single['item_index'], 0);
+      });
+
+      test('agrees with acceptAssistSuggestion over mutated blocks', () {
+        final rng = Random(20261212);
+        T pick<T>(List<T> xs) => xs[rng.nextInt(xs.length)];
+        final seeds = [suggested(), rangeOnly(), mixed(), leftover()];
+        Map? aMatch(Map<String, dynamic> b) {
+          final ms = b['matches'];
+          if (ms is! List || ms.isEmpty) return null;
+          final m = pick(ms);
+          return m is Map ? m : null;
+        }
+
+        final mutations =
+            <void Function(Map<String, dynamic> a, Map<String, dynamic> b)>[
+              (a, b) => b['status'] = pick<Object?>([
+                AssistStatus.suggested,
+                AssistStatus.applied,
+                AssistStatus.declined,
+                'x',
+              ]),
+              (a, b) => b['v'] = pick<Object?>([kAssistVersion, 99, 'x']),
+              (a, b) => b['chain_key'] = pick<Object?>([
+                'chipotle',
+                'qdoba',
+                'joes_diner',
+                null,
+                42,
+              ]),
+              (a, b) {
+                final p = aMatch(b)?['published'];
+                if (p is Map) {
+                  p['calories'] = pick<Object?>([
+                    null,
+                    1050,
+                    1050.0,
+                    1050.5,
+                    -1,
+                    '1050',
+                    1e9,
+                    true,
+                  ]);
+                }
+              },
+              (a, b) => aMatch(b)?['published'] = pick<Object?>([
+                null,
+                'x',
+                <String, Object?>{},
+                <String, Object?>{'calories': 990},
+              ]),
+              (a, b) => aMatch(b)?['item_index'] = pick<Object?>([
+                0,
+                1,
+                2,
+                -1,
+                '0',
+                null,
+              ]),
+              (a, b) => aMatch(b)?['before'] = pick<Object?>([
+                null,
+                'x',
+                <String, Object?>{'estimated_calories': 1},
+              ]),
+              (a, b) {
+                final ms = b['matches'];
+                b['matches'] = pick<Object?>([
+                  <Object?>[],
+                  'junk',
+                  if (ms is List) [...ms, 'junk'],
+                  if (ms is List) [...ms, ...ms],
+                ]);
+              },
+              (a, b) => a['leftover'] = pick<Object?>([
+                <String, Object?>{'fraction': 0.5},
+                <String, Object?>{},
+                'junk',
+                null,
+              ]),
+              (a, b) {
+                final items = a['food_items'] as List;
+                final i = rng.nextInt(items.length);
+                items[i] = {
+                  ...items[i] as Map,
+                  'estimated_calories': pick<Object?>([1, 900, 900.0, 'x']),
+                };
+              },
+            ];
+        var usable = 0, refused = 0;
+        for (var n = 0; n < 400; n++) {
+          final a = jsonDecode(jsonEncode(pick(seeds))) as Map<String, dynamic>;
+          final block = a['assist'] as Map<String, dynamic>;
+          for (var k = rng.nextInt(3); k >= 0; k--) {
+            pick(mutations)(a, block);
+          }
+          final ok = assistSuggestionUsable(a);
+          expect(
+            acceptAssistSuggestion(a, now: now) != null,
+            ok,
+            reason: jsonEncode(a),
+          );
+          if (ok) {
+            usable++;
+          } else {
+            refused++;
+          }
+        }
+        // Both sides were reached.
+        expect(usable, greaterThan(20));
+        expect(refused, greaterThan(20));
+      });
     });
   });
 

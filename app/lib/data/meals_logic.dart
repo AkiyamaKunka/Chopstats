@@ -194,7 +194,8 @@ Map<String, dynamic> buildExportEnvelope(
 /// file from a NEWER app version still imports, because refusing outright
 /// would strand a user moving between devices mid-upgrade. Tables this
 /// version does not know are skipped, and so is a row that carries a
-/// column this version lacks: SQLite refuses it whole (APP_PORT_SPEC.md,
+/// column this version lacks: importableRow refuses it whole (a key is
+/// never passed to SQLite unless it names a column; APP_PORT_SPEC.md,
 /// Data IMPORT). Leaving such a column out instead is decided with the
 /// release that first adds a column to an export table: a column an
 /// older app drops can change what the row means.
@@ -209,11 +210,15 @@ const int kExportVersion = 2;
 /// One row of an import file ([row], its own `id` already removed) with
 /// its values as this schema stores them, or null when a value does not
 /// fit and the row is skipped. [columns] is the table's PRAGMA
-/// table_info: each column's name in lower case → its declared type
-/// (SQLite matches column names without regard to case). A key with no
-/// column here stays as it is, and SQLite refuses the row at the insert,
-/// as before (kExportFormat).
+/// table_info: each column's name in lower case → its declared type.
 ///
+/// - Each key is written as the column it names, matched without regard
+///   to case (as SQLite matches column names). A key with no column here
+///   refuses the row (kExportFormat), and so do two keys that name one
+///   column. Only this schema's own names reach the insert: sqflite
+///   writes each key into the statement as SQL text (it quotes only SQL
+///   keywords), so a key such as `date) SELECT … FROM meals --` copied
+///   or rewrote every meal on the phone (hunt r3import-1, 2026-12-13).
 /// - A column of a number type (INTEGER, REAL, BOOLEAN) takes null, a
 ///   number, true or false (1 or 0, as sqflite binds them on the phone),
 ///   or text that reads as a number, written as that number. Other text
@@ -231,10 +236,12 @@ Map<String, Object?>? importableRow(
     Map<String, Object?> row, Map<String, String> columns) {
   final kept = <String, Object?>{};
   for (final MapEntry(:key, :value) in row.entries) {
-    final type = columns[key.toLowerCase()];
+    final name = key.toLowerCase();
+    final type = columns[name];
+    if (type == null || kept.containsKey(name)) return null;
     var v = value;
-    if (type != null && (v is List || v is Map)) return null;
-    if (type != null && v != null && _numericAffinity(type)) {
+    if (v is List || v is Map) return null;
+    if (v != null && _numericAffinity(type)) {
       v = switch (v) {
         final bool b => b ? 1 : 0,
         final num n => n,
@@ -244,7 +251,7 @@ Map<String, Object?>? importableRow(
       if (v == null) return null;
     }
     if (v is double && !v.isFinite) return null;
-    kept[key] = v;
+    kept[name] = v;
   }
   return kept;
 }
