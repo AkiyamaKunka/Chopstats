@@ -44,7 +44,10 @@ void main() {
   late BackupCoordinator c;
   var imported = 0;
 
-  BackupCoordinator make({bool ui = true, void Function()? onCatchUpReleased}) =>
+  BackupCoordinator make(
+          {bool ui = true,
+          void Function()? onCatchUpReleased,
+          Duration debounce = const Duration(minutes: 2)}) =>
       BackupCoordinator(
         dao: dao,
         transport: cloud,
@@ -55,6 +58,7 @@ void main() {
         onDataImported: () => imported++,
         onCatchUpReleased: onCatchUpReleased,
         gatherWait: Duration.zero,
+        debounce: debounce,
       );
 
   setUp(() async {
@@ -1802,6 +1806,22 @@ void main() {
       await next.launchCheckForTest();
       expect((await dao.backupCounts()).thumbs, 2);
     });
+
+    test('a last try later than now (the clock was set back since) is due '
+        'again: the next launch tries it', () async {
+      final right = now;
+      now = right.add(const Duration(days: 365));
+      await restoreWithOctoberUnreachable();
+      await c.backUpNow(); // tried a year ahead
+      now = right;
+      cloud.unreachable.clear();
+      // The last backup is recent by the right clock: only the retry is
+      // due.
+      await prefs.setString(BackupPrefs.kLastOkAt,
+          right.subtract(const Duration(minutes: 5)).toIso8601String());
+      await c.launchCheckForTest();
+      expect((await dao.backupCounts()).thumbs, 2);
+    });
   });
 
   test('combine with a version it cannot read leaves it unresolved and '
@@ -2144,6 +2164,141 @@ void main() {
           tempDir: () async => tmp,
           transport: cloud);
       expect(cloud.log, ['write $kRecordsFileName']);
+    });
+  });
+
+  group('a stamp later than now: the clock was set back since', () {
+    /// Real SQLite answers from another isolate: wait for [done], 10 s at
+    /// most.
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 1000 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    /// Room for a run that should not start (each run asks iCloud for its
+    /// status first).
+    Future<void> settle() async {
+      for (var i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    int mealsInCloud() => cloud.headerOf(kRecordsFileName)?.meals ?? 0;
+
+    /// One backup with the clock [skew] from the right time, then the
+    /// clock is right again and one more meal is logged. The app's engine
+    /// is made again, a saved meal running 1 ms after it is noted.
+    Future<void> backedUpWithClockAt(Duration skew) async {
+      final right = now;
+      now = right.add(skew);
+      await seed(dao, '2026-11-10');
+      await ready();
+      expect(await run(), BackupState.uploading);
+      expect(mealsInCloud(), 1);
+      now = right;
+      await seed(dao, '2026-11-11');
+      await c.stop();
+      c = make(debounce: const Duration(milliseconds: 1));
+    }
+
+    Future<void> stamp(String key, Duration fromNow) =>
+        prefs.setString(key, now.add(fromNow).toUtc().toIso8601String());
+
+    for (final (label, skew) in [
+      ('a year', const Duration(days: 365)),
+      ('a day', const Duration(days: 1)),
+    ]) {
+      test('a meal saved after a backup made $label ahead is backed up '
+          'after the debounce, not 15 min after that time', () async {
+        await backedUpWithClockAt(skew);
+        c.noteChange();
+        await until(() => mealsInCloud() == 2);
+        expect(mealsInCloud(), 2);
+      });
+    }
+
+    test('a meal saved 5 min after a backup, or 1 min before one (within '
+        'the slack: just now), still waits out the 15 min', () async {
+      await backedUpWithClockAt(const Duration(minutes: -5));
+      var calls = cloud.statusCalls;
+      c.noteChange();
+      await settle();
+      expect(cloud.statusCalls, calls, reason: 'no run started');
+      await stamp(BackupPrefs.kLastOkAt, const Duration(minutes: 1));
+      calls = cloud.statusCalls;
+      c.noteChange();
+      await settle();
+      expect(cloud.statusCalls, calls, reason: 'no run started');
+      expect(mealsInCloud(), 1);
+    });
+
+    test('a launch after a backup made a year ahead runs', () async {
+      await backedUpWithClockAt(const Duration(days: 365));
+      await c.launchCheckForTest();
+      expect(mealsInCloud(), 2);
+    });
+
+    test('a launch 30 min after a backup, or 1 min before one, does not run',
+        () async {
+      await backedUpWithClockAt(const Duration(minutes: -30));
+      await c.launchCheckForTest();
+      expect(mealsInCloud(), 1);
+      await stamp(BackupPrefs.kLastOkAt, const Duration(minutes: 1));
+      await make().launchCheckForTest();
+      expect(mealsInCloud(), 1);
+    });
+
+    test('leaving the app after a run tried a year ahead backs up', () async {
+      await backedUpWithClockAt(const Duration(days: 365));
+      c.onLifecycle(false);
+      await until(() => mealsInCloud() == 2);
+      expect(mealsInCloud(), 2);
+    });
+
+    test('leaving the app 2 min after a run tried, or 1 min before it, does '
+        'not run', () async {
+      await backedUpWithClockAt(const Duration(minutes: -2));
+      var calls = cloud.statusCalls;
+      c.onLifecycle(false);
+      await settle();
+      expect(cloud.statusCalls, calls, reason: 'no run started');
+      await stamp(BackupPrefs.kLastAttemptAt, const Duration(minutes: 1));
+      await c.stop();
+      c = make();
+      calls = cloud.statusCalls;
+      c.onLifecycle(false);
+      await settle();
+      expect(cloud.statusCalls, calls, reason: 'no run started');
+      expect(mealsInCloud(), 1);
+    });
+
+    test('G4: the folder first seen empty under a clock set ahead: the 24 h '
+        'count again from now', () async {
+      await seed(dao, '2026-11-10');
+      await noticeAnswered();
+      await stamp(BackupPrefs.kFirstEmptyAt, const Duration(days: 365));
+      expect(await run(), BackupState.never);
+      expect(cloud.files, isEmpty);
+      expect(BackupPrefs(prefs).firstEmptyAt, now);
+      now = now.add(const Duration(hours: 23));
+      expect(await run(), BackupState.never);
+      now = now.add(const Duration(hours: 1));
+      expect(await run(), BackupState.uploading);
+    });
+
+    test('G4: first seen empty 1 min ahead (within the slack) is kept, and '
+        'Back Up Now still writes at once over a stamp a year ahead',
+        () async {
+      await seed(dao, '2026-11-10');
+      await noticeAnswered();
+      await stamp(BackupPrefs.kFirstEmptyAt, const Duration(minutes: 1));
+      final kept = BackupPrefs(prefs).firstEmptyAt;
+      expect(await run(), BackupState.never);
+      expect(BackupPrefs(prefs).firstEmptyAt, kept);
+      await stamp(BackupPrefs.kFirstEmptyAt, const Duration(days: 365));
+      expect(await c.backUpNow(), BackupState.uploading);
+      expect(mealsInCloud(), 1);
     });
   });
 

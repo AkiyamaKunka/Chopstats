@@ -301,6 +301,10 @@ class BackupCoordinator {
   /// starting, the headers read).
   static const Duration lookSlack = Duration(seconds: 60);
 
+  /// How far ahead of now a stamp may be and still be read ([_notAhead]):
+  /// minutes of slack for NTP nudges.
+  static const Duration clockSlack = Duration(minutes: 2);
+
   late final ValueNotifier<BackupStatus> _status;
   ValueListenable<BackupStatus> get status => _status;
 
@@ -468,6 +472,13 @@ class BackupCoordinator {
 
   DateTime get _now => _clock();
   String get _today => isoDate(_now.toLocal());
+
+  /// [t], or null when it is further ahead of now than [clockSlack]: it
+  /// was stamped under a clock that has since been set back, so it is
+  /// unknown. Read as it is, the automatic runs would take it for a run
+  /// just made, and wait until the clock caught up with it.
+  DateTime? _notAhead(DateTime? t) =>
+      t == null || t.isAfter(_now.add(clockSlack)) ? null : t;
 
   Future<String> _tmpPath(String name) async {
     final dir = Directory('${(await tempDir()).path}/icloud_backup');
@@ -637,7 +648,8 @@ class BackupCoordinator {
     if (others.any((c) => !answered.contains(c.header.installId))) {
       return false;
     }
-    final first = _prefs.firstEmptyAt;
+    // One stamped ahead of now counts from now again.
+    final first = _notAhead(_prefs.firstEmptyAt);
     if (first == null) {
       await _prefs.setFirstEmptyAt(_now);
       return skipWait;
@@ -1187,7 +1199,7 @@ class BackupCoordinator {
   }
 
   Future<void> _maybeLaunchRun() async {
-    final last = _prefs.lastOkAt;
+    final last = _notAhead(_prefs.lastOkAt);
     final stale = last == null ||
         _now.difference(last) >= launchStaleAfter ||
         _prefs.lastError.isNotEmpty ||
@@ -1198,7 +1210,7 @@ class BackupCoordinator {
   /// Adopted months wait to come in, and the last try was a while ago.
   bool get _pendingDue {
     if (!_hasPending) return false;
-    final tried = _pendingTriedAt;
+    final tried = _notAhead(_pendingTriedAt);
     return tried == null || _now.difference(tried) >= minForegroundGap;
   }
 
@@ -1220,7 +1232,7 @@ class BackupCoordinator {
   Future<void> _onBackgroundEntry() async {
     await _prefs.reload();
     if (!_prefs.enabled || !_prefs.noticeSeen || _prefs.lastSeq == 0) return;
-    final last = _prefs.lastAttemptAt;
+    final last = _notAhead(_prefs.lastAttemptAt);
     if (last != null && _now.difference(last) < minBackgroundGap) return;
     final counts = await _dao.backupCounts();
     final prints = await _monthPrints();
@@ -1287,7 +1299,7 @@ class BackupCoordinator {
     if (!uiEngine || !_foreground) return;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(debounce, () {
-      final last = _prefs.lastOkAt;
+      final last = _notAhead(_prefs.lastOkAt);
       final wait = last == null
           ? Duration.zero
           : minForegroundGap - _now.difference(last);
