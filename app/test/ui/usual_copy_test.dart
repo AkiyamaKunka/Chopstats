@@ -253,8 +253,11 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// address no request can be built on, said in Settings and in Recent
 /// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
 /// the h1212 editor-2 lane's 1 (2026-12-12): each kept note's Remove in
-/// Edit meal, named by the note's first words (mealNoteRemoveNamed).
-const _keyCount = 1057;
+/// Edit meal, named by the note's first words (mealNoteRemoveNamed); and
+/// the h3 keysafe lane's 2 (2026-12-13): Test AI provider on a saved key
+/// no request can carry, and where to copy it again (diagKeyUnsendable,
+/// diagFixRecopyKeyFrom).
+const _keyCount = 1059;
 
 Directory _appRoot() {
   var dir = Directory.current;

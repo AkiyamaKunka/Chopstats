@@ -53,6 +53,7 @@ import '../assist/clients/lookup_contract_adapter.dart' show LookupRequest;
 import '../assist/clients/lookup_cost.dart' show LookupBudget;
 import '../assist/clients/server_lookup_client.dart';
 import '../settings/app_settings.dart';
+import 'api_key_chars.dart';
 import 'gemini_analyzer.dart' show createAnalyzer;
 import 'model_reply.dart';
 import 'platform_decode.dart';
@@ -103,6 +104,13 @@ abstract class _HttpVisionAnalyzer
   String? get apiKey;
   String get model;
   String get providerLabel;
+
+  /// Where the user copies this provider's key ([apiKeySites]): [_post]
+  /// sends nothing with a key no request header can carry and names this
+  /// site in its line ([apiKeyUnsendableMessage]). Null: no such check
+  /// here. ServerAnalyzer's upload key is checked on its own path
+  /// (core/server_transport.dart).
+  String? get keySite => null;
 
   /// Verbatim message for an HTTP 404, or null for the generic bucket.
   /// The compat providers override this: a 404 there almost always means
@@ -185,6 +193,19 @@ abstract class _HttpVisionAnalyzer
           retryInPlace: false,
           verbatimMessage: true);
     }
+    // A key no header can carry (api_key_chars.dart): dart:io refused it
+    // before anything was sent, quoting the key in its FormatException, and
+    // the catch below took that for a dropped connection (three tries, 15 s
+    // of waits). Nothing is built with it; the same verdict as a key the
+    // provider rejects, with no retry, in a line that never holds the key.
+    final site = keySite;
+    if (site != null && !apiKeySendable(key)) {
+      throw _ProviderException(apiKeyUnsendableMessage(providerLabel, site),
+          transient: false,
+          auth: true,
+          verbatimMessage: true,
+          keyUnsendable: true);
+    }
     final req = buildRequest(key,
         prompt: prompt,
         jpegBytes: jpegBytes,
@@ -214,7 +235,10 @@ abstract class _HttpVisionAnalyzer
       throw _ProviderException(e.message,
           transient: true, retryInPlace: false, verbatimMessage: true);
     } catch (e) {
-      throw _ProviderException('connection error: $e', transient: true);
+      // The error's type only: a transport error's text can quote a header
+      // value, the key among them.
+      throw _ProviderException('connection error: ${e.runtimeType}',
+          transient: true);
     }
     if (resp.statusCode != 200) _throwHttpFailure(resp.statusCode, resp.body);
     // A 200 whose body is not JSON never came from the provider — every
@@ -514,6 +538,11 @@ abstract class _HttpVisionAnalyzer
           prompt: 'ping', apiKeyOverride: apiKey, maxTokens: 1, extract: false);
       return const KeyProbe(KeyProbeResult.ok);
     } on _ProviderException catch (e) {
+      // Refused on the phone, never sent: the line says why and where to
+      // copy the key again, so it is kept, unlike a provider's refusal.
+      if (e.keyUnsendable) {
+        return KeyProbe(KeyProbeResult.rejected, message: e.userMessage);
+      }
       // The distinction validateKey CANNOT make: both of these accept the
       // key, but only one is a "wait it out" situation.
       if (e.billing) {
@@ -556,11 +585,17 @@ class _ProviderException implements Exception {
       this.verbatimMessage = false,
       this.modelError = false,
       this.regionBlocked = false,
-      this.serverBusy = false});
+      this.serverBusy = false,
+      this.keyUnsendable = false});
   final String message;
   final bool transient;
   final bool auth;
   final bool quotaClass;
+
+  /// The key has a character no request header can carry
+  /// (api_key_chars.dart): nothing was sent. Only probeKey reads it, to
+  /// keep the line that says so.
+  final bool keyUnsendable;
 
   /// The provider answered, but about the MODEL id (not found, retired,
   /// not activated) — never about the key. Permanent like any other

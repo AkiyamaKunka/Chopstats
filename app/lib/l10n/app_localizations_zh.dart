@@ -3941,4 +3941,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String mealNoteRemoveNamed(String start) {
     return '删除说明「$start」';
   }
+
+  @override
+  String get diagKeyUnsendable =>
+      '保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），所以没有用它发送任何内容。';
+
+  @override
+  String diagFixRecopyKeyFrom(String site) {
+    return '从 $site 重新复制 Key，粘贴到设置里，然后重新测试。';
+  }
 }

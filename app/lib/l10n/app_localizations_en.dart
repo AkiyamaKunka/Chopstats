@@ -4445,4 +4445,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String mealNoteRemoveNamed(String start) {
     return 'Remove note: $start';
   }
+
+  @override
+  String get diagKeyUnsendable =>
+      'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.';
+
+  @override
+  String diagFixRecopyKeyFrom(String site) {
+    return 'Copy the key again from $site, paste it in Settings, then re-run.';
+  }
 }

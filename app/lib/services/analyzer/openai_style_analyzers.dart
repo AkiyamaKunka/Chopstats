@@ -14,6 +14,8 @@ class OpenAiAnalyzer extends _HttpVisionAnalyzer {
   String get model => settings.openaiModel;
   @override
   String get providerLabel => 'OpenAI';
+  @override
+  String get keySite => apiKeySites['openai']!;
 
   /// One fixed endpoint, so a 404 is the MODEL (`model_not_found`): a typed
   /// id persists across upgrades and OpenAI retires ids. The generic
@@ -79,6 +81,7 @@ class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
     this.extraBody = const {},
     this.extraHeaders = const {},
     this.notFoundHint,
+    this.keySite = "the provider's website",
     super.client,
     super.sleep,
     super.normalizer,
@@ -98,6 +101,12 @@ class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
 
   /// Per-provider HTTP-404 explanation (see [notFoundMessage]).
   final String? notFoundHint;
+
+  /// Where this provider's key is copied from ([apiKeySites]), for the
+  /// line a key no request can carry gets. Every compat provider's key is
+  /// checked: a configuration without a site names the provider's website.
+  @override
+  final String keySite;
 
   @override
   String? get apiKey => keyOf(settings);
@@ -157,6 +166,8 @@ class AnthropicAnalyzer extends _HttpVisionAnalyzer {
   String get model => settings.anthropicModel;
   @override
   String get providerLabel => 'Anthropic';
+  @override
+  String get keySite => apiKeySites['anthropic']!;
 
   /// One fixed endpoint, so a 404 is the MODEL (`not_found_error`
   /// "model: …"): claude-3-5-sonnet-* and claude-3-opus answer this today.
@@ -226,6 +237,7 @@ OpenAiCompatAnalyzer createQwenAnalyzer(AppSettings settings,
             'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'),
         label: 'Qwen',
         keyOf: (s) => s.qwenApiKey,
+        keySite: apiKeySites['qwen']!,
         modelOf: (s) => s.qwenModel,
         // json_object works on the stable qwen3-vl/qwen-vl IDs and needs
         // the word "json" in a message — both shared prompts say JSON.
@@ -242,6 +254,7 @@ OpenAiCompatAnalyzer createDoubaoAnalyzer(AppSettings settings,
             'https://ark.cn-beijing.volces.com/api/v3/chat/completions'),
         label: 'Doubao',
         keyOf: (s) => s.doubaoApiKey,
+        keySite: apiKeySites['doubao']!,
         modelOf: (s) => s.doubaoModel,
         // Seed models deep-think by default and bill the reasoning as
         // output tokens — pointless for a fixed-schema extraction.
@@ -262,6 +275,7 @@ OpenAiCompatAnalyzer createGlmAnalyzer(AppSettings settings,
             'https://open.bigmodel.cn/api/paas/v4/chat/completions'),
         label: 'GLM',
         keyOf: (s) => s.glmApiKey,
+        keySite: apiKeySites['glm']!,
         modelOf: (s) => s.glmModel,
         // Zhipu's reference marks response_format TEXT-models-only; a
         // vision call must not send it (prompt + fence-stripping parse
@@ -283,6 +297,7 @@ OpenAiCompatAnalyzer createDeepseekAnalyzer(AppSettings settings,
         endpoint: Uri.parse('https://api.deepseek.com/chat/completions'),
         label: 'DeepSeek',
         keyOf: (s) => s.deepseekApiKey,
+        keySite: apiKeySites['deepseek']!,
         modelOf: (s) => s.deepseekModel,
         // response_format json_object is documented; thinking DEFAULTS to
         // enabled and bills the reasoning as output — pointless for a
@@ -303,6 +318,7 @@ OpenAiCompatAnalyzer createXaiAnalyzer(AppSettings settings,
         endpoint: Uri.parse('https://api.x.ai/v1/chat/completions'),
         label: 'xAI',
         keyOf: (s) => s.xaiApiKey,
+        keySite: apiKeySites['xai']!,
         modelOf: (s) => s.xaiModel,
         // JSON mode on the image path is not documented: let the prompt
         // and the fence-stripping parser carry the contract (as for
@@ -318,6 +334,7 @@ OpenAiCompatAnalyzer createOpenRouterAnalyzer(AppSettings settings,
         endpoint: Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
         label: 'OpenRouter',
         keyOf: (s) => s.openrouterApiKey,
+        keySite: apiKeySites['openrouter']!,
         modelOf: (s) => s.openrouterModel,
         // One key fronts hundreds of models with different parameter
         // support; json_object is not universal, so it is never sent.
