@@ -106,6 +106,20 @@ class _FailingDao extends FakeDao {
   }
 }
 
+/// A photo another run takes straight back each time the flow lets it go:
+/// its 'processing' row is still there after every unstamped release.
+class _RetakenDao extends FakeDao {
+  int releases = 0;
+
+  @override
+  Future<void> releasePhotoHash(String imageHash, {String? ownerStamp}) async {
+    if (ownerStamp != null) {
+      return super.releasePhotoHash(imageHash, ownerStamp: ownerStamp);
+    }
+    releases++;
+  }
+}
+
 /// The model call held open until [gate] completes: the estimate in
 /// flight, the analyzing overlay up.
 class _HeldAnalyzer extends FakeAnalyzer {
@@ -265,23 +279,50 @@ void main() {
     expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
   });
 
-  // Another run (the scan, a background run) is analyzing the photo at
-  // Save. Its reservation is never stomped, and nothing is deducted until
-  // it has an answer: a meal it logs from the photo would otherwise be
-  // counted beside the deduction (h1212 race-1). The user is told, in the
-  // app language, and the screen stays for another try.
+  // Another run (the scan, a background run, or one iOS ended mid-
+  // analysis) holds the photo 'processing' at Save. Left alone, a meal that
+  // run then logged from the photo was counted beside the deduction (h1212
+  // race-1), and an orphaned row held Leftovers back until it went stale.
+  // The deduction takes the photo: the cut and its 'skipped' row land in
+  // one write, and that run's own settling write no longer holds.
+  testWidgets('a photo another run is analyzing is taken by the deduction: '
+      'deducted and settled in one write', (tester) async {
+    dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+    dao.ledger[_photoMd5] = IngestionStatus.processing;
+    dao.stamps[_photoMd5] = 'the-scan';
+    await pump(tester);
+    await runToConfirm(tester);
+    await tester.tap(find.byKey(const Key('leftoverConfirm')));
+    await tester.pumpAndSettle();
+    expect(dao.byId(1).analysis['total_calories'], 665);
+    expect(dao.updates, hasLength(1));
+    expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+    expect(dao.stamps, isEmpty, reason: 'no reservation is left held');
+    await expectLater(
+        dao.saveMeal(_meal(0, '13:44', 300, hash: _photoMd5, desc: 'Rice'),
+            markStatus: IngestionStatus.saved, ownerStamp: 'the-scan'),
+        throwsA(isA<ReservationLost>()),
+        reason: "the other run's meal can no longer land");
+    expect(dao.meals, hasLength(1));
+  });
+
+  // The photo is let go and another run takes it straight back, every
+  // time: nothing is deducted under a row the flow does not hold, and the
+  // user is told to try again, in the app language.
   for (final (locale, l) in [
     (null, AppLocalizationsEn() as AppLocalizations),
     (const Locale('zh'), AppLocalizationsZh() as AppLocalizations),
   ]) {
     testWidgets(
-        "a live 'processing' reservation is never stomped, and nothing is "
-        'deducted under it (${locale?.languageCode ?? 'en'})', (tester) async {
+        'a photo another run takes back each time: nothing deducted, and '
+        'said (${locale?.languageCode ?? 'en'})', (tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
-      dao.ledger[_photoMd5] = IngestionStatus.processing;
+      final retaken = _RetakenDao()
+        ..put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      retaken.ledger[_photoMd5] = IngestionStatus.processing;
+      retaken.stamps[_photoMd5] = 'the-scan';
       await tester.pumpWidget(MaterialApp(
           locale: locale,
           localizationsDelegates:
@@ -290,19 +331,19 @@ void main() {
               ? const [Locale('en', 'US')]
               : AppLocalizations.supportedLocales,
           home: LeftoverScreen(
-              services:
-                  makeServices(dao: dao, analyzer: analyzer, picker: picker))));
+              services: makeServices(
+                  dao: retaken, analyzer: analyzer, picker: picker))));
       await tester.pumpAndSettle();
       await runToConfirm(tester);
       await tester.tap(find.byKey(const Key('leftoverConfirm')));
       await tester.pumpAndSettle();
-      expect(dao.meals.single.analysis['total_calories'], 965);
-      expect(dao.updates, isEmpty);
-      expect(dao.ledger[_photoMd5], IngestionStatus.processing);
-      expect(find.text(l.leftoverPhotoBusy), findsOneWidget);
+      expect(retaken.releases, 2, reason: 'let go twice, then given up');
+      expect(retaken.byId(1).analysis['total_calories'], 965);
+      expect(retaken.updates, isEmpty);
+      expect(retaken.ledger[_photoMd5], IngestionStatus.processing);
+      expect(retaken.stamps[_photoMd5], 'the-scan');
+      expect(find.text(l.leftoverSaveFailed), findsOneWidget);
       expect(find.text(l.leftoverApplied), findsNothing);
-      expect(find.byKey(const Key('leftoverPhoto-lp1')), findsOneWidget,
-          reason: 'the screen stays for another try');
     });
   }
 

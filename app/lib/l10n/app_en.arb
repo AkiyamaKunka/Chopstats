@@ -4417,10 +4417,6 @@
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
   },
-  "leftoverPhotoBusy": "This photo is still being analyzed, so nothing was deducted. Try again in a moment.",
-  "@leftoverPhotoBusy": {
-    "description": "Leftovers: the snackbar after Save when another run (the automatic photo scan, a background run) is analyzing the leftover photo right now. Nothing was deducted: a meal that run logs from the photo would be counted beside the deduction. The screen stays on the photo step; picking the photo again once that run is done deducts it (and removes a meal it logged from the photo)."
-  },
   "errProfileTooLong": "Your dietary profile is too long for your server: shorten it in Settings › Dietary Profile, then retry the photo.",
   "@errProfileTooLong": {
     "description": "A photo was not analyzed because the user's own server refused their dietary profile as longer than it accepts (HTTP 413 profile_too_large). The same profile is refused for every photo until it is shortened in Settings › Dietary Profile. English must stay word for word ServerAnalyzer's own line, which the pipeline's message carries."

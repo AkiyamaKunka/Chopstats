@@ -6346,12 +6346,6 @@ abstract class AppLocalizations {
   /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
 
-  /// Leftovers: the snackbar after Save when another run (the automatic photo scan, a background run) is analyzing the leftover photo right now. Nothing was deducted: a meal that run logs from the photo would be counted beside the deduction. The screen stays on the photo step; picking the photo again once that run is done deducts it (and removes a meal it logged from the photo).
-  ///
-  /// In en, this message translates to:
-  /// **'This photo is still being analyzed, so nothing was deducted. Try again in a moment.'**
-  String get leftoverPhotoBusy;
-
   /// A photo was not analyzed because the user's own server refused their dietary profile as longer than it accepts (HTTP 413 profile_too_large). The same profile is refused for every photo until it is shortened in Settings › Dietary Profile. English must stay word for word ServerAnalyzer's own line, which the pipeline's message carries.
   ///
   /// In en, this message translates to:

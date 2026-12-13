@@ -4359,10 +4359,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.';
 
   @override
-  String get leftoverPhotoBusy =>
-      'This photo is still being analyzed, so nothing was deducted. Try again in a moment.';
-
-  @override
   String get errProfileTooLong =>
       'Your dietary profile is too long for your server: shorten it in Settings › Dietary Profile, then retry the photo.';
 

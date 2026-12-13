@@ -14,9 +14,9 @@
 /// will. The watcher may take the photo WHILE the confirm is open (the
 /// resume catch-up on the photo just taken; h1212 race-1), so its row is
 /// read again after Save: a meal logged from it since is named in the
-/// confirm shown again, a run still analyzing it leaves the deduction for
-/// later, and the 'skipped' mark is written with the deduction under the
-/// flow's own reservation, never over another run's row.
+/// confirm shown again; a run still analyzing it loses the photo to the
+/// deduction, and drops its answer; and the 'skipped' mark is written
+/// with the deduction, in one write, under the flow's own reservation.
 ///
 /// Write safety (design R6a): the selected meal is held in the
 /// [MealInUseRegistry] from the moment it is picked, so the restaurant
@@ -356,7 +356,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     // take the same photo meanwhile (h1212 race-1). The photo's row is
     // read again after Save, and the write goes by that read: a meal of
     // its own logged from the photo since is named in the dialog shown
-    // again; a run analyzing it now leaves it alone until it answers.
+    // again; a run analyzing it now loses it to the deduction.
     while (true) {
       if (!mounted || _popped) return;
       if (!await _askToDeduct(meal, result, duplicateId, duplicateKcal) ||
@@ -369,8 +369,11 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       duplicateId = logged;
       duplicateKcal = await _kcalOf(logged);
     }
-    if (claim.busy) {
-      if (mounted) _snack(context.l10n.leftoverPhotoBusy);
+    if (claim.retaken) {
+      // Never happens but for a run that reserves the photo again in the
+      // instant between letting it go and taking it: nothing is written
+      // under a row the flow does not hold.
+      if (mounted) _snack(context.l10n.leftoverSaveFailed);
       return;
     }
 
@@ -379,7 +382,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     // (pressure-test find). Nothing else is touched unless the deduction
     // itself landed. Under the flow's own reservation the photo's
     // 'skipped' row lands in the same write; a deduction that does not
-    // land gives the row back as it was.
+    // land gives the row back (_giveBack).
     final stamp = claim.stamp;
     var written = _Deduction.gone;
     try {
@@ -415,13 +418,24 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   /// one a run left 'failed' (an unsure automatic leftover verdict, whose
   /// repair this flow is) and a 'processing' one may still change under
   /// the flow; with [reserve] the flow takes such a photo for its own
-  /// write, as the pipeline does for its own (a live run's reservation is
-  /// refused as in flight, never stomped). Marking an existing row
+  /// write, as the pipeline does for its own. Marking an existing row
   /// 'skipped' outright rewrote the SELECTED meal's own saved row
-  /// (severing meal_id) when the user re-picked its before-photo, stomped
-  /// a live 'processing' reservation out from under the watcher
-  /// (pressure-test finds), and turned the row of a meal the scan logged
-  /// during the dialog into a 'skipped' one with no meal (h1212 race-1).
+  /// (severing meal_id) when the user re-picked its before-photo, and
+  /// turned the row of a meal the scan logged during the dialog into a
+  /// 'skipped' one with no meal (h1212 race-1).
+  ///
+  /// A 'processing' row is taken from the run that holds it: the scan, a
+  /// background run, or one iOS ended mid-analysis, whose row would hold
+  /// the photo for 20 to 30 min. Only a row still 'processing' is let go,
+  /// then reserved for the flow. The run's own writes then fail its
+  /// ownership stamp, and an automatic run drops its answer without a
+  /// word (PhotoPipeline._afterLost), so no meal is logged beside the
+  /// deduction. Left alone, the row was settled later by that run's
+  /// answer: a meal of its own counted beside the deduction (h1212
+  /// race-1). A deliberate run (the photo picked in the add flow, or
+  /// shared, at the same time) settles the answer it holds once more, as
+  /// it did before: a meal of its own, which picking the photo here
+  /// again removes.
   Future<_Claim> _claimOf(String hash, int mealId,
       {required bool reserve}) async {
     if (hash.isEmpty) return const _Claim();
@@ -432,17 +446,24 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
         status == IngestionStatus.failed ||
         status == IngestionStatus.processing;
     if (!unsettled || !reserve) return _Claim.of(row, mealId);
-    final held = await dao.reservePhotoHash(hash,
-        source: MealSource.appPhoto, reclaimDeliberate: true);
-    return switch (held.kind) {
-      PhotoReservation.reserved => _Claim(
-          stamp: held.stamp,
-          wasFailed: status == IngestionStatus.failed),
-      PhotoReservation.inFlight => const _Claim(busy: true),
-      // The photo became a meal between the read and the reservation.
-      PhotoReservation.claimed =>
-        _Claim.of(await dao.photoStatus(hash), mealId),
-    };
+    for (var round = 0; round < 2; round++) {
+      final held = await dao.reservePhotoHash(hash,
+          source: MealSource.appPhoto, reclaimDeliberate: true);
+      switch (held.kind) {
+        case PhotoReservation.reserved:
+          return _Claim(
+              stamp: held.stamp,
+              wasFailed: status == IngestionStatus.failed);
+        case PhotoReservation.claimed:
+          // The photo became a meal between the read and the reservation.
+          return _Claim.of(await dao.photoStatus(hash), mealId);
+        case PhotoReservation.inFlight:
+          // Another run's 'processing' row: let go (only while it is
+          // still 'processing'), then reserved on the next round.
+          await dao.releasePhotoHash(hash);
+      }
+    }
+    return const _Claim(retaken: true);
   }
 
   /// A meal's calories for the duplicate line. A generous window: a
@@ -461,9 +482,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
 
   /// The flow's reservation, given back when its deduction did not land:
   /// a row a run left 'failed' is 'failed' again (Photo Coverage still
-  /// offers it), any other is released. Never throws: the deduction's own
-  /// verdict is what the user is told, and a reservation lost meanwhile
-  /// is another run's row now.
+  /// offers it), any other is released (one taken from a run that was
+  /// analyzing the photo too: the next scan offers it again). Never
+  /// throws: the deduction's own verdict is what the user is told, and a
+  /// reservation lost meanwhile is another run's row now.
   Future<void> _giveBack(String hash, String stamp,
       {required bool wasFailed}) async {
     final dao = widget.services.dao;
@@ -881,7 +903,10 @@ enum _Deduction { written, gone, changed }
 /// ([_LeftoverScreenState._claimOf]).
 class _Claim {
   const _Claim(
-      {this.duplicateId, this.stamp, this.wasFailed = false, this.busy = false});
+      {this.duplicateId,
+      this.stamp,
+      this.wasFailed = false,
+      this.retaken = false});
 
   /// A row that is a verdict: [duplicateId] when the photo became a meal
   /// of its own (not the selected one), which goes with the deduction;
@@ -904,8 +929,9 @@ class _Claim {
   /// The row the reservation took was 'failed'.
   final bool wasFailed;
 
-  /// Another run is analyzing the photo: nothing is deducted now.
-  final bool busy;
+  /// Another run reserved the photo again each time the flow let it go:
+  /// nothing is deducted.
+  final bool retaken;
 }
 
 /// One meal-picker row: the description on its own line(s) at the FULL

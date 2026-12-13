@@ -10,7 +10,10 @@
 // Everything real except the model and the photo library: the SQLite DAO
 // over an in-memory database, the Leftovers screen, and the photo
 // pipeline the app's scan feeds, both over ONE database as di.dart wires
-// them.
+// them. A photo the scan still holds at Save is taken from it by the
+// deduction: the scan's answer is dropped, never logged beside it, and a
+// row no live run will settle (iOS ended its run mid-analysis) does not
+// hold the deduction back until it goes stale.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -37,10 +40,6 @@ import 'fakes.dart';
 final _leftoverBytes = Uint8List.fromList([7, 7, 7, 7, 7]);
 final _leftoverHash = originalBytesMd5(_leftoverBytes);
 final _lunchHash = originalBytesMd5(Uint8List.fromList([1, 2, 3]));
-
-const _busyLine =
-    'This photo is still being analyzed, so nothing was deducted. Try again '
-    'in a moment.';
 
 String _today() => isoDate(DateTime.now());
 
@@ -96,14 +95,51 @@ const _riceMeal = AnalysisOutcome(
   wall: Duration.zero,
 );
 
+/// The scan's model answer for the leftover photo: a leftover verdict of
+/// its own for the lunch (half the rice left, the pork eaten), which,
+/// applied, would put the lunch at 815 kcal instead of the user's 665.
+const _scanLeftover = AnalysisOutcome(
+  analysis: {
+    'is_food': true,
+    'leftover_of': 0,
+    'confidence': 0.9,
+    'leftover_fraction': 0.2,
+    'items': [
+      {'name': 'Rice (~200 g)', 'left_fraction': 0.5},
+      {'name': 'Pork (~150 g)', 'left_fraction': 0.0},
+    ],
+  },
+  isFood: true,
+  wall: Duration.zero,
+);
+
+/// The Leftovers estimate, counted: each call is one upload of the photo
+/// and the meal to the AI.
+class _CountedLeftovers extends FakeAnalyzer {
+  int calls = 0;
+
+  @override
+  Future<Map<String, dynamic>?> leftoverIntent(
+      Uint8List originalBytes, String originalCompact) {
+    calls++;
+    return super.leftoverIntent(originalBytes, originalCompact);
+  }
+}
+
 void main() {
   late Database db;
   late SqfliteMealsDao dao;
   late int lunchId;
   late Completer<void> scanModel;
   late PhotoPipeline scan;
+  late List<PhotoOutcome> scanSaid;
+  late _CountedLeftovers leftovers;
 
-  Future<void> open(WidgetTester tester) async {
+  /// The DAO's clock: the ledger's ownership stamps and their age.
+  DateTime Function() daoClock = DateTime.now;
+
+  Future<void> open(WidgetTester tester,
+      {AnalysisOutcome scanAnswer = _riceMeal}) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -111,16 +147,21 @@ void main() {
     databaseFactoryOrNull = createDatabaseFactoryFfi(noIsolate: true);
     db = await openAppDatabase(path: inMemoryDatabasePath);
     addTearDown(db.close);
-    dao = SqfliteMealsDao(db);
+    daoClock = DateTime.now;
+    dao = SqfliteMealsDao(db, clock: () => daoClock());
     lunchId = await dao.saveMeal(_lunch(), markStatus: IngestionStatus.saved);
     scanModel = Completer<void>();
+    scanSaid = [];
+    leftovers = _CountedLeftovers()..nextLeftover = Map.of(_leftoverReply);
     // The app's scan pipeline (di.dart), over the same database; its model
-    // call is held open until [scanModel] completes.
+    // call is held open until [scanModel] completes. What it announces
+    // lands in [scanSaid].
     scan = PhotoPipeline(
         dao: dao,
         analyzer: FakeAnalyzer()
-          ..nextPhotoOutcome = _riceMeal
+          ..nextPhotoOutcome = scanAnswer
           ..onAnalyze = (() => scanModel.future),
+        notify: scanSaid.add,
         hasher: (b) async => originalBytesMd5(b),
         thumbnailer: (_) async => null);
   }
@@ -152,7 +193,7 @@ void main() {
             key: UniqueKey(),
             services: UiServices(
               dao: dao,
-              analyzer: FakeAnalyzer()..nextLeftover = Map.of(_leftoverReply),
+              analyzer: leftovers,
               executor: FakeExecutor(),
               settings: FakeSettings(),
               picker: FakePicker()
@@ -204,38 +245,97 @@ void main() {
     expect(await photoMeals(), isEmpty);
   });
 
-  // The scan holds the photo, its model call open, when the user saves:
-  // the deduction waits. Written then, the scan's answer (a plain meal)
-  // was logged beside it.
-  testWidgets('the scan is analyzing the photo at Save: nothing is deducted, '
-      'the user is told, and Leftovers later removes the scan\'s meal',
-      (tester) async {
+  // The scan holds the photo, its model call open, when the user saves.
+  // Written beside the scan's reservation, the deduction was counted with
+  // the meal the scan then logged from the photo (965, not 665), or was
+  // replaced by the scan's own leftover cut. The deduction takes the photo
+  // from the scan: its 'skipped' row and the cut land in one write, and
+  // the scan's answer, whatever it is, is dropped without a word.
+  for (final (answer, scanAnswer) in const [
+    ('a meal', _riceMeal),
+    ('a leftover verdict', _scanLeftover),
+  ]) {
+    testWidgets('the scan is analyzing the photo at Save: the deduction '
+        "takes it, and the scan's answer ($answer) is dropped",
+        (tester) async {
+      await open(tester, scanAnswer: scanAnswer);
+      final out = startScan();
+      await tester.pump();
+      expect((await dao.photoStatus(_leftoverHash))?.status,
+          IngestionStatus.processing,
+          reason: 'premise: the scan holds the photo');
+      await pumpLeftovers(tester);
+      await pickToConfirm(tester);
+      expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+      await save(tester);
+      expect(find.byKey(const Key('leftoverConfirm')), findsNothing,
+          reason: 'one Save: no confirm comes back');
+      expect(await lunchKcal(), 665);
+      expect((await dao.photoStatus(_leftoverHash))?.status,
+          IngestionStatus.skipped);
+
+      scanModel.complete();
+      final verdict = await scanVerdict(tester, out);
+      expect(verdict.kind, PhotoOutcomeKind.inFlight,
+          reason: 'the scan lost the photo: quiet, and retryable for the '
+              'next scan, which finds it settled');
+      expect(scanSaid, isEmpty,
+          reason: 'no "Meal logged" or second deduction for the photo');
+      expect(await lunchKcal(), 665, reason: "the user's deduction stands");
+      expect(await dayTotal(), 665);
+      expect(await photoMeals(), isEmpty);
+      expect((await dao.photoStatus(_leftoverHash))?.status,
+          IngestionStatus.skipped);
+      expect((await scanVerdict(tester, startScan())).kind,
+          PhotoOutcomeKind.alreadyTracked);
+      expect(leftovers.calls, 1, reason: 'one estimate, one upload');
+    });
+  }
+
+  // The control for the case above: uncontested, the scan's leftover
+  // verdict is applied, so "dropped" there is the takeover's doing.
+  testWidgets("control: the scan's own leftover verdict, uncontested, cuts "
+      'the lunch to 815', (tester) async {
+    await open(tester, scanAnswer: _scanLeftover);
+    scanModel.complete();
+    expect((await scanVerdict(tester, startScan())).kind,
+        PhotoOutcomeKind.leftoverApplied);
+    expect(await lunchKcal(), 815);
+  });
+
+  // A 'processing' row no live run will settle: iOS ended a background run
+  // mid-analysis (the common orphan), and the photo is one the scan takes
+  // first. Left alone, it held the deduction back until it went stale (20
+  // to 30 min), and every try in between sent the photo and the meal to
+  // the AI again only to be refused after Save. Taken at the first Save.
+  testWidgets('an orphaned scan row does not hold the deduction back: one '
+      'estimate, deducted and settled at the first Save', (tester) async {
     await open(tester);
-    final out = startScan();
-    await tester.pump();
-    expect((await dao.photoStatus(_leftoverHash))?.status,
-        IngestionStatus.processing,
-        reason: 'premise: the scan holds the photo');
+    daoClock = () => DateTime.now().subtract(const Duration(minutes: 10));
+    expect(
+        (await dao.reservePhotoHash(_leftoverHash,
+                source: MealSource.appWatch))
+            .kind,
+        PhotoReservation.reserved,
+        reason: 'premise: a run took the photo 10 min ago and was cut off');
+    daoClock = DateTime.now;
+    expect(
+        (await dao.reservePhotoHash(_leftoverHash,
+                source: MealSource.appWatch))
+            .kind,
+        PhotoReservation.inFlight,
+        reason: 'premise: the row is not stale yet');
     await pumpLeftovers(tester);
     await pickToConfirm(tester);
-    expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
     await save(tester);
-    expect(find.text(_busyLine), findsOneWidget);
-    expect(await lunchKcal(), 965, reason: 'nothing deducted yet');
+    expect(leftovers.calls, 1);
+    expect(await lunchKcal(), 665);
     expect((await dao.photoStatus(_leftoverHash))?.status,
-        IngestionStatus.processing,
-        reason: "the scan's reservation is left alone");
-    expect(find.byKey(const Key('leftoverPhoto-lp1')), findsOneWidget,
-        reason: 'the screen stays for another try');
-
+        IngestionStatus.skipped);
     scanModel.complete();
-    expect((await scanVerdict(tester, out)).kind, PhotoOutcomeKind.saved);
-    await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('leftoverDupLine')), findsOneWidget);
-    await save(tester);
+    expect((await scanVerdict(tester, startScan())).kind,
+        PhotoOutcomeKind.alreadyTracked);
     expect(await dayTotal(), 665);
-    expect(await photoMeals(), isEmpty);
   });
 
   // The scan's meal lands while the confirm is open, from a photo it held

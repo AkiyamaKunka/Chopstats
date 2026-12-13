@@ -225,12 +225,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (2026-12-05): what the button that opens or closes an item's row is
 /// called, by the item's name or, with no name yet, by its place
 /// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
-/// editorItemHideMacrosNth); and the h1212 flows lane's 3 (2026-12-12):
-/// the Leftovers line for a photo another run is still analyzing
-/// (leftoverPhotoBusy), and a dietary profile too long for the own
-/// server, said for a photo and as the scan's pause (errProfileTooLong,
-/// autoScanPausedProfile).
-const _keyCount = 1040;
+/// editorItemHideMacrosNth); and the h1212 flows lane's 2 (2026-12-12):
+/// a dietary profile too long for the own server, said for a photo and
+/// as the scan's pause (errProfileTooLong, autoScanPausedProfile).
+const _keyCount = 1039;
 
 Directory _appRoot() {
   var dir = Directory.current;
