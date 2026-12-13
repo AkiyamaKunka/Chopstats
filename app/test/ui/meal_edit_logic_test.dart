@@ -1321,4 +1321,190 @@ void main() {
       expect((toast['user'] as Map)['at'], '2026-11-20T08:00:00.000Z');
     });
   });
+
+  // A meal whose totals hold a number none of its foods holds: typed by
+  // hand in 1.8.0 (each food's kcal, the meal's protein, carbs and fat), or
+  // a provider that gives each food's calories only. A note's answer makes
+  // the totals the rows' sums, so such a total is shared between the rows
+  // first, as Remove shares it (meal_link_logic.dart shareLacking), and the
+  // note goes with the shares: the AI sees foods that add up to the totals.
+  // Before, "also had a coke" set the meal's protein and fat to 0, and a
+  // slice of toast added to 500 kcal of soup and bread saved 80 kcal (bug
+  // hunt 2026-12-12, link-1).
+  group('a note over foods that lack a total', () {
+    final at = DateTime.utc(2026, 12, 12, 19, 5);
+    // Stored with keys of its own and a mark from an earlier save (350 kcal
+    // and nothing else then).
+    Map<String, dynamic> chicken() => {
+          'name': 'Chicken',
+          'estimated_calories': 350,
+          'brand': "Nando's",
+          'qty': 2,
+          'user': {
+            'set': true,
+            'at': '2026-12-01T12:00:00.000Z',
+            'n': [350, 0, 0, 0],
+            'qty': 2,
+          },
+        };
+    Map<String, dynamic> rice() =>
+        {'name': 'Rice', 'estimated_calories': 250, 'note': 'x'};
+    // 600 / 40 / 70 / 20 over two foods with their calories only.
+    MealDraft plate() => MealDraft.fromMeal(mealWith({
+          'is_food': true,
+          'meal_description': 'Chicken and rice',
+          'total_calories': 600,
+          'total_protein_g': 40,
+          'total_carbs_g': 70,
+          'total_fat_g': 20,
+          'food_items': [chicken(), rice()],
+        }));
+    // Two foods with their names only, under 500 / 20 / 30 / 10.
+    MealDraft soupAndBread() => MealDraft.fromMeal(mealWith({
+          'is_food': true,
+          'meal_description': 'Soup and bread',
+          'total_calories': 500,
+          'total_protein_g': 20,
+          'total_carbs_g': 30,
+          'total_fat_g': 10,
+          'food_items': [
+            {'name': 'Soup'},
+            {'name': 'Bread'},
+          ],
+        }));
+    const coke = MealCorrectionProposal(added: [
+      MealCorrectionItem(
+          name: 'Coke', calories: 140, protein: 0, carbs: 39, fat: 0),
+    ]);
+    const halfRice = MealCorrectionProposal(changed: {
+      1: MealCorrectionItem(
+          name: 'Rice (half)',
+          calories: 125,
+          protein: 8.4,
+          carbs: 14.6,
+          fat: 4.2),
+    });
+    List<String> totals(MealDraft d) => [d.calories, d.protein, d.carbs, d.fat];
+    List<Object?> savedTotals(Map<String, dynamic> a) => [
+          a['total_calories'],
+          a['total_protein_g'],
+          a['total_carbs_g'],
+          a['total_fat_g'],
+        ];
+    List<List<String>> rows(MealDraft d) => [
+          for (final it in d.items)
+            [it.name, it.calories, it.protein, it.carbs, it.fat]
+        ];
+    // The shares Remove writes (meal_editor_link_test): protein, carbs and
+    // fat in proportion to the foods' calories, to 0.1 g, adding up.
+    const sharedPlate = [
+      ['Chicken', '350', '23.3', '40.8', '11.7'],
+      ['Rice', '250', '16.7', '29.2', '8.3'],
+    ];
+
+    test('the note goes with each food holding its share; the form is not '
+        'touched', () {
+      final d = plate();
+      final input = d.correctionInput();
+      expect([for (final i in input.items) [i.name, ...i.numbers]], [
+        ['Chicken', 350, 23.3, 40.8, 11.7],
+        ['Rice', 250, 16.7, 29.2, 8.3],
+      ]);
+      expect(input.totals.numbers, [600, 40, 70, 20]);
+      expect(rows(d), [
+        ['Chicken', '350', '', '', ''],
+        ['Rice', '250', '', '', ''],
+      ]);
+      expect(d.items.map((i) => i.shared), [null, null]);
+      expect(totals(d), ['600', '40', '70', '20']);
+    });
+
+    test('a food added: the totals the foods lacked stay', () {
+      final after = plate().withCorrection(coke, step: 1);
+      expect(totals(after), ['740', '40', '109', '20']);
+      expect(rows(after), [
+        ...sharedPlate,
+        ['Coke', '140', '0', '39', '0'],
+      ]);
+    });
+
+    test('a food removed takes its share with it, as Remove does', () {
+      final after = plate()
+          .withCorrection(const MealCorrectionProposal(removed: {1}), step: 1);
+      expect(totals(after), ['350', '23.3', '40.8', '11.7']);
+      expect(rows(after), [sharedPlate.first]);
+    });
+
+    test("a food changed is the AI's; the other keeps its share", () {
+      final after = plate().withCorrection(halfRice, step: 1);
+      expect(totals(after), ['475', '31.7', '55.4', '15.9']);
+      expect(rows(after), [
+        sharedPlate.first,
+        ['Rice (half)', '125', '8.4', '14.6', '4.2'],
+      ]);
+    });
+
+    test('a number the answer leaves out is the share that was sent', () {
+      final d = plate();
+      final reply = parseMealCorrectionReply({
+        'status': 'corrected',
+        'changed': [
+          {'id': 1, 'name': 'Rice (half)', 'estimated_calories': 125},
+        ],
+      }, d.correctionInput());
+      final after = d.withCorrection((reply as MealCorrected).proposal, step: 1);
+      expect(rows(after).last, ['Rice (half)', '125', '16.7', '29.2', '8.3']);
+      expect(totals(after), ['475', '40', '70', '20']);
+    });
+
+    test('foods with their names only, a slice of toast added: 580 kcal, '
+        'not 80', () {
+      final d = soupAndBread();
+      expect([for (final i in d.correctionInput().items) i.numbers], [
+        [250, 10, 15, 5],
+        [250, 10, 15, 5],
+      ]);
+      final after = d.withCorrection(
+          const MealCorrectionProposal(added: [
+            MealCorrectionItem(
+                name: 'Toast', calories: 80, protein: 3, carbs: 15, fat: 1),
+          ]),
+          step: 1);
+      expect(totals(after), ['580', '23', '45', '11']);
+      expect(savedTotals(after.toAnalysis(now: at)), [580, 23, 45, 11]);
+    });
+
+    test('Save: a row that only took its share is stored as it was, with the '
+        'share: every key, its mark as it was, and no mark for the share', () {
+      final after = plate().withCorrection(coke, step: 1);
+      expect(after.items.map((i) => i.holdsShareOnly), [true, true, false]);
+      final out = after.toAnalysis(now: at);
+      expect(savedTotals(out), [740, 40, 109, 20]);
+      expect(out['food_items'], [
+        {...chicken(), 'protein_g': 23.3, 'carbs_g': 40.8, 'fat_g': 11.7},
+        {...rice(), 'protein_g': 16.7, 'carbs_g': 29.2, 'fat_g': 8.3},
+        {
+          'name': 'Coke',
+          'estimated_calories': 140,
+          'protein_g': 0,
+          'carbs_g': 39,
+          'fat_g': 0,
+        },
+      ]);
+    });
+
+    test('a row the note changed remembers what the form showed before it: '
+        'typed back to that, the note is no longer held', () {
+      final after = plate().withCorrection(halfRice, step: 1);
+      expect(after.items[1].noteBefore[1], ('Rice', '250', '', '', ''));
+      expect(after.holdsNote(1), isTrue);
+      after.items[1]
+        ..name = 'Rice'
+        ..calories = '250'
+        ..protein = ''
+        ..carbs = ''
+        ..fat = '';
+      expect(after.holdsNote(1), isFalse);
+    });
+  });
 }
