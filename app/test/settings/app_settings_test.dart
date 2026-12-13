@@ -810,6 +810,78 @@ void main() {
       expect(s.isAnalysisBlocked, isFalse);
     });
 
+    // Hunt r4prefs-2 (2026-12-13): the revision was read from this engine's
+    // preferences cache, and a reload whose reply was already on its way
+    // when an edit wrote puts the older snapshot back over that cache (the
+    // hazard UsualChoices and AssistDailyBudget document). The next edit
+    // then wrote the first one's revision again, and a refusal of the
+    // setup it replaced matched it and parked the new one for 24 h.
+    test('a reload overlapping one edit does not make the next edit repeat '
+        'its revision', () async {
+      final store = _HeldReadStore();
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+      final prefs = await SharedPreferences.getInstance();
+      final s =
+          await AppSettings.load(prefs: prefs, keyStore: MemoryKeyStore());
+      Future<Object?> onDisk() async =>
+          (await store.peek())['flutter.settings.credential_revision'];
+
+      // Another part of the app re-reads the store just as the user saves.
+      store.hold = Completer<void>();
+      final reload = prefs.reload(); // the store is read now: no revision
+      await s.setModel('gemini-edit-1');
+      expect(await onDisk(), 1);
+      store.hold!.complete();
+      store.hold = null;
+      await reload;
+      expect(prefs.getInt('settings.credential_revision'), isNull,
+          reason: 'the older snapshot landed over the cache');
+
+      // A background run loads now, with the first edit's setup.
+      const runRevision = 1;
+      // The user edits again (a new key, model or provider).
+      await s.setModel('gemini-edit-2');
+      expect(await onDisk(), 2);
+      expect(s.credentialRevision, 2);
+      // The run's refusal of the setup the user has just replaced.
+      await s.blockAutomaticAnalysis('rejectedKey', revision: runRevision);
+      expect(s.isAnalysisBlocked, isFalse);
+      expect(await onDisk(), 2);
+    });
+
+    test('a refusal whose own re-read predates an edit in this engine arms '
+        'nothing, not even for a moment', () async {
+      final store = _HeldReadStore();
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+      final s = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+      await s.setGeminiApiKey('sk-test-old');
+      final revision = s.credentialRevision; // read before the analysis
+      store.hold = Completer<void>();
+      final arm = s.blockAutomaticAnalysis('rejectedKey', revision: revision);
+      await s.setGeminiApiKey('sk-test-new'); // lands under the re-read
+      store.hold!.complete();
+      store.hold = null;
+      await arm;
+      expect(s.isAnalysisBlocked, isFalse);
+      expect(store.written,
+          isNot(contains('flutter.settings.analysis_blocked_kind')),
+          reason: 'the other engine could have read that pause meanwhile');
+    });
+
+    test('an edit counts on from the revision on disk as well as its own',
+        () async {
+      final (a, prefs, keys) = await freshSettings();
+      final b = await AppSettings.load(prefs: prefs, keyStore: keys);
+      await a.setModel('gemini-a');
+      await b.setModel('gemini-b');
+      expect(prefs.getInt('settings.credential_revision'), 2);
+      expect((a.credentialRevision, b.credentialRevision), (1, 2));
+    });
+
     test('clearAnalysisBlock lifts it, on disk too', () async {
       final (s, prefs, keys) = await freshSettings();
       await s.blockAutomaticAnalysis('regionBlocked');
@@ -2452,6 +2524,34 @@ class _GatedStore extends InMemorySharedPreferencesStore {
       if (!gated.isCompleted) gated.complete();
       await g.future;
     }
+    return super.setValue(valueType, key, value);
+  }
+}
+
+/// The in-memory preferences store whose reads can answer late, as the
+/// platform's do: the snapshot is taken when the read is asked for, and
+/// while [hold] is set the reply waits for it, after whatever this engine
+/// wrote meanwhile.
+class _HeldReadStore extends InMemorySharedPreferencesStore {
+  _HeldReadStore() : super.empty();
+  Completer<void>? hold;
+
+  /// Every key written, in order.
+  final List<String> written = [];
+
+  /// What the store holds now, never held back.
+  Future<Map<String, Object>> peek() => super.getAll();
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    final snapshot = await super.getAll();
+    await hold?.future;
+    return snapshot;
+  }
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) {
+    written.add(key);
     return super.setValue(valueType, key, value);
   }
 }

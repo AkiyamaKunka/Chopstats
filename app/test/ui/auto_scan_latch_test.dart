@@ -263,6 +263,33 @@ void main() {
       expect(fg.canAutoAnalyze, isTrue);
       expect((await otherIsolate(keys)).canAutoAnalyze, isTrue);
     });
+
+    // Hunt r4prefs-2 (2026-12-13): the run keeps the key it loaded, but
+    // its refresh before each photo re-read the revision from disk. A key
+    // saved in the open app between two photos of one run: the next photo
+    // went out with the old key under the new revision, and its refusal
+    // parked the new key for 24 h.
+    test('B4: a key saved between two photos of a background run is not '
+        'parked by the old key\'s refusal', () async {
+      final (fg, keys) = await foreground();
+      final bg = await otherIsolate(keys);
+      await fg.setGeminiApiKey('new-working-key');
+      String? sentWith;
+      final out = await PhotoPipeline(
+              dao: FakeDao(),
+              analyzer: FakeAnalyzer()
+                ..nextPhotoOutcome = rejected
+                ..onAnalyze = () async => sentWith = bg.activeApiKey,
+              latch: autoScanLatchFor(bg, rereadProfile: true))
+          .process(_auto(2));
+      expect(sentWith, 'old', reason: 'the run sends with the key it loaded');
+      expect(out.retryable, isTrue, reason: 'released for a later run');
+      expect(bg.isAnalysisBlocked, isFalse);
+      await fg.reloadAnalysisBlock(); // the open app's next resume
+      expect(fg.canAutoAnalyze, isTrue);
+      expect((await otherIsolate(keys)).canAutoAnalyze, isTrue,
+          reason: 'the next background run scans with the new key');
+    });
   });
 
   // An empty balance (DeepSeek/OpenRouter 402, OpenAI insufficient_quota,

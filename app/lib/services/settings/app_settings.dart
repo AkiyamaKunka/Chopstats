@@ -9,6 +9,7 @@
 library;
 
 import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:math' show max;
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/foundation.dart';
@@ -520,6 +521,7 @@ class AppSettings extends ChangeNotifier {
   DateTime? _analysisBlockedUntil;
   String? _analysisBlockedKind;
   bool _mealLogged = false;
+  int _credentialRevision = 0;
 
   /// [readOnlyKeys]: this engine only reads the key store (the background
   /// engine), so the app engine is the one engine that moves an upload key
@@ -532,6 +534,11 @@ class AppSettings extends ChangeNotifier {
     final p = prefs ?? await SharedPreferences.getInstance();
     final k = keyStore ?? platformKeyStore();
     final s = AppSettings._(p, k);
+    // The revision of the credentials read below ([credentialRevision]),
+    // read before them: an edit bumps it after it writes its key, so this
+    // engine's revision is never newer than its credentials (a refusal is
+    // then dropped, never one of a replaced key kept).
+    s._credentialRevision = p.getInt(_kCredentialRevision) ?? 0;
     // No preferences at all, before this load writes any: an install's
     // first launch. AppSettings.load is the app engine's first step; the
     // background engine records its run before it loads, and runs only
@@ -2069,27 +2076,45 @@ class AppSettings extends ChangeNotifier {
   DateTime? get analysisBlockedUntil =>
       isAnalysisBlocked ? _analysisBlockedUntil : null;
 
-  /// Bumped by every credential/provider/model/server edit and PERSISTED,
-  /// so the background engine (another isolate, its own preferences
-  /// cache) sees the foreground's edits. Read BEFORE an analysis and handed
-  /// to [blockAutomaticAnalysis], so a refusal of the key the user has
-  /// just replaced does not park the new one. A plain counter — nothing
-  /// derived from a key is ever stored.
-  int get credentialRevision => _prefs.getInt(_kCredentialRevision) ?? 0;
+  /// The revision of the credentials this engine holds in memory: read at
+  /// [load] with them, and moved by this engine's own edits. Every
+  /// credential/provider/model/server edit bumps it and PERSISTS it, so
+  /// the background engine (another isolate, its own preferences cache)
+  /// sees the foreground's edits. Read BEFORE an analysis and handed to
+  /// [blockAutomaticAnalysis], so a refusal of the key the user has just
+  /// replaced does not park the new one. A plain counter — nothing derived
+  /// from a key is ever stored.
+  ///
+  /// Not re-read from disk (hunt r4prefs-2, 2026-12-13): the background
+  /// run keeps the key it loaded, and its refresh before each photo
+  /// reloads the store; read from there, a key saved in the open app
+  /// during the run gave the old key's refusal the new revision, and that
+  /// refusal parked the new key for 24 h.
+  int get credentialRevision => _credentialRevision;
+
+  /// The newest revision this engine knows of: the one on disk (an edit in
+  /// the other engine) or its own last edit, whichever is later. A reload
+  /// whose reply was already on its way when an edit wrote puts the older
+  /// value back over this engine's cache (the hazard UsualChoices and
+  /// AssistDailyBudget document), and a revision counted from there was
+  /// written twice, by two different edits (hunt r4prefs-2).
+  int get _newestCredentialRevision =>
+      max(_prefs.getInt(_kCredentialRevision) ?? 0, _credentialRevision);
 
   /// Arm the latch for [kind] ('rejectedKey' | 'regionBlocked' |
   /// 'billing' | 'profileTooLong'; anything else is ignored), for that
   /// kind's TTL. [revision] stale = dropped: compared against the
-  /// revision ON DISK, before and after the write, because the edit that
-  /// made it stale may have happened in the other isolate. [now] is a
-  /// test seam.
+  /// revision ON DISK (or this engine's own later edit,
+  /// [_newestCredentialRevision]), before and after the write, because the
+  /// edit that made it stale may have happened in the other isolate. [now]
+  /// is a test seam.
   Future<void> blockAutomaticAnalysis(String kind,
       {int? revision, DateTime? now}) async {
     final ttl = _analysisBlockTtl(kind);
     if (ttl == null) return;
     if (revision != null) {
       await _prefs.reload();
-      if (revision != credentialRevision) return;
+      if (revision != _newestCredentialRevision) return;
     }
     final until = (now ?? DateTime.now()).add(ttl);
     _analysisBlockedUntil = until;
@@ -2105,7 +2130,7 @@ class AppSettings extends ChangeNotifier {
       // already removed the keys — or will find these and remove them; one
       // that removed them BEFORE the writes is caught here.
       await _prefs.reload();
-      if (revision != credentialRevision) {
+      if (revision != _newestCredentialRevision) {
         await _removeAnalysisBlock();
         return;
       }
@@ -2242,7 +2267,9 @@ class AppSettings extends ChangeNotifier {
   /// the removal is unconditional: the background engine may have armed
   /// the pause on disk without this isolate's copy knowing.
   Future<void> _credentialsEdited() async {
-    await _prefs.setInt(_kCredentialRevision, credentialRevision + 1);
+    final next = _newestCredentialRevision + 1;
+    _credentialRevision = next;
+    await _prefs.setInt(_kCredentialRevision, next);
     await _removeAnalysisBlock();
   }
 }
