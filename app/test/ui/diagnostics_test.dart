@@ -3,6 +3,7 @@
 // these tests prove each class lands in the right stage with an
 // actionable fix — the page exists because a refused backend spent an
 // hour looking like "the API is broken" (2026-07-31).
+import 'dart:io' show HandshakeException, OSError;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -235,6 +236,31 @@ void main() {
       expect(results, hasLength(6));
     });
   }
+
+  // Review of the settings lane: the probe goes through the https-only
+  // client for a provider's own address too, and that client names a
+  // certificate that fails verification. For OpenAI, with the phone's date
+  // wrong, the detail read "Your server's https certificate … Check the
+  // server's https setup": the user has no server. It names the host.
+  test('a provider\'s certificate failure is not called the server\'s',
+      () async {
+    final results = await _diag(
+      settings: FakeSettings()
+        ..provider = 'openai'
+        ..apiKey = 'k',
+      client: MockClient((_) async => throw const HandshakeException(
+          'Handshake error in client',
+          OSError('\n\tCERTIFICATE_VERIFY_FAILED: certificate is not yet '
+              'valid(handshake.cc:393)'))),
+    ).run().toList();
+    final endpoint = results.last;
+    expect(endpoint.stage, 'Endpoint reachability');
+    expect(endpoint.status, DiagStatus.fail);
+    expect(endpoint.detail, contains('api.openai.com'));
+    expect(endpoint.detail, contains('certificate is not yet valid'));
+    expect(endpoint.detail!.toLowerCase(), isNot(contains('your server')));
+    expect(endpoint.detail!.toLowerCase(), isNot(contains("server's")));
+  });
 
   test('a passing key probe tells the store the credentials work — the '
       'automatic-scan pause lifts without a key edit', () async {

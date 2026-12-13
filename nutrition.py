@@ -392,35 +392,6 @@ def format_macro_report(analysis_result, targets, mode) -> str:
     return "\n".join(lines)
 
 
-def report_line(analysis_result, targets, mode) -> str:
-    """One compact, HTML-safe summary line for the daily report."""
-    analysis_result = analysis_result if isinstance(analysis_result, dict) else {}
-    mode = _normalize_mode(mode)
-    label = MODE_SPECS[mode]["label"]
-    macros = analysis_result.get("macros") or {}
-    cal = analysis_result.get("calories") or {}
-
-    def grams(name):
-        m = macros.get(name) if isinstance(macros.get(name), dict) else {}
-        return int(round(safe_number((m or {}).get("consumed_g"))))
-
-    tail = ""
-    for name in ("protein", "carbs", "fat"):
-        m = macros.get(name) if isinstance(macros.get(name), dict) else {}
-        if (m or {}).get("status") in ("short", "over"):
-            tail = " — {} {}".format(name, m["status"])
-            break
-
-    return "🥗 {}: {}g P · {}g C · {}g F ({:,} kcal){}".format(
-        label,
-        grams("protein"),
-        grams("carbs"),
-        grams("fat"),
-        int(round(safe_number(cal.get("consumed")))),
-        tail,
-    )
-
-
 # The (?<![\w.]) lookbehind stops the number from starting mid-token, so
 # scientific notation like "1e72" can't have its exponent read as 72 kg.
 # The (?![a-z]) lookahead stops the unit from matching mid-token, so the

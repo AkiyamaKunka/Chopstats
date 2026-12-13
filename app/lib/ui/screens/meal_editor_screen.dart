@@ -378,6 +378,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// ([_revealNote]).
   final FocusNode _noteFocus = FocusNode(debugLabel: 'mealNote');
 
+  /// Calories' focus: where Next on the description goes (the date pill,
+  /// next in reading order, would put the keyboard away).
+  final FocusNode _calFocus = FocusNode(debugLabel: 'editorCalories');
+
   /// The note's checks and consent question are open: the cards' meals
   /// signal is caught up when they end ([_refreshBasis]).
   bool _noteAsking = false;
@@ -1208,6 +1212,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       c.dispose();
     }
     _noteFocus.dispose();
+    _calFocus.dispose();
     WidgetsBinding.instance.removeObserver(this);
     for (final row in _itemCtrls) {
       row.dispose();
@@ -3199,6 +3204,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         body: _withLiveLine(ListView(
           key: _listBox,
           controller: _scroll,
+          // The decimal pad has no Return key: a drag of the form puts the
+          // keyboard away.
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           // Room for the first field's floated label at large text: it was
           // clipped under the app bar at AX5. At the end, Save's clearance
           // over the system's bottom inset: Save floats above the 3-button
@@ -3253,11 +3261,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               textCapitalization: TextCapitalization.sentences,
               // Wraps at every text size instead of cutting off ('Pan-fried
               // du' at AX5; an AI description runs past one line at the
-              // default size too). Still one paragraph with a Done key: the
+              // default size too). Still one paragraph with a Next key: the
               // text keyboard, no newline. A short one stays one line high.
               maxLines: null,
               keyboardType: TextInputType.text,
-              textInputAction: TextInputAction.done,
+              // A blank new meal starts here, keyboard up; Next goes on to
+              // Calories.
+              autofocus: widget.isNew && widget.initialAnalysis == null,
+              textInputAction: TextInputAction.next,
+              onEditingComplete: _calFocus.requestFocus,
               inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
               decoration: InputDecoration(
                 labelText: context.l10n.editorDescriptionLabel,
@@ -3298,6 +3310,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             // until tapped (a filled meal floats the label at 0.75x and fits).
             _NumberField(
               fieldKey: const Key('editorCalories'),
+              focusNode: _calFocus,
               controller: _cal,
               readOnly: locked,
               scrollPadding: reveal,
@@ -3524,9 +3537,14 @@ class _NumberField extends StatefulWidget {
     this.readOnly = false,
     this.onChanged,
     this.onFocusChange,
+    this.focusNode,
   });
 
   final Key fieldKey;
+
+  /// The field's focus, when the form moves it here (Next on the
+  /// description goes to Calories); null: a node of its own.
+  final FocusNode? focusNode;
   final TextEditingController controller;
   final String label;
 
@@ -3560,7 +3578,10 @@ class _NumberField extends StatefulWidget {
 }
 
 class _NumberFieldState extends State<_NumberField> {
-  final FocusNode _focus = FocusNode();
+  /// The node made here when the form hands none in: this field's to
+  /// dispose.
+  FocusNode? _ownFocus;
+  late final FocusNode _focus = widget.focusNode ?? (_ownFocus = FocusNode());
   bool _focused = false;
 
   @override
@@ -3571,9 +3592,16 @@ class _NumberFieldState extends State<_NumberField> {
 
   @override
   void dispose() {
-    _focus
-      ..removeListener(_watchFocus)
-      ..dispose();
+    _focus.removeListener(_watchFocus);
+    // The form's node outlives the field. A field made again (the error
+    // card or another card going in above it) takes the node over still
+    // focused, with no keyboard and no caret. So the field gives the focus
+    // up as it goes, as a node of its own does (FocusAttachment.detach):
+    // back to the field focused before it, or to none.
+    if (_ownFocus == null && _focus.hasPrimaryFocus) {
+      _focus.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+    }
+    _ownFocus?.dispose();
     super.dispose();
   }
 
@@ -4145,8 +4173,16 @@ class _NoteChangesCard extends StatelessWidget {
               // on one line in Chinese ('…130 千' / '卡' on a Pro Max).
               unitText(l, l.mealNoteYourNote(step.note),
                   key: const Key('mealNoteYourNote')),
+              // A meal with no description reads as unnamed, as on every
+              // other screen; the step keeps the raw '' (holdsNote).
               if (descBefore != null && descAfter != null)
-                unitText(l, l.mealNoteDescChange(descBefore, descAfter),
+                unitText(
+                    l,
+                    l.mealNoteDescChange(
+                        descBefore.trim().isEmpty
+                            ? l.nlUnnamedMeal
+                            : descBefore,
+                        descAfter),
                     key: const Key('mealNoteDescChange')),
               unitText(
                   l,

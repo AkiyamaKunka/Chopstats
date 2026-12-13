@@ -443,6 +443,19 @@ class _ItemLines extends StatelessWidget {
       if (item.fatG != null)
         '${l.macroFatShort} ${formatOneDecimal(item.fatG!)} g',
     ].join(' · ');
+    // The one-letter labels are for the eye: a screen reader hears each
+    // macro's full name ('Protein 25 g'), as Today's macro trio reads.
+    // Read aloud, 'P 25 g' named nothing, and in Chinese 蛋 alone is 'egg'
+    // and 碳 'carbon' (C31).
+    final spoken = [
+      ?kcal,
+      if (item.proteinG != null)
+        '${l.macroProtein} ${formatOneDecimal(item.proteinG!)} g',
+      if (item.carbsG != null)
+        '${l.macroCarbs} ${formatOneDecimal(item.carbsG!)} g',
+      if (item.fatG != null)
+        '${l.macroFat} ${formatOneDecimal(item.fatG!)} g',
+    ].join(' · ');
     final detail = [
       if (item.option.isNotEmpty) item.option,
       if (item.serving.isNotEmpty) item.serving,
@@ -451,6 +464,8 @@ class _ItemLines extends StatelessWidget {
         ? ''
         : ' × ${item.qty == item.qty.roundToDouble() ? item.qty.round() : item.qty}';
     final sizes = showSizes ? assistSizesText(l, item) : null;
+    final line =
+        unitText(l, '$numbers$qty', style: theme.textTheme.bodyMedium);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -458,7 +473,10 @@ class _ItemLines extends StatelessWidget {
           Text(item.menuItem, style: theme.textTheme.titleSmall),
         if (detail.isNotEmpty) Text(detail, style: muted),
         if (numbers.isNotEmpty)
-          unitText(l, '$numbers$qty', style: theme.textTheme.bodyMedium),
+          spoken == numbers
+              ? line
+              : Semantics(
+                  label: '$spoken$qty', excludeSemantics: true, child: line),
         if (sizes != null)
           unitText(l, sizes, key: const Key('assistSizes'), style: muted),
       ],
