@@ -9,6 +9,7 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
@@ -112,6 +113,93 @@ void _expectSaid(WidgetTester tester, String sentence, String log,
   expect(log, isNot(contains('Chicken soup')),
       reason: 'no typed text in the log: $log');
   expect(log, isNot(contains('UPDATE')), reason: 'nor the statement: $log');
+}
+
+/// A meal of eight foods: on a phone the form runs well past the screen.
+Meal _longMeal() => meal(analysis: {
+      'is_food': true,
+      'meal_description': 'Chicken salad',
+      'total_calories': 400,
+      'total_protein_g': 48,
+      'total_carbs_g': 8,
+      'total_fat_g': 24,
+      'food_items': [
+        for (var i = 1; i <= 8; i++)
+          {
+            'name': 'Side dish $i',
+            'estimated_calories': 50,
+            'protein_g': 6,
+            'carbs_g': 1,
+            'fat_g': 3,
+          },
+      ],
+    });
+
+/// A 6.1-inch iPhone's screen.
+const _phone = Size(390, 844);
+
+void _usePhone(WidgetTester tester) {
+  tester.view.physicalSize = _phone;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+/// The form's scroll position.
+ScrollPosition _form(WidgetTester tester) =>
+    tester.widget<ListView>(find.byType(ListView).first).controller!.position;
+
+/// What each live region on screen says, its own label and those of the
+/// nodes inside it: a screen reader reads a live region as it appears.
+List<String> _liveText(WidgetTester tester) {
+  final out = <String>[];
+  void collect(SemanticsNode node, List<String> into) {
+    final label = node.getSemanticsData().label;
+    if (label.isNotEmpty) into.add(label);
+    node.visitChildren((child) {
+      collect(child, into);
+      return true;
+    });
+  }
+
+  bool visit(SemanticsNode node) {
+    if (node.getSemanticsData().flagsCollection.isLiveRegion) {
+      final said = <String>[];
+      collect(node, said);
+      out.add(said.join('\n'));
+    } else {
+      node.visitChildren(visit);
+    }
+    return true;
+  }
+
+  for (final view in tester.binding.renderViews) {
+    final root = view.owner?.semanticsOwner?.rootSemanticsNode;
+    if (root != null) visit(root);
+  }
+  return out;
+}
+
+/// [sentence] was said as a refused Save says its errors: in a snackbar
+/// where the finger is, which a screen reader reads as it appears, and in
+/// the error card, which the form is back at the top to show.
+void _expectShown(WidgetTester tester, String sentence) {
+  expect(
+      find.descendant(
+          of: find.byType(SnackBar), matching: find.text(sentence)),
+      findsOneWidget,
+      reason: 'said where the finger is');
+  expect(_liveText(tester), contains(contains(sentence)),
+      reason: 'a screen reader hears it');
+  expect(_form(tester).pixels, 0, reason: 'the form is back at the top');
+  final card = find.byKey(const Key('editorErrors'));
+  expect(find.descendant(of: card, matching: find.text(sentence)),
+      findsOneWidget);
+  final shown = tester.getRect(card);
+  expect(shown.top,
+      greaterThanOrEqualTo(tester.getRect(find.byType(AppBar)).bottom),
+      reason: 'the card is under the app bar, on screen');
+  expect(shown.bottom, lessThan(_phone.height));
 }
 
 void main() {
@@ -230,6 +318,70 @@ void main() {
                 .onPressed,
             isNotNull,
             reason: 'Delete can be tapped again');
+      });
+    });
+
+    // A failed Save or Delete only filled the error card, the form's
+    // first child: on a scrolled form nothing on screen changed, and a
+    // screen reader heard nothing. They are said now as a refused Save
+    // says its errors.
+    group('[$lang] a failure on a scrolled form', () {
+      /// The long meal open on a phone, the form scrolled to its end.
+      Future<_FailingDao> openScrolled(WidgetTester tester) async {
+        _usePhone(tester);
+        final dao = _FailingDao()..seed(_longMeal());
+        await tester.pumpWidget(_host(
+            MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
+            lang));
+        await tester.pumpAndSettle();
+        final form = _form(tester);
+        expect(form.maxScrollExtent, greaterThan(300),
+            reason: 'the form is longer than the screen');
+        form.jumpTo(form.maxScrollExtent);
+        await tester.pumpAndSettle();
+        return dao;
+      }
+
+      testWidgets('a save that fails', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final dao = await openScrolled(tester);
+        dao.failWrites = true;
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        _expectShown(tester, save);
+        expect(dao.fieldUpdates, isEmpty);
+        semantics.dispose();
+      });
+
+      testWidgets('a meal changed meanwhile that cannot be read again',
+          (tester) async {
+        final semantics = tester.ensureSemantics();
+        final dao = await openScrolled(tester);
+        final snap = (await dao.mealSnapshot(1))!;
+        await dao.applyAssist(1,
+            expectedRaw: snap.rawAnalysis,
+            analysis: {...snap.meal.analysis, 'total_calories': 610});
+        dao.failReads = true;
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('editorSaveConflictOk')));
+        await tester.pumpAndSettle();
+        _expectShown(tester, save);
+        expect(dao.fieldUpdates, isEmpty);
+        semantics.dispose();
+      });
+
+      testWidgets('a delete that fails', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final dao = await openScrolled(tester);
+        dao.failWrites = true;
+        await tester.tap(find.byKey(const Key('deleteMealButton')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirmDeleteMeal')));
+        await tester.pumpAndSettle();
+        _expectShown(tester, delete);
+        expect(dao.meals, hasLength(1));
+        semantics.dispose();
       });
     });
   }

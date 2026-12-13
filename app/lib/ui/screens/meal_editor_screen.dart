@@ -1367,10 +1367,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       // release builds.
       debugPrint('Meal editor: save failed (${e.runtimeType})');
       if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _errors = [context.l10n.editorSaveFailed];
-      });
+      setState(() => _saving = false);
+      await _sayErrors([context.l10n.editorSaveFailed]);
     }
   }
 
@@ -1380,11 +1378,20 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// names is on screen. Call after [_harvest].
   Future<void> _showErrors(List<String> errors) async {
     setState(() {
-      _errors = errors;
       for (final it in _draft.items) {
         if (it.hasMacroError) _openRows.add(it);
       }
     });
+    await _sayErrors(errors);
+  }
+
+  /// [errors] in the error card, said as [_showErrors] says the form's:
+  /// a snackbar where the finger is, which a screen reader reads as it
+  /// appears (a live region), and a scroll to the top, where the card is.
+  /// A Save or a Delete that fails says its sentence here too: in the card
+  /// alone it went unseen on a scrolled form, and unheard. No row opens.
+  Future<void> _sayErrors(List<String> errors) async {
+    setState(() => _errors = errors);
     // The error card is the FIRST list child while Save is a pinned FAB:
     // on a scrolled form the rejection would be invisible and Save would
     // look like a dead button. Say it where the finger is, then scroll.
@@ -1455,7 +1462,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       debugPrint('Meal editor: reading the meal again failed '
           '(${e.runtimeType})');
       if (!mounted) return;
-      setState(() => _errors = [context.l10n.editorSaveFailed]);
+      await _sayErrors([context.l10n.editorSaveFailed]);
       return;
     }
     if (!mounted) return;
@@ -2817,10 +2824,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       // As a failed save says it ([_save]); the log gets the type only.
       debugPrint('Meal editor: delete failed (${e.runtimeType})');
       if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _errors = [context.l10n.editorDeleteFailed];
-      });
+      setState(() => _saving = false);
+      await _sayErrors([context.l10n.editorDeleteFailed]);
     }
   }
 
