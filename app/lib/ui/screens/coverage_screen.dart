@@ -231,9 +231,11 @@ class _CoverageScreenState extends State<CoverageScreen> {
             // tombstone is already gone. Cap the damage at one row. A
             // rejected key is permanent for a deliberate photo, yet refuses
             // photos 2..N just the same: stop there too rather than upload
-            // every one of them for the same verdict.
+            // every one of them for the same verdict. So is a dietary
+            // profile too long for the own server (r171 C22).
             if (outcome.retryable ||
-                outcome.errorKind == AnalysisErrorKind.rejectedKey) {
+                outcome.errorKind == AnalysisErrorKind.rejectedKey ||
+                outcome.errorKind == AnalysisErrorKind.profileTooLong) {
               stopOutcome = outcome;
               stopped = true;
               if (mounted) setState(() => _progressDone = attempted);
