@@ -318,6 +318,7 @@ AutoScanLatch autoScanLatchFor(AppSettings settings) => AutoScanLatch(
         'rejectedKey' => AnalysisErrorKind.rejectedKey,
         'regionBlocked' => AnalysisErrorKind.regionBlocked,
         'billing' => AnalysisErrorKind.billing,
+        'profileTooLong' => AnalysisErrorKind.profileTooLong,
         _ => null,
       },
       revision: () => settings.credentialRevision,
