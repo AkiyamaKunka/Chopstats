@@ -10,6 +10,7 @@
 /// - Empty states scroll at the largest text size; pickers clamp text (A6).
 library;
 
+import 'dart:ui' as ui;
 import 'dart:ui' show Tristate;
 
 import 'package:calorie_tracker/ui/theme/app_theme.dart';
@@ -300,6 +301,202 @@ void main() {
             ]));
         handle.dispose();
       });
+    });
+  });
+
+  // Body's history sat in one GroupedSection: every reload and tab tap
+  // built and laid out a row per day logged, hundreds after a year, for
+  // the three on screen (C1). The sliver form builds the rows as they
+  // near the screen, and must draw and read as the Column did.
+  group('SliverGroupedSection (C1)', () {
+    // A Body history row: a swipe to delete, a Delete action, a button.
+    Widget row(int i) => Dismissible(
+          key: ValueKey('dismiss$i'),
+          direction: DismissDirection.endToStart,
+          background: const ColoredBox(color: Color(0xFFD70015)),
+          confirmDismiss: (_) async => false,
+          child: Semantics(
+            customSemanticsActions: {
+              const CustomSemanticsAction(label: 'Delete'): () {},
+            },
+            child: GroupedRow.custom(
+              key: Key('row$i'),
+              onTap: () {},
+              child: Text('Day $i'),
+            ),
+          ),
+        );
+
+    Widget page({required bool sliver, int count = 4}) => Scaffold(
+          body: RepaintBoundary(
+            key: const Key('shot'),
+            child: CustomScrollView(slivers: [
+              if (sliver)
+                SliverGroupedSection(
+                  header: 'History',
+                  footer: 'Swipe a day to delete it.',
+                  separatorInset: 16,
+                  itemCount: count,
+                  itemBuilder: (_, i) => row(i),
+                )
+              else
+                SliverToBoxAdapter(
+                  child: GroupedSection(
+                    header: 'History',
+                    footer: 'Swipe a day to delete it.',
+                    separatorInset: 16,
+                    children: [for (var i = 0; i < count; i++) row(i)],
+                  ),
+                ),
+            ]),
+          ),
+        );
+
+    Future<Uint8List> shot(WidgetTester tester) async {
+      final boundary = tester
+          .renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
+      return (await tester.runAsync(() async {
+        final image =
+            await boundary.toImage(pixelRatio: tester.view.devicePixelRatio);
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        image.dispose();
+        return data!.buffer.asUint8List();
+      }))!;
+    }
+
+    int differing(Uint8List a, Uint8List b) {
+      expect(a.length, b.length);
+      var n = 0;
+      for (var i = 0; i < a.length; i += 4) {
+        if (a[i] != b[i] ||
+            a[i + 1] != b[i + 1] ||
+            a[i + 2] != b[i + 2] ||
+            a[i + 3] != b[i + 3]) {
+          n++;
+        }
+      }
+      return n;
+    }
+
+    // What the page looks like after [act], with the Column and with the
+    // sliver: the same pixels, on an iPhone's 3x screen.
+    Future<void> samePixels(WidgetTester tester, String what,
+        Future<TestGesture?> Function() act, Brightness brightness) async {
+      final shots = <Uint8List>[];
+      for (final sliver in [false, true]) {
+        await pumpApp(tester, page(sliver: sliver),
+            devicePixelRatio: 3, brightness: brightness);
+        final gesture = await act();
+        shots.add(await shot(tester));
+        await gesture?.up();
+        await tester.pumpAndSettle();
+      }
+      expect(differing(shots[0], shots[1]), 0, reason: what);
+    }
+
+    Future<TestGesture> swipe(WidgetTester tester, String key) async {
+      final g = await tester.startGesture(
+          tester.getCenter(find.byKey(Key(key))));
+      await g.moveBy(const Offset(-20, 0));
+      await tester.pump();
+      await g.moveBy(const Offset(-100, 0));
+      await tester.pump();
+      return g;
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets('draws what GroupedSection draws: at rest, mid-swipe on '
+          'the first, a middle and the last row, a row held down '
+          '($brightness)', (tester) async {
+        await samePixels(tester, 'at rest', () async => null, brightness);
+        for (final key in ['row0', 'row2', 'row3']) {
+          await samePixels(
+              tester, 'swiping $key', () => swipe(tester, key), brightness);
+        }
+        await samePixels(tester, 'row1 held down', () async {
+          final g = await tester
+              .startGesture(tester.getCenter(find.byKey(const Key('row1'))));
+          await tester.pump(const Duration(milliseconds: 200));
+          return g;
+        }, brightness);
+      });
+    }
+
+    testWidgets('builds only the rows near the screen; the last is reached '
+        'by scrolling', (tester) async {
+      final built = <int>{};
+      await pumpApp(
+          tester,
+          Scaffold(
+            body: CustomScrollView(slivers: [
+              SliverGroupedSection(
+                header: 'History',
+                itemCount: 1000,
+                itemBuilder: (_, i) {
+                  built.add(i);
+                  return row(i);
+                },
+              ),
+            ]),
+          ));
+      expect(built.length, lessThan(40), reason: 'built: ${built.length}');
+      await tester.scrollUntilVisible(find.byKey(const Key('row999')), 3000);
+      expect(find.byKey(const Key('row999')), findsOneWidget);
+      expect(find.byKey(const Key('row0')), findsNothing,
+          reason: 'off screen rows are let go');
+    });
+
+    testWidgets('reads as GroupedSection reads: the header, each row with '
+        'its Delete action, the footer', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(tester, page(sliver: true, count: 2));
+      expect(
+          spokenLabels(tester),
+          containsAllInOrder(
+              ['History', 'Day 0', 'Day 1', 'Swipe a day to delete it.']));
+      final header = tester.getSemantics(find.text('History'));
+      expect(header.getSemanticsData().flagsCollection.isHeader, isTrue);
+      expect(header.getSemanticsData().label, 'History');
+      for (final i in [0, 1]) {
+        final data =
+            tester.getSemantics(find.byKey(Key('row$i'))).getSemanticsData();
+        expect(data.label, 'Day $i');
+        expect(data.hasAction(SemanticsAction.tap), isTrue);
+        expect(data.customSemanticsActionIds, hasLength(1));
+      }
+      handle.dispose();
+    });
+
+    testWidgets('with findItemIndex a row keeps its state when a row before '
+        'it goes, as a keyed Column', (tester) async {
+      var ids = [for (var i = 0; i < 5; i++) 'd$i'];
+      final states = <String, State>{};
+      late StateSetter setPage;
+      await pumpApp(
+          tester,
+          Scaffold(
+            body: StatefulBuilder(builder: (context, setState) {
+              setPage = setState;
+              return CustomScrollView(slivers: [
+                SliverGroupedSection(
+                  itemCount: ids.length,
+                  itemBuilder: (_, i) => _StateProbe(
+                      key: ValueKey(ids[i]), id: ids[i], states: states),
+                  findItemIndex: (key) {
+                    final i = key is ValueKey<String> ? ids.indexOf(key.value) : -1;
+                    return i < 0 ? null : i;
+                  },
+                ),
+              ]);
+            }),
+          ));
+      final before = Map.of(states);
+      setPage(() => ids = ids.sublist(1));
+      await tester.pumpAndSettle();
+      for (final id in ids) {
+        expect(states[id], same(before[id]), reason: id);
+      }
+      expect(find.text('d0'), findsNothing);
     });
   });
 
@@ -893,4 +1090,23 @@ void main() {
           closeTo(1.2, 1e-9));
     });
   });
+}
+
+/// A stateful row that records its State, to see it kept or rebuilt.
+class _StateProbe extends StatefulWidget {
+  const _StateProbe(
+      {super.key, required this.id, required this.states});
+  final String id;
+  final Map<String, State> states;
+
+  @override
+  State<_StateProbe> createState() => _StateProbeState();
+}
+
+class _StateProbeState extends State<_StateProbe> {
+  @override
+  Widget build(BuildContext context) {
+    widget.states[widget.id] = this;
+    return SizedBox(height: 44, child: Text(widget.id));
+  }
 }

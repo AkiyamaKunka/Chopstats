@@ -300,7 +300,7 @@ class BodyScreenState extends State<BodyScreen> {
               message: l.bodyEmptyHint,
             ),
           )
-        else
+        else ...[
           SliverList.list(children: [
             if (_weights.isNotEmpty)
               _WeightCard(weights: _weights, imperial: imperial, now: now),
@@ -311,23 +311,41 @@ class BodyScreenState extends State<BodyScreen> {
                 now: now,
                 top: _weights.isNotEmpty ? AppSpace.cardGap : 0,
               ),
-            GroupedSection(
-              header: l.bodyHistoryHeader,
-              separatorInset: AppSpace.separatorInset,
-              children: [
-                for (final date in _dates) _historyRow(context, date, imperial),
-              ],
-            ),
-            const SizedBox(height: AppSpace.fabClearance),
           ]),
+          // A row per day logged, all time: built as they near the screen.
+          // In one Column every reload and tab tap built and laid out them
+          // all — 730 after two years of daily weigh-ins, for the three on
+          // screen (C1).
+          SliverGroupedSection(
+            header: l.bodyHistoryHeader,
+            separatorInset: AppSpace.separatorInset,
+            itemCount: _dates.length,
+            itemBuilder: (context, i) =>
+                _historyRow(context, _dates[i], imperial),
+            findItemIndex: (key) {
+              final i = key is ValueKey<String> &&
+                      key.value.startsWith(_dismissKey)
+                  ? _dates.indexOf(key.value.substring(_dismissKey.length))
+                  : -1;
+              return i < 0 ? null : i;
+            },
+            semanticIndexOffset: (_weights.isNotEmpty ? 1 : 0) +
+                (_measurements.isNotEmpty ? 1 : 0),
+          ),
+          const SliverToBoxAdapter(
+              child: SizedBox(height: AppSpace.fabClearance)),
+        ],
       ]),
     );
   }
 
+  /// A history row's key: [_dismissKey] and its date.
+  static const _dismissKey = 'dismiss';
+
   Widget _historyRow(BuildContext context, String date, bool imperial) {
     final l = context.l10n;
     return Dismissible(
-      key: ValueKey('dismiss$date'),
+      key: ValueKey('$_dismissKey$date'),
       direction: DismissDirection.endToStart,
       // Swipe-to-delete (Apple's per-item idiom). The red is the danger
       // FILL under a white glyph (5.38:1 light, 3.41:1 dark); the old

@@ -4,6 +4,7 @@
 // eat data), validation on the SHARED weight bounds, and delete confirm.
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -525,15 +526,50 @@ void main() {
     expect(after.shouldRepaint(before), isTrue);
   });
 
-  testWidgets('a year of weigh-ins: one row per date, newest first, and an '
-      'older day edits and deletes only itself (P2)', (tester) async {
+  /// Every history row's date, top to bottom: the page scrolled through
+  /// (the rows are built as they near the screen), then back to the top.
+  Future<List<String>> allRowDates(WidgetTester tester) async {
+    final position =
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    final seen = <String>[];
+    Future<void> collect() async {
+      await tester.pump();
+      // In the list's order: built rows are one run of it.
+      for (final e in find
+          .byWidgetPredicate((w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('bodyDay'))
+          .evaluate()) {
+        final date =
+            (e.widget.key! as ValueKey<String>).value.substring('bodyDay'.length);
+        if (!seen.contains(date)) seen.add(date);
+      }
+    }
+
+    position.jumpTo(0);
+    await collect();
+    while (position.pixels < position.maxScrollExtent) {
+      position.jumpTo(min(position.pixels + position.viewportDimension / 2,
+          position.maxScrollExtent));
+      await collect();
+    }
+    position.jumpTo(0);
+    await tester.pump();
+    return seen;
+  }
+
+  testWidgets('a year of weigh-ins: one row per date, newest first, built as '
+      'they near the screen (C1), and an older day edits and deletes only '
+      'itself (P2)', (tester) async {
     final weights = <String, double>{};
     final measurements = <BodyMeasurements>[];
+    final dates = <String>[];
     for (var i = 0; i < 365; i++) {
       // UTC: a local-time subtraction crosses DST and repeats a date.
       final d = DateTime.utc(2026, 8, 2).subtract(Duration(days: i));
       final iso = '${d.year}-${d.month.toString().padLeft(2, '0')}-'
           '${d.day.toString().padLeft(2, '0')}';
+      dates.add(iso);
       weights[iso] = 80 + (i % 10) / 10;
       if (i % 7 == 0) {
         measurements.add(BodyMeasurements(iso, waistCm: 84 + i % 3, hipCm: 97));
@@ -544,9 +580,12 @@ void main() {
     final rows = find.byWidgetPredicate((w) =>
         w.key is ValueKey<String> &&
         (w.key! as ValueKey<String>).value.startsWith('bodyDay'));
-    expect(rows, findsNWidgets(365));
+    // One Column built all 365 on every reload and tab tap (C1).
+    expect(rows.evaluate().length, lessThan(100),
+        reason: 'only the rows near the screen are built');
     expect(tester.widget(rows.first).key, const Key('bodyDay2026-08-02'));
     expect(tester.widget(rows.at(1)).key, const Key('bodyDay2026-08-01'));
+    expect(await allRowDates(tester), dates);
 
     final row = find.byKey(const Key('bodyDay2026-07-26')); // i = 7
     await tester.ensureVisible(row);
@@ -571,7 +610,8 @@ void main() {
     expect(dao.measurementsByDate.containsKey('2026-07-26'), isFalse);
     expect(dao.weightsByDate, hasLength(364));
     expect(dao.measurementsByDate, hasLength(measurements.length - 1));
-    expect(rows, findsNWidgets(364));
+    expect(await allRowDates(tester),
+        [for (final d in dates) if (d != '2026-07-26') d]);
   });
 
   // Review 1.7.1: the page and its sheet had no failure path. A failed
