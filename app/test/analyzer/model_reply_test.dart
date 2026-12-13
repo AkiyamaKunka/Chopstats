@@ -1,0 +1,373 @@
+// How a model's reply becomes an outcome, for all ten providers (rfa-2,
+// 2026-12-12).
+//
+// A photo reply is an analysis only as a JSON object whose is_food
+// coerces; prose, any other JSON and an uncoercible is_food each fail
+// with a fixed English line, after one request and for good. A photo no
+// decoder could read fails before any request. A text reply is a JSON
+// object, a bare array carried as {'actions': [...]}, or "not JSON". A
+// leftover reply is a JSON object or nothing.
+//
+// core/outcome_kind.dart turns those English lines into localized text by
+// substring, so each line is pinned here word for word, with its kind: a
+// reworded line would show English in the Chinese app, and nothing else
+// would fail. GeminiAnalyzer and _HttpVisionAnalyzer (OpenAI, Anthropic,
+// the user's own server and the six OpenAI-compatible providers) both
+// answer every row.
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
+import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
+import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'server_analyzer_test.dart' show MemoryKeyStore;
+
+typedef _Normalizer = Future<Uint8List?> Function(Uint8List);
+
+const _unreadable = "Couldn't understand the AI response.";
+const _unusable = 'The AI returned an unusable analysis.';
+const _notJpeg =
+    'Could not process this photo (decode failed and it is not a JPEG).';
+const _tooLarge = 'Could not process this photo (decode failed and it is '
+    'too large to send unprocessed).';
+
+/// Photo replies that fail, and the line each fails with.
+const _photoFailures = <String, String>{
+  "Sorry, I can't see any food in this photo.": _unreadable,
+  // Braces around no JSON: the parser's second try fails too.
+  'The plate holds {rice and fish}.': _unreadable,
+  '[1, 2, 3]': _unusable,
+  '"a plate of rice"': _unusable,
+  '42': _unusable,
+  'null': _unusable,
+  '{"total_calories": 500}': _unusable, // no is_food
+  '{"is_food": "maybe", "total_calories": 500}': _unusable,
+  '{"is_food": null}': _unusable,
+};
+
+/// Photo replies that are analyses: is_food is coerced and written back,
+/// every other field stays as the model wrote it.
+const _photoAnalyses = <String, Map<String, Object?>>{
+  '{"is_food": "yes", "total_calories": "lots"}': {
+    'is_food': true,
+    'total_calories': 'lots',
+  },
+  '{"is_food": 0, "reason": "a sock"}': {'is_food': false, 'reason': 'a sock'},
+};
+
+/// Text replies and the JSON each carries; null = "not JSON".
+const _textReplies = <String, Map<String, Object?>?>{
+  '{"intent": "chat", "reply": "hi"}': {'intent': 'chat', 'reply': 'hi'},
+  '[{"intent": "chat"}]': {
+    'actions': [
+      {'intent': 'chat'}
+    ],
+  },
+  '[]': {'actions': []},
+  'Sure, you had a coffee.': null,
+  'Noted: {one coffee}': null,
+  '42': null,
+  'true': null,
+  '"a coffee"': null,
+  'null': null,
+};
+
+/// Leftover replies and the map each gives; null = nothing.
+const _leftoverReplies = <String, Map<String, Object?>?>{
+  '{"same_meal": true, "leftover_fraction": 0.5}': {
+    'same_meal': true,
+    'leftover_fraction': 0.5,
+  },
+  '[{"same_meal": true}]': null,
+  'Half of it is left.': null,
+  '42': null,
+  'null': null,
+};
+
+const _utf8Json = {'content-type': 'application/json; charset=utf-8'};
+
+String _geminiBody(String text) => jsonEncode({
+      'candidates': [
+        {
+          'content': {
+            'parts': [
+              {'text': text}
+            ]
+          }
+        }
+      ]
+    });
+
+String _chatBody(String text) => jsonEncode({
+      'choices': [
+        {
+          'message': {'role': 'assistant', 'content': text}
+        }
+      ]
+    });
+
+String _anthropicBody(String text) => jsonEncode({
+      'content': [
+        {'type': 'text', 'text': text}
+      ]
+    });
+
+/// The user's own server parses the model's reply itself and sends the
+/// payload as JSON (`analysis` for a photo, `result` for a text).
+String _serverBody(String text, {required bool photo}) =>
+    jsonEncode({'ok': true, photo ? 'analysis' : 'result': jsonDecode(text)});
+
+/// Whether the server can carry [text]: prose never reaches the app's
+/// parser from there, and a null payload is no answer at all
+/// (server_analyzer_test covers both).
+bool _serverCarries(String text) {
+  try {
+    return jsonDecode(text) != null;
+  } on FormatException {
+    return false;
+  }
+}
+
+class _Provider {
+  const _Provider(this.provider, this.make, this.body, {this.server = false});
+  final AiProvider provider;
+  final AnalyzerService Function(AppSettings, http.Client, _Normalizer) make;
+
+  /// The HTTP 200 body whose model reply is [text].
+  final String Function(String text, {required bool photo}) body;
+
+  /// The user's own server: replies are JSON, and its leftover path is
+  /// its own.
+  final bool server;
+
+  String get name => provider.name;
+  bool carries(String text) => !server || _serverCarries(text);
+}
+
+OpenAiCompatAnalyzer _compat(OpenAiCompatAnalyzer cfg, AppSettings s,
+        http.Client c, _Normalizer n) =>
+    OpenAiCompatAnalyzer(s,
+        endpoint: cfg.endpoint,
+        label: cfg.label,
+        keyOf: cfg.keyOf,
+        modelOf: cfg.modelOf,
+        supportsJsonMode: cfg.supportsJsonMode,
+        extraBody: cfg.extraBody,
+        extraHeaders: cfg.extraHeaders,
+        notFoundHint: cfg.notFoundHint,
+        client: c,
+        sleep: (_) async {},
+        normalizer: n);
+
+String _chat(String text, {required bool photo}) => _chatBody(text);
+
+final _providers = <_Provider>[
+  _Provider(
+      AiProvider.gemini,
+      (s, c, n) =>
+          GeminiAnalyzer(s, client: c, sleep: (_) async {}, normalizer: n),
+      (text, {required bool photo}) => _geminiBody(text)),
+  _Provider(
+      AiProvider.openai,
+      (s, c, n) =>
+          OpenAiAnalyzer(s, client: c, sleep: (_) async {}, normalizer: n),
+      _chat),
+  _Provider(
+      AiProvider.anthropic,
+      (s, c, n) =>
+          AnthropicAnalyzer(s, client: c, sleep: (_) async {}, normalizer: n),
+      (text, {required bool photo}) => _anthropicBody(text)),
+  _Provider(
+      AiProvider.server,
+      (s, c, n) =>
+          ServerAnalyzer(s, client: c, sleep: (_) async {}, normalizer: n),
+      _serverBody,
+      server: true),
+  _Provider(AiProvider.qwen,
+      (s, c, n) => _compat(createQwenAnalyzer(s, client: c), s, c, n), _chat),
+  _Provider(AiProvider.doubao,
+      (s, c, n) => _compat(createDoubaoAnalyzer(s, client: c), s, c, n), _chat),
+  _Provider(AiProvider.glm,
+      (s, c, n) => _compat(createGlmAnalyzer(s, client: c), s, c, n), _chat),
+  _Provider(
+      AiProvider.deepseek,
+      (s, c, n) => _compat(createDeepseekAnalyzer(s, client: c), s, c, n),
+      _chat),
+  _Provider(AiProvider.xai,
+      (s, c, n) => _compat(createXaiAnalyzer(s, client: c), s, c, n), _chat),
+  _Provider(
+      AiProvider.openrouter,
+      (s, c, n) => _compat(createOpenRouterAnalyzer(s, client: c), s, c, n),
+      _chat),
+];
+
+Future<AppSettings> _settingsFor(AiProvider p) async {
+  SharedPreferences.setMockInitialValues({});
+  final s = await AppSettings.load(
+      prefs: await SharedPreferences.getInstance(),
+      keyStore: MemoryKeyStore());
+  await s.setProvider(p);
+  switch (p) {
+    case AiProvider.gemini:
+      await s.setGeminiApiKey('gk');
+    case AiProvider.openai:
+      await s.setOpenaiApiKey('ok');
+    case AiProvider.anthropic:
+      await s.setAnthropicApiKey('ak');
+    case AiProvider.server:
+      await s.setServerBaseUrl('https://10.0.0.5');
+      await s.setServerApiKey('uk');
+    case AiProvider.qwen:
+      await s.setQwenApiKey('qk');
+    case AiProvider.doubao:
+      await s.setDoubaoApiKey('dk');
+    case AiProvider.glm:
+      await s.setGlmApiKey('zk');
+    case AiProvider.deepseek:
+      await s.setDeepseekApiKey('sk');
+    case AiProvider.xai:
+      await s.setXaiApiKey('xk');
+    case AiProvider.openrouter:
+      await s.setOpenrouterApiKey('rk');
+  }
+  return s;
+}
+
+/// [p]'s analyzer answering every request with HTTP 200 [body], and the
+/// requests it sent.
+Future<(AnalyzerService, List<http.Request>)> _analyzer(_Provider p,
+    {String body = '{}', _Normalizer? normalizer}) async {
+  final s = await _settingsFor(p.provider);
+  final sent = <http.Request>[];
+  final a = p.make(
+      s,
+      MockClient((req) async {
+        sent.add(req);
+        return http.Response(body, 200, headers: _utf8Json);
+      }),
+      normalizer ?? (b) async => b);
+  return (a, sent);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final photo = Uint8List.fromList(List.filled(64, 7));
+
+  test('each English line keeps its localized kind', () {
+    const kinds = {
+      _unreadable: AnalysisErrorKind.badResponse,
+      _unusable: AnalysisErrorKind.badResponse,
+      _notJpeg: AnalysisErrorKind.badPhoto,
+      _tooLarge: AnalysisErrorKind.badPhoto,
+    };
+    kinds.forEach((line, kind) {
+      expect(classifyAnalysisError(line), kind, reason: line);
+    });
+  });
+
+  for (final p in _providers) {
+    group('${p.name}:', () {
+      test('a photo reply that is no analysis fails for good, its line '
+          'word for word', () async {
+        for (final MapEntry(key: reply, value: line)
+            in _photoFailures.entries) {
+          if (!p.carries(reply)) continue;
+          final (a, sent) =
+              await _analyzer(p, body: p.body(reply, photo: true));
+          final out = await a.analyzePhoto(photo);
+          final why = '${p.name} <- $reply';
+          expect(out.error, line, reason: why);
+          expect(classifyAnalysisError(out.error),
+              AnalysisErrorKind.badResponse,
+              reason: why);
+          expect(out.analysis, isNull, reason: why);
+          expect(out.isFood, isFalse, reason: why);
+          expect(out.retryable, isFalse,
+              reason: '$why: the model answered; a retry re-spends for '
+                  'the same answer');
+          expect(sent, hasLength(1), reason: '$why: never retried in place');
+        }
+      });
+
+      test('a photo reply with a coercible is_food is the analysis, '
+          'is_food written back and the rest raw', () async {
+        for (final MapEntry(key: reply, value: analysis)
+            in _photoAnalyses.entries) {
+          final (a, sent) =
+              await _analyzer(p, body: p.body(reply, photo: true));
+          final out = await a.analyzePhoto(photo);
+          final why = '${p.name} <- $reply';
+          expect(out.error, isNull, reason: why);
+          expect(out.analysis, analysis, reason: why);
+          expect(out.isFood, analysis['is_food'], reason: why);
+          expect(out.retryable, isFalse, reason: why);
+          expect(sent, hasLength(1), reason: why);
+        }
+      });
+
+      test('a photo no decoder could read fails before any request',
+          () async {
+        // An iPhone camera photo's head ("ftypheic"): not a JPEG.
+        final heicLike = Uint8List.fromList(
+            [0, 0, 0, 0x24, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]);
+        // JPEG magic, at the 5 MB limit of the unprocessed fallback.
+        final bigJpeg = Uint8List(5 * 1024 * 1024)
+          ..setAll(0, const [0xFF, 0xD8, 0xFF, 0xE0]);
+        final cases = {heicLike: _notJpeg, bigJpeg: _tooLarge};
+        for (final MapEntry(key: bytes, value: line) in cases.entries) {
+          final (a, sent) =
+              await _analyzer(p, normalizer: (_) async => null);
+          final out = await a.analyzePhoto(bytes);
+          final why = '${p.name} <- ${bytes.length} bytes';
+          expect(out.error, line, reason: why);
+          expect(classifyAnalysisError(out.error), AnalysisErrorKind.badPhoto,
+              reason: why);
+          expect(out.analysis, isNull, reason: why);
+          expect(out.retryable, isFalse, reason: why);
+          expect(sent, isEmpty,
+              reason: '$why: never ask a model about bytes it cannot read');
+        }
+      });
+
+      test('a text reply is a JSON object, a bare array as actions, or not '
+          'JSON', () async {
+        for (final MapEntry(key: reply, value: json)
+            in _textReplies.entries) {
+          if (!p.carries(reply)) continue;
+          final (a, sent) =
+              await _analyzer(p, body: p.body(reply, photo: false));
+          expect(a, isA<TextIntentExplainer>());
+          final out =
+              await (a as TextIntentExplainer).textIntentOutcome('p');
+          final why = '${p.name} <- $reply';
+          expect(out.json, json, reason: why);
+          expect(out.notJson, json == null, reason: why);
+          expect(out.error, isNull,
+              reason: '$why: the request went through');
+          expect(sent, hasLength(1), reason: why);
+        }
+      });
+
+      if (!p.server) {
+        test('a leftover reply is a JSON object or nothing', () async {
+          for (final MapEntry(key: reply, value: leftover)
+              in _leftoverReplies.entries) {
+            final (a, sent) =
+                await _analyzer(p, body: p.body(reply, photo: true));
+            final out = await a.leftoverIntent(photo, '{}');
+            final why = '${p.name} <- $reply';
+            expect(out, leftover, reason: why);
+            expect(sent, hasLength(1), reason: why);
+          }
+        });
+      }
+    });
+  }
+}
