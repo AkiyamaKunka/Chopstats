@@ -80,6 +80,7 @@ from utils import (
     build_recent_meals_block,
     compact_leftover_original,
     compact_recent_meals,
+    finite_for_json,
     meal_calorie_mismatch,
     parse_ai_json,
     parse_boolish,
@@ -5329,7 +5330,9 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             empty_reason="the analysis ran but produced no usable result")
         if refused is not None:
             return refused
-        return jsonify({"ok": True, "analysis": analysis,
+        # A model's NaN or 1e400 goes out as null: JSON has no such
+        # number, and the app refused the whole reply (finite_for_json).
+        return jsonify({"ok": True, "analysis": finite_for_json(analysis),
                         "analyzed_by": backend})
 
     @app.route('/api/analyze_leftover', methods=['POST'])
@@ -5389,7 +5392,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             empty_reason="the estimation ran but produced no usable result")
         if refused is not None:
             return refused
-        return jsonify({"ok": True, "leftover": leftover,
+        return jsonify({"ok": True, "leftover": finite_for_json(leftover),
                         "analyzed_by": backend})
 
     @app.route('/api/text_intent', methods=['POST'])
@@ -5426,7 +5429,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             empty_reason="the analysis ran but produced no usable result")
         if refused is not None:
             return refused
-        return jsonify({"ok": True, "result": out["result"],
+        return jsonify({"ok": True, "result": finite_for_json(out["result"]),
                         "analyzed_by": backend})
 
     def _lookup_refused(status, code, retry=None, field=None):

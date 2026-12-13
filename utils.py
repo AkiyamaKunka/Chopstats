@@ -4,6 +4,7 @@ Shared utilities for CalorieTracker.
 
 import json
 import logging
+import math
 import re
 from typing import List, Optional
 
@@ -42,6 +43,29 @@ def parse_ai_json(text: str) -> dict:
             raise
 
         return json.loads(content[start:end + 1])
+
+
+def finite_for_json(value):
+    """[value] (parsed JSON: dicts, lists, scalars) with every float that
+    is not finite replaced by None, at any depth; a copy of each dict and
+    list on the way, nothing else changed.
+
+    json.loads reads a model's NaN, Infinity and -Infinity literals, and
+    turns 1e400 into Infinity. JSON has no such numbers: Flask writes them
+    as bare NaN/Infinity tokens, which a strict reader (the app's
+    jsonDecode) refuses together with the whole reply (2026-12-12). None,
+    not 0: the app reads a missing number as it reads the Infinity its
+    own providers' 1e400 gives (safeNumber's 0, no leftover fraction),
+    where a 0 fraction would say nothing is left. For what the app API
+    sends; the Telegram path stores the raw answer and its readers guard
+    (safe_number)."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: finite_for_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [finite_for_json(item) for item in value]
+    return value
 
 
 def _as_number(value):

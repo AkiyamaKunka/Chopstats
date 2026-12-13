@@ -1092,3 +1092,97 @@ def test_a_request_still_waiting_at_the_limit_gets_the_unchanged_503(
                                "reason": busy, "retry": True}
     assert resp.headers["Retry-After"] == "5"
     assert starts == []
+
+
+# ─── Numbers that JSON cannot carry (2026-12-12) ───────────────────────
+#
+# json.loads reads a model's NaN, Infinity and -Infinity literals, and
+# turns 1e400 into Infinity. Flask wrote them back as bare NaN/Infinity
+# tokens, which are not JSON: the app's jsonDecode refused the whole reply
+# as a captive-portal page ("Error contacting the provider"), and the
+# answer memo handed the same bytes to every resend. Such a number now
+# goes out as null, which the app reads as it reads the Infinity that its
+# own providers' 1e400 gives: no number (safeNumber's 0, no leftover
+# fraction). The Telegram path keeps the raw value (read-time guards).
+
+def _strict_json(resp):
+    """The body as a strict JSON reader (the app's jsonDecode) reads it."""
+    def refuse(token):
+        raise ValueError(f"non-standard JSON token {token!r}")
+    return json.loads(resp.get_data(as_text=True), parse_constant=refuse)
+
+
+def _cli_answering(monkeypatch, reply):
+    """The real analyzer, with a CLI whose model writes [reply]."""
+    monkeypatch.setenv("CLAUDE_ANALYZER_ENABLED", "1")
+    for knob in ("CLAUDE_ANALYZER_DISPATCH", "CLAUDE_API_BUSY_WAIT_SECONDS",
+                 "CLAUDE_API_ANSWER_MEMO_SECONDS"):
+        monkeypatch.delenv(knob, raising=False)
+    monkeypatch.setattr(claude_analyzer.shutil, "which",
+                        lambda *a, **k: "/usr/local/bin/claude")
+    starts = []
+
+    def run(cmd, **kw):
+        starts.append(cmd)
+        return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({
+            "type": "result", "is_error": False, "result": reply}))
+
+    monkeypatch.setattr(claude_analyzer.subprocess, "run", run)
+    return starts
+
+
+@pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity", "1e400"])
+def test_a_photo_number_json_cannot_carry_goes_out_as_null(client, monkeypatch,
+                                                          literal):
+    starts = _cli_answering(monkeypatch, (
+        '{"is_food": true, "meal_description": "Rice", '
+        '"total_calories": 640, "total_fat_g": %s, "food_items": '
+        '[{"name": "rice", "estimated_calories": %s, "protein_g": 4.5}]}'
+        % (literal, literal)))
+    body = {"image_b64": "/9j/aGk=", "dietary_profile": "No pork"}
+    first = client.http.post("/api/analyze_photo",
+                             headers={"X-API-Key": "secret-key"}, json=body)
+    assert first.status_code == 200
+    reply = _strict_json(first)
+    assert reply["analysis"] == {
+        "is_food": True, "meal_description": "Rice", "total_calories": 640,
+        "total_fat_g": None,
+        "food_items": [{"name": "rice", "estimated_calories": None,
+                        "protein_g": 4.5}]}
+
+    again = client.http.post("/api/analyze_photo",
+                             headers={"X-API-Key": "secret-key"}, json=body)
+    assert again.status_code == 200
+    assert _strict_json(again) == reply, "the memo's copy is JSON too"
+    assert len(starts) == 1
+
+
+def test_a_leftover_fraction_json_cannot_carry_goes_out_as_null(
+        client, monkeypatch):
+    """null, not 0: the app reads a missing fraction as "no estimate",
+    and 0 would say that nothing is left."""
+    _cli_answering(monkeypatch, (
+        '{"same_meal": true, "leftover_fraction": NaN, "confidence": '
+        'Infinity, "items": [{"name": "rice", "left_fraction": 0.5}]}'))
+    resp = client.http.post(
+        "/api/analyze_leftover", headers={"X-API-Key": "secret-key"},
+        json={"image_b64": "/9j/aGk=", "original_analysis": json.dumps({
+            "meal_description": "Rice", "total_calories": 640,
+            "food_items": [{"name": "rice", "estimated_calories": 640}]})})
+    assert resp.status_code == 200
+    assert _strict_json(resp)["leftover"] == {
+        "same_meal": True, "leftover_fraction": None, "confidence": None,
+        "items": [{"name": "rice", "left_fraction": 0.5}]}
+
+
+def test_a_text_reply_number_json_cannot_carry_goes_out_as_null(
+        client, monkeypatch):
+    _cli_answering(monkeypatch, (
+        '[{"action": "update", "total_calories": -Infinity, '
+        '"items": [1e400, 2.5]}]'))
+    resp = client.http.post("/api/text_intent",
+                            headers={"X-API-Key": "secret-key"},
+                            json={"prompt": "fix meal 2"})
+    assert resp.status_code == 200
+    assert _strict_json(resp)["result"] == [
+        {"action": "update", "total_calories": None, "items": [None, 2.5]}]
