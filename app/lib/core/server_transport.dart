@@ -144,6 +144,26 @@ bool isServerCertificateMessage(String? message) =>
     message != null &&
     message.contains("https certificate could not be verified");
 
+/// Connect Claude's failures (ServerAnalyzer.startClaudeAuth and
+/// completeClaudeAuth), in English like the analyzers' other lines. The
+/// Connect Claude page words each in the app's language
+/// (subscription_page.dart connectClaudeErrorText, settings-4); any other
+/// line is the server's own reason (claude_auth.py), shown after a lead of
+/// the page's. 'Server answered HTTP 502.' ([connectAnsweredStatusOf]) is a
+/// server that answered with nothing to go on: not "could not reach".
+const String kConnectUnreachableMessage = 'Could not reach the server.';
+const String kConnectKeyRejectedMessage = 'Your server rejected that key.';
+const String kConnectCliMissingMessage =
+    'The Claude CLI is not installed on your server.';
+const String kConnectExpiredMessage =
+    'The sign-in expired or was replaced — start again.';
+const String kConnectCodeRejectedMessage =
+    'The code was not accepted — start again.';
+
+/// The status of a 'Server answered HTTP 502.' line, or null.
+String? connectAnsweredStatusOf(String message) =>
+    RegExp(r'^Server answered HTTP (\d{3})\.$').firstMatch(message)?.group(1);
+
 /// What a send to a refused address reports, in English like the
 /// analyzers' other lines. It names the 'server address', so
 /// classifyAnalysisError reads it as user state (the photo is kept, not

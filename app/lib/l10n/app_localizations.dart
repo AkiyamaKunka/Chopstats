@@ -6351,6 +6351,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter just the server\'s address, like https://your.server, with nothing after it such as /api'**
   String get serverAddressInvalidField;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when no answer came back (no connection, a dropped one, or no answer in time). Not for a server that answered with an error (connectServerAnswered).
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach your server. Check its address and that it is running.'**
+  String get connectUnreachable;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server answered with nothing to go on: an error page (a crash, or the proxy in front of a stopped server), or a server too old for Connect Claude. {status} is the HTTP status, e.g. 502.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s answer could not be used (HTTP {status}). Check that it is running and up to date.'**
+  String connectServerAnswered(String status);
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server refused the upload key (its own 401).
+  ///
+  /// In en, this message translates to:
+  /// **'Your server did not accept the upload key. Check it above, or copy it again from your server\'s setup.'**
+  String get connectKeyRejected;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server has no Claude CLI to sign in with (claude_cli_missing).
+  ///
+  /// In en, this message translates to:
+  /// **'The Claude command-line tool is not installed on your server. Install it there, then try again.'**
+  String get connectCliMissing;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in the code was for is over: it expired, a newer one replaced it, or none is in progress. 'Connect Claude' is the button's label (connectClaude).
+  ///
+  /// In en, this message translates to:
+  /// **'This sign-in expired or was replaced by a newer one. Tap Connect Claude to start again.'**
+  String get connectExpired;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the pasted code was refused. Each sign-in takes one code, so the user starts again. 'Connect Claude' is the button's label (connectClaude).
+  ///
+  /// In en, this message translates to:
+  /// **'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.'**
+  String get connectCodeRejected;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server's https certificate failed verification (expired, or not from an authority the phone trusts). Nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified. Check the server\'s https setup.'**
+  String get connectCertificateFailed;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server gave a reason the app has no line for. {reason} is the server's own words, in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not connect Claude. Your server said: {reason}'**
+  String connectFailedReason(String reason);
 }
 
 class _AppLocalizationsDelegate

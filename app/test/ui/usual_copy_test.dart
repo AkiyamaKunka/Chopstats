@@ -225,10 +225,14 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (2026-12-05): what the button that opens or closes an item's row is
 /// called, by the item's name or, with no name yet, by its place
 /// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
-/// editorItemHideMacrosNth); and the settings lane's line under the own
-/// server's address for one that is more than the server's address
-/// (serverAddressInvalidField, 2026-12-12).
-const _keyCount = 1038;
+/// editorItemHideMacrosNth); and the settings lane's 9 (2026-12-12): the
+/// line under the own server's address for one that is more than the
+/// server's address (serverAddressInvalidField), and Connect Claude's
+/// failures in the app's language (connectUnreachable,
+/// connectServerAnswered, connectKeyRejected, connectCliMissing,
+/// connectExpired, connectCodeRejected, connectCertificateFailed,
+/// connectFailedReason).
+const _keyCount = 1046;
 
 Directory _appRoot() {
   var dir = Directory.current;

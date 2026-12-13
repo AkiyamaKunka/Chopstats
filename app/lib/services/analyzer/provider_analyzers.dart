@@ -24,6 +24,11 @@ import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/server_transport.dart'
     show
+        kConnectCliMissingMessage,
+        kConnectCodeRejectedMessage,
+        kConnectExpiredMessage,
+        kConnectKeyRejectedMessage,
+        kConnectUnreachableMessage,
         kServerKeyOtherHostMessage,
         kServerNeedsHttpsMessage,
         serverAddressRefused,

@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1038 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1046 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -385,8 +385,9 @@ When merging #22 after this PR:
   (`editorItemShowMacros`, `editorItemHideMacros` and their two `*Nth`
   forms: what the button that opens or closes an item's row is called,
   by the item's name or, with no name yet, by its place), the settings
-  lane's `serverAddressInvalidField` 1 (the line under the own server's
-  address for one that is more than the server's address), none
+  lane's 9 (`serverAddressInvalidField`, the line under the own server's
+  address for one that is more than the server's address; and eight
+  `connect*` lines, Connect Claude's failures in the app's language), none
   shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`). If either

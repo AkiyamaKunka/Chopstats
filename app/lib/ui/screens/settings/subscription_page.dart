@@ -44,7 +44,16 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../../core/server_transport.dart'
     show
+        connectAnsweredStatusOf,
         isCleartextServerUrl,
+        isServerCertificateMessage,
+        isServerKeyOtherHostMessage,
+        isServerNeedsHttpsMessage,
+        kConnectCliMissingMessage,
+        kConnectCodeRejectedMessage,
+        kConnectExpiredMessage,
+        kConnectKeyRejectedMessage,
+        kConnectUnreachableMessage,
         requireHttpsServer,
         serverAddressNotJustOrigin,
         serverAddressRefused,
@@ -53,6 +62,7 @@ import '../../../core/server_transport.dart'
 import '../../ai_consent.dart';
 import '../../services.dart' show SettingsStore, serverKeyForOtherAddress;
 import '../../l10n.dart';
+import '../../outcome_text.dart' show isBadServerAddress;
 import '../../provider_names.dart' show serverPlanName;
 import '../../widgets/grouped.dart';
 import '../../widgets/small_spinner.dart';
@@ -403,9 +413,11 @@ class _SubscriptionProviderPageState
       final started = await start();
       if (!mounted) return;
       if (started.error != null || started.url == null) {
+        final error = started.error;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content:
-                Text(started.error ?? context.l10n.connectStartFailed)));
+            content: Text(error == null
+                ? context.l10n.connectStartFailed
+                : connectClaudeErrorText(context.l10n, error))));
         return;
       }
       final open = widget.openUrl ??
@@ -458,8 +470,9 @@ class _SubscriptionProviderPageState
       final error = await complete(code);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(
-              error ?? context.l10n.connectDone)));
+          content: Text(error == null
+              ? context.l10n.connectDone
+              : connectClaudeErrorText(context.l10n, error))));
       unawaited(_refreshLoginState());
     } finally {
       if (mounted) setState(() => _authBusy = false);
@@ -799,4 +812,28 @@ class _SubscriptionProviderPageState
       ],
     );
   }
+}
+
+/// Connect Claude's failure [error] (ServerAnalyzer.startClaudeAuth or
+/// completeClaudeAuth: core/server_transport.dart's kConnect* lines, the
+/// address lines, or the server's own reason) in the app's language
+/// (settings-4). It showed verbatim: English in the Chinese UI, and 'Could
+/// not reach the server.' for a server that answered. A reason the app has
+/// no line for is shown after a lead of its own.
+String connectClaudeErrorText(AppLocalizations l, String error) {
+  final answered = connectAnsweredStatusOf(error);
+  return switch (error) {
+    kConnectUnreachableMessage => l.connectUnreachable,
+    kConnectKeyRejectedMessage => l.connectKeyRejected,
+    kConnectCliMissingMessage => l.connectCliMissing,
+    kConnectExpiredMessage => l.connectExpired,
+    kConnectCodeRejectedMessage => l.connectCodeRejected,
+    'Set the server address and key first.' => l.connectNeedsServer,
+    _ when answered != null => l.connectServerAnswered(answered),
+    _ when isServerCertificateMessage(error) => l.connectCertificateFailed,
+    _ when isServerNeedsHttpsMessage(error) => l.errServerNeedsHttps,
+    _ when isServerKeyOtherHostMessage(error) => l.errServerKeyOtherHost,
+    _ when isBadServerAddress(error) => l.errBadServerAddress,
+    _ => l.connectFailedReason(error),
+  };
 }

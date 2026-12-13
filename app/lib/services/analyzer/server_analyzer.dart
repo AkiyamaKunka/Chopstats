@@ -457,8 +457,14 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     // was saved for another address; these are the backstops, with no
     // words of their own: the page says it could not start.
     if (!_allowed || _keyElsewhere) return (url: null, error: null);
+    final Uri url;
     try {
-      final req = http.Request('POST', _uri('/api/claude_auth/start'))
+      url = _uri('/api/claude_auth/start');
+    } on FormatException {
+      return (url: null, error: _badAddressMessage);
+    }
+    try {
+      final req = http.Request('POST', url)
         ..headers['content-type'] = 'application/json'
         ..headers['X-API-Key'] = key
         ..body = '{}';
@@ -468,17 +474,16 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           .send(req)
           .then(http.Response.fromStream)
           .timeout(deadline);
-      final body = jsonDecode(resp.body) as Map<String, dynamic>;
-      if (resp.statusCode == 200 && body['url'] is String) {
-        return (url: body['url'] as String, error: null);
+      final body = _jsonObjectOf(resp.body);
+      final link = body?['url'];
+      if (resp.statusCode == 200 && link is String) {
+        return (url: link, error: null);
       }
-      return (
-        url: null,
-        error: (body['reason'] ?? 'Server answered HTTP ${resp.statusCode}.')
-            .toString()
-      );
-    } catch (e) {
-      return (url: null, error: 'Could not reach the server.');
+      return (url: null, error: _connectFailure(resp.statusCode, body));
+    } on ServerCertificateException catch (e) {
+      return (url: null, error: e.message);
+    } catch (_) {
+      return (url: null, error: kConnectUnreachableMessage);
     }
   }
 
@@ -487,8 +492,14 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   Future<String?> completeClaudeAuth(String code) async {
     final key = (settings.serverApiKey ?? '').trim();
     if (_refused) return kServerNeedsHttpsMessage;
+    final Uri url;
     try {
-      final req = http.Request('POST', _uri('/api/claude_auth/complete'))
+      url = _uri('/api/claude_auth/complete');
+    } on FormatException {
+      return _badAddressMessage;
+    }
+    try {
+      final req = http.Request('POST', url)
         ..headers['content-type'] = 'application/json'
         ..headers['X-API-Key'] = key
         ..body = jsonEncode({'code': code.trim()});
@@ -497,12 +508,52 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           .then(http.Response.fromStream)
           .timeout(deadline);
       if (resp.statusCode == 200) return null;
-      final body = jsonDecode(resp.body) as Map<String, dynamic>;
-      return (body['reason'] ?? 'Server answered HTTP ${resp.statusCode}.')
-          .toString();
-    } catch (e) {
-      return 'Could not reach the server.';
+      return _connectFailure(resp.statusCode, _jsonObjectOf(resp.body));
+    } on ServerCertificateException catch (e) {
+      return e.message;
+    } catch (_) {
+      return kConnectUnreachableMessage;
     }
+  }
+
+  /// [body] as a JSON object, or null (an HTML error page, an empty body).
+  static Map<String, dynamic>? _jsonObjectOf(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Connect Claude's line for a reply that is not a success
+  /// (settings-4): one of the kConnect* lines, which the page words in the
+  /// app's language, or the server's own reason when it is none of them.
+  /// The server sends no code per sign-in failure (claude_auth.py), so its
+  /// reasons are told apart by their words; connect_claude_errors_test
+  /// holds them to claude_auth.py. A reply with nothing to go on is 'Server
+  /// answered HTTP N.': the server answered, so not "could not reach".
+  static String _connectFailure(int status, Map<String, dynamic>? body) {
+    if (body != null && (status == 401 || status == 403)) {
+      return kConnectKeyRejectedMessage; // the server's own JSON refusal
+    }
+    final error = body?['error'];
+    if (error == 'claude_cli_missing') return kConnectCliMissingMessage;
+    if (error == 'no_code') return kConnectCodeRejectedMessage;
+    final reason = body?['reason'];
+    if (reason is String && reason.trim().isNotEmpty) {
+      final r = reason.toLowerCase();
+      if (r.contains('expired') ||
+          r.contains('no sign-in in progress') ||
+          r.contains('replaced this one')) {
+        return kConnectExpiredMessage;
+      }
+      if (r.contains('not accepted') || r.contains('valid code')) {
+        return kConnectCodeRejectedMessage;
+      }
+      return reason.trim();
+    }
+    return 'Server answered HTTP $status.';
   }
 
   /// The server's probe is its FREE /api/auth_check — never the inherited

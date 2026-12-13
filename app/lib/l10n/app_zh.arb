@@ -1155,5 +1155,13 @@
   "mealNoteSavedHeader": "这一餐的说明",
   "mealNoteRemoveLabel": "删除这条说明",
   "aiConsentUpdateLeadMealNote": "新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。",
-  "serverAddressInvalidField": "只填写服务器地址，例如 https://your.server，后面不要加 /api 等内容"
+  "serverAddressInvalidField": "只填写服务器地址，例如 https://your.server，后面不要加 /api 等内容",
+  "connectUnreachable": "连不上你的服务器。请检查地址，并确认服务器正在运行。",
+  "connectServerAnswered": "无法使用你的服务器的回应（HTTP {status}）。请确认它正在运行，并且已经更新。",
+  "connectKeyRejected": "你的服务器没有接受上传密钥。请检查上方的密钥，或从服务器的设置中重新复制。",
+  "connectCliMissing": "你的服务器上没有安装 Claude 命令行工具。请先在服务器上安装，然后重试。",
+  "connectExpired": "这次登录已过期，或已被新的登录取代。请点「连接 Claude」重新开始。",
+  "connectCodeRejected": "代码未被接受。请点「连接 Claude」重新登录，并粘贴完整的代码。",
+  "connectCertificateFailed": "无法验证你的服务器的 https 证书。请检查服务器的 https 设置。",
+  "connectFailedReason": "无法连接 Claude。服务器的说明：{reason}"
 }

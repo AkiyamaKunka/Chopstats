@@ -798,7 +798,8 @@ void connectClaudeTests() {
         if (allow) {
           expect(starts, 1);
           expect(settings.aiConsentWrites, [('server:claude', true)]);
-          expect(find.text('stop here'), findsOneWidget);
+          // The start's reason, after the page's own lead (settings-4).
+          expect(find.textContaining('stop here'), findsOneWidget);
         } else {
           expect(starts, 0);
           expect(settings.aiConsentWrites, isEmpty);
