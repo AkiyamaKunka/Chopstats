@@ -225,8 +225,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (2026-12-05): what the button that opens or closes an item's row is
 /// called, by the item's name or, with no name yet, by its place
 /// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
-/// editorItemHideMacrosNth).
-const _keyCount = 1037;
+/// editorItemHideMacrosNth); and the settings lane's line under the own
+/// server's address for one no request can be built on
+/// (serverAddressInvalidField, 2026-12-12).
+const _keyCount = 1038;
 
 Directory _appRoot() {
   var dir = Directory.current;

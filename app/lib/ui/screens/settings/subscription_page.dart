@@ -10,7 +10,10 @@
 /// that is not is never saved ("Needs https://" under the field), and one
 /// saved before (an older app, the switch off) shows the same line and a
 /// footer saying nothing is sent to it. With the switch off, an http://
-/// address is saved and the footer says it travels unencrypted.
+/// address is saved and the footer says it travels unencrypted. An
+/// address no request can be built on (it does not parse, or carries a
+/// query or a fragment: core/server_transport.dart serverAddressUnusable)
+/// is not saved either, and one saved before shows the same line.
 ///
 /// The upload key is sent only to the host it was saved for
 /// (services/server_http_client.dart). The key field shows the saved key
@@ -42,6 +45,7 @@ import '../../../core/server_transport.dart'
         isCleartextServerUrl,
         requireHttpsServer,
         serverAddressRefused,
+        serverAddressUnusable,
         serverKeyHostOf;
 import '../../ai_consent.dart';
 import '../../services.dart' show SettingsStore, serverKeyForOtherAddress;
@@ -99,6 +103,10 @@ class _SubscriptionProviderPageState
   /// start with https:// (core/server_transport.dart). Cleared by the next
   /// keystroke.
   bool _refusedEdit = false;
+
+  /// The same for an edit no request can be built on: it does not parse,
+  /// or carries a query or a fragment (serverAddressUnusable).
+  bool _unusableEdit = false;
 
   /// The key field holds an edit of the user's (typed, pasted, deleted)
   /// since the page last filled it ([_fillKeyField]). Done and a tap
@@ -164,6 +172,7 @@ class _SubscriptionProviderPageState
         _addressSeen = address;
         _serverUrlEdited = false;
         _refusedEdit = false;
+        _unusableEdit = false;
         if (_serverUrlController.text != address) {
           _serverUrlController.text = address;
         }
@@ -208,7 +217,10 @@ class _SubscriptionProviderPageState
   ///
   /// An address the app would send nothing to is not saved: the edit
   /// stays in the field under "Needs https://", and the saved address is
-  /// left as it was. False = refused.
+  /// left as it was. Nor is one no request can be built on (the setup
+  /// link's rule: it does not parse, or carries a query or a fragment,
+  /// which swallowed the /api/… the app appends, settings-2): the edit
+  /// stays under its own line. False = refused.
   ///
   /// The key field then shows what the store does at the new address
   /// ([_syncKeyField]): an address on another host than the one the upload
@@ -220,6 +232,10 @@ class _SubscriptionProviderPageState
     final url = _serverUrlController.text.trim();
     if (serverAddressRefused(url)) {
       if (mounted) setState(() => _refusedEdit = true);
+      return false;
+    }
+    if (serverAddressUnusable(url)) {
+      if (mounted) setState(() => _unusableEdit = true);
       return false;
     }
     _serverUrlEdited = false;
@@ -237,6 +253,7 @@ class _SubscriptionProviderPageState
     _addressSeen = settings.serverBaseUrl;
     setState(() {
       _refusedEdit = false;
+      _unusableEdit = false;
       _syncKeyField();
     });
     return true;
@@ -255,8 +272,10 @@ class _SubscriptionProviderPageState
   bool _saveServerUrlEdit() {
     if (!_serverUrlEdited || _saveServerUrl()) return true;
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.errServerNeedsHttps)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_unusableEdit
+              ? context.l10n.errBadServerAddress
+              : context.l10n.errServerNeedsHttps)));
     }
     return false;
   }
@@ -292,7 +311,7 @@ class _SubscriptionProviderPageState
       final settings = widget.settings;
       final url = _serverUrlController.text.trim();
       // Never an address the app would send nothing to.
-      if (!serverAddressRefused(url)) {
+      if (!serverAddressRefused(url) && !serverAddressUnusable(url)) {
         scheduleMicrotask(() => settings.update(serverBaseUrl: url));
       }
     }
@@ -355,6 +374,11 @@ class _SubscriptionProviderPageState
     if (serverAddressRefused(widget.settings.serverBaseUrl)) {
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.errServerNeedsHttps)));
+      return;
+    }
+    if (serverAddressUnusable(widget.settings.serverBaseUrl)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.errBadServerAddress)));
       return;
     }
     // A key saved for another server is sent nowhere else: said here.
@@ -536,6 +560,13 @@ class _SubscriptionProviderPageState
       (!_serverUrlEdited &&
           serverAddressRefused(widget.settings.serverBaseUrl));
 
+  /// The line under the field for an address no request can be built on
+  /// (serverAddressUnusable): a refused save, or the saved address.
+  bool get _showUnusable =>
+      _unusableEdit ||
+      (!_serverUrlEdited &&
+          serverAddressUnusable(widget.settings.serverBaseUrl));
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -587,7 +618,9 @@ class _SubscriptionProviderPageState
                 ).copyWith(
                     errorText: _showNeedsHttps
                         ? context.l10n.serverNeedsHttpsField
-                        : null,
+                        : _showUnusable
+                            ? context.l10n.serverAddressInvalidField
+                            : null,
                     // The cell is the frame: the error line only, never
                     // the theme's outline (see cellFieldDecoration).
                     errorBorder: InputBorder.none,
@@ -595,9 +628,10 @@ class _SubscriptionProviderPageState
                 // Saved when the edit is over ([_saveServerUrl]), not as
                 // typed.
                 onChanged: (_) {
-                  final wasShown = _showNeedsHttps;
+                  final wasShown = _showNeedsHttps || _showUnusable;
                   _serverUrlEdited = true;
                   _refusedEdit = false;
+                  _unusableEdit = false;
                   if (wasShown) setState(() {});
                 },
                 onSubmitted: (_) => _saveServerUrl(),

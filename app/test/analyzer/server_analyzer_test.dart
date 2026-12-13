@@ -1798,6 +1798,81 @@ void main() {
           detail: unset.error);
       expect(outcomeBody(zh, o2), zh.errNoServerKey);
     });
+
+    // The app appends /api/… to the address as typed: '…/?' sent every
+    // photo to POST /?/api/analyze_photo and '…#top' to POST /, each a 404
+    // that burned the photo with a raw English line (settings-2). Such an
+    // address is now as unusable as one that does not parse.
+    for (final url in [
+      'https://10.0.0.5/?',
+      'https://10.0.0.5?x=1',
+      'https://10.0.0.5#top',
+    ]) {
+      test('"$url": nothing is sent on any path, the photo kept', () async {
+        final s = await serverSettings(url: url, allowed: true);
+        final seen = <String>[];
+        var decodes = 0;
+        final analyzer = ServerAnalyzer(s,
+            normalizer: (b) async {
+              decodes++;
+              return b;
+            },
+            sleep: (_) async {},
+            client: MockClient((req) async {
+              seen.add('${req.method} ${req.url}');
+              return http.Response('<html>404</html>', 404,
+                  headers: {'content-type': 'text/html'});
+            }));
+        final out = await analyzer.analyzePhoto(jpeg());
+        expect(out.retryable, isTrue, reason: '${out.error}');
+        expect(classifyAnalysisError(out.error), AnalysisErrorKind.noServerKey);
+        expect(out.error, contains('not a valid web address'));
+        expect(decodes, 0);
+        final text = await analyzer.textIntentOutcome('lunch 500 kcal');
+        expect(text.error, contains('not a valid web address'));
+        expect(await analyzer.validateKey('upload-key'),
+            contains('not a valid web address'));
+        expect(await analyzer.leftoverIntent(jpeg(), '{}'), isNull);
+        expect(decodes, 0, reason: 'a leftover is not decoded for nothing');
+        expect(await analyzer.serverLoginState(), 'unreachable');
+        expect(await analyzer.serverFeatures(), isNull);
+        expect((await analyzer.startClaudeAuth()).url, isNull);
+        expect(seen, isEmpty);
+      });
+    }
+
+    // A path is left as typed (a server behind a path-prefixed proxy is
+    // reached that way), so '…/api' (the docs' curl URL, less its end) asks
+    // POST /api/api/analyze_photo: a 404 from the server. The photo stays
+    // failed, as before, but the line names the address in the app's
+    // language, not 'Provider request failed: HTTP 404'.
+    test('a 404 from the server names the server address', () async {
+      final s = await serverSettings(url: 'https://10.0.0.5/api');
+      final seen = <String>[];
+      final analyzer = ServerAnalyzer(s,
+          normalizer: (b) async => b,
+          sleep: (_) async {},
+          client: MockClient((req) async {
+            seen.add(req.url.path);
+            return http.Response('<html>404 Not Found</html>', 404,
+                headers: {'content-type': 'text/html'});
+          }));
+      final out = await analyzer.analyzePhoto(jpeg());
+      expect(seen, ['/api/api/analyze_photo']);
+      expect(out.retryable, isFalse);
+      expect(out.error, contains('server address'));
+      expect(out.error, contains('HTTP 404'));
+      final o = PhotoOutcome(PhotoOutcomeKind.failed, out.error!,
+          errorKind: classifyAnalysisError(out.error), detail: out.error);
+      expect(o.errorKind, AnalysisErrorKind.noServerKey);
+      final zh = AppLocalizationsZh(), en = AppLocalizationsEn();
+      expect(outcomeBody(zh, o), zh.errBadServerAddress);
+      expect(outcomeBody(en, o), en.errBadServerAddress);
+      final text = await analyzer.textIntentOutcome('lunch 500 kcal');
+      expect(classifyAnalysisError(text.error), AnalysisErrorKind.noServerKey);
+      expect(await analyzer.validateKey('upload-key'),
+          allOf(contains('server address'), contains('HTTP 404')));
+    });
   });
 
   // Plain http:// (owner decision 2026-11-13: refuse it everywhere). With

@@ -4357,4 +4357,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get aiConsentUpdateLeadMealNote =>
       'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.';
+
+  @override
+  String get serverAddressInvalidField =>
+      'Not a server address: enter it like https://your.server';
 }

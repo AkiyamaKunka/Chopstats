@@ -126,4 +126,36 @@ void main() {
     expect(isServerNeedsHttpsMessage('Could not reach the server.'), isFalse);
     expect(isServerNeedsHttpsMessage(null), isFalse);
   });
+
+  // The app appends /api/… to the address as typed: a query or a fragment
+  // swallows that path, and every photo went to the server's root, a 404
+  // (settings-2). The setup link refuses these addresses
+  // (core/setup_link.dart); so does the address field now.
+  test('an address that cannot carry the app\'s requests is unusable', () {
+    for (final url in [
+      'https://10.0.0.5:5OOO', // a letter O in the port
+      'https://[::1',
+      'https://my.server.example/?',
+      'https://my.server.example?x=1',
+      'https://my.server.example#top',
+      'https://my.server.example/#',
+    ]) {
+      expect(serverAddressUnusable(url), isTrue, reason: url);
+    }
+    for (final url in [
+      '', // "no address" is said on its own
+      'https://my.server.example',
+      'https://my.server.example/',
+      ' https://my.server.example ',
+      'https://203.0.113.5:8443',
+      'https://[2001:db8::1]:8443',
+      // A path is left alone: a server behind a path-prefixed proxy is
+      // reached that way.
+      'https://my.server.example/chopstats',
+      // No host yet, on the way to another address: the key field's case.
+      'https://',
+    ]) {
+      expect(serverAddressUnusable(url), isFalse, reason: url);
+    }
+  });
 }

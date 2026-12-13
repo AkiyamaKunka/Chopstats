@@ -117,7 +117,17 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   Map<String, String> _replyLanguage() =>
       settings.repliesInChinese ? const {'lang': 'zh'} : const {};
 
-  Uri _uri(String path) => Uri.parse('${settings.serverBaseUrl}$path');
+  /// The URL of [path] on the saved address. FormatException when the
+  /// address cannot carry it ([serverAddressUnusable]): it does not parse,
+  /// or carries a query or a fragment, which would swallow [path] and send
+  /// the request to the server's root.
+  Uri _uri(String path) {
+    final base = settings.serverBaseUrl;
+    if (serverAddressUnusable(base)) {
+      throw FormatException('not a server address', base);
+    }
+    return Uri.parse('$base$path');
+  }
 
   /// What an address that cannot become a URL says ('http://host:5OOO' —
   /// a letter O in the port — throws FormatException in [_uri]). It names
@@ -126,6 +136,20 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   static const String _badAddressMessage =
       'Check your server address in Settings — it is not a valid web '
       'address.';
+
+  /// What a 404 from the server says: the address leads to no Chopstats
+  /// API (a path such as '…/api' typed after it, or another web server
+  /// there). Permanent, as before — the photo is kept in Photo Coverage
+  /// for a retry once the address is fixed — but it names the 'server
+  /// address' and 'not a valid web address', so the user reads
+  /// errBadServerAddress in the app's language instead of 'Provider
+  /// request failed: HTTP 404' (settings-2).
+  static const String _notFoundAddressMessage =
+      'Check your server address in Settings — it is not a valid web '
+      'address for your server, which answered HTTP 404 there.';
+
+  @override
+  String? get notFoundMessage => _notFoundAddressMessage;
 
   /// Whether nothing may be sent to the saved address: the https switch
   /// is on and it does not start with https:// (core/server_transport.dart;
@@ -154,9 +178,9 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       (settings.serverApiKey ?? '').trim().isNotEmpty &&
       serverKeyForOtherHost(settings.serverKeyHost, settings.serverBaseUrl);
 
-  /// Whether the saved address parses (an empty one is reported on its
-  /// own, by [buildRequest]).
-  bool get _addressParses {
+  /// Whether the saved address can carry a request ([_uri]; an empty one
+  /// is reported on its own, by [buildRequest]).
+  bool get _addressUsable {
     try {
       _uri('/api/auth_check');
       return true;
@@ -199,7 +223,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           retryable: true,
           wall: Duration.zero);
     }
-    if (settings.serverBaseUrl.isNotEmpty && !_addressParses) {
+    if (settings.serverBaseUrl.isNotEmpty && !_addressUsable) {
       return const AnalysisOutcome(
           error: _badAddressMessage, retryable: true, wall: Duration.zero);
     }
@@ -249,7 +273,8 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     if (key.isEmpty ||
         settings.serverBaseUrl.isEmpty ||
         _refused ||
-        _keyElsewhere) {
+        _keyElsewhere ||
+        !_addressUsable) {
       return null; // refused before the decode, not only at the client
     }
     // The plan as the call starts, before the decode ([_callPlan]).
@@ -690,10 +715,12 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       }
       // A proxy's 5xx (Flask down behind Caddy) or a 429 never reached a
       // verdict on the key.
-      final answered = 'Server answered HTTP $status.';
-      return _isTransientStatus(status)
-          ? notTheKey(answered)
-          : refused(answered);
+      if (_isTransientStatus(status)) {
+        return notTheKey('Server answered HTTP $status.');
+      }
+      // No auth_check at this address: the photo path's own line.
+      if (status == 404) return refused(_notFoundAddressMessage);
+      return refused('Server answered HTTP $status.');
     } on TimeoutException {
       return notTheKey('Server did not respond (timeout).');
     } catch (e) {

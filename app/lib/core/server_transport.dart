@@ -86,6 +86,24 @@ bool serverAddressRefused(String url,
   return true;
 }
 
+/// Whether the server address [url] cannot carry the app's requests: it is
+/// set, and it does not parse as a web address ('…:5OOO', a letter O in the
+/// port), or it carries a query (?…) or a fragment (#…). The app appends
+/// /api/… to the address as typed, so a query or a fragment swallows that
+/// path: every photo went to the server's root and came back a 404. The
+/// setup link refuses these (core/setup_link.dart), the address field does
+/// too, and nothing is sent to one saved before. A path is left alone: a
+/// server behind a path-prefixed proxy is reached that way. An address that
+/// is not https:// has its own rule ([serverAddressRefused]), and one that
+/// names no host yet ('https://', on the way to another address) is the
+/// upload key field's case ([serverKeyShownAt]).
+bool serverAddressUnusable(String url) {
+  final t = url.trim();
+  if (t.isEmpty) return false; // "no address" is said on its own
+  final u = Uri.tryParse(t);
+  return u == null || u.hasQuery || u.hasFragment;
+}
+
 /// What a send to a refused address reports, in English like the
 /// analyzers' other lines. It names the 'server address', so
 /// classifyAnalysisError reads it as user state (the photo is kept, not

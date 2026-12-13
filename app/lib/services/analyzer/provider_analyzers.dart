@@ -27,6 +27,7 @@ import '../../core/server_transport.dart'
         kServerKeyOtherHostMessage,
         kServerNeedsHttpsMessage,
         serverAddressRefused,
+        serverAddressUnusable,
         serverKeyForOtherHost;
 import '../server_http_client.dart' show HttpsOnlyServerClient;
 import '../assist/clients/http_failure.dart'

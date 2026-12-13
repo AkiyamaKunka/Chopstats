@@ -545,6 +545,110 @@ void main() {
       expect(asked, ['http://10.0.0.7']);
     });
   });
+
+  // The app appends /api/… to the address as typed. One with a query or a
+  // fragment sent every photo to the server's root, a 404 each, and one
+  // that does not parse ('…:5OOO', a letter O in the port) had every photo
+  // refused (settings-2, settings-6). The setup link refuses them; the
+  // field now does too, the way it refuses http://.
+  group('an address that cannot carry the app\'s requests', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+    final zh = lookupAppLocalizations(const Locale('zh'));
+
+    Future<(FakeSettings, List<String>)> pumpPage(WidgetTester tester,
+        {String saved = '', Locale locale = const Locale('en')}) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final settings = FakeSettings(keys: {'server': 'up'})
+        ..provider = 'server'
+        ..serverBaseUrl = saved;
+      final asked = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: SubscriptionProviderPage(
+          settings: settings,
+          startClaudeAuth: () async {
+            asked.add(settings.serverBaseUrl);
+            return (url: null, error: 'stop here');
+          },
+          completeClaudeAuth: (_) async => null,
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return (settings, asked);
+    }
+
+    for (final typed in [
+      'https://10.0.0.7/?',
+      'https://10.0.0.7#top',
+      'https://10.0.0.7:5OOO',
+    ]) {
+      testWidgets('"$typed" is not saved, and the field says why until the '
+          'next keystroke', (tester) async {
+        final (settings, _) = await pumpPage(tester, saved: 'https://10.0.0.5');
+        final field = find.byKey(const Key('serverUrlField'));
+        await tester.enterText(field, typed);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(settings.serverBaseUrl, 'https://10.0.0.5',
+            reason: 'the saved address is left as it was');
+        expect(find.text(en.serverAddressInvalidField), findsOneWidget);
+        await tester.enterText(field, 'https://10.0.0.7');
+        await tester.pump();
+        expect(find.text(en.serverAddressInvalidField), findsNothing);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(settings.serverBaseUrl, 'https://10.0.0.7');
+      });
+    }
+
+    testWidgets('Connect Claude after such an edit stops and says why, '
+        'calling nothing; leaving the page saves nothing', (tester) async {
+      final (settings, asked) =
+          await pumpPage(tester, saved: 'https://10.0.0.5');
+      await tester.enterText(
+          find.byKey(const Key('serverUrlField')), 'https://10.0.0.7#x');
+      await tester.tap(find.byKey(const Key('connectClaudeButton')));
+      await tester.pumpAndSettle();
+      expect(asked, isEmpty);
+      expect(find.text(en.errBadServerAddress), findsOneWidget);
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pumpAndSettle();
+      expect(settings.serverBaseUrl, 'https://10.0.0.5');
+    });
+
+    for (final (locale, l) in [
+      (const Locale('en'), en),
+      (const Locale('zh'), zh),
+    ]) {
+      testWidgets('one saved before is shown with the line, and Connect '
+          'Claude calls nothing (${locale.languageCode})', (tester) async {
+        final (settings, asked) = await pumpPage(tester,
+            saved: 'https://10.0.0.7/?', locale: locale);
+        expect(find.text(l.serverAddressInvalidField), findsOneWidget);
+        await tester.tap(find.byKey(const Key('connectClaudeButton')));
+        await tester.pumpAndSettle();
+        expect(asked, isEmpty);
+        expect(find.text(l.errBadServerAddress), findsOneWidget);
+        expect(settings.serverBaseUrl, 'https://10.0.0.7/?',
+            reason: 'kept, so fixing it is an edit, not a retype');
+      });
+    }
+
+    testWidgets('a path is saved as typed (a path-prefixed proxy)',
+        (tester) async {
+      final (settings, _) = await pumpPage(tester);
+      await tester.enterText(find.byKey(const Key('serverUrlField')),
+          'https://10.0.0.7/chopstats');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(settings.serverBaseUrl, 'https://10.0.0.7/chopstats');
+      expect(find.text(en.serverAddressInvalidField), findsNothing);
+    });
+  });
 }
 
 /// Two pointers going down outside the focused address [field], neither of
