@@ -211,6 +211,43 @@ void main() {
     }
   });
 
+  // Hunt r4input2-2: a host with a character no DNS name or IP holds (a
+  // zero-width space from a paste, a space, the Chinese keyboard's
+  // full-width colon, full stop or digits, a non-ASCII letter: dart:io
+  // sends no punycode) was saved and counted usable. Uri percent-encodes
+  // these into the host ('chop.example.com%E2%80%8B'), dart:io looked that
+  // name up, and every photo failed as a dropped connection, retried at
+  // every scan. An IPv6 literal and its %25 zone are left alone.
+  test('a host no DNS name or IP can be is unusable', () {
+    for (final url in [
+      'https://chop.example.com​',
+      'https://203.0.113.5：8443',
+      'https://chop。example.com',
+      'https://２０３.0.113.5:8443',
+      'https://chop example.com',
+      'https://bücher.example',
+      'https://chop.example.com​/prefix',
+    ]) {
+      expect(Uri.parse(url).host, contains('%'), reason: url);
+      expect(serverAddressRefused(url, require: true), isFalse, reason: url);
+      expect(serverAddressUnusable(url), isTrue, reason: url);
+      expect(serverAddressFieldRefuses(url), isTrue, reason: url);
+    }
+    for (final url in [
+      'https://[::1]:8443',
+      'https://[fe80::1%25en0]:8443',
+      'https://user:p%40ss@chop.example.com',
+      'https://my_server.lan',
+      'https://chop.example.com/prefix',
+      'https://chop.example.com/a%20b',
+      'https://203.0.113.5:8443',
+      'https://CHOP.Example.com',
+    ]) {
+      expect(serverAddressUnusable(url), isFalse, reason: url);
+      expect(serverAddressFieldRefuses(url), isFalse, reason: url);
+    }
+  });
+
   // Hunt r2setup-2: what an HTTP header can carry as the upload key, as
   // dart:io checks a header value (printable ASCII, a space, a tab). A key
   // with anything else never left the phone, and the failure read as a

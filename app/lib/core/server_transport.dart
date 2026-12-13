@@ -90,7 +90,10 @@ bool serverAddressRefused(String url,
 /// set, and it does not parse as a web address ('…:5OOO', a letter O in the
 /// port), names a port no socket can use (above 65535, a digit too many,
 /// which dart:io refused at the connect while the analyzer retried every
-/// photo as a dropped connection: hunt r2setup-2), or it carries a query
+/// photo as a dropped connection: hunt r2setup-2), names a host no DNS name
+/// or IP holds ([_hostUsable]: a zero-width space from a paste, a space,
+/// the Chinese keyboard's full-width colon, full stop or digits, a
+/// non-ASCII letter; hunt r4input2-2), or it carries a query
 /// (?…) or a fragment (#…). The app appends
 /// /api/… to the address as typed, so a query or a fragment swallows that
 /// path: every photo went to the server's root and came back a 404. The
@@ -110,8 +113,20 @@ bool serverAddressUnusable(String url) {
   final t = url.trim();
   if (t.isEmpty) return false; // "no address" is said on its own
   final u = Uri.tryParse(t);
-  return u == null || u.hasQuery || u.hasFragment || !_portUsable(u);
+  return u == null ||
+      u.hasQuery ||
+      u.hasFragment ||
+      !_portUsable(u) ||
+      !_hostUsable(u);
 }
+
+/// Whether [u]'s host is one dart:io can look up. Uri percent-encodes
+/// every character a host name cannot hold ('chop.example.com%E2%80%8B',
+/// '203.0.113.5%EF%BC%9A8443'), and dart:io dials the host as written (no
+/// decoding, no punycode), so a '%' in it is a name no DNS lookup finds:
+/// every photo failed as a dropped connection and was tried again. An IPv6
+/// literal ('[fe80::1%25en0]', its zone) is left alone.
+bool _hostUsable(Uri u) => u.host.contains(':') || !u.host.contains('%');
 
 /// Whether [u]'s port, when it names one, is one a socket can use: up to
 /// 65535 (dart:io sends port 0 to the scheme's own port). One past any
@@ -127,7 +142,8 @@ bool _portUsable(Uri u) {
 
 /// Whether the address field refuses [url] (settings-2): it is set, and
 /// no request can be built on it ([serverAddressUnusable]: it does not
-/// parse, or carries a query or a fragment), or its path names the API
+/// parse, names a port or a host no request can reach, or carries a query
+/// or a fragment), or its path names the API
 /// ('/api', '/api/auth_check': the docs' curl URL pasted, less or with its
 /// end), which asked POST /api/api/analyze_photo, a 404 for every photo.
 /// The app appends /api/… itself. Any other path (a server behind a

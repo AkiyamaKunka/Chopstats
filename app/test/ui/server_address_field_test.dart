@@ -594,6 +594,10 @@ void main() {
       // A port no socket can use (hunt r2setup-2).
       ('https://10.0.0.7:65536', const Locale('en'), en),
       ('https://10.0.0.7:99999999999999999999', const Locale('zh'), zh),
+      // A host no DNS name or IP holds: a zero-width space from a paste,
+      // the Chinese keyboard's full-width colon (hunt r4input2-2).
+      ('https://10.0.0.7\u200b', const Locale('en'), en),
+      ('https://10.0.0.7\uff1a8443', const Locale('zh'), zh),
     ]) {
       testWidgets('"$typed" is not saved, and the field says why until the '
           'next keystroke (${locale.languageCode})', (tester) async {

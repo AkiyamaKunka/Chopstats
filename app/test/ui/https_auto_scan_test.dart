@@ -140,10 +140,14 @@ void main() {
   // waste. Each photo was refused before the decode and released, every
   // resume, library change and background run. The address field refuses
   // these now; one saved before stops the automatic scan, as http:// does.
+  // So does a host no DNS name or IP holds: a zero-width space from a
+  // paste, the Chinese keyboard's full-width colon (hunt r4input2-2).
   for (final url in [
     'https://my.server.example:5OOO',
     'https://10.0.0.5/?x',
     'https://10.0.0.5#top',
+    'https://chop.example.com\u200b',
+    'https://203.0.113.5\uff1a8443',
   ]) {
     test('"$url": no automatic scan reads a photo; a deliberate add may '
         'still try (and is told why)', () async {

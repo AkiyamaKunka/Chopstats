@@ -17,7 +17,8 @@
 /// refusal apart from a malformed link, so the app can say why.
 library;
 
-import 'server_transport.dart' show serverAddressRefused;
+import 'server_transport.dart'
+    show serverAddressRefused, serverAddressUnusable;
 
 const Set<String> kSetupBackends = {'claude', 'glm', 'doubao'};
 
@@ -91,6 +92,11 @@ SetupLink? _parse(Uri uri) {
   if (s.host.isEmpty || s.hasQuery || s.fragment.isNotEmpty) return null;
   if (s.path.isNotEmpty && s.path != '/') return null; // origin only
   if (s.userInfo.isNotEmpty) return null;
+  // A host no DNS name or IP holds (a zero-width space picked up by a
+  // copy, the Chinese keyboard's full-width colon or full stop: hunt
+  // r4input2-2) is no address either; saved, it would only pause the
+  // automatic scan (core/server_transport.dart serverAddressUnusable).
+  if (serverAddressUnusable(server)) return null;
   // A port a socket can use, 1 to 65535: a digit too many in the script's
   // SERVER_URL was taken, and every request then failed at the connect
   // (hunt r2setup-2). Read with care: one past any integer parses, and
