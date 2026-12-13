@@ -5103,7 +5103,8 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
 
     def _api_come_back_later(reason):
         """503 for a TEMPORARY refusal: the plan's closed usage window, a
-        CLI timeout. "retry": "later" is deliberately NOT a bool.
+        CLI timeout, a run that no model answered (AnalyzerUnavailable).
+        "retry": "later" is deliberately NOT a bool.
 
         The installed app's ServerAnalyzer.unavailableRetry accepts bools
         only, so a non-bool lands on its "no verdict" branch: the photo
@@ -5208,8 +5209,16 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                           run and not a verdict on the photo; an immediate
                           re-run meets the same slow model and spends
                           another full CLI limit.
+          AnalyzerUnavailable
+                          retry "later": no model answered either (the
+                          plan's sign-in or key was refused, the API
+                          failed or was overloaded, the CLI could not
+                          start or was killed). Its reason says which;
+                          until 2026-12-12 these were the empty result
+                          below, and the app burned every such photo.
           empty result    retry False: the run HAPPENED and failed (a reply
-                          that broke the contract, a blind GLM run).
+                          that broke the contract, a blind GLM run, a
+                          request the API refused as such: 400, 413).
                           Retrying spends another full CLI run (up to 120 s
                           of the subscription) on a request that already
                           answered, so the app stops at one.
@@ -5226,6 +5235,8 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             return None, _api_plan_refused(refusal)
         except claude_analyzer.AnalyzerTimeout as timeout:
             return None, _api_come_back_later(timeout.reason)
+        except claude_analyzer.AnalyzerUnavailable as unavailable:
+            return None, _api_come_back_later(unavailable.reason)
         if not result:
             return None, (jsonify({"error": "claude_unavailable",
                                    "reason": empty_reason,

@@ -885,12 +885,16 @@ def test_dispatch_file_never_gives_a_caller_prompt_the_read_tool(monkeypatch):
 
 
 def test_dispatch_file_caller_prompt_refuses_the_file_retry(monkeypatch):
-    """Same knob, stream-shaped failure: still no Read-path retry."""
+    """Same knob, stream-shaped failure: still no Read-path retry. No
+    model answered, so the API caller is told to come back later
+    (test_api_no_answer_verdict.py), never that the photo is junk."""
     _configure(monkeypatch, dispatch="file")
     records = _fake_run_script(monkeypatch, [(1, "error: unknown option")])
 
-    assert claude_analyzer.analyze_food_photo(
-        b"img", allow_file_fallback=False, raise_on_busy=True) is None
+    with pytest.raises(claude_analyzer.AnalyzerUnavailable) as info:
+        claude_analyzer.analyze_food_photo(
+            b"img", allow_file_fallback=False, raise_on_busy=True)
+    assert info.value.reason == "the Claude CLI exited 1"
     assert len(records) == 1
     assert "--allowedTools" not in records[0][0]
     assert claude_analyzer._CLI_LOCK.locked() is False
