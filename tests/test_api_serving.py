@@ -90,9 +90,19 @@ def _wait_for(condition, seconds):
     return True
 
 
-def _post(port, path, body, headers=(), pieces=1, pause_s=0.0):
+def _post(port, path, body, headers=(), pieces=1, pause_s=0.0,
+          one_write=False):
     """A raw HTTP/1.1 POST; the body is sent in [pieces] parts with
-    [pause_s] between them. Returns the whole answer as bytes."""
+    [pause_s] between them, or with the head in one write ([one_write]).
+    Returns the whole answer as bytes.
+
+    A body still unread when the answer is written is read out by
+    werkzeug (run_wsgi: rfile.read(10_000_000) once the socket is
+    readable), which waits for more until the client closes. This client
+    closes only after the answer ends, so a body that came in after the
+    head was read keeps the connection until the socket timeout or the
+    deadline ends it. In one write the body reaches the handler's buffer
+    with the head, and the handler ends at once."""
     payload = json.dumps(body).encode("utf-8")
     head = (f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
             "Content-Type: application/json\r\n"
@@ -101,8 +111,10 @@ def _post(port, path, body, headers=(), pieces=1, pause_s=0.0):
             ).encode("ascii")
     s = socket.create_connection(("127.0.0.1", port), timeout=15)
     try:
+        if one_write:
+            head, payload = head + payload, b""
         s.sendall(head)
-        step = -(-len(payload) // pieces)
+        step = max(1, -(-len(payload) // pieces))  # 1: no body left
         for i in range(0, len(payload), step):
             if i:
                 time.sleep(pause_s)
@@ -506,10 +518,14 @@ def test_finished_keyless_api_connections_leave_no_deadline_entry(
     with _api_server(client, monkeypatch, timeout_s=5,
                      max_connections=4) as server:
         for _ in range(6):
-            answer = _post(server.port, "/api/auth_check", {})  # no key
+            answer = _post(server.port, "/api/auth_check", {},  # no key
+                           one_write=True)
             assert answer.startswith(b"HTTP/1.1 4"), answer[:120]
-        # Each thread forgets its connection as it ends, well inside the
-        # 5 s deadline.
+        # Each thread forgets its connection as it ends. In one write the
+        # body is read with the head, so each ends as soon as it answers,
+        # well inside the 5 s deadline (with the body sent apart, the
+        # post-answer read-out in _post's docstring could hold one until
+        # the deadline shut it).
         assert _wait_for(lambda: not server._deadlines, 3), (
             f"{len(server._deadlines)} finished connection(s) still held")
 
@@ -550,15 +566,16 @@ def test_a_connection_whose_thread_cannot_start_gives_its_slot_back(
         for _ in range(2):  # no thread: closed unanswered (or reset)
             try:
                 answer = _post(server.port, "/api/auth_check", {},
-                               headers=[("X-API-Key", KEY)])
+                               headers=[("X-API-Key", KEY)], one_write=True)
             except ConnectionError:
                 answer = b""
             assert answer == b"", answer[:120]
         assert failures_left["n"] == 0
         assert _wait_for(lambda: not server._deadlines, 3), (
             f"{len(server._deadlines)} unserved connection(s) still held")
+        # One write: no post-answer read-out until the 5 s socket timeout.
         answer = _post(server.port, "/api/auth_check", {},
-                       headers=[("X-API-Key", KEY)])
+                       headers=[("X-API-Key", KEY)], one_write=True)
         assert answer.startswith(b"HTTP/1.1 200"), answer[:120]
 
 
