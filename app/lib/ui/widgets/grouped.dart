@@ -121,6 +121,14 @@ class GroupedSection extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
     final hairline = hairlineWidth(context);
+    // The header, each row and the footer are each a semantics node of
+    // their own (container), in the order they are drawn. Inside a list
+    // item (Settings, Body, Usual foods, the Leftover picker), whatever did
+    // not conflict merged into the item's node: one row with the header and
+    // the footer was ONE heading-button ('Profile, Dietary Profile, Not
+    // set'), and the footer was read inside the heading, before the rows
+    // (C29). A row's container takes in its own semantics (a custom action
+    // around it), so they stay that row's.
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           kGroupInset, AppSpace.sectionTop, kGroupInset, 0),
@@ -135,6 +143,7 @@ class GroupedSection extends StatelessWidget {
               // case, a size up, semibold.
               child: Semantics(
                 header: true,
+                container: true,
                 child: Text(
                   header!,
                   style: theme.textTheme.titleSmall
@@ -160,7 +169,7 @@ class GroupedSection extends StatelessWidget {
                             thickness: hairline,
                             color: colors.separator),
                       ),
-                    children[i],
+                    Semantics(container: true, child: children[i]),
                   ],
                 ],
               ),
@@ -174,11 +183,14 @@ class GroupedSection extends StatelessWidget {
                       : AppSpace.cellsToFooter,
                   AppSpace.footerSide,
                   0),
-              child: unitText(
-                context.l10n,
-                footer!,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: colors.secondaryLabel),
+              child: Semantics(
+                container: true,
+                child: unitText(
+                  context.l10n,
+                  footer!,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: colors.secondaryLabel),
+                ),
               ),
             ),
         ],

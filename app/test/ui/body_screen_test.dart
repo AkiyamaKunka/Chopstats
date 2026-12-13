@@ -387,6 +387,28 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('VoiceOver: with one weigh-in the History heading is a heading '
+      "of its own, not the day's button (C29)", (tester) async {
+    // The section sits in a list item, and the lone row merged into it:
+    // 'History, Aug 2, 81.6 kg' was one heading-button.
+    final handle = tester.ensureSemantics();
+    await pump(tester, weights: {'2026-08-02': 81.6});
+    final heading = tester
+        .getSemantics(find.text('History'))
+        .getSemanticsData();
+    expect(heading.label, 'History');
+    expect(heading.flagsCollection.isHeader, isTrue);
+    expect(heading.flagsCollection.isButton, isFalse);
+    expect(heading.hasAction(SemanticsAction.tap), isFalse);
+    final row = tester
+        .getSemantics(find.byKey(const Key('bodyDay2026-08-02')))
+        .getSemanticsData();
+    expect(row.label, startsWith('Aug 2'));
+    expect(row.flagsCollection.isHeader, isFalse);
+    expect(row.flagsCollection.isButton, isTrue);
+    handle.dispose();
+  });
+
   testWidgets('editing a day offers Delete in the sheet: it asks, removes '
       'the day and closes the sheet', (tester) async {
     final dao = await pump(tester,

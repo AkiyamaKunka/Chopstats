@@ -24,6 +24,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart';
+import '../support/spoken_order.dart';
 
 Widget _page(List<Widget> children) => Scaffold(
       body: ListView(children: children),
@@ -175,6 +176,130 @@ void main() {
       final footer = tester.widget<Text>(
           find.text('New food photos are logged automatically.'));
       expect(footer.style?.color, AppColors.light.secondaryLabel);
+    });
+
+    // In a list (Settings, Body, Usual foods, the Leftover picker) each
+    // item is one semantics node, and everything in it that does not
+    // conflict merged into it: one row with the header and the footer read
+    // as ONE heading-button, 'Profile, Dietary Profile, Not set, <footer>',
+    // and with more rows the footer was read inside the heading, before
+    // the rows (C29).
+    group('in a list, the header, each row and the footer are stops of '
+        'their own, in visual order', () {
+      void expectStop(WidgetTester tester, String text,
+          {bool header = false, bool button = false, String? label}) {
+        final data = tester.getSemantics(find.text(text)).getSemanticsData();
+        expect(data.label, label ?? text, reason: '"$text" alone');
+        expect(data.flagsCollection.isHeader, header, reason: text);
+        expect(data.flagsCollection.isButton, button, reason: text);
+        expect(data.hasAction(SemanticsAction.tap), button, reason: text);
+      }
+
+      testWidgets('one row', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpApp(
+            tester,
+            _page([
+              GroupedSection(
+                header: 'Profile',
+                footer: 'Footer help text.',
+                children: [
+                  GroupedRow(
+                      title: 'Dietary Profile', value: 'Not set', onTap: () {}),
+                ],
+              ),
+            ]));
+        expectStop(tester, 'Profile', header: true);
+        expectStop(tester, 'Dietary Profile',
+            button: true, label: 'Dietary Profile\nNot set');
+        expectStop(tester, 'Footer help text.');
+        expect(
+            spokenLabels(tester),
+            containsAllInOrder([
+              'Profile',
+              'Dietary Profile | Not set',
+              'Footer help text.',
+            ]));
+        handle.dispose();
+      });
+
+      testWidgets('two rows, one of them not tappable', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpApp(
+            tester,
+            _page([
+              GroupedSection(
+                header: 'Report',
+                footer: 'The goal footer.',
+                children: [
+                  GroupedRow(title: 'Daily Summary', onTap: () {}),
+                  const GroupedRow(title: 'Next summary', value: '21:00'),
+                ],
+              ),
+            ]));
+        expectStop(tester, 'Report', header: true);
+        expectStop(tester, 'Daily Summary', button: true);
+        expectStop(tester, 'Next summary', label: 'Next summary\n21:00');
+        expectStop(tester, 'The goal footer.');
+        expect(
+            spokenLabels(tester),
+            containsAllInOrder([
+              'Report',
+              'Daily Summary',
+              'Next summary | 21:00',
+              'The goal footer.',
+            ]));
+        handle.dispose();
+      });
+
+      testWidgets("a row's own semantics stay with it: a custom action, a "
+          'bare InkWell row', (tester) async {
+        final handle = tester.ensureSemantics();
+        const delete = CustomSemanticsAction(label: 'Delete');
+        await pumpApp(
+            tester,
+            _page([
+              GroupedSection(
+                header: 'History',
+                children: [
+                  Semantics(
+                    customSemanticsActions: {delete: () {}},
+                    child: GroupedRow.custom(
+                        onTap: () {}, child: const Text('Nov 13')),
+                  ),
+                ],
+              ),
+              GroupedSection(
+                header: 'Which meal was this?',
+                children: [
+                  InkWell(onTap: () {}, child: const Text('Cafeteria tray')),
+                ],
+              ),
+            ]));
+        expectStop(tester, 'History', header: true);
+        expectStop(tester, 'Nov 13', button: true);
+        final row = tester.getSemantics(find.text('Nov 13')).getSemanticsData();
+        expect(
+            row.customSemanticsActionIds,
+            contains(CustomSemanticsAction.getIdentifier(delete)),
+            reason: "the Delete rotor action is the row's, not an unnamed "
+                "parent's");
+        expectStop(tester, 'Which meal was this?', header: true);
+        final pick =
+            tester.getSemantics(find.text('Cafeteria tray')).getSemanticsData();
+        expect(pick.label, 'Cafeteria tray');
+        expect(pick.hasAction(SemanticsAction.tap), isTrue);
+        expect(pick.flagsCollection.isHeader, isFalse);
+        expect(
+            spokenLabels(tester),
+            containsAllInOrder([
+              'History',
+              'Nov 13',
+              'Which meal was this?',
+              'Cafeteria tray',
+            ]));
+        handle.dispose();
+      });
     });
   });
 
