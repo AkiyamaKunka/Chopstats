@@ -90,8 +90,12 @@ bool serverAddressRefused(String url,
 /// set, and it does not parse as a web address ('…:5OOO', a letter O in the
 /// port), names a port no socket can use (above 65535, a digit too many,
 /// which dart:io refused at the connect while the analyzer retried every
-/// photo as a dropped connection: hunt r2setup-2), or it carries a query
-/// (?…) or a fragment (#…). The app appends
+/// photo as a dropped connection: hunt r2setup-2), names a host no DNS name
+/// or IP holds ([_hostUsable]: a zero-width space from a paste, a space,
+/// the Chinese keyboard's full-width colon, full stop or digits, a
+/// non-ASCII letter; hunt r4input2-2), has a path that holds an invisible
+/// character or escapes that are not UTF-8 ([_pathUsable]), or it carries
+/// a query (?…) or a fragment (#…). The app appends
 /// /api/… to the address as typed, so a query or a fragment swallows that
 /// path: every photo went to the server's root and came back a 404. The
 /// setup link refuses these (core/setup_link.dart), and the address field
@@ -101,8 +105,8 @@ bool serverAddressRefused(String url,
 /// provider stops at its first check; the restaurant lookups and the
 /// Garmin fetch still build their URLs on it, so they reach the same
 /// host's root and read its 404 (review of the settings lane: theirs to
-/// follow). A path is left alone: a server behind a path-prefixed proxy is
-/// reached that way. An address that is not https:// has its own rule
+/// follow). Any other path is left alone: a server behind a path-prefixed
+/// proxy is reached that way. An address that is not https:// has its own rule
 /// ([serverAddressRefused]), and one that names no host yet ('https://', on
 /// the way to another address) is the upload key field's case
 /// ([serverKeyShownAt]).
@@ -110,8 +114,81 @@ bool serverAddressUnusable(String url) {
   final t = url.trim();
   if (t.isEmpty) return false; // "no address" is said on its own
   final u = Uri.tryParse(t);
-  return u == null || u.hasQuery || u.hasFragment || !_portUsable(u);
+  return u == null ||
+      u.hasQuery ||
+      u.hasFragment ||
+      !_portUsable(u) ||
+      !_hostUsable(u) ||
+      !_pathUsable(u);
 }
+
+/// Whether [u]'s path is one a proxy prefix can be: its escapes are UTF-8,
+/// and it holds no invisible character ([_isInvisibleMark]). A copy leaves
+/// a zero-width space after the '/' of 'https://10.0.0.7/' (the field drops
+/// one at its ends now: [serverAddressFromField]); saved before, it sent
+/// every photo to '/%E2%80%8B/api/analyze_photo', a 404 that failed it for
+/// good, while the field showed only the address. A path whose escapes
+/// are not UTF-8 ('/%E2', a cut paste) threw out of
+/// [serverAddressFieldRefuses] as the field was saved or the page built
+/// over a saved one. No real prefix holds either (review of hunt
+/// r4input2-2).
+bool _pathUsable(Uri u) {
+  final String path;
+  try {
+    path = Uri.decodeComponent(u.path);
+  } on FormatException {
+    return false;
+  } on ArgumentError {
+    return false;
+  }
+  return !path.codeUnits.any(_isInvisibleMark);
+}
+
+/// The invisible characters a copy picks up from a web page or a chat: the
+/// zero-width space, non-joiner and joiner, the direction marks and
+/// embeddings, the word joiner and its kin, and the byte-order mark (the
+/// set core/coerce.dart drops from brand text). Each is one UTF-16 code
+/// unit, never half of a surrogate pair.
+bool _isInvisibleMark(int c) =>
+    c == 0x061C ||
+    (c >= 0x200B && c <= 0x200F) ||
+    (c >= 0x202A && c <= 0x202E) ||
+    (c >= 0x2060 && c <= 0x2064) ||
+    (c >= 0x2066 && c <= 0x2069) ||
+    c == 0xFEFF;
+
+/// What the address field's [text] is checked and saved as: spaces and line
+/// breaks around it dropped, and so are the invisible characters a copy
+/// leaves at either end ([_isInvisibleMark]: a zero-width space, a word
+/// joiner, a direction mark). After 'https://10.0.0.7/' one was saved into
+/// the path ([_pathUsable]); in front of 'https://' the field said "Needs
+/// https://" under an address that showed https:// (review of hunt
+/// r4input2-2). One inside the address is left as typed, for the rules
+/// above to refuse.
+String serverAddressFromField(String text) {
+  var t = text.trim();
+  while (t.isNotEmpty) {
+    var start = 0;
+    var end = t.length;
+    while (start < end && _isInvisibleMark(t.codeUnitAt(start))) {
+      start++;
+    }
+    while (end > start && _isInvisibleMark(t.codeUnitAt(end - 1))) {
+      end--;
+    }
+    if (start == 0 && end == t.length) break;
+    t = t.substring(start, end).trim();
+  }
+  return t;
+}
+
+/// Whether [u]'s host is one dart:io can look up. Uri percent-encodes
+/// every character a host name cannot hold ('chop.example.com%E2%80%8B',
+/// '203.0.113.5%EF%BC%9A8443'), and dart:io dials the host as written (no
+/// decoding, no punycode), so a '%' in it is a name no DNS lookup finds:
+/// every photo failed as a dropped connection and was tried again. An IPv6
+/// literal ('[fe80::1%25en0]', its zone) is left alone.
+bool _hostUsable(Uri u) => u.host.contains(':') || !u.host.contains('%');
 
 /// Whether [u]'s port, when it names one, is one a socket can use: up to
 /// 65535 (dart:io sends port 0 to the scheme's own port). One past any
@@ -127,7 +204,9 @@ bool _portUsable(Uri u) {
 
 /// Whether the address field refuses [url] (settings-2): it is set, and
 /// no request can be built on it ([serverAddressUnusable]: it does not
-/// parse, or carries a query or a fragment), or its path names the API
+/// parse, names a port or a host no request can reach, has an invisible
+/// character in its path, or carries a query or a fragment), or its path
+/// names the API
 /// ('/api', '/api/auth_check': the docs' curl URL pasted, less or with its
 /// end), which asked POST /api/api/analyze_photo, a 404 for every photo.
 /// The app appends /api/… itself. Any other path (a server behind a

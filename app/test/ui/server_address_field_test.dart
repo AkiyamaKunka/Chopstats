@@ -594,6 +594,15 @@ void main() {
       // A port no socket can use (hunt r2setup-2).
       ('https://10.0.0.7:65536', const Locale('en'), en),
       ('https://10.0.0.7:99999999999999999999', const Locale('zh'), zh),
+      // A host no DNS name or IP holds: a zero-width space from a paste,
+      // the Chinese keyboard's full-width colon (hunt r4input2-2). One at
+      // either end of the text is dropped instead (below).
+      ('https://10.0.\u200b0.7', const Locale('en'), en),
+      ('https://10.0.0.7\uff1a8443', const Locale('zh'), zh),
+      // Nor a path that holds one: no proxy prefix does (review of hunt
+      // r4input2-2).
+      ('https://10.0.0.7/\u200bchop', const Locale('zh'), zh),
+      ('https://10.0.0.7/chop\u2060/x', const Locale('en'), en),
     ]) {
       testWidgets('"$typed" is not saved, and the field says why until the '
           'next keystroke (${locale.languageCode})', (tester) async {
@@ -659,6 +668,53 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.serverBaseUrl, '');
       expect(find.text(en.serverAddressInvalidField), findsNothing);
+    });
+
+    // Review of hunt r4input2-2: the invisible character a copy picks up
+    // (a zero-width space, a word joiner, a direction mark) at either end
+    // of the text. After 'https://10.0.0.7/' it was saved into the path,
+    // and every photo went to '/%E2%80%8B/api/analyze_photo', a 404 that
+    // failed it for good, while the field showed only the address; in
+    // front of 'https://' the field said "Needs https://" under an
+    // address that showed https://. Dropped, as spaces are.
+    for (final (typed, saved, locale, l) in [
+      ('https://10.0.0.7/\u200b', 'https://10.0.0.7/', const Locale('en'), en),
+      ('\u200bhttps://10.0.0.7', 'https://10.0.0.7', const Locale('zh'), zh),
+      ('https://10.0.0.7\u200b', 'https://10.0.0.7', const Locale('en'), en),
+      (
+        '\u2060https://10.0.0.7/chop\u200e ',
+        'https://10.0.0.7/chop',
+        const Locale('zh'),
+        zh
+      ),
+    ]) {
+      testWidgets('"$typed" is saved without its invisible ends, with no '
+          'line (${locale.languageCode})', (tester) async {
+        final (settings, asked) = await pumpPage(tester,
+            saved: 'https://10.0.0.5', locale: locale);
+        await tester.enterText(
+            find.byKey(const Key('serverUrlField')), typed);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(settings.serverBaseUrl, saved);
+        expect(find.text(l.serverAddressInvalidField), findsNothing);
+        expect(find.text(l.serverNeedsHttpsField), findsNothing);
+        await tester.tap(find.byKey(const Key('connectClaudeButton')));
+        await tester.pumpAndSettle();
+        expect(asked, [saved]);
+      });
+    }
+
+    testWidgets('leaving the page with such an edit saves it without its '
+        'invisible ends', (tester) async {
+      final (settings, _) = await pumpPage(tester, saved: 'https://10.0.0.5');
+      await tester.enterText(find.byKey(const Key('serverUrlField')),
+          '\u200bhttps://10.0.0.7/\u200b');
+      await tester.pump();
+      expect(settings.serverBaseUrl, 'https://10.0.0.5');
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pumpAndSettle();
+      expect(settings.serverBaseUrl, 'https://10.0.0.7/');
     });
 
     for (final (locale, l) in [

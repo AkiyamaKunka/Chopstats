@@ -926,4 +926,65 @@ void main() {
       expect(written.containsKey(kUserNotesKey), isFalse);
     });
   });
+
+  // Hunt r4input2-3: the note field limits characters (grapheme clusters:
+  // LengthLimitingTextInputFormatter), the composer code points. A note
+  // the field took whole was cut at 500 code points wherever that fell,
+  // and the note kept on the meal ended in half an emoji: a bare 👍 for
+  // 👍🏽, a lone regional indicator for a flag.
+  group('a note past $kMealNoteMaxChars code points is cut at a whole '
+      'character', () {
+    test('a skin tone is not cut off its emoji', () {
+      final kept = cleanMealNote('${'a' * 499}👍🏽'); // 501 code points
+      expect(kept, 'a' * 499, reason: 'the 👍🏽 dropped whole');
+      expect(kept.runes.length, lessThanOrEqualTo(kMealNoteMaxChars));
+    });
+
+    test('flags are kept whole', () {
+      final kept = cleanMealNote('🇨🇳' * 300); // 600 code points
+      expect(kept, '🇨🇳' * 250);
+      expect(kept.runes.length, kMealNoteMaxChars);
+      final odd = cleanMealNote('a${'🇨🇳' * 300}'); // the cut falls mid-flag
+      expect(odd, 'a${'🇨🇳' * 249}');
+      expect(odd.runes.length.isOdd, isTrue,
+          reason: "'a' and whole pairs of regional indicators");
+    });
+
+    test('a cut that lands between characters is as before, '
+        'trailing space trimmed', () {
+      expect(cleanMealNote('x' * 700), 'x' * kMealNoteMaxChars);
+      expect(cleanMealNote('${'a' * 498} 👍🏽 more'), 'a' * 498);
+      expect(cleanMealNote('${'b' * 499}é more'), '${'b' * 499}é');
+    });
+
+    test('a note of $kMealNoteMaxChars code points or fewer is unchanged',
+        () {
+      for (final note in [
+        '${'a' * 498}👍🏽',
+        '🇨🇳' * 250,
+        '米饭只吃了一半（大约１００克）',
+        'half the rice 🍚',
+      ]) {
+        expect(cleanMealNote(note), note, reason: note);
+      }
+    });
+
+    test('one character longer than the cap is still capped', () {
+      // A base letter and 2000 combining marks is ONE character: the
+      // field takes it. There is no whole character to keep, so it is cut
+      // at $kMealNoteMaxChars code points, as before; never sent whole.
+      final zalgo = 'z${'\u0301' * 2000}';
+      final kept = cleanMealNote(zalgo);
+      expect(kept.runes.length, kMealNoteMaxChars);
+      expect(kept, startsWith('z\u0301'));
+      final tail = cleanMealNote('ok $zalgo');
+      expect(tail, 'ok', reason: 'cut back to the last whole character');
+    });
+
+    test('the composer sends the note cut the same way', () {
+      final out = decode(
+          composeMealCorrectionRequest(meal, '${'a' * 499}👍🏽'));
+      expect(out['new_note'], 'a' * 499);
+    });
+  });
 }

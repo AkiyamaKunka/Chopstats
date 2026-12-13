@@ -58,6 +58,7 @@ import '../../../core/server_transport.dart'
         kConnectUnreachableMessage,
         requireHttpsServer,
         serverAddressFieldRefuses,
+        serverAddressFromField,
         serverAddressRefused,
         serverAddressUnusable,
         serverKeyHostOf,
@@ -232,6 +233,11 @@ class _SubscriptionProviderPageState
   /// automatic photo and the upload key went to whatever host a half-typed
   /// address named (http://10.0.0.5 on the way to .55, review 171).
   ///
+  /// What is checked and saved is the field's text less the spaces and the
+  /// invisible characters a copy leaves at either end
+  /// (serverAddressFromField: a zero-width space after the '/' was saved
+  /// into the path, a 404 for every photo); the field still shows them.
+  ///
   /// An address the app would send nothing to is not saved: the edit
   /// stays in the field under "Needs https://", and the saved address is
   /// left as it was. Nor is one no request can be built on, or whose path
@@ -247,7 +253,7 @@ class _SubscriptionProviderPageState
   /// tapped, so the field is emptied before anything can be typed or
   /// pasted into it.
   bool _saveServerUrl() {
-    final url = _serverUrlController.text.trim();
+    final url = serverAddressFromField(_serverUrlController.text);
     if (serverAddressRefused(url)) {
       if (mounted) setState(() => _refusedEdit = true);
       return false;
@@ -327,7 +333,7 @@ class _SubscriptionProviderPageState
     // listeners while the tree is locked.
     if (_serverUrlEdited) {
       final settings = widget.settings;
-      final url = _serverUrlController.text.trim();
+      final url = serverAddressFromField(_serverUrlController.text);
       // Never an address the app would send nothing to.
       if (!serverAddressRefused(url) && !serverAddressFieldRefuses(url)) {
         scheduleMicrotask(() => settings.update(serverBaseUrl: url));
@@ -563,7 +569,7 @@ class _SubscriptionProviderPageState
   Future<void> _saveKey(String value) async {
     final filledAt =
         _serverUrlEdited && serverKeyHostOf(_keyFilledAt) != null
-            ? _serverUrlController.text.trim()
+            ? serverAddressFromField(_serverUrlController.text)
             : _keyFilledAt;
     final saved = await widget.settings
         .setServerKeyFromField(value, filledAt: filledAt);

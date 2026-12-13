@@ -729,6 +729,25 @@ void main() {
         '🏃 没有找到可记录的运动数据。试试「跑了 5 公里，消耗 450 千卡」。');
   });
 
+  test('the Chinese UI reads a bare weigh-in number as kg, imperial stored',
+      () async {
+    // Imperial is English-only (the Chinese UI is always metric, as on
+    // the Body tab): a stored 'imperial' never turns 75 into pounds here
+    // (hunt r4input2-1).
+    await settings.setUnits('imperial');
+    analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+    await exec.handleText('weighed 75');
+    expect(dao.savedWeights.single.$2, 75.0);
+
+    // Production resolves the language from settings, not the test seam.
+    dao.savedWeights.clear();
+    await settings.setAppLanguage('zh');
+    final live = createExecutor(dao, analyzer, settings);
+    analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+    await live.handleText('weighed 75');
+    expect(dao.savedWeights.single.$2, 75.0);
+  });
+
   test('no-action, failure-tally and blank-chat lines are Chinese', () async {
     final nothing = await exec.executeParsed('just a string', 'x', const []);
     expect(nothing.single.text, startsWith('❌ 我没弄明白该做什么。'));
