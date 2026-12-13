@@ -41,8 +41,17 @@ log = logging.getLogger("claude_auth")
 SESSION_TTL_SECONDS = 600  # the authorize page's code is short-lived anyway
 _COMPLETE_TIMEOUT_SECONDS = 60
 
-_AUTHORIZE_URL_RE = re.compile(r"https://[^\s\x1b]*oauth[^\s\x1b]*", re.I)
-_TOKEN_RE = re.compile(r"sk-ant-oat[0-9A-Za-z_\-]+")
+# The URL and the token count only once what follows them has arrived
+# too: the harvest reads the PTY in slices, and one written in two pieces
+# with a slice's end between them matched cut, so the phone got a cut link
+# or a cut token was applied with {"ok": true} (2026-12-12). The CLI ends
+# each with a line break (an escape sequence also ends one).
+_AUTHORIZE_URL_RE = re.compile(
+    r"https://[^\s\x1b]*oauth[^\s\x1b]*(?=[\s\x1b])", re.I)
+_TOKEN_RE = re.compile(r"sk-ant-oat[0-9A-Za-z_\-]+(?=[^0-9A-Za-z_\-])")
+# Once the CLI has exited and its output is drained, the end of the output
+# ends a token too.
+_TOKEN_AT_EOF_RE = re.compile(r"sk-ant-oat[0-9A-Za-z_\-]+")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
 
 _lock = threading.Lock()
@@ -296,7 +305,7 @@ def complete_session(code: str, apply_token) -> Dict:
         if sess["proc"].poll() is not None and not token:
             # Process ended; one last drain, then give up.
             output += _read_available(sess["fd"], 0.5)
-            m = _TOKEN_RE.search(_strip_ansi(output))
+            m = _TOKEN_AT_EOF_RE.search(_strip_ansi(output))
             token = m.group(0) if m else None
             break
     _kill_session(sess)
