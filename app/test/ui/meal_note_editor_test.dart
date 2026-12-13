@@ -849,6 +849,62 @@ void main() {
         {'text': 'no pastry, just a small one', 'at': _sentAt},
       ]);
     });
+
+    // A meal with no description reads as unnamed before the arrow, as on
+    // every other screen: the line was 'Meal:  → Tomato and egg' (zh
+    // '这一餐： → 番茄炒蛋'). Display only: the empty description is still
+    // what the note is held against, so the name cleared again keeps no
+    // note.
+    for (final (lang, named, line) in const [
+      ('en', 'Tomato and egg', 'Meal: Unnamed meal → Tomato and egg'),
+      ('zh', '番茄炒蛋', '这一餐：未命名的一餐 → 番茄炒蛋'),
+    ]) {
+      testWidgets('$lang: a note that names a meal with no description shows '
+          'it unnamed before the arrow', (tester) async {
+        final unnamed = Meal(
+            id: 1,
+            date: '2026-11-24',
+            time: '12:30 PM',
+            timestamp: '2026-11-24T12:30:00.000',
+            source: MealSource.appManual,
+            analysis: const {
+              'is_food': true,
+              'total_calories': 300,
+              'total_protein_g': 20,
+              'total_carbs_g': 10,
+              'total_fat_g': 20,
+            });
+        for (final clearedAgain in [false, true]) {
+          final rig =
+              await _open(tester, meal: unnamed, locale: Locale(lang));
+          rig.executor.nextNoteOutcome =
+              _corrected(MealCorrectionProposal(description: named));
+          await _type(tester, 'tomato and egg');
+          await _send(tester);
+          expect(rig.executor.correctedNotes.single.$1.description, '');
+          expect(_field(tester, 'editorDescription'), named);
+          expect(tester.widget<Text>(_key('mealNoteDescChange')).data, line);
+
+          if (clearedAgain) {
+            await tester.enterText(_key('editorDescription'), '');
+            await tester.pump();
+          }
+          await _save(tester);
+          final saved = rig.dao.fieldUpdates.single.$2!;
+          expect(saved['meal_description'], clearedAgain ? 'Meal' : named);
+          expect(
+              saved[kUserNotesKey],
+              clearedAgain
+                  ? isNull
+                  : [
+                      {'text': 'tomato and egg', 'at': _sentAt},
+                    ],
+              reason: clearedAgain
+                  ? 'the form no longer holds the note'
+                  : 'the form holds the note');
+        }
+      });
+    }
   });
 
   group('Undo', () {

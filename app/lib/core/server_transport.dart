@@ -86,6 +86,120 @@ bool serverAddressRefused(String url,
   return true;
 }
 
+/// Whether the server address [url] cannot carry the app's requests: it is
+/// set, and it does not parse as a web address ('…:5OOO', a letter O in the
+/// port), or it carries a query (?…) or a fragment (#…). The app appends
+/// /api/… to the address as typed, so a query or a fragment swallows that
+/// path: every photo went to the server's root and came back a 404. The
+/// setup link refuses these (core/setup_link.dart), and the address field
+/// does too. To one saved before, ServerAnalyzer sends nothing (photos,
+/// text, the key check, Connect Claude, the sign-in state), the automatic
+/// scan does not run (AppSettings.autoAnalysisBadAddress), and Test AI
+/// provider stops at its first check; the restaurant lookups and the
+/// Garmin fetch still build their URLs on it, so they reach the same
+/// host's root and read its 404 (review of the settings lane: theirs to
+/// follow). A path is left alone: a server behind a path-prefixed proxy is
+/// reached that way. An address that is not https:// has its own rule
+/// ([serverAddressRefused]), and one that names no host yet ('https://', on
+/// the way to another address) is the upload key field's case
+/// ([serverKeyShownAt]).
+bool serverAddressUnusable(String url) {
+  final t = url.trim();
+  if (t.isEmpty) return false; // "no address" is said on its own
+  final u = Uri.tryParse(t);
+  return u == null || u.hasQuery || u.hasFragment;
+}
+
+/// Whether the address field refuses [url] (settings-2): it is set, and
+/// no request can be built on it ([serverAddressUnusable]: it does not
+/// parse, or carries a query or a fragment), or its path names the API
+/// ('/api', '/api/auth_check': the docs' curl URL pasted, less or with its
+/// end), which asked POST /api/api/analyze_photo, a 404 for every photo.
+/// The app appends /api/… itself. Any other path (a server behind a
+/// path-prefixed proxy) and user:password@ (basic auth, which dart:io
+/// sends) are taken, as they were: they worked, and the setup link's
+/// stricter "origin only" (core/setup_link.dart) is the owner's call for
+/// the field (review of the settings lane). A trailing '/' is fine: it is
+/// not saved. One saved before with a path is left alone and still sent to
+/// as typed. One that names no host yet ('https://', on the way to another
+/// address) is the upload key field's case ([serverKeyShownAt]).
+bool serverAddressFieldRefuses(String url) {
+  final t = url.trim();
+  if (t.isEmpty) return false;
+  if (serverAddressUnusable(t)) return true;
+  return Uri.parse(t).pathSegments.any((s) => s.toLowerCase() == 'api');
+}
+
+/// How the own server's key check begins a line for a server that
+/// accepted the upload key but is not ready for the plan picked
+/// (ServerAnalyzer.validateKey: a backend not ready, or a server that
+/// predates backend selection). Test AI provider tells these apart from a
+/// check that reached no verdict on the key (a proxy's 5xx, a timeout, a
+/// dropped connection), which says the key was not checked
+/// (ui/diagnostics.dart).
+const String kServerKeyCheckedLead = 'Server reachable, but';
+
+/// Whether [message] is such a line: the key was accepted.
+bool isServerKeyCheckedMessage(String? message) =>
+    message != null && message.startsWith(kServerKeyCheckedLead);
+
+/// What a request to [host] reports when its https certificate fails
+/// verification (settings-5): it expired (a 160-hour IP certificate whose
+/// renewal failed, docs/SERVER_TLS.md route A), or it is not from an
+/// authority the phone trusts (Caddy's own local CA), or it names another
+/// host, or the phone's date is wrong. Verification is never turned off;
+/// the failure is named, and no request waits it out in place, as a
+/// certificate does not verify a few seconds later. It names [host], never
+/// "your server": Test AI provider's reachability probe goes through the
+/// same client for a provider's own address (ui/diagnostics.dart), where
+/// the user may have no server at all (review of the settings lane). Until
+/// the app has a line of its own for it, it carries 'network or service',
+/// so classifyAnalysisError reads it as a network problem the photo is
+/// kept through, in the app's language.
+String serverCertificateMessage(String host) =>
+    'The https certificate could not be verified for $host (network or '
+    'service issue): it may have expired or not be from an authority the '
+    "phone trusts, or the phone's date may be wrong.";
+
+/// Whether [message] is a [serverCertificateMessage], with or without the
+/// system's own reason after it.
+bool isServerCertificateMessage(String? message) =>
+    message != null &&
+    message.contains('https certificate could not be verified');
+
+/// What a request to [host] reports when what answers there does not speak
+/// TLS at all (dart:io names it BoringSSL's WRONG_VERSION_NUMBER): an
+/// https:// address on the server's plain http port (http://host:5000 given
+/// https:// alone), or a Wi-Fi sign-in page answering in plain text. Like a
+/// certificate, the same answer comes back a few seconds later, so no
+/// request waits it out in place (review of the settings lane); it carries
+/// 'network or service' for the same reason, and names no 'server
+/// address', which would read as a saved address nothing is sent to.
+String serverNotHttpsMessage(String host) =>
+    'No https answer came from $host (network or service issue): the '
+    "address may lead to the server's http port, or a Wi-Fi sign-in page "
+    'may be answering instead.';
+
+/// Connect Claude's failures (ServerAnalyzer.startClaudeAuth and
+/// completeClaudeAuth), in English like the analyzers' other lines. The
+/// Connect Claude page words each in the app's language
+/// (subscription_page.dart connectClaudeErrorText, settings-4); any other
+/// line is the server's own reason (claude_auth.py), shown after a lead of
+/// the page's. 'Server answered HTTP 502.' ([connectAnsweredStatusOf]) is a
+/// server that answered with nothing to go on: not "could not reach".
+const String kConnectUnreachableMessage = 'Could not reach the server.';
+const String kConnectKeyRejectedMessage = 'Your server rejected that key.';
+const String kConnectCliMissingMessage =
+    'The Claude CLI is not installed on your server.';
+const String kConnectExpiredMessage =
+    'The sign-in expired or was replaced — start again.';
+const String kConnectCodeRejectedMessage =
+    'The code was not accepted — start again.';
+
+/// The status of a 'Server answered HTTP 502.' line, or null.
+String? connectAnsweredStatusOf(String message) =>
+    RegExp(r'^Server answered HTTP (\d{3})\.$').firstMatch(message)?.group(1);
+
 /// What a send to a refused address reports, in English like the
 /// analyzers' other lines. It names the 'server address', so
 /// classifyAnalysisError reads it as user state (the photo is kept, not

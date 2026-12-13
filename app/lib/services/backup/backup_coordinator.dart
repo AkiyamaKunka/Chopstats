@@ -293,13 +293,17 @@ class BackupCoordinator {
   static const Duration launchStaleAfter = Duration(hours: 1);
   static const Duration firstWriteQuery = Duration(seconds: 60);
   static const Duration firstWriteWait = Duration(hours: 24);
-  static const Duration catchUpLease = Duration(minutes: 30);
+  static const Duration catchUpLease = kCatchUpLease;
   static const int shrinkFloor = 20;
 
   /// How much longer than [gatherWait] [holdsCatchUp] waits, at most, for
   /// a look for a backup to offer to decide (the status call, the query
   /// starting, the headers read).
   static const Duration lookSlack = Duration(seconds: 60);
+
+  /// How far ahead of now a stamp may be and still be read ([_notAhead]):
+  /// minutes of slack for NTP nudges.
+  static const Duration clockSlack = kBackupClockSlack;
 
   late final ValueNotifier<BackupStatus> _status;
   ValueListenable<BackupStatus> get status => _status;
@@ -344,6 +348,54 @@ class BackupCoordinator {
   /// app left meanwhile, another account) looks again at the next return
   /// to the app ([_onResume]).
   bool _decided = false;
+
+  /// The notice's answer as this engine last took it in: only at a check
+  /// ([_sawAccountChange]: at [start], each look, each return, each run of
+  /// this engine and before each answer), when the notice is answered or
+  /// the switch turned on here, and when this engine itself sees another
+  /// account. Never from a plain read of the preferences, which may show
+  /// it gone without the change being taken in.
+  bool _noticeAnswered = false;
+
+  /// A return to the app is finding out whether the notice's answer is
+  /// gone, and starting the look if it is ([_onResume]); [holdsCatchUp]
+  /// waits for it.
+  Completer<void>? _resumeCheck;
+
+  /// Another iCloud account: nothing this engine knew about the old one's
+  /// folder holds, and its folder is looked at on the next return (or at
+  /// this one, [_onResume]). The preferences were forgotten already.
+  void _forgetAccount() {
+    _restorable = const [];
+    _headerCache.clear();
+    _listing = null;
+    _decided = false;
+    _noticeAnswered = false;
+    _set(_prefs.enabled ? BackupState.needsNotice : BackupState.off);
+  }
+
+  /// The app's engine, right after it read the preferences again: whether
+  /// the notice's answer is gone since it last took it in
+  /// ([_noticeAnswered]). Only [_identity]'s branch for another iCloud
+  /// account removes it, so the background refresh's engine saw another
+  /// account first (Swift reports the change once, to whichever engine
+  /// asks). This engine then forgets the old account's folder too
+  /// ([_forgetAccount]), and its metadata query, started for the old
+  /// account, starts again at once (its plugin never heard of the change,
+  /// CloudQueryPlan; startWatching fetches the container first): a
+  /// question still open, or a look already running, does not keep the
+  /// old query on, nor does any time until the next look.
+  Future<bool> _sawAccountChange() async {
+    if (!uiEngine) return false;
+    final seen = _prefs.noticeSeen;
+    final gone = _noticeAnswered && !seen;
+    _noticeAnswered = seen;
+    if (!gone) return false;
+    _forgetAccount();
+    await _t.stopWatching();
+    await _t.startWatching();
+    return true;
+  }
 
   void _endDeciding() {
     final d = _deciding;
@@ -469,8 +521,21 @@ class BackupCoordinator {
   DateTime get _now => _clock();
   String get _today => isoDate(_now.toLocal());
 
+  /// [t], or null when it is further ahead of now than [clockSlack]: it
+  /// was stamped under a clock that has since been set back, so it is
+  /// unknown. Read as it is, the automatic runs would take it for a run
+  /// just made, and wait until the clock caught up with it.
+  DateTime? _notAhead(DateTime? t) =>
+      t == null || t.isAfter(_now.add(clockSlack)) ? null : t;
+
+  /// [name] in this engine's own folder: the background refresh's engine
+  /// shares the app's temporary folder, and runs at the same time as the
+  /// app's, so one engine's run never writes over, or deletes, a file the
+  /// other's is still sending (same month, same seq). Within an engine the
+  /// runs, restores and choices take turns ([_locked]).
   Future<String> _tmpPath(String name) async {
-    final dir = Directory('${(await tempDir()).path}/icloud_backup');
+    final dir = Directory('${(await tempDir()).path}/icloud_backup/'
+        '${uiEngine ? 'app' : 'background'}');
     await dir.create(recursive: true);
     return '${dir.path}/$name';
   }
@@ -507,12 +572,14 @@ class BackupCoordinator {
     if (cloud.accountChanged) {
       // Another iCloud account: nothing this install knew about the old
       // one's folder holds, and the notice is asked again. The install id
-      // stays. Either engine may do this (it creates nothing).
+      // stays. Either engine may do this (it creates nothing). This
+      // engine's own plugin starts its query again, and a check of this
+      // engine meanwhile does not take the answer gone for the other
+      // engine's doing ([_sawAccountChange]).
+      _noticeAnswered = false;
       await _prefs.forgetBackup(keepNotice: false);
       await _prefs.setOffersAnswered(const []);
-      _restorable = const [];
-      _decided = false; // its folder is looked at on the next return
-      _set(_prefs.enabled ? BackupState.needsNotice : BackupState.off);
+      _forgetAccount();
       return null;
     }
     final key = await _t.deviceKey();
@@ -637,7 +704,8 @@ class BackupCoordinator {
     if (others.any((c) => !answered.contains(c.header.installId))) {
       return false;
     }
-    final first = _prefs.firstEmptyAt;
+    // One stamped ahead of now counts from now again.
+    final first = _notAhead(_prefs.firstEmptyAt);
     if (first == null) {
       await _prefs.setFirstEmptyAt(_now);
       return skipWait;
@@ -650,17 +718,60 @@ class BackupCoordinator {
   /// Never throws: runs are started from timers and lifecycle callbacks
   /// that nobody awaits, and anything a step did not expect (a database or
   /// disk error) ends the run as failed.
+  ///
+  /// A run that found in the way this install's own write that the other
+  /// engine landed meanwhile goes once more, without saying anything about
+  /// it first ([_changedElsewhere] answers null): the second pass records
+  /// it, then backs up only what is newer.
   Future<BackupState> _run(_Run r) => _locked(() async {
         try {
-          return await _runLocked(r);
+          final state = await _runLocked(r, firstPass: true);
+          if (state != null) return state;
+          return await _runLocked(r, firstPass: false) ?? _skip();
         } catch (_) {
           return _set(BackupState.failed, remember: true);
         }
       });
 
-  Future<BackupState> _runLocked(_Run r) async {
+  /// [h] is this install's own records file: at the last seq it recorded,
+  /// or at one it handed out and has not recorded (a write that landed
+  /// before the app was killed, or one of the other engine's, or its file
+  /// in an iCloud account it left and came back to). Never a seq above
+  /// every one it took, nor an older copy put back.
+  bool _ownSeq(BackupHeader h, String me, int lastSeq) =>
+      h.installId == me &&
+      (h.seq == lastSeq ||
+          (h.seq > lastSeq &&
+              h.seq <= max(_prefs.pendingSeq, _prefs.topSeq)));
+
+  /// The records file [other] is in the way of this run's write: the
+  /// status says it changed outside Chopstats (Back Up From This iPhone…
+  /// is offered). Except on the [firstPass] when [other] is this install's
+  /// own write that the other engine landed meanwhile: then nothing is
+  /// said (Settings may be open) and the answer is null, for [_run] to go
+  /// once more. The app's engine and the background refresh's each have
+  /// their own lock and their own cache of the preferences, read again
+  /// here: the run expected the seqs it read before that write.
+  Future<BackupState?> _changedElsewhere(BackupHeader? other, String me,
+      {required bool firstPass}) async {
+    if (firstPass && other != null && other.installId == me) {
+      await _prefs.reload();
+      if (_ownSeq(other, me, _prefs.lastSeq)) return null;
+    }
+    return _set(BackupState.changedElsewhere, other: other);
+  }
+
+  /// One pass of a run. Null only on the [firstPass], when the file in the
+  /// way is this install's own write that the other engine landed
+  /// meanwhile ([_changedElsewhere]): no status was set for it.
+  Future<BackupState?> _runLocked(_Run r, {required bool firstPass}) async {
     final bg = r.background;
     await _prefs.reload();
+    // The app's engine: another account the background refresh saw first
+    // (while the app was in front, after the return's check) is seen here,
+    // before this run goes by the old account's folder or the notice is
+    // asked for it ([_sawAccountChange]).
+    await _sawAccountChange();
     if (!_prefs.enabled) return _set(BackupState.off);
     // G1 (nothing uploads before the notice) comes after G7 in the
     // foreground, so the status says why nothing is copied. Without iCloud
@@ -723,17 +834,17 @@ class BackupCoordinator {
       case CloudResultKind.ok:
         current = h.header;
         // A write of this install's that landed but was never recorded
-        // (the app was killed first), or this install's file in an iCloud
-        // account it left and came back to (lastSeq was forgotten, not
-        // topSeq): the file is this install's at that seq, recorded now,
+        // (the app was killed first, or the other engine has not recorded
+        // it yet), or this install's file in an iCloud account it left and
+        // came back to (lastSeq was forgotten, not topSeq): the file is
+        // this install's at that seq ([_ownSeq]), recorded now,
         // before the next seq is taken. Otherwise one more run that fails
         // after taking its seq, or the way back, would leave the file at a
         // seq no expected one names (changedElsewhere).
         final pending = _prefs.pendingSeq;
         if (current != null &&
-            current.installId == me &&
             current.seq > lastSeq &&
-            current.seq <= max(pending, _prefs.topSeq)) {
+            _ownSeq(current, me, lastSeq)) {
           lastSeq = current.seq;
           await _prefs.setLastSeq(lastSeq);
           if (pending == lastSeq) await _prefs.setPendingSeq(0);
@@ -750,7 +861,7 @@ class BackupCoordinator {
           return _set(BackupState.otherDevice, other: current);
         }
         if (verdict == OwnerVerdict.changedElsewhere) {
-          return _set(BackupState.changedElsewhere, other: current);
+          return _changedElsewhere(current, me, firstPass: firstPass);
         }
       case CloudResultKind.missing:
         if (firstWrite || r.allowMissing) {
@@ -848,7 +959,7 @@ class BackupCoordinator {
       case CloudResultKind.ownedByOther:
         return _set(BackupState.otherDevice, other: w.header);
       case CloudResultKind.changedElsewhere:
-        return _set(BackupState.changedElsewhere, other: w.header);
+        return _changedElsewhere(w.header, me, firstPass: firstPass);
       case CloudResultKind.unknownOwner:
         return _set(BackupState.unknownFile);
       case CloudResultKind.twoCopies:
@@ -1105,6 +1216,9 @@ class BackupCoordinator {
   Future<void> start() async {
     if (!uiEngine) return;
     await _prefs.reload();
+    // What the checks for another account go by from here on, whether or
+    // not the launch's look gets as far as deciding.
+    await _sawAccountChange();
     _status.value = _statusFromPrefs();
     _startPolling();
     unawaited(_launchCheck(startWatching: true));
@@ -1141,6 +1255,9 @@ class BackupCoordinator {
   Future<bool> _lookForOffer({required bool startWatching}) async {
     final me = await _locked(() async {
       await _prefs.reload();
+      // Another account the background refresh saw first: forgotten, and
+      // the query started again, before this look reads the folder.
+      await _sawAccountChange();
       return _identity(background: false);
     });
     // The metadata query only after that status call. In iOS a query finds
@@ -1179,6 +1296,9 @@ class BackupCoordinator {
       return false;
     }
     _decided = true;
+    // [_noticeAnswered] stays as this look's check left it: the answer
+    // read here may be one the background refresh removed meanwhile, which
+    // only a check may take in ([_sawAccountChange]).
     if (_prefs.enabled && !_prefs.noticeSeen) {
       prompt.value = const NoticePrompt();
       return false;
@@ -1187,7 +1307,7 @@ class BackupCoordinator {
   }
 
   Future<void> _maybeLaunchRun() async {
-    final last = _prefs.lastOkAt;
+    final last = _notAhead(_prefs.lastOkAt);
     final stale = last == null ||
         _now.difference(last) >= launchStaleAfter ||
         _prefs.lastError.isNotEmpty ||
@@ -1198,7 +1318,7 @@ class BackupCoordinator {
   /// Adopted months wait to come in, and the last try was a while ago.
   bool get _pendingDue {
     if (!_hasPending) return false;
-    final tried = _pendingTriedAt;
+    final tried = _notAhead(_pendingTriedAt);
     return tried == null || _now.difference(tried) >= minForegroundGap;
   }
 
@@ -1220,7 +1340,7 @@ class BackupCoordinator {
   Future<void> _onBackgroundEntry() async {
     await _prefs.reload();
     if (!_prefs.enabled || !_prefs.noticeSeen || _prefs.lastSeq == 0) return;
-    final last = _prefs.lastAttemptAt;
+    final last = _notAhead(_prefs.lastAttemptAt);
     if (last != null && _now.difference(last) < minBackgroundGap) return;
     final counts = await _dao.backupCounts();
     final prints = await _monthPrints();
@@ -1247,10 +1367,35 @@ class BackupCoordinator {
     // No look for a backup to offer has decided (see [_decided]): one looks
     // again now, started before anything is awaited so that the photo
     // catch-up of this return waits for it as well ([holdsCatchUp]). One
-    // at a time, and not over a question still waiting to be asked.
+    // at a time, and not over a question still waiting to be asked. It
+    // sees another account the background refresh saw first itself
+    // ([_lookForOffer]).
     if (!_decided && _deciding == null && prompt.value == null) {
       await _launchCheck();
       if (_decided) return;
+    } else if (_noticeAnswered) {
+      // The notice's answer gone means the background refresh's engine saw
+      // another iCloud account while the app was away, and forgot the old
+      // one's backup and that answer. This engine then forgets the old
+      // folder too and starts its query again ([_sawAccountChange]), and
+      // looks at the new account's folder now, or, with a look running or
+      // a question open, at the next return. The photo catch-up of this
+      // return waits for that as for the launch's look ([holdsCatchUp]).
+      final check = _resumeCheck = Completer<void>();
+      try {
+        await _prefs.reload();
+        if (await _sawAccountChange() &&
+            _deciding == null &&
+            prompt.value == null) {
+          final look = _launchCheck();
+          check.complete();
+          await look;
+          if (_decided) return;
+        }
+      } finally {
+        if (!check.isCompleted) check.complete();
+        if (identical(_resumeCheck, check)) _resumeCheck = null;
+      }
     }
     await refresh();
     await _prefs.reload();
@@ -1287,7 +1432,7 @@ class BackupCoordinator {
     if (!uiEngine || !_foreground) return;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(debounce, () {
-      final last = _prefs.lastOkAt;
+      final last = _notAhead(_prefs.lastOkAt);
       final wait = last == null
           ? Duration.zero
           : minForegroundGap - _now.difference(last);
@@ -1314,6 +1459,17 @@ class BackupCoordinator {
   /// photo). The launch's look starts after the first frame: never awaited
   /// before runApp.
   Future<bool> holdsCatchUp() async {
+    // A return still finding out whether another iCloud account came in
+    // while the app was away ([_onResume]): the look that starts then
+    // holds this catch-up too.
+    final check = _resumeCheck;
+    if (check != null) {
+      try {
+        await check.future.timeout(lookSlack);
+      } on TimeoutException {
+        // Not waited for longer.
+      }
+    }
     final window = gatherWait + lookSlack;
     if (_deciding != null) _holdForLook();
     // The window moves on once if the look begins while this waits (the
@@ -1348,8 +1504,7 @@ class BackupCoordinator {
   /// long an offer may stay open.
   bool get holdsCatchUpNow {
     if (prompt.value is RestoreOfferPrompt) return true;
-    final until = _prefs.holdCatchUpUntil;
-    return until != null && until.isAfter(_now);
+    return catchUpLeaseHolds(_prefs.holdCatchUpUntil, _now);
   }
 
   /// Whether an AUTOMATIC photo should wait right now: the app's pipeline
@@ -1380,6 +1535,20 @@ class BackupCoordinator {
   void afterImport() {
     if (!uiEngine) return;
     unawaited(_run(const _Run(_Kind.now, force: true)));
+  }
+
+  /// The newest backup of another install seen in iCloud whose restore
+  /// offer is not answered (its offer swiped away: Not Now for this launch
+  /// only), or null. G4 writes no first backup while there is one; Back Up
+  /// Now asks it (data_section.dart), as the Restore From iCloud… row does.
+  BackupCandidate? get openOffer {
+    final answered = _prefs.offersAnswered.toSet();
+    final open = _restorable
+        .where((c) => !answered.contains(c.header.installId))
+        .toList()
+      ..sort((a, b) =>
+          (b.header.exportedAt ?? '').compareTo(a.header.exportedAt ?? ''));
+    return open.isEmpty ? null : open.first;
   }
 
   /// Back Up Now: no wait for a change or the 24 h. G4's query still
@@ -1449,7 +1618,9 @@ class BackupCoordinator {
 
   /// The notice: Keep On or Turn Off. Either way it is not asked again.
   Future<void> answerNotice({required bool keepOn}) async {
+    await _beforeAnswer();
     await _prefs.setNoticeSeen(true);
+    _noticeAnswered = true;
     await _prefs.setEnabled(keepOn);
     if (!keepOn) await _dropUnwrittenAdoption();
     prompt.value = null;
@@ -1457,10 +1628,24 @@ class BackupCoordinator {
     if (keepOn) unawaited(_run(const _Run(_Kind.foreground)));
   }
 
+  /// Before the notice's answer is written: the answer gone since this
+  /// engine last took it in is the only sign that the background
+  /// refresh's engine saw another iCloud account, and writing it again
+  /// would hide that for good. So it is looked at first ([_sawAccountChange]),
+  /// however the notice came to be asked.
+  Future<void> _beforeAnswer() async {
+    await _prefs.reload();
+    await _sawAccountChange();
+  }
+
   /// The switch. Turning it on is an answer to the notice too.
   Future<void> setEnabled(bool on) async {
+    if (on) await _beforeAnswer();
     await _prefs.setEnabled(on);
-    if (on) await _prefs.setNoticeSeen(true);
+    if (on) {
+      await _prefs.setNoticeSeen(true);
+      _noticeAnswered = true;
+    }
     if (!on) await _dropUnwrittenAdoption();
     _dropNotice();
     _status.value = _statusFromPrefs();

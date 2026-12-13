@@ -2,7 +2,9 @@
 // the owner's decision (2026-11-13) is to refuse plain http everywhere, so
 // it ships ON; the rules below hold in both positions, and the release
 // rule (no loopback exception) is pinned with debugBuild: false.
+import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
+import 'package:calorie_tracker/core/setup_link.dart' show parseSetupLink;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -125,5 +127,123 @@ void main() {
     expect(isServerNeedsHttpsMessage(kServerNeedsHttpsMessage), isTrue);
     expect(isServerNeedsHttpsMessage('Could not reach the server.'), isFalse);
     expect(isServerNeedsHttpsMessage(null), isFalse);
+  });
+
+  // settings-5: the line for a server certificate that fails verification
+  // is recognised, and until the app has a line of its own for it, it is
+  // read as a network problem the photo is kept through (in the app's
+  // language), never as the key or the address.
+  test('the certificate line is recognised, and read as network', () {
+    final line = serverCertificateMessage('203.0.113.7');
+    expect(isServerCertificateMessage(line), isTrue);
+    expect(
+        isServerCertificateMessage(
+            '$line (CERTIFICATE_VERIFY_FAILED: certificate has expired)'),
+        isTrue);
+    expect(isServerCertificateMessage('Could not reach the server.'), isFalse);
+    expect(isServerCertificateMessage(serverNotHttpsMessage('h.example')),
+        isFalse);
+    expect(isServerCertificateMessage(null), isFalse);
+    expect(classifyAnalysisError(line), AnalysisErrorKind.network);
+    expect(
+        classifyAnalysisError(
+            '$line (CERTIFICATE_VERIFY_FAILED: certificate has expired)'),
+        AnalysisErrorKind.network);
+  });
+
+  // The app appends /api/… to the address as typed: a query or a fragment
+  // swallows that path, and every photo went to the server's root, a 404
+  // (settings-2). The setup link refuses these addresses
+  // (core/setup_link.dart); so does the address field now.
+  test('an address that cannot carry the app\'s requests is unusable', () {
+    for (final url in [
+      'https://10.0.0.5:5OOO', // a letter O in the port
+      'https://[::1',
+      'https://my.server.example/?',
+      'https://my.server.example?x=1',
+      'https://my.server.example#top',
+      'https://my.server.example/#',
+    ]) {
+      expect(serverAddressUnusable(url), isTrue, reason: url);
+    }
+    for (final url in [
+      '', // "no address" is said on its own
+      'https://my.server.example',
+      'https://my.server.example/',
+      ' https://my.server.example ',
+      'https://203.0.113.5:8443',
+      'https://[2001:db8::1]:8443',
+      // A path is left alone: a server behind a path-prefixed proxy is
+      // reached that way.
+      'https://my.server.example/chopstats',
+      // No host yet, on the way to another address: the key field's case.
+      'https://',
+    ]) {
+      expect(serverAddressUnusable(url), isFalse, reason: url);
+    }
+  });
+
+  // What the address field refuses (settings-2): an address no request can
+  // be built on ([serverAddressUnusable]), and a path naming the API —
+  // '/api' or '/api/auth_check', the docs' curl URL pasted, less or with
+  // its end — which asked POST /api/api/analyze_photo, a 404 burning every
+  // photo. Any other path (a server behind a path-prefixed proxy) and
+  // user:password@ worked before and are taken as before: refusing them is
+  // the owner's call (review of the settings lane). A saved one is still
+  // sent to as typed (not [serverAddressUnusable]).
+  group('what the address field refuses', () {
+    const refused = [
+      'https://h.example/api',
+      'https://h.example/api/',
+      'https://h.example/api/auth_check',
+      'https://h.example/API',
+      'https://h.example/chopstats/api/auth_check',
+      'https://h.example/?',
+      'https://h.example#top',
+      'https://h.example:5OOO',
+    ];
+    const taken = [
+      'https://h.example',
+      'https://h.example/', // saved without its '/'
+      'https://h.example:8443',
+      'https://[2001:db8::1]:8443',
+      ' https://h.example ',
+      // A server behind a path-prefixed proxy, reached that way today.
+      'https://h.example/chopstats',
+      'https://h.example/chopstats/',
+      'https://h.example/apis',
+      // Basic auth in the address, which dart:io sends as such.
+      'https://u:p@h.example',
+    ];
+
+    test('refused and taken', () {
+      for (final url in refused) {
+        expect(serverAddressFieldRefuses(url), isTrue, reason: url);
+      }
+      for (final url in taken) {
+        expect(serverAddressFieldRefuses(url), isFalse, reason: url);
+      }
+      expect(serverAddressFieldRefuses(''), isFalse,
+          reason: 'clearing the field is said on its own');
+      // On the way to another address: the upload key field's case, which
+      // server_key_host_test pins through the field.
+      expect(serverAddressFieldRefuses('https://'), isFalse);
+      // Sent to as typed when saved before: only the field refuses a path.
+      expect(serverAddressUnusable('https://h.example/api'), isFalse);
+    });
+
+    test('never more than the setup link refuses', () {
+      Uri link(String server) => Uri(
+          scheme: 'bitewise',
+          host: 'setup',
+          queryParameters: {'server': server.trim(), 'key': 'abcdefgh12'});
+      for (final url in refused) {
+        expect(parseSetupLink(link(url)), isNull, reason: url);
+      }
+      // The link takes just the server's address: it also refuses a path
+      // or user:password@ the field takes.
+      expect(parseSetupLink(link('https://h.example/chopstats')), isNull);
+      expect(parseSetupLink(link('https://h.example')), isNotNull);
+    });
   });
 }
