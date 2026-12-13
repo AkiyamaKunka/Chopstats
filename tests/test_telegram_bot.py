@@ -1705,12 +1705,17 @@ def test_nl_correction_without_description_keeps_the_stored_name(mock_db, monkey
 @pytest.mark.parametrize("old,new,line", [
     (612.4, 580, "🔥 612.4 kcal → 580 kcal (-32.4)"),
     (452.5, 380.1, "🔥 452.5 kcal → 380.1 kcal (-72.4)"),
-    (100.25, 100, "(-0.2)"),
-    (100, 100.25, "(+0.2)"),
-    (33.3, 66.6, "(+33.3)"),
-    (550.0, 300.0, "(-250)"),
-    (100.04, 100, "(0)"),
+    (100.25, 100, "🔥 100.2 kcal → 100 kcal (-0.2)"),
+    (100, 100.25, "🔥 100 kcal → 100.2 kcal (+0.2)"),
+    (33.3, 66.6, "🔥 33.3 kcal → 66.6 kcal (+33.3)"),
+    (550.0, 300.0, "🔥 550 kcal → 300 kcal (-250)"),
+    (100.04, 100, "🔥 100 kcal → 100 kcal (0)"),
     (550, 780, "🔥 550 kcal → 780 kcal (+230)"),
+    # The old and new totals read like the change (h1213 review of
+    # r4math-2): a whole double total bare, a summed total without noise.
+    (612.4000000000001, 580.0, "🔥 612.4 kcal → 580 kcal (-32.4)"),
+    (23.7 + 69.4 + 14.9, 100, "🔥 108 kcal → 100 kcal (-8)"),
+    (-100.25, 0, "🔥 -100.2 kcal → 0 kcal (+100.2)"),
 ])
 def test_nl_correction_kcal_change_reads_to_a_tenth(mock_db, monkeypatch, old, new, line):
     """A total with a decimal made the change a raw float difference:

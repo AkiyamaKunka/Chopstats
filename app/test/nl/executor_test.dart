@@ -465,11 +465,47 @@ void main() {
           contains('🔥 612.4 kcal → 580 kcal (-32.4)'));
       expect(await change(452.5, 380.1),
           contains('🔥 452.5 kcal → 380.1 kcal (-72.4)'));
-      expect(await change(100.25, 100), contains('(-0.2)'));
-      expect(await change(100, 100.25), contains('(+0.2)'));
-      expect(await change(33.3, 66.6), contains('(+33.3)'));
-      expect(await change(550.0, 300.0), contains('(-250)'));
-      expect(await change(100.04, 100), contains('(0)'));
+      expect(await change(100.25, 100),
+          contains('🔥 100.2 kcal → 100 kcal (-0.2)'));
+      expect(await change(100, 100.25),
+          contains('🔥 100 kcal → 100.2 kcal (+0.2)'));
+      expect(await change(33.3, 66.6),
+          contains('🔥 33.3 kcal → 66.6 kcal (+33.3)'));
+      expect(await change(550.0, 300.0),
+          contains('🔥 550 kcal → 300 kcal (-250)'));
+      expect(await change(100.04, 100),
+          contains('🔥 100 kcal → 100 kcal (0)'));
+    });
+
+    test('the old and new totals read like the change: to 0.1, a whole one bare',
+        () async {
+      // r4math-2 made the change bare, so a total the model answered as a
+      // whole double read '550.0 kcal → 300.0 kcal (-250)', and a total
+      // summed with float noise read raw (h1213 review of r4math-2).
+      Future<String> line(num from, num to) async {
+        final d = FakeDao();
+        final e = createExecutor(d, analyzer, settings) as DefaultNlExecutor;
+        d.seed('面条', from);
+        final replies = await e.executeParsed({
+          'intent': 'correction',
+          'meal_index': 0,
+          'analysis': {
+            'is_food': true,
+            'meal_description': '牛肉面',
+            'total_calories': to,
+          },
+        }, '那碗面其实是牛肉面', await d.recentMeals());
+        return replies.single.text.split('\n').firstWhere(
+            (l) => l.startsWith('🔥'));
+      }
+
+      expect(await line(550.0, 300.0), '🔥 550 kcal → 300 kcal (-250)');
+      expect(await line(612.4000000000001, 580.0),
+          '🔥 612.4 kcal → 580 kcal (-32.4)');
+      expect(await line(23.7 + 69.4 + 14.9, 100),
+          '🔥 108 kcal → 100 kcal (-8)');
+      expect(await line(550, 780), '🔥 550 kcal → 780 kcal (+230)');
+      expect(await line(-100.25, 0), '🔥 -100.2 kcal → 0 kcal (+100.2)');
     });
 
     test('a corrected glasses meal keeps its capture block', () async {

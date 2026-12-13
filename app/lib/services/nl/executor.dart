@@ -551,10 +551,15 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // (typed in Edit meal, or as the model answered it) printed the raw
     // double difference, '(-32.39999999999998)' (h1213 r4math-2). The
     // magnitude is rounded and the sign put back, so a tie goes to even
-    // either way, as telegram_bot.py's round() does.
-    final raw = newCal - oldCal;
-    final mag = _round1(raw.abs());
-    final diff = raw < 0 ? -mag : mag;
+    // either way, as telegram_bot.py's round() does. The old and new
+    // totals read the same way, so a whole double total is '550', not
+    // '550.0', next to a bare change (h1213 review of r4math-2).
+    double tenth(num v) {
+      final mag = _round1(v.abs());
+      return v < 0 ? -mag : mag;
+    }
+
+    final diff = tenth(newCal - oldCal);
     final diffStr = diff > 0 ? '+${_g(diff)}' : _g(diff);
     // Which day's row was rewritten. A correction has no confirmation step
     // (unlike delete, whose modal lists date and time), and over the
@@ -580,7 +585,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       '📅 $when',
       '',
       '$oldDesc → $newDesc',
-      _l.nlKcalChange(_kcal(oldCal), _kcal(newCal), diffStr),
+      _l.nlKcalChange(
+          _kcal(_g(tenth(oldCal))), _kcal(_g(tenth(newCal))), diffStr),
     ];
     if (isTruthy(reason)) lines.add('\n💬 $reason');
     return NlReply(lines.join('\n'), applied: true);

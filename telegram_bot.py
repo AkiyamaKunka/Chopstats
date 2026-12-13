@@ -4183,11 +4183,14 @@ def _nl_correction(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
     # printed the raw float difference, '(-32.39999999999998)' (h1213
     # r4math-2). The magnitude is rounded and the sign put back, as the
     # app's executor does (its round half to even matches only that way).
-    raw_diff = new_cal - old_cal
-    mag = round(abs(raw_diff), 1)
-    diff = -mag if raw_diff < 0 else mag
-    if isinstance(diff, float) and diff.is_integer():
-        diff = int(diff)
+    # The old and new totals read the same way, so a whole float total is
+    # '550', not '550.0', next to a bare change (h1213 review of r4math-2).
+    def tenth(x):
+        mag = round(abs(x), 1)
+        v = -mag if x < 0 else mag
+        return int(v) if isinstance(v, float) and v.is_integer() else v
+
+    diff = tenth(new_cal - old_cal)
     diff_str = f"+{diff}" if diff > 0 else str(diff)
 
     # Update by the DB id from the snapshot Gemini indexed, so a meal
@@ -4198,7 +4201,7 @@ def _nl_correction(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
         f"✏️ <b>Corrected meal {meal_index + 1}!</b>",
         "",
         f"<b>{_html(old_desc)}</b> → <b>{_html(new_desc)}</b>",
-        f"🔥 {_html(old_cal)} kcal → {_html(new_cal)} kcal ({_html(diff_str)})",
+        f"🔥 {_html(tenth(old_cal))} kcal → {_html(tenth(new_cal))} kcal ({_html(diff_str)})",
     ]
     if reason:
         reply_lines.append(f"\n💬 {_html(reason)}")
