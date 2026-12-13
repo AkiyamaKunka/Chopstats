@@ -1163,7 +1163,7 @@ void main() {
           tester,
           ValueListenableBuilder<bool>(
             valueListenable: busy,
-            builder: (_, b, __) => DiscardChangesGuard(
+            builder: (_, b, _) => DiscardChangesGuard(
                 dirty: false,
                 busy: b,
                 child: const Scaffold(body: Text('guarded'))),
