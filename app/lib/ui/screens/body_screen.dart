@@ -936,13 +936,27 @@ class _HistoryRowContent extends StatelessWidget {
     // A no-break space keeps each short label with its number: at AX5 the
     // zh row broke '胸' from '98.5' across lines.
     const nb = '\u00A0';
+    final weightText = weight == null
+        ? null
+        : '${weightForDisplay(weight!.kg, imperial).toStringAsFixed(1)} '
+            '${weightUnitLabel(imperial)}';
+    final girths = [
+      (m?.waistCm, l.bodyWaistShort, l.bodyWaist),
+      (m?.chestCm, l.bodyChestShort, l.bodyChest),
+      (m?.hipCm, l.bodyHipShort, l.bodyHip),
+    ];
     final parts = <String>[
-      if (weight != null)
-        '${weightForDisplay(weight!.kg, imperial).toStringAsFixed(1)} '
-            '${weightUnitLabel(imperial)}',
-      if (m?.waistCm != null) '${l.bodyWaistShort}$nb${girth(m!.waistCm!)}',
-      if (m?.chestCm != null) '${l.bodyChestShort}$nb${girth(m!.chestCm!)}',
-      if (m?.hipCm != null) '${l.bodyHipShort}$nb${girth(m!.hipCm!)}',
+      ?weightText,
+      for (final (cm, short, _) in girths)
+        if (cm != null) '$short$nb${girth(cm)}',
+    ];
+    // The short labels are for the eye. A screen reader hears each girth's
+    // name and unit, as the Measurements card reads: 'W 80, C 95' read as
+    // letters, and C is Carbs on Today but Chest here (C31).
+    final spoken = <String>[
+      ?weightText,
+      for (final (cm, _, name) in girths)
+        if (cm != null) '$name ${girth(cm)} ${girthUnitLabel(imperial)}',
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -953,6 +967,7 @@ class _HistoryRowContent extends StatelessWidget {
         if (parts.isNotEmpty) ...[
           const SizedBox(height: AppSpace.s2),
           Text(parts.join('  ·  '),
+              semanticsLabel: spoken.join('  ·  '),
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: colors.secondaryLabel)),
         ],

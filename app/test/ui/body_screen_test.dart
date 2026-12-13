@@ -263,6 +263,29 @@ void main() {
     expect(find.textContaining('W\u00A084'), findsNothing);
   });
 
+  // The row's short labels are for the eye: VoiceOver read 'W 84, C 100,
+  // H 98', and C is Carbs on Today but Chest here (C31). It hears each
+  // girth's name and unit.
+  testWidgets('VoiceOver reads a history row by full names, with units (C31)',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(tester, weights: {
+      '2026-08-02': 81.6
+    }, measurements: [
+      const BodyMeasurements('2026-08-02', waistCm: 84, chestCm: 100, hipCm: 98),
+    ]);
+    expect(find.text('81.6 kg  ·  W\u00A084  ·  C\u00A0100  ·  H\u00A098'),
+        findsOneWidget,
+        reason: 'drawn as before');
+    expect(
+        tester
+            .getSemantics(find.byKey(const Key('bodyDay2026-08-02')))
+            .getSemanticsData()
+            .label,
+        'Aug 2\n81.6 kg  ·  Waist 84 cm  ·  Chest 100 cm  ·  Hip 98 cm');
+    handle.dispose();
+  });
+
   testWidgets('dates read short everywhere: card, rows, footnote, sheet and '
       'confirm (no ISO dates on screen)', (tester) async {
     await pump(tester,

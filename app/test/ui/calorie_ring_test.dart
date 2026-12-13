@@ -8,6 +8,8 @@ import 'package:calorie_tracker/ui/widgets/calorie_ring.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/spoken_order.dart';
+
 void main() {
   Future<void> pump(WidgetTester tester, Widget child,
       {double textScale = 1.0}) =>
@@ -189,4 +191,36 @@ void main() {
     expect(find.text('脂 0g'), findsOneWidget);
     expect(find.text('P 50g'), findsNothing);
   });
+
+  // The short labels are for the eye. Read aloud, 'P 53g' named nothing,
+  // and in Chinese 蛋 alone is 'egg' and 碳 'carbon' (C31): a screen reader
+  // hears each macro's full name.
+  for (final (lang, protein, carbs, fat, short) in const [
+    ('en', 'Protein 50 g', 'Carbs 100 g', 'Fat 0 g', 'P 50g'),
+    ('zh', '蛋白质 50 g', '碳水 100 g', '脂肪 0 g', '蛋 50g'),
+  ]) {
+    testWidgets('$lang: VoiceOver reads the trio by full name (C31)',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(MaterialApp(
+          locale: Locale(lang),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+              body: Center(
+                  child: MacroTrio(
+                      proteinG: 50,
+                      carbsG: 100,
+                      fatG: 0,
+                      proteinColor: Colors.blue,
+                      carbsColor: Colors.orange,
+                      fatColor: Colors.green)))));
+      await tester.pumpAndSettle();
+      expect(find.text(short), findsOneWidget, reason: 'drawn as before');
+      final spoken = spokenLabels(tester).join(' | ');
+      expect(spoken, stringContainsInOrder([protein, carbs, fat]));
+      expect(spoken, isNot(contains(short)));
+      handle.dispose();
+    });
+  }
 }
