@@ -241,9 +241,17 @@ String buildMealsList(List<Meal> meals) {
 /// The quota-pause refusal (spec §3.3/§4, telegram_bot.py:951-966 wording,
 /// 4253-4261 framing) as plain text, in the UI language. The English
 /// wording is the server's.
-String _quotaPauseMessage(DateTime until, AppLocalizations l) {
-  final remainingSeconds =
-      math.max(0, until.difference(DateTime.now()).inSeconds);
+///
+/// When the pause lifts reads as the add flow's and Settings' pause say it
+/// ([dayTimeLabel]: 'Tomorrow 7:00 AM', or 'Tomorrow 07:00' on a 24-hour
+/// phone; always 24-hour in Chinese, 明天 07:00). It was a raw local
+/// 'yyyy-MM-dd HH:mm', 24-hour in English too (C18, #65). The day is named
+/// because a pause can run past midnight. [now] and [use24h] are
+/// dayTimeLabel's (tests).
+String quotaPauseMessage(DateTime until, AppLocalizations l,
+    {DateTime? now, bool? use24h}) {
+  final at = now ?? DateTime.now();
+  final remainingSeconds = math.max(0, until.difference(at).inSeconds);
   final String remaining;
   if (remainingSeconds < 60) {
     remaining = l.nlPauseRemaining('seconds', '', '', '$remainingSeconds');
@@ -257,13 +265,8 @@ String _quotaPauseMessage(DateTime until, AppLocalizations l) {
         ((remainingSeconds % 3600) ~/ 60).toString().padLeft(2, '0'),
         '');
   }
-  // A local 'yyyy-MM-dd HH:mm', as Diagnostics shows the same pause (the
-  // date stays: a pause can run past midnight).
-  final local = until.toLocal();
-  final untilStr = '${isoDate(local)} '
-      '${local.hour.toString().padLeft(2, '0')}:'
-      '${local.minute.toString().padLeft(2, '0')}';
-  return l.nlQuotaPaused(untilStr, remaining);
+  return l.nlQuotaPaused(
+      dayTimeLabel(l, until.toLocal(), now: at, use24h: use24h), remaining);
 }
 
 const List<String> _weekdayNames = [

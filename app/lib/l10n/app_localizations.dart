@@ -4158,7 +4158,7 @@ abstract class AppLocalizations {
   /// **'⚠️ Item calories sum to ~{itemSum} but the meal total is ~{total} — if this looks wrong, open the meal on Today to fix it.'**
   String nlItemSumMismatch(String itemSum, String total);
 
-  /// Describe / Fix a meal refusal during the daily-quota pause; no model call is made. until is a local 'yyyy-MM-dd HH:mm' stamp; remaining is nlPauseRemaining.
+  /// Describe / Fix a meal refusal during the daily-quota pause (an Edit meal note gets it too); no model call is made. until is when the pause lifts, as dayTimeLabel writes it for the add flow's and Settings' pause: 'Today 9:30 PM', 'Tomorrow 7:00 AM' ('Tomorrow 07:00' on a 24-hour phone; Chinese is always 24-hour, '明天 07:00'); remaining is nlPauseRemaining.
   ///
   /// In en, this message translates to:
   /// **'⏸️ Gemini is paused right now.\n\nGemini daily free-tier quota is paused until {until} (about {remaining} remaining).\n\nText corrections and manual meal parsing need Gemini too, so I did not send this request.'**

@@ -12,10 +12,12 @@
 /// executor_test.dart / delete_confirmation_test.dart; this file pins zh.
 library;
 
+import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart' show dayTimeLabel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -302,6 +304,69 @@ void main() {
       expect(text, isNot(contains('T')), reason: 'no ISO "T" in the time');
     }
     expect(analyzer.lastPrompt, isNull); // still NO model call
+  });
+
+  // The time lane's C18 rule (#65): a time the app shows is dayTimeLabel's
+  // — 今天 / 明天, 24-hour in Chinese, the phone's clock in English — as
+  // the add flow's and Settings' quota pause read. This refusal printed a
+  // raw local 'yyyy-MM-dd HH:mm' instead (hunt 2026-12-12).
+  group('the quota-pause refusal names the day as the add flow does', () {
+    final zh = AppLocalizationsZh();
+    final en = AppLocalizationsEn();
+    final now = DateTime(2026, 7, 17, 9);
+    final endsToday = DateTime(2026, 7, 17, 21, 30);
+    final endsTomorrow = DateTime(2026, 7, 18, 7);
+
+    test('zh: 今天 / 明天, 24-hour whatever the phone uses', () {
+      for (final use24h in const [false, true]) {
+        expect(quotaPauseMessage(endsToday, zh, now: now, use24h: use24h),
+            contains('暂停到 今天 21:30（还剩约 12 小时 30 分）'));
+        expect(quotaPauseMessage(endsTomorrow, zh, now: now, use24h: use24h),
+            contains('暂停到 明天 07:00（还剩约 22 小时 00 分）'));
+      }
+    });
+
+    test('en: Today / Tomorrow on the phone\'s 12- or 24-hour clock', () {
+      expect(quotaPauseMessage(endsToday, en, now: now, use24h: false),
+          contains('paused until Today 9:30 PM (about 12h30m remaining)'));
+      expect(quotaPauseMessage(endsTomorrow, en, now: now, use24h: false),
+          contains('paused until Tomorrow 7:00 AM (about 22h00m remaining)'));
+      expect(quotaPauseMessage(endsToday, en, now: now, use24h: true),
+          contains('paused until Today 21:30 (about 12h30m remaining)'));
+      expect(quotaPauseMessage(endsTomorrow, en, now: now, use24h: true),
+          contains('paused until Tomorrow 07:00 (about 22h00m remaining)'));
+    });
+
+    test('an end stored in UTC reads as the local day and clock', () {
+      for (final l in [zh, en]) {
+        expect(
+            quotaPauseMessage(endsTomorrow.toUtc(), l, now: now, use24h: true),
+            quotaPauseMessage(endsTomorrow, l, now: now, use24h: true));
+      }
+    });
+
+    test('Describe, Fix meals and an Edit meal note, in zh and en', () async {
+      final now = DateTime.now();
+      final until = DateTime(now.year, now.month, now.day + 1, 7);
+      await settings.setQuotaPauseUntil(until);
+      for (final (l, day) in [
+        (AppLocalizationsZh(), '暂停到 明天 07:00（'),
+        (AppLocalizationsEn(), 'paused until Tomorrow '),
+      ]) {
+        final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l);
+        final label = dayTimeLabel(l, until);
+        for (final text in [
+          (await e.describeMeal('两个鸡蛋')).error!,
+          (await e.handleText('那碗面改成 500 千卡')).single.text,
+          e.noteRefusal()!,
+        ]) {
+          expect(text, contains(day));
+          expect(text, contains(label), reason: 'the add flow\'s own label');
+          expect(text, isNot(contains(isoDate(until))));
+        }
+      }
+      expect(analyzer.lastPrompt, isNull); // still NO model call
+    });
   });
 
   test('missing key refusal is Chinese and names Settings', () async {

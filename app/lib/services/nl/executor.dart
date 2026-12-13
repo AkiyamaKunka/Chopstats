@@ -31,7 +31,12 @@ import '../../ui/coach_strings.dart' show localizationsFor;
 import '../../ui/format.dart'
     show byMealClock, displayClock, kStoredMealPlaceholder;
 import '../../ui/outcome_text.dart'
-    show badModelText, isBadServerAddress, regionProvider, serverReason;
+    show
+        badModelText,
+        dayTimeLabel,
+        isBadServerAddress,
+        regionProvider,
+        serverReason;
 import '../settings/app_settings.dart';
 
 export '../../core/coerce.dart' show mealCalorieMismatch;
@@ -137,7 +142,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // Spec §4 step 2 (telegram_bot.py:4253-4261): during a daily-quota pause,
     // refuse with the pause summary and make NO model call.
     if (settings.isQuotaPaused) {
-      return [NlReply(_quotaPauseMessage(settings.quotaPauseUntil!, _l))];
+      return [NlReply(quotaPauseMessage(settings.quotaPauseUntil!, _l))];
     }
     final missingKey = _missingKeyMessage();
     if (missingKey != null) return [NlReply(missingKey)];
@@ -206,7 +211,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   @override
   String? noteRefusal() {
     if (settings.isQuotaPaused) {
-      return _quotaPauseMessage(settings.quotaPauseUntil!, _l);
+      return quotaPauseMessage(settings.quotaPauseUntil!, _l);
     }
     return _missingKeyMessage();
   }
@@ -279,7 +284,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
     if (settings.isQuotaPaused) {
       return DescribeOutcome(
-          error: _quotaPauseMessage(settings.quotaPauseUntil!, _l));
+          error: quotaPauseMessage(settings.quotaPauseUntil!, _l));
     }
     final missingKey = _missingKeyMessage();
     if (missingKey != null) return DescribeOutcome(error: missingKey);
