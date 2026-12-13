@@ -293,6 +293,30 @@ def test_leftover_and_text_replies_tolerate_a_bracket_in_the_prose(monkeypatch, 
     assert claude_analyzer.analyze_text_prompt("hi") == {"result": _ACTIONS}
 
 
+# A reply cut short mid-answer: its first complete action is no answer.
+_CUT_COMPOUND = ('{"intent": "multi", "actions": [{"intent": "new_meal", '
+                 '"meal_description": "Beef noodle soup", "food_items": '
+                 '[{"name": "Beef noodle soup", "estimated_calories": 650}]}, '
+                 '{"intent": "log_weight", "weight_k')
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param(_CUT_COMPOUND, id="compound-cut-in-second-action"),
+    pytest.param("```json\n" + _CUT_COMPOUND, id="fenced-compound-cut"),
+    pytest.param("[Estimate] Here it is:\n" + _CUT_COMPOUND, id="bracketed-preface-then-cut"),
+    pytest.param('[{"intent": "new_meal", "meal_description": "Noodles"}, '
+                 '{"intent": "log_weight", "weight_k', id="bare-array-cut"),
+])
+def test_a_text_reply_cut_short_is_no_answer(monkeypatch, text):
+    """r3parse-1 review (2026-12-13): the bracket-tolerant fallback read
+    the one complete action inside a cut reply, so the meal was logged and
+    the weight silently dropped. A start that opens a JSON value and never
+    closes means the reply was cut short: nothing is read, as before."""
+    _configure(monkeypatch)
+    _fake_run(monkeypatch, stdout=_envelope(text))
+    assert claude_analyzer.analyze_text_prompt("hi") is None
+
+
 def test_real_shaped_envelope_with_extra_fields_and_padding(monkeypatch):
     envelope = json.dumps({
         "type": "result", "subtype": "success", "is_error": False,

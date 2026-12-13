@@ -11,7 +11,8 @@
 // Prose around the JSON is tolerated, brackets in it included: when the
 // whole reply and its first-to-last cut both fail, the one balanced
 // object (or array of objects) in it that decodes is the reply; two of
-// them, or a broken one, are no reply (r3parse-1, 2026-12-13).
+// them, a broken one, or a reply cut short, are no reply (r3parse-1,
+// 2026-12-13).
 //
 // core/outcome_kind.dart turns those English lines into localized text by
 // substring, so each line is pinned here word for word, with its kind: a
@@ -67,6 +68,10 @@ const _photoFailures = <String, String>{
   '{"is_food": true} and {"is_food": false}': _unreadable,
   '{"is_food": true, [src](https://x) "total_calories": 650}': _unreadable,
   'Sorry [1], I cannot {see} it': _unreadable,
+  // A reply cut short: the complete item inside it is no analysis
+  // (r3parse-1 review).
+  '{"is_food": true, "food_items": [{"name": "Rice", '
+      '"estimated_calories": 200}, {"name": "Chi': _unreadable,
 };
 
 /// Photo replies that are analyses: is_food is coerced and written back,
@@ -132,6 +137,13 @@ const _textReplies = <String, Map<String, Object?>?>{
   },
   '{"actions":[{"intent":"delete","meal_indices":[2]}], oops}': null,
   'Sorry [1], I cannot {see} it': null,
+  // A reply cut short: the complete action inside it is no reply, so a
+  // meal is not logged while the weight after it is lost (r3parse-1
+  // review).
+  '{"intent": "multi", "actions": [{"intent": "new_meal", '
+      '"meal_description": "Beef noodle soup"}, '
+      '{"intent": "log_weight", "weight_k': null,
+  '[{"intent": "new_meal", "meal_description": "Noodles"},\n  ': null,
 };
 
 /// Leftover replies and the map each gives; null = nothing.
@@ -151,6 +163,9 @@ const _leftoverReplies = <String, Map<String, Object?>?>{
   },
   '{"same_meal": true, "leftover_fraction": 0.5}\n{"same_meal": false}':
       null,
+  // A reply cut short (r3parse-1 review).
+  '{"same_meal": true, "leftover_fraction": 0.5, "items": '
+      '[{"name": "rice", "fraction": 0.5}, {"na': null,
 };
 
 const _utf8Json = {'content-type': 'application/json; charset=utf-8'};

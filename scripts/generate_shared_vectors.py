@@ -323,6 +323,33 @@ def build_coerce():
     paj("citation_link_between_values",
         '{"is_food": true, [src](https://x) "total_calories": 650}')
     paj("scalar_list_and_bad_object", 'Sorry [1], I cannot {see} it')
+    # r3parse-1 review (2026-12-13): a start that opens a JSON value (JSON
+    # whitespace skipped) and never closes means the reply was cut short;
+    # a complete piece inside it is no answer. A prose start that never
+    # closes still gives way to the next.
+    paj("cut_compound_intent",
+        '{"intent": "multi", "actions": [{"intent": "new_meal", '
+        '"meal_description": "Beef noodle soup", "food_items": '
+        '[{"name": "Beef noodle soup", "estimated_calories": 650}]}, '
+        '{"intent": "log_weight", "weight_k')
+    paj("cut_item_list",
+        '{\r\n\t"is_food": true,\r\n\t"food_items": [{"name": "Rice", '
+        '"estimated_calories": 200}, {"name": "Chi')
+    paj("cut_bare_array",
+        '[ {"intent": "new_meal", "meal_description": "Noodles"}, '
+        '{"intent": "log_weight", "weight_k')
+    paj("cut_after_closed_item_list",
+        '{\r\n\t"is_food": true,\r\n\t"food_items": [{"name": "Rice", '
+        '"estimated_calories": 200}],\r\n\t"meal_description": "Rice and chi')
+    paj("cut_bare_array_after_first_item",
+        '[\n  {"intent": "new_meal", "meal_description": "Noodles"},\n  ')
+    paj("cut_after_bracketed_preface",
+        '[Estimate] {"is_food": true, "food_items": [\n  {"name": "Rice"}, {"na')
+    paj("cut_right_after_opener", '[1] {"is_food": true} {\n')
+    paj("unclosed_prose_bracket_then_object",
+        '[Estimate: {"is_food": true, "food_items": [{"name": "Rice"}]}')
+    paj("unclosed_prose_brace_then_object",
+        'Answer {note: blurry photo\n{"is_food": true, "total_calories": 650}')
 
     return {"generator": GENERATOR, "encoding": ENCODING_NOTE, "cases": cases}
 

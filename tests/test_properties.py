@@ -46,9 +46,11 @@ def test_parse_ai_json_roundtrips_and_tolerates_fences_and_prose():
 
 
 # Prose a model writes around its answer, none of it an object or a list of
-# objects: footnotes, asides, citation links, a placeholder in braces.
+# objects: footnotes, asides, citation links, a placeholder in braces, and
+# a prose bracket that never closes (it gives way; r3parse-1 review).
 _BRACKETED_PROSE = ["[1]", "[2 cups]", "[Estimate]", "{requested}", "[]", "(see [3])",
-                    "[Title](https://example.com/a)", "Note:", "Sources:\n-"]
+                    "[Title](https://example.com/a)", "Note:", "Sources:\n-",
+                    "[Estimate:", "{note"]
 
 
 def test_parse_ai_json_reads_an_object_next_to_bracketed_prose():

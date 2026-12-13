@@ -127,7 +127,7 @@ Map<String, dynamic> finiteAnalysis(Map analysis) {
 /// `]`; when a bracket in the prose breaks that cut, the reply's one
 /// balanced object or array of objects ([_loneJsonValue], r3parse-1,
 /// 2026-12-13). Throws [FormatException] on unusable input (none found,
-/// or two) — callers decide the fallback.
+/// two, or a reply cut short) — callers decide the fallback.
 dynamic parseAiJson(String? text) {
   var content = (text ?? '').trim();
   if (content.startsWith('```')) {
@@ -194,12 +194,33 @@ int _balancedEnd(String text, int start) {
   return -1;
 }
 
+/// Whether the `{` or `[` at [start] opens a JSON value rather than prose
+/// such as `{note` or `[Estimate`: after JSON whitespace (space, tab, CR,
+/// LF) a `{` is followed by `"` or `}`, a `[` by `{`, `[` or `"`, or the
+/// reply ends there. Twin of utils._opens_json_value.
+bool _opensJsonValue(String text, int start) {
+  var i = start + 1;
+  while (i < text.length) {
+    final c = text.codeUnitAt(i);
+    if (c != 0x20 && c != 0x09 && c != 0x0D && c != 0x0A) break;
+    i++;
+  }
+  if (i == text.length) return true;
+  final next = text.codeUnitAt(i);
+  return text.codeUnitAt(start) == 0x7B
+      ? next == 0x22 || next == 0x7D // { before " or }
+      : next == 0x7B || next == 0x5B || next == 0x22; // [ before { [ or "
+}
+
 /// The one JSON object, or non-empty array of objects, among the balanced
 /// `{…}` and `[…]` spans of [text]; null when there is none or more than
 /// one. Starts are tried left to right (at most [_aiJsonMaxStarts]); a span
 /// that closes is skipped whole, decoded or not, so a piece of a broken
-/// object is never the answer, and a start that never closes gives way to
-/// the next one. Twin of utils._lone_json_value.
+/// object is never the answer. A start that never closes gives way to the
+/// next one only when it is prose ([_opensJsonValue]): one that opens a
+/// JSON value means the reply was cut short, and a complete piece inside it
+/// is no answer either (r3parse-1 review, 2026-12-13). Twin of
+/// utils._lone_json_value.
 Object? _loneJsonValue(String text) {
   Object? found;
   var pos = 0;
@@ -214,6 +235,7 @@ Object? _loneJsonValue(String text) {
             : math.min(brace, bracket);
     final end = _balancedEnd(text, start);
     if (end == -1) {
+      if (_opensJsonValue(text, start)) return null;
       pos = start + 1;
       continue;
     }

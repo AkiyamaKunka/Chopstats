@@ -55,13 +55,29 @@ def _balanced_end(text: str, start: int) -> int:
     return -1
 
 
+def _opens_json_value(text: str, start: int) -> bool:
+    """Whether the '{' or '[' at [start] opens a JSON value rather than
+    prose such as '{note' or '[Estimate': after JSON whitespace (space,
+    tab, CR, LF) a '{' is followed by '"' or '}', a '[' by '{', '[' or
+    '"', or the reply ends there."""
+    i = start + 1
+    while i < len(text) and text[i] in " \t\r\n":
+        i += 1
+    if i == len(text):
+        return True
+    return text[i] in ('"}' if text[start] == "{" else '{["')
+
+
 def _lone_json_value(text: str):
     """The one JSON object, or non-empty array of objects, among the
     balanced '{...}' and '[...]' spans of [text]; None when there is none
     or more than one. Starts are tried left to right (at most
     _AI_JSON_MAX_STARTS); a span that closes is skipped whole, decoded or
-    not, so a piece of a broken object is never the answer, and a start
-    that never closes gives way to the next one."""
+    not, so a piece of a broken object is never the answer. A start that
+    never closes gives way to the next one only when it is prose
+    (_opens_json_value): one that opens a JSON value means the reply was
+    cut short, and a complete piece inside it is no answer either (r3parse-1
+    review, 2026-12-13)."""
     found = []
     pos = 0
     for _ in range(_AI_JSON_MAX_STARTS):
@@ -71,6 +87,8 @@ def _lone_json_value(text: str):
         start = min(starts)
         end = _balanced_end(text, start)
         if end == -1:
+            if _opens_json_value(text, start):
+                return None
             pos = start + 1
             continue
         try:
@@ -93,7 +111,7 @@ def parse_ai_json(text: str) -> dict:
     its first '{' or '[' to its last '}' or ']'; when a bracket in the prose
     breaks that cut, the reply's one balanced object or array of objects
     (_lone_json_value). Raises the cut's JSONDecodeError when none is
-    found or two are (r3parse-1, 2026-12-13)."""
+    found, two are or the reply was cut short (r3parse-1, 2026-12-13)."""
     content = (text or "").strip()
     if content.startswith("```"):
         content = re.sub(r"^```(?:json)?\s*", "", content, flags=re.IGNORECASE)
