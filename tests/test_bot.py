@@ -35,6 +35,46 @@ def test_parse_ai_json_accepts_wrapped_json():
 
     assert result == {"is_food": True}
 
+
+# Nested deeper than json.loads goes (a RecursionError: past about 1,000
+# levels on Python 3.9 and 3.10, about 100,000 on 3.12). The app's
+# jsonDecode has no such limit. Built here, not a shared vector (200 KB).
+_TOO_DEEP = "[" * 100_000 + "]" * 100_000
+
+
+def test_parse_ai_json_skips_a_closed_span_too_deep_to_decode():
+    """A closed span is skipped whole, decoded or not (spec §3.4), one
+    json.loads cannot decode included: the reply's one object is the
+    answer, as the app reads it. '{x}' fails the whole reply and its cut
+    at once, so only the lone-value scan meets the deep span."""
+    assert parse_ai_json(f'Note {{x}} {_TOO_DEEP} {{"is_food": true}}') == {
+        "is_food": True}
+
+
+def test_parse_ai_json_reads_the_answer_after_a_part_too_deep_to_decode():
+    """When the whole reply or its first-to-last cut starts with that
+    span, json.loads' RecursionError is that decode failing too: the
+    reply's one object is still found, as the app reads it. It used to
+    escape parse_ai_json, and the own server refused the photo."""
+    for reply in (f'Note: {_TOO_DEEP} {{"is_food": true}}',
+                  f'{_TOO_DEEP} {{"is_food": true}}'):
+        assert parse_ai_json(reply) == {"is_food": True}
+
+
+def test_parse_ai_json_refuses_a_reply_too_deep_to_decode_as_unreadable():
+    """With no answer in it, such a reply raises the JSONDecodeError
+    every caller handles as an unreadable reply, not a RecursionError
+    (an unexpected failure to the photo analysis and the Telegram bot)."""
+    try:
+        json.loads(_TOO_DEEP)
+    except RecursionError:
+        pass
+    else:
+        pytest.skip("this Python's json.loads decodes 100,000 levels")
+    for reply in (_TOO_DEEP, f"Note: {_TOO_DEEP}", "[" * 100_000):
+        with pytest.raises(json.JSONDecodeError):
+            parse_ai_json(reply)
+
 def test_format_food_result_escapes_dynamic_html(monkeypatch):
     monkeypatch.setattr(telegram_bot, "format_daily_totals", lambda chat_id: "")
     analysis = {

@@ -546,7 +546,10 @@ space, tab, CR, LF — a `{` before `"` or `}`, a `[` before `{`, `[` or `"`, or
 means the reply was cut short, and no complete piece inside it is the answer. The reply is the ONE
 span that decodes to an object or a non-empty array of objects; none, two or a cut-short reply
 propagate the slice's parse error (2026-12-13, r3parse-1 and its review; `coerce.dart` is the twin
-and `shared/vectors/coerce.json` pins both). The app's restaurant-lookup reader
+and `shared/vectors/coerce.json` pins both). Nesting deeper than the decoder goes (Python's
+`json.loads` raises `RecursionError`: past about 1,000 levels on 3.9/3.10, about 100,000 on 3.12;
+the app's `jsonDecode` has no such limit) counts as a parse failure at every step: the scan goes
+on past such a span, and with no answer the parse error propagates. The app's restaurant-lookup reader
 (`decodeAnswerJson`) stops at the slice and then takes its own fallback, which leaves out the
 citation links inside a broken answer first.
 
