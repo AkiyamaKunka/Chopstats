@@ -4046,4 +4046,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reasonPhotoNotSaved => '无法保存到手机上';
+
+  @override
+  String get mealNoteReloadFailed => '没能读取更新后的这一餐，备注没有发送，请再试一次。';
 }

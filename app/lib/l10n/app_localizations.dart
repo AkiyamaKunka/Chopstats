@@ -6645,6 +6645,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'it couldn\'t be saved on this phone'**
   String get reasonPhotoNotSaved;
+
+  /// Edit meal's error card and snackbar when Correct with AI (mealNoteSend) found that the meal changed since the form was loaded (editorSaveConflict, typed over a newer meal) and reading the newer meal then failed (a database error): nothing was sent, the note stays in its field and the form still shows the older meal. Sending again shows the newer meal. Used there instead of editorSaveFailed, as Save was never tapped (the raw error goes to the debug log only, its type).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.'**
+  String get mealNoteReloadFailed;
 }
 
 class _AppLocalizationsDelegate

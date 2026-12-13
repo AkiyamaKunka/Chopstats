@@ -250,13 +250,19 @@ void _expectSnack(WidgetTester tester, String sentence) => expect(
     reason: 'the failure was said where the finger is');
 
 void main() {
-  for (final (lang, save, delete) in const [
+  for (final (lang, save, delete, noteUnsent) in const [
     (
       'en',
       "Couldn't save this meal. Try again.",
       "Couldn't delete this meal. Try again.",
+      "Couldn't load the updated meal, so your note wasn't sent. Try again.",
     ),
-    ('zh', '没能保存这一餐，请再试一次。', '没能删除这一餐，请再试一次。'),
+    (
+      'zh',
+      '没能保存这一餐，请再试一次。',
+      '没能删除这一餐，请再试一次。',
+      '没能读取更新后的这一餐，备注没有发送，请再试一次。',
+    ),
   ]) {
     group('[$lang] L4', () {
       testWidgets('a new meal whose save fails: one translated sentence, '
@@ -334,6 +340,87 @@ void main() {
         _expectSaid(tester, save, log,
             logged: 'Meal editor: reading the meal again failed (_DiskFull)');
         expect(dao.fieldUpdates, isEmpty);
+      });
+
+      // h4-flows2: Correct with AI on a form typed over a meal that changed
+      // meanwhile is the save's conflict, and the newer meal is read again
+      // after the notice. That read failing said editorSaveFailed ("Couldn't
+      // save this meal") though the user never tapped Save: it now says the
+      // note was not sent. The note stays, nothing is sent or written, and
+      // once the read works the newer meal is shown (and the line goes).
+      testWidgets('a note sent on a meal changed meanwhile that cannot be '
+          'read again: says the note was not sent, not that a save failed',
+          (tester) async {
+        useTallSurface(tester);
+        final dao = _FailingDao()..seed(meal());
+        final changed = ValueNotifier<int>(0);
+        final executor = FakeExecutor();
+        await tester.pumpWidget(_host(
+            MealEditorScreen(
+                dao: dao,
+                meal: dao.meals.first,
+                now: _clock,
+                settings: FakeSettings(apiKey: 'sk-test-note'),
+                noteCorrector: executor,
+                mealsChanged: changed),
+            lang));
+        await tester.pumpAndSettle();
+        // Typed over the meal; a restaurant lookup then changes it, and the
+        // editor learns of it from the meals signal.
+        await tester.enterText(
+            find.byKey(const Key('editorDescription')), 'Chicken soup');
+        await tester.pump();
+        final snap = (await dao.mealSnapshot(1))!;
+        await dao.applyAssist(1,
+            expectedRaw: snap.rawAnalysis,
+            analysis: {...snap.meal.analysis, 'total_calories': 610});
+        changed.value++;
+        await tester.pumpAndSettle();
+        dao.failReads = true;
+        await tester.enterText(
+            find.byKey(const Key('mealNoteField')), 'only half the rice');
+        await tester.pump();
+        await tester.ensureVisible(find.byKey(const Key('mealNoteSend')));
+        await tester.pumpAndSettle();
+        final log = await _logOf(() async {
+          await tester.tap(find.byKey(const Key('mealNoteSend')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('editorSaveConflict')), findsOneWidget);
+          await tester.tap(find.byKey(const Key('editorSaveConflictOk')));
+          await tester.pumpAndSettle();
+        });
+        _expectSaid(tester, noteUnsent, log,
+            logged: 'Meal editor: reading the meal again failed (_DiskFull)');
+        _expectSnack(tester, noteUnsent);
+        expect(find.text(save), findsNothing,
+            reason: 'Save was never tapped');
+        expect(executor.correctedNotes, isEmpty, reason: 'nothing was sent');
+        expect(dao.fieldUpdates, isEmpty, reason: 'nothing was written');
+        expect(
+            tester
+                .widget<TextField>(find.byKey(const Key('mealNoteField')))
+                .controller!
+                .text,
+            'only half the rice',
+            reason: 'the note stays, to be sent again');
+
+        // Again, the read working: the newer meal is shown, the line goes.
+        dao.failReads = false;
+        await tester.ensureVisible(find.byKey(const Key('mealNoteSend')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('mealNoteSend')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('editorSaveConflictOk')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('editorErrors')), findsNothing);
+        expect(
+            tester
+                .widget<TextField>(find.byKey(const Key('editorCalories')))
+                .controller!
+                .text,
+            '610');
+        expect(executor.correctedNotes, isEmpty);
+        changed.dispose();
       });
 
       testWidgets('a delete that fails: one translated sentence, the editor '

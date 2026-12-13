@@ -1471,8 +1471,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// The meal changed while the editor was open: say so, then show it as
   /// it is now. The user's typed changes are not written over the newer
   /// meal; they redo them on the fresh form. A meal deleted meanwhile
-  /// closes the editor.
-  Future<void> _conflict() async {
+  /// closes the editor. [fromNote]: Correct with AI ran into it, not Save,
+  /// so a failed read says the note was not sent ("Couldn't save this
+  /// meal" there named a Save the user never tapped).
+  Future<void> _conflict({bool fromNote = false}) async {
     // The spinner stops before the dialog (an animating FAB behind a modal
     // never settles), and until the reload below every save is this
     // conflict again.
@@ -1502,7 +1504,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       debugPrint('Meal editor: reading the meal again failed '
           '(${e.runtimeType})');
       if (!mounted) return;
-      await _sayErrors([context.l10n.editorSaveFailed]);
+      final l = context.l10n;
+      await _sayErrors(
+          [fromNote ? l.mealNoteReloadFailed : l.editorSaveFailed]);
       return;
     }
     if (!mounted || _popped) return;
@@ -2387,7 +2391,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     // Typed over a newer meal: the save's conflict; nothing is sent.
     if (_basisStale) {
-      await _conflict();
+      await _conflict(fromNote: true);
       return;
     }
     // Only a form a Save could write is sent (the editor's own bounds).
@@ -2429,7 +2433,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     if (!identical(meal, _meal) || !_noteTyped || _noteBusy) return;
     if (_basisStale) {
-      await _conflict();
+      await _conflict(fromNote: true);
       return;
     }
     _harvest();

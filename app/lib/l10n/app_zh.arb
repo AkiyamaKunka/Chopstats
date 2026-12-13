@@ -1204,5 +1204,6 @@
   "diagKeyUnsendable": "保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），所以没有用它发送任何内容。",
   "diagFixRecopyKeyFrom": "从 {site} 重新复制 Key，粘贴到设置里，然后重新测试。",
   "errPhotoNotSaved": "筷拍没能把这张照片的记录保存到手机上。",
-  "reasonPhotoNotSaved": "无法保存到手机上"
+  "reasonPhotoNotSaved": "无法保存到手机上",
+  "mealNoteReloadFailed": "没能读取更新后的这一餐，备注没有发送，请再试一次。"
 }
