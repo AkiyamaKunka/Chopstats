@@ -496,6 +496,68 @@ def test_the_api_gives_every_slot_back(client, monkeypatch):
             assert answer.startswith(b"HTTP/1.1 200"), answer[:120]
 
 
+# A connection without the key (a scanner, a 401, a health check) never
+# reaches stay_past_deadline, so only its thread's end forgets it: without
+# that, server._deadlines keeps one socket per such connection for the life
+# of the process, and service_actions walks them all at every poll.
+
+def test_finished_keyless_api_connections_leave_no_deadline_entry(
+        client, monkeypatch):
+    with _api_server(client, monkeypatch, timeout_s=5,
+                     max_connections=4) as server:
+        for _ in range(6):
+            answer = _post(server.port, "/api/auth_check", {})  # no key
+            assert answer.startswith(b"HTTP/1.1 4"), answer[:120]
+        # Each thread forgets its connection as it ends, well inside the
+        # 5 s deadline.
+        assert _wait_for(lambda: not server._deadlines, 3), (
+            f"{len(server._deadlines)} finished connection(s) still held")
+
+
+def test_finished_relay_health_checks_leave_no_deadline_entry(monkeypatch):
+    monkeypatch.setattr(meal_relay, "MAX_CONNECTIONS", 3)
+    with _relay_server() as server:
+        for _ in range(5):
+            answer = _relay_health(server.server_address[1], wait_s=5)
+            assert b'"status": "ok"' in answer, answer[:80]
+        assert _wait_for(lambda: not server._deadlines, 3), (
+            f"{len(server._deadlines)} finished connection(s) still held")
+
+
+def test_a_connection_whose_thread_cannot_start_gives_its_slot_back(
+        client, monkeypatch):
+    """Thread.start can raise "can't start new thread" (memory pressure):
+    the connection is closed unanswered and its slot comes back. A slot
+    kept for each such failure would, after the cap's worth of them, close
+    every connection until the process restarts."""
+    real_start = threading.Thread.start
+    failures_left = {"n": 2}
+
+    def flaky_start(self):
+        target = getattr(self, "_target", None)
+        if (failures_left["n"] > 0
+                and getattr(target, "__name__", "") == "process_request_thread"):
+            failures_left["n"] -= 1
+            raise RuntimeError("can't start new thread")
+        return real_start(self)
+
+    with _api_server(client, monkeypatch, timeout_s=5,
+                     max_connections=2) as server:
+        # serve_forever's own thread is already running.
+        monkeypatch.setattr(threading.Thread, "start", flaky_start)
+        for _ in range(2):  # no thread: closed unanswered (or reset)
+            try:
+                answer = _post(server.port, "/api/auth_check", {},
+                               headers=[("X-API-Key", KEY)])
+            except ConnectionError:
+                answer = b""
+            assert answer == b"", answer[:120]
+        assert failures_left["n"] == 0
+        answer = _post(server.port, "/api/auth_check", {},
+                       headers=[("X-API-Key", KEY)])
+        assert answer.startswith(b"HTTP/1.1 200"), answer[:120]
+
+
 def test_the_cap_refuses_a_server_without_a_thread_per_connection():
     """Without ThreadingMixIn no handler thread ends, so no slot would
     ever come back: refused when the server is built."""
