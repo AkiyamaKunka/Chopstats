@@ -254,10 +254,34 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
 /// the h1212 editor-2 lane's 1 (2026-12-12): each kept note's Remove in
 /// Edit meal, named by the note's first words (mealNoteRemoveNamed); and
-/// the h3 keysafe lane's 2 (2026-12-13): Test AI provider on a saved key
-/// no request can carry, and where to copy it again (diagKeyUnsendable,
-/// diagFixRecopyKeyFrom).
-const _keyCount = 1059;
+/// the h1212 restaurant lane's 3 (2026-12-12): why a restaurant suggestion
+/// cannot be used, a published range or a leftover deduction since, and the
+/// line for a Use published numbers that wrote nothing (assistWhyRange,
+/// assistWhyLeftover, assistAcceptNothing); and the setup lane's 2
+/// (2026-12-12): a saved upload key with a character no request can carry
+/// (errServerKeyUnsendable, reasonServerKeyUnsendable); and the Fix meals
+/// compare-and-set fix's 2 (2026-12-12): a chat fix not applied because the
+/// meal changed or was deleted while the request was out
+/// (nlCorrectionMealChanged, nlCorrectionMealDeleted); and the h1212
+/// address lane's 9 (2026-12-12): the own server's failed handshake, a
+/// certificate that fails verification or an answer that is not https, said
+/// for a photo in full and as a short reason (errServerCertificate,
+/// errServerNotHttps, reasonServerCertificate, reasonServerNotHttps), a
+/// saved address no request can be built on as a short reason
+/// (reasonBadServerAddress), and Test AI provider's certificate and not-
+/// https lines and their fixes (diagServerCertificate,
+/// diagFixServerCertificate, diagServerNotHttps, diagFixServerNotHttps);
+/// and the h1212 leftovers lane's 10 (2026-12-12): a later photo of a meal
+/// already cut that put calories back or changed nothing, said by the add
+/// flow, the snackbar, a Logged meals card and the Leftovers screen
+/// (outcomeLeftoverUpdated, outcomeLeftoverUpdatedMsg,
+/// outcomeLeftoverRiseSummary, outcomeLeftoverSameSummary,
+/// leftoverResultLineRise, leftoverResultLineSame, leftoverUpdateTitle,
+/// leftoverUpdated, mealCardLeftoverUpdatedTitle), and its undo
+/// (outcomeUndoLeftoverUpdateDone); and the h3 keysafe lane's 2
+/// (2026-12-13): Test AI provider on a saved key no request can carry, and
+/// where to copy it again (diagKeyUnsendable, diagFixRecopyKeyFrom).
+const _keyCount = 1085;
 
 Directory _appRoot() {
   var dir = Directory.current;

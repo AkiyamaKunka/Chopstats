@@ -3,6 +3,8 @@
 ///
 ///   `bitewise://setup?server=<http(s) origin>&key=<upload key>[&backend=claude]`
 ///
+/// (backend: claude, glm or doubao; left out, empty or blank means claude)
+///
 /// arrives via the OS (a QR scanned by the camera, or `devicectl
 /// --payload-url` from the Mac) and the app asks ONE question — confirm —
 /// before saving. Parsing is pure and strict: anything malformed is
@@ -66,10 +68,22 @@ bool setupLinkNeedsHttps(Uri uri) {
 SetupLink? _parse(Uri uri) {
   if (!isSetupLinkScheme(uri)) return null;
   if (uri.host.toLowerCase() != 'setup') return null;
-  final q = uri.queryParameters;
+  // A percent-escape that is not UTF-8 (%FF, or an accented letter escaped
+  // as Latin-1) makes queryParameters throw: not a link, never a throw
+  // (review of the setup lane; app.dart's handler said nothing for it).
+  final Map<String, String> q;
+  try {
+    q = uri.queryParameters;
+  } on FormatException {
+    return null;
+  }
   final server = (q['server'] ?? '').trim();
   final key = (q['key'] ?? '').trim();
-  final backend = (q['backend'] ?? 'claude').trim().toLowerCase();
+  // An empty or blank backend= is left out, as an optional parameter is:
+  // it meant claude, and the whole link was refused as "not valid" (hunt
+  // r2setup-3; scripts/provision_phone.sh wrote one for a blank BACKEND=).
+  final givenBackend = (q['backend'] ?? '').trim().toLowerCase();
+  final backend = givenBackend.isEmpty ? 'claude' : givenBackend;
 
   final s = Uri.tryParse(server);
   if (s == null) return null;
@@ -77,14 +91,41 @@ SetupLink? _parse(Uri uri) {
   if (s.host.isEmpty || s.hasQuery || s.fragment.isNotEmpty) return null;
   if (s.path.isNotEmpty && s.path != '/') return null; // origin only
   if (s.userInfo.isNotEmpty) return null;
+  // A port a socket can use, 1 to 65535: a digit too many in the script's
+  // SERVER_URL was taken, and every request then failed at the connect
+  // (hunt r2setup-2). Read with care: one past any integer parses, and
+  // Uri.port throws for it. Stricter than a saved address on purpose: :0
+  // works there (dart:io sends to the scheme's port; serverAddressUnusable
+  // takes it), but a link names the port it means, so a :0 in one is a
+  // typo and is refused, as scripts/provision_phone.sh refuses it.
+  int? port;
+  if (s.hasPort) {
+    try {
+      port = s.port;
+    } on FormatException {
+      return null;
+    }
+    if (port < 1 || port > 65535) return null;
+  }
 
   if (key.length < 8 || key.length > 256) return null;
-  if (RegExp(r'\s').hasMatch(key)) return null;
+  if (!_keyCharacters.hasMatch(key)) return null;
   if (!kSetupBackends.contains(backend)) return null;
 
   // An IPv6 host goes back in its brackets: Uri.host drops them, and
   // 'https://2001:db8::1:8443' is not an address.
   final host = s.host.contains(':') ? '[${s.host}]' : s.host;
-  final origin = '${s.scheme}://$host${s.hasPort ? ':${s.port}' : ''}';
+  final origin = '${s.scheme}://$host${port == null ? '' : ':$port'}';
   return SetupLink(server: origin, key: key, backend: backend);
 }
+
+/// What an upload key in a link is made of: printable ASCII, as the
+/// server's keys are; no space. A key with anything else (a zero-width
+/// space picked up by a copy, an accented letter, a control character) was
+/// saved, and no request could carry it in its header: every one failed
+/// before it left the phone (hunt r2setup-2; core/server_transport.dart
+/// serverKeySendable). Stricter than serverKeySendable on purpose: DEL
+/// (0x7F) and a tab can go in a header, and a key saved with one is still
+/// sent, but no server key holds one, so a link carrying one is a bad copy
+/// and is refused, as scripts/provision_phone.sh refuses it.
+final RegExp _keyCharacters = RegExp(r'^[\x21-\x7E]+$');

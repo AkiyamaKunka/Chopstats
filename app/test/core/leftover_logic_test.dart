@@ -4,8 +4,10 @@
 // inflate a meal or crash the flow.
 import 'dart:convert';
 
+import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/shared_generated.dart';
+import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> meal() => {
@@ -40,7 +42,7 @@ void main() {
         appliedAtIso: '2026-08-05T12:00:00')!;
     // eaten = 285*0.5 + 380*1.0 + 300*0.0 = 142.5+380 = 522.5 of 965
     expect(r.adjusted['total_calories'], 523);
-    expect(r.deductedKcal, 965 - 523);
+    expect(r.changeKcal, 965 - 523);
     expect(r.sameMeal, isTrue);
     // Macros scale by the SAME eaten fraction as the calories.
     final frac = 522.5 / 965;
@@ -129,6 +131,74 @@ void main() {
     expect(second.adjusted['leftover']['original']['total_calories'], 965);
   });
 
+  // h1212 r2reports-1: the cut was measured from the original, so a
+  // second photo of a meal already cut said "−150 kcal" on a meal that
+  // went from 665 UP to 815, and "−482" on one it left at 483.
+  // changeKcal is the one change a result reports.
+  group('changeKcal is the change to the meal as passed in', () {
+    Map<String, dynamic> tray() => {
+          'meal_description': 'Cafeteria tray',
+          'total_calories': 965,
+          'food_items': [
+            {'name': 'Rice', 'estimated_calories': 300},
+            {'name': 'Pork', 'estimated_calories': 665},
+          ],
+        };
+    LeftoverResult apply(Map<String, dynamic> m, double rice, double pork) =>
+        applyLeftover(
+            m,
+            {
+              'items': [
+                {'name': 'Rice', 'left_fraction': rice},
+                {'name': 'Pork', 'left_fraction': pork},
+              ],
+            },
+            leftoverPhotoMd5: 'aa',
+            appliedAtIso: 't')!;
+
+    test('a first application: the cut', () {
+      final first = apply(tray(), 1.0, 0.0);
+      expect(first.adjusted['total_calories'], 665);
+      expect(first.changeKcal, 300);
+    });
+
+    test('more eaten since a cut: the meal goes UP', () {
+      final first = apply(tray(), 1.0, 0.0);
+      final second = apply(first.adjusted, 0.5, 0.0);
+      expect(second.adjusted['total_calories'], 815);
+      expect(second.changeKcal, -150);
+    });
+
+    test('the same remains again: no change', () {
+      final first = applyLeftover(tray(), {'leftover_fraction': 0.5},
+          leftoverPhotoMd5: 'aa', appliedAtIso: 't1')!;
+      final again = applyLeftover(first.adjusted, {'leftover_fraction': 0.5},
+          leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
+      expect(again.adjusted['total_calories'], 483);
+      expect(again.changeKcal, 0);
+    });
+
+    test('less left than the first cut said: the further cut', () {
+      final first = applyLeftover(tray(), {'leftover_fraction': 0.1},
+          leftoverPhotoMd5: 'aa', appliedAtIso: 't1')!;
+      expect(first.adjusted['total_calories'], 869);
+      final second = applyLeftover(first.adjusted, {'leftover_fraction': 0.5},
+          leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
+      expect(second.adjusted['total_calories'], 483);
+      expect(second.changeKcal, 386);
+    });
+
+    test('a meal edited since its cut: from the edited total', () {
+      final first = apply(tray(), 1.0, 0.0);
+      final edited = Map<String, dynamic>.from(first.adjusted)
+        ..['total_calories'] = 700;
+      final second = applyLeftover(edited, {'leftover_fraction': 0.5},
+          leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
+      expect(second.adjusted['total_calories'], 350);
+      expect(second.changeKcal, 350);
+    });
+  });
+
   test('hostile fractions clamp; calories can never grow', () {
     final r = applyLeftover(
         meal(),
@@ -143,7 +213,7 @@ void main() {
         appliedAtIso: 't')!;
     final total = r.adjusted['total_calories'] as int;
     expect(total, inInclusiveRange(0, 965));
-    expect(r.deductedKcal, inInclusiveRange(0, 965));
+    expect(r.changeKcal, 965 - total);
   });
 
   test('a reply with no usable fraction returns null (never guesses)', () {
@@ -195,13 +265,41 @@ void main() {
         reason: 're-analysis must describe the ORIGINAL portions');
   });
 
+  // h1212 r2leftovers-3: the automatic check told the model a cut meal's
+  // EATEN numbers, and applied the reply's fractions to the original.
+  test('recentMealCompact describes the pre-deduction original after an '
+      'application, and a meal edited since as it is', () {
+    final applied = applyLeftover(meal(), {'leftover_fraction': 0.5},
+        leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+    final compact =
+        recentMealCompact(time: '12:30 PM', analysis: applied.adjusted);
+    expect(compact['total_calories'], 965,
+        reason: "the reply's fractions are applied to these numbers");
+    expect(compact['meal_description'], 'Cafeteria tray');
+    expect((compact['food_items'] as List).map((i) => i['estimated_calories']),
+        [285, 380, 300]);
+    expect(compact.containsKey('leftover'), isFalse);
+
+    // Edited after the deduction: the stamp no longer matches, and the
+    // meal as it is now is what a reply's fractions are applied to.
+    final edited = Map<String, dynamic>.from(applied.adjusted)
+      ..['total_calories'] = 500;
+    expect(
+        recentMealCompact(time: '12:30 PM', analysis: edited)['total_calories'],
+        500);
+    // Never cut: as stored.
+    expect(recentMealCompact(time: '', analysis: meal())['total_calories'],
+        965);
+  });
+
   // ─── Pressure-campaign regressions (2026-08-05 wave 2) ─────────────
 
   test('negative base totals cannot crash (clamp bounds)', () {
     final r = applyLeftover({'total_calories': -100}, {'leftover_fraction': 0.5},
         leftoverPhotoMd5: 'aa', appliedAtIso: 't');
     expect(r, isNotNull); // and no throw
-    expect(r!.deductedKcal, 0);
+    expect(r!.changeKcal, -100 - (r.adjusted['total_calories'] as num),
+        reason: 'the change to the meal as it was, whatever its total');
   });
 
   test("a string left_fraction falls back to the overall, never 'eaten'",
@@ -240,6 +338,46 @@ void main() {
         isNull);
   });
 
+  // h1212 r2leftovers-1: the undo of a photo applied twice (the scan, then
+  // a pick) found the meal already cut by that photo, and gave that cut
+  // back.
+  test('the undo of a repeat of the same photo goes back to before its '
+      'first cut, only while that cut is unedited and the same photo', () {
+    final first = applyLeftover(meal(), {'leftover_fraction': 0.5},
+        leftoverPhotoMd5: 'aa', appliedAtIso: 't1')!;
+    final repeat = applyLeftover(first.adjusted, {'leftover_fraction': 0.5},
+        leftoverPhotoMd5: 'aa', appliedAtIso: 't2')!;
+    Map<String, dynamic>? undo(Map<String, dynamic> before) =>
+        revertedLeftover(repeat.adjusted,
+            applied: repeat.adjusted, before: before);
+
+    final back = undo(first.adjusted)!;
+    expect(back['total_calories'], 965);
+    expect(back.containsKey('leftover'), isFalse);
+    expect(back, meal());
+
+    // A different photo's cut is kept (only this deduction is undone).
+    final other = Map<String, dynamic>.from(first.adjusted)
+      ..['leftover'] = {
+        ...(first.adjusted['leftover'] as Map),
+        'leftover_photo_md5': 'zz',
+      };
+    expect(undo(other)!['total_calories'], 483);
+    // The same photo's cut the user edited since: their numbers.
+    final edited = Map<String, dynamic>.from(first.adjusted)
+      ..['total_calories'] = 500;
+    expect(undo(edited)!['total_calories'], 500);
+    // A block with no stamp, or a snapshot that is not a map: as found.
+    for (final block in [
+      {...(first.adjusted['leftover'] as Map)}..remove('applied_total'),
+      {...(first.adjusted['leftover'] as Map), 'original': 'junk'},
+    ]) {
+      final odd = Map<String, dynamic>.from(first.adjusted)
+        ..['leftover'] = block;
+      expect(undo(odd)!['total_calories'], 483, reason: '$block');
+    }
+  });
+
   test('a manual edit AFTER an application becomes the new base', () {
     final applied = applyLeftover(meal(), {'leftover_fraction': 0.5},
         leftoverPhotoMd5: 'aa', appliedAtIso: 't1')!;
@@ -250,5 +388,270 @@ void main() {
         leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
     expect(second.adjusted['total_calories'], 100,
         reason: 'the manual 100 is the truth — never resurrect the 965');
+  });
+
+  // h1212 r2leftovers-6: model output is stored raw, and a row's calories
+  // read with safeNumber, where its macros use the editor's reader: a row
+  // quoting "500" was written back as 0 kcal with its protein scaled. Only
+  // this write is closed; how a string TOTAL is read stays the owner's
+  // open P1 (safeNumber '500' -> 0 is a pinned parity vector).
+  group('a row whose calories are a numeric string', () {
+    test('keeps its eaten part, as its macros do', () {
+      final r = applyLeftover({
+        'meal_description': 'Noodles',
+        'total_calories': 500,
+        'food_items': [
+          {
+            'name': 'Beef noodles',
+            'estimated_calories': '500',
+            'protein_g': '30',
+          },
+        ],
+      }, {
+        'leftover_fraction': 0.5,
+        'items': [
+          {'name': 'Beef noodles', 'left_fraction': 0.5},
+        ],
+      }, leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+      final row = (r.adjusted['food_items'] as List).single as Map;
+      expect(row['estimated_calories'], 250);
+      expect(row['protein_g'], 15.0);
+      expect(r.adjusted['total_calories'], 250);
+    });
+
+    test('beside numeric rows: the deduction lands, the row is cut', () {
+      final r = applyLeftover({
+        'total_calories': 1000,
+        'food_items': [
+          {'name': 'Fried rice', 'estimated_calories': ' 600 '},
+          {'name': 'Wings', 'estimated_calories': 400},
+        ],
+      }, {
+        'leftover_fraction': 0.3,
+        'items': [
+          {'name': 'Fried rice', 'left_fraction': 0.5},
+          {'name': 'Wings', 'left_fraction': 0.0},
+        ],
+      }, leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+      expect(r.adjusted['total_calories'], 700);
+      expect(r.changeKcal, 300);
+      expect(
+          [
+            for (final row in r.adjusted['food_items'] as List)
+              row['estimated_calories']
+          ],
+          [300, 400]);
+    });
+
+    test('per-item fractions alone still give a result', () {
+      final r = applyLeftover({
+        'total_calories': 500,
+        'food_items': [
+          {'name': 'Beef noodles', 'estimated_calories': '500'},
+        ],
+      }, {
+        'items': [
+          {'name': 'Beef noodles', 'left_fraction': 0.2},
+        ],
+      }, leftoverPhotoMd5: 'aa', appliedAtIso: 't');
+      expect(r, isNotNull);
+      expect(r!.adjusted['total_calories'], 400);
+    });
+
+    test('a string that is not a number still reads 0', () {
+      final r = applyLeftover({
+        'total_calories': 400,
+        'food_items': [
+          {'name': 'Soup', 'estimated_calories': 'about 100'},
+          {'name': 'Bread', 'estimated_calories': 300},
+        ],
+      }, {
+        'items': [
+          {'name': 'Bread', 'left_fraction': 0.5},
+        ],
+      }, leftoverPhotoMd5: 'aa', appliedAtIso: 't')!;
+      expect((r.adjusted['food_items'] as List).first['estimated_calories'],
+          0);
+    });
+  });
+
+  // h1212 r2leftovers-5: the staleness guard compared the total alone, so
+  // an Edit meal Save that kept it (a rename, calories moved between rows,
+  // a macro fixed) was undone by the next leftover photo, which re-based
+  // on the snapshot taken before the user's edit. The numbers decide now
+  // (every row's and the meal's macros); the user's labels carry over.
+  group('an Edit meal Save after a cut', () {
+    Map<String, dynamic> lunch() => {
+          'is_food': true,
+          'meal_description': 'Lunch',
+          'total_calories': 1000,
+          'total_protein_g': 50,
+          'total_carbs_g': 100,
+          'total_fat_g': 40,
+          'food_items': [
+            {
+              'name': 'Fried rice (~300 g)',
+              'estimated_calories': 600,
+              'protein_g': 15,
+              'carbs_g': 90,
+              'fat_g': 20,
+            },
+            {'name': 'Chicken wings (~150 g)', 'estimated_calories': 400},
+          ],
+        };
+
+    /// Half the rice left, the wings eaten: 700 kcal.
+    Map<String, dynamic> cut() => applyLeftover(
+            lunch(),
+            {
+              'items': [
+                {'name': 'Fried rice (~300 g)', 'left_fraction': 0.5},
+                {'name': 'Chicken wings (~150 g)', 'left_fraction': 0.0},
+              ],
+            },
+            leftoverPhotoMd5: 'aa',
+            appliedAtIso: 't1')!
+        .adjusted;
+
+    /// [a] as Edit meal saves it, after [edit] (none: Save unchanged).
+    Map<String, dynamic> saved(Map<String, dynamic> a,
+        [void Function(MealDraft d)? edit]) {
+      final draft = MealDraft.fromMeal(Meal(
+          id: 1,
+          date: '2026-12-12',
+          time: '12:30 PM',
+          timestamp: '2026-12-12T12:30:00',
+          source: 'app_watch',
+          imageHash: 'h1',
+          analysis: a));
+      edit?.call(draft);
+      return draft.toAnalysis(now: DateTime(2026, 12, 12, 13));
+    }
+
+    List<Object?> names(Object? rows) =>
+        [for (final r in rows as List) (r as Map)['name']];
+
+    test('the application stamps the numbers it stored', () {
+      final block = cut()['leftover'] as Map;
+      expect(block['applied_rows'], [
+        [300, 7.5, 45, 10],
+        [400, 0, 0, 0],
+      ]);
+      expect(block['applied_macros'],
+          {'total_protein_g': 35, 'total_carbs_g': 70, 'total_fat_g': 28});
+    });
+
+    test("a rename: the original's numbers under the user's names, and "
+        'the renamed row keeps its name and usual-foods mark', () {
+      final renamed =
+          saved(cut(), (d) => d.items[1].name = 'Fried tofu (~150 g)');
+      expect(renamed['total_calories'], 700);
+      expect(((renamed['food_items'] as List)[1] as Map)['user'],
+          containsPair('ai_name', 'Chicken wings (~150 g)'));
+      final told = jsonDecode(compactOriginalAnalysis(renamed)) as Map;
+      expect(told['total_calories'], 1000);
+      expect(names(told['food_items']),
+          ['Fried rice (~300 g)', 'Fried tofu (~150 g)']);
+      expect([
+        for (final r in told['food_items'] as List) r['estimated_calories']
+      ], [600, 400]);
+      final again = applyLeftover(renamed, {
+        'leftover_fraction': 0.1,
+        'items': [
+          {'name': 'Fried rice (~300 g)', 'left_fraction': 0.2},
+          {'name': 'Fried tofu (~150 g)', 'left_fraction': 0.0},
+        ],
+      }, leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
+      expect(again.adjusted['total_calories'], 880,
+          reason: "the tofu's own fraction, of the original 400");
+      final rows = again.adjusted['food_items'] as List;
+      expect(names(rows), ['Fried rice (~300 g)', 'Fried tofu (~150 g)']);
+      expect((rows[1] as Map)['user'],
+          containsPair('ai_name', 'Chicken wings (~150 g)'));
+      final original = (again.adjusted['leftover'] as Map)['original'] as Map;
+      expect(original['total_calories'], 1000);
+      expect(names(original['food_items']),
+          ['Fried rice (~300 g)', 'Fried tofu (~150 g)']);
+    });
+
+    test('a description the user changed rides along too', () {
+      final named = saved(cut(), (d) => d.description = 'Team lunch');
+      expect(leftoverBase(named)['meal_description'], 'Team lunch');
+      expect(leftoverBase(named)['total_calories'], 1000);
+    });
+
+    test('calories moved between rows, the total kept: the new base', () {
+      final moved = saved(cut(), (d) {
+        d.items[0].calories = '350';
+        d.items[1].calories = '350';
+      });
+      expect(moved['total_calories'], 700);
+      expect(leftoverBase(moved), same(moved));
+      final again = applyLeftover(moved, {'leftover_fraction': 0.0},
+          leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!;
+      expect(again.adjusted['total_calories'], 700);
+      expect([
+        for (final r in again.adjusted['food_items'] as List)
+          r['estimated_calories']
+      ], [350, 350]);
+    });
+
+    test('a macro fixed, the calories kept: the new base', () {
+      final fixed = saved(cut(), (d) => d.protein = '60');
+      expect(fixed['total_calories'], 700);
+      expect(leftoverBase(fixed), same(fixed));
+    });
+
+    test('a Save that changes nothing, a row with no macros (the editor '
+        'writes 0) and 10 vs 10.0: still the original', () {
+      final same = saved(cut());
+      expect(((same['food_items'] as List)[1] as Map)['protein_g'], 0);
+      expect(leftoverBase(same)['total_calories'], 1000);
+      final retyped = cut()..['total_carbs_g'] = 70;
+      expect(leftoverBase(retyped)['total_calories'], 1000);
+    });
+
+    test('a block with no row stamp (before 2026-12-12) keeps the '
+        'total-only rule', () {
+      final legacy = cut();
+      legacy['leftover'] = Map<String, dynamic>.from(legacy['leftover'] as Map)
+        ..remove('applied_rows')
+        ..remove('applied_macros');
+      final moved = saved(legacy, (d) {
+        d.items[0].calories = '350';
+        d.items[1].calories = '350';
+      });
+      expect(leftoverBase(moved)['total_calories'], 1000);
+    });
+
+    test("the undo leaves a meal whose rows changed since alone, and a "
+        "repeat's undo stops at an edited first cut", () {
+      final before = cut();
+      final applied = applyLeftover(before, {'leftover_fraction': 0.5},
+              leftoverPhotoMd5: 'bb', appliedAtIso: 't2')!
+          .adjusted;
+      final moved = Map<String, dynamic>.from(applied)
+        ..['food_items'] = [
+          for (final r in applied['food_items'] as List)
+            {...(r as Map), 'estimated_calories': 250},
+        ];
+      expect(revertedLeftover(moved, applied: applied, before: before),
+          isNull);
+      // The same photo's first cut, its rows moved before the repeat:
+      // the undo of the repeat goes back to that edited cut.
+      final edited = saved(cut(), (d) {
+        d.items[0].calories = '350';
+        d.items[1].calories = '350';
+      });
+      final repeat = applyLeftover(edited, {'leftover_fraction': 0.0},
+              leftoverPhotoMd5: 'aa', appliedAtIso: 't3')!
+          .adjusted;
+      final undone =
+          revertedLeftover(repeat, applied: repeat, before: edited)!;
+      expect(undone['total_calories'], 700);
+      expect([
+        for (final r in undone['food_items'] as List) r['estimated_calories']
+      ], [350, 350]);
+    });
   });
 }

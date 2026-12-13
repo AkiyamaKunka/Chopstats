@@ -591,6 +591,9 @@ void main() {
       ('https://10.0.0.7#top', const Locale('zh'), zh),
       ('https://10.0.0.7/chopstats/api', const Locale('en'), en),
       ('https://10.0.0.7:5OOO', const Locale('zh'), zh),
+      // A port no socket can use (hunt r2setup-2).
+      ('https://10.0.0.7:65536', const Locale('en'), en),
+      ('https://10.0.0.7:99999999999999999999', const Locale('zh'), zh),
     ]) {
       testWidgets('"$typed" is not saved, and the field says why until the '
           'next keystroke (${locale.languageCode})', (tester) async {

@@ -88,7 +88,10 @@ bool serverAddressRefused(String url,
 
 /// Whether the server address [url] cannot carry the app's requests: it is
 /// set, and it does not parse as a web address ('…:5OOO', a letter O in the
-/// port), or it carries a query (?…) or a fragment (#…). The app appends
+/// port), names a port no socket can use (above 65535, a digit too many,
+/// which dart:io refused at the connect while the analyzer retried every
+/// photo as a dropped connection: hunt r2setup-2), or it carries a query
+/// (?…) or a fragment (#…). The app appends
 /// /api/… to the address as typed, so a query or a fragment swallows that
 /// path: every photo went to the server's root and came back a 404. The
 /// setup link refuses these (core/setup_link.dart), and the address field
@@ -107,7 +110,19 @@ bool serverAddressUnusable(String url) {
   final t = url.trim();
   if (t.isEmpty) return false; // "no address" is said on its own
   final u = Uri.tryParse(t);
-  return u == null || u.hasQuery || u.hasFragment;
+  return u == null || u.hasQuery || u.hasFragment || !_portUsable(u);
+}
+
+/// Whether [u]'s port, when it names one, is one a socket can use: up to
+/// 65535 (dart:io sends port 0 to the scheme's own port). One past any
+/// integer ('…:99999999999999999999') parses, and Uri.port throws for it.
+bool _portUsable(Uri u) {
+  if (!u.hasPort) return true;
+  try {
+    return u.port <= 65535;
+  } on FormatException {
+    return false;
+  }
 }
 
 /// Whether the address field refuses [url] (settings-2): it is set, and
@@ -211,6 +226,35 @@ const String kServerNeedsHttpsMessage =
 /// Whether [message] is [kServerNeedsHttpsMessage].
 bool isServerNeedsHttpsMessage(String? message) =>
     message != null && message.contains('sends nothing to a plain http://');
+
+/// Whether an HTTP request can carry [key] as its X-API-Key header, by
+/// dart:io's rule for a header value: printable ASCII, a space or a tab,
+/// nothing else. dart:io refuses any other before the request leaves the
+/// phone, so a key with a zero-width space picked up by a copy, an accented
+/// letter or a control character was saved, and every request with it then
+/// failed as a dropped connection: three tries and 15 s of waits per
+/// photo, at every scan, under a "network" line (hunt r2setup-2).
+/// ServerAnalyzer builds no request with such a key and says
+/// [kServerKeyUnsendableMessage]; the setup link takes printable ASCII
+/// only (core/setup_link.dart).
+bool serverKeySendable(String key) =>
+    key.codeUnits.every((c) => (c > 0x1F && c < 0x80) || c == 0x09);
+
+/// What a send with a saved upload key no request can carry
+/// ([serverKeySendable]) reports, in English like the analyzers' other
+/// lines. It names the 'server upload key', so classifyAnalysisError reads
+/// it as user state (the photo is kept for the key copied again, with no
+/// retry in place), and outcome_text tells it apart by
+/// [isServerKeyUnsendableMessage]. It never quotes the key.
+const String kServerKeyUnsendableMessage =
+    'Your server upload key has a character that cannot be sent in a '
+    'request (an invisible space or a letter from a copy, perhaps). Copy '
+    'the key again into Settings.';
+
+/// Whether [message] is [kServerKeyUnsendableMessage].
+bool isServerKeyUnsendableMessage(String? message) =>
+    message != null &&
+    message.contains('has a character that cannot be sent');
 
 /// The host an upload key saved for the server address [url] is bound to:
 /// its host, lowercased, or null when [url] names none ('', an address

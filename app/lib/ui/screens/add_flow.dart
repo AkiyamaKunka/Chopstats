@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
-import '../../core/coerce.dart' show isoDate;
+import '../../core/coerce.dart' show isoDate, safeNumber;
 import '../../core/contracts.dart';
 import '../../core/shared_generated.dart' show SharedConstants;
 import '../../core/leftover_logic.dart' show revertedLeftover;
@@ -564,7 +564,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
           PhotoOutcomeKind.failed => badAddress
               ? l.outcomeCheckServer
               : (notSetUp ? l.outcomeNotSetUp : l.outcomeFailed),
-          PhotoOutcomeKind.leftoverApplied => l.outcomeLeftoverApplied,
+          // "Updated" when this photo put calories back or changed
+          // nothing, as its body says (h1212 r2reports-1).
+          PhotoOutcomeKind.leftoverApplied => isLeftoverCut(outcome)
+              ? l.outcomeLeftoverApplied
+              : l.outcomeLeftoverUpdated,
           // A share's note (share intake), never a picked photo's verdict.
           PhotoOutcomeKind.refusedFiles => l.outcomeFailed,
         }),
@@ -614,10 +618,13 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     if (choice == 'undoLeftover') {
       final undone = await _undoLeftover(outcome);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(undone
-              ? l.outcomeUndoLeftoverDone
-              : l.outcomeUndoLeftoverStale)));
+      final said = switch (undone) {
+        _LeftoverUndo.cutUndone => l.outcomeUndoLeftoverDone,
+        _LeftoverUndo.updateUndone => l.outcomeUndoLeftoverUpdateDone,
+        _LeftoverUndo.leftAlone => l.outcomeUndoLeftoverStale,
+      };
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(said)));
     }
     if (choice == 'manual' || choice == 'undoLeftover') {
       final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
@@ -663,16 +670,30 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// with it. The write keeps corrected=1 (spec §2.4); the photo's ledger
   /// row stays 'skipped', which the editor's photo save turns into
   /// 'saved'.
-  Future<bool> _undoLeftover(PhotoOutcome outcome) async {
+  ///
+  /// The snackbar says what the write did: an undo that put calories back
+  /// undid a cut, one that lowered or kept the total undid an update (a
+  /// later photo of a meal already cut that put calories back or changed
+  /// nothing). "Deduction undone" was said of both (h1212 r2reports-1
+  /// review). The undo of a repeat of this same photo goes back to before
+  /// its first cut (revertedLeftover), so it is a cut undone even when
+  /// the repeat itself changed nothing.
+  Future<_LeftoverUndo> _undoLeftover(PhotoOutcome outcome) async {
     final dao = widget.services.dao;
     final id = outcome.mealId!;
     final current = await dao.mealSnapshot(id);
-    if (current == null) return false;
+    if (current == null) return _LeftoverUndo.leftAlone;
     final restored = revertedLeftover(current.meal.analysis,
         applied: outcome.analysis!, before: outcome.previousAnalysis!);
-    if (restored == null) return false;
-    return dao.updateMealAnalysisIfUnchanged(id,
-        expectedRaw: current.rawAnalysis, analysis: restored);
+    if (restored == null) return _LeftoverUndo.leftAlone;
+    if (!await dao.updateMealAnalysisIfUnchanged(id,
+        expectedRaw: current.rawAnalysis, analysis: restored)) {
+      return _LeftoverUndo.leftAlone;
+    }
+    return safeNumber(restored['total_calories']) >
+            safeNumber(current.meal.analysis['total_calories'])
+        ? _LeftoverUndo.cutUndone
+        : _LeftoverUndo.updateUndone;
   }
 
   @override
@@ -1034,3 +1055,8 @@ class _AddTextScreenState extends State<AddTextScreen> {
     );
   }
 }
+
+/// How [_AddPhotoScreenState._undoLeftover] ended: the meal back as it
+/// was before the photo, with calories put back ([cutUndone]) or not
+/// ([updateUndone]), or left as it is (changed or deleted since).
+enum _LeftoverUndo { cutUndone, updateUndone, leftAlone }

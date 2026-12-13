@@ -262,7 +262,9 @@ per library photo, and leaves out one deleted from the library since.
 Photo Coverage counts a near-copy as it counts the photo it copies: with
 its meal, with the leftovers, as deleted, or as not food. It never offers
 Analyze again for the second shot of a logged meal or of leftovers
-already deducted.
+already deducted. The Leftovers flow treats a near-copy as the photo it
+copies too: when the scan logged the first shot of the leftovers as a meal
+of its own, picking either shot removes that meal with the deduction.
 
 **Its limits.**
 
@@ -329,7 +331,14 @@ photo taken before 4 a.m., the day before, once the recipient was allowed
 under the consent text that says so), the model supplies fractions only. All arithmetic runs in deterministic, clamped code
 against the local database. The automatic path applies a leftover only when
 the model's confidence is at least 0.75. The manual Leftovers flow is the
-fallback and the repair path.
+fallback and the repair path. A fraction is always a share of the meal as
+it was before any leftovers: a meal already cut once is shown to the model
+with those numbers, by the automatic check and the Leftovers flow alike,
+since those are the numbers the fractions are applied to. That holds while
+the meal's numbers are the ones the cut stored: its total, every item's
+calories and macros, and the meal's macros. Any of them changed since (in
+Edit meal, say) makes the meal as it is now the base, and a rename keeps
+the original's numbers under the user's names.
 
 The automatic path can only match a meal that is already logged when the
 leftovers photo is checked. Scans check photos in the order they were taken,

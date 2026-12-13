@@ -3762,7 +3762,7 @@ abstract class AppLocalizations {
   /// **'This photo was not analyzed ({reason}) — pick it again later.'**
   String outcomePickRetryMsg(String reason);
 
-  /// Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), or the upload key was saved for another server address (errServerKeyOtherHost). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.
+  /// Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), the upload key was saved for another server address (errServerKeyOtherHost), or the upload key has a character no request can carry (errServerKeyUnsendable). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.
   ///
   /// In en, this message translates to:
   /// **'The shared photo was not analyzed. {reason} Then share it again.'**
@@ -6465,6 +6465,162 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove note: {start}'**
   String mealNoteRemoveNamed(String start);
+
+  /// Source card line under a restaurant suggestion whose covered items publish only a calorie range, no single value: 'Use published numbers' is not offered, since there is nothing to use as is. Shown in place of the reason's own line. Never picks or averages a number from the range.
+  ///
+  /// In en, this message translates to:
+  /// **'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.'**
+  String get assistWhyRange;
+
+  /// Meal editor snackbar when 'Use published numbers' wrote nothing (the stored meal's suggestion could not be used, or the write failed). The form then shows the meal as stored.
+  ///
+  /// In en, this message translates to:
+  /// **'These published numbers can\'t be used on this meal, so nothing was changed.'**
+  String get assistAcceptNothing;
+
+  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.'**
+  String get assistWhyLeftover;
+
+  /// A photo was not analyzed (added, shared, retried in Photo Coverage or scanned automatically), or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server). Also the {reason} of outcomeShareFixAddressMsg for a shared photo.
+  ///
+  /// In en, this message translates to:
+  /// **'The upload key in Settings has a character that can\'t be sent — copy the key again.'**
+  String get errServerKeyUnsendable;
+
+  /// Short reason inside parentheses, like reasonServerKeyOtherHost: the saved server upload key holds a character no request can carry, so nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'the upload key has a character that can\'t be sent'**
+  String get reasonServerKeyUnsendable;
+
+  /// Fix or delete a meal: the reply when the meal a correction was for changed (an Edit meal save, a leftover deduction, another fix) while the request was out. The correction is not applied: the AI built it from the meal as it was before. Nothing about the meal is changed by this reply. A meal deleted meanwhile has its own line, nlCorrectionMealDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'❌ That meal changed while I was working on your fix, so I left it as it is. Please send the fix again.'**
+  String get nlCorrectionMealChanged;
+
+  /// Fix or delete a meal: the reply when the meal a correction was for was deleted while the request was out. Nothing is changed. Must not ask the user to send the fix again: the meal it was for is gone, and the same words could now fix another day's meal of the same name.
+  ///
+  /// In en, this message translates to:
+  /// **'❌ That meal was deleted while I was working on your fix, so nothing was changed.'**
+  String get nlCorrectionMealDeleted;
+
+  /// A photo was not analyzed because the https certificate of the user's own server failed verification: it expired, it is not from an authority the phone trusts (a server's own local CA), it names another host, or the phone's date is wrong. Nothing was analyzed; the photo is kept and the automatic scan tries it again. Shown where errNetwork was shown for it before.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified: it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong. The photo is kept and retried later.'**
+  String get errServerCertificate;
+
+  /// A photo was not analyzed because what answered at the own server's https:// address does not speak https at all: the address leads to the server's plain http port (such as :5000), or a Wi-Fi sign-in page answered in plain text. Nothing was analyzed; the photo is kept and the automatic scan tries it again. Shown where errNetwork was shown for it before.
+  ///
+  /// In en, this message translates to:
+  /// **'No https answer came from your server: the address may lead to its http port, or a Wi-Fi sign-in page may be answering. The photo is kept and retried later.'**
+  String get errServerNotHttps;
+
+  /// Short reason inside parentheses, like reasonNetwork: the own server's https certificate failed verification (errServerCertificate), so the photo was not analyzed this time.
+  ///
+  /// In en, this message translates to:
+  /// **'the server\'s https certificate could not be verified'**
+  String get reasonServerCertificate;
+
+  /// Short reason inside parentheses, like reasonNetwork: what answered at the own server's https:// address does not speak https (errServerNotHttps: its http port, or a Wi-Fi sign-in page), so the photo was not analyzed this time.
+  ///
+  /// In en, this message translates to:
+  /// **'no https answer came from the server'**
+  String get reasonServerNotHttps;
+
+  /// Short reason inside parentheses, like reasonNoServerKey: the own server's address IS saved, but no request can be built on it (it does not parse, or carries a query or a fragment), or the server answered 404 there (errBadServerAddress). Must not say that the address is missing.
+  ///
+  /// In en, this message translates to:
+  /// **'the server address is not a valid web address'**
+  String get reasonBadServerAddress;
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server, Endpoint reachability stage (a failure; the checks stop): the server answered, but its https certificate failed verification (expired, not from an authority the phone trusts, for another host, or the phone's date is wrong). Must not say the server could not be reached. Shown with diagFixServerCertificate and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified.'**
+  String get diagServerCertificate;
+
+  /// Test AI provider page, own server: the fix under diagServerCertificate. The certificate is fixed on the server (renewed, or one from a public authority); a phone whose date is wrong fails every certificate check, so the phone's date and time are named too.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.'**
+  String get diagFixServerCertificate;
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server, Endpoint reachability stage (a failure; the checks stop): something answered at the saved https:// address, but not in https: the address leads to the server's plain http port (such as :5000), or a Wi-Fi sign-in page answered in plain text. The same failure as errServerNotHttps on a photo. Must not say the server could not be reached. Shown with diagFixServerNotHttps and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'No https answer came from your server.'**
+  String get diagServerNotHttps;
+
+  /// Test AI provider page, own server: the fix under diagServerNotHttps. The address is corrected in the Settings page named ('AI Provider' and 'Your own server' are the Settings row and page names); ':5000' is the server's usual plain http port, not translated. A Wi-Fi that wants a sign-in answers in plain text, so signing in is the other fix.
+  ///
+  /// In en, this message translates to:
+  /// **'In Settings › AI Provider › Your own server, check that the address leads to the server\'s https port, not its http port (such as :5000), and sign in to the Wi-Fi if it asks you to. Then re-run.'**
+  String get diagFixServerNotHttps;
+
+  /// The add flow's dialog title for a leftover photo of a meal already cut that put calories back (more was eaten since) or changed nothing; outcomeLeftoverApplied for a cut (h1212 r2reports-1).
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated'**
+  String get outcomeLeftoverUpdated;
+
+  /// outcomeLeftoverMsg for a leftover photo of a meal already cut that put calories back or changed nothing: the snackbar and the add flow's dialog. {summary} is outcomeLeftoverRiseSummary or outcomeLeftoverSameSummary. English must stay word for word the pipeline's message.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated: {summary}'**
+  String outcomeLeftoverUpdatedMsg(String summary);
+
+  /// The {summary} of outcomeLeftoverUpdatedMsg, and a Logged meals card's body, when a later photo of a meal already cut shows more eaten since: the meal, the calories put back and its new total.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — +{delta} kcal, now ~{total} kcal'**
+  String outcomeLeftoverRiseSummary(String name, String delta, String total);
+
+  /// The {summary} of outcomeLeftoverUpdatedMsg, and a Logged meals card's body, when a later photo of a meal already cut changed nothing: the meal and its total.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — no change, still ~{total} kcal'**
+  String outcomeLeftoverSameSummary(String name, String total);
+
+  /// The Leftovers screen's confirm line when a photo of a meal already cut shows more eaten since (leftoverResultLine for a cut). {pct} is the share of the original meal eaten, {was} the total the chosen meal's row shows, {now} the total after Save.
+  ///
+  /// In en, this message translates to:
+  /// **'Eaten ~{pct}% — this meal goes from {was} to {now} kcal.'**
+  String leftoverResultLineRise(String pct, String was, String now);
+
+  /// The Leftovers screen's confirm line when a photo of a meal already cut changes nothing. {pct} is the share of the original meal eaten, {now} the meal's total.
+  ///
+  /// In en, this message translates to:
+  /// **'Eaten ~{pct}% — no change, this meal stays at {now} kcal.'**
+  String leftoverResultLineSame(String pct, String now);
+
+  /// The Leftovers screen's confirm title when the photo puts calories back on a meal already cut (more eaten since) or changes nothing; leftoverResultTitle for a cut (h1212 r2reports-1).
+  ///
+  /// In en, this message translates to:
+  /// **'Update leftovers?'**
+  String get leftoverUpdateTitle;
+
+  /// The Leftovers screen's snackbar after Save when the change written put calories back on a meal already cut or changed nothing; leftoverApplied for a cut.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated.'**
+  String get leftoverUpdated;
+
+  /// A Logged meals card's title for a leftover photo of a meal already cut that put calories back or changed nothing (its body is outcomeLeftoverRiseSummary or outcomeLeftoverSameSummary); mealCardLeftoverTitle for a cut.
+  ///
+  /// In en, this message translates to:
+  /// **'🍽️ Leftovers updated'**
+  String get mealCardLeftoverUpdatedTitle;
+
+  /// The add flow's snackbar after the leftover undo (outcomeUndoLeftover) took back a leftover update that had put calories back or changed nothing, so the meal's total went down or stayed; outcomeUndoLeftoverDone when the undo put calories back.
+  ///
+  /// In en, this message translates to:
+  /// **'Update undone — the earlier meal is back as it was.'**
+  String get outcomeUndoLeftoverUpdateDone;
 
   /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat get the rejected-key line (errRejectedKey). Followed by diagFixRecopyKeyFrom.
   ///
