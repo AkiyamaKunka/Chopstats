@@ -4416,5 +4416,9 @@
   "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.",
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
+  },
+  "aiConsentRelayChinaNote": "Depending on the model you pick, OpenRouter may pass it to a company that processes it on servers in mainland China, such as DeepSeek or Alibaba Cloud (Qwen).",
+  "@aiConsentRelayChinaNote": {
+    "description": "Added to the consent dialog for OpenRouter whatever the model (core/ai_consent.dart aiRoutesMaybeInMainlandChina; sweep C14): OpenRouter hands a request to one of the services that host the model picked, and for a DeepSeek or Qwen model that can be DeepSeek's or Alibaba Cloud's own, in mainland China. Hedged ('may'): most requests go elsewhere, and the model can change without a new question. The company names are aiConsentCompany's. A processing-location disclosure like aiConsentChinaNote, which R-F11 keeps in English."
   }
 }

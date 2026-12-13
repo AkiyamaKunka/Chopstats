@@ -65,11 +65,13 @@ String aiConsentCompanyName(AppLocalizations l,
 
 /// The full consent text for a provider choice — the body naming the
 /// recipient, plus where its company processes the data when that is
-/// mainland China, plus, for the user's own server, how it travels when
-/// the address is not https:// (core/server_transport.dart): with the
-/// https switch on, that nothing is sent to it; with it off, that it goes
-/// unencrypted. About transport, not about what is sent, so the wording
-/// version (aiConsentWordingVersion) stays.
+/// mainland China (for OpenRouter, that the model picked may take it
+/// there: core/ai_consent.dart aiRoutesMaybeInMainlandChina), plus, for
+/// the user's own server, how it travels when the address is not https://
+/// (core/server_transport.dart): with the https switch on, that nothing is
+/// sent to it; with it off, that it goes unencrypted. About where and how
+/// it goes, not about what is sent, so the wording version
+/// (aiConsentWordingVersion) stays.
 String aiConsentText(AppLocalizations l,
     {required String provider,
     required String serverBackend,
@@ -88,10 +90,13 @@ String aiConsentText(AppLocalizations l,
     recipient = company;
   }
   final body = l.aiConsentBody(recipient);
-  final text = aiRoutesInMainlandChina
-          .contains(aiConsentRoute(provider, serverBackend))
-      ? '$body\n\n${l.aiConsentChinaNote(company)}'
-      : body;
+  final route = aiConsentRoute(provider, serverBackend);
+  final china = aiRoutesInMainlandChina.contains(route)
+      ? l.aiConsentChinaNote(company)
+      : aiRoutesMaybeInMainlandChina.contains(route)
+          ? l.aiConsentRelayChinaNote
+          : null;
+  final text = china == null ? body : '$body\n\n$china';
   final transport = provider != 'server'
       ? null
       : serverAddressRefused(serverBaseUrl)

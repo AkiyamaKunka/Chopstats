@@ -6345,6 +6345,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
+
+  /// Added to the consent dialog for OpenRouter whatever the model (core/ai_consent.dart aiRoutesMaybeInMainlandChina; sweep C14): OpenRouter hands a request to one of the services that host the model picked, and for a DeepSeek or Qwen model that can be DeepSeek's or Alibaba Cloud's own, in mainland China. Hedged ('may'): most requests go elsewhere, and the model can change without a new question. The company names are aiConsentCompany's. A processing-location disclosure like aiConsentChinaNote, which R-F11 keeps in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Depending on the model you pick, OpenRouter may pass it to a company that processes it on servers in mainland China, such as DeepSeek or Alibaba Cloud (Qwen).'**
+  String get aiConsentRelayChinaNote;
 }
 
 class _AppLocalizationsDelegate

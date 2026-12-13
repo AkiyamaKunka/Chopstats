@@ -39,6 +39,17 @@ void main() {
       }
       expect(allAiConsentRoutes.containsAll(aiRoutesInMainlandChina), isTrue);
     });
+
+    // Sweep C14: OpenRouter may take it to mainland China, by the model
+    // picked; it is not a route whose company processes it there.
+    test('the routes that may reach mainland China are routes, none of '
+        'them a mainland-China one', () {
+      expect(aiRoutesMaybeInMainlandChina, {'openrouter'});
+      expect(
+          allAiConsentRoutes.containsAll(aiRoutesMaybeInMainlandChina), isTrue);
+      expect(aiRoutesMaybeInMainlandChina.intersection(aiRoutesInMainlandChina),
+          isEmpty);
+    });
   });
 
   group('first launch of the consent build', () {
