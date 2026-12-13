@@ -723,7 +723,9 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   }
 
   void _snack(String text) {
-    if (!mounted) return;
+    // Popped (Back during an await): nothing is said over the screen the
+    // user went back to, whatever finished after (#179's rule).
+    if (!mounted || _popped) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: unitText(context.l10n, text)));
   }

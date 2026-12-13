@@ -13,10 +13,12 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/data/meals_logic.dart' show parseExportEnvelope;
 import 'package:calorie_tracker/services/backup/backup_files.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 
 const _me = '0123456789abcdef0123456789abcdef';
@@ -48,9 +50,10 @@ class _CountingRow extends MapBase<String, Object?> {
 }
 
 class _Dao implements MealsDao {
-  _Dao(this.tables, {this.months = const {}});
+  _Dao(this.tables, {this.months = const {}, this.pictures = const {}});
   final Map<String, List<Map<String, Object?>>> tables;
   final Map<String, ThumbMonthPrint> months;
+  final Map<String, List<BackupThumb>> pictures;
 
   /// How many months of pictures were read.
   int monthsRead = 0;
@@ -67,7 +70,7 @@ class _Dao implements MealsDao {
     monthsRead++;
     // A real query is a round trip to sqflite: event-loop turns pass.
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    return const [];
+    return pictures[month] ?? const [];
   }
 
   @override
@@ -193,6 +196,31 @@ Map<String, List<Map<String, Object?>>> _bigMeals(int meals) => {
       ],
     };
 
+/// A picture that notes the ticker turn in which the writer reads it to
+/// strip and encode it.
+class _CountingThumb implements BackupThumb {
+  _CountingThumb(this.chatId, this.imageHash, this._jpeg);
+  @override
+  final int chatId;
+  @override
+  final String imageHash;
+  final Uint8List _jpeg;
+  @override
+  Uint8List get jpeg {
+    _rowsInTurn[_turn] = (_rowsInTurn[_turn] ?? 0) + 1;
+    return _jpeg;
+  }
+}
+
+/// A JPEG of about 30 KB the strip keeps whole: a frame, then a scan of
+/// entropy-coded bytes (none of them 0xFF).
+Uint8List _picture(int tag) => Uint8List.fromList([
+      0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x04, 1, 1, 0xFF, 0xC0, 0x00, 0x04, //
+      1, 1, 0xFF, 0xDA, 0x00, 0x04, 0, 0,
+      for (var i = 0; i < 30 * 1024; i++) (i * 7 + tag) % 0xFF,
+      0xFF, 0xD9,
+    ]);
+
 /// A disk that fills up: the sink takes [room] bytes, then fails. As a
 /// real IOSink does while no flush waits, it says so only through `done`,
 /// and what is added after that goes nowhere.
@@ -242,6 +270,59 @@ class _FullDiskFile implements File {
   IOSink openWrite(
           {FileMode mode = FileMode.write, Encoding encoding = utf8}) =>
       _FullDiskSink(room);
+
+  @override
+  void deleteSync({bool recursive = false}) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final Map<int, int> _bytesInTurn = {};
+
+/// A disk with room to spare: the sink keeps what is added and notes how
+/// many bytes are added (encoded, hashed and handed to the file) in each
+/// ticker turn.
+class _CountingSink implements IOSink {
+  final BytesBuilder kept = BytesBuilder(copy: true);
+  final Completer<void> _done = Completer<void>();
+
+  @override
+  void add(List<int> data) {
+    _bytesInTurn[_turn] = (_bytesInTurn[_turn] ?? 0) + data.length;
+    kept.add(data);
+  }
+
+  @override
+  Future<void> get done => _done.future;
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  Future<void> close() {
+    if (!_done.isCompleted) _done.complete();
+    return _done.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A file on that disk.
+class _CountingFile implements File {
+  _CountingFile(this.path, this.sink);
+  @override
+  final String path;
+  final _CountingSink sink;
+
+  @override
+  Directory get parent => Directory(FileSystemEntity.parentOf(path));
+
+  @override
+  IOSink openWrite(
+          {FileMode mode = FileMode.write, Encoding encoding = utf8}) =>
+      sink;
 
   @override
   void deleteSync({bool recursive = false}) {}
@@ -455,6 +536,122 @@ void main() {
               'full after about 60');
       expect(dao.monthsRead, 0,
           reason: 'no month of pictures is read after the disk was full');
+    });
+  });
+
+  group('a month of pictures is encoded about 128 KB per turn, not in one',
+      () {
+    // 300 pictures of about 30 KB (40 KB of base64 each): stripped,
+    // encoded and hashed in one turn of the UI isolate before (h4-perf
+    // handoff).
+    const month = '2026-11';
+    BackupFileWriter writer() => BackupFileWriter(
+        dao: _Dao(_history(0),
+            months: const {month: ThumbMonthPrint(300, 300 * 30720, 300)},
+            pictures: {
+              month: [
+                for (var i = 0; i < 300; i++)
+                  _CountingThumb(i + 1, 'hash-$i', _picture(i)),
+              ],
+            }),
+        platform: 'ios',
+        clock: () => DateTime.utc(2026, 12, 13, 9));
+
+    Future<void> expectWhole(WrittenBackupFile f) async {
+      // The yields change no byte: the size and hash are those on disk,
+      // and every picture is in it.
+      final bytes = await File(f.path).readAsBytes();
+      expect(f.bytes, bytes.length);
+      expect(f.sha256, sha256.convert(bytes).toString());
+      expect('"image_hash":'.allMatches(utf8.decode(bytes)), hasLength(300));
+    }
+
+    test('an iCloud month file', () async {
+      late WrittenBackupFile f;
+      final (most, all) = await _rowsPerTurn(() async => f = await writer()
+          .writePictures('${tmp.path}/pictures.json',
+              installId: _me, seq: 2, month: month));
+      expect(all, 300);
+      expect(most, lessThanOrEqualTo(5),
+          reason: '$most of $all pictures were encoded in one turn of the '
+              'UI isolate');
+      await expectWhole(f);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('Settings › Export', () async {
+      late WrittenBackupFile f;
+      final (most, all) = await _rowsPerTurn(() async => f = await writer()
+          .writeFull('${tmp.path}/chopstats.json', installId: _me));
+      expect(all, 300);
+      expect(most, lessThanOrEqualTo(5),
+          reason: '$most of $all pictures were encoded in one turn of the '
+              'UI isolate');
+      await expectWhole(f);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    // The month file's pictures are all read before it is opened, so the
+    // test above sees none of its writing: the rows (12 MB of utf8, the
+    // sink, SHA-256) are counted here, in bytes per turn. One turn's share
+    // is 128 KB and the row that crosses it (40 KB).
+    test('the month file and the export are written and hashed about '
+        '128 KB per turn', () async {
+      for (final (name, write) in <(
+        String,
+        Future<WrittenBackupFile> Function(String)
+      )>[
+        (
+          'iCloud month file',
+          (path) => writer()
+              .writePictures(path, installId: _me, seq: 2, month: month)
+        ),
+        (
+          'Settings › Export',
+          (path) => writer().writeFull(path, installId: _me)
+        ),
+      ]) {
+        final sink = _CountingSink();
+        _bytesInTurn.clear();
+        late WrittenBackupFile f;
+        await IOOverrides.runZoned(
+            () => _rowsPerTurn(
+                () async => f = await write('${tmp.path}/out.json')),
+            createFile: (path) => _CountingFile(path, sink));
+        final written = sink.kept.takeBytes();
+        expect(f.bytes, written.length, reason: name);
+        expect(f.sha256, sha256.convert(written).toString(), reason: name);
+        expect('"image_hash":'.allMatches(utf8.decode(written)),
+            hasLength(300),
+            reason: name);
+        final most = _bytesInTurn.values.fold<int>(0, (a, b) => a > b ? a : b);
+        expect(most, lessThanOrEqualTo(200 * 1024),
+            reason: '$name: $most of ${written.length} bytes were written '
+                'in one turn of the UI isolate');
+      }
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('a file that cannot be written ends in the error, not a hang',
+        () async {
+      for (final write in <Future<WrittenBackupFile> Function(String)>[
+        (path) => writer()
+            .writePictures(path, installId: _me, seq: 2, month: month),
+        (path) => writer().writeFull(path, installId: _me),
+      ]) {
+        final (thrown, uncaught) = await _failing(write);
+        expect(thrown, isA<FileSystemException>());
+        expect(uncaught, isEmpty);
+      }
+    });
+
+    test('a disk that fills part-way ends in the error, not a hang',
+        () async {
+      for (final write in <Future<WrittenBackupFile> Function(String)>[
+        (path) => writer()
+            .writePictures(path, installId: _me, seq: 2, month: month),
+        (path) => writer().writeFull(path, installId: _me),
+      ]) {
+        final (thrown, _) = await _onFullDisk(tmp.path, write);
+        expect(thrown, isA<FileSystemException>());
+      }
     });
   });
 }
