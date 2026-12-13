@@ -2010,14 +2010,21 @@ class PhotoPipeline {
     final outcome = verdict.outcome;
     if (retried) {
       // Lost twice: report what is there, never a third try.
-      return switch (status) {
-        IngestionStatus.skipped => _notFood,
-        IngestionStatus.failed => PhotoOutcome(
-            PhotoOutcomeKind.failed, outcome.error ?? 'Analysis failed.',
-            errorKind: classifyAnalysisError(outcome.error),
-            detail: outcome.error ?? 'Analysis failed.'),
-        _ => _inFlight,
-      };
+      if (status != IngestionStatus.failed) {
+        return status == IngestionStatus.skipped ? _notFood : _inFlight;
+      }
+      final failed = PhotoOutcome(
+          PhotoOutcomeKind.failed, outcome.error ?? 'Analysis failed.',
+          errorKind: classifyAnalysisError(outcome.error),
+          detail: outcome.error ?? 'Analysis failed.');
+      // A permanent failure, which process() announces itself like every
+      // other (unannouncedOutcome leaves those to it): unsaid, a share, or
+      // a pick whose add flow was closed meanwhile, was never told.
+      // Neither settle got as far as its own notice, so it is said once.
+      try {
+        notify?.call(failed);
+      } catch (_) {}
+      return failed;
     }
     if (outcome.analysis == null && outcome.retryable) {
       // A transient failure settles as a release: nothing to re-write, and

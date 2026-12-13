@@ -61,6 +61,25 @@ class _ReserveFailsDao extends FakeDao {
       Future.error(_DiskFull());
 }
 
+/// Another run takes the row and burns it to 'failed' each time this run
+/// settles under its reservation, so a deliberate photo loses it twice
+/// ([lost] counts the losses).
+class _BurnedElsewhereDao extends FakeDao {
+  int lost = 0;
+
+  @override
+  Future<void> markPhotoHash(String imageHash, IngestionStatus status,
+      {int? mealId, String? ownerStamp}) {
+    if (ownerStamp != null) {
+      ledger[imageHash] = IngestionStatus.failed;
+      stamps.remove(imageHash);
+      lost++;
+    }
+    return super.markPhotoHash(imageHash, status,
+        mealId: mealId, ownerStamp: ownerStamp);
+  }
+}
+
 /// The deliberate path's duplicate check fails, before any reservation.
 class _DuplicateCheckFailsDao extends FakeDao {
   @override
@@ -215,6 +234,119 @@ void main() {
           reason: 'released: a later scan offers it again');
       expect(notes, isEmpty);
     });
+  });
+
+  // h5-photo: a deliberate photo whose reservation is lost twice, its row
+  // burned to 'failed' by another run, came back from _afterLost a
+  // permanent failure that nobody said: process() did not, and the filter
+  // leaves permanent failures to process(), so a share, or a pick whose
+  // add flow was closed meanwhile, was never told. It is now said once,
+  // by process(), as the permanent analysis failure is.
+  group('a deliberate photo lost twice to a failed row is said once', () {
+    FakeAnalyzer noJson({void Function()? onAnalyze}) => FakeAnalyzer()
+      ..nextPhotoOutcome = const AnalysisOutcome(
+          error: 'The model returned no JSON.', wall: Duration.zero)
+      ..onAnalyze = () async => onAnalyze?.call();
+
+    test('process(): one snackbar, worded as the permanent failure is, and '
+        'nobody says it again', () async {
+      final reference = <PhotoOutcome>[];
+      await PhotoPipeline(
+              dao: FakeDao(), analyzer: noJson(), notify: reference.add)
+          .process(_photo());
+      expect(reference, hasLength(1));
+
+      final notes = <PhotoOutcome>[];
+      var sent = 0;
+      final dao = _BurnedElsewhereDao();
+      final out = await PhotoPipeline(
+              dao: dao,
+              analyzer: noJson(onAnalyze: () => sent++),
+              notify: notes.add)
+          .process(_photo());
+      expect(dao.lost, 2, reason: 'lost twice');
+      expect(sent, 1, reason: 'no second upload');
+      expect(out.kind, PhotoOutcomeKind.failed);
+      expect(out.retryable, isFalse);
+      expect(dao.ledger.values, [IngestionStatus.failed]);
+      expect(notes, hasLength(1), reason: 'said once, by process()');
+      final said = notes.single;
+      expect(said.kind, PhotoOutcomeKind.failed);
+      expect(said.retryable, isFalse);
+      for (final l in [en as AppLocalizations, zh]) {
+        expect(outcomeSnackbar(l, said), outcomeSnackbar(l, reference.single));
+        expect(outcomeBody(l, out, deliberate: true),
+            outcomeBody(l, reference.single, deliberate: true));
+      }
+      // The share sheet and a pick backed out of say nothing more.
+      expect(unannouncedOutcome(out, shared: true), isNull);
+      expect(unannouncedOutcome(out, picked: true), isNull);
+    });
+
+    test('a share: one snackbar', () async {
+      final notes = <PhotoOutcome>[];
+      final dao = _BurnedElsewhereDao();
+      final pipeline =
+          PhotoPipeline(dao: dao, analyzer: noJson(), notify: notes.add);
+      final stream = StreamController<IntakePhoto>();
+      pipeline.bindStream(stream.stream);
+      stream.add(_photo());
+      await stream.close();
+      for (var i = 0; i < 200 && dao.lost < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await pipeline.dispose();
+      expect(dao.lost, 2);
+      expect(notes, hasLength(1));
+      expect(notes.single.retryable, isFalse);
+    });
+
+    test('the automatic scan is unchanged: quiet and retryable', () async {
+      final notes = <PhotoOutcome>[];
+      final dao = _BurnedElsewhereDao();
+      final out = await PhotoPipeline(
+              dao: dao, analyzer: noJson(), notify: notes.add)
+          .process(IntakePhoto(Uint8List.fromList([1, 2, 3]), 'asset1',
+              'IMG_20260716_193042.jpg'));
+      expect(out.kind, PhotoOutcomeKind.inFlight);
+      expect(out.retryable, isTrue);
+      expect(notes, isEmpty);
+    });
+
+    for (final (lang, l) in [('en', en as AppLocalizations), ('zh', zh)]) {
+      testWidgets('[$lang] the add flow still open: the dialog, and the '
+          'snackbar once', (tester) async {
+        final notes = <PhotoOutcome>[];
+        final dao = _BurnedElsewhereDao();
+        final pipeline = PhotoPipeline(
+            dao: dao,
+            analyzer: noJson(),
+            notify: notes.add,
+            hasher: (b) async => originalBytesMd5(b));
+        final picker = FakePicker()
+          ..photos = [
+            IntakePhoto(Uint8List.fromList(List.filled(16, 3)), 'a0',
+                'a0.jpg',
+                capturedAt: DateTime(2026, 7, 30, 12))
+          ];
+        final services = makeServices(
+            dao: dao,
+            picker: picker,
+            processPhoto: pipeline.process,
+            announceOutcome: notes.add);
+        await pumpApp(tester, AddPhotoScreen(services: services),
+            locale: Locale(lang));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('recentPhoto0')));
+        await tester.pumpAndSettle();
+
+        expect(dao.lost, 2);
+        expect(find.text(l.outcomeFailed), findsOneWidget);
+        expect(notes, hasLength(1), reason: 'never twice');
+        expect(notes.single.retryable, isFalse);
+      });
+    }
   });
 
   group('a failure before the reservation (released, asked for again)', () {
