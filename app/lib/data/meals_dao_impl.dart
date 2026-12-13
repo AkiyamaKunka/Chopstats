@@ -1186,9 +1186,15 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           // autoincrement sequence, and a colliding id would either fail
           // or overwrite a real meal. meal_id references are dropped for
           // the same reason (the ledger row still records the status);
-          // the links are rebuilt from chat_id + image_hash below.
-          copy.remove('id');
-          if (table == 'photo_ingestions') copy['meal_id'] = null;
+          // the links are rebuilt from chat_id + image_hash below. A key
+          // names its column whatever its case (importableRow), so 'ID'
+          // and 'MEAL_ID' go too: 'ID' chose the meal's id, and at the
+          // int64 maximum no meal could be saved again (r3import-1).
+          copy.removeWhere((key, _) => key.toLowerCase() == 'id');
+          if (table == 'photo_ingestions') {
+            copy.removeWhere((key, _) => key.toLowerCase() == 'meal_id');
+            copy['meal_id'] = null;
+          }
           try {
             // Only values this schema's readers and the export can take
             // (importableRow); a row that does not fit is skipped.
