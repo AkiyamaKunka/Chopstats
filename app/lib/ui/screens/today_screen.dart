@@ -140,6 +140,15 @@ class TodayScreenState extends State<TodayScreen>
   int _usualGen = 0;
   final Set<int> _usualUsing = {};
 
+  /// The last [reload] started, and its run. Reloads overlap (a save's
+  /// meals-changed signal, the return to the app, Retry, Use usual): one
+  /// that finishes after a newer one started shows nothing, or it put back
+  /// the list from before it, and a meal just logged left Today until the
+  /// next reload (h1213 r3life-3). Its caller waits for the newer one:
+  /// [reveal] reads the list it leaves.
+  int _reloadGen = 0;
+  Future<void>? _lastReload;
+
   @override
   void initState() {
     super.initState();
@@ -223,7 +232,9 @@ class TodayScreenState extends State<TodayScreen>
     });
   }
 
-  Future<void> reload() async {
+  Future<void> reload() => _lastReload = _reload(++_reloadGen);
+
+  Future<void> _reload(int gen) async {
     final now = _now();
     final today = isoDate(now);
     _armDayRoll(now);
@@ -240,6 +251,11 @@ class TodayScreenState extends State<TodayScreen>
         isoDate(DateTime(now.year, now.month, now.day - 1)),
       );
       if (!mounted) return;
+      if (gen != _reloadGen) {
+        // A newer reload started while this one read: it shows the list.
+        await _lastReload;
+        return;
+      }
       keepCardKeys(todayMeals.map((m) => m.id));
       setState(() {
         _todayMeals = todayMeals;
@@ -259,6 +275,10 @@ class TodayScreenState extends State<TodayScreen>
       _refreshUsual(todayMeals, today);
     } catch (e) {
       if (!mounted) return;
+      if (gen != _reloadGen) {
+        await _lastReload;
+        return;
+      }
       setState(() {
         _loading = false;
         _error = 'Could not load today\'s meals: $e';

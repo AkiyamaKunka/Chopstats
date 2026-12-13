@@ -2,10 +2,12 @@
 // meal and the Body log sheet and drop what had been typed, with no
 // question (UX run screenshots 30, 33, 68). Back now asks 'Discard
 // changes?' while something is unsaved, and only then: a clean screen
-// leaves at once, so iOS keeps its swipe-back there. Save and Delete pop
-// as before. System back is driven through the binding, as Android's back
+// leaves at once, so iOS keeps its swipe-back there (but waits while its
+// own Save or Delete runs, h1213 r3life-1). Save and Delete pop as
+// before. System back is driven through the binding, as Android's back
 // gesture and button arrive.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart'
@@ -16,6 +18,7 @@ import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings/profile_page.dart';
 import 'package:calorie_tracker/ui/theme/app_theme.dart';
 import 'package:calorie_tracker/ui/widgets/discard_guard.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
@@ -88,6 +91,19 @@ Future<void> _systemBackBusy(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
 }
+
+/// Android's back while a write runs, then 60 ms: a screen let go is
+/// still mounted for its exit transition when the write finishes then.
+Future<void> _backDuringWrite(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 60));
+}
+
+/// Whether the screen [finder] finds is still the route on top: not
+/// popped and only mounted for its exit transition.
+bool _onTop(WidgetTester tester, Finder finder) =>
+    ModalRoute.of(tester.element(finder))?.isCurrent ?? false;
 
 void main() {
   group('Edit meal', () {
@@ -247,6 +263,270 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(MealEditorScreen), findsNothing);
       expect(result, isTrue);
+    });
+
+    // h1213 r3life-1: a clean editor let Back through while its own Save or
+    // Delete ran. The write's pop(true) then ran on the popped editor and
+    // took the route below it: from Today, the tabs, and the screen went
+    // black. A clean editor now waits for the write too.
+    testWidgets('a clean editor: back while the unchanged meal is saved '
+        'waits for the save; the screen below stays', (tester) async {
+      final dao = _GatedWriteDao()..seed(_meal());
+      Object? result = 'unset';
+      await _push(tester,
+          MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
+          onResult: (r) => result = r);
+      await tester.pumpAndSettle(); // the open-time read is done
+      final gate = Completer<void>();
+      dao.gate = gate;
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pump();
+      await _backDuringWrite(tester);
+      expect(find.byKey(_dialog), findsNothing);
+      expect(_onTop(tester, find.byType(MealEditorScreen)), isTrue,
+          reason: 'Back waits for the save');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(_open), findsOneWidget,
+          reason: 'the save closed the editor only');
+      expect(result, isTrue);
+      expect(dao.updates.map((u) => u.$1), [1], reason: 'the save landed');
+    });
+
+    testWidgets('a clean editor: back while the meal is deleted waits for '
+        'the delete; the screen below stays', (tester) async {
+      final dao = _GatedWriteDao()..seed(_meal());
+      Object? result = 'unset';
+      await _push(tester,
+          MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
+          onResult: (r) => result = r);
+      await tester.pumpAndSettle();
+      final gate = Completer<void>();
+      dao.deleteGate = gate;
+      await tester.tap(find.byKey(const Key('deleteMealButton')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmDeleteMeal')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+      await _backDuringWrite(tester);
+      expect(find.byKey(_dialog), findsNothing);
+      expect(_onTop(tester, find.byType(MealEditorScreen)), isTrue,
+          reason: 'Back waits for the delete');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(_open), findsOneWidget,
+          reason: 'the delete closed the editor only');
+      expect(result, isTrue);
+      expect(dao.meals, isEmpty);
+    });
+
+    // A pop no PopScope holds (a meal reveal's popUntil from a notification
+    // tap): the editor is gone when its write finishes, so the write's own
+    // pop is dropped, as on a disposed editor.
+    testWidgets('a pop past the guard during the delete: the screen below '
+        'stays', (tester) async {
+      final dao = _GatedWriteDao()..seed(_meal());
+      await _push(tester,
+          MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock));
+      await tester.pumpAndSettle();
+      final gate = Completer<void>();
+      dao.deleteGate = gate;
+      await tester.tap(find.byKey(const Key('deleteMealButton')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmDeleteMeal')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      Navigator.of(tester.element(find.byType(MealEditorScreen)))
+          .popUntil((route) => route.isFirst);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(MealEditorScreen), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(_open), findsOneWidget);
+      expect(dao.meals, isEmpty);
+    });
+
+    // The same for the save: a pop past the guard while the unchanged meal
+    // is written, and the save's own pop is dropped.
+    testWidgets('a pop past the guard during the save: the screen below '
+        'stays', (tester) async {
+      final dao = _GatedWriteDao()..seed(_meal());
+      await _push(tester,
+          MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock));
+      await tester.pumpAndSettle();
+      final gate = Completer<void>();
+      dao.gate = gate;
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pump();
+      Navigator.of(tester.element(find.byType(MealEditorScreen)))
+          .popUntil((route) => route.isFirst);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(MealEditorScreen), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(_open), findsOneWidget);
+      expect(dao.updates.map((u) => u.$1), [1], reason: 'the save landed');
+    });
+
+    // And a save that finds the meal changed: its "changed while you
+    // edited" would open over the screen below.
+    testWidgets('a pop past the guard during a save that conflicts: no '
+        'dialog over the screen below', (tester) async {
+      final dao = _GatedWriteDao()..seed(_meal());
+      await _push(tester,
+          MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock));
+      await tester.pumpAndSettle();
+      await dao.updateMealAnalysis(
+          1, {..._meal().analysis, 'total_calories': 500});
+      final gate = Completer<void>();
+      dao.gate = gate;
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pump();
+      Navigator.of(tester.element(find.byType(MealEditorScreen)))
+          .popUntil((route) => route.isFirst);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(MealEditorScreen), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('editorSaveConflict')), findsNothing);
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(_open), findsOneWidget);
+      expect(dao.byId(1).analysis['total_calories'], 500,
+          reason: 'the newer meal is left alone');
+    });
+
+    // And a photo typed in by hand that a scan logged meanwhile: its
+    // "already logged" pop would take the screen below.
+    testWidgets('a pop past the guard during a photo save that finds the '
+        'photo logged: the screen below stays', (tester) async {
+      final bytes = Uint8List.fromList([1, 2, 3, 4]);
+      final dao = _GatedWriteDao()
+        ..seed(Meal(
+          id: 7,
+          date: '2026-07-24',
+          time: '12:00 PM',
+          timestamp: '2026-07-24T12:00:00.000',
+          source: 'app_watch',
+          imageHash: md5.convert(bytes).toString(),
+          analysis: const {'is_food': true, 'total_calories': 500},
+        ));
+      await _push(
+          tester,
+          MealEditorScreen(
+              dao: dao,
+              fromPhoto:
+                  IntakePhoto(bytes, 'asset-7', 'IMG_7.JPG', deliberate: true),
+              now: _clock));
+      await tester.enterText(
+          find.byKey(const Key('editorDescription')), 'Noodles');
+      await tester.enterText(find.byKey(const Key('editorCalories')), '321');
+      final gate = Completer<void>();
+      dao.insertGate = gate;
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pump();
+      Navigator.of(tester.element(find.byType(MealEditorScreen)))
+          .popUntil((route) => route.isFirst);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(MealEditorScreen), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(_open), findsOneWidget);
+      expect(dao.meals.single.analysis['total_calories'], 500);
+    });
+
+    // h3-life review: after "changed while you edited" the editor reads
+    // the meal again, and no write holds Back then. A clean editor let go
+    // during that read, for a meal deleted meanwhile, popped once more and
+    // took the screen below.
+    testWidgets('a clean editor: back during the re-read after a save '
+        'conflict, the meal deleted meanwhile: the screen below stays',
+        (tester) async {
+      final dao = _GatedWriteDao()..seed(_meal());
+      await _push(tester,
+          MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock));
+      await tester.pumpAndSettle();
+      // Another writer changes the meal: the unchanged form's save is a
+      // conflict.
+      await dao.updateMealAnalysis(
+          1, {..._meal().analysis, 'total_calories': 500});
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('editorSaveConflict')), findsOneWidget);
+      final gate = Completer<void>();
+      dao.snapshotGate = gate;
+      await tester.tap(find.byKey(const Key('editorSaveConflictOk')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+      await _backDuringWrite(tester);
+      expect(find.byKey(_dialog), findsNothing);
+      expect(find.byType(MealEditorScreen), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+      expect(_onTop(tester, find.byType(MealEditorScreen)), isFalse,
+          reason: 'premise: Back let the clean editor go');
+      await dao.deleteMeal(1);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(_open), findsOneWidget,
+          reason: 'the re-read popped nothing more');
+    });
+
+    // The same after an answer's write found the meal changed (Use my
+    // numbers here; a restaurant answer and a note's fix take the same
+    // path): nothing holds Back while that write and its re-read run.
+    testWidgets('a clean editor: back during Use my numbers, the meal '
+        'deleted meanwhile: the screen below stays', (tester) async {
+      final dao = _GatedWriteDao()
+        ..seed(foodMeal(
+          id: 2,
+          date: '2026-07-22',
+          source: MealSource.appManual,
+          items: [foodItem('Oatmeal (~250 g)', 350, p: 12, c: 50, f: 14)],
+        ))
+        ..seed(foodMeal(
+          id: 1,
+          date: '2026-07-24',
+          items: [foodItem('Oatmeal (~260 g)', 300, p: 10, c: 45, f: 8)],
+        ));
+      final usual = await makeUsualFoods(dao, clock: _clock);
+      await _push(
+          tester,
+          MealEditorScreen(
+              dao: dao, meal: dao.byId(1), now: _clock, usual: usual));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('usualOfferCard')), findsOneWidget);
+      final gate = Completer<void>();
+      dao.beforeCompareAndSet = (id) async {
+        await gate.future;
+        await dao.deleteMeal(id); // deleted elsewhere meanwhile
+      };
+      await tester.tap(find.byKey(const Key('usualUseMine')));
+      await tester.pump();
+      await _backDuringWrite(tester);
+      expect(find.byKey(_dialog), findsNothing);
+      expect(find.byType(MealEditorScreen), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+      expect(_onTop(tester, find.byType(MealEditorScreen)), isFalse,
+          reason: 'premise: Back let the clean editor go');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(_open), findsOneWidget,
+          reason: 'the re-read popped nothing more');
+      expect(dao.meals.where((m) => m.id == 1), isEmpty);
     });
 
     // Only the description typed in a new meal: no number changed, so no
@@ -742,6 +1022,99 @@ void main() {
       expect(dao.measurementsByDate, isEmpty);
     });
 
+    // h1213 r3life-1, the sheet's twin: on an unchanged day Back closed
+    // the sheet during its write, and the write's own pop then took the
+    // page under it.
+    _GatedBodyDao loggedDay() => _GatedBodyDao()
+      ..weightsByDate['2026-08-02'] =
+          const WeightEntry('2026-08-02', 72.5, source: 'manual');
+
+    testWidgets('an unchanged day: back while it is saved waits for the '
+        'save; the page stays', (tester) async {
+      final dao = await openSheet(tester, dao: loggedDay());
+      final gate = Completer<void>();
+      dao.saveGate = gate;
+      await tester.tap(find.byKey(const Key('bodySheetSave')));
+      await tester.pump();
+      await _backDuringWrite(tester);
+      expect(find.byKey(_dialog), findsNothing);
+      expect(_onTop(tester, find.byKey(const Key('bodyWeightField'))), isTrue,
+          reason: 'Back waits for the save');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bodySheetSave')), findsNothing);
+      expect(find.byKey(const Key('logBodyButton')), findsOneWidget,
+          reason: 'the save closed the sheet only');
+      expect(dao.savedWeights, [('2026-08-02', 72.5)]);
+    });
+
+    testWidgets('a clean day: back while it is deleted waits for the '
+        'delete; the page stays', (tester) async {
+      final dao = await openSheet(tester, dao: loggedDay());
+      final gate = Completer<void>();
+      dao.deleteGate = gate;
+      await tester.tap(find.byKey(const Key('bodySheetDelete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmDeleteBodyDay')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+      await _backDuringWrite(tester);
+      expect(find.byKey(_dialog), findsNothing);
+      expect(_onTop(tester, find.byKey(const Key('bodyWeightField'))), isTrue,
+          reason: 'Back waits for the delete');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bodySheetSave')), findsNothing);
+      expect(find.byKey(const Key('logBodyButton')), findsOneWidget,
+          reason: 'the delete closed the sheet only');
+      expect(dao.weightsByDate, isEmpty);
+    });
+
+    // A pop no PopScope holds: the sheet is gone when its write finishes,
+    // so the write's own pop is dropped, as on a disposed sheet.
+    testWidgets('a pop past the guard during the save: the page stays',
+        (tester) async {
+      final dao = await openSheet(tester, dao: loggedDay());
+      final gate = Completer<void>();
+      dao.saveGate = gate;
+      await tester.tap(find.byKey(const Key('bodySheetSave')));
+      await tester.pump();
+      Navigator.of(tester.element(find.byKey(const Key('bodyWeightField'))))
+          .pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('bodyWeightField')), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bodySheetSave')), findsNothing);
+      expect(find.byKey(const Key('logBodyButton')), findsOneWidget);
+      expect(dao.savedWeights, [('2026-08-02', 72.5)]);
+    });
+
+    testWidgets('a pop past the guard during the delete: the page stays',
+        (tester) async {
+      final dao = await openSheet(tester, dao: loggedDay());
+      final gate = Completer<void>();
+      dao.deleteGate = gate;
+      await tester.tap(find.byKey(const Key('bodySheetDelete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmDeleteBodyDay')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+      Navigator.of(tester.element(find.byKey(const Key('bodyWeightField'))))
+          .pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('bodyWeightField')), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bodySheetSave')), findsNothing);
+      expect(find.byKey(const Key('logBodyButton')), findsOneWidget);
+      expect(dao.weightsByDate, isEmpty);
+    });
+
     testWidgets('Save with a typed weight closes it, no question',
         (tester) async {
       final dao = await openSheet(tester);
@@ -983,6 +1356,32 @@ void main() {
       expect(result, isTrue);
     });
 
+    // A clean screen leaves at once, except while its own Save or Delete
+    // runs: the screen closes itself when that finishes (h1213 r3life-1).
+    testWidgets('clean: back is held while busy, and pops at once once not',
+        (tester) async {
+      final busy = ValueNotifier<bool>(true);
+      addTearDown(busy.dispose);
+      await _push(
+          tester,
+          ValueListenableBuilder<bool>(
+            valueListenable: busy,
+            builder: (_, b, _) => DiscardChangesGuard(
+                dirty: false,
+                busy: b,
+                child: const Scaffold(body: Text('guarded'))),
+          ));
+      await _systemBack(tester);
+      expect(find.byKey(_dialog), findsNothing);
+      expect(find.text('guarded'), findsOneWidget);
+      busy.value = false;
+      await tester.pump();
+      await _systemBack(tester);
+      expect(find.byKey(_dialog), findsNothing);
+      expect(find.text('guarded'), findsNothing);
+      expect(find.byKey(_open), findsOneWidget);
+    });
+
     testWidgets('Keep editing and a tap outside both stay', (tester) async {
       await pushGuarded(tester);
       await _systemBack(tester);
@@ -1036,9 +1435,40 @@ class _GatedSnapDao extends FakeDao {
   }
 }
 
-/// The save's compare-and-set write waits for [gate].
+/// The save's compare-and-set write waits for [gate], a delete for
+/// [deleteGate].
 class _GatedWriteDao extends FakeDao {
   Completer<void>? gate;
+  Completer<void>? deleteGate;
+
+  /// Every meal read waits for this while it is set.
+  Completer<void>? snapshotGate;
+
+  /// A new meal's save waits for this while it is set.
+  Completer<void>? insertGate;
+
+  @override
+  Future<MealSaveResult> saveMealWithOutcome(Meal meal,
+      {IngestionStatus? markStatus, String? ownerStamp}) async {
+    final g = insertGate;
+    if (g != null) await g.future;
+    return super.saveMealWithOutcome(meal,
+        markStatus: markStatus, ownerStamp: ownerStamp);
+  }
+
+  @override
+  Future<MealSnapshot?> mealSnapshot(int mealId) async {
+    final g = snapshotGate;
+    if (g != null) await g.future;
+    return super.mealSnapshot(mealId);
+  }
+
+  @override
+  Future<void> deleteMeal(int mealId) async {
+    final g = deleteGate;
+    if (g != null) await g.future;
+    return super.deleteMeal(mealId);
+  }
 
   @override
   Future<bool> updateMealFieldsIfUnchanged(int mealId,

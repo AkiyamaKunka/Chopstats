@@ -73,6 +73,11 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
   /// Meals logged since the screen opened: their rows show a check.
   final Set<String> _logged = {};
 
+  /// Popped and still mounted for its exit transition (300–500 ms): the
+  /// user has left, and a dialog or sheet shown from here lands over the
+  /// screen below. Read only while [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
+
   /// Meals hidden since the list was read, and how many listed meals are
   /// hidden in all.
   final Set<String> _hidden = {};
@@ -133,7 +138,14 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
         recent = null; // unsure: a failed read never blocks the log
       }
       if (!mounted) return;
-      if (recent != null && await _confirmAgain(recent) != true) return;
+      // Backed out during the read: "Log it again?" would open over the
+      // screen below, and its Log again would find this screen gone and
+      // log nothing. Not asked, so not logged, as Cancel and as on a
+      // disposed screen. A tap with no similar meal still logs, with Undo.
+      if (recent != null &&
+          (_popped || await _confirmAgain(recent) != true)) {
+        return;
+      }
       if (!mounted) return;
       final UsualLogResult? done;
       try {
@@ -247,7 +259,8 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
     } catch (_) {
       hidden = const [];
     }
-    if (!mounted) return;
+    // Backed out during the read: no sheet over the screen below.
+    if (!mounted || _popped) return;
     var changed = false;
     // showGroupedSheet's title is fixed when the sheet opens, and this one
     // counts the meals still hidden, so the route builds the same

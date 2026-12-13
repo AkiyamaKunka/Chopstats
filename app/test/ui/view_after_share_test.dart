@@ -12,7 +12,7 @@
 /// rules.
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -708,6 +708,47 @@ void main() {
       await drain(tester);
     });
 
+    // h1213 r3life-1 and its review: a clean editor holds Back while its
+    // own Save runs, so for that time the shell could not go there at
+    // once, and View is taken away as it is while the user types.
+    // Accepted: the save takes a few frames, and the hold is what keeps
+    // the save's own pop from taking the screen below.
+    testWidgets('View is taken away while a clean editor saves; the save '
+        'lands and the editor closes', (tester) async {
+      final dao = _GatedSaveDao();
+      for (var i = 1; i <= 3; i++) {
+        dao.seed(_meal(i, _today, 5 + i, 'Meal $i'));
+      }
+      final reveals = MealReveals();
+      await tester.pumpWidget(CalorieTrackerApp(
+          services: _services(dao, reveals), messengerKey: messengerKey));
+      await tester.pumpAndSettle();
+      announcer(reveals)(shared(3));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.widgetWithText(SnackBarAction, 'View'), findsOneWidget);
+      await tester.tap(_card(1));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(SnackBarAction, 'View'), findsOneWidget,
+          reason: 'a clean editor only opened: it could still close');
+
+      final gate = Completer<void>();
+      dao.gate = gate;
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(reveals.waiting, isNull, reason: 'nothing asked for');
+      gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(dao.updates.map((u) => u.$1), [1], reason: 'the save landed');
+      expect(find.widgetWithText(SnackBarAction, 'View'), findsNothing,
+          reason: 'taken away while the editor held Back for its save');
+      await drain(tester);
+    });
+
     testWidgets('a screen that takes unsaved changes with no typing (its '
         'pop held): View is taken away, and a meal asked for meanwhile is '
         'shown once it lets go', (tester) async {
@@ -944,4 +985,21 @@ class _HeldPageState extends State<_HeldPage> {
           ),
         ),
       );
+}
+
+/// The editor's compare-and-set save waits for [gate] while it is set.
+class _GatedSaveDao extends FakeDao {
+  Completer<void>? gate;
+
+  @override
+  Future<bool> updateMealFieldsIfUnchanged(int mealId,
+      {required String expectedRaw,
+      Map<String, dynamic>? analysis,
+      String? date,
+      String? time}) async {
+    final g = gate;
+    if (g != null) await g.future;
+    return super.updateMealFieldsIfUnchanged(mealId,
+        expectedRaw: expectedRaw, analysis: analysis, date: date, time: time);
+  }
 }

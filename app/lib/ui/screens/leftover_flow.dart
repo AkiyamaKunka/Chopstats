@@ -410,7 +410,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // the backfill scan can never resurrect it (deleteMeal contract).
       await services.dao.deleteMeal(dup);
     }
-    if (!mounted) return;
+    // Back during the write (the screen holds no pop): popped, it is left
+    // as a disposed one is. Its pop would take the route below, Today
+    // (h1213 r3life-1).
+    if (!mounted || _popped) return;
     // What the write did, re-based on the meal Save read: a later photo
     // of a meal already cut can put calories back or change nothing, and
     // was still called deducted (h1212 r2reports-1 review).

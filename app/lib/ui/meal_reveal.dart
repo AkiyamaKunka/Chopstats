@@ -9,8 +9,9 @@
 /// The shell goes there at once when it can: the screens open over the
 /// tabs that Back would close without asking (a History day, a Settings
 /// page, an editor with nothing changed) are closed for it. Nothing is
-/// closed or covered while a screen holds unsaved changes (its discard
-/// guard), a dialog, sheet or menu is open, or a text field has the focus:
+/// closed or covered while a screen holds unsaved changes or runs its own
+/// Save or Delete (its discard guard), a dialog, sheet or menu is open, or
+/// a text field has the focus:
 /// the request waits until that ends, if that is within
 /// [MealReveals.waitLimit]. The View action is offered only while the
 /// shell could go there at once ([MealReveals.canShowNow]), and is taken
