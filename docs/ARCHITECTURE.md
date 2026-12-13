@@ -260,7 +260,9 @@ per library photo, and leaves out one deleted from the library since.
 Photo Coverage counts a near-copy as it counts the photo it copies: with
 its meal, with the leftovers, as deleted, or as not food. It never offers
 Analyze again for the second shot of a logged meal or of leftovers
-already deducted.
+already deducted. The Leftovers flow treats a near-copy as the photo it
+copies too: when the scan logged the first shot of the leftovers as a meal
+of its own, picking either shot removes that meal with the deduction.
 
 **Its limits.**
 

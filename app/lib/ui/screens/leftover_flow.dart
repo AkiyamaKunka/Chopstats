@@ -11,7 +11,10 @@
 /// If the photo's hash maps to a saved meal, the confirm step deletes
 /// that duplicate in the same breath as applying the deduction; if the
 /// watcher hasn't seen it yet, the hash is marked 'skipped' so it never
-/// will. The watcher may take the photo WHILE the confirm is open (the
+/// will. A photo the watcher recorded as a near-copy of another (the
+/// second shot of the same leftovers) counts as the photo it copies: the
+/// meal logged from that one is the duplicate (h1212 r2leftovers-2).
+/// The watcher may take the photo WHILE the confirm is open (the
 /// resume catch-up on the photo just taken; h1212 race-1), so its row is
 /// read again after Save: a meal logged from it since is named in the
 /// confirm shown again; a run still analyzing it loses the photo to the
@@ -36,6 +39,7 @@ import '../../core/coerce.dart'
     show addCalendarDays, normalizeImageHash, safeNumber;
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart';
+import '../../core/near_copy.dart' show NearCopyStore;
 import '../../core/server_transport.dart' show serverAddressRefused;
 import '../../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../../services/photo/system_photo_picker.dart';
@@ -445,7 +449,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     final unsettled = status == null ||
         status == IngestionStatus.failed ||
         status == IngestionStatus.processing;
-    if (!unsettled || !reserve) return _Claim.of(row, mealId);
+    if (!unsettled || !reserve) return _verdict(hash, row, mealId);
     for (var round = 0; round < 2; round++) {
       final held = await dao.reservePhotoHash(hash,
           source: MealSource.appPhoto, reclaimDeliberate: true);
@@ -456,7 +460,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
               wasFailed: status == IngestionStatus.failed);
         case PhotoReservation.claimed:
           // The photo became a meal between the read and the reservation.
-          return _Claim.of(await dao.photoStatus(hash), mealId);
+          return _verdict(hash, await dao.photoStatus(hash), mealId);
         case PhotoReservation.inFlight:
           // Another run's 'processing' row: let go (only while it is
           // still 'processing'), then reserved on the next round.
@@ -464,6 +468,31 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       }
     }
     return const _Claim(retaken: true);
+  }
+
+  /// The photo's [row] read as a verdict ([_Claim.of]). A photo the scan
+  /// recorded as a near-copy of another (core/near_copy.dart: 'skipped',
+  /// with no meal of its own) stands for the photo it copies, as Photo
+  /// Coverage and Edit meal count it: the second shot of leftovers the
+  /// scan logged from the first is that meal's photo too. Picking it left
+  /// that meal counted beside the deduction (h1212 r2leftovers-2). Its own
+  /// row is still never written. A link that cannot be read is no link.
+  Future<_Claim> _verdict(String hash,
+      ({IngestionStatus status, int? mealId})? row, int mealId) async {
+    final dao = widget.services.dao;
+    if (row?.status == IngestionStatus.skipped && dao is NearCopyStore) {
+      try {
+        final original =
+            await (dao as NearCopyStore).nearCopyOriginalOf(hash);
+        if (original != null) {
+          final copied = _Claim.of(await dao.photoStatus(original), mealId);
+          if (copied.duplicateId != null) return copied;
+        }
+      } catch (e) {
+        debugPrint('Leftovers: near-copy link not read (${e.runtimeType})');
+      }
+    }
+    return _Claim.of(row, mealId);
   }
 
   /// A meal's calories for the duplicate line. A generous window: a

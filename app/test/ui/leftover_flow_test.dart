@@ -106,6 +106,17 @@ class _FailingDao extends FakeDao {
   }
 }
 
+/// A near-copy store whose link cannot be read (a database error).
+class _NearLinkFailsDao extends FakeDao {
+  int linkReads = 0;
+
+  @override
+  Future<String?> nearCopyOriginalOf(String imageHash) async {
+    linkReads++;
+    throw StateError('database is locked');
+  }
+}
+
 /// A photo another run takes straight back each time the flow lets it go:
 /// its 'processing' row is still there after every unstamped release.
 class _RetakenDao extends FakeDao {
@@ -581,6 +592,134 @@ void main() {
         reason: 'the 690 kcal double-count is gone');
     expect(dao.meals.singleWhere((m) => m.id == 1).analysis['total_calories'],
         665);
+  });
+
+  // h1212 r2leftovers-2: the leftovers shot twice; the scan logged shot 1
+  // as a meal of its own and recorded the picked photo (shot 2) as its
+  // near-copy, 'skipped' with no meal. The flow read only the picked
+  // photo's own row, so the meal stayed counted beside the deduction.
+  // test/ui/leftover_near_copy_test.dart runs it on the real stack.
+  group('a recorded near-copy stands for the photo it copies', () {
+    const shot1 = '0123456789abcdef0123456789abcdef';
+
+    /// The picked photo recorded as [original]'s near-copy, as the scan's
+    /// near-copy rule leaves it (core/near_copy.dart).
+    void nearCopyOf(String original) {
+      final at = DateTime.now().subtract(const Duration(minutes: 40));
+      dao.nearRows[original] =
+          (assetId: 'lp0', takenAt: at, claimedAt: at, copyOf: null);
+      dao.ledger[_photoMd5] = IngestionStatus.skipped;
+      dao.nearRows[_photoMd5] = (
+        assetId: 'lp1',
+        takenAt: at.add(const Duration(seconds: 6)),
+        claimedAt: at,
+        copyOf: original,
+      );
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the meal the scan logged from the photo it copies is named '
+        'and removed with the deduction', (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.put(_meal(2, '13:44', 690,
+          hash: shot1, desc: 'Chinese cafeteria meal (mostly eaten)'));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.text('This photo was also logged as its own 690 kcal meal '
+          '— that duplicate will be removed.'), findsOneWidget);
+      await save(tester);
+      expect(dao.meals.where((m) => m.id == 2), isEmpty);
+      expect(dao.byId(1).analysis['total_calories'], 665);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped,
+          reason: 'the picked photo stays the near-copy it was');
+      expect(dao.byId(1).analysis['leftover']['leftover_photo_md5'],
+          _photoMd5);
+    });
+
+    testWidgets('Cancel writes nothing', (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.put(_meal(2, '13:44', 690, hash: shot1));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.byKey(const Key('leftoverDupLine')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(dao.meals, hasLength(2));
+      expect(dao.updates, isEmpty);
+      expect(dao.deletedIds, isEmpty);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+    });
+
+    testWidgets("a near-copy of the chosen meal's own photo is no duplicate",
+        (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: shot1));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+      await save(tester);
+      expect(dao.deletedIds, isEmpty);
+      expect(dao.byId(1).analysis['total_calories'], 665);
+    });
+
+    for (final status in [IngestionStatus.skipped, IngestionStatus.deleted]) {
+      testWidgets('a copied photo with no meal (${status.name}) is no '
+          'duplicate', (tester) async {
+        dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+        dao.ledger[shot1] = status;
+        nearCopyOf(shot1);
+        await pump(tester);
+        await runToConfirm(tester);
+        expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+        await save(tester);
+        expect(dao.deletedIds, isEmpty);
+        expect(dao.byId(1).analysis['total_calories'], 665);
+      });
+    }
+
+    testWidgets('a copy logged as a separate meal since is no near-copy: '
+        'only its own row counts', (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.put(_meal(2, '13:44', 690, hash: shot1));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      dao.put(_meal(3, '13:45', 300, hash: _photoMd5, desc: 'Rice'));
+      dao.ledger[_photoMd5] = IngestionStatus.saved;
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.text('This photo was also logged as its own 300 kcal meal '
+          '— that duplicate will be removed.'), findsOneWidget);
+      await save(tester);
+      expect(dao.deletedIds, [3], reason: 'its own meal, not the copied one');
+      expect(dao.meals.map((m) => m.id), containsAll([1, 2]));
+    });
+
+    testWidgets('a link that cannot be read is no link: the deduction still '
+        'lands', (tester) async {
+      final failing = _NearLinkFailsDao();
+      failing.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      failing.put(_meal(2, '13:44', 690, hash: shot1));
+      failing.ledger[shot1] = IngestionStatus.saved;
+      failing.ledger[_photoMd5] = IngestionStatus.skipped;
+      await pump(tester,
+          services:
+              makeServices(dao: failing, analyzer: analyzer, picker: picker));
+      await runToConfirm(tester);
+      expect(failing.linkReads, greaterThan(0));
+      expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+      await save(tester);
+      expect(failing.deletedIds, isEmpty);
+      expect(failing.byId(1).analysis['total_calories'], 665);
+    });
   });
 
   // The duplicate line was drawn in the info indigo, which is 4.05:1 on
