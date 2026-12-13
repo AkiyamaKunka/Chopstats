@@ -265,16 +265,93 @@ void main() {
     expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
   });
 
-  testWidgets("a live 'processing' reservation is never stomped",
-      (tester) async {
+  // Another run (the scan, a background run) is analyzing the photo at
+  // Save. Its reservation is never stomped, and nothing is deducted until
+  // it has an answer: a meal it logs from the photo would otherwise be
+  // counted beside the deduction (h1212 race-1). The user is told, in the
+  // app language, and the screen stays for another try.
+  for (final (locale, l) in [
+    (null, AppLocalizationsEn() as AppLocalizations),
+    (const Locale('zh'), AppLocalizationsZh() as AppLocalizations),
+  ]) {
+    testWidgets(
+        "a live 'processing' reservation is never stomped, and nothing is "
+        'deducted under it (${locale?.languageCode ?? 'en'})', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.ledger[_photoMd5] = IngestionStatus.processing;
+      await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates:
+              locale == null ? null : AppLocalizations.localizationsDelegates,
+          supportedLocales: locale == null
+              ? const [Locale('en', 'US')]
+              : AppLocalizations.supportedLocales,
+          home: LeftoverScreen(
+              services:
+                  makeServices(dao: dao, analyzer: analyzer, picker: picker))));
+      await tester.pumpAndSettle();
+      await runToConfirm(tester);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.meals.single.analysis['total_calories'], 965);
+      expect(dao.updates, isEmpty);
+      expect(dao.ledger[_photoMd5], IngestionStatus.processing);
+      expect(find.text(l.leftoverPhotoBusy), findsOneWidget);
+      expect(find.text(l.leftoverApplied), findsNothing);
+      expect(find.byKey(const Key('leftoverPhoto-lp1')), findsOneWidget,
+          reason: 'the screen stays for another try');
+    });
+  }
+
+  // The deduction and the photo's 'skipped' row are one write, under the
+  // flow's own reservation: a deduction that cannot land (the meal kept
+  // changing) puts the photo's row back as it was. An unsure automatic
+  // verdict's 'failed' row stays 'failed', so Photo Coverage still offers
+  // it; a photo the ledger never saw is free again.
+  testWidgets("a deduction that cannot land gives the photo's row back as it "
+      'was', (tester) async {
     dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
-    dao.ledger[_photoMd5] = IngestionStatus.processing;
+    dao.ledger[_photoMd5] = IngestionStatus.failed;
     await pump(tester);
     await runToConfirm(tester);
+    dao.beforeCompareAndSet = (id) async {
+      final snap = (await dao.mealSnapshot(id))!;
+      await dao.applyAssist(id,
+          expectedRaw: snap.rawAnalysis,
+          analysis: {...snap.meal.analysis, 'rewrites': dao.compareMisses});
+    };
     await tester.tap(find.byKey(const Key('leftoverConfirm')));
     await tester.pumpAndSettle();
-    expect(dao.meals.single.analysis['total_calories'], 665);
-    expect(dao.ledger[_photoMd5], IngestionStatus.processing);
+    expect(dao.compareMisses, 2);
+    expect(dao.byId(1).analysis['total_calories'], 965);
+    expect(dao.ledger[_photoMd5], IngestionStatus.failed);
+    expect(dao.stamps, isEmpty, reason: 'no reservation is left held');
+  });
+
+  // A meal of its own logged from the photo while the confirm was open
+  // (the scan's answer landing): Save shows the confirm again, now naming
+  // that meal, instead of deducting beside it or rewriting its row.
+  testWidgets('a meal logged from the photo while the confirm is open is '
+      'named in a second confirm, then removed with the deduction',
+      (tester) async {
+    dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+    await pump(tester);
+    await runToConfirm(tester);
+    expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+    dao.put(_meal(2, '13:44', 300, hash: _photoMd5, desc: 'Rice'));
+    dao.ledger[_photoMd5] = IngestionStatus.saved;
+    await tester.tap(find.byKey(const Key('leftoverConfirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('leftoverDupLine')), findsOneWidget);
+    expect(dao.updates, isEmpty, reason: 'nothing written before it');
+    expect(dao.ledger[_photoMd5], IngestionStatus.saved);
+    await tester.tap(find.byKey(const Key('leftoverConfirm')));
+    await tester.pumpAndSettle();
+    expect(dao.meals.where((m) => m.id == 2), isEmpty);
+    expect(dao.byId(1).analysis['total_calories'], 665);
   });
 
   // The photo picker was a grid of unlabeled 'image's to VoiceOver/
