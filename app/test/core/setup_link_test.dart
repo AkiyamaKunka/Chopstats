@@ -79,6 +79,73 @@ void main() {
     expect(parseSetupLink(link('server=https%3A%2F%2Fh')), isNull);
   });
 
+  // Hunt r2setup-2: a port no socket can use (a digit too many in the
+  // script's SERVER_URL) was taken, and every request then failed at the
+  // connect as a "network" problem, photo after photo. A port past any
+  // integer made Uri.port throw out of the parser itself.
+  test('a port outside 1-65535 is not an address, and never a throw', () {
+    for (final server in [
+      'https://h.example:65536',
+      'https://h.example:99999',
+      'https://10.0.0.7:123456',
+      'https://h.example:99999999999999999999',
+      'https://[2001:db8::1]:70000',
+      'https://h.example:0',
+      // Malformed before it is http: not "needs https".
+      'http://h.example:65536',
+      'http://h.example:99999999999999999999',
+    ]) {
+      final uri = link('server=${Uri.encodeQueryComponent(server)}&key=$key');
+      expect(parseSetupLink(uri), isNull, reason: server);
+      expect(setupLinkNeedsHttps(uri), isFalse, reason: server);
+    }
+    for (final server in [
+      'https://h.example:1',
+      'https://h.example:65535',
+      'https://[2001:db8::1]:65535',
+    ]) {
+      expect(
+          parseSetupLink(
+                  link('server=${Uri.encodeQueryComponent(server)}&key=$key'))!
+              .server,
+          server);
+    }
+  });
+
+  // Hunt r2setup-2: dart:io refuses a header value with a character
+  // outside printable ASCII, so a key carrying one (a zero-width space
+  // from a copy, an accented letter, a control character) was saved and
+  // then never left the phone: every request failed as a "network"
+  // problem. The link takes printable ASCII only, as the server's keys are.
+  test('rejects a key with a character no request can carry', () {
+    for (final bad in [
+      'k1234567890abc\u200bdef', // a zero-width space, from a copy
+      'k1234567890abcd\u00e9',
+      'k1234567890abc\u0000def',
+      'k1234567890abc\u007fdef',
+      'k1234567890abc\tdef',
+      'k1234567890abc\u00a0def', // a no-break space
+    ]) {
+      expect(
+          parseSetupLink(link('server=https%3A%2F%2Fh'
+              '&key=${Uri.encodeQueryComponent(bad)}')),
+          isNull,
+          reason: '${bad.codeUnits}');
+    }
+    // The server's own keys (secrets.token_urlsafe) and any other printable
+    // ASCII still parse.
+    for (final good in [
+      'Ab3-_xYz9_q-7wE2Rt5uI8oP0aS1dF4gH6jK',
+      r'k1234567890~!@$%^*()+=[]{}|;:,.<>?/',
+    ]) {
+      expect(
+          parseSetupLink(link('server=https%3A%2F%2Fh'
+                  '&key=${Uri.encodeQueryComponent(good)}'))!
+              .key,
+          good);
+    }
+  });
+
   group('a plain http:// server (owner decision 2026-11-13)', () {
     setUp(() => debugRequireHttpsServerOverride = true);
     final httpLink = link('server=http%3A%2F%2F10.0.0.7&key=$key');

@@ -1168,5 +1168,7 @@
   "connectCertificateFailed": "无法验证你的服务器的 https 证书。请检查服务器的 https 设置。",
   "connectFailedReason": "无法连接 Claude。服务器的说明：{reason}",
   "diagFixServerAddress": "在设置 ›「AI 服务」›「你自己的服务器」里只填写服务器地址，例如 https://your.server，然后重新测试。",
-  "diagServerKeyNotChecked": "无法检查上传密钥：没有从你的服务器得到可用的回应。"
+  "diagServerKeyNotChecked": "无法检查上传密钥：没有从你的服务器得到可用的回应。",
+  "errServerKeyUnsendable": "设置里的上传密钥含有无法发送的字符 —— 请重新复制密钥。",
+  "reasonServerKeyUnsendable": "上传密钥含有无法发送的字符"
 }

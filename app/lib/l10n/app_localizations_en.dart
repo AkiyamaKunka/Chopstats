@@ -4432,4 +4432,12 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagServerKeyNotChecked =>
       'The upload key could not be checked: no usable answer came from your server.';
+
+  @override
+  String get errServerKeyUnsendable =>
+      'The upload key in Settings has a character that can\'t be sent — copy the key again.';
+
+  @override
+  String get reasonServerKeyUnsendable =>
+      'the upload key has a character that can\'t be sent';
 }

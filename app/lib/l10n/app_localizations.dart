@@ -6429,6 +6429,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The upload key could not be checked: no usable answer came from your server.'**
   String get diagServerKeyNotChecked;
+
+  /// A photo, a typed meal or a leftover was not analyzed, or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server).
+  ///
+  /// In en, this message translates to:
+  /// **'The upload key in Settings has a character that can\'t be sent — copy the key again.'**
+  String get errServerKeyUnsendable;
+
+  /// Short reason inside parentheses, like reasonServerKeyOtherHost: the saved server upload key holds a character no request can carry, so nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'the upload key has a character that can\'t be sent'**
+  String get reasonServerKeyUnsendable;
 }
 
 class _AppLocalizationsDelegate

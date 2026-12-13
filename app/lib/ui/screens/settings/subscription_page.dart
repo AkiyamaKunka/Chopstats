@@ -49,6 +49,7 @@ import '../../../core/server_transport.dart'
         isCleartextServerUrl,
         isServerCertificateMessage,
         isServerKeyOtherHostMessage,
+        isServerKeyUnsendableMessage,
         isServerNeedsHttpsMessage,
         kConnectCliMissingMessage,
         kConnectCodeRejectedMessage,
@@ -847,6 +848,7 @@ String connectClaudeErrorText(AppLocalizations l, String error) {
     _ when isServerCertificateMessage(error) => l.connectCertificateFailed,
     _ when isServerNeedsHttpsMessage(error) => l.errServerNeedsHttps,
     _ when isServerKeyOtherHostMessage(error) => l.errServerKeyOtherHost,
+    _ when isServerKeyUnsendableMessage(error) => l.errServerKeyUnsendable,
     _ when isBadServerAddress(error) => l.errBadServerAddress,
     _ => l.connectFailedReason(error),
   };

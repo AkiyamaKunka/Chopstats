@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1051 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1053 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -343,8 +343,8 @@ When merging #22 after this PR:
   the Android meal-cards group lane, the Edit meal note lane, the
   background-scan robustness lane, Today's photo-scan row, the iPhone
   background runs lane, the duplicate photos lane, the Edit meal
-  linked numbers lane, the a11y lane and the settings lane
-  (`feat/icloud-backup`
+  linked numbers lane, the a11y lane, the settings lane and the setup
+  lane (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
   tab's three failure lines 3, the coverage window slider's screen-reader
@@ -391,7 +391,9 @@ When merging #22 after this PR:
   the line under the own server's address for one the field refuses;
   eight `connect*` lines, Connect Claude's failures in the app's
   language; and Test AI provider's `diagFixServerAddress` and
-  `diagServerKeyNotChecked`), none shared;
+  `diagServerKeyNotChecked`), the setup lane's 2
+  (`errServerKeyUnsendable` and `reasonServerKeyUnsendable`: a saved
+  upload key with a character no request can carry), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, and the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more). If

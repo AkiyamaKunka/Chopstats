@@ -3929,4 +3929,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagServerKeyNotChecked => '无法检查上传密钥：没有从你的服务器得到可用的回应。';
+
+  @override
+  String get errServerKeyUnsendable => '设置里的上传密钥含有无法发送的字符 —— 请重新复制密钥。';
+
+  @override
+  String get reasonServerKeyUnsendable => '上传密钥含有无法发送的字符';
 }

@@ -4519,5 +4519,13 @@
   "diagServerKeyNotChecked": "The upload key could not be checked: no usable answer came from your server.",
   "@diagServerKeyNotChecked": {
     "description": "Test AI provider page, own server, Authentication stage (a warning; the checks go on): the server's key check reached no verdict on the upload key — the proxy in front of a stopped server answered an error (502), no answer came in time, the connection dropped, the https handshake failed, or a Wi-Fi sign-in page answered. Must not say the key works or that anything is rate-limited: nobody checked. Shown with diagFixServerUnreachable and the evidence in English below."
+  },
+  "errServerKeyUnsendable": "The upload key in Settings has a character that can't be sent — copy the key again.",
+  "@errServerKeyUnsendable": {
+    "description": "A photo, a typed meal or a leftover was not analyzed, or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server)."
+  },
+  "reasonServerKeyUnsendable": "the upload key has a character that can't be sent",
+  "@reasonServerKeyUnsendable": {
+    "description": "Short reason inside parentheses, like reasonServerKeyOtherHost: the saved server upload key holds a character no request can carry, so nothing was sent."
   }
 }

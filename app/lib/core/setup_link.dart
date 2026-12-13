@@ -77,14 +77,35 @@ SetupLink? _parse(Uri uri) {
   if (s.host.isEmpty || s.hasQuery || s.fragment.isNotEmpty) return null;
   if (s.path.isNotEmpty && s.path != '/') return null; // origin only
   if (s.userInfo.isNotEmpty) return null;
+  // A port a socket can use, 1 to 65535: a digit too many in the script's
+  // SERVER_URL was taken, and every request then failed at the connect
+  // (hunt r2setup-2). Read with care: one past any integer parses, and
+  // Uri.port throws for it.
+  int? port;
+  if (s.hasPort) {
+    try {
+      port = s.port;
+    } on FormatException {
+      return null;
+    }
+    if (port < 1 || port > 65535) return null;
+  }
 
   if (key.length < 8 || key.length > 256) return null;
-  if (RegExp(r'\s').hasMatch(key)) return null;
+  if (!_keyCharacters.hasMatch(key)) return null;
   if (!kSetupBackends.contains(backend)) return null;
 
   // An IPv6 host goes back in its brackets: Uri.host drops them, and
   // 'https://2001:db8::1:8443' is not an address.
   final host = s.host.contains(':') ? '[${s.host}]' : s.host;
-  final origin = '${s.scheme}://$host${s.hasPort ? ':${s.port}' : ''}';
+  final origin = '${s.scheme}://$host${port == null ? '' : ':$port'}';
   return SetupLink(server: origin, key: key, backend: backend);
 }
+
+/// What an upload key in a link is made of: printable ASCII, as the
+/// server's keys are; no space. A key with anything else (a zero-width
+/// space picked up by a copy, an accented letter, a control character) was
+/// saved, and no request could carry it in its header: every one failed
+/// before it left the phone (hunt r2setup-2; core/server_transport.dart
+/// serverKeySendable).
+final RegExp _keyCharacters = RegExp(r'^[\x21-\x7E]+$');

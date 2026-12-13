@@ -237,7 +237,7 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// connectExpired, connectCodeRejected, connectCertificateFailed,
 /// connectFailedReason), and Test AI provider's address fix and unchecked
 /// key (diagFixServerAddress, diagServerKeyNotChecked).
-const _keyCount = 1051;
+const _keyCount = 1053;
 
 Directory _appRoot() {
   var dir = Directory.current;
