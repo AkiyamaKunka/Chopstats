@@ -2,6 +2,7 @@
 // the owner's decision (2026-11-13) is to refuse plain http everywhere, so
 // it ships ON; the rules below hold in both positions, and the release
 // rule (no loopback exception) is pinned with debugBuild: false.
+import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/core/setup_link.dart' show parseSetupLink;
 import 'package:flutter_test/flutter_test.dart';
@@ -126,6 +127,23 @@ void main() {
     expect(isServerNeedsHttpsMessage(kServerNeedsHttpsMessage), isTrue);
     expect(isServerNeedsHttpsMessage('Could not reach the server.'), isFalse);
     expect(isServerNeedsHttpsMessage(null), isFalse);
+  });
+
+  // settings-5: the line for a server certificate that fails verification
+  // is recognised, and until the app has a line of its own for it, it is
+  // read as a network problem the photo is kept through (in the app's
+  // language), never as the key or the address.
+  test('the certificate line is recognised, and read as network', () {
+    expect(isServerCertificateMessage(kServerCertificateMessage), isTrue);
+    expect(
+        isServerCertificateMessage(
+            '$kServerCertificateMessage (CERTIFICATE_VERIFY_FAILED: '
+            'certificate has expired)'),
+        isTrue);
+    expect(isServerCertificateMessage('Could not reach the server.'), isFalse);
+    expect(isServerCertificateMessage(null), isFalse);
+    expect(classifyAnalysisError(kServerCertificateMessage),
+        AnalysisErrorKind.network);
   });
 
   // The app appends /api/… to the address as typed: a query or a fragment
