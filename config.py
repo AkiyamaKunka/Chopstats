@@ -9,8 +9,12 @@ from typing import Optional
 
 from dotenv import load_dotenv
 
-# Load environment variables from .env file
-load_dotenv()
+# Load environment variables from the .env beside this file: the one the
+# service reads, and the one claude_auth.apply_token_to_env writes a new
+# token to. Never one in a folder above it or in the working directory,
+# where a bare load_dotenv() also looks: a worktree has no .env of its
+# own, and its tests loaded the main checkout's real one (2026-12-12).
+load_dotenv(Path(__file__).resolve().with_name(".env"))
 
 
 def _clean_env(name: str, default: Optional[str] = None) -> Optional[str]:
