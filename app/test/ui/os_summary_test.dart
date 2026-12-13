@@ -297,6 +297,45 @@ void main() {
             reason: 'the stale entry is replaced by the set');
       });
 
+      // Wave-1 review (hunt 2026-12-12): the night DST starts where clocks
+      // jump at 03:00 (Europe/Athens, 2026-03-29), a 03:30 slot normalises
+      // to 04:30. The record of a late card the app posted was read back
+      // as that hour's own day — Sunday, not the Saturday it described —
+      // so Sunday was taken for said and never armed. Meaningful under
+      // TZ=Europe/Athens; true everywhere:
+      //   TZ=Europe/Athens flutter test test/ui/os_summary_test.dart
+      test('the night DST starts: a late 03:30 card the app posted does '
+          'not take the next day with it', () async {
+        final s = await settingsAt(reportTime: '03:30');
+        dao.seed(_meal('2026-03-28', 900)); // Saturday
+        dao.seed(_meal('2026-03-29', 700)); // Sunday
+        await arm(s, DateTime(2026, 3, 28, 19, 0));
+        expect(os.pending[_id]!.title, 'Sat: 900 kcal');
+        await arm(s, DateTime(2026, 3, 29, 5, 0)); // the alarm is late
+        expect(os.shown.single.title, 'Sat: 900 kcal');
+        expect(os.pending[_id]!.when, DateTime(2026, 3, 30, 3, 30));
+        expect(os.pending[_id]!.title, 'Sun: 700 kcal');
+      });
+
+      test('a record from before it kept the day is still read', () async {
+        final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 1200));
+        // The app posted Friday's card (1.9.0 wrote the slot alone).
+        SharedPreferences.setMockInitialValues({
+          'settings.summary_enabled': true,
+          'settings.report_time': '21:30',
+          'settings.app_language': 'en',
+          summaryLastPostedSlotPrefsKey:
+              DateTime(2026, 11, 13, 21, 30).toUtc().toIso8601String(),
+        });
+        await arm(s, DateTime(2026, 11, 13, 21, 0));
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 14, 21, 30),
+            reason: 'Friday is said');
+        os.pending[_id] = os.card('t', 'b', DateTime(2026, 11, 13, 21, 30));
+        await arm(s, DateTime(2026, 11, 13, 21, 40));
+        expect(os.shown, isEmpty, reason: 'that slot is claimed already');
+      });
+
       test('past the grace window it is dropped, and the set armed',
           () async {
         final s = await settingsAt();

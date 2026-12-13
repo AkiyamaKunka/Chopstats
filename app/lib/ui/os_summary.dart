@@ -51,9 +51,10 @@ import 'format.dart' show isFoodMeal, isoDate;
 
 /// The slot (UTC instant) of the last daily card the app posted itself —
 /// an overdue one, today's when the time is moved to before now, or the
-/// update day's. Both engines read it fresh before posting and write it
-/// first, so the two never post the same slot; an arm does not arm that
-/// card's day again.
+/// update day's — and, after an '@', the day it described ([_markOf]).
+/// Both engines read it fresh before posting and write it first, so the
+/// two never post the same slot; an arm does not arm that card's day
+/// again.
 const String summaryLastPostedSlotPrefsKey = 'summary.last_posted_slot';
 
 /// Set by the first Android arm of this scheme; until then the update-day
@@ -325,8 +326,8 @@ _overdueCard(
   ];
   if (due.isEmpty) return null;
   final card = due.last; // the most recent slot
-  if (!await _claim(p, card.slot)) return null;
   final day = card.day ?? summaryDayFor(card.slot, slotHour: time.hour);
+  if (!await _claim(p, card.slot, day)) return null;
   return (
     slot: card.slot,
     pending: card,
@@ -369,7 +370,7 @@ _unsaidCard(
   ];
   if (unsaid.isEmpty) return null;
   final card = unsaid.last; // the latest day
-  if (!await _claim(p, card.slot)) return null;
+  if (!await _claim(p, card.slot, dayOf(card))) return null;
   return (
     slot: card.slot,
     pending: card,
@@ -417,7 +418,7 @@ _updateDayCard(
   if (isoDate(slot) == posted) return null;
   final day = summaryDayFor(slot, slotHour: time.hour);
   final p = await _freshPrefs(SharedPreferences.getInstance);
-  if (!await _claim(p, slot)) return null;
+  if (!await _claim(p, slot, day)) return null;
   try {
     await settings.markSummaryPosted(isoDate(slot));
   } catch (_) {}
@@ -435,27 +436,53 @@ _updateDayCard(
 }
 
 /// Whether [day] is the one the card this app last posted itself (either
-/// engine, [_claim]) described: the claimed slot read as its card's day.
+/// engine, [_claim]) described.
 bool _postedDay(SharedPreferences? p, DateTime day) {
-  final mark = p?.getString(summaryLastPostedSlotPrefsKey);
-  final slot = mark == null ? null : DateTime.tryParse(mark)?.toLocal();
-  return slot != null && calendarDaysBetween(summaryDayFor(slot), day) == 0;
+  final said = _readMark(p?.getString(summaryLastPostedSlotPrefsKey));
+  return said != null && calendarDaysBetween(said.day, day) == 0;
 }
 
-/// Claims [slot] for this engine's post: false when either engine already
-/// has. Read fresh and written in one step, as soon as the post is
-/// decided, so the other engine's window is the store's own round trip
-/// (a claimed post later dropped — the OS fired it meanwhile — loses
-/// nothing: the OS delivered it). Without a store, true.
-Future<bool> _claim(SharedPreferences? p, DateTime slot) async {
+/// A card's mark ([summaryLastPostedSlotPrefsKey]): its slot, a UTC
+/// instant, and the day it describes, as its payload keeps them
+/// ([ReportNotifier.dailySlotPayload]). The day is not worked out from
+/// the slot again: on the night DST starts where clocks jump at 03:00
+/// (Europe/Athens) a 03:30 slot normalises to 04:30, whose own hour says
+/// 'not a night slot', and the day after the one it described was taken
+/// for said and never armed (wave-1 review, hunt 2026-12-12).
+String _markOf(DateTime slot, DateTime day) =>
+    '${slot.toUtc().toIso8601String()}@${isoDate(day)}';
+
+/// A mark read back ([_markOf]): the slot, local, and the day. A mark
+/// written before it kept the day (1.9.0 and earlier) is the slot alone:
+/// the slot's own day then.
+({DateTime slot, DateTime day})? _readMark(String? mark) {
+  if (mark == null) return null;
+  final parts = mark.split('@');
+  final slot = DateTime.tryParse(parts.first)?.toLocal();
+  if (slot == null) return null;
+  final day = parts.length > 1 ? DateTime.tryParse(parts[1]) : null;
+  return (
+    slot: slot,
+    day: day == null
+        ? summaryDayFor(slot)
+        : DateTime(day.year, day.month, day.day),
+  );
+}
+
+/// Claims [slot], which describes [day], for this engine's post: false
+/// when either engine already has. Read fresh and written in one step, as
+/// soon as the post is decided, so the other engine's window is the
+/// store's own round trip (a claimed post later dropped — the OS fired it
+/// meanwhile — loses nothing: the OS delivered it). Without a store, true.
+Future<bool> _claim(SharedPreferences? p, DateTime slot, DateTime day) async {
   if (p == null) return true;
-  final mark = slot.toUtc().toIso8601String();
   try {
     await p.reload();
   } catch (_) {}
-  if (p.getString(summaryLastPostedSlotPrefsKey) == mark) return false;
+  final said = _readMark(p.getString(summaryLastPostedSlotPrefsKey));
+  if (said != null && said.slot.isAtSameMomentAs(slot)) return false;
   try {
-    await p.setString(summaryLastPostedSlotPrefsKey, mark);
+    await p.setString(summaryLastPostedSlotPrefsKey, _markOf(slot, day));
   } catch (_) {}
   return true;
 }
