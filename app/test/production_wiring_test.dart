@@ -1202,6 +1202,26 @@ void main() {
       );
     });
 
+    // Hunt 2026-12-12: the Timer fallback (a host with no OS scheduler)
+    // words the empty day by the rule the OS card uses (os_summary.dart
+    // _armOnce, behaviour-tested in os_summary_test): with Watch Camera
+    // Roll off, nothing lands anywhere automatically.
+    test('di.dart\'s Timer fallback words the empty day by Watch Camera '
+        'Roll, as the OS card does', () {
+      final init = _body(
+        _source('lib/ui/di.dart'),
+        'static Future<AppServices> init(',
+        indent: '  ',
+      );
+      expect(
+        _call(init, 'maybePostDailySummary('),
+        _wired(
+          r'strings: coachStringsFor\( settings\.appLanguage, '
+          r'watcherEnabled: settings\.watcherEnabled\),',
+        ),
+      );
+    });
+
     // Android 13+ asks for the notification permission once, in context:
     // the first meal saved with the app in front is one of the moments
     // (notification_permission.dart). Never in a background run. On the

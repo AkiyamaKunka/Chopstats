@@ -216,7 +216,8 @@ class AppServices {
     // Telegram-parity report as the notification body: a lock screen wants
     // one sentence and two numbers, not a full meal table. The Timer
     // fallback posts it behind the per-date watermark, read FRESH at fire
-    // time (another isolate may have written it).
+    // time (another isolate may have written it). Its empty-day line
+    // follows Watch Camera Roll, as the OS card's does (os_summary.dart).
     Future<void> postSummary() async =>
         maybePostDailySummary(DailySummaryDeps(
           dao: dao,
@@ -225,7 +226,8 @@ class AppServices {
           postedDate: await settings.freshSummaryPostedDate(),
           markPosted: settings.markSummaryPosted,
           present: notifier.showDailySummary,
-          strings: coachStringsFor(settings.appLanguage),
+          strings: coachStringsFor(settings.appLanguage,
+              watcherEnabled: settings.watcherEnabled),
           now: DateTime.now,
         ));
     notifier = ReportNotifier(
