@@ -16,11 +16,14 @@
 // DST tests below then cross a real 25- and 23-hour day.
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/services/garmin_client.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
+import 'package:calorie_tracker/ui/widgets/day_report.dart'
+    show ReportMeal, renderDayReport;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,13 +34,15 @@ import 'fakes.dart';
 const _pathChannel = MethodChannel('plugins.flutter.io/path_provider');
 const _shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
 
-Meal _meal(String date, String time, String desc, num kcal) => Meal(
+Meal _meal(String date, String time, String desc, num kcal,
+        {String imageHash = ''}) =>
+    Meal(
       id: 0,
       date: date,
       time: time,
       timestamp: '${date}T12:30:00',
       source: 'app_manual',
-      imageHash: '',
+      imageHash: imageHash,
       analysis: {
         'is_food': true,
         'total_calories': kcal,
@@ -51,10 +56,19 @@ Meal _meal(String date, String time, String desc, num kcal) => Meal(
       },
     );
 
-/// Records Today's list reads (one per reload) and can hold them.
+/// Records Today's list reads (one per reload) and can hold them, and
+/// Share day's photo reads.
 class _Dao extends FakeDao {
   final List<String> listReads = [];
   Completer<void>? hold;
+  Completer<void>? thumbHold;
+
+  @override
+  Future<Uint8List?> mealThumb(int mealId) async {
+    final h = thumbHold;
+    if (h != null) await h.future;
+    return super.mealThumb(mealId);
+  }
 
   @override
   Future<List<Meal>> mealsBetween(String startDate, String endDate) async {
@@ -84,16 +98,25 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late Directory tmp;
   late List<Map<String, Object?>> shares;
+  // The image each share got, read as the sheet opens (on Android, which
+  // tests run as, Share day deletes it once the sheet closes).
+  late List<Uint8List> sharedPngs;
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('today_midnight_');
     shares = [];
+    sharedPngs = [];
     messenger.setMockMethodCallHandler(
         _pathChannel,
         (call) async =>
             call.method == 'getTemporaryDirectory' ? tmp.path : null);
     messenger.setMockMethodCallHandler(_shareChannel, (call) async {
-      shares.add((call.arguments as Map).cast<String, Object?>());
+      final args = (call.arguments as Map).cast<String, Object?>();
+      shares.add(args);
+      final paths = (args['paths'] as List?)?.cast<String>() ?? const [];
+      for (final p in paths) {
+        if (File(p).existsSync()) sharedPngs.add(File(p).readAsBytesSync());
+      }
       return 'dev.fluttercommunity.plus/share/unavailable';
     });
   });
@@ -265,6 +288,94 @@ void main() {
     expect(find.text('Midnight oatmeal'), findsOneWidget);
     expect(find.textContaining('555'), findsWidgets,
         reason: 'the reply that came first is kept for its day');
+  });
+
+  // Review of r3time3-1: Share day read the typical day and the burn only
+  // after its photo reads, and the roll's reload can land in between. The
+  // image then had 1 Dec's name, date and meals with 2 Dec's typical day
+  // (a window that holds 1 Dec itself) and without 1 Dec's burn.
+  testWidgets(
+      'Share day whose photo reads span the roll draws one day: its typical '
+      'day and burn too', (tester) async {
+    final clock = _runningClock(tester, DateTime(2026, 12, 1, 23, 58));
+    Future<GarminDaily?> fetch(String date) async {
+      if (date == '2026-12-01') {
+        return const GarminDaily(
+            activeCalories: 777, steps: 1, distanceM: 1, activityCount: 1);
+      }
+      throw StateError('offline');
+    }
+
+    // 1 Dec's typical day (24-30 Nov) is 3000; 2 Dec's (25 Nov-1 Dec)
+    // drops a 5000 day and takes 1 Dec's 900: 1000.
+    final dao = _Dao()
+      ..put(_meal('2026-11-24', '12:00 PM', 'Feast', 5000))
+      ..put(_meal('2026-11-25', '12:00 PM', 'Feast', 5000))
+      ..put(_meal('2026-11-26', '12:00 PM', 'Soup', 1000))
+      ..put(_meal('2026-11-27', '12:00 PM', 'Soup', 1000))
+      ..put(_meal('2026-12-01', '11:50 PM', 'Late photo', 900,
+          imageHash: 'abc123'));
+    final key = GlobalKey<TodayScreenState>();
+    await pumpToday(tester, dao, clock, garmin: fetch, key: key);
+    expect(find.text('Late photo'), findsOneWidget);
+    expect(find.byKey(const Key('garminBurnLine')), findsOneWidget);
+
+    // Half a second past midnight, before the roll; the photo read waits.
+    await tester.pump(const Duration(minutes: 2, milliseconds: 500));
+    final ctx = tester.element(find.byType(TodayScreen));
+    final theme = Theme.of(ctx);
+    final locale = Localizations.localeOf(ctx);
+    final before = shares.length;
+    late List<Meal> dayMeals;
+    await tester.runAsync(() async {
+      dayMeals = await dao.mealsBetween('2026-12-01', '2026-12-01');
+      dao.thumbHold = Completer<void>();
+      await tester.tap(find.byKey(const Key('shareDayButton')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    // The roll's reload lands while Share day waits on the photo.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Late photo'), findsNothing, reason: 'rolled to 2 Dec');
+    await tester.runAsync(() async {
+      dao.thumbHold!.complete();
+      final until = DateTime.now().add(const Duration(seconds: 30));
+      while (shares.length == before && DateTime.now().isBefore(until)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    dao.thumbHold = null;
+    await tester.pump();
+    expect(shares, hasLength(before + 1));
+    expect((shares.last['paths'] as List).single,
+        '${tmp.path}/intake_2026-12-01.png');
+    expect(sharedPngs, hasLength(1));
+
+    late Uint8List oneDay, mixed;
+    await tester.runAsync(() async {
+      final report = [for (final m in dayMeals) ReportMeal(meal: m)];
+      oneDay = await renderDayReport(
+          date: '2026-12-01',
+          meals: report,
+          typicalKcal: 3000,
+          burnKcal: 777,
+          theme: theme,
+          locale: locale);
+      mixed = await renderDayReport(
+          date: '2026-12-01',
+          meals: report,
+          typicalKcal: 1000,
+          burnKcal: 0,
+          theme: theme,
+          locale: locale);
+    });
+    expect(oneDay, isNot(equals(mixed)),
+        reason: 'control: the two images differ');
+    expect(sharedPngs.single, equals(oneDay),
+        reason: "1 Dec's image carries 1 Dec's typical day (3000) and burn "
+            "(777), not 2 Dec's typical day (1000) and no burn");
+    await tester.pumpAndSettle();
   });
 
   testWidgets('no roll is left running once Today is gone', (tester) async {

@@ -457,6 +457,11 @@ class TodayScreenState extends State<TodayScreen>
       // name, subject and printed date said the new day (r3time3-1).
       final today = _loadedDay ?? isoDate(_now());
       final foodMeals = _todayMeals.where(isFoodMeal).toList();
+      // Read with the list, before the first await: the roll's reload can
+      // land while the photos are read, and the image then had the new
+      // day's typical day (a window holding the day drawn) and burn.
+      final typical = typicalDayKcal(_priorDayTotals);
+      final burn = _burnOfDay?.activeCalories ?? 0;
       // Pre-decode every thumbnail so the report paints in one frame.
       final report = <ReportMeal>[];
       for (final meal in foodMeals) {
@@ -469,8 +474,8 @@ class TodayScreenState extends State<TodayScreen>
       final png = await renderDayReport(
         date: today,
         meals: report,
-        typicalKcal: typicalDayKcal(_priorDayTotals),
-        burnKcal: _burnOfDay?.activeCalories ?? 0,
+        typicalKcal: typical,
+        burnKcal: burn,
         theme: theme,
         locale: locale,
       );
