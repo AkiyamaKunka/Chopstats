@@ -13,8 +13,11 @@
 // reworded line would show English in the Chinese app, and nothing else
 // would fail. GeminiAnalyzer and _HttpVisionAnalyzer (OpenAI, Anthropic,
 // the user's own server and the six OpenAI-compatible providers) both
-// answer every row.
+// answer every row. Each carried its own copy of these rules until they
+// moved to lib/services/analyzer/model_reply.dart; the last group fails
+// if a copy comes back.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -27,6 +30,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/source_code.dart' show appRoot, codeOf;
 import 'server_analyzer_test.dart' show MemoryKeyStore;
 
 typedef _Normalizer = Future<Uint8List?> Function(Uint8List);
@@ -370,4 +374,32 @@ void main() {
       }
     });
   }
+
+  // Two copies drifted apart silently: a rule changed in one left the
+  // other providers on the old one. Comments do not count.
+  group('only model_reply.dart spells', () {
+    const markers = [
+      "Couldn't understand the AI response.",
+      'The AI returned an unusable analysis.',
+      'Could not process this photo (decode failed and it is ',
+      'TextIntentOutcome(null, notJson: true)',
+      "TextIntentOutcome({'actions': parsed})",
+      'return parsed is Map ? Map<String, dynamic>.from(parsed) : null;',
+      'parseAiJson(',
+      'coerceIsFood(',
+    ];
+    for (final m in markers) {
+      test(m, () {
+        final holders = [
+          for (final f in Directory('${appRoot().path}/lib/services/analyzer')
+              .listSync()
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.dart')))
+            if (codeOf(f.readAsStringSync()).contains(m))
+              f.uri.pathSegments.last,
+        ];
+        expect(holders, ['model_reply.dart'], reason: 'spelled in $holders');
+      });
+    }
+  });
 }
