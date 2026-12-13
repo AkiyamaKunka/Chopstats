@@ -231,11 +231,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (2026-12-05): what the button that opens or closes an item's row is
 /// called, by the item's name or, with no name yet, by its place
 /// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
-/// editorItemHideMacrosNth); and the editorItemHideMacrosNth); the a11y
-/// lane's 4 (2026-12-12): what a screen reader calls an item row's Remove
-/// and number fields, by the item's name or its place
-/// (editorRemoveItemNamed, editorRemoveItemNth, editorItemFieldNamed,
-/// editorItemFieldNth), less the one it left unused
+/// editorItemHideMacrosNth); the a11y lane's 4 (2026-12-12): what a
+/// screen reader calls an item row's Remove and number fields, by the
+/// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
+/// editorItemFieldNamed, editorItemFieldNth), less the one it left unused
 /// (editorRemoveItemTooltip, the same 'Remove item' in every row); and the
 /// a11y-2 lane's 2 (2026-12-12): a My usual foods row's ⋯ and a hidden
 /// meal's Show again, named for their meal (usualMoreActionsNamed,
@@ -249,11 +248,14 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// connectServerAnswered, connectKeyRejected, connectCliMissing,
 /// connectExpired, connectCodeRejected, connectCertificateFailed,
 /// connectFailedReason), and Test AI provider's address fix and unchecked
-/// key (diagFixServerAddress, diagServerKeyNotChecked); and the Fix meals
-/// compare-and-set fix's 2 (2026-12-12): a chat fix not applied because
-/// the meal changed or was deleted while the request was out
-/// (nlCorrectionMealChanged, nlCorrectionMealDeleted).
-const _keyCount = 1056;
+/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 latch
+/// lane's 2 (2026-12-12): an automatic scan stopped by an own-server
+/// address no request can be built on, said in Settings and in Recent
+/// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
+/// the Fix meals compare-and-set fix's 2 (2026-12-12): a chat fix not
+/// applied because the meal changed or was deleted while the request was
+/// out (nlCorrectionMealChanged, nlCorrectionMealDeleted).
+const _keyCount = 1058;
 
 Directory _appRoot() {
   var dir = Directory.current;

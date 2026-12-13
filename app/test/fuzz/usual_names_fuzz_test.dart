@@ -503,7 +503,13 @@ void main() {
     const pairs = [
       ('egg', 'eggs'), ('fry', 'fries'), ('sandwich', 'sandwiches'), //
       ('box', 'boxes'), ('dish', 'dishes'), ('glass', 'glasses'), //
-      ('berry', 'berries'), ('oat', 'oats'), ('noodle', 'noodles'),
+      ('berry', 'berries'), ('oat', 'oats'), ('noodle', 'noodles'), //
+      // -ie and -o nouns (r2usual-4), and -oe nouns that keep their e.
+      ('cookie', 'cookies'), ('pie', 'pies'), ('smoothie', 'smoothies'), //
+      ('brownie', 'brownies'), ('veggie', 'veggies'), ('brie', 'bries'), //
+      ('potato', 'potatoes'), ('tomato', 'tomatoes'), ('mango', 'mangoes'), //
+      ('hero', 'heroes'), ('pekoe', 'pekoes'), ('shoe', 'shoes'), //
+      ('roe', 'roes'), ('aloe', 'aloes'),
     ];
     forAll<int>(
       seed: seed + 30000,

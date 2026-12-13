@@ -94,9 +94,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareDayTooltip => 'Share today as an image';
 
   @override
-  String shareDayFailed(String error) {
-    return 'Could not build the image: $error';
-  }
+  String get shareDayFailed => 'Couldn\'t share today as an image. Try again.';
 
   @override
   String historyAverage(String kcal) {
@@ -1922,9 +1920,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get captureMetaGlasses => 'Meta glasses';
 
   @override
-  String fixRequestFailed(String error) {
-    return 'That request failed: $error';
-  }
+  String get fixRequestFailed => 'That request failed.';
 
   @override
   String get fixTitle => 'Fix a meal';
@@ -4444,6 +4440,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String usualUnhideNamed(String name) {
     return 'Show again: $name';
   }
+
+  @override
+  String get autoScanBadServerAddress =>
+      'Automatic logging is not running: your server address is not a valid web address, and Chopstats sends nothing to it. Enter just the server\'s address, like https://your.server, in AI Provider › Your own server.';
+
+  @override
+  String get diagBgStopBadAddress =>
+      'Not run: the server address is not a valid web address.';
 
   @override
   String get nlCorrectionMealChanged =>

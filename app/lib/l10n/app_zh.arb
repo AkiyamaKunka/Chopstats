@@ -19,7 +19,7 @@
   "todayEmptyHint": "点击下方「记录」，用照片、文字或手动输入添加一餐；也可以在设置里打开「监控相册」，新的食物照片会自动记录。",
   "fabLog": "记录",
   "shareDayTooltip": "把今天分享为图片",
-  "shareDayFailed": "生成图片失败：{error}",
+  "shareDayFailed": "没能把今天分享为图片，请再试一次。",
   "historyAverage": "平均：约 {kcal} 千卡 / 天",
   "historyNoMeals": "无记录",
   "historyEmpty": "过去 {days} 天没有记录。",
@@ -515,7 +515,7 @@
   "notFoodTag": "非食物",
   "correctedBadge": "已修正",
   "captureMetaGlasses": "Meta 眼镜",
-  "fixRequestFailed": "请求失败：{error}",
+  "fixRequestFailed": "这个请求失败了。",
   "fixTitle": "修改某餐",
   "fixIntro": "说出要改或要删的内容 —— 用你习惯的方式描述那一餐（「那碗面」、「早餐」、「600 千卡那个」），任何语言都可以。要把某餐挪到别的日期或时间，请在「今天」或「历史」里点开那一餐，修改日期或时间。",
   "fixNamingTip": "最稳妥的是说出食物名 —— 餐次编号是按最近 7 天算的，不只是今天。",
@@ -1172,6 +1172,8 @@
   "diagServerKeyNotChecked": "无法检查上传密钥：没有从你的服务器得到可用的回应。",
   "usualMoreActionsNamed": "「{name}」的更多操作",
   "usualUnhideNamed": "重新显示「{name}」",
+  "autoScanBadServerAddress": "自动记录没有运行：你的服务器地址不是有效的网址，筷拍不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」只填写服务器地址，例如 https://your.server。",
+  "diagBgStopBadAddress": "没有运行：服务器地址不是有效的网址。",
   "nlCorrectionMealChanged": "❌ 处理修正期间那顿餐被改动了，所以没有应用这次修正。请再发一次。",
   "nlCorrectionMealDeleted": "❌ 处理修正期间那顿餐被删除了，所以没有做任何改动。"
 }

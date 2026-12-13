@@ -276,6 +276,48 @@ void main() {
     expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
   });
 
+  // r171 C22: a dietary profile too long for the own server is refused
+  // for every photo (413 profile_too_large) until it is shortened, and is
+  // permanent for a deliberate photo, as a rejected key is: Retry all
+  // uploaded every photo for the same refusal.
+  testWidgets('a profile too long for the own server stops Retry all after '
+      'ONE photo, and says to shorten it', (tester) async {
+    const tooLong = 'Your dietary profile is too long for your server: '
+        'shorten it in Settings › Dietary Profile, then retry the photo.';
+    library.assets = [
+      FakeAsset('p1', 'P1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('p2', 'P2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+      FakeAsset('p3', 'P3.jpg', DateTime(2026, 7, 26, 10), bytesOf(3)),
+    ];
+    dao.ledger['h1'] = IngestionStatus.failed;
+    dao.ledger['h2'] = IngestionStatus.failed;
+    dao.ledger['h3'] = IngestionStatus.failed;
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          processed.add(photo);
+          return const PhotoOutcome(PhotoOutcomeKind.failed, tooLong,
+              errorKind: AnalysisErrorKind.profileTooLong, detail: tooLong);
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: _allowed,
+        library: library,
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('retryAllFailed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(processed, hasLength(1), reason: 'was 3: one upload per photo');
+    expect(find.textContaining('stopped after 1 of 3'), findsOneWidget);
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(find.textContaining(en.errProfileTooLong), findsOneWidget);
+  });
+
   Future<void> stopOnNetworkFailure(WidgetTester tester, Locale locale) async {
     library.assets = [
       FakeAsset('n1', 'N1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),

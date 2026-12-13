@@ -222,11 +222,11 @@ abstract class AppLocalizations {
   /// **'Share today as an image'**
   String get shareDayTooltip;
 
-  /// No description provided for @shareDayFailed.
+  /// Today: snackbar when Share today as an image fails (drawing the image, saving it, or opening the share sheet); the button can be tapped again (the raw error goes to the debug log only).
   ///
   /// In en, this message translates to:
-  /// **'Could not build the image: {error}'**
-  String shareDayFailed(String error);
+  /// **'Couldn\'t share today as an image. Try again.'**
+  String get shareDayFailed;
 
   /// No description provided for @historyAverage.
   ///
@@ -3072,11 +3072,11 @@ abstract class AppLocalizations {
   /// **'Meta glasses'**
   String get captureMetaGlasses;
 
-  /// No description provided for @fixRequestFailed.
+  /// Fix a meal: note under the field when a request failed in a way the app did not expect, in practice a confirmed delete that could not be written. Other parts of the request may already be saved, so the note does not ask to send it again; the request stays in the field (only the error's type goes to the debug log, never its text).
   ///
   /// In en, this message translates to:
-  /// **'That request failed: {error}'**
-  String fixRequestFailed(String error);
+  /// **'That request failed.'**
+  String get fixRequestFailed;
 
   /// No description provided for @fixTitle.
   ///
@@ -6447,6 +6447,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show again: {name}'**
   String usualUnhideNamed(String name);
+
+  /// Settings › Photos footer while Watch Camera Roll is on (and the snackbar when it is turned on), like autoScanNeedsHttps: the own server's saved address is one no request can be built on (a query ?…, a fragment #…, or it does not parse, e.g. a letter O in the port; AppSettings.autoAnalysisBadAddress), so the automatic scan does not run at all (no photo is read). The address field refuses such an address; this is for one saved before. A photo added by hand is still tried and gets errBadServerAddress. 'AI Provider' and 'Your own server' are the Settings row and page names; the example is the address field's hint text, not translated.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic logging is not running: your server address is not a valid web address, and Chopstats sends nothing to it. Enter just the server\'s address, like https://your.server, in AI Provider › Your own server.'**
+  String get autoScanBadServerAddress;
+
+  /// Test AI provider › Recent background scans: how a run ended when the own server's saved address is one no request can be built on (a query ?…, a fragment #…, or it does not parse; AppSettings.autoAnalysisBadAddress), like diagBgStopNeedsHttps: nothing was read or sent. Settings says the same with autoScanBadServerAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Not run: the server address is not a valid web address.'**
+  String get diagBgStopBadAddress;
 
   /// Fix or delete a meal: the reply when the meal a correction was for changed (an Edit meal save, a leftover deduction, another fix) while the request was out. The correction is not applied: the AI built it from the meal as it was before. Nothing about the meal is changed by this reply. A meal deleted meanwhile has its own line, nlCorrectionMealDeleted.
   ///
