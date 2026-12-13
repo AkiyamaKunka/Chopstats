@@ -12,10 +12,13 @@ fail() {
   exit 1
 }
 
-# Outside a repository every git command below fails quietly, and the
-# check used to "pass" there.
-git rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
-  fail "run it inside the repository"
+# In the work tree, from its top. Outside a repository, inside .git and
+# in a bare clone, every git command below fails quietly and the check
+# used to "pass" (there rev-parse succeeds and prints "false"); from a
+# subdirectory, every pathspec read only that subdirectory.
+[ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true ] ||
+  fail "run it inside the repository's work tree"
+cd "$(git rev-parse --show-toplevel)"
 
 # Runtime, personal and signing files. A name.example template is the
 # safe copy and may be committed.
@@ -120,6 +123,11 @@ if [ "${PUBLIC_SAFETY_SCAN_HISTORY:-}" = "1" ]; then
   # just built, because that branch's history is what actually ships —
   # main's dirty ancestry is deliberately NOT part of it.
   history_refs="${PUBLIC_SAFETY_HISTORY_REFS:---all}"
+  # A typo, or an --exclude with no --all after it, names no commits:
+  # rev-list's error was swallowed and the empty scan said "clean".
+  commits=$(git rev-list $history_refs 2>/dev/null) || commits=
+  [ -n "$commits" ] ||
+    fail "PUBLIC_SAFETY_HISTORY_REFS='$history_refs' names no commits to scan"
 
   # Forbidden files already in the history main was published with,
   # exempt by exact content (blob id): any other copy still fails.
@@ -127,7 +135,7 @@ if [ "${PUBLIC_SAFETY_SCAN_HISTORY:-}" = "1" ]; then
   empty_tree=$(git hash-object -t tree /dev/null)
 
   history_matches=$(
-    git rev-list $history_refs | while read -r commit; do
+    printf '%s\n' "$commits" | while read -r commit; do
       # NO -I: the initial commit's __pycache__/*.pyc blobs provably
       # contain the Gemini, Telegram and PushPlus secrets as string
       # constants, and -I (skip binaries) walked straight past them. Any

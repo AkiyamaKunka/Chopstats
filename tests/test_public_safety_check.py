@@ -95,7 +95,7 @@ class Repo:
         self.git("rm", "-q", rel)
         return self.commit("remove " + rel)
 
-    def check(self, history=False, refs=None, lang=None):
+    def check(self, history=False, refs=None, lang=None, cwd=None):
         env = dict(self.env)
         if lang:
             for name in ("LC_ALL", "LC_CTYPE"):
@@ -105,8 +105,9 @@ class Repo:
             env["PUBLIC_SAFETY_SCAN_HISTORY"] = "1"
         if refs:
             env["PUBLIC_SAFETY_HISTORY_REFS"] = refs
-        return subprocess.run(["bash", str(SCRIPT)], cwd=self.path, env=env,
-                              capture_output=True, text=True, timeout=120)
+        return subprocess.run(["bash", str(SCRIPT)], cwd=cwd or self.path,
+                              env=env, capture_output=True, text=True,
+                              timeout=120)
 
 
 @pytest.fixture
@@ -240,6 +241,84 @@ def test_the_history_refs_setting_limits_what_is_scanned(repo):
     narrowed = repo.check(history=True, refs="HEAD~1..HEAD")
     assert narrowed.returncode == 0, narrowed.stderr
     assert repo.check(history=True).returncode != 0
+
+
+@pytest.mark.parametrize("refs", [
+    "mian",
+    "--exclude=refs/remotes/archive/*",
+    "HEAD..HEAD",
+], ids=["a typo", "an exclusion without --all", "an empty range"])
+def test_history_refs_that_name_no_commits_fail(repo, refs):
+    # rev-list's error was swallowed, the scan read nothing, and a key
+    # in the history passed as "history scan clean".
+    repo.write("app/settings.py", 'KEY = "%s"\n' % CREDENTIALS["xAI"])
+    repo.commit("add a key")
+    repo.remove("app/settings.py")
+    result = repo.check(history=True, refs=refs)
+    assert result.returncode != 0
+    assert "history scan clean" not in result.stdout
+    assert "PUBLIC_SAFETY_HISTORY_REFS" in result.stderr
+
+
+def test_the_archive_exclusion_skips_the_archive_and_nothing_else(repo):
+    # The value given to the owner for a full scan of a clone that keeps
+    # the pre-rewrite history under refs/remotes/archive/.
+    refs = "--exclude=refs/remotes/archive/* --all"
+    repo.git("checkout", "-q", "-b", "old")
+    repo.write("app/settings.py", 'KEY = "%s"\n' % CREDENTIALS["xAI"])
+    archived = repo.commit("an old key")
+    repo.git("update-ref", "refs/remotes/archive/main", archived)
+    repo.git("checkout", "-q", "-")
+    repo.git("branch", "-q", "-D", "old")
+    only_archive = repo.check(history=True, refs=refs)
+    assert only_archive.returncode == 0, only_archive.stderr
+    assert "history scan clean" in only_archive.stdout
+    assert repo.check(history=True).returncode != 0, "--all reads it"
+
+    repo.write("app/other.py", 'KEY = "%s"\n' % CREDENTIALS["GitHub"])
+    added = repo.commit("a new key")
+    repo.remove("app/other.py")
+    result = repo.check(history=True, refs=refs)
+    assert result.returncode != 0
+    assert added in result.stderr
+    assert archived not in result.stderr
+
+
+@pytest.mark.parametrize("where", ["inside .git", "a bare clone"])
+def test_it_fails_where_there_is_no_work_tree(repo, tmp_path, where):
+    # git rev-parse --is-inside-work-tree succeeds there (it prints
+    # "false"), every scan then failed quietly, and a key tracked at HEAD
+    # passed.
+    repo.write("app/settings.py",
+               'KEY = "%s"\n' % CREDENTIALS["DeepSeek or Qwen"])
+    repo.commit("add a key")
+    if where == "inside .git":
+        cwd = repo.path / ".git"
+    else:
+        cwd = tmp_path / "bare.git"
+        repo.git("clone", "-q", "--bare", str(repo.path), str(cwd))
+    result = repo.check(cwd=cwd)
+    assert result.returncode != 0
+    assert "public safety check passed" not in result.stdout
+
+
+def test_from_a_subdirectory_it_still_reads_the_whole_tree(repo):
+    # Every pathspec was read from the caller's folder: a run from docs/
+    # passed with a key in app/ and a tracked .env at the top.
+    repo.write("app/settings.py", 'KEY = "%s"\n' % CREDENTIALS["xAI"])
+    repo.write("docs/notes.md", "nothing secret here\n")
+    repo.commit("add a key")
+    keyed = repo.check(cwd=repo.path / "docs")
+    assert keyed.returncode != 0
+    assert "app/settings.py:1:" in keyed.stderr
+
+    repo.remove("app/settings.py")
+    repo.write(".env", "HOST=example.invalid\n")
+    repo.git("add", "-f", ".env")
+    repo.commit("track an env file")
+    tracked = repo.check(cwd=repo.path / "docs")
+    assert tracked.returncode != 0
+    assert ".env" in tracked.stderr
 
 
 def test_it_fails_outside_a_repository(tmp_path):
