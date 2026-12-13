@@ -127,7 +127,9 @@ class GroupedSection extends StatelessWidget {
     // the footer was ONE heading-button ('Profile, Dietary Profile, Not
     // set'), and the footer was read inside the heading, before the rows
     // (C29). A row's container takes in its own semantics (a custom action
-    // around it), so they stay that row's.
+    // around it), so they stay that row's. It carries the row's key, so a
+    // keyed row is still moved, not built again, when a row before it
+    // goes or comes.
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           kGroupInset, AppSpace.sectionTop, kGroupInset, 0),
@@ -144,7 +146,10 @@ class GroupedSection extends StatelessWidget {
                 children: [
                   for (var i = 0; i < children.length; i++) ...[
                     if (i > 0) _separator(context, separatorInset),
-                    Semantics(container: true, child: children[i]),
+                    Semantics(
+                        key: _rowKey(children[i]),
+                        container: true,
+                        child: children[i]),
                   ],
                 ],
               ),
@@ -299,9 +304,8 @@ class SliverGroupedSection extends StatelessWidget {
   Widget _cell(BuildContext context, int i) {
     final row = itemBuilder(context, i);
     const corner = Radius.circular(kCellRadius);
-    final key = row.key;
     return Column(
-      key: key == null ? null : _RowKey(key),
+      key: _rowKey(row),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -321,9 +325,17 @@ class SliverGroupedSection extends StatelessWidget {
   }
 }
 
-/// A [SliverGroupedSection] row's key, on the cell around it.
+/// A row's key, on what a section wraps it in: [GroupedSection]'s
+/// semantics container, [SliverGroupedSection]'s cell. A key of its own,
+/// so a GlobalKey is never used twice.
 class _RowKey extends ValueKey<Key> {
   const _RowKey(super.value);
+}
+
+/// The key for what wraps [row]; null when [row] has none.
+Key? _rowKey(Widget row) {
+  final key = row.key;
+  return key == null ? null : _RowKey(key);
 }
 
 /// The 29pt rounded-square icon badge every iOS Settings row leads with.

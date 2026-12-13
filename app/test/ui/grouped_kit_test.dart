@@ -180,6 +180,50 @@ void main() {
       expect(footer.style?.color, AppColors.light.secondaryLabel);
     });
 
+    // Each row sits in a semantics container of its own (C29). Unkeyed,
+    // those wrappers matched by place: when a row went or came, every
+    // keyed row after it was torn down and built again, its state lost,
+    // where the bare Column moved it (review of C29).
+    testWidgets('a keyed row keeps its state when a row before it goes or '
+        'comes, as in a keyed Column', (tester) async {
+      var ids = [for (var i = 0; i < 5; i++) 'd$i'];
+      final states = <String, State>{};
+      late StateSetter setPage;
+      final kept = GlobalKey(debugLabel: 'kept');
+      await pumpApp(
+          tester,
+          Scaffold(
+            body: StatefulBuilder(builder: (context, setState) {
+              setPage = setState;
+              return ListView(children: [
+                GroupedSection(header: 'Usual foods', children: [
+                  for (final id in ids)
+                    _StateProbe(key: ValueKey(id), id: id, states: states),
+                  // A GlobalKey row: its wrapper's key must not be the
+                  // GlobalKey again.
+                  _StateProbe(key: kept, id: 'global', states: states),
+                ]),
+              ]);
+            }),
+          ));
+      var before = Map.of(states);
+      setPage(() => ids = ids.sublist(1));
+      await tester.pumpAndSettle();
+      expect(find.text('d0'), findsNothing);
+      for (final id in [...ids, 'global']) {
+        expect(states[id], same(before[id]), reason: '$id after d0 went');
+      }
+      before = Map.of(states);
+      setPage(() => ids = ['n0', ...ids]);
+      await tester.pumpAndSettle();
+      for (final id in [...ids.skip(1), 'global']) {
+        expect(states[id], same(before[id]), reason: '$id after n0 came');
+      }
+      // Still drawn as a section: a hairline between each two rows.
+      expect(find.byType(Divider), findsNWidgets(ids.length));
+      expect(tester.takeException(), isNull);
+    });
+
     // In a list (Settings, Body, Usual foods, the Leftover picker) each
     // item is one semantics node, and everything in it that does not
     // conflict merged into it: one row with the header and the footer read
