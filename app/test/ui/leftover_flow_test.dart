@@ -555,6 +555,62 @@ void main() {
     expect(find.text('Today'), findsOneWidget);
   });
 
+  // h4-tail: the same Back, with a deduction that then does NOT land (the
+  // meal was deleted meanwhile, or kept changing). The popped screen still
+  // said leftoverFailed / leftoverConflict over Today: _snack checked only
+  // mounted. Nothing is shown over the screen the user went back to.
+  for (final conflict in [false, true]) {
+    testWidgets(
+        'Back while a deduction that then '
+        '${conflict ? 'conflicts' : 'fails'} is written: nothing is said '
+        'over Today', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('Today'))));
+      navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => LeftoverScreen(
+              services: makeServices(
+                  dao: dao, analyzer: analyzer, picker: picker))));
+      await tester.pumpAndSettle();
+      await runToConfirm(tester);
+      final gate = Completer<void>();
+      dao.beforeCompareAndSet = (id) async {
+        await gate.future;
+        if (!conflict) return dao.deleteMeal(id);
+        final snap = (await dao.mealSnapshot(id))!;
+        await dao.applyAssist(id,
+            expectedRaw: snap.rawAnalysis,
+            analysis: {...snap.meal.analysis, 'rewrites': dao.compareMisses});
+      };
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(LeftoverScreen), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      final l = AppLocalizationsEn();
+      expect(dao.compareMisses, conflict ? 2 : 1,
+          reason: 'premise: the deduction did not land');
+      expect(find.byType(LeftoverScreen), findsNothing);
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text(conflict ? l.leftoverConflict : l.leftoverFailed),
+          findsNothing);
+      expect(find.byType(SnackBar), findsNothing,
+          reason: 'nothing is said over Today');
+    });
+  }
+
   // The deduction and the photo's 'skipped' row are one write, under the
   // flow's own reservation: a deduction that cannot land (the meal kept
   // changing) puts the photo's row back as it was. An unsure automatic
