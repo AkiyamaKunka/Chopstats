@@ -248,10 +248,13 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// connectServerAnswered, connectKeyRejected, connectCliMissing,
 /// connectExpired, connectCodeRejected, connectCertificateFailed,
 /// connectFailedReason), and Test AI provider's address fix and unchecked
-/// key (diagFixServerAddress, diagServerKeyNotChecked); and the setup
-/// lane's 2 (2026-12-12): a saved upload key with a character no request
-/// can carry (errServerKeyUnsendable, reasonServerKeyUnsendable).
-const _keyCount = 1056;
+/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 latch
+/// lane's 2 (2026-12-12): an automatic scan stopped by an own-server
+/// address no request can be built on, said in Settings and in Recent
+/// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
+/// the setup lane's 2 (2026-12-12): a saved upload key with a character no
+/// request can carry (errServerKeyUnsendable, reasonServerKeyUnsendable).
+const _keyCount = 1058;
 
 Directory _appRoot() {
   var dir = Directory.current;
