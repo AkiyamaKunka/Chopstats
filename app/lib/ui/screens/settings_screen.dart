@@ -493,9 +493,11 @@ class _SettingsScreenState extends State<SettingsScreen>
       // Only when analyses can actually succeed (key present, no quota
       // pause, no rejected-key/region latch) — otherwise the sweep reads
       // bytes for nothing.
-      if (widget.settings.canAutoAnalyze) {
+      // A photo of it that pauses the scan ends it too.
+      final settings = widget.settings;
+      if (settings.canAutoAnalyze) {
         unawaited(widget.photoIntake
-            ?.backfillScan()
+            ?.backfillScan(shouldContinue: () => settings.canAutoAnalyze)
             .then((_) {}, onError: (Object _) {}));
       }
     } else {

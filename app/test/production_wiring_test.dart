@@ -241,17 +241,23 @@ void main() {
       },
     );
 
+    // h4 review: and at a photo of it that pauses the scan, on both
+    // phones; the rest of the window was read only to be let go.
     test('the launch catch-up is foregroundCatchUp (it moves the background '
-        'watermark), stopping on iOS once the app is left', () {
+        'watermark), stopping on iOS once the app is left, and at a photo '
+        'that pauses the scan', () {
       expect(
         init(),
         _wired(
           // iCloud Backup: held while a restore offer or a restore is open,
           // asked inside the catch-up and again before each photo.
           r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'(//[^\n]*\n\s*)*'
           r'await foregroundCatchUp\(photoIntake, shouldContinue: '
-          r'Platform\.isIOS \? \(\) => appEngineInForeground\(\) && '
-          r'!\(cloudBackup\?\.holdsCatchUpNow \?\? false\) : null\)',
+          r'Platform\.isIOS \? \(\) => settings\.canAutoAnalyze && '
+          r'appEngineInForeground\(\) && '
+          r'!\(cloudBackup\?\.holdsCatchUpNow \?\? false\) '
+          r': \(\) => settings\.canAutoAnalyze\)',
         ),
       );
       expect(
@@ -293,7 +299,7 @@ void main() {
         after,
         _wired(
           r'await foregroundCatchUp\(photoIntake, shouldContinue: \(\) => '
-          r'appEngineInForeground\(\) && '
+          r'settings\.canAutoAnalyze && appEngineInForeground\(\) && '
           r'!\(cloudBackup\?\.holdsCatchUpNow \?\? false\)\)',
         ),
       );
@@ -952,8 +958,22 @@ void main() {
     });
   });
 
+  // h4 review: the switch's sweep stops at a photo that pauses the scan,
+  // as every catch-up does.
+  test('the Watch Camera Roll switch sweep stops at a photo that pauses '
+      'the scan', () {
+    expect(
+      _source('lib/ui/screens/settings_screen.dart'),
+      _wired(
+        r'\?\.backfillScan\(shouldContinue: \(\) => '
+        r'settings\.canAutoAnalyze\)',
+      ),
+    );
+  });
+
   group('lib/ui/app.dart (the resume catch-up)', () {
-    test('is foregroundCatchUp, stopping on iOS once the app is left', () {
+    test('is foregroundCatchUp, stopping on iOS once the app is left, and '
+        'at a photo that pauses the scan', () {
       final resume = _body(
         _source('lib/ui/app.dart'),
         'Future<void> _resumeCatchUp() async {',
@@ -963,9 +983,13 @@ void main() {
         resume,
         _wired(
           r'if \(await backup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'(//[^\n]*\n\s*)*'
+          r'final settings = s\.settings; '
           r'await foregroundCatchUp\(intake, shouldContinue: '
-          r'Platform\.isIOS \? \(\) => appEngineInForeground\(\) && '
-          r'!\(backup\?\.holdsCatchUpNow \?\? false\) : null\)',
+          r'Platform\.isIOS \? \(\) => settings\.canAutoAnalyze && '
+          r'appEngineInForeground\(\) && '
+          r'!\(backup\?\.holdsCatchUpNow \?\? false\) '
+          r': \(\) => settings\.canAutoAnalyze\)',
         ),
       );
       expect(resume, isNot(contains('.backfillScan(')));

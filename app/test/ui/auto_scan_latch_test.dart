@@ -768,4 +768,58 @@ void main() {
       expect(analyses, 0);
     });
   });
+
+  // h4 review of r4scan-1: the catch-ups (launch, resume, after an iCloud
+  // Backup hold, Retry, the Settings switch's sweep) asked canAutoAnalyze
+  // once, before they began. Once their first photo armed the pause, every
+  // later photo of the lookback window was still read in full (on iPhone,
+  // downloaded from iCloud first) only for the latch to let it go. They
+  // now ask before each photo, as the app wires them (di.dart, app.dart,
+  // settings_screen.dart; production_wiring_test pins the wiring).
+  group('a catch-up whose first photo pauses the scan', () {
+    Future<(int reads, int analyses)> catchUp(AppSettings s,
+        {required bool gated}) async {
+      final t = DateTime(2026, 12, 13, 12, 0);
+      var reads = 0;
+      var analyses = 0;
+      final library = FakePhotoLibrary();
+      for (var i = 1; i <= 6; i++) {
+        library.assets.add(FakeAsset('p$i', 'IMG_$i.jpg',
+            t.subtract(Duration(hours: i)),
+            Uint8List.fromList(List.filled(64, i)),
+            onRead: () => reads++));
+      }
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2, library: library, clock: () => t);
+      final analyzer = FakeAnalyzer()
+        ..nextPhotoOutcome = const AnalysisOutcome(
+            error: 'The provider rejected the API key. Check Settings.',
+            wall: Duration.zero)
+        ..onAnalyze = () async => analyses++;
+      PhotoPipeline(
+              dao: FakeDao(), analyzer: analyzer, latch: autoScanLatchFor(s))
+          .bind(intake);
+      await foregroundCatchUp(intake,
+          clock: () => t,
+          shouldContinue: gated ? () => s.canAutoAnalyze : null);
+      await pumpEventQueue();
+      return (reads, analyses);
+    }
+
+    test('reads no photo after the one that armed the pause', () async {
+      final s = await settingsWith(key: 'k');
+      final (reads, analyses) = await catchUp(s, gated: true);
+      expect(s.analysisBlockedKind, 'rejectedKey');
+      expect(analyses, 1);
+      expect(reads, 1, reason: 'the other five were read only to be let go');
+    });
+
+    test('ungated, as Android was: the whole window is read', () async {
+      final s = await settingsWith(key: 'k');
+      final (reads, analyses) = await catchUp(s, gated: false);
+      expect(s.analysisBlockedKind, 'rejectedKey');
+      expect(analyses, 1, reason: 'the latch lets the rest go unsent');
+      expect(reads, 6);
+    });
+  });
 }

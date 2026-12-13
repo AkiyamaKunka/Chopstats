@@ -1102,12 +1102,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // restore holds it.
     final backup = s.cloudBackup;
     if (await backup?.holdsCatchUp() ?? false) return;
+    // A photo of it that pauses the scan (a rejected key, a region or
+    // balance refused) ends it: the rest of the window was read in full
+    // only for the pause to let each photo go (h4 review).
+    final settings = s.settings;
     await foregroundCatchUp(intake,
             shouldContinue: Platform.isIOS
                 ? () =>
+                    settings.canAutoAnalyze &&
                     appEngineInForeground() &&
                     !(backup?.holdsCatchUpNow ?? false)
-                : null)
+                : () => settings.canAutoAnalyze)
         .then((_) {}, onError: (Object _) {})
         .then((_) => Future<void>.delayed(const Duration(seconds: 15)))
         .then((_) {
