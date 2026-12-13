@@ -39,8 +39,8 @@ const _expectedSends = {
   // Each photo, behind the pipeline's AiSendGate (pinned in
   // production_wiring_test: one send, right after the last check).
   'lib/ui/photo_pipeline.dart': ['analyzePhoto'],
-  // Settings › AI provider › Test: built only after ensureAiConsent
-  // (below).
+  // Settings › AI provider › Test: built only after ensureAiConsent and
+  // run only on the page the row then opens (below).
   'lib/ui/diagnostics.dart': ['analyzePhoto', 'probeKey', 'textIntent'],
   // Describe a meal: ensureAiConsent first (below).
   'lib/ui/screens/add_flow.dart': ['describeMeal'],
@@ -209,13 +209,40 @@ void main() {
     }, reason: 'the provider test sends a photo, a prompt and the key: '
         'build it only behind ensureAiConsent');
     final page = lib['lib/ui/screens/settings/provider_page.dart']!;
-    final at = page.indexOf('DiagnosticsScreen(');
-    final onTap = page.lastIndexOf('onTap:', at);
+    final onTap =
+        page.lastIndexOf('onTap:', page.indexOf('DiagnosticsScreen('));
     final handler = braceBlock(page, onTap);
     final inHandler = page.indexOf(handler, onTap);
-    expect(at, lessThan(inHandler + handler.length),
-        reason: 'built in the row\'s own onTap');
-    expect(page.substring(inHandler, at), contains('await ensureAiConsent('));
+    // Both in the Test row's own onTap, after the question: the page, and
+    // the diagnostics whose run() sends the key, a prompt and a photo.
+    for (final built in const ['DiagnosticsScreen(', 'ProviderDiagnostics(']) {
+      final at = page.indexOf(built);
+      expect(at, inInclusiveRange(inHandler, inHandler + handler.length),
+          reason: '$built is built in the row\'s own onTap');
+      expect(page.substring(inHandler, at), contains('await ensureAiConsent('),
+          reason: '$built comes after the consent question');
+    }
+  });
+
+  test('the provider test runs in one place: the page the Test row opens',
+      () {
+    // ProviderDiagnostics.run() is the send. A run started anywhere else,
+    // even in the row's onTap ahead of the question, would send before
+    // it. A zero-argument .run() call or a .run tear-off, outside the
+    // page that runs it on Run checks, fails this.
+    final lib = _libCode();
+    final runs = <String, int>{};
+    for (final MapEntry(key: path, value: code) in lib.entries) {
+      final n = RegExp(r'\.run\s*\(\s*\)|\.run\b(?!\s*[(<])')
+          .allMatches(code)
+          .length;
+      if (n > 0) runs[path] = n;
+    }
+    expect(runs, {'lib/ui/screens/diagnostics_screen.dart': 1},
+        reason: 'run the provider test only on its page, which the Test '
+            'row opens after ensureAiConsent');
+    expect(squeezed(lib['lib/ui/screens/diagnostics_screen.dart']!),
+        contains('await for (final r in widget.diagnostics.run())'));
   });
 
   test('photo pipelines: two with the AI send gate, and add-flow\'s '
