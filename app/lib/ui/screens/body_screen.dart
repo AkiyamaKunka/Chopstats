@@ -553,6 +553,12 @@ class _BodySheetHostState extends State<_BodySheetHost> {
 
 // ─── weight card ────────────────────────────────────────────────────
 
+/// [v] as the page prints it: one decimal, rounded the way
+/// [double.toStringAsFixed] rounds (fmtBodyValue, the history rows and
+/// the chart's labels). Not (v * 10).round() / 10, which takes 72.35 to
+/// 72.4 where the page prints 72.3.
+double _asPrinted(double v) => double.parse(v.toStringAsFixed(1));
+
 class _WeightCard extends StatelessWidget {
   const _WeightCard(
       {required this.weights, required this.imperial, required this.now});
@@ -569,11 +575,14 @@ class _WeightCard extends StatelessWidget {
     String short(String iso) => AppFormats.shortDate(context, iso, now: now);
     // Delta CONVERTS-then-subtracts (not subtract-then-convert): both give
     // the same number for a linear unit, but rounding happens per-value on
-    // screen, so the chip must match what the two headlines imply.
+    // screen, so the chip must match what the two headlines imply. So it
+    // subtracts the two values as PRINTED: rounding the raw difference
+    // put 'no change' beside a printed 72.3 and 72.4 (72.34 → 72.36) and
+    // '▲ +0.2 lb' beside 154.5 and 154.8 (hunt 2026-12-12).
     final delta = previous == null
         ? null
-        : weightForDisplay(latest.kg, imperial) -
-            weightForDisplay(previous.kg, imperial);
+        : _asPrinted(weightForDisplay(latest.kg, imperial)) -
+            _asPrinted(weightForDisplay(previous.kg, imperial));
     final unit = weightUnitLabel(imperial);
     // The hero numeral stops growing at 2x (68 pt): linear Dynamic Type
     // took a 34-pt number to 105 pt at AX5, wider than an iPhone SE card
@@ -839,10 +848,12 @@ class _MeasurementsCard extends StatelessWidget {
             '${girthUnitLabel(imperial)}',
             key: Key('${m.keyName}Latest'),
             style: context.nums.value.copyWith(color: colors.label));
+    // Between the two values as printed (this row, the history row), as
+    // the weight chip's is.
     final delta = latest == null || previous == null
         ? null
-        : girthForDisplay(latest.$2, imperial) -
-            girthForDisplay(previous.$2, imperial);
+        : _asPrinted(girthForDisplay(latest.$2, imperial)) -
+            _asPrinted(girthForDisplay(previous.$2, imperial));
     // Display-precision gate: a sub-0.05 delta must not render the
     // self-contradictory '▲ +0.0' (same rule as the weight chip). The
     // ▲/▼ carries the direction in text, so it is never the part cut.

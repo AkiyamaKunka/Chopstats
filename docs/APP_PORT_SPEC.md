@@ -1023,8 +1023,7 @@ both local.
   (`nutrition.py:177-186`); keto carbs use the hard cap (over only above cap); concrete non-medical
   suggestions (protein food ladder `nutrition.py:189-197`); calories get the same banding.
 - Rendering: `format_macro_report` multi-line block always ending with the disclaimer
-  "Informational only — not medical advice." (`nutrition.py:26`, `343-384`); one-line summary
-  `report_line` (`nutrition.py:387-413`).
+  "Informational only — not medical advice." (`nutrition.py:26`, `343-384`).
 
 ### 7.3 VDOT / running features (name-only; the app ships these later)
 

@@ -754,10 +754,18 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
             _clock().subtract(nearCopyKeep).millisecondsSinceEpoch
           ]);
 
-  /// The rows within [nearCopyWindow] of [takenAt] other than [hash], each
-  /// with its state read from the ledger row beside it, and the meal a
-  /// near-copy stands for from its original's ledger row, nearest in time
-  /// first. idx_near_copy_photos_taken keeps it one small range read.
+  /// The rows within [nearCopyWindow] of [takenAt] other than [hash],
+  /// nearest in time first, each with its state read from the ledger row
+  /// beside it. A live near-copy (its row names its original, and its own
+  /// ledger row still says 'skipped') stands for that original: its state
+  /// is read from the original's ledger row and claim, and its meal from
+  /// the original's ledger row. Read from its own 'skipped' row, it was a
+  /// verdict even when the original had none any more (let go after a
+  /// deliberate try failed): that original, offered again, became a
+  /// near-copy of itself, and a third shot one of a photo with no verdict
+  /// (bug hunt 2026-12-12). A row whose photo is no near-copy any more
+  /// stands for itself. idx_near_copy_photos_taken keeps it one small
+  /// range read.
   Future<List<NearCopyNeighbour>> _nearNeighbours(
       DatabaseExecutor executor, String hash, DateTime takenAt) async {
     final at = takenAt.millisecondsSinceEpoch;
@@ -766,47 +774,53 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
         'SELECT p.image_hash, p.asset_id, p.taken_ms, p.claimed_ms, '
         'p.copy_of, i.status AS ledger_status, '
         'i.meal_id AS ledger_meal_id, i.last_seen_at AS ledger_seen, '
-        'o.status AS original_status, o.meal_id AS original_meal_id '
+        'o.status AS original_status, o.meal_id AS original_meal_id, '
+        'o.last_seen_at AS original_seen, '
+        'c.claimed_ms AS original_claimed_ms '
         'FROM near_copy_photos p LEFT JOIN photo_ingestions i '
         'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
         'LEFT JOIN photo_ingestions o '
         'ON o.chat_id = p.chat_id AND o.image_hash = p.copy_of '
+        'LEFT JOIN near_copy_photos c '
+        'ON c.chat_id = p.chat_id AND c.image_hash = p.copy_of '
         'WHERE p.chat_id = ? AND p.taken_ms >= ? AND p.taken_ms <= ? '
         'AND p.image_hash != ?',
         [localChatId, at - span, at + span, hash]);
     final now = _clock();
+    // An unknown status (a foreign import, a later version) reads as
+    // processing, as photoStatus reads it: "in flight, do not touch".
+    IngestionStatus? statusOf(Object? raw) => raw is! String
+        ? null
+        : IngestionStatus.values.where((v) => v.name == raw).firstOrNull ??
+            IngestionStatus.processing;
     final out = <NearCopyNeighbour>[];
     for (final row in rows) {
-      final rawStatus = row['ledger_status'] as String?;
-      // An unknown status (a foreign import, a later version) reads as
-      // processing, as photoStatus reads it: "in flight, do not touch".
-      final status = rawStatus == null
-          ? null
-          : IngestionStatus.values.where((v) => v.name == rawStatus).firstOrNull ??
-              IngestionStatus.processing;
-      final claimed = DateTime.fromMillisecondsSinceEpoch(
-          (row['claimed_ms'] as num?)?.toInt() ?? 0);
+      final own = statusOf(row['ledger_status']);
+      final claimedMs = (row['claimed_ms'] as num?)?.toInt() ?? 0;
+      final copyOf = own == IngestionStatus.skipped
+          ? row['copy_of'] as String?
+          : null;
+      final live = copyOf != null;
+      final status = live ? statusOf(row['original_status']) : own;
       final state = nearCopyStateOf(
           ledger: status,
-          ledgerSeenAt: DateTime.tryParse((row['ledger_seen'] as String?) ?? ''),
-          claimedAt: claimed,
+          ledgerSeenAt: DateTime.tryParse(
+              (row[live ? 'original_seen' : 'ledger_seen'] as String?) ?? ''),
+          claimedAt: DateTime.fromMillisecondsSinceEpoch(live
+              ? (row['original_claimed_ms'] as num?)?.toInt() ?? claimedMs
+              : claimedMs),
           now: now,
           processingStaleAge: appProcessingStaleAge);
-      final copyOf = row['copy_of'] as String?;
-      final int? mealId = switch (status) {
-        IngestionStatus.saved => (row['ledger_meal_id'] as num?)?.toInt(),
-        IngestionStatus.skipped
-            when copyOf != null &&
-                row['original_status'] == IngestionStatus.saved.name =>
-          (row['original_meal_id'] as num?)?.toInt(),
-        _ => null,
-      };
+      final int? mealId = status == IngestionStatus.saved
+          ? (row[live ? 'original_meal_id' : 'ledger_meal_id'] as num?)
+              ?.toInt()
+          : null;
       out.add(NearCopyNeighbour(
           imageHash: row['image_hash'] as String,
           assetId: (row['asset_id'] as String?) ?? '',
           takenAt: DateTime.fromMillisecondsSinceEpoch(
               (row['taken_ms'] as num).toInt()),
-          claimedAt: claimed,
+          claimedAt: DateTime.fromMillisecondsSinceEpoch(claimedMs),
           state: state,
           copyOf: copyOf,
           mealId: mealId));
@@ -836,6 +850,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       final decision = claim.deliberate
           ? nearCopySend
           : decideNearCopy(
+              hash,
               await _nearNeighbours(txn, hash, claim.takenAt),
               claim.looksNear);
       if (decision.action == NearCopyAction.wait) return decision;

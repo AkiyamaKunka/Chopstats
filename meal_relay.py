@@ -43,7 +43,13 @@ class MealHandler(BaseHTTPRequestHandler):
         if not RELAY_API_KEY:
             return False
         provided = self.headers.get("X-API-Key", "")
-        return hmac.compare_digest(str(provided), str(RELAY_API_KEY))
+        # BYTES, as in telegram_bot._authorized_api_request: compare_digest
+        # raises TypeError on non-ASCII str arguments, and the stdlib
+        # decodes headers as latin-1, so a key pasted with a smart quote
+        # or a no-break space (or any probe) was a 500 and an ERROR line,
+        # not a 401 (2026-12-12).
+        return hmac.compare_digest(str(provided).encode("utf-8"),
+                                   str(RELAY_API_KEY).encode("utf-8"))
 
     def _drain_body(self, length: int, cap: int = 4 * MAX_BODY_BYTES) -> None:
         """Read and discard the request body before an error response.

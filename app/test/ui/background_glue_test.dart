@@ -20,7 +20,7 @@ import 'package:calorie_tracker/services/analyzer/normalize.dart'
 import 'package:calorie_tracker/services/analyzer/platform_decode.dart'
     show decodeForUpload, imageIOChannel, isHeadlessEngine;
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart'
-    show ServerAnalyzer;
+    show OpenAiCompatAnalyzer, ServerAnalyzer;
 import 'package:calorie_tracker/services/photo/background.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/photo/background_schedule.dart';
@@ -50,7 +50,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart' show MockClient;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workmanager/workmanager.dart' show ExistingPeriodicWorkPolicy;
+import 'package:workmanager/workmanager.dart'
+    show
+        BackoffPolicy,
+        Constraints,
+        ExistingPeriodicWorkPolicy,
+        NetworkType,
+        WorkmanagerPlatform;
 
 import '../support/held_timers.dart';
 import '../support/photo_scan_rig.dart' show ScriptedAnalyzer;
@@ -187,6 +193,42 @@ class RecordingScheduler implements BackgroundScheduler {
   @override
   Future<void> cancelByUniqueName(String uniqueName) async =>
       calls.add('cancel:$uniqueName');
+}
+
+/// The workmanager plugin's platform side: what the real
+/// [WorkmanagerScheduler] hands it, constraints included.
+class _RecordingWorkmanager extends WorkmanagerPlatform {
+  final List<String> calls = [];
+  Constraints? constraints;
+  ExistingPeriodicWorkPolicy? policy;
+
+  @override
+  Future<void> initialize(Function callbackDispatcher,
+          {bool isInDebugMode = false}) async =>
+      calls.add('init');
+
+  @override
+  Future<void> cancelByUniqueName(String uniqueName) async =>
+      calls.add('cancel:$uniqueName');
+
+  @override
+  Future<void> registerPeriodicTask(
+    String uniqueName,
+    String taskName, {
+    Duration? frequency,
+    Duration? flexInterval,
+    Map<String, dynamic>? inputData,
+    Duration? initialDelay,
+    Constraints? constraints,
+    ExistingPeriodicWorkPolicy? existingWorkPolicy,
+    BackoffPolicy? backoffPolicy,
+    Duration? backoffPolicyDelay,
+    String? tag,
+  }) async {
+    calls.add('register:$uniqueName:$taskName');
+    this.constraints = constraints;
+    policy = existingWorkPolicy;
+  }
 }
 
 IntakePhoto photo(int n) => IntakePhoto(
@@ -2681,6 +2723,118 @@ void main() {
           frontierMark.toUtc().toIso8601String());
     });
 
+    // A run whose network is gone (lost after the job started, or one that
+    // resolves no host) costs the photos nothing and shows nothing
+    // (2026-12-12). Each send fails at once (what IOClient throws when no
+    // network can resolve the host), the analyzer's own in-place retries
+    // are the only waits, and every new photo is released for the next
+    // run: no card, no pause, no 'failed' row, no watermark past it, and
+    // success for WorkManager (a failure would add its retry backoff).
+    // With the network back, the next run logs them. Gemini, and a China
+    // provider (Qwen's analyzer).
+    for (final provider in [AiProvider.gemini, AiProvider.qwen]) {
+      test('${provider.name}: a run whose network is gone fails each send '
+          'at once, shows nothing and keeps the photos for the next run',
+          () async {
+        final settings = await settingsWith(key: 'k');
+        if (provider == AiProvider.qwen) {
+          await settings.setProvider(AiProvider.qwen);
+          await settings.setQwenApiKey('k');
+        }
+        var online = false;
+        var sends = 0;
+        final client = MockClient((request) async {
+          sends++;
+          if (!online) {
+            throw http.ClientException(
+                "Failed host lookup: '${request.url.host}' (OS Error: No "
+                'address associated with hostname, errno = 7)',
+                request.url);
+          }
+          final meal = jsonEncode({
+            'is_food': true,
+            'total_calories': 420,
+            'meal_description': 'Fried rice',
+          });
+          return http.Response(
+              jsonEncode(provider == AiProvider.gemini
+                  ? {
+                      'candidates': [
+                        {
+                          'content': {
+                            'parts': [
+                              {'text': meal}
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  : {
+                      'choices': [
+                        {
+                          'message': {'content': meal}
+                        }
+                      ]
+                    }),
+              200);
+        });
+        final pauses = <Duration>[];
+        Future<void> pause(Duration d) async => pauses.add(d);
+        Future<Uint8List?> asIs(Uint8List b) async => b;
+        final AnalyzerService analyzer = provider == AiProvider.gemini
+            ? GeminiAnalyzer(settings,
+                client: client, sleep: pause, normalizer: asIs)
+            : OpenAiCompatAnalyzer(settings,
+                endpoint: Uri.parse('https://dashscope.aliyuncs.com/'
+                    'compatible-mode/v1/chat/completions'),
+                label: 'Qwen',
+                keyOf: (s) => s.qwenApiKey,
+                modelOf: (s) => s.qwenModel,
+                client: client,
+                sleep: pause,
+                normalizer: asIs);
+        final dao = FakeDao();
+        final cards = <String>[];
+        Future<bool> run() => headlessBackfillWith(
+              settings: settings,
+              prefs: prefs,
+              intake: EmittingIntake()
+                ..batch = [photo(1), photo(2)]
+                ..safeFrontiers = [
+                  DateTime(2026, 12, 12, 11, 0),
+                  DateTime(2026, 12, 12, 11, 30),
+                ],
+              pipeline: () async => PhotoPipeline(
+                  dao: dao,
+                  analyzer: analyzer,
+                  latch: autoScanLatchFor(settings),
+                  hasher: (b) async => md5.convert(b).toString()),
+              showMealCard: (title, _, {payload}) async => cards.add(title),
+              clock: () => DateTime(2026, 12, 12, 12, 0),
+            );
+
+        expect(await run(), isTrue,
+            reason: 'success for WorkManager: no retry backoff');
+        expect(sends, 2 * 3, reason: 'each photo: its three tries, no more');
+        expect(pauses.fold(Duration.zero, (a, b) => a + b),
+            lessThanOrEqualTo(const Duration(seconds: 2 * 15)),
+            reason: 'the in-place retries are the only waits: $pauses');
+        expect(cards, isEmpty, reason: 'no meal card, no pause notice');
+        expect(dao.ledger, isEmpty, reason: 'released, never failed');
+        expect(settings.isAnalysisBlocked, isFalse);
+        expect(prefs.getString(backgroundWatermarkPrefsKey), isNull,
+            reason: 'the watermark stays in front of both photos');
+
+        // The network back: the next run logs both.
+        online = true;
+        expect(await run(), isTrue);
+        expect(dao.meals, hasLength(2));
+        expect(cards, hasLength(2));
+        expect(prefs.getString(backgroundWatermarkPrefsKey),
+            DateTime(2026, 12, 12, 11, 30).toUtc().toIso8601String());
+      });
+    }
+
     test('a rejected key burns nothing and holds the watermark: the photos '
         'are scanned again next run', () async {
       // The analyzer calls a 401 non-retryable; the automatic scan used to
@@ -3346,6 +3500,47 @@ void main() {
       expect(scheduler.policy, ExistingPeriodicWorkPolicy.update);
       expect(scheduler.frequency, backgroundScanFrequency);
       expect(scheduler.inputData, {'lookbackDays': 5});
+    });
+
+    // What the real WorkmanagerScheduler hands WorkManager (2026-12-12).
+    // CONNECTED keeps JobScheduler's hold on a network the app may not
+    // use: Data Saver or Background data off on mobile data, an always-on
+    // VPN that is down, none at all. NetworkType.notRequired would drop it
+    // (r2native-1 tried it, for the phones whose validation probe fails on
+    // every network: CONNECTED also asks for a VALIDATED network, see
+    // background.dart): every period would then fail each new photo's
+    // sends and pause through their retries, and a usable network would
+    // wait a period more. Which way to go there is the owner's call.
+    test('Android: the job WorkManager is handed waits for a network the '
+        'app may use', () async {
+      debugSchedulerOverride = null; // the real WorkmanagerScheduler
+      debugAppChannelOverride = AppChannel.github;
+      addTearDown(() => debugAppChannelOverride = null);
+      final before = WorkmanagerPlatform.instance;
+      final plugin = _RecordingWorkmanager();
+      WorkmanagerPlatform.instance = plugin;
+      addTearDown(() => WorkmanagerPlatform.instance = before);
+      final settings = await settingsWith(key: 'k', lookback: 5);
+      await syncBackgroundScan(settings);
+      expect(plugin.calls, [
+        'init',
+        'register:$photoBackfillUniqueName:$photoBackfillTaskName',
+      ]);
+      // UPDATE: an installed job takes a new spec at the next start.
+      expect(plugin.policy, ExistingPeriodicWorkPolicy.update);
+      final constraints = plugin.constraints;
+      expect(constraints?.networkType, NetworkType.connected,
+          reason: 'notRequired drops JobScheduler\'s blocked-network hold');
+      // Nothing else was asked for: battery, charging, idle and storage
+      // stay as they were (the plugin leaves an unset one off).
+      expect(
+          (
+            constraints?.requiresBatteryNotLow,
+            constraints?.requiresCharging,
+            constraints?.requiresDeviceIdle,
+            constraints?.requiresStorageNotLow,
+          ),
+          (null, null, null, null));
     });
 
     // Review 171, C8. Until the Play push the job also carried Android's

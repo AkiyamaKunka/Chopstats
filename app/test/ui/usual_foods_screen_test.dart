@@ -137,7 +137,10 @@ void main() {
           'AI.'),
       findsOneWidget,
     );
-    expect(find.byTooltip('More actions'), findsNWidgets(2));
+    // Each ⋯ is named for its meal.
+    expect(find.byTooltip('More actions for Chicken salad'), findsOneWidget);
+    expect(find.byTooltip('More actions for Oatmeal with blueberries'),
+        findsOneWidget);
     expect(find.byKey(const Key('usualHiddenRow')), findsNothing);
   });
 
@@ -230,7 +233,7 @@ void main() {
     Future<void> hideSalad() async {
       await tester.tap(find.descendant(
           of: row('Chicken salad'),
-          matching: find.byTooltip('More actions')));
+          matching: find.byTooltip('More actions for Chicken salad')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Hide from this list'));
       await tester.pumpAndSettle();
@@ -283,7 +286,8 @@ void main() {
     expect(find.byKey(const Key('usualLoggedSnack')), findsNothing);
 
     await tester.tap(find.descendant(
-        of: row('Chicken salad'), matching: find.byTooltip('More actions')));
+        of: row('Chicken salad'),
+        matching: find.byTooltip('More actions for Chicken salad')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Hide from this list'));
     await tester.pumpAndSettle();
@@ -343,7 +347,8 @@ void main() {
     Future<void> hideOatmeal() async {
       await tester.tap(find.descendant(
           of: row('Oatmeal with blueberries'),
-          matching: find.byTooltip('More actions')));
+          matching:
+              find.byTooltip('More actions for Oatmeal with blueberries')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Hide from this list'));
       await tester.pumpAndSettle();
@@ -461,4 +466,73 @@ void main() {
     expect(executor.handledTexts, isEmpty);
     expect(executor.describedTexts, isEmpty);
   });
+
+  // Every row's ⋯ was 'More actions' and every hidden meal's button 'Show
+  // again', so one reached by touch, or in a screen reader's list of
+  // buttons, did not say which meal it acts on (as Edit meal's Remove,
+  // C33). Show again keeps its drawn words first: Voice Control users say
+  // what they see.
+  for (final (locale, moreOats, moreSalad, showOats, showSalad, drawn) in [
+    (
+      const Locale('en'),
+      'More actions for Oatmeal with blueberries',
+      'More actions for Chicken salad',
+      'Show again: Oatmeal with blueberries',
+      'Show again: Chicken salad',
+      'Show again',
+    ),
+    (
+      const Locale('zh'),
+      '「Oatmeal with blueberries」的更多操作',
+      '「Chicken salad」的更多操作',
+      '重新显示「Oatmeal with blueberries」',
+      '重新显示「Chicken salad」',
+      '重新显示',
+    ),
+  ]) {
+    testWidgets('${locale.languageCode}: each ⋯ and each Show again says '
+        'which meal it acts on', (tester) async {
+      final semantics = tester.ensureSemantics();
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final usual = await makeUsualFoods(usualDao(), clock: clock);
+      Future<void> open() async {
+        await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: UsualFoodsScreen(key: UniqueKey(), usual: usual, now: clock),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      for (final (title, more) in [
+        ('Oatmeal with blueberries', moreOats),
+        ('Chicken salad', moreSalad),
+      ]) {
+        final button = find.descendant(
+            of: row(title), matching: find.byType(IconButton));
+        expect(tester.widget<IconButton>(button).tooltip, more);
+        expect(tester.getSemantics(button),
+            isSemantics(tooltip: more, isButton: true, hasTapAction: true));
+      }
+
+      // Both hidden: the sheet lists them, each with its own Show again.
+      final list = await usual.frequentMeals();
+      for (final m in [...list.around, ...list.more]) {
+        await usual.hide(m);
+      }
+      await open();
+      await tester.tap(find.byKey(const Key('usualHiddenRow')));
+      await tester.pumpAndSettle();
+      expect(find.text(drawn), findsNWidgets(2), reason: 'drawn as before');
+      for (final show in [showOats, showSalad]) {
+        expect(tester.getSemantics(find.bySemanticsLabel(show)),
+            isSemantics(label: show, isButton: true, hasTapAction: true));
+      }
+      semantics.dispose();
+    });
+  }
 }

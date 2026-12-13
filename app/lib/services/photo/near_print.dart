@@ -275,8 +275,10 @@ class LibraryNearLooks implements NearLooks {
       {this.readLimit = const Duration(seconds: 3),
       this.totalLimit = const Duration(seconds: 4),
       Future<List<double?>> Function((Uint8List, List<Uint8List?>) job)?
-          scorer})
-      : _scorer = scorer ?? ((job) => compute(nearCopyScores, job));
+          scorer,
+      Stopwatch Function()? stopwatch})
+      : _scorer = scorer ?? ((job) => compute(nearCopyScores, job)),
+        _stopwatch = stopwatch ?? Stopwatch.new;
 
   /// The library's thumbnail of an asset ([nearCopyThumbSize]); null when
   /// it is gone or cannot be read.
@@ -286,12 +288,20 @@ class LibraryNearLooks implements NearLooks {
   final Duration readLimit;
   final Duration totalLimit;
 
+  /// The clock [totalLimit] is measured on, a new one for each [compare]
+  /// (a test hands in one it moves itself).
+  final Stopwatch Function() _stopwatch;
+
   /// [read]'s picture, or null when it fails or takes longer than
-  /// [readLimit] or what is left of [totalLimit] ([clock]).
+  /// [readLimit] or what is left of [totalLimit] ([clock]). Less than a
+  /// millisecond left is none, and [read] is not called: a VM timer counts
+  /// whole milliseconds, so the timeout of the read before can fire up to
+  /// one before [totalLimit] is used up, and what it leaves must start no
+  /// other read (CI, 2026-12-12).
   Future<Uint8List?> _read(
       Future<Uint8List?> Function() read, Stopwatch clock) async {
     final left = totalLimit - clock.elapsed;
-    if (left <= Duration.zero) return null;
+    if (left < const Duration(milliseconds: 1)) return null;
     try {
       return await read()
           .then<Uint8List?>((t) => t)
@@ -306,7 +316,7 @@ class LibraryNearLooks implements NearLooks {
     final none = List<bool?>.filled(others.length, null);
     if (others.isEmpty) return none;
     try {
-      final clock = Stopwatch()..start();
+      final clock = _stopwatch()..start();
       final own = await _read(() => _thumbnail(assetId), clock);
       if (own == null) return none;
       // The meals' stored thumbnails first: read last, after library reads

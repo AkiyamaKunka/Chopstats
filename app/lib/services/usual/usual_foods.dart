@@ -344,13 +344,20 @@ class UsualFoods {
     return usualHiddenMeals(index, now: _clock(), choices: _choices.view());
   }
 
-  Future<void> hide(UsualMeal m) => _choices.hide(m.hideId);
+  /// Hide: stores the row's own hide id and the ones of the meal keys an
+  /// alias merged into it ([UsualMeal.hideIds]), so the row stays hidden
+  /// when the alias drops and its meals regroup under their own keys.
+  Future<void> hide(UsualMeal m) async {
+    for (final id in m.hideIds) {
+      await _choices.hide(id);
+    }
+  }
 
-  /// Show again: clears the row's own hide id and the ones of the meal
-  /// keys an alias merged into it ([UsualMeal.mergedHideIds]), so a meal
-  /// hidden before the alias is listed again.
+  /// Show again (and the hide's Undo): clears the same ids
+  /// ([UsualMeal.hideIds]), so a meal hidden before the alias is listed
+  /// again.
   Future<void> unhide(UsualMeal m) async {
-    for (final id in {m.hideId, ...m.mergedHideIds}) {
+    for (final id in m.hideIds) {
       await _choices.unhide(id);
     }
   }
