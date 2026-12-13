@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1064 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1066 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -344,7 +344,7 @@ When merging #22 after this PR:
   background-scan robustness lane, Today's photo-scan row, the iPhone
   background runs lane, the duplicate photos lane, the Edit meal
   linked numbers lane, the a11y lane, the a11y-2 lane, the h1212 flows
-  lane, the settings lane and the h1212 leftovers lane
+  lane, the settings lane, the h1212 latch lane and the h1212 leftovers lane
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -396,14 +396,17 @@ When merging #22 after this PR:
   the settings lane's 11 (`serverAddressInvalidField`, the line under
   the own server's address for one the field refuses; eight `connect*`
   lines, Connect Claude's failures in the app's language; and Test AI
-  provider's `diagFixServerAddress` and `diagServerKeyNotChecked`), the
-  h1212 leftovers lane's 10 (`outcomeLeftoverUpdated`,
+  provider's `diagFixServerAddress` and `diagServerKeyNotChecked`), the h1212 latch lane's 2
+  (`autoScanBadServerAddress` and `diagBgStopBadAddress`, an automatic
+  scan stopped by an own-server address no request can be built on,
+  said in Settings and in Recent background scans), the h1212
+  leftovers lane's 10 (`outcomeLeftoverUpdated`,
   `outcomeLeftoverUpdatedMsg`, `outcomeLeftoverRiseSummary`,
   `outcomeLeftoverSameSummary`, `leftoverResultLineRise`,
   `leftoverResultLineSame`, `leftoverUpdateTitle`, `leftoverUpdated`,
-  `mealCardLeftoverUpdatedTitle` and `outcomeUndoLeftoverUpdateDone`: a
-  later photo of a meal already cut that put calories back or changed
-  nothing, and its undo), none shared;
+  `mealCardLeftoverUpdatedTitle` and `outcomeUndoLeftoverUpdateDone`:
+  a later photo of a meal already cut that put calories back or
+  changed nothing, and its undo), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more, and

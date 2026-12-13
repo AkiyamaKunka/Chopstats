@@ -248,16 +248,19 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// connectServerAnswered, connectKeyRejected, connectCliMissing,
 /// connectExpired, connectCodeRejected, connectCertificateFailed,
 /// connectFailedReason), and Test AI provider's address fix and unchecked
-/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212
-/// leftovers lane's 10 (2026-12-12): a later photo of a meal already cut
-/// that put calories back or changed nothing, said by the add flow, the
-/// snackbar, a Logged meals card and the Leftovers screen
+/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 latch
+/// lane's 2 (2026-12-12): an automatic scan stopped by an own-server
+/// address no request can be built on, said in Settings and in Recent
+/// background scans (autoScanBadServerAddress, diagBgStopBadAddress); and
+/// the h1212 leftovers lane's 10 (2026-12-12): a later photo of a meal
+/// already cut that put calories back or changed nothing, said by the add
+/// flow, the snackbar, a Logged meals card and the Leftovers screen
 /// (outcomeLeftoverUpdated, outcomeLeftoverUpdatedMsg,
 /// outcomeLeftoverRiseSummary, outcomeLeftoverSameSummary,
 /// leftoverResultLineRise, leftoverResultLineSame, leftoverUpdateTitle,
 /// leftoverUpdated, mealCardLeftoverUpdatedTitle), and its undo
 /// (outcomeUndoLeftoverUpdateDone).
-const _keyCount = 1064;
+const _keyCount = 1066;
 
 Directory _appRoot() {
   var dir = Directory.current;
