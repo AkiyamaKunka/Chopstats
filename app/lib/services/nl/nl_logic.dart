@@ -6,17 +6,23 @@ const double _lbToKg = 0.45359237; // nutrition.py _LB_TO_KG
 // starting mid-token ("1e72" cannot have its exponent read as 72 kg); the
 // (?![a-z]) lookahead stops the unit matching mid-token ("kilometers" cannot
 // be read as kilograms; the regex is case-insensitive so A-Z is covered too).
+// A decimal comma is not read (the number is the model's), and (?<!\d,)
+// stops the digits after one being read on their own: "72,50 kg" was 50 kg
+// (r171 C20).
 final RegExp _weightUnitRe = RegExp(
-  r'(?<![\w.])(\d+(?:\.\d+)?)\s*(kgs?|kilograms?|kilos?|lbs?|pounds?)(?![a-z])',
+  r'(?<![\w.])(?<!\d,)(\d+(?:\.\d+)?)\s*(kgs?|kilograms?|kilos?|lbs?|pounds?)(?![a-z])',
   caseSensitive: false,
 );
 // Bare number guarded by an explicit weigh(ed/s/t) keyword, read as kg.
 // The (?<![a-z]) boundary keeps the 'weight' inside 'overweight'/
 // 'underweight' from matching — without it "overweight, ate 200 calories"
 // logged a 200 kg weigh-in (pressure-test find, 2026-08-03; nutrition.py
-// carries the same guard).
+// carries the same guard). (?![.,]?\d): the number read is a whole one,
+// with no decimal comma — "I weigh 72,5 kg" saved 72 kg, never the model's
+// 72.5 (r171 C20); a comma or full stop that ends a clause ("weighed 72,
+// ate …") still ends it.
 final RegExp _weightKeywordRe = RegExp(
-  r'(?<![a-z])weigh(?:ed|s|t)?\D{0,12}?(?<![\w.])(\d+(?:\.\d+)?)',
+  r'(?<![a-z])weigh(?:ed|s|t)?\D{0,12}?(?<![\w.])(\d+(?:\.\d+)?)(?![.,]?\d)',
   caseSensitive: false,
 );
 

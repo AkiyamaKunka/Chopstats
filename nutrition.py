@@ -425,8 +425,11 @@ def report_line(analysis_result, targets, mode) -> str:
 # scientific notation like "1e72" can't have its exponent read as 72 kg.
 # The (?![a-z]) lookahead stops the unit from matching mid-token, so the
 # "kilo" prefix of "kilometers"/"kilometres" can't be read as kilograms.
+# A decimal comma is not read (the number is the model's), and (?<!\d,)
+# stops the digits after one being read on their own: "72,50 kg" was 50 kg
+# (r171 C20).
 _WEIGHT_UNIT_RE = re.compile(
-    r"(?<![\w.])(\d+(?:\.\d+)?)\s*(kgs?|kilograms?|kilos?|lbs?|pounds?)(?![a-z])",
+    r"(?<![\w.])(?<!\d,)(\d+(?:\.\d+)?)\s*(kgs?|kilograms?|kilos?|lbs?|pounds?)(?![a-z])",
     re.IGNORECASE | re.ASCII,
 )
 # Bare number guarded by an explicit weigh(ed/s/t) keyword, interpreted as kg.
@@ -434,9 +437,12 @@ _WEIGHT_UNIT_RE = re.compile(
 # number after them is almost never a weigh-in. re.ASCII on both: Python \d
 # otherwise matches Unicode digits that float() parses but the Dart port's
 # ASCII \d rejects — same text logged a weigh-in on the server and nothing on
-# the phone (pressure-test finds, 2026-08-03).
+# the phone (pressure-test finds, 2026-08-03). (?![.,]?\d): the number read
+# is a whole one, with no decimal comma — "I weigh 72,5 kg" saved 72 kg,
+# never the model's 72.5 (r171 C20); a comma or full stop that ends a clause
+# ("weighed 72, ate ...") still ends it.
 _WEIGHT_KEYWORD_RE = re.compile(
-    r"(?<![a-z])weigh(?:ed|s|t)?\D{0,12}?(?<![\w.])(\d+(?:\.\d+)?)",
+    r"(?<![a-z])weigh(?:ed|s|t)?\D{0,12}?(?<![\w.])(\d+(?:\.\d+)?)(?![.,]?\d)",
     re.IGNORECASE | re.ASCII,
 )
 _LB_TO_KG = 0.45359237

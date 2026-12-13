@@ -883,6 +883,46 @@ void main() {
       expect(parseWeightKg('weight: 500 kg'), isNull); // out of 30..300
       expect(parseWeightKg(null), isNull);
     });
+
+    // The parser reads no decimal comma ('72,5 kg' is pinned unread in
+    // shared/vectors/weight.json): such a number is the model's. But the
+    // keyword path took the '72' of '72,5' and saved 72 kg, and the unit
+    // path read the digits after the comma ('72,50 kg' as 50 kg); the
+    // model's 72.5 was never used (r171 C20). nutrition.py is the same.
+    test('a weight with a decimal comma saves the model\'s number, never '
+        'a part of the typed one', () async {
+      for (final text in const [
+        'I weigh 72,5 kg',
+        'weighed 72,5 this morning',
+        'weight 72,5kg',
+        'my weight is 72,5',
+        'weight: 72,50 kg',
+      ]) {
+        dao.savedWeights.clear();
+        analyzer.next = {'intent': 'log_weight', 'weight_kg': 72.5, 'reply': 'ok'};
+        final replies = await exec.handleText(text);
+        expect(dao.savedWeights.single.$2, 72.5, reason: text);
+        expect(replies.single.text, contains('Logged 72.5 kg for'),
+            reason: text);
+      }
+    });
+
+    test('no number is read from either side of a decimal comma', () {
+      for (final text in const [
+        'I weigh 72,5 kg', // not 72
+        'weight: 72,9 kg', // not 72
+        'I weigh 160,5 lbs', // not 160 kg
+        '72,50 kg', // not 50
+        '80,75 kg', // not 75
+        '1,075 kg', // a thousands separator: not 75
+      ]) {
+        expect(parseWeightKg(text), isNull, reason: text);
+      }
+      // A comma that ends a clause still ends the number before it.
+      expect(parseWeightKg('weighed 72, ate 1,200 kcal'), 72.0);
+      expect(parseWeightKg('weighed 72,'), 72.0);
+      expect(parseWeightKg('ran 5,5 km, weighed 72.5kg'), 72.5);
+    });
   });
 
   group('log_activity (spec §4.8)', () {

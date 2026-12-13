@@ -133,6 +133,24 @@
       "expected": null
     },
     {
+      "id": "parse_weight_keyword_comma_decimal",
+      "fn": "parse_weight_kg",
+      "input": "I weigh 72,5 kg",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_comma_decimal_fraction",
+      "fn": "parse_weight_kg",
+      "input": "72,50 kg",
+      "expected": null
+    },
+    {
+      "id": "parse_weight_keyword_clause_comma",
+      "fn": "parse_weight_kg",
+      "input": "weighed 72, ate 1,200 kcal",
+      "expected": 72.0
+    },
+    {
       "id": "parse_weight_not_a_string",
       "fn": "parse_weight_kg",
       "input": 72.5,

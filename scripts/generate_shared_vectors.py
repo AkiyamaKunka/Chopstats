@@ -737,6 +737,12 @@ def build_weight():
     # Rejections.
     case("no_number", "I feel heavy today")
     case("comma_decimal", "72,5kg")
+    # A decimal comma is the model's to read, never a part of it ours: the
+    # keyword path read "72,5" as 72 and the unit path "72,50 kg" as 50
+    # (r171 C20). A comma that ends a clause still ends the number.
+    case("keyword_comma_decimal", "I weigh 72,5 kg")
+    case("comma_decimal_fraction", "72,50 kg")
+    case("keyword_clause_comma", "weighed 72, ate 1,200 kcal")
     case("not_a_string", 72.5)
     case("empty", "")
     case("absurd_high", "900kg")

@@ -670,6 +670,34 @@ def test_parse_weight_kg_scientific_notation_is_not_misread(text):
     assert parse_weight_kg(text) is None
 
 
+@pytest.mark.parametrize("text", [
+    # A decimal comma is not read ("72,5 kg" above): such a number is the
+    # model's. The keyword path took the "72" of "72,5" (72 kg saved, the
+    # model's 72.5 never used) and the unit path the digits after the
+    # comma ("72,50 kg" as 50 kg) (r171 C20). The Dart port is the same.
+    "I weigh 72,5 kg",
+    "weighed 72,5 this morning",
+    "weight 72,5kg",
+    "my weight is 72,5",
+    "weight: 72,9 kg",
+    "I weigh 160,5 lbs",
+    "72,50 kg",
+    "80,75 kg",
+    "1,075 kg",            # a thousands separator: not 75 kg
+])
+def test_parse_weight_kg_reads_no_number_on_either_side_of_a_decimal_comma(text):
+    assert parse_weight_kg(text) is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("weighed 72, ate 1,200 kcal", 72.0),  # a clause's comma ends the number
+    ("weighed 72,", 72.0),
+    ("ran 5,5 km, weighed 72.5kg", 72.5),
+])
+def test_parse_weight_kg_a_comma_after_the_number_still_ends_it(text, expected):
+    assert parse_weight_kg(text) == expected
+
+
 def test_parse_weight_kg_unit_number_beats_keyword_bare_number():
     # "weighed in at 159 lbs": the lb reading (72.1 kg) must win — the
     # bare-number keyword path would misread 159 as kg, which is in bounds.
