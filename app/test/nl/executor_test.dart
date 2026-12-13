@@ -60,6 +60,10 @@ class _WritesBeforeRead extends FakeDao {
   }
 }
 
+/// A weight as the reply prints it: '68', '74.8'.
+String _shownKg(double kg) =>
+    kg == kg.truncateToDouble() ? '${kg.toInt()}' : '$kg';
+
 void main() {
   late FakeDao dao;
   late FakeAnalyzer analyzer;
@@ -1450,6 +1454,70 @@ void main() {
       analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
       await exec.handleText('the suitcase weighs 45 lbs, I weigh 80 kg');
       expect(dao.savedWeights.single.$2, 80.0);
+    });
+  });
+
+  group('imperial (English UI): a bare weigh-in number is pounds', () {
+    // With Body in pounds, 'weighed 165 this morning' was saved as 165 kg
+    // (363.8 lb) over the model's 74.8: the text parse read a bare number
+    // as kg whatever the unit setting (hunt r4input2-1). Bounds are
+    // checked after converting; a number with its unit reads as written.
+    setUp(() => settings.setUnits('imperial'));
+
+    for (final (text, kg) in [
+      ('weighed 165 this morning', 74.8),
+      ('I weigh 180 today', 81.6),
+      ('weight 150', 68.0),
+      ('weighed 310', 140.6),
+      ('weighed 72.5 kg', 72.5),
+      ('weighed 159 lb today', 72.1),
+      ('weighed in at 159 lbs', 72.1),
+    ]) {
+      test('"$text" is saved as $kg kg', () async {
+        // No weight_kg from the model: the text alone decides.
+        analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+        final replies = await exec.handleText(text);
+        expect(dao.savedWeights.single.$2, kg);
+        // The reply stays in kg (documented: NL replies are metric).
+        expect(replies.single.text, contains('Logged ${_shownKg(kg)} kg for'));
+      });
+    }
+
+    test("a bare number past 300 kg once converted is the model's", () async {
+      expect(parseWeightKg('weighed 700', bareInPounds: true), isNull);
+      // 700 lb is 317.5 kg: no parse, and the model's bounded weight_kg
+      // decides; one past the bounds saves nothing.
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': 70.0};
+      await exec.handleText('weighed 700');
+      expect(dao.savedWeights.single.$2, 70.0);
+      dao.savedWeights.clear();
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': 317.5};
+      final replies = await exec.handleText('weighed 700');
+      expect(replies.single.text,
+          contains("couldn't read a valid body weight"));
+      expect(dao.savedWeights, isEmpty);
+    });
+
+    test("two different weights in pounds are still the model's", () async {
+      expect(
+          parseWeightKg('my weight goal is 150, I weigh 165 now',
+              bareInPounds: true),
+          isNull);
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': 74.8};
+      await exec.handleText('my weight goal is 150, I weigh 165 now');
+      expect(dao.savedWeights.single.$2, 74.8);
+    });
+
+    test('a metric user\'s bare number is still kg', () async {
+      await settings.setUnits('metric');
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+      await exec.handleText('weighed 165');
+      expect(dao.savedWeights.single.$2, 165.0);
+      // The parser's default reads kg: the shared vectors and nutrition.py
+      // (metric only) are unchanged.
+      expect(parseWeightKg('weighed 165 this morning'), 165.0);
+      expect(parseWeightKg('weighed 165 this morning', bareInPounds: true),
+          74.8);
     });
   });
 
