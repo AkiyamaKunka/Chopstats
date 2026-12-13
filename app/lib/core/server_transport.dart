@@ -91,12 +91,18 @@ bool serverAddressRefused(String url,
 /// port), or it carries a query (?…) or a fragment (#…). The app appends
 /// /api/… to the address as typed, so a query or a fragment swallows that
 /// path: every photo went to the server's root and came back a 404. The
-/// setup link refuses these (core/setup_link.dart), the address field does
-/// too, and nothing is sent to one saved before. A path is left alone: a
-/// server behind a path-prefixed proxy is reached that way. An address that
-/// is not https:// has its own rule ([serverAddressRefused]), and one that
-/// names no host yet ('https://', on the way to another address) is the
-/// upload key field's case ([serverKeyShownAt]).
+/// setup link refuses these (core/setup_link.dart), and the address field
+/// does too. To one saved before, ServerAnalyzer sends nothing (photos,
+/// text, the key check, Connect Claude, the sign-in state), the automatic
+/// scan does not run (AppSettings.autoAnalysisBadAddress), and Test AI
+/// provider stops at its first check; the restaurant lookups and the
+/// Garmin fetch still build their URLs on it, so they reach the same
+/// host's root and read its 404 (review of the settings lane: theirs to
+/// follow). A path is left alone: a server behind a path-prefixed proxy is
+/// reached that way. An address that is not https:// has its own rule
+/// ([serverAddressRefused]), and one that names no host yet ('https://', on
+/// the way to another address) is the upload key field's case
+/// ([serverKeyShownAt]).
 bool serverAddressUnusable(String url) {
   final t = url.trim();
   if (t.isEmpty) return false; // "no address" is said on its own
