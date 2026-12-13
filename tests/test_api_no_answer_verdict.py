@@ -337,6 +337,37 @@ def test_a_text_reply_that_is_junk_stays_terminal(client, server,
     _terminal(_text(client))
 
 
+# A run that ended (exit 0) and wrote no result: nothing at all, or a
+# line that is not the CLI's JSON. No model answered it, as with the
+# photo's "no-result-line" above; the text and GLM runs read their output
+# as one JSON value, and took both for an answer (review 2026-12-12).
+NO_RESULT = [(0, ""), (0, "this is not the CLI's JSON\n")]
+NO_RESULT_IDS = ["nothing", "not-json"]
+
+
+@pytest.mark.parametrize("backend", ["claude", "glm"])
+@pytest.mark.parametrize("outcome", NO_RESULT, ids=NO_RESULT_IDS)
+def test_a_text_run_that_wrote_no_result_comes_back_later(
+        client, server, monkeypatch, outcome, backend):
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch, outcome)
+    assert _later(_text(client, backend=backend)) == (
+        "the Claude CLI gave no result")
+    assert len(cli.runs) == 1
+
+
+@pytest.mark.parametrize("ask", [_photo, _leftover], ids=["photo", "leftover"])
+@pytest.mark.parametrize("outcome", NO_RESULT, ids=NO_RESULT_IDS)
+def test_a_glm_run_that_wrote_no_result_keeps_the_photo_for_later(
+        client, server, monkeypatch, outcome, ask):
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch, outcome)
+    assert _later(ask(client, backend="glm")) == (
+        "the Claude CLI gave no result")
+    assert len(cli.runs) == 1
+    assert claude_analyzer._ANSWER_MEMO == {}
+
+
 # ─── The vendor plans ────────────────────────────────────────────────
 
 def test_a_refused_glm_plan_key_keeps_the_photo_for_later(client, server,
@@ -425,3 +456,15 @@ def test_callers_that_do_not_opt_in_get_none_on_every_backend(
     assert claude_analyzer.analyze_text_prompt("fix meal 2",
                                                backend="doubao") is None
     assert len(cli.runs) == 4
+
+
+@pytest.mark.parametrize("outcome", NO_RESULT, ids=NO_RESULT_IDS)
+def test_callers_that_do_not_opt_in_get_none_for_a_run_with_no_result(
+        server, monkeypatch, outcome):
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch, *[outcome] * 3)
+    assert claude_analyzer.analyze_food_photo(JPEG, backend="glm") is None
+    assert claude_analyzer.analyze_leftover_photo(
+        JPEG, "the prompt", backend="glm") is None
+    assert claude_analyzer.analyze_text_prompt("fix meal 2") is None
+    assert len(cli.runs) == 3

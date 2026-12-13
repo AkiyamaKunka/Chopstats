@@ -1385,7 +1385,15 @@ def _attempt_glm_vision(
             if no_answer_raises:
                 _raise_unanswered(proc, "glm")
             return None
-        envelope = json.loads(proc.stdout)
+        try:
+            envelope = json.loads(proc.stdout)
+        except ValueError as e:
+            log.warning(f"Could not parse GLM CLI output: {e}")
+            if no_answer_raises:
+                # No result to read (nothing, or not the CLI's JSON): no
+                # model answered, as _attempt_stream's no result line.
+                _raise_unanswered(proc, "glm")
+            return None
         text = _result_text(envelope)
         if text is None:
             log.warning("GLM CLI returned an unusable result envelope.")
@@ -1810,9 +1818,13 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
                 _raise_unanswered(proc, backend)
             return None
         try:
-            envelope = json.loads(proc.stdout or "{}")
+            envelope = json.loads(proc.stdout or "")
         except ValueError:
             log.warning("Claude CLI text output was not JSON.")
+            if raise_on_busy:
+                # No result to read (nothing, or not the CLI's JSON): no
+                # model answered, as on the photo path (no result line).
+                _raise_unanswered(proc, backend)
             return None
         text = _result_text(envelope)
         if text is None:

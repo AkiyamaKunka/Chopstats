@@ -470,6 +470,10 @@ def _cannot_start(cmd, kwargs):
     raise OSError(errno.ENOMEM, "Cannot allocate memory")
 
 
+def _no_result(cmd, kwargs):
+    return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+
 # failure -> (how the CLI behaves, None for "busy"; the reply's "retry")
 _FAILURES = {
     "busy": (None, True),
@@ -479,6 +483,7 @@ _FAILURES = {
     "overloaded": (_api_refused(529, "API Error: 529 Overloaded"), "later"),
     "killed": (_killed, "later"),
     "cannot start": (_cannot_start, "later"),
+    "no result": (_no_result, "later"),
     "bad image": (_api_refused(400, "Could not process image"), False),
     "junk reply": (_junk, False),
     "empty reply": (_empty_object, False),

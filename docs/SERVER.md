@@ -432,10 +432,10 @@ Response contract worth knowing:
   credits), more retries would only spend the subscription for the same
   junk; `retry: "later"` — no model answered: the plan's usage window is
   closed, the run timed out, the plan's sign-in or key was refused, the
-  API failed or was overloaded, or the CLI could not start or was
-  killed. The phone keeps that photo and offers it again at its next
-  scan, and `reason` says what happened (for a refused Claude sign-in,
-  to connect Claude again).
+  API failed or was overloaded, or the CLI could not start, was killed
+  or ended with no result. The phone keeps that photo and offers it
+  again at its next scan, and `reason` says what happened (for a
+  refused Claude sign-in, to connect Claude again).
 - Before it answers "busy", the server makes the request wait for the
   CLI: up to `CLAUDE_API_BUSY_WAIT_SECONDS` (the default wait is 20 s),
   and at most 2 requests wait at a time, one more is answered at once.
