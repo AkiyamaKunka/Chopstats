@@ -229,6 +229,8 @@ def test_photo_rejects_an_oversize_profile(client, monkeypatch):
         json={"image_b64": b64.b64encode(b"x").decode(),
               "dietary_profile": "y" * 11})
     assert resp.status_code == 413
+    # The app tells this 413 from a too-large photo by its error code.
+    assert resp.get_json() == {"error": "profile_too_large"}
 
 
 def test_auth_check_is_a_pure_probe_and_never_stamps_the_watcher_heartbeat(
