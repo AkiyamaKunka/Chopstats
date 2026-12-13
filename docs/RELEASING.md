@@ -13,7 +13,7 @@ menu names as "as of this writing".
 |---|---|---|
 | [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On every PR and push to `main`, `loop/**`, `feat/**`, `fix/**` (docs-only changes skipped): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
 | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | On a `v*` tag or **Actions → Release → Run workflow**: signed IPA → TestFlight, signed AAB → Play internal track (Run workflow can pick the closed test's `alpha` track), arm64 APK → GitHub Release (tags only). Lanes whose secrets are missing are skipped with a warning naming them. | listed in [§ 3](#3-github-secrets-and-variables) |
-| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The existing server + Flutter test CI. Unchanged. | none |
+| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every push and PR. Its actions and its Flutter version are pinned like the two above. | none |
 | [`app/ios/ExportOptions.plist`](../app/ios/ExportOptions.plist) | Manual-signing export options naming a profile for **both** bundle ids. CI overwrites the team id and profile names with what it reads from the secrets. | |
 | [`app/android/app/build.gradle.kts`](../app/android/app/build.gradle.kts) | Signs the release build with the upload key when `app/android/key.properties` exists, otherwise with the debug key plus a warning. | |
 | [`app/android/whatsnew/`](../app/android/whatsnew/) | Play "What's new" text per locale, sent with every upload. | |
@@ -2393,12 +2393,12 @@ before the "Point the Release configuration…" step.
 
 **Flutter "version solving failed" on CI** — four places name the Flutter
 version: `flutter --version` on the Mac, `FLUTTER_VERSION` in
-`mobile-build.yml`, `FLUTTER_VERSION` in `release.yml`, and
-`python-tests.yml`. Keep the first three equal (the pin moved on the Mac but
-not in the workflows, or vice versa). `python-tests.yml` deliberately floats
-on channel `stable` with no pin: it is the early warning that the next
-stable breaks `flutter analyze` / `flutter test` before the pin is moved, so
-a failure there alone means "the newest stable", not a mismatch.
+`mobile-build.yml`, `FLUTTER_VERSION` in `release.yml`, and `flutter-version`
+in `python-tests.yml`. Keep all four equal (the pin moved on the Mac but not
+in the workflows, or vice versa). `python-tests.yml` no longer floats on
+`stable`: it has been pinned since 2026-11-11, after a new stable broke
+`flutter analyze` on every PR. So a failure in the Tests workflow alone means
+its pin differs from the other three, not "the newest stable".
 
 **Android: "app-release.aab is signed with the DEBUG key"** — the keystore
 step did not run (secrets missing) or `key.properties` was not written next
@@ -2475,7 +2475,7 @@ raw file instead of its base64 text. Re-create it with `base64 -i <file>`.
 | Every year (Apple emails 30 days ahead) | New Apple Distribution certificate → new `.p12` → regenerate both profiles → update the four `IOS_*` secrets. The expired certificate does not affect the published app. |
 | Every year | Apple Developer Program renewal (auto-renew is available). |
 | When GitHub rotates the macOS image | `XCODE_VERSION` in both workflows; pin a new one or float. |
-| When Flutter is upgraded on the Mac | `FLUTTER_VERSION` in `mobile-build.yml` and `release.yml`, in the same PR as the `pubspec.lock` change (`python-tests.yml` floats on `stable` and needs nothing). |
+| When Flutter is upgraded on the Mac | `FLUTTER_VERSION` in `mobile-build.yml` and `release.yml`, and `flutter-version` in `python-tests.yml`, all in the same PR as the `pubspec.lock` change (`tests/test_workflow_pins.py` fails while they differ). |
 | Never, unless compromised | The ASC API key, the Play service account key, the upload keystore (if lost: Play takes updates again after *Request upload key reset*, § 6.3; GitHub APKs can no longer update in place). |
 
 ---

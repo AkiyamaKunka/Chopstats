@@ -189,22 +189,16 @@ CREATE INDEX IF NOT EXISTS idx_near_copy_photos_copy_of
     ON near_copy_photos(chat_id, copy_of)''',
 ];
 
-/// The tables whose writes bump data_changes.records: the export tables
-/// (kExportTables, spelled out here because a const list cannot be built
-/// from another at this point).
-const List<String> _recordTables = [
-  'meals',
-  'photo_ingestions',
-  'body_weight',
-  'body_measurements',
-  'workouts',
-  'activities',
-  'fitness_profile',
-];
+/// The tables whose writes bump data_changes.records are exactly the
+/// export tables, so a table added to kExportTables gets its dc_ triggers
+/// with no second list to update (a top-level const may name one declared
+/// later).
+const List<String> _recordTables = kExportTables;
 
-/// 24 triggers: insert, update and delete on each record table bump
-/// `records`; on meal_thumbs they bump `thumbs`. IF NOT EXISTS, so the
-/// upgrade path re-runs them like every other statement here.
+/// Insert, update and delete triggers on each record table bump
+/// `records`; on meal_thumbs they bump `thumbs`: 24 today (7 export
+/// tables and meal_thumbs, 3 each). IF NOT EXISTS, so the upgrade path
+/// re-runs them like every other statement here.
 List<String> _changeTriggers() => [
       for (final (table, column) in [
         for (final t in _recordTables) (t, 'records'),
