@@ -9,6 +9,8 @@ import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/analyzer/model_reply.dart'
+    show photoOutcomeFromReply;
 import 'package:calorie_tracker/ui/background_glue.dart' show mealCardBody;
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
@@ -494,6 +496,30 @@ void main() {
     expect(out.kind, PhotoOutcomeKind.saved);
     expect(dao.meals, hasLength(2));
     expect(dao.meals.last.analysis['total_calories'], 520);
+  });
+
+  // A direct provider's reply is decoded on the phone, where a literal
+  // 1e999 reads as Infinity. The gate threw on it: the photo failed with
+  // 'Photo intake failed: Unsupported operation: …' and the reply's own
+  // meal was never logged.
+  test('an index no number can be falls through to a normal meal', () async {
+    dao.put(_meal(1, '01:34 PM', 965));
+    analyzer.nextPhotoOutcome = photoOutcomeFromReply(
+        '{"is_food": true, "leftover_of": 1e999, "confidence": 0.9, '
+        '"leftover_fraction": 0.4, "meal_description": "Fried rice", '
+        '"total_calories": 520, "food_items": [{"name": "Fried rice '
+        '(~300 g)", "estimated_calories": 520}]}',
+        Stopwatch());
+    expect(analyzer.nextPhotoOutcome.analysis!['leftover_of'],
+        double.infinity);
+    final out = await pipeline.process(photo());
+    expect(out.kind, PhotoOutcomeKind.saved);
+    expect(dao.meals, hasLength(2));
+    expect(dao.meals.first.analysis['total_calories'], 965,
+        reason: 'the original is untouched');
+    expect(dao.meals.last.analysis['meal_description'], 'Fried rice');
+    expect(out.message, 'Meal logged: Fried rice — ~520 kcal');
+    expect(dao.ledger['leftover-hash-1'], IngestionStatus.saved);
   });
 
   test('an empty day sends no candidates and a leftover_of reply cannot '
@@ -1176,6 +1202,8 @@ void main() {
       'confidence just under the line': _leftoverReply(confidence: 0.74),
       'an index outside the list': _leftoverReply(index: 7),
       'a 1-based index for the only meal': _leftoverReply(index: 1),
+      // A direct provider's literal 1e999 decodes to Infinity.
+      'an index no number can be': _leftoverReply(index: double.infinity),
       'a confidence given as text': {..._leftoverReply(), 'confidence': '0.9'},
       'fractions applyLeftover cannot use': {
         ..._leftoverReply(),

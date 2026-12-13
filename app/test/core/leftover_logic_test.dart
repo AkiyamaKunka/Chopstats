@@ -791,6 +791,25 @@ void main() {
           reason: 'a whole double names its meal');
     });
 
+    // A direct provider's reply is decoded on the phone, where a literal
+    // 1e999 reads as Infinity (the own server sends null instead). The
+    // gate turned it into an int and threw, failing the whole photo.
+    test('an index no number can be is refused, never thrown', () {
+      expect((jsonDecode('{"leftover_of": 1e999}') as Map)['leftover_of'],
+          double.infinity);
+      for (final idx in [
+        double.infinity,
+        double.negativeInfinity,
+        double.nan,
+      ]) {
+        expect(
+            autoLeftoverIndex({...reply(0.9), 'leftover_of': idx},
+                candidateCount: 2),
+            isNull,
+            reason: 'leftover_of $idx');
+      }
+    });
+
     test('item fractions with no leftover_fraction are enough', () {
       final itemsOnly = reply(0.9)
         ..remove('leftover_fraction')
