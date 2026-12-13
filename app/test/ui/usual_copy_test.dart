@@ -226,7 +226,7 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// called, by the item's name or, with no name yet, by its place
 /// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
 /// editorItemHideMacrosNth).
-const _keyCount = 1038;
+const _keyCount = 1039;
 
 Directory _appRoot() {
   var dir = Directory.current;

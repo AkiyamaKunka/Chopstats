@@ -681,6 +681,18 @@ void main() {
     expect(dao.byId(id).analysis['total_calories'], 650);
   });
 
+  test('a fix refused because the meal was deleted meanwhile is Chinese',
+      () async {
+    final id = dao.seed('面条', 800);
+    final snapshot = await dao.recentMeals(); // the prompt's view
+    await dao.deleteMeal(id);
+    final replies = await exec.executeParsed(
+        [{'intent': 'correction', 'meal_index': 0, 'analysis': roastDuckAnalysis}],
+        '那碗面其实是烧鸭饭', snapshot);
+    expect(replies.single.applied, isFalse);
+    expect(replies.single.text, '❌ 处理修正期间那顿餐被删除了，所以没有做任何改动。');
+  });
+
   test('weight and activity replies are Chinese with 公斤 / 步 / 公里', () async {
     final weight = await exec.executeParsed(
         [{'intent': 'log_weight', 'weight_kg': 72.5}], '记一下体重', const []);

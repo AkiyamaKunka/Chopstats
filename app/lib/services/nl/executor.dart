@@ -376,10 +376,14 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
 
     final replies = <NlReply>[];
+    // What this reply's own corrections wrote, by meal id: a second
+    // correction of the same meal builds on the first (see _correction).
+    final ownWrites = <int, Map<String, dynamic>>{};
     var failures = 0;
     for (final action in actions) {
       try {
-        replies.add(await _dispatch(action, userText, snapshot, sentAt));
+        replies.add(
+            await _dispatch(action, userText, snapshot, sentAt, ownWrites));
       } catch (_) {
         // One malformed action must not abort its siblings (spec §4.9).
         failures++;
@@ -396,13 +400,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     return replies;
   }
 
-  Future<NlReply> _dispatch(
-      Map action, String text, List<Meal> meals, DateTime sentAt) {
+  Future<NlReply> _dispatch(Map action, String text, List<Meal> meals,
+      DateTime sentAt, Map<int, Map<String, dynamic>> ownWrites) {
     // Non-string / unknown intents fall back to chat (spec §4.2); switching
     // on the dynamic value cannot throw for list/map-typed intents.
     switch (action['intent']) {
       case 'correction':
-        return _correction(text, meals, action);
+        return _correction(text, meals, action, ownWrites);
       case 'delete':
         return _delete(text, meals, action);
       case 'new_meal':
@@ -416,8 +420,11 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
   }
 
-  /// _nl_correction (spec §4.4, telegram_bot.py:3974-4032).
-  Future<NlReply> _correction(String text, List<Meal> meals, Map action) async {
+  /// _nl_correction (spec §4.4, telegram_bot.py:3974-4032). [ownWrites]
+  /// holds what this reply's earlier corrections wrote, by meal id; a
+  /// landed write is added to it.
+  Future<NlReply> _correction(String text, List<Meal> meals, Map action,
+      Map<int, Map<String, dynamic>> ownWrites) async {
     final mealIndex =
         coerceMealIndex(action.containsKey('meal_index') ? action['meal_index'] : 0);
     final dynamic newAnalysis =
@@ -466,10 +473,15 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // corrected), or a delete, means the model's numbers were built from a
     // meal that is no longer there: the fix is not applied, as every other
     // analysis writer refuses a meal that changed under it (hunt
-    // r2nlchat-4; meal_in_use.dart).
+    // r2nlchat-4; meal_in_use.dart). A meal deleted meanwhile says so:
+    // 'send the fix again' would now fix another day's meal of that name.
+    // When this reply's own earlier action corrected the meal ('那碗面是
+    // 牛肉面，而且只有600千卡': two corrections of one meal), the row is
+    // what that action wrote, and this one builds on it.
     final snap = await dao.mealSnapshot(target.id);
-    if (snap == null ||
-        (snap.corrected && !_sameAnalysis(snap.meal.analysis, old))) {
+    if (snap == null) return NlReply(_l.nlCorrectionMealDeleted);
+    if (snap.corrected &&
+        !_sameAnalysis(snap.meal.analysis, ownWrites[target.id] ?? old)) {
       return NlReply(_l.nlCorrectionMealChanged);
     }
     final current = snap.meal.analysis;
@@ -550,8 +562,11 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // The DAO sets corrected=1 (spec §2.4).
     if (!await dao.updateMealAnalysisIfUnchanged(target.id,
         expectedRaw: snap.rawAnalysis, analysis: sanitized)) {
-      return NlReply(_l.nlCorrectionMealChanged);
+      return NlReply(await dao.mealSnapshot(target.id) == null
+          ? _l.nlCorrectionMealDeleted
+          : _l.nlCorrectionMealChanged);
     }
+    ownWrites[target.id] = sanitized;
 
     final lines = <String>[
       _l.nlCorrectedMeal(mealIndex + 1),

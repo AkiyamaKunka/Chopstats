@@ -3863,4 +3863,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get nlCorrectionMealChanged => '❌ 处理修正期间那顿餐被改动了，所以没有应用这次修正。请再发一次。';
+
+  @override
+  String get nlCorrectionMealDeleted => '❌ 处理修正期间那顿餐被删除了，所以没有做任何改动。';
 }

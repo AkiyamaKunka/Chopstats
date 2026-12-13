@@ -128,7 +128,37 @@ void main() {
     final reply = await fixWhile(() => dao.deleteMeal(id));
     expect(reply.applied, isFalse);
     expect(reply.text, isNot(contains('Corrected')));
+    expect(reply.text, contains('That meal was deleted'));
     expect(await dao.mealSnapshot(id), isNull);
+  });
+
+  test('two corrections of one meal in one reply both land', () async {
+    // '那碗面是牛肉面，而且只有600千卡': the second builds on what the
+    // first wrote, as read back from the analysis column (a fraction, and
+    // a number JSON cannot carry, which is stored as 0, included).
+    final id = await saveNoodles();
+    final first = {
+      ...beefNoodles,
+      'analysis': {
+        ...beefNoodles['analysis'] as Map,
+        'total_calories': 600.5,
+        'food_items': [
+          {'name': '牛肉面', 'estimated_calories': 600.5, 'protein_g': 1e999},
+        ],
+      },
+    };
+    final model = FakeAnalyzer()
+      ..next = {
+        'intent': 'multi',
+        'actions': [first, beefNoodles],
+      };
+    final exec = createExecutor(dao, model, await testSettings());
+    final replies = await exec.handleText('那碗面是牛肉面，而且只有600千卡');
+    expect(replies.map((r) => r.applied), [isTrue, isTrue],
+        reason: replies.map((r) => r.text).join('\n'));
+    final snap = (await dao.mealSnapshot(id))!;
+    expect(snap.meal.analysis['meal_description'], '牛肉面');
+    expect(snap.meal.analysis['total_calories'], 800);
   });
 
   test('with nothing changed meanwhile the fix lands', () async {

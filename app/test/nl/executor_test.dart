@@ -45,6 +45,21 @@ class _AnswersAfter extends FakeAnalyzer {
   }
 }
 
+/// A store where [write] lands just before the [at]th read of a meal's
+/// row: a writer that gets in between two actions of one reply.
+class _WritesBeforeRead extends FakeDao {
+  _WritesBeforeRead(this.at, this.write);
+  final int at;
+  final Future<void> Function() write;
+  int reads = 0;
+
+  @override
+  Future<MealSnapshot?> mealSnapshot(int mealId) async {
+    if (++reads == at) await write();
+    return super.mealSnapshot(mealId);
+  }
+}
+
 void main() {
   late FakeDao dao;
   late FakeAnalyzer analyzer;
@@ -875,6 +890,8 @@ void main() {
     group('a meal changed while the request was out', () {
       const changed = '❌ That meal changed while I was working on your fix, '
           'so I left it as it is. Please send the fix again.';
+      const deleted = '❌ That meal was deleted while I was working on your '
+          'fix, so nothing was changed.';
       Map<String, dynamic> noodles(num kcal) => {
             'is_food': true,
             'meal_description': '面条',
@@ -941,12 +958,80 @@ void main() {
         expect(dao.byId(id).analysis['total_calories'], 650);
       });
 
-      test('a meal deleted meanwhile is not called corrected', () async {
+      test('a meal deleted meanwhile is not called corrected, and the '
+          'reply says it was deleted', () async {
         final reply = await fixWhile(() => dao.deleteMeal(id));
         expect(reply.applied, isFalse);
-        expect(reply.text, changed);
+        // Not 'send the fix again': the meal it was for is gone, and the
+        // same words would now fix another day's 面条.
+        expect(reply.text, deleted);
         expect(dao.meals, isEmpty);
         expect(dao.updates, isEmpty);
+      });
+
+      test('a meal deleted between its read and its write says so too',
+          () async {
+        dao.beforeCompareAndSet = (mealId) => dao.deleteMeal(mealId);
+        final reply = await fixWhile(() async {});
+        expect(reply.applied, isFalse);
+        expect(reply.text, deleted);
+        expect(dao.meals, isEmpty);
+      });
+
+      // '那碗面是牛肉面，而且只有600千卡': one reply, two corrections of one
+      // meal in the order the user said them. Only this reply changed the
+      // meal between them, so the second builds on the first.
+      Map<String, dynamic> beef(num kcal) => {
+            'intent': 'correction',
+            'meal_index': 0,
+            'analysis': {
+              'is_food': true,
+              'meal_description': '牛肉面',
+              'total_calories': kcal,
+              'food_items': [
+                {'name': '牛肉面', 'estimated_calories': kcal},
+              ],
+            },
+          };
+      final twoFixes = {
+        'intent': 'multi',
+        'actions': [beef(800), beef(600)],
+      };
+
+      test('two corrections of one meal in one reply both land', () async {
+        analyzer.next = twoFixes;
+        final replies = await exec.handleText('那碗面是牛肉面，而且只有600千卡');
+        expect(replies, hasLength(2));
+        for (final r in replies) {
+          expect(r.applied, isTrue, reason: r.text);
+        }
+        // Each line measures from the meal the prompt showed, as before
+        // compare-and-set (and as telegram_bot.py does).
+        expect(replies[0].text, contains('面条 → 牛肉面\n🔥 800 kcal → 800 kcal (0)'));
+        expect(replies[1].text, contains('面条 → 牛肉面\n🔥 800 kcal → 600 kcal (-200)'));
+        final stored = dao.byId(id).analysis;
+        expect(stored['meal_description'], '牛肉面');
+        expect(stored['total_calories'], 600);
+        expect(dao.updates, hasLength(2));
+      });
+
+      test('a write that lands between them still stops the second',
+          () async {
+        // An Edit meal save lands just before the second action reads the
+        // row (the first action's read is read 1).
+        late final _WritesBeforeRead store;
+        late final int seeded;
+        store = _WritesBeforeRead(
+            2, () => store.updateMealAnalysis(seeded, noodles(650)));
+        seeded = store.seed('面条', 800, analysis: noodles(800));
+        analyzer.next = twoFixes;
+        final replies = await createExecutor(store, analyzer, settings)
+            .handleText('那碗面是牛肉面，而且只有600千卡');
+        expect(replies, hasLength(2));
+        expect(replies[0].applied, isTrue, reason: replies[0].text);
+        expect(replies[1].applied, isFalse);
+        expect(replies[1].text, changed);
+        expect(store.byId(seeded).analysis['total_calories'], 650);
       });
 
       test('a write between its read of the row and its write stays',
