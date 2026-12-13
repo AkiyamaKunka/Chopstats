@@ -280,8 +280,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// leftoverUpdated, mealCardLeftoverUpdatedTitle), and its undo
 /// (outcomeUndoLeftoverUpdateDone); and the h3 keysafe lane's 2
 /// (2026-12-13): Test AI provider on a saved key no request can carry, and
-/// where to copy it again (diagKeyUnsendable, diagFixRecopyKeyFrom).
-const _keyCount = 1085;
+/// where to copy it again (diagKeyUnsendable, diagFixRecopyKeyFrom); and
+/// the h3 l10n lane's 2 (2026-12-13): a photo whose intake failed on the
+/// phone, said as a fixed sentence and as the why in the lines that ask for
+/// the photo again, never the exception's text (errPhotoNotSaved,
+/// reasonPhotoNotSaved).
+const _keyCount = 1087;
 
 Directory _appRoot() {
   var dir = Directory.current;

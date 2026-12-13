@@ -1516,9 +1516,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addPhotoUnreadable => '无法读取这张照片（太大或已被删除）。';
 
   @override
-  String addPhotosLoadFailed(String error) {
-    return '无法加载照片：$error';
-  }
+  String get addPhotosLoadFailed => '无法加载照片。';
 
   @override
   String photoCellLabel(int n, int total, String when) {
@@ -4042,4 +4040,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String diagFixRecopyKeyFrom(String site) {
     return '从 $site 重新复制 Key，粘贴到设置里，然后重新测试。';
   }
+
+  @override
+  String get errPhotoNotSaved => '筷拍没能把这张照片的记录保存到手机上。';
+
+  @override
+  String get reasonPhotoNotSaved => '无法保存到手机上';
 }

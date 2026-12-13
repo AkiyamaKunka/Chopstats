@@ -530,7 +530,9 @@ Map<String, dynamic> recentMealCompact(
 int? autoLeftoverIndex(Map<String, dynamic> analysis,
     {required int candidateCount}) {
   final raw = analysis['leftover_of'];
-  if (raw is! num || raw is bool) return null;
+  // A direct provider's reply is decoded on the phone, where a literal
+  // 1e999 reads as Infinity, and toInt() throws on it (and on NaN).
+  if (raw is! num || raw is bool || !raw.isFinite) return null;
   final idx = raw.toInt();
   if (idx < 0 || idx >= candidateCount || idx != raw) return null;
   final conf = analysis['confidence'];

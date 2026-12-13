@@ -485,20 +485,43 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       await _upsertLedger(_db, hash, status, mealId: mealId);
       return;
     }
-    // One conditional UPDATE: the check and the write cannot be split.
-    final updated = await _db.update(
-      'photo_ingestions',
-      {
-        'status': status.name,
-        'meal_id': mealId,
-        'last_seen_at': _clock().toIso8601String(),
-      },
-      where: _heldWhere,
-      whereArgs: [localChatId, hash, IngestionStatus.processing.name,
-          ownerStamp],
-    );
+    final updated =
+        await _settleHeld(_db, hash, status, ownerStamp, mealId: mealId);
     if (updated == 0) throw const ReservationLost();
   }
+
+  /// Settles the 'processing' row [stamp] still holds as [status], in ONE
+  /// conditional UPDATE (the check and the write cannot be split); the rows
+  /// written, 0 when the reservation is lost. A 'skipped' or 'failed'
+  /// verdict yields to a meal of the photo that is here by now: an import
+  /// that landed while the photo was analyzed brought the other phone's
+  /// meal, and the meal outranks the verdict, as importJson's repair and
+  /// the meals-table backstop of reservePhotoHash read it. Without this the
+  /// row stayed (failed or skipped, no meal) beside the meal on Today until
+  /// some later import (h1213 r3db-1 review).
+  Future<int> _settleHeld(DatabaseExecutor executor, String hash,
+      IngestionStatus status, String stamp, {int? mealId, DateTime? at}) {
+    final held = [localChatId, hash, IngestionStatus.processing.name, stamp];
+    final now = (at ?? _clock()).toIso8601String();
+    if (status != IngestionStatus.skipped && status != IngestionStatus.failed) {
+      return executor.update('photo_ingestions',
+          {'status': status.name, 'meal_id': mealId, 'last_seen_at': now},
+          where: _heldWhere, whereArgs: held);
+    }
+    return executor.rawUpdate(
+        'UPDATE photo_ingestions SET '
+        'status = CASE WHEN EXISTS ($_mealOfRow) THEN ? ELSE ? END, '
+        'meal_id = IFNULL(($_mealOfRow ORDER BY m.id LIMIT 1), ?), '
+        'last_seen_at = ? '
+        'WHERE $_heldWhere',
+        [IngestionStatus.saved.name, status.name, mealId, now, ...held]);
+  }
+
+  /// The meals of the photo_ingestions row being updated (same chat_id
+  /// and image_hash), for a correlated subquery.
+  static const String _mealOfRow = 'SELECT m.id FROM meals m '
+      'WHERE m.chat_id = photo_ingestions.chat_id '
+      'AND m.image_hash = photo_ingestions.image_hash';
 
   @override
   Future<bool> applyLeftoverVerdict(
@@ -869,25 +892,14 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       if (copy) {
         // Settled like any verdict, in this transaction: 'skipped', so no
         // engine checks the photo again; a deliberate add still reclaims
-        // it (Log as a separate meal).
+        // it (Log as a separate meal). A meal of the photo that an import
+        // brought meanwhile outranks it ([_settleHeld]).
         if (stamp == null) {
           await _upsertLedger(txn, hash, IngestionStatus.skipped);
         } else {
-          final updated = await txn.update(
-            'photo_ingestions',
-            {
-              'status': IngestionStatus.skipped.name,
-              'meal_id': null,
-              'last_seen_at': now.toIso8601String(),
-            },
-            where: _heldWhere,
-            whereArgs: [
-              localChatId,
-              hash,
-              IngestionStatus.processing.name,
-              stamp
-            ],
-          );
+          final updated =
+              await _settleHeld(txn, hash, IngestionStatus.skipped, stamp,
+                  at: now);
           if (updated == 0) throw const ReservationLost();
         }
       }
@@ -1210,6 +1222,11 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
     var thumbsMatched = 0;
 
     await _db.transaction((txn) async {
+      // The edited-meal check of [_importRowExists], read once (h1213
+      // r3db-2); kept current as this import adds photoless meals.
+      final photoless = (tables['meals']?.isNotEmpty ?? false)
+          ? await _photolessStamps(txn)
+          : <(int, String), bool>{};
       for (final table in kExportTables) {
         final rows = tables[table];
         if (rows == null) continue;
@@ -1238,7 +1255,7 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
               s++;
               continue;
             }
-            if (await _importRowExists(txn, table, row)) {
+            if (await _importRowExists(txn, table, row, photoless)) {
               s++;
               continue;
             }
@@ -1260,6 +1277,10 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
                 conflictAlgorithm: ConflictAlgorithm.ignore);
             if (rowId > 0) {
               a++;
+              final hash = row['image_hash'];
+              if (table == 'meals' && (hash == null || hash == '')) {
+                await _notePhotoless(txn, rowId, row, photoless);
+              }
             } else {
               s++;
             }
@@ -1292,6 +1313,34 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           'WHERE status = ? AND meal_id IS NULL '
           "AND IFNULL(image_hash, '') != ''",
           [IngestionStatus.saved.name]);
+      // A photo this phone judged 'skipped' or 'failed' while the file's
+      // phone logged it: the merge kept that meal, and the file's own
+      // 'saved' row was skipped by identity (our row exists), so the old
+      // verdict stayed beside the meal and Photo Coverage listed a photo
+      // on Today as not food or failed (h1213 r3db-1). The meal outranks
+      // the earlier verdict, as the meals-table backstop of
+      // reservePhotoHash already reads it. This runs at every import (a
+      // pictures-only file too) over EVERY such row with no meal link
+      // whose photo has a meal here, not only meals this file brought: a
+      // row an older build left so is repaired too. A verdict that lands
+      // after the import yields at its own write ([_settleHeld]).
+      // 'processing' and 'deleted' rows are never touched.
+      await txn.rawUpdate(
+          'UPDATE photo_ingestions SET status = ?, meal_id = ('
+          'SELECT m.id FROM meals m '
+          'WHERE m.chat_id = photo_ingestions.chat_id '
+          'AND m.image_hash = photo_ingestions.image_hash '
+          'ORDER BY m.id LIMIT 1) '
+          'WHERE status IN (?, ?) AND meal_id IS NULL '
+          "AND IFNULL(image_hash, '') != '' "
+          'AND EXISTS (SELECT 1 FROM meals m '
+          'WHERE m.chat_id = photo_ingestions.chat_id '
+          'AND m.image_hash = photo_ingestions.image_hash)',
+          [
+            IngestionStatus.saved.name,
+            IngestionStatus.skipped.name,
+            IngestionStatus.failed.name,
+          ]);
       // Pictures (1.7.0: iCloud Backup files and full exports), after the
       // meals so a file's own meals are here to match. Each goes onto the
       // LOCAL meal of the same photo (chat_id + image_hash) and never
@@ -1459,10 +1508,70 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
     ];
   }
 
+  /// The photoless meals here, by (chat_id, timestamp) → whether one of
+  /// them is corrected: what [_importRowExists]'s edited-meal check asks,
+  /// read in one pass. No index has timestamp, so asking per file row
+  /// walked every meal of the user for each typed meal of the file, and a
+  /// restore or Combine grew with the square of the history inside the one
+  /// transaction every other read waits for (h1213 r3db-2). Only keys that
+  /// `chat_id = ? AND timestamp = ?` can match for an int and a text
+  /// argument are kept: an integer chat_id and a text timestamp.
+  static Future<Map<(int, String), bool>> _photolessStamps(
+      DatabaseExecutor txn) async {
+    final stamps = <(int, String), bool>{};
+    _addPhotoless(
+        stamps,
+        await txn.rawQuery(
+            'SELECT chat_id, timestamp, MAX(corrected = 1) AS c FROM meals '
+            "WHERE IFNULL(image_hash, '') = '' GROUP BY chat_id, timestamp"));
+    return stamps;
+  }
+
+  /// Adds the photoless meal [id] this import just inserted from [row] to
+  /// [stamps], so a later row of the same file sees it as the per-row
+  /// query did: from [row] itself in the usual shape (an int and a text
+  /// are stored as they are), else read back as stored.
+  static Future<void> _notePhotoless(DatabaseExecutor txn, int id,
+      Map<String, Object?> row, Map<(int, String), bool> stamps) async {
+    final chat = row['chat_id'], stamp = row['timestamp'];
+    if (chat is int && stamp is String && _noSurrogates(stamp)) {
+      final key = (chat, stamp);
+      stamps[key] = (stamps[key] ?? false) || row['corrected'] == 1;
+      return;
+    }
+    _addPhotoless(
+        stamps,
+        await txn.rawQuery(
+            'SELECT chat_id, timestamp, corrected = 1 AS c FROM meals '
+            "WHERE id = ? AND IFNULL(image_hash, '') = ''",
+            [id]));
+  }
+
+  static void _addPhotoless(
+      Map<(int, String), bool> stamps, List<Map<String, Object?>> rows) {
+    for (final r in rows) {
+      final chat = r['chat_id'], stamp = r['timestamp'];
+      if (chat is! int || stamp is! String) continue;
+      final key = (chat, stamp);
+      stamps[key] = (stamps[key] ?? false) || r['c'] == 1;
+    }
+  }
+
+  /// Whether [text] holds no UTF-16 surrogate: Dart's == on it is then
+  /// SQLite's BINARY compare of the stored UTF-8 (a lone surrogate is
+  /// replaced when it is stored, so only SQLite can compare it).
+  static bool _noSurrogates(String text) {
+    for (final unit in text.codeUnits) {
+      if (unit >= 0xD800 && unit <= 0xDFFF) return false;
+    }
+    return true;
+  }
+
   /// Whether [row] is already here: an edited photoless meal first, then
-  /// the table's identity ([_importIdentity]).
-  Future<bool> _importRowExists(
-      DatabaseExecutor txn, String table, Map<String, Object?> row) async {
+  /// the table's identity ([_importIdentity]). [photoless] is
+  /// [_photolessStamps], kept current by the import.
+  Future<bool> _importRowExists(DatabaseExecutor txn, String table,
+      Map<String, Object?> row, Map<(int, String), bool> photoless) async {
     // A photoless meal that was EDITED after export no longer matches its
     // exported analysis text, so the analysis-based identity below missed
     // it and an old backup re-imported the stale copy as a second meal
@@ -1481,14 +1590,26 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
       // Export rows carry corrected as 0/1; tolerate a bool just in case.
       final incomingCorrected =
           (row['corrected'] == 1 || row['corrected'] == true) ? 1 : 0;
-      final edited = await txn.query('meals',
-          columns: const ['id'],
-          where: 'chat_id = ? AND timestamp = ? AND '
-              'IFNULL(image_hash, \'\') = \'\' AND '
-              '(corrected = 1 OR ? = 1)',
-          whereArgs: [row['chat_id'], row['timestamp'], incomingCorrected],
-          limit: 1);
-      if (edited.isNotEmpty) return true;
+      final chat = row['chat_id'], stamp = row['timestamp'];
+      if (chat is int && stamp is String && _noSurrogates(stamp)) {
+        // The usual shape: answered from the one read (h1213 r3db-2). An
+        // incoming edit matches any photoless meal at the stamp; an
+        // unedited copy needs an edited one.
+        final anyCorrected = photoless[(chat, stamp)];
+        if (anyCorrected != null && (incomingCorrected == 1 || anyCorrected)) {
+          return true;
+        }
+      } else {
+        // Any other shape keeps SQLite's own comparison rules.
+        final edited = await txn.query('meals',
+            columns: const ['id'],
+            where: 'chat_id = ? AND timestamp = ? AND '
+                'IFNULL(image_hash, \'\') = \'\' AND '
+                '(corrected = 1 OR ? = 1)',
+            whereArgs: [chat, stamp, incomingCorrected],
+            limit: 1);
+        if (edited.isNotEmpty) return true;
+      }
     }
     final (where, args) = _importIdentity(table, row);
     final hit = await txn.query(table,

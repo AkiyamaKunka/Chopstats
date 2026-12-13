@@ -1,0 +1,234 @@
+// A photo whose meal could not be written (round 3, r3l10n-1).
+//
+// PhotoPipeline's outer catch used to return the exception's own text as
+// the outcome ('Photo intake failed: $e', AnalysisErrorKind.unknown), and
+// outcome_text.dart prints an unknown failure's raw message. sqflite's
+// DatabaseException carries the statement and the row's values, so the
+// Chinese add-flow dialog read 'Photo intake failed: DatabaseException(…)
+// sql 'INSERT INTO meals …' args [… {"meal_description":"牛肉面"}]' under
+// 分析失败, and the share / backed-out pick snackbars and Photo Coverage's
+// stop line quoted it too. They now say a fixed sentence in the app
+// language (intakeFailedReason): errPhotoNotSaved, and reasonPhotoNotSaved
+// inside the lines that ask for the photo again.
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/photo/photo_hash.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart';
+import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/screens/add_flow.dart';
+
+import '../support/app_theme_harness.dart';
+import 'fakes.dart';
+
+/// What sqflite throws when the phone's storage is full, as a stand-in:
+/// sqflite_common's SqfliteDatabaseException.toString() appends the
+/// statement and its arguments, and MealsDaoImpl inserts the whole
+/// analysis JSON.
+class _DiskFull implements Exception {
+  @override
+  String toString() =>
+      "DatabaseException(database or disk is full (code 13 SQLITE_FULL)) "
+      "sql 'INSERT INTO meals (chat_id, date, time, analysis) VALUES "
+      "(?, ?, ?, ?)' args [0, 2026-12-13, 12:30 PM, "
+      "{\"meal_description\":\"牛肉面\"}]";
+}
+
+/// The meal's write fails AFTER the analysis, under the reservation.
+class _SaveFailsDao extends FakeDao {
+  @override
+  Future<int> saveMeal(Meal meal,
+          {IngestionStatus? markStatus, String? ownerStamp}) =>
+      Future.error(_DiskFull());
+}
+
+/// The reservation itself fails: nothing is held, so the photo is released
+/// (retryable) and asked for again.
+class _ReserveFailsDao extends FakeDao {
+  @override
+  Future<PhotoReservationResult> reservePhotoHash(String imageHash,
+          {required String source,
+          bool reclaimDeliberate = false,
+          String assetId = '',
+          DateTime? capturedAt}) =>
+      Future.error(_DiskFull());
+}
+
+/// The deliberate path's duplicate check fails, before any reservation.
+class _DuplicateCheckFailsDao extends FakeDao {
+  @override
+  Future<bool> isDuplicatePhoto(String imageHash) => Future.error(_DiskFull());
+}
+
+FakeAnalyzer _ramen() => FakeAnalyzer()
+  ..nextPhotoOutcome = const AnalysisOutcome(analysis: {
+    'is_food': true,
+    'meal_description': '牛肉面',
+    'total_calories': 600,
+    'food_items': [
+      {'name': '牛肉面', 'estimated_calories': 600}
+    ],
+  }, isFood: true, wall: Duration.zero);
+
+IntakePhoto _photo() => IntakePhoto(
+    Uint8List.fromList([1, 2, 3]), 'asset1', 'IMG_20260716_193042.jpg',
+    deliberate: true);
+
+/// None of the exception, its statement or the meal's values.
+void _expectNoRaw(String line) {
+  for (final raw in [
+    'Photo intake failed',
+    'INSERT',
+    'Exception',
+    'SQLITE',
+    '牛肉面',
+  ]) {
+    expect(line, isNot(contains(raw)), reason: line);
+  }
+}
+
+void main() {
+  final en = AppLocalizationsEn();
+  final zh = AppLocalizationsZh();
+
+  test('the two new lines, as pinned', () {
+    expect(en.errPhotoNotSaved,
+        "Chopstats couldn't save this photo's meal on this phone.");
+    expect(zh.errPhotoNotSaved, '筷拍没能把这张照片的记录保存到手机上。');
+    expect(en.reasonPhotoNotSaved, "it couldn't be saved on this phone");
+    expect(zh.reasonPhotoNotSaved, '无法保存到手机上');
+  });
+
+  group('the meal could not be written (under the reservation)', () {
+    late PhotoOutcome out;
+    setUp(() async {
+      out = await PhotoPipeline(dao: _SaveFailsDao(), analyzer: _ramen())
+          .process(_photo());
+    });
+
+    test('a permanent failure with its own reason', () {
+      expect(out.kind, PhotoOutcomeKind.failed);
+      expect(out.retryable, isFalse);
+      expect(out.reason, intakeFailedReason);
+    });
+
+    for (final (lang, l) in [('en', en as AppLocalizations), ('zh', zh)]) {
+      test('[$lang] the dialog, the coverage line and the snackbar say the '
+          'fixed sentence', () {
+        expect(outcomeBody(l, out, deliberate: true), l.errPhotoNotSaved);
+        expect(outcomeBody(l, out), l.errPhotoNotSaved);
+        final snack = outcomeSnackbar(l, out);
+        expect(snack, contains(l.errPhotoNotSaved));
+        _expectNoRaw(snack);
+      });
+    }
+
+    test('exact lines', () {
+      expect(outcomeBody(en, out, deliberate: true),
+          "Chopstats couldn't save this photo's meal on this phone.");
+      expect(outcomeBody(zh, out, deliberate: true),
+          '筷拍没能把这张照片的记录保存到手机上。');
+    });
+  });
+
+  group('a failure before the reservation (released, asked for again)', () {
+    for (final (what, dao) in [
+      ('the reservation', _ReserveFailsDao() as FakeDao),
+      ('the duplicate check', _DuplicateCheckFailsDao()),
+    ]) {
+      test('$what: retryable, with its own reason, and every line says it',
+          () async {
+        final out =
+            await PhotoPipeline(dao: dao, analyzer: _ramen()).process(_photo());
+        expect(out.kind, PhotoOutcomeKind.failed);
+        expect(out.retryable, isTrue);
+        expect(out.reason, intakeFailedReason);
+        // Nothing reserved, so nothing burned.
+        expect(dao.ledger, isEmpty);
+
+        final shared = unannouncedOutcome(out, shared: true)!;
+        final picked = unannouncedOutcome(out, picked: true)!;
+
+        // English.
+        expect(outcomeBody(en, out, deliberate: true),
+            "This photo was not analyzed this time (it couldn't be saved on "
+            'this phone) — tap Retry, or pick it again later.');
+        expect(outcomeSnackbar(en, shared),
+            'The shared photo was not analyzed this time (it couldn\'t be '
+            'saved on this phone) — share it again later.');
+        expect(outcomeSnackbar(en, picked),
+            "This photo was not analyzed (it couldn't be saved on this "
+            'phone) — pick it again later.');
+        // Photo Coverage's stop line (covStoppedBecause / covStoppedLast).
+        expect(outcomeBody(en, out),
+            "Chopstats couldn't save this photo's meal on this phone.");
+
+        // Chinese.
+        expect(outcomeBody(zh, out, deliberate: true),
+            '这次没有分析成功（无法保存到手机上）—— 可以点「重试」，或稍后再选这张照片。');
+        expect(outcomeSnackbar(zh, shared),
+            '分享的照片这次没能分析（无法保存到手机上）—— 请稍后重新分享。');
+        expect(outcomeSnackbar(zh, picked),
+            '这张照片没能分析（无法保存到手机上）—— 请稍后重新选择它。');
+        expect(outcomeBody(zh, out), '筷拍没能把这张照片的记录保存到手机上。');
+
+        for (final l in [en as AppLocalizations, zh]) {
+          for (final line in [
+            outcomeBody(l, out, deliberate: true),
+            outcomeBody(l, out),
+            outcomeSnackbar(l, shared),
+            outcomeSnackbar(l, picked),
+          ]) {
+            _expectNoRaw(line);
+          }
+        }
+      });
+    }
+  });
+
+  // The real path: Log › From recent photos, tap a photo, the analysis
+  // succeeds, the meal's write throws.
+  for (final (lang, l) in [('en', en as AppLocalizations), ('zh', zh)]) {
+    testWidgets('[$lang] add flow: a meal that cannot be written',
+        (tester) async {
+      final dao = _SaveFailsDao();
+      final pipeline = PhotoPipeline(
+          dao: dao,
+          analyzer: _ramen(),
+          hasher: (b) async => originalBytesMd5(b));
+      final picker = FakePicker()
+        ..photos = [
+          IntakePhoto(Uint8List.fromList(List.filled(16, 3)), 'a0', 'a0.jpg',
+              capturedAt: DateTime(2026, 7, 30, 12))
+        ];
+      final services = makeServices(
+          dao: dao, picker: picker, processPhoto: pipeline.process);
+      await pumpApp(tester, AddPhotoScreen(services: services),
+          locale: Locale(lang));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l.outcomeFailed), findsOneWidget);
+      expect(
+          find.text(
+              '${l.errPhotoNotSaved}\n\n${l.outcomeLogManuallyFailedHint}'),
+          findsOneWidget);
+      final texts = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? t.textSpan?.toPlainText() ?? '');
+      for (final s in texts) {
+        _expectNoRaw(s);
+      }
+      // A permanent failure: no Retry, Log manually stays.
+      expect(find.byKey(const Key('retryAnalysisButton')), findsNothing);
+      expect(find.byKey(const Key('logManuallyButton')), findsOneWidget);
+    });
+  }
+}

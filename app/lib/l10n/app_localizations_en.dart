@@ -1619,9 +1619,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'That photo could not be read (too large or removed).';
 
   @override
-  String addPhotosLoadFailed(String error) {
-    return 'Could not load photos: $error';
-  }
+  String get addPhotosLoadFailed => 'Couldn\'t load your photos.';
 
   @override
   String photoCellLabel(int n, int total, String when) {
@@ -4557,4 +4555,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String diagFixRecopyKeyFrom(String site) {
     return 'Copy the key again from $site, paste it in Settings, then re-run.';
   }
+
+  @override
+  String get errPhotoNotSaved =>
+      'Chopstats couldn\'t save this photo\'s meal on this phone.';
+
+  @override
+  String get reasonPhotoNotSaved => 'it couldn\'t be saved on this phone';
 }

@@ -990,6 +990,81 @@ void main() {
         outcome: AssistOutcome.suggest,
         reason: AssistReason.macroMismatch,
       ),
+      // The macro check's line (kAssistMacroTolerance, 35% of the kcal)
+      // and its floor (kAssistMacroCheckMinKcal, 100 kcal): the row above
+      // is ~84% off, so a line twice as wide still refused it.
+      (
+        name: 'macros 40% off the published kcal → suggest',
+        // 4 × 50 + 4 × 150 + 9 × 67 = 1403 against 1000.
+        run: () => decide(
+          a: thousandKcalBowl(),
+          r: bowlAt(1000, p: 50, c: 150, f: 67),
+        ),
+        outcome: AssistOutcome.suggest,
+        reason: AssistReason.macroMismatch,
+      ),
+      (
+        name: 'macros 34% off the published kcal → apply',
+        // 4 × 50 + 4 × 150 + 9 × 60 = 1340 against 1000.
+        run: () => decide(
+          a: thousandKcalBowl(),
+          r: bowlAt(1000, p: 50, c: 150, f: 60),
+        ),
+        outcome: AssistOutcome.apply,
+        reason: AssistReason.ok,
+      ),
+      (
+        name: 'macros 36% off the published kcal → suggest',
+        // 4 × 55 + 4 × 150 + 9 × 60 = 1360 against 1000.
+        run: () => decide(
+          a: thousandKcalBowl(),
+          r: bowlAt(1000, p: 55, c: 150, f: 60),
+        ),
+        outcome: AssistOutcome.suggest,
+        reason: AssistReason.macroMismatch,
+      ),
+      (
+        name: 'macros exactly 35% off the published kcal → apply',
+        // 4 × 48 + 4 × 150 + 9 × 62 = 1350 against 1000: the line itself
+        // passes ("≤ this share of kcal"); 0.35 × 1000 is exactly 350.0.
+        run: () => decide(
+          a: thousandKcalBowl(),
+          r: bowlAt(1000, p: 48, c: 150, f: 62),
+        ),
+        outcome: AssistOutcome.apply,
+        reason: AssistReason.ok,
+      ),
+      (
+        name: 'a 250 kcal item whose macros make 420 → suggest',
+        // 4 × 30 + 4 × 30 + 9 × 20 = 420: checked from 100 kcal up.
+        run: () => decide(
+          a: analysis(items: [food(kcal: 250, p: 10, c: 30, f: 10)]),
+          r: bowlAt(250, p: 30, c: 30, f: 20),
+        ),
+        outcome: AssistOutcome.suggest,
+        reason: AssistReason.macroMismatch,
+      ),
+      (
+        name: 'an item of exactly 100 kcal is checked: 43% off → suggest',
+        // 4 × 10 + 4 × 10 + 9 × 7 = 143. Under 100 the check is skipped
+        // (the chips row below).
+        run: () => decide(
+          a: analysis(items: [food(kcal: 100, p: 5, c: 10, f: 5)]),
+          r: bowlAt(100, p: 10, c: 10, f: 7),
+        ),
+        outcome: AssistOutcome.suggest,
+        reason: AssistReason.macroMismatch,
+      ),
+      (
+        name: 'an item of 99 kcal is not checked: 44% off → apply',
+        // The same macros, 143 against 99: the floor is exactly 100.
+        run: () => decide(
+          a: analysis(items: [food(kcal: 100, p: 5, c: 10, f: 5)]),
+          r: bowlAt(99, p: 10, c: 10, f: 7),
+        ),
+        outcome: AssistOutcome.apply,
+        reason: AssistReason.ok,
+      ),
       (
         name: 'food without published macros → suggest',
         run: () => decide(
@@ -1650,6 +1725,13 @@ void main() {
         if (d.outcome == AssistOutcome.reject) expect(d.status, '');
       });
     }
+
+    // The rows above bracket them (34/35/36% off, 99/100 kcal); these say
+    // where they stand.
+    test('the macro check: 35% of the kcal, from 100 kcal', () {
+      expect(kAssistMacroTolerance, 0.35);
+      expect(kAssistMacroCheckMinKcal, 100);
+    });
   });
 
   group('decideAssist: what a decision carries', () {
