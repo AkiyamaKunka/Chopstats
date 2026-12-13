@@ -3072,10 +3072,10 @@ abstract class AppLocalizations {
   /// **'Meta glasses'**
   String get captureMetaGlasses;
 
-  /// Fix a meal: note under the field when a request failed in a way the app did not expect. The request stays in the field, so Apply the fix sends it again (only the error's type goes to the debug log, never its text).
+  /// Fix a meal: note under the field when a request failed in a way the app did not expect, in practice a confirmed delete that could not be written. Other parts of the request may already be saved, so the note does not ask to send it again; the request stays in the field (only the error's type goes to the debug log, never its text).
   ///
   /// In en, this message translates to:
-  /// **'That request failed. Try again.'**
+  /// **'That request failed.'**
   String get fixRequestFailed;
 
   /// No description provided for @fixTitle.

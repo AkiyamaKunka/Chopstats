@@ -1769,7 +1769,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get captureMetaGlasses => 'Meta 眼镜';
 
   @override
-  String get fixRequestFailed => '这个请求失败了，请再试一次。';
+  String get fixRequestFailed => '这个请求失败了。';
 
   @override
   String get fixTitle => '修改某餐';

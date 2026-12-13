@@ -1920,7 +1920,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get captureMetaGlasses => 'Meta glasses';
 
   @override
-  String get fixRequestFailed => 'That request failed. Try again.';
+  String get fixRequestFailed => 'That request failed.';
 
   @override
   String get fixTitle => 'Fix a meal';

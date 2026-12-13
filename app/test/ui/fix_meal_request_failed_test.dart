@@ -4,7 +4,13 @@
 // message, or sqflite's statement with its arguments, which for a write
 // are the meal's own analysis. One translated sentence now. The debug log
 // gets the error's type only (debugPrint stays in release builds), and the
-// request stays in the field, so Apply sends it again.
+// request stays in the field.
+//
+// The note does not ask to send it again. The executor catches its own
+// errors (§4.9), so in the app this catch is reached after it returned:
+// a confirmed delete whose write failed, with the rest of the request
+// (a new meal, a correction) already saved. Sent again, that part would be
+// saved twice.
 import 'dart:io';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -41,6 +47,26 @@ class _ThrowingExecutor extends FakeExecutor {
   }
 }
 
+/// The way the catch is reached in the app: the request saved a meal and
+/// staged a delete, and the confirmed delete's write throws.
+class _DeleteThrowsExecutor extends FakeExecutor {
+  _DeleteThrowsExecutor() {
+    nextReplies = const [
+      NlReply('Logged: Latte, 190 kcal', applied: true),
+      NlReply('Delete 1 meal?',
+          needsDeleteConfirmation: true,
+          pendingDeleteIds: [12],
+          pendingDeleteLabels: ['Roast duck rice']),
+    ];
+  }
+
+  @override
+  Future<String> confirmPendingDelete(List<int> mealIds) async {
+    confirmedDeletes.add(mealIds);
+    throw const _Locked();
+  }
+}
+
 void main() {
   // (what threw, its type's name, text of it that must not show or log)
   final errors = <(Object, String, List<String>)>[
@@ -57,9 +83,42 @@ void main() {
     ),
   ];
   for (final (lang, sentence) in const [
-    ('en', 'That request failed. Try again.'),
-    ('zh', '这个请求失败了，请再试一次。'),
+    ('en', 'That request failed.'),
+    ('zh', '这个请求失败了。'),
   ]) {
+    testWidgets(
+        '$lang: a confirmed delete that fails after a meal was saved does not '
+        'ask to send the request again', (tester) async {
+      final executor = _DeleteThrowsExecutor();
+      await tester.pumpWidget(MaterialApp(
+        locale: Locale(lang),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: FixMealScreen(executor: executor, settings: FakeSettings()),
+      ));
+      await tester.pumpAndSettle();
+      const request = 'add a latte and delete the duck rice';
+      await tester.enterText(find.byKey(const Key('fixMealField')), request);
+      final debugPrintBefore = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {};
+      try {
+        await tester.tap(find.byKey(const Key('fixMealSend')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('nlDeleteConfirm')));
+        await tester.pumpAndSettle();
+      } finally {
+        debugPrint = debugPrintBefore;
+      }
+      expect(executor.confirmedDeletes, [
+        [12]
+      ]);
+      expect(find.byKey(const Key('fixMealNote')), findsOneWidget);
+      expect(find.text(sentence), findsOneWidget);
+      expect(find.textContaining('Try again'), findsNothing);
+      expect(find.textContaining('再试'), findsNothing);
+      expect(find.textContaining('database is locked'), findsNothing);
+    });
+
     for (final (error, type, raw) in errors) {
       testWidgets('$lang: a request that throws $type says one translated '
           'sentence', (tester) async {
@@ -99,7 +158,7 @@ void main() {
                 .controller!
                 .text,
             _request,
-            reason: 'kept, so Apply sends it again');
+            reason: 'kept: the user decides whether to send it again');
       });
     }
   }

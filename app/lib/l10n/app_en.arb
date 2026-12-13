@@ -1516,9 +1516,9 @@
   "@captureMetaGlasses": {
     "description": "Badge on a meal (Today card and meal editor) whose photo was taken with Meta smart glasses (Ray-Ban/Oakley Meta) and imported by the Meta AI app. 'Meta' is the brand; keep it untranslated."
   },
-  "fixRequestFailed": "That request failed. Try again.",
+  "fixRequestFailed": "That request failed.",
   "@fixRequestFailed": {
-    "description": "Fix a meal: note under the field when a request failed in a way the app did not expect. The request stays in the field, so Apply the fix sends it again (only the error's type goes to the debug log, never its text)."
+    "description": "Fix a meal: note under the field when a request failed in a way the app did not expect, in practice a confirmed delete that could not be written. Other parts of the request may already be saved, so the note does not ask to send it again; the request stays in the field (only the error's type goes to the debug log, never its text)."
   },
   "fixTitle": "Fix a meal",
   "fixIntro": "Say what to change or delete — describe the meal however you like (\"the noodles\", \"breakfast\", \"the 600 kcal one\"), in any language. To move a meal to another day or time, tap it on Today or in History and change its date or time.",
