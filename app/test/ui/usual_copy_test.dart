@@ -232,8 +232,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// (editorRemoveItemTooltip, the same 'Remove item' in every row); and the
 /// h1212 flows lane's 2 (2026-12-12): a dietary profile too long for the
 /// own server, said for a photo and as the scan's pause (errProfileTooLong,
-/// autoScanPausedProfile).
-const _keyCount = 1042;
+/// autoScanPausedProfile); and the w2b editor-2 lane's 1 (2026-12-13):
+/// what a screen reader calls a kept note's Remove, by how the note starts
+/// (mealNoteRemoveNamed).
+const _keyCount = 1043;
 
 Directory _appRoot() {
   var dir = Directory.current;

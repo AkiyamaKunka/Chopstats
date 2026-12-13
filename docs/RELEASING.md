@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1042 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1043 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -343,8 +343,8 @@ When merging #22 after this PR:
   the Android meal-cards group lane, the Edit meal note lane, the
   background-scan robustness lane, Today's photo-scan row, the iPhone
   background runs lane, the duplicate photos lane, the Edit meal
-  linked numbers lane, the a11y lane and the h1212 flows lane
-  (`feat/icloud-backup`
+  linked numbers lane, the a11y lane, the h1212 flows lane and the w2b
+  editor-2 lane (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
   tab's three failure lines 3, the coverage window slider's screen-reader
@@ -389,7 +389,9 @@ When merging #22 after this PR:
   two `*Nth` forms: what a screen reader calls an item row's Remove and
   number fields), the h1212 flows lane's 2 (`errProfileTooLong` and
   `autoScanPausedProfile`, a dietary profile too long for the own server
-  said for a photo and as the scan's pause), none shared;
+  said for a photo and as the scan's pause), the w2b editor-2 lane's 1
+  (`mealNoteRemoveNamed`: what a screen reader calls a kept note's Remove,
+  by how the note starts), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, and the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more). If

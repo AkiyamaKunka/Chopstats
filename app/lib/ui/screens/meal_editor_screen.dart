@@ -2760,9 +2760,14 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                     ),
                   ),
                 ),
+                // Named by how its note starts, as an item row's Remove is
+                // named by its item: the same 'Remove this note' beside
+                // every note did not tell a screen reader or Voice Control
+                // which note it removes (C33).
                 IconButton(
                   key: Key('mealNoteRemove$i'),
-                  tooltip: l.mealNoteRemoveLabel,
+                  tooltip: l.mealNoteRemoveNamed(
+                      noteNameStart(_storedNotes[i].text)),
                   icon: const Icon(Icons.close),
                   onPressed: locked || _saving
                       ? null
@@ -3522,6 +3527,34 @@ double _itemKcalWidth(BuildContext context) {
   tp.dispose();
   return digits + 40;
 }
+
+/// The start of a note kept on a meal, which names its Remove button
+/// (mealNoteRemoveNamed): the note as written, up to [max] characters, cut
+/// where a word ends when the cut would split one. Chinese is cut between
+/// two characters, as is a single word longer than [max]. No ellipsis: a
+/// screen reader would read it out.
+@visibleForTesting
+String noteNameStart(String note, {int max = 24}) {
+  final chars = note.trim().characters;
+  if (chars.length <= max) return chars.string;
+  final head = chars.take(max).toList();
+  if (_inWord(head.last) && _inWord(chars.elementAt(max))) {
+    final space = head.lastIndexWhere((c) => c.trim().isEmpty);
+    if (space > 0) return head.take(space).join().trimRight();
+  }
+  return head.join().trimRight();
+}
+
+/// A letter or digit of a script that puts spaces between its words.
+bool _inWord(String character) {
+  final first = String.fromCharCode(character.runes.first);
+  return _letterOrDigit.hasMatch(first) && !_spacelessScript.hasMatch(first);
+}
+
+final _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
+final _spacelessScript = RegExp(
+    r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]',
+    unicode: true);
 
 /// One number field of the form: a total, or a number of an item's row.
 ///
