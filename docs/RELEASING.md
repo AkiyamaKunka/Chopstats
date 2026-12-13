@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1058 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1060 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -395,11 +395,13 @@ When merging #22 after this PR:
   `diagServerKeyNotChecked`), the h1212 flows lane's 2
   (`errProfileTooLong` and `autoScanPausedProfile`, a dietary profile
   too long for the own server said for a photo and as the scan's pause),
-  the h1212 address lane's 5 (`errServerCertificate`,
+  the h1212 address lane's 7 (`errServerCertificate`,
   `errServerNotHttps`, `reasonServerCertificate` and
   `reasonServerNotHttps`, the own server's failed handshake said for a
   photo in full and as a short reason; `reasonBadServerAddress`, a saved
-  address no request can be built on as a short reason),
+  address no request can be built on as a short reason; and Test AI
+  provider's `diagServerCertificate` and `diagFixServerCertificate`, the
+  own server's certificate that fails verification and its fix),
   none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, and the

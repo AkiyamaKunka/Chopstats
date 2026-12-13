@@ -26,7 +26,8 @@ import '../core/server_transport.dart'
 import '../l10n/app_localizations.dart';
 import '../services/assist/assist_local_state.dart' show AssistDecisionEntry;
 import '../services/photo/glasses_check.dart';
-import '../services/server_http_client.dart' show HttpsOnlyServerClient;
+import '../services/server_http_client.dart'
+    show HttpsOnlyServerClient, ServerCertificateException;
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
 import 'outcome_text.dart' show isBadServerAddress;
@@ -180,17 +181,29 @@ class ProviderDiagnostics {
                 isServer ? l.diagTargetServer : providerLabel(provider)),
             detail: probeUrl);
       } catch (e) {
+        // The own server answered, but its certificate failed verification
+        // (settings-5): not "could not reach", and the fix is at the
+        // server's certificate or the phone's date, not at the address or
+        // the network. A provider's keeps the lines below, the detail
+        // naming its host: there the network or the VPN is the likelier
+        // cause.
+        final certificate = isServer && e is ServerCertificateException;
         yield DiagResult(
             l.diagStageEndpoint,
             DiagStatus.fail,
-            l.diagEndpointUnreachable(
-                isServer ? l.diagTargetYourServer : providerLabel(provider)),
+            certificate
+                ? l.diagServerCertificate
+                : l.diagEndpointUnreachable(isServer
+                    ? l.diagTargetYourServer
+                    : providerLabel(provider)),
             detail: '$probeUrl — $e',
-            fix: _vpnNeeded.contains(provider)
-                ? l.diagFixVpn
-                : isServer
-                    ? l.diagFixServerUnreachable
-                    : l.diagFixNetwork);
+            fix: certificate
+                ? l.diagFixServerCertificate
+                : _vpnNeeded.contains(provider)
+                    ? l.diagFixVpn
+                    : isServer
+                        ? l.diagFixServerUnreachable
+                        : l.diagFixNetwork);
         return;
       }
     }

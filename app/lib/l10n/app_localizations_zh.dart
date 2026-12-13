@@ -3955,4 +3955,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reasonBadServerAddress => '服务器地址不是有效的网址';
+
+  @override
+  String get diagServerCertificate => '无法验证你的服务器的 https 证书。';
+
+  @override
+  String get diagFixServerCertificate =>
+      '请检查你的服务器上的 https 证书（它可能已过期，或不是手机信任的机构签发的），并确认手机的日期和时间正确。';
 }

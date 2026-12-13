@@ -6471,6 +6471,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'the server address is not a valid web address'**
   String get reasonBadServerAddress;
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server, Endpoint reachability stage (a failure; the checks stop): the server answered, but its https certificate failed verification (expired, not from an authority the phone trusts, for another host, or the phone's date is wrong). Must not say the server could not be reached. Shown with diagFixServerCertificate and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified.'**
+  String get diagServerCertificate;
+
+  /// Test AI provider page, own server: the fix under diagServerCertificate. The certificate is fixed on the server (renewed, or one from a public authority); a phone whose date is wrong fails every certificate check, so the phone's date and time are named too.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.'**
+  String get diagFixServerCertificate;
 }
 
 class _AppLocalizationsDelegate

@@ -1175,5 +1175,7 @@
   "errServerNotHttps": "你的服务器没有用 https 回应：地址可能指向了它的 http 端口，也可能是 Wi-Fi 登录页面在回应。照片已保留，稍后会自动重试。",
   "reasonServerCertificate": "服务器的 https 证书无法验证",
   "reasonServerNotHttps": "服务器没有用 https 回应",
-  "reasonBadServerAddress": "服务器地址不是有效的网址"
+  "reasonBadServerAddress": "服务器地址不是有效的网址",
+  "diagServerCertificate": "无法验证你的服务器的 https 证书。",
+  "diagFixServerCertificate": "请检查你的服务器上的 https 证书（它可能已过期，或不是手机信任的机构签发的），并确认手机的日期和时间正确。"
 }

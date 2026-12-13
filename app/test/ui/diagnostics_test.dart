@@ -262,6 +262,68 @@ void main() {
     expect(endpoint.detail!.toLowerCase(), isNot(contains("server's")));
   });
 
+  // settings-5: the own server's certificate failed verification (a
+  // renewal that failed, the server's own local CA, the phone's date). The
+  // page said "Could not reach your server at all." with "Check the server
+  // address, that the server is running, and your network": the server had
+  // answered with its certificate, and the address was right. It now names
+  // the certificate and where it is fixed, and still stops there.
+  for (final (locale, l) in [
+    ('en', AppLocalizationsEn() as AppLocalizations),
+    ('zh', AppLocalizationsZh() as AppLocalizations),
+  ]) {
+    test("the own server's certificate failure names the certificate and "
+        'its fix ($locale)', () async {
+      var probes = 0;
+      final analyzer = _okAnalyzer()
+        ..onProbeKey = (_) async => fail('no key check after the handshake '
+            'failed');
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'server'
+          ..apiKey = 'k'
+          ..serverBaseUrl = 'https://203.0.113.7',
+        analyzer: analyzer,
+        l10n: l,
+        client: MockClient((_) async {
+          probes++;
+          throw const HandshakeException(
+              'Handshake error in client',
+              OSError('\n\tCERTIFICATE_VERIFY_FAILED: certificate has '
+                  'expired(handshake.cc:393)'));
+        }),
+      ).run().toList();
+      expect(probes, 1);
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary, l.diagServerCertificate);
+      expect(endpoint.fix, l.diagFixServerCertificate);
+      expect(endpoint.detail, contains('certificate has expired'));
+      expect(endpoint.detail, contains('203.0.113.7'));
+    });
+
+    // Control: a server nothing answers for keeps the lines it had.
+    test('an own server that cannot be reached keeps its lines ($locale)',
+        () async {
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'server'
+          ..apiKey = 'k'
+          ..serverBaseUrl = 'https://203.0.113.7',
+        l10n: l,
+        client: MockClient(
+            (_) async => throw http.ClientException('Connection refused')),
+      ).run().toList();
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary,
+          l.diagEndpointUnreachable(l.diagTargetYourServer));
+      expect(endpoint.fix, l.diagFixServerUnreachable);
+    });
+  }
+
   test('a passing key probe tells the store the credentials work — the '
       'automatic-scan pause lifts without a key edit', () async {
     // Review 2026-10-12: the owner who fixed the account at the provider's

@@ -4460,4 +4460,12 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get reasonBadServerAddress =>
       'the server address is not a valid web address';
+
+  @override
+  String get diagServerCertificate =>
+      'Your server\'s https certificate could not be verified.';
+
+  @override
+  String get diagFixServerCertificate =>
+      'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.';
 }
