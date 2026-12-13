@@ -3762,7 +3762,7 @@ abstract class AppLocalizations {
   /// **'This photo was not analyzed ({reason}) — pick it again later.'**
   String outcomePickRetryMsg(String reason);
 
-  /// Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), or the upload key was saved for another server address (errServerKeyOtherHost). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.
+  /// Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), the upload key was saved for another server address (errServerKeyOtherHost), or the upload key has a character no request can carry (errServerKeyUnsendable). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.
   ///
   /// In en, this message translates to:
   /// **'The shared photo was not analyzed. {reason} Then share it again.'**
@@ -6430,7 +6430,7 @@ abstract class AppLocalizations {
   /// **'The upload key could not be checked: no usable answer came from your server.'**
   String get diagServerKeyNotChecked;
 
-  /// A photo, a typed meal or a leftover was not analyzed, or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server).
+  /// A photo was not analyzed (added, shared, retried in Photo Coverage or scanned automatically), or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server). Also the {reason} of outcomeShareFixAddressMsg for a shared photo.
   ///
   /// In en, this message translates to:
   /// **'The upload key in Settings has a character that can\'t be sent — copy the key again.'**
