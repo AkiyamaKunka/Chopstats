@@ -635,6 +635,97 @@ void main() {
     expect(find.byType(SmallSpinner), findsNothing);
   });
 
+  // r2native-2 (2026-12-12): a pick that meets an earlier one still holding
+  // the system's file window answered "busy", which read as "Files could
+  // not be opened here" and sent the user to paste the file instead (a
+  // full export is tens of MB). On iOS a picker that left the screen
+  // without a word kept every later pick busy until the app was quit. The
+  // macOS test host takes PlatformFilePicker's files-channel branch for
+  // either row; the iPhone's branch reads the same answers alike
+  // (file_pick_channel_test.dart).
+  group('Choose File… after an earlier pick', () {
+    const channel = MethodChannel(filesChannelName);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    Future<void> chooseFile(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('importButton')));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const Key('importChooseFile')));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    String snackbar(WidgetTester tester) => tester
+        .widgetList<Text>(find.descendant(
+            of: find.byType(SnackBar), matching: find.byType(Text)))
+        .map((t) => t.data ?? '')
+        .join();
+
+    for (final platform in ['ios', 'android']) {
+      testWidgets('$platform: a busy answer says another file window is '
+          'open, never that files cannot be opened here', (tester) async {
+        messenger.setMockMethodCallHandler(channel,
+            (call) async => call.method == 'pickFiles' ? {'status': 'busy'} : null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await pump(tester,
+            picker: const PlatformFilePicker(), platform: platform);
+        await chooseFile(tester);
+        expect(snackbar(tester), _en.exportSaveBusy);
+        expect(find.text(_en.importPickUnavailable), findsNothing);
+        expect(find.byType(SmallSpinner), findsNothing);
+        expect(dao.imported, isEmpty);
+      });
+    }
+
+    // What CloudBackupPlugin.swift does now when the earlier picker is no
+    // longer on screen: its call is answered cancelled, and the new pick
+    // goes on. The row stays usable on iOS for this (above); the earlier
+    // call then ends without a word, and the new one imports.
+    testWidgets('ios: a pick that never answered ends cancelled when the '
+        'next one opens, silently, and the next one imports', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('ct_pick_again');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final h = BackupHeader(
+          kind: BackupKind.records, installId: _other, seq: 1);
+      final copy = File('${dir.path}/r.json')
+        ..writeAsStringSync(
+            '${h.envelopePrefix(DateTime.utc(2026))}{"meals":[]}}');
+      final silent = Completer<Object?>();
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) {
+        if (call.method != 'pickFiles') return Future.value(null);
+        if (++calls == 1) return silent.future;
+        silent.complete({'status': 'cancelled'});
+        return Future.value({
+          'status': 'ok',
+          'paths': [copy.path],
+        });
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await pump(tester, picker: const PlatformFilePicker());
+
+      await chooseFile(tester);
+      expect(calls, 1);
+      expect(snackbar(tester), isEmpty);
+      expect(find.byType(SmallSpinner), findsNothing);
+
+      await chooseFile(tester);
+      expect(calls, 2);
+      // Real file I/O: each await needs the real event loop, then a pump
+      // for the continuation in the test's zone.
+      for (var i = 0; i < 40 && copy.existsSync(); i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(dao.imported, hasLength(1));
+      expect(copy.existsSync(), isFalse, reason: 'the copy is deleted');
+      expect(snackbar(tester), isNot(contains(_en.importPickUnavailable)));
+      expect(snackbar(tester), isNot(contains(_en.exportSaveBusy)));
+    });
+  });
+
   testWidgets('the import dialog says to choose the file first, and to paste '
       'only as the other way, in English and Chinese', (tester) async {
     // Choose File… is the first button since 1.7.0: a full export with

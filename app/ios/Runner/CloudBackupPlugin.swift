@@ -32,7 +32,8 @@ import UniformTypeIdentifiers
 ///          error{deleted, refused, left} | … (CloudFiles.deleteAll)
 ///   conflicts {path, destDir} → {status, versions: [{tmpPath, header?}]}
 ///   resolveConflicts {path, installIds, timeoutMs} → ok{left} | timeout | …
-///   pickFiles              → ok{paths} | cancelled | unavailable
+///   pickFiles              → ok{paths} | cancelled | busy | unavailable
+///                            (busy: a picker is on screen)
 ///   backgroundTimeRemaining → {status, ms: Int | null}
 ///
 /// Threads: the identity token, identifierForVendor, UIApplication and the
@@ -54,7 +55,7 @@ import UniformTypeIdentifiers
 /// RELEASING.md § iCloud container). Without the entitlement (and Info.plist's
 /// NSUbiquitousContainers, which the same commit adds) the container URL is
 /// nil and every call reports `unavailable`.
-final class CloudBackupPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate {
+final class CloudBackupPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
   static let channelName = "dev.calorietracker/cloudbackup"
 
   /// MUST equal kICloudContainerId (lib/services/backup/backup_format.dart)
@@ -621,10 +622,20 @@ final class CloudBackupPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate
 
   // MARK: - the document picker (app engine only)
 
+  /// One pick at a time: a call while the picker is on screen is busy. A
+  /// picker that left the screen without a word to its delegate (swiped
+  /// away on an iOS that tells only its presentation controller, or a
+  /// present() UIKit dropped while another sheet was leaving) never
+  /// answers: its call is answered cancelled here and the new pick goes
+  /// on. It used to answer busy until the app was quit, which Dart showed
+  /// as "Files could not be opened here" (r2native-2).
   private func pickFiles(_ reply: @escaping (Any?) -> Void) {
-    guard pickerReply == nil else {
-      reply(["status": "busy"])
-      return
+    if pickerReply != nil {
+      guard picker?.presentingViewController == nil else {
+        reply(["status": "busy"])
+        return
+      }
+      finishPicking(["status": "cancelled"])
     }
     guard let presenter = CloudBackupPlugin.topViewController() else {
       reply(["status": "unavailable"])
@@ -633,16 +644,31 @@ final class CloudBackupPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate
     let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
     picker.allowsMultipleSelection = true
     picker.delegate = self
+    // The user's swipe down: presentationControllerDidDismiss.
+    picker.presentationController?.delegate = self
     self.picker = picker
     pickerReply = reply
     presenter.present(picker, animated: true)
   }
 
+  // Each answer is the current picker's: a late one from a picker whose
+  // call was answered cancelled above never answers the next call.
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard controller === picker else { return }
     finishPicking(["status": "ok", "paths": urls.map { $0.path }])
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    guard controller === picker else { return }
+    finishPicking(["status": "cancelled"])
+  }
+
+  /// The user swiped the picker away. UIKit calls this only for a
+  /// dismissal the user made, after it ends: never for a pick or Cancel,
+  /// which the picker reports itself (whichever of the two comes first
+  /// answers the call).
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    guard presentationController.presentedViewController === picker else { return }
     finishPicking(["status": "cancelled"])
   }
 
