@@ -12,15 +12,29 @@
 // - the first group runs: what the editor does today that the change must
 //   keep;
 // - the second group is skipped ([_awaitsKeyboardFix]): what the change
-//   adds. Set it to false with the change, and update
-//   meal_editor_large_text_test's description pin from
-//   TextInputAction.done to .next (Return still never adds a line).
+//   adds. Set it to false with the change, and in the same commit:
+//   - meal_editor_large_text_test, the description's two pins: 'at AX5
+//     the description and item names wrap…' expects TextInputAction.next;
+//     'at the default size on 375 pt…' expects and sends .next for
+//     editorDescription (itemName0 keeps .done). Return still never adds
+//     a line.
+//   - large_text_overflow_test, 'new meal number labels rest uncut':
+//     before measuring editorDescription, take the focus away
+//     (`FocusManager.instance.primaryFocus?.unfocus(); await
+//     tester.pumpAndSettle();`) and expect the field's focus node not to
+//     have focus. With autofocus its label floats on open, and a floating
+//     label is laid out a third wider, so a resting label cut at AX5 would
+//     pass unseen (write-up condition 6). The last group here measures the
+//     resting label that way already.
 import 'package:calorie_tracker/ui/app.dart' show appScrollBehavior;
 import 'package:calorie_tracker/ui/screens/body_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/app_theme_harness.dart'
+    show haveIphoneFonts, loadIphoneFonts, pumpApp;
 import 'fakes.dart';
 import 'meal_editor_screen_test.dart' show meal, useTallSurface;
 
@@ -188,4 +202,44 @@ void main() {
       expect(_textOf(tester, 'bodyWeightField'), '81.2');
     }, variant: _iPhone);
   }, skip: _awaitsKeyboardFix);
+
+  // At the largest text size a new meal's empty description rests its
+  // label at full size, and the label must show whole. Today nothing has
+  // the focus when the editor opens; with the change a blank new meal
+  // opens on the description and its label floats. So the focus is taken
+  // away first: what is measured is the resting label, with the change or
+  // without it (write-up condition 6).
+  group('the largest text size, 390 pt (SF + Hiragino)', () {
+    setUpAll(loadIphoneFonts);
+    for (final lang in const ['en', 'zh']) {
+      testWidgets('$lang: a blank new meal\'s description label, resting, '
+          'shows whole', (tester) async {
+        await pumpApp(
+            tester,
+            MealEditorScreen(
+                dao: FakeDao(), initialDate: '2026-07-20', now: _clock),
+            locale: Locale(lang),
+            scale: 3.1);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        final field = find.byKey(const Key('editorDescription'));
+        await tester.scrollUntilVisible(field, 200,
+            scrollable: find.byType(Scrollable).first);
+        await tester.pumpAndSettle();
+        expect(_focusOf(tester, 'editorDescription').hasFocus, isFalse);
+        final decorator = tester.widget<InputDecorator>(
+            find.descendant(of: field, matching: find.byType(InputDecorator)));
+        expect((decorator.isFocused, decorator.isEmpty), (false, true),
+            reason: 'unfocused and empty: the label rests');
+        final paragraphs = tester.renderObjectList<RenderParagraph>(
+            find.descendant(of: field, matching: find.byType(RichText)));
+        expect(paragraphs.map((p) => p.text.toPlainText()),
+            contains(decorator.decoration.labelText));
+        for (final p in paragraphs) {
+          expect(p.didExceedMaxLines, isFalse,
+              reason: '"${p.text.toPlainText()}" is cut to an ellipsis');
+        }
+      }, variant: _iPhone, skip: !haveIphoneFonts);
+    }
+  });
 }
