@@ -232,8 +232,14 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
   static Future<Uint8List?> _computeNormalize(Uint8List bytes) =>
       normalizeAnyForAnalysis(bytes);
 
+  /// The model name the user typed is ONE path segment, encoded: as typed,
+  /// a '#' or '?' in it moved the key out of the query and a '/' or a '%'
+  /// escape changed the path, so Google answered a rejected key or another
+  /// model (hunt h4-keys2). Encoded, it reaches Google as typed and a bad
+  /// name gets the model-error line. The key is the query, as before.
   Uri _endpoint(String key) => Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/${_settings.model}'
+      'https://generativelanguage.googleapis.com/v1beta/models/'
+      '${Uri.encodeComponent(_settings.model)}'
       ':generateContent?key=${Uri.encodeQueryComponent(key)}');
 
   /// One POST to generateContent (spec §3.2 request shape). Returns the raw
