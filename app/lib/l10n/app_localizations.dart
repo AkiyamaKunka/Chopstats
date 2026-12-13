@@ -6364,6 +6364,18 @@ abstract class AppLocalizations {
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for item {n}'**
   String editorItemFieldNth(String label, String field, int n);
 
+  /// A photo was not analyzed because the user's own server refused their dietary profile as longer than it accepts (HTTP 413 profile_too_large). The same profile is refused for every photo until it is shortened in Settings › Dietary Profile. English must stay word for word ServerAnalyzer's own line, which the pipeline's message carries.
+  ///
+  /// In en, this message translates to:
+  /// **'Your dietary profile is too long for your server: shorten it in Settings › Dietary Profile, then retry the photo.'**
+  String get errProfileTooLong;
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused their dietary profile as too long (r171 C22). A photo added by hand whose analysis succeeds lifts the pause. Test This Provider is not offered: its key check never sends the profile (only its photo stage does), so a passing key check proves nothing about it.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
+  String autoScanPausedProfile(String time);
+
   /// Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit the field refuses, which is not saved (core/server_transport.dart serverAddressFieldRefuses: a path naming the API such as /api or /api/auth_check — the docs' curl URL pasted —, a query ?…, a fragment #…, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under such an address saved before. The example is the field's hint text, not translated.
   ///
   /// In en, this message translates to:

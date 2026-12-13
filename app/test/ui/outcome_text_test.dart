@@ -135,6 +135,21 @@ void main() {
       expect(outcomeBody(zh, c), '已扣除剩菜：Ramen —— 减 180 千卡，现约 420 千卡');
     });
 
+    // The L3 rule (format.dart displayTotalCalories): '1,200', as every
+    // other total prints it (h1212 notif-5).
+    test('a deduction over a thousand kcal has its separator', () {
+      const c = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+          'Leftovers deducted: Party platter — −1,200 kcal, now ~1,300 kcal',
+          detail: 'Party platter — −1,200 kcal, now ~1,300 kcal',
+          mealName: 'Party platter',
+          kcal: '1,300',
+          deductedKcal: 1200);
+      expect(outcomeSnackbar(en, c), c.message);
+      expect(outcomeBody(en, c), c.message);
+      expect(outcomeBody(zh, c),
+          '已扣除剩菜：Party platter —— 减 1,200 千卡，现约 1,300 千卡');
+    });
+
     test('a recognised permanent failure has no English in Chinese', () {
       const o = PhotoOutcome(PhotoOutcomeKind.failed, 'raw english line',
           errorKind: AnalysisErrorKind.badPhoto, detail: 'raw english line');
@@ -498,6 +513,50 @@ void main() {
     expect(line(en, 'rejectedKey'), startsWith('Watch Camera Roll is paused:'));
     expect(line(en, 'rejectedKey'), contains('in AI Provider,'));
     expect(line(en, 'regionBlocked'), contains('Log › From recent photos'));
+  });
+
+  // r171 C22: paused for a dietary profile too long for the own server.
+  // The line names where to shorten it, and the path that resumes the
+  // scan at once (a photo added by hand, whose analysis lifts the pause).
+  // Test This Provider is not offered: its key check never sends the
+  // profile (only its photo stage does), so a pass there proves nothing
+  // about it.
+  test('the profile pause names where to shorten it and what resumes it',
+      () {
+    final until = DateTime(2026, 12, 12, 15);
+    final now = DateTime(2026, 12, 12, 9);
+    String line(AppLocalizations l) => autoScanPausedLine(l,
+        kind: 'profileTooLong',
+        until: until,
+        provider: 'server',
+        serverBackend: 'claude',
+        now: now)!;
+    expect(line(zh), startsWith('监控相册已暂停：'));
+    expect(line(zh), contains('「设置 › 饮食偏好」'));
+    expect(line(zh), contains('「记录 › 从最近照片选择」'));
+    expect(line(zh), contains(dayTimeLabel(zh, until, now: now)));
+    expect(line(en), startsWith('Watch Camera Roll is paused:'));
+    expect(line(en), contains('Settings › Dietary Profile'));
+    expect(line(en), contains('Log › From recent photos'));
+    expect(line(en), contains(dayTimeLabel(en, until, now: now)));
+    for (final l in [en, zh]) {
+      expect(line(l), isNot(contains(l.testProvider)),
+          reason: 'the key check never sends the profile');
+    }
+  });
+
+  test('a profile too long for the own server is said in the app language, '
+      'English word for word', () {
+    const line = 'Your dietary profile is too long for your server: shorten '
+        'it in Settings › Dietary Profile, then retry the photo.';
+    const o = PhotoOutcome(PhotoOutcomeKind.failed, line,
+        errorKind: AnalysisErrorKind.profileTooLong, detail: line);
+    expect(outcomeBody(en, o), line);
+    expect(en.errProfileTooLong, line);
+    expect(outcomeBody(zh, o), zh.errProfileTooLong);
+    expect(outcomeSnackbar(zh, o), contains(zh.errProfileTooLong));
+    expect(retryReason(zh, o), isNull,
+        reason: 'no "later": the same profile is refused again');
   });
 
   // These pin the DAY count, so the clock is fixed at 24-hour (the label

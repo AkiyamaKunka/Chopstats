@@ -236,8 +236,11 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// connectServerAnswered, connectKeyRejected, connectCliMissing,
 /// connectExpired, connectCodeRejected, connectCertificateFailed,
 /// connectFailedReason), and Test AI provider's address fix and unchecked
-/// key (diagFixServerAddress, diagServerKeyNotChecked).
-const _keyCount = 1051;
+/// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 flows
+/// lane's 2 (2026-12-12): a dietary profile too long for the own server,
+/// said for a photo and as the scan's pause (errProfileTooLong,
+/// autoScanPausedProfile).
+const _keyCount = 1053;
 
 Directory _appRoot() {
   var dir = Directory.current;
