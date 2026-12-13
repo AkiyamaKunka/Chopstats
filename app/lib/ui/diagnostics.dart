@@ -27,7 +27,10 @@ import '../l10n/app_localizations.dart';
 import '../services/assist/assist_local_state.dart' show AssistDecisionEntry;
 import '../services/photo/glasses_check.dart';
 import '../services/server_http_client.dart'
-    show HttpsOnlyServerClient, ServerCertificateException;
+    show
+        HttpsOnlyServerClient,
+        ServerCertificateException,
+        ServerNotHttpsException;
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
 import 'outcome_text.dart' show isBadServerAddress;
@@ -186,24 +189,32 @@ class ProviderDiagnostics {
         // server's certificate or the phone's date, not at the address or
         // the network. A provider's keeps the lines below, the detail
         // naming its host: there the network or the VPN is the likelier
-        // cause.
+        // cause. Its twin: what answered at the https:// address does not
+        // speak https (the server's http port, a Wi-Fi sign-in page), the
+        // line a photo gets for it (errServerNotHttps), with the fix at
+        // the address's port or the Wi-Fi (review of this lane).
         final certificate = isServer && e is ServerCertificateException;
+        final notHttps = isServer && e is ServerNotHttpsException;
         yield DiagResult(
             l.diagStageEndpoint,
             DiagStatus.fail,
             certificate
                 ? l.diagServerCertificate
-                : l.diagEndpointUnreachable(isServer
-                    ? l.diagTargetYourServer
-                    : providerLabel(provider)),
+                : notHttps
+                    ? l.diagServerNotHttps
+                    : l.diagEndpointUnreachable(isServer
+                        ? l.diagTargetYourServer
+                        : providerLabel(provider)),
             detail: '$probeUrl — $e',
             fix: certificate
                 ? l.diagFixServerCertificate
-                : _vpnNeeded.contains(provider)
-                    ? l.diagFixVpn
-                    : isServer
-                        ? l.diagFixServerUnreachable
-                        : l.diagFixNetwork);
+                : notHttps
+                    ? l.diagFixServerNotHttps
+                    : _vpnNeeded.contains(provider)
+                        ? l.diagFixVpn
+                        : isServer
+                            ? l.diagFixServerUnreachable
+                            : l.diagFixNetwork);
         return;
       }
     }

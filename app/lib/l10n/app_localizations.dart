@@ -6483,6 +6483,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.'**
   String get diagFixServerCertificate;
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server, Endpoint reachability stage (a failure; the checks stop): something answered at the saved https:// address, but not in https: the address leads to the server's plain http port (such as :5000), or a Wi-Fi sign-in page answered in plain text. The same failure as errServerNotHttps on a photo. Must not say the server could not be reached. Shown with diagFixServerNotHttps and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'No https answer came from your server.'**
+  String get diagServerNotHttps;
+
+  /// Test AI provider page, own server: the fix under diagServerNotHttps. The address is corrected in the Settings page named ('AI Provider' and 'Your own server' are the Settings row and page names); ':5000' is the server's usual plain http port, not translated. A Wi-Fi that wants a sign-in answers in plain text, so signing in is the other fix.
+  ///
+  /// In en, this message translates to:
+  /// **'In Settings › AI Provider › Your own server, check that the address leads to the server\'s https port, not its http port (such as :5000), and sign in to the Wi-Fi if it asks you to. Then re-run.'**
+  String get diagFixServerNotHttps;
 }
 
 class _AppLocalizationsDelegate

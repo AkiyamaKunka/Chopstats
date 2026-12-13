@@ -4468,4 +4468,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagFixServerCertificate =>
       'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.';
+
+  @override
+  String get diagServerNotHttps => 'No https answer came from your server.';
+
+  @override
+  String get diagFixServerNotHttps =>
+      'In Settings › AI Provider › Your own server, check that the address leads to the server\'s https port, not its http port (such as :5000), and sign in to the Wi-Fi if it asks you to. Then re-run.';
 }

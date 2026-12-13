@@ -303,6 +303,68 @@ void main() {
       expect(endpoint.detail, contains('203.0.113.7'));
     });
 
+    // Its twin (review of this lane): an https:// address where what
+    // answers does not speak https at all (Flask's http port, :5000, or a
+    // Wi-Fi sign-in page). The page said "Could not reach your server at
+    // all." with "check that the server is running, and your network",
+    // while a photo at the same moment said errServerNotHttps. It now says
+    // what the photo line says, with the fix at the port or the Wi-Fi.
+    test('an own server that answers without https says so, with its fix '
+        '($locale)', () async {
+      var probes = 0;
+      final analyzer = _okAnalyzer()
+        ..onProbeKey = (_) async => fail('no key check after the handshake '
+            'failed');
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'server'
+          ..apiKey = 'k'
+          ..serverBaseUrl = 'https://203.0.113.7:5000',
+        analyzer: analyzer,
+        l10n: l,
+        client: MockClient((_) async {
+          probes++;
+          throw const HandshakeException(
+              'Handshake error in client',
+              OSError('\n\tWRONG_VERSION_NUMBER(tls_record.cc:242)'));
+        }),
+      ).run().toList();
+      expect(probes, 1);
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary, l.diagServerNotHttps);
+      expect(endpoint.fix, l.diagFixServerNotHttps);
+      expect(endpoint.summary,
+          isNot(l.diagEndpointUnreachable(l.diagTargetYourServer)));
+      expect(endpoint.fix, isNot(l.diagFixServerUnreachable));
+      expect(endpoint.detail, contains('WRONG_VERSION_NUMBER'));
+      expect(endpoint.detail, contains('203.0.113.7'));
+    });
+
+    // Control: a provider's address answered without https (a Wi-Fi
+    // sign-in page, likelier there) keeps the "could not reach" line and
+    // the network fix; the user has no server or port to check.
+    test("a provider's answer without https keeps its lines ($locale)",
+        () async {
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'qwen'
+          ..apiKey = 'k',
+        l10n: l,
+        client: MockClient((_) async => throw const HandshakeException(
+            'Handshake error in client',
+            OSError('\n\tWRONG_VERSION_NUMBER(tls_record.cc:242)'))),
+      ).run().toList();
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary,
+          l.diagEndpointUnreachable(providerLabel('qwen')));
+      expect(endpoint.fix, l.diagFixNetwork);
+      expect(endpoint.detail, contains('dashscope.aliyuncs.com'));
+    });
+
     // Control: a server nothing answers for keeps the lines it had.
     test('an own server that cannot be reached keeps its lines ($locale)',
         () async {

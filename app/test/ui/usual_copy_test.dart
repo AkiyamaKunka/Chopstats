@@ -239,14 +239,16 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// key (diagFixServerAddress, diagServerKeyNotChecked); and the h1212 flows
 /// lane's 2 (2026-12-12): a dietary profile too long for the own server,
 /// said for a photo and as the scan's pause (errProfileTooLong,
-/// autoScanPausedProfile); and the h1212 address lane's 7 (2026-12-12):
+/// autoScanPausedProfile); and the h1212 address lane's 9 (2026-12-12):
 /// the own server's failed handshake said for a photo in full and as a
 /// short reason (errServerCertificate, errServerNotHttps,
 /// reasonServerCertificate, reasonServerNotHttps), a saved address no
 /// request can be built on as a short reason (reasonBadServerAddress),
 /// and Test AI provider's own-server certificate and its fix
-/// (diagServerCertificate, diagFixServerCertificate).
-const _keyCount = 1060;
+/// (diagServerCertificate, diagFixServerCertificate), and its answer
+/// that is not https and its fix (diagServerNotHttps,
+/// diagFixServerNotHttps).
+const _keyCount = 1062;
 
 Directory _appRoot() {
   var dir = Directory.current;
