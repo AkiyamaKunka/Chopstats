@@ -99,27 +99,38 @@ class _Scores {
   double get closest => both.reduce((a, b) => a < b ? a : b);
 }
 
-/// A stopwatch the test moves by hand: LibraryNearLooks measures its
-/// totalLimit on it.
+/// A stopwatch the test moves by hand ([move]): LibraryNearLooks measures
+/// its totalLimit on it. Like a new Stopwatch, it is stopped until start(),
+/// and time that passes while it is stopped is not counted, so a budget
+/// whose clock was never started never runs out here either (review,
+/// 2026-12-12).
 class _HandStopwatch implements Stopwatch {
+  Duration _elapsed = Duration.zero;
+  bool _running = false;
+
+  /// [by] passes: counted if the stopwatch is running.
+  void move(Duration by) {
+    if (_running) _elapsed += by;
+  }
+
   @override
-  Duration elapsed = Duration.zero;
+  Duration get elapsed => _elapsed;
   @override
-  int get elapsedMicroseconds => elapsed.inMicroseconds;
+  int get elapsedMicroseconds => _elapsed.inMicroseconds;
   @override
-  int get elapsedMilliseconds => elapsed.inMilliseconds;
+  int get elapsedMilliseconds => _elapsed.inMilliseconds;
   @override
-  int get elapsedTicks => elapsed.inMicroseconds;
+  int get elapsedTicks => _elapsed.inMicroseconds;
   @override
   int get frequency => Duration.microsecondsPerSecond;
   @override
-  bool get isRunning => true;
+  bool get isRunning => _running;
   @override
-  void reset() => elapsed = Duration.zero;
+  void reset() => _elapsed = Duration.zero;
   @override
-  void start() {}
+  void start() => _running = true;
   @override
-  void stop() {}
+  void stop() => _running = false;
 }
 
 /// The corpus at [light] of its light: each scene's second shots and other
@@ -443,10 +454,11 @@ void main() {
         reads.add(id);
         switch (id) {
           case 'slow1' || 'slow2':
-            clock.elapsed += const Duration(milliseconds: 120);
+            clock.move(const Duration(milliseconds: 120));
           case 'slow3':
-            clock.elapsed = const Duration(milliseconds: 300) -
-                const Duration(microseconds: 400);
+            // From 240 ms to 0.4 ms short of the budget's end.
+            clock.move(const Duration(milliseconds: 60) -
+                const Duration(microseconds: 400));
             return Completer<Uint8List?>().future;
         }
         return Future.value(id == 'a' ? own : again);
@@ -465,6 +477,32 @@ void main() {
       ]);
       expect(out, [true, true, true, null, null, null]);
       expect(reads, ['a', 'near', 'slow1', 'slow2', 'slow3']);
+    });
+
+    test('the budget runs on a real clock started with each comparison: '
+        'reads that never answer stop at totalLimit', () async {
+      // Review, 2026-12-12: the test above moves its own clock, so a
+      // comparison whose stopwatch was never started (a new one counts
+      // nothing until then, and the budget never ran out) passed it. Eight
+      // stalled iCloud reads would then take 8 × readLimit, longer than an
+      // iPhone background run lasts. Only what load cannot change is
+      // checked: a busy machine fires the timeouts late, which reads less,
+      // never more.
+      final pic = Uint8List.fromList([1, 2, 3]);
+      final reads = <String>[];
+      final looks = LibraryNearLooks((id) {
+        reads.add(id);
+        return id == 'a' ? Future.value(pic) : Completer<Uint8List?>().future;
+      },
+          readLimit: const Duration(milliseconds: 200),
+          totalLimit: const Duration(milliseconds: 300),
+          scorer: (job) async => List<double?>.filled(job.$2.length, null));
+      final out = await looks
+          .compare('a', [for (var i = 1; i <= 5; i++) NearOther('stall$i')]);
+      expect(out, List<bool?>.filled(5, null));
+      expect(reads, contains('stall1'));
+      expect(reads, isNot(contains('stall4')));
+      expect(reads, isNot(contains('stall5')));
     });
 
     test('a meal\'s stored thumbnail is read before the other library '
