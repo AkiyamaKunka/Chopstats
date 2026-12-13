@@ -250,10 +250,12 @@ class BodyScreenState extends State<BodyScreen> {
     final l = context.l10n;
     final imperial = _imperial;
     final empty = _weights.isEmpty && _measurements.isEmpty;
-    // The weight card reads weigh-ins on calendar days only (C17). With
-    // none it is not drawn, and the measurements card takes its place; a
-    // weigh-in stored under other date text keeps its History row.
+    // The cards read rows on calendar days only (C17). A card with none is
+    // not drawn and leaves no gap; a row stored under other date text
+    // keeps its History row.
     final hasWeightCard = _weights.any((w) => _onCalendarDay(w.date));
+    final hasMeasurementsCard =
+        _measurements.any((m) => _onCalendarDay(m.date));
     final now = _now;
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -308,7 +310,7 @@ class BodyScreenState extends State<BodyScreen> {
           SliverList.list(children: [
             if (hasWeightCard)
               _WeightCard(weights: _weights, imperial: imperial, now: now),
-            if (_measurements.isNotEmpty)
+            if (hasMeasurementsCard)
               _MeasurementsCard(
                 measurements: _measurements,
                 imperial: imperial,
@@ -334,7 +336,7 @@ class BodyScreenState extends State<BodyScreen> {
               return i < 0 ? null : i;
             },
             semanticIndexOffset: (hasWeightCard ? 1 : 0) +
-                (_measurements.isNotEmpty ? 1 : 0),
+                (hasMeasurementsCard ? 1 : 0),
           ),
           const SliverToBoxAdapter(
               child: SizedBox(height: AppSpace.fabClearance)),
@@ -810,7 +812,9 @@ class _MeasurementsCard extends StatelessWidget {
     required this.now,
     required this.top,
   });
-  final List<BodyMeasurements> measurements; // ascending
+  /// As stored, ascending by date text; the card reads only those on
+  /// calendar days (see build).
+  final List<BodyMeasurements> measurements;
   final bool imperial;
   final DateTime now;
 
@@ -819,6 +823,13 @@ class _MeasurementsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Calendar days only, as the weight card (C17). Read as stored, an
+    // imported '2026-11-1' (between '2026-10-26' and '2026-11-10' as text)
+    // was a girth's earlier value, flipping its delta, or its latest, and
+    // the footnote printed the stored text. It keeps its History row.
+    final measurements =
+        this.measurements.where((m) => _onCalendarDay(m.date)).toList();
+    if (measurements.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final l = context.l10n;
     final metrics = [

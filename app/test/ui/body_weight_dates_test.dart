@@ -7,6 +7,8 @@
 // a chart date label, and a second point that drew a chart box with nothing
 // in it. The card now reads what the chart reads, by the painter's rule;
 // the weigh-in keeps its History row, where it can be opened and deleted.
+// The measurements card reads the same days (its group below), and a date
+// needs a four-digit year: DateTime takes five and six.
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/screens/body_screen.dart';
 import 'package:calorie_tracker/ui/widgets/weight_trend_painter.dart';
@@ -161,6 +163,89 @@ void main() {
       expect(tester.getTopLeft(find.byKey(const Key('bodyMeasurementsCard'))),
           alone,
           reason: 'no gap is left for a weight card that is not drawn');
+    });
+  });
+
+  // The measurements card had the same fault: each girth's latest and
+  // previous value were the last two of the list as stored, so the delta's
+  // direction flipped and the footnote printed the stored text.
+  group('measurements dated other than a calendar day (C17)', () {
+    List<String> deltas(WidgetTester tester, String metric) => tester
+        .widgetList<Text>(find.descendant(
+            of: find.byKey(Key('${metric}Row')), matching: find.byType(Text)))
+        .map((t) => t.data!)
+        .where((s) => s.startsWith('▲') || s.startsWith('▼'))
+        .toList();
+
+    testWidgets(
+        "'2026-11-1' between calendar days is not the waist's earlier value",
+        (tester) async {
+      await pump(tester, measurements: const [
+        BodyMeasurements('2026-10-26', waistCm: 80),
+        BodyMeasurements('2026-11-1', waistCm: 95),
+        BodyMeasurements('2026-11-10', waistCm: 81),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(text(tester, 'bodyWaistLatest'), '81 cm');
+      expect(deltas(tester, 'bodyWaist'), ['▲ +1.0'],
+          reason: 'up 1 cm since Oct 26, not down 14 since the import');
+      expect(text(tester, 'bodyMeasurementsAsOf'), 'as of Nov 10');
+      expect(find.byKey(const Key('bodyDay2026-11-1')), findsOneWidget);
+    });
+
+    testWidgets(
+        "'2026-11-1' sorting last is not the latest value, nor the footnote's "
+        'date', (tester) async {
+      await pump(tester, measurements: const [
+        BodyMeasurements('2026-10-26', waistCm: 80),
+        BodyMeasurements('2026-11-1', waistCm: 95),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(text(tester, 'bodyWaistLatest'), '80 cm');
+      expect(deltas(tester, 'bodyWaist'), isEmpty);
+      expect(text(tester, 'bodyMeasurementsAsOf'), 'as of Oct 26');
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('bodyMeasurementsCard')),
+              matching: find.textContaining('2026-11-1')),
+          findsNothing,
+          reason: 'the stored text is not a date the card prints');
+      // Its History row keeps it, labelled as stored.
+      expect(find.byKey(const Key('bodyDay2026-11-1')), findsOneWidget);
+    });
+
+    testWidgets("a five-digit year is not the waist's earlier value",
+        (tester) async {
+      await pump(tester, measurements: const [
+        BodyMeasurements('20026-11-05', waistCm: 95),
+        BodyMeasurements('2026-10-26', waistCm: 80),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(text(tester, 'bodyWaistLatest'), '80 cm');
+      expect(deltas(tester, 'bodyWaist'), isEmpty);
+      expect(text(tester, 'bodyMeasurementsAsOf'), 'as of Oct 26');
+    });
+
+    testWidgets(
+        'no calendar day at all: no measurements card, the rows stay in '
+        'History, and the History section sits where it does without one',
+        (tester) async {
+      await pump(tester, weights: {'2026-11-10': 71.6});
+      final alone =
+          tester.getTopLeft(find.byKey(const Key('bodyDay2026-11-10')));
+      await pump(tester, weights: {'2026-11-10': 71.6}, measurements: const [
+        BodyMeasurements('2026-11-1', waistCm: 95),
+        BodyMeasurements('2026-11-00', hipCm: 99),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('bodyWeightCard')), findsOneWidget);
+      expect(find.byKey(const Key('bodyMeasurementsCard')), findsNothing);
+      expect(find.byKey(const Key('bodyDay2026-11-1')), findsOneWidget);
+      expect(find.byKey(const Key('bodyDay2026-11-00')), findsOneWidget);
+      // Newest first by text: '2026-11-10' still heads the list.
+      expect(tester.getTopLeft(find.byKey(const Key('bodyDay2026-11-10'))),
+          alone,
+          reason: 'no gap is left for a measurements card not drawn');
     });
   });
 }
