@@ -213,7 +213,7 @@ class BackupPrefs {
 
   /// While in the future, neither engine starts the photo catch-up: a
   /// restore offer is open or a restore is running (a renewable lease, so
-  /// a crash holds it 30 minutes at most).
+  /// a crash holds it 30 minutes at most; [catchUpLeaseHolds]).
   DateTime? get holdCatchUpUntil => _time(kHoldCatchUpUntil);
   Future<void> setHoldCatchUpUntil(DateTime? v) =>
       _setTime(kHoldCatchUpUntil, v);
@@ -261,10 +261,29 @@ class BackupPrefs {
   }
 }
 
+/// How long a restore offer or a restore holds the photo catch-up at a
+/// time (BackupCoordinator.catchUpLease): renewed while one runs, so a
+/// crash holds it this long at most.
+const Duration kCatchUpLease = Duration(minutes: 30);
+
+/// How far ahead of now a stored time may be and still be believed:
+/// minutes of slack for NTP nudges. One further ahead was stamped under a
+/// clock that has since been set back.
+const Duration kBackupClockSlack = Duration(minutes: 2);
+
+/// Whether a catch-up lease that ends at [until] holds at [now]. A lease
+/// never ends more than [kCatchUpLease] after it was set: one that ends
+/// further out (past the slack) was set under a clock that has since been
+/// set back, and holds nothing; it would hold the photos for as long as
+/// the skew.
+bool catchUpLeaseHolds(DateTime? until, DateTime now) =>
+    until != null &&
+    until.isAfter(now) &&
+    !until.isAfter(now.add(kCatchUpLease + kBackupClockSlack));
+
 /// Whether a restore offer or a restore holds the photo catch-up (either
 /// engine; background_glue reads it).
 bool backupHoldsCatchUp(SharedPreferences prefs, DateTime now) {
   final raw = prefs.getString(BackupPrefs.kHoldCatchUpUntil);
-  final until = raw == null ? null : DateTime.tryParse(raw);
-  return until != null && until.isAfter(now);
+  return catchUpLeaseHolds(raw == null ? null : DateTime.tryParse(raw), now);
 }

@@ -740,6 +740,20 @@ class _DataSectionState extends State<DataSection> {
                   if (state == BackupState.uploading ||
                       state == BackupState.ok) {
                     _say(l.backupDone);
+                  } else if (state == BackupState.never) {
+                    // No first backup while another iPhone's backup in
+                    // iCloud waits for an answer (G4; its offer swiped away
+                    // at launch): it is asked here, and every answer backs
+                    // up. Else iCloud was not checked in time.
+                    final open = backup.openOffer;
+                    if (open != null) {
+                      final local = await _localMeals();
+                      if (!context.mounted) return;
+                      await showRestoreOffer(context, backup, open, local);
+                    } else if ((await widget.dao.backupCounts()).records >
+                        0) {
+                      _say(l.backupActionFailed);
+                    }
                   }
                 },
         ),
