@@ -4194,14 +4194,15 @@ def _nl_delete(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], res
     )
 
 
-def _nl_new_meal(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict):
+def _nl_new_meal(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict,
+                 sent_at: Optional[datetime] = None):
     analysis = result.get("analysis", {})
     if isinstance(analysis, dict) and analysis.get("is_food"):
         # A hostile food_items shape persisted here would crash every later
         # prompt build over the edit window; store dicts only.
         if "food_items" in analysis:
             analysis["food_items"] = safe_food_items(analysis)
-        save_meal(chat_id, analysis, "manual_text", "text", "")
+        save_meal(chat_id, analysis, "manual_text", "text", "", captured_at=sent_at)
         log.info(f"  ✅ Manual Food: {analysis.get('meal_description')} (~{analysis.get('total_calories')} kcal)")
         result_text = format_food_result(chat_id, analysis)
         bot.send_message(chat_id, "✅ Added new manual meal:\n\n" + result_text)
@@ -4209,7 +4210,8 @@ def _nl_new_meal(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], r
         bot.send_message(chat_id, "🚫 I couldn't detect food in that description.")
 
 
-def _nl_log_weight(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict):
+def _nl_log_weight(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict,
+                   sent_at: Optional[datetime] = None):
     kg = nutrition.parse_weight_kg(text)
     if kg is None:  # fall back to the model's structured field
         field = safe_number(result.get("weight_kg"), 0)
@@ -4222,13 +4224,14 @@ def _nl_log_weight(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
             "Try “I weigh 72.5 kg”.",
         )
         return
-    today = database.user_local_today()
+    today = sent_at.date() if sent_at else database.user_local_today()
     database.save_body_weight(chat_id, today.isoformat(), kg, source="telegram")
     bot.send_message(chat_id, f"⚖️ Logged <b>{kg:g} kg</b> for {today.isoformat()}.")
     log.info(f"  ⚖️ NL weight logged: {kg} kg")
 
 
-def _nl_log_activity(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict):
+def _nl_log_activity(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict,
+                     sent_at: Optional[datetime] = None):
     kcal = _clamp(safe_number(result.get("active_calories")), 0, ACTIVITY_KCAL_MAX)
     steps = int(round(_clamp(safe_number(result.get("steps")), 0, ACTIVITY_STEPS_MAX)))
     km = _clamp(safe_number(result.get("distance_km")), 0, ACTIVITY_KM_MAX)
@@ -4239,7 +4242,7 @@ def _nl_log_activity(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict
             "Try “burned 450 kcal running 5 km”.",
         )
         return
-    today = database.user_local_today()
+    today = sent_at.date() if sent_at else database.user_local_today()
     raw = {"steps": steps} if steps else None
     database.save_activity(
         chat_id, today.isoformat(), source="manual", activity_type="manual",
@@ -4275,6 +4278,10 @@ _NL_INTENT_HANDLERS = {
     "log_weight": _nl_log_weight,
     "log_activity": _nl_log_activity,
 }
+# Logged on the day (a new meal at the clock) the prompt called today, when
+# the request was sent, not when the reply landed: a request sent at 23:59
+# whose reply came after midnight went to the next day (hunt r2nlchat-3).
+_NL_DATED_HANDLERS = (_nl_new_meal, _nl_log_weight, _nl_log_activity)
 
 # A compound message ("correct meal 2 AND delete meal 3") expands into at
 # most NL_MAX_ACTIONS actions (shared with the app, imported at the top);
@@ -4442,7 +4449,10 @@ def handle_text_message(
         intent = action.get("intent")
         handler = _NL_INTENT_HANDLERS.get(intent, _nl_chat) if isinstance(intent, str) else _nl_chat
         try:
-            handler(bot, chat_id, text, meals, action)
+            if handler in _NL_DATED_HANDLERS:
+                handler(bot, chat_id, text, meals, action, sent_at=local_now)
+            else:
+                handler(bot, chat_id, text, meals, action)
         except Exception as e:
             # One malformed action must not abort its siblings (or the bot).
             failures += 1

@@ -64,11 +64,16 @@ NlExecutor createExecutor(
     DefaultNlExecutor(dao, analyzer, settings);
 
 class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
-  DefaultNlExecutor(this.dao, this.analyzer, this.settings, {this.l10n});
+  DefaultNlExecutor(this.dao, this.analyzer, this.settings,
+      {this.l10n, DateTime Function()? clock})
+      : _now = clock ?? DateTime.now;
 
   final MealsDao dao;
   final AnalyzerService analyzer;
   final AppSettings settings;
+
+  /// The phone's clock; a test seam.
+  final DateTime Function() _now;
 
   /// Test seam only. Every reply template below used to be an English
   /// literal, so the whole chat spoke English inside the Chinese UI (testing
@@ -158,7 +163,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // first (spec §9). Every index in every action resolves against THIS
     // list — the prompt and executeParsed share it (spec §4.2).
     final meals = byMealClock(await dao.recentMeals(days: textEditWindowDays));
-    final prompt = buildPrompt(meals, userText, DateTime.now());
+    // The clock is read once, when the request is sent: the prompt tells
+    // the model 'today is' this day, and a weigh-in, a workout or a new
+    // meal from the reply is logged on it (a new meal at this clock), not
+    // on the day the reply lands (a request sent at 23:59 whose reply came
+    // after midnight went to the next day; hunt r2nlchat-3).
+    final sentAt = _now();
+    final prompt = buildPrompt(meals, userText, sentAt);
 
     final TextIntentOutcome reply;
     try {
@@ -173,7 +184,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       // except for the causes a retry cannot fix.
       return [NlReply(_textFailure(reply.error))];
     }
-    return executeParsed(result, userText, meals);
+    return executeParsed(result, userText, meals, now: sentAt);
   }
 
   /// The failed-text-request line. Spec §4 step 4's "Error contacting AI.
@@ -350,9 +361,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// (spec §4.1/§4.2/§4.9). Public and dynamically typed because production
   /// models have returned bare JSON arrays despite the prompt (spec §4.1);
   /// [snapshot] must be the same list the prompt showed so indices resolve
-  /// to DB ids that earlier actions can never shift (spec §4.2).
+  /// to DB ids that earlier actions can never shift (spec §4.2), and [now]
+  /// the moment the prompt was built (its 'today'): the entries the reply
+  /// adds are logged then. Without it, the clock now.
   Future<List<NlReply>> executeParsed(
-      dynamic result, String userText, List<Meal> snapshot) async {
+      dynamic result, String userText, List<Meal> snapshot,
+      {DateTime? now}) async {
+    final sentAt = now ?? _now();
     final actions = normalizeActions(result);
     if (actions.isEmpty) {
       return [NlReply(_l.nlNoActions)];
@@ -362,7 +377,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     var failures = 0;
     for (final action in actions) {
       try {
-        replies.add(await _dispatch(action, userText, snapshot));
+        replies.add(await _dispatch(action, userText, snapshot, sentAt));
       } catch (_) {
         // One malformed action must not abort its siblings (spec §4.9).
         failures++;
@@ -379,7 +394,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     return replies;
   }
 
-  Future<NlReply> _dispatch(Map action, String text, List<Meal> meals) {
+  Future<NlReply> _dispatch(
+      Map action, String text, List<Meal> meals, DateTime sentAt) {
     // Non-string / unknown intents fall back to chat (spec §4.2); switching
     // on the dynamic value cannot throw for list/map-typed intents.
     switch (action['intent']) {
@@ -388,11 +404,11 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       case 'delete':
         return _delete(text, meals, action);
       case 'new_meal':
-        return _newMeal(action);
+        return _newMeal(action, sentAt);
       case 'log_weight':
-        return _logWeight(text, action);
+        return _logWeight(text, action, sentAt);
       case 'log_activity':
-        return _logActivity(action);
+        return _logActivity(action, sentAt);
       default:
         return _chat(action);
     }
@@ -634,8 +650,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     ].join('\n');
   }
 
-  /// _nl_new_meal (spec §4.6, telegram_bot.py:4097-4109).
-  Future<NlReply> _newMeal(Map action) async {
+  /// _nl_new_meal (spec §4.6, telegram_bot.py:4097-4109), logged at
+  /// [sentAt], when the request was sent.
+  Future<NlReply> _newMeal(Map action, DateTime sentAt) async {
     final dynamic analysis =
         action.containsKey('analysis') ? action['analysis'] : <String, dynamic>{};
     if (analysis is! Map || !isTruthy(analysis['is_food'])) {
@@ -651,12 +668,14 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // assist block the model wrote is not evidence of either (design R6a).
     sanitized.remove('capture');
     dropAssistClaims(sanitized);
-    final now = DateTime.now();
     await dao.saveMeal(Meal(
       id: 0, // assigned by the DAO
-      date: isoDate(now),
-      time: formatClock(now),
-      timestamp: now.toIso8601String(),
+      date: isoDate(sentAt),
+      time: formatClock(sentAt),
+      // The insert moment, as before: a photoless meal's import identity
+      // keys on it (meals_dao_impl.dart _importRowExists), so two meals
+      // from one reply must not share it.
+      timestamp: _now().toIso8601String(),
       source: MealSource.manualText, // spec §4.6
       imageHash: '',
       fileId: '',
@@ -670,22 +689,24 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
 
   /// _nl_log_weight (spec §4.7, telegram_bot.py:4112-4128): deterministic
   /// text parse first; the model's weight_kg is only a bounded-numeric
-  /// fallback (string numerics are deliberately NOT trusted).
-  Future<NlReply> _logWeight(String text, Map action) async {
+  /// fallback (string numerics are deliberately NOT trusted). Logged for
+  /// the day of [sentAt], when the request was sent.
+  Future<NlReply> _logWeight(String text, Map action, DateTime sentAt) async {
     var kg = parseWeightKg(text);
     if (kg == null) {
       final field = safeNumber(action['weight_kg']);
       if (field >= minWeightKg && field <= maxWeightKg) kg = _round1(field);
     }
     if (kg == null) return NlReply(_l.nlWeightUnreadable);
-    final date = isoDate(DateTime.now());
+    final date = isoDate(sentAt);
     // Upsert-by-day (spec §2.1 body_weight: re-log overwrites).
     await dao.saveBodyWeight(date, kg);
     return NlReply(_l.nlWeightLogged(_g(kg), date), applied: true);
   }
 
-  /// _nl_log_activity (spec §4.8, telegram_bot.py:4131-4158).
-  Future<NlReply> _logActivity(Map action) async {
+  /// _nl_log_activity (spec §4.8, telegram_bot.py:4131-4158), for the day
+  /// of [sentAt], when the request was sent.
+  Future<NlReply> _logActivity(Map action, DateTime sentAt) async {
     final kcal = _clamp(safeNumber(action['active_calories']), 0, activityKcalMax);
     final steps =
         _clamp(safeNumber(action['steps']), 0, activityStepsMax).round();
@@ -693,7 +714,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (kcal <= 0 && steps <= 0 && km <= 0) {
       return NlReply(_l.nlActivityUnreadable);
     }
-    final date = isoDate(DateTime.now());
+    final date = isoDate(sentAt);
     // Zeros store as null; steps ride in raw={"steps": n} inside the DAO.
     await dao.saveActivity(date,
         activeCalories: kcal > 0 ? kcal : null,

@@ -1279,6 +1279,42 @@ def test_nl_log_activity_saves(mock_db, monkeypatch):
     assert rows[0]["distance_km"] == 5
 
 
+def test_nl_entries_are_logged_on_the_day_the_request_was_sent(mock_db, monkeypatch):
+    """A weigh-in, a workout and a new meal are logged on the day (a new
+    meal at the clock) the prompt called today, not when the reply landed:
+    a request sent at 23:59:50 whose reply came at 00:00:05 went to the
+    next day (hunt r2nlchat-3; the app's executor is the same)."""
+    clock = {"now": datetime(2026, 12, 12, 23, 59, 50)}
+    monkeypatch.setattr(database, "user_local_now", lambda *a, **k: clock["now"])
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    prompts = []
+
+    class _AnswersAfterMidnight:
+        def generate_content(self, **kwargs):
+            prompts.append(kwargs["contents"][0])
+            clock["now"] = datetime(2026, 12, 13, 0, 0, 5)
+            return SimpleNamespace(text=json.dumps({"intent": "multi", "actions": [
+                {"intent": "log_weight", "weight_kg": 72.3},
+                {"intent": "log_activity", "steps": 8000},
+                {"intent": "new_meal", "analysis": {
+                    "is_food": True, "meal_description": "牛肉面", "total_calories": 650}},
+            ]}))
+
+    bot = FakeBot()
+    telegram_bot.handle_text_message(SimpleNamespace(models=_AnswersAfterMidnight()),
+                                     bot, CHAT, "72.3 kg, 8000 steps, a bowl of beef noodles")
+    assert "today is 2026-12-12" in prompts[0]
+    everything = ("1970-01-01", "9999-12-31")
+    assert [w["date"] for w in database.get_body_weights(CHAT, *everything)] == ["2026-12-12"]
+    assert [a["date"] for a in database.get_activities(CHAT, *everything)] == ["2026-12-12"]
+    assert [(m["date"], m["time"]) for m in database.get_meals(CHAT, *everything)] \
+        == [("2026-12-12", "11:59 PM")]
+    replies = "\n".join(m["text"] for m in bot.sent)
+    assert "for 2026-12-12." in replies
+    assert "(2026-12-12)." in replies
+
+
 # ── Deterministic zero-Gemini fast path ──
 def test_run_query_answered_without_gemini(mock_db, monkeypatch):
     _stable_tz(monkeypatch)

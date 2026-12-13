@@ -1068,14 +1068,18 @@ void main() {
           '🥩 P: 35g | 🍞 C: 90g | 🧈 F: 28g'));
     });
 
-    test('is stored at the hh:mm AM/PM clock of its own timestamp', () async {
+    test('is stored at the hh:mm AM/PM clock of the moment it was sent',
+        () async {
+      final sent = DateTime(2026, 7, 17, 13, 5, 30);
       await exec.executeParsed(
-          {'intent': 'new_meal', 'analysis': roastDuckAnalysis}, 'duck', []);
+          {'intent': 'new_meal', 'analysis': roastDuckAnalysis}, 'duck', [],
+          now: sent);
       final saved = dao.savedMeals.single;
-      final at = DateTime.parse(saved.timestamp);
       expect(saved.time, matches(RegExp(r'^(0[1-9]|1[0-2]):[0-5]\d [AP]M$')));
-      expect(saved.time, formatClock(at));
-      expect(saved.date, isoDate(at));
+      expect(saved.time, formatClock(sent));
+      expect(saved.time, '01:05 PM');
+      expect(saved.date, isoDate(sent));
+      expect(DateTime.tryParse(saved.timestamp), isNotNull);
     });
 
     test('an item sum that misses the total warns without Telegram wording',
