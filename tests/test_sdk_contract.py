@@ -252,3 +252,41 @@ def test_an_error_reply_keeps_its_health_category_and_is_sent_once(case):
 
     assert len(sent) == 1
     assert telegram_bot._classify_gemini_error(caught.value) == category
+
+
+# A failed connection, as the SDK raises it once it sends through httpx:
+# only the OS's words. 0.3.0 raised requests errors, whose text always
+# named the HTTPSConnectionPool, and the CONNECTION token filed them under
+# network_service (review 2026-12-12).
+TRANSPORT_ERRORS = {
+    "no DNS": ("ConnectError",
+               "[Errno -3] Temporary failure in name resolution"),
+    "no route": ("ConnectError", "[Errno 101] Network is unreachable"),
+    "TLS cut": ("ConnectError",
+                "EOF occurred in violation of protocol (_ssl.c:1006)"),
+    "dropped": ("RemoteProtocolError",
+                "Server disconnected without sending a response."),
+    "read timeout": ("ReadTimeout", "The read operation timed out"),
+}
+
+
+@pinned_sdk
+@pytest.mark.parametrize("case", list(TRANSPORT_ERRORS))
+def test_a_failed_connection_is_filed_as_network_trouble(case):
+    import telegram_bot
+
+    kind, message = TRANSPORT_ERRORS[case]
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        raise getattr(httpx, kind)(message, request=request)
+
+    with pytest.raises(httpx.TransportError) as caught:
+        telegram_bot._generate_content_with_deadline(
+            _client(handler), model=telegram_bot.GEMINI_MODEL,
+            contents=["x"], config=telegram_bot.GEMINI_JSON_CONFIG)
+
+    assert len(sent) == 1
+    assert telegram_bot._classify_gemini_error(caught.value) == \
+        "network_service"
