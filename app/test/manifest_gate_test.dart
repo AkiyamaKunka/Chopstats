@@ -20,6 +20,7 @@ import 'package:calorie_tracker/services/photo/share_intake.dart'
         androidRefusalTokens,
         androidRefusedSharePath,
         androidRefusedShareType,
+        androidShareFolderName,
         refusedPhotoExtensions;
 import 'package:calorie_tracker/services/places/places.dart'
     show placesChannelName;
@@ -2341,9 +2342,11 @@ void main() {
         reason: 'the copies first, then each refused item with its type');
     expect(
         _kotlinFunction(code, 'private fun copyShare('),
-        contains('val copied = copyAtMost(uri, out, MAX_SHARE_BYTES) if '
-            '(copied == Copied.OK) return out to copied out.delete() '
-            'dir.delete() return null to copied }'),
+        contains('val copied = copyAtMost(uri, out, MAX_SHARE_BYTES) val dir '
+            '= File(File(cacheDir, SHARE_FOLDER), id) if (copied == '
+            'Copied.OK && IntakeRules.moveIn(staged, dir)) return File(dir, '
+            'out.name) to copied out.delete() staged.delete() return null to '
+            'if (copied == Copied.OK) Copied.FAILED else copied }'),
         reason: 'over 25 MB (TOO_BIG) is told from a failed copy');
     // The same reasons, type and path as share_intake.dart reads.
     final rules = _kotlinCode(_intakeRules());
@@ -2430,6 +2433,64 @@ void main() {
         endsWith('} else if ("content".equals(uri.scheme, ignoreCase = '
             'true)) { return getDataColumn(context, uri, null, null) } '
             'return uri.path }'));
+  });
+
+  // Share intake takes every file in the share folder as a whole photo
+  // (its start-up sweep: any copy older than a few seconds). MainActivity
+  // wrote each shared image straight under its final name there, so an
+  // app stopped mid-copy (swiped away, killed) left a cut-off photo that
+  // the next start sent to the AI as a whole one, or said could not be
+  // read (h1212 share-3). A copy is now written in a folder of its own
+  // outside the share folder, and that folder is moved in, one rename on
+  // the same disk, only once the copy is whole; what a stopped copy left
+  // there goes when the activity next starts.
+  test('a shared image reaches the share folder only once its copy is whole',
+      () {
+    final code = _kotlinCode(_mainActivity());
+    final staging = RegExp(r'const val SHARE_STAGING_FOLDER = "([^"]*)"')
+        .firstMatch(code)
+        ?.group(1);
+    expect(staging, isNotNull);
+    // Beside the share folder in the cache, never in it: the sweep lists
+    // every file under it.
+    expect(staging, matches(RegExp(r'^[a-z_]+$')));
+    expect(staging, isNot(androidShareFolderName));
+    expect(code, contains('const val SHARE_FOLDER = "$androidShareFolderName"'));
+    expect(
+        _kotlinFunction(code, 'private fun copyShare('),
+        '{ if (isOwnFile(uri)) return null to Copied.FAILED val id = '
+        'UUID.randomUUID().toString() val staged = File(File(cacheDir, '
+        'SHARE_STAGING_FOLDER), id) if (!staged.mkdirs()) return null to '
+        'Copied.FAILED val out = File(staged, name) val copied = '
+        'copyAtMost(uri, out, MAX_SHARE_BYTES) val dir = File(File(cacheDir, '
+        'SHARE_FOLDER), id) if (copied == Copied.OK && IntakeRules.moveIn('
+        'staged, dir)) return File(dir, out.name) to copied out.delete() '
+        'staged.delete() return null to if (copied == Copied.OK) '
+        'Copied.FAILED else copied }');
+    expect(
+        _kotlinFunction(code, 'override fun onCreate('),
+        startsWith('{ IntakeRules.clearPickFolders(File(cacheDir, '
+            'PICKED_PHOTO_FOLDER)) IntakeRules.clearPickFolders(File('
+            'cacheDir, SHARE_STAGING_FOLDER)) '),
+        reason: 'what a copy cut off with its app left goes at the next '
+            'start, before any share of this one is copied');
+    final rules = _kotlinCode(_intakeRules());
+    expect(
+        _kotlinFunction(rules, 'fun moveIn('),
+        isEmpty,
+        reason: 'an expression body, pinned below');
+    expect(
+        rules,
+        contains('fun moveIn(staged: File, dir: File): Boolean = try { val '
+            'shares = dir.parentFile !dir.exists() && (shares == null || '
+            'shares.isDirectory || shares.mkdirs()) && staged.renameTo(dir) '
+            '} catch (e: Exception) { false }'));
+    _expectJvmTests([
+      'aWholeCopysFolderIsMovedIntoTheShareFolder',
+      'aCopyIsNeverMovedOverAnotherOrWhereNoShareFolderCanBe',
+      'IntakeRules.moveIn(',
+      'startingClearsEveryCopyEarlierPicksLeftButNotTheFolder',
+    ]);
   });
 
   // Share intake (Dart) takes a copy by its name's type. A provider can

@@ -388,7 +388,9 @@ internal object IntakeRules {
     /// with the engine that made it (onPhotosPicked copies nothing without
     /// an open call), so a copy still there has no reader: one an app
     /// stopped mid-pick left, partial or whole, used to stay until a pick
-    /// at least a day later (tidyPickFolders), or for good.
+    /// at least a day later (tidyPickFolders), or for good. It clears the
+    /// share copies an app stopped mid-copy left in their staging folder
+    /// the same way (MainActivity.copyShare, moveIn).
     fun clearPickFolders(root: File) {
         root.listFiles()?.forEach { entry ->
             try {
@@ -397,6 +399,20 @@ internal object IntakeRules {
                 // The next start tries again.
             }
         }
+    }
+
+    /// Moves [staged], the folder a shared image was copied into whole
+    /// (MainActivity.copyShare, under its staging folder), to [dir] in the
+    /// share folder, which it makes when there is none: one rename on the
+    /// same disk, so share intake (Dart), which takes every file in the
+    /// share folder as a whole photo, never sees a copy before it is whole
+    /// (h1212 share-3). False when it was not moved: [dir] is there
+    /// already, the share folder cannot be made, or [staged] is gone.
+    fun moveIn(staged: File, dir: File): Boolean = try {
+        val shares = dir.parentFile
+        !dir.exists() && (shares == null || shares.isDirectory || shares.mkdirs()) && staged.renameTo(dir)
+    } catch (e: Exception) {
+        false
     }
 
     /// What a create-document result leads to: CANCEL when nothing was

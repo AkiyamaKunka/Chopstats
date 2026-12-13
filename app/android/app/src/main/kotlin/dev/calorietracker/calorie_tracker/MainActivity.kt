@@ -100,6 +100,10 @@ class MainActivity : FlutterActivity() {
         // before Dart read them) have no reader: no pick of this one is
         // open yet.
         IntakeRules.clearPickFolders(File(cacheDir, PICKED_PHOTO_FOLDER))
+        // Nor have the share copies an earlier process was stopped in the
+        // middle of (copyShare): cut off, never moved into the share folder.
+        // Every copy is made on this thread, so none is being written now.
+        IntakeRules.clearPickFolders(File(cacheDir, SHARE_STAGING_FOLDER))
         // Back at the root (setFrameworkHandlesBack): whether the home
         // screen made this activity's first start, the root of its task
         // (singleTask), and its latest (HomeStarts). The first create reads
@@ -637,17 +641,25 @@ class MainActivity : FlutterActivity() {
     /// [uri] copied into a folder of its own under SHARE_FOLDER as [name],
     /// with how the copy went; no file when it is over MAX_SHARE_BYTES
     /// (TOO_BIG), or cannot be read or written, or is one of the app's own
-    /// files (FAILED).
+    /// files (FAILED). The copy is written in a folder of its own under
+    /// SHARE_STAGING_FOLDER, which is moved into SHARE_FOLDER only once the
+    /// copy is whole (IntakeRules.moveIn): share intake takes every file in
+    /// SHARE_FOLDER as a whole photo, and an app stopped mid-copy (swiped
+    /// away, killed) left a cut-off one there under its final name, which
+    /// the next start sent to the AI (h1212 share-3). What such a copy
+    /// leaves under SHARE_STAGING_FOLDER goes at the next start (onCreate).
     private fun copyShare(uri: Uri, name: String): Pair<File?, Copied> {
         if (isOwnFile(uri)) return null to Copied.FAILED
-        val dir = File(File(cacheDir, SHARE_FOLDER), UUID.randomUUID().toString())
-        if (!dir.mkdirs()) return null to Copied.FAILED
-        val out = File(dir, name)
+        val id = UUID.randomUUID().toString()
+        val staged = File(File(cacheDir, SHARE_STAGING_FOLDER), id)
+        if (!staged.mkdirs()) return null to Copied.FAILED
+        val out = File(staged, name)
         val copied = copyAtMost(uri, out, MAX_SHARE_BYTES)
-        if (copied == Copied.OK) return out to copied
+        val dir = File(File(cacheDir, SHARE_FOLDER), id)
+        if (copied == Copied.OK && IntakeRules.moveIn(staged, dir)) return File(dir, out.name) to copied
         out.delete()
-        dir.delete()
-        return null to copied
+        staged.delete()
+        return null to if (copied == Copied.OK) Copied.FAILED else copied
     }
 
     /// Whether [uri] is a file:// URI into the app's own data directory
@@ -1424,6 +1436,10 @@ class MainActivity : FlutterActivity() {
 
         /// Under cacheDir; share_intake.dart's androidShareFolderName.
         const val SHARE_FOLDER = "shared_photos"
+
+        /// Under cacheDir, beside SHARE_FOLDER: where a share copy is
+        /// written until it is whole (copyShare).
+        const val SHARE_STAGING_FOLDER = "shared_staging"
 
         /// Under cacheDir: pickImages' copies, one folder each.
         const val PICKED_PHOTO_FOLDER = "picked_photos"

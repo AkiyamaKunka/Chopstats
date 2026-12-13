@@ -333,8 +333,10 @@ void main() {
       final kotlin = File('android/app/src/main/kotlin/dev/calorietracker/'
               'calorie_tracker/MainActivity.kt')
           .readAsStringSync();
-      expect(kotlin,
-          contains('File(File(cacheDir, SHARE_FOLDER), UUID.randomUUID()'));
+      // Each copy in a folder of its own there, moved in once it is whole
+      // (manifest_gate_test pins the move).
+      expect(kotlin, contains('val id = UUID.randomUUID().toString()'));
+      expect(kotlin, contains('val dir = File(File(cacheDir, SHARE_FOLDER), id)'));
     });
 
     // Review 171, C6: a share from the sharesheet while the app runs must

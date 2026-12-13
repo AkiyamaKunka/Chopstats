@@ -1049,6 +1049,52 @@ class IntakeRulesTest {
         assertTrue(root.isDirectory)
     }
 
+    // --- A shared image reaches the share folder only whole: share intake
+    // (Dart) takes every file there as a whole photo, and an app stopped
+    // mid-copy left a cut-off one there under its final name (h1212
+    // share-3). MainActivity.copyShare writes it in a folder of its own
+    // outside, and moves that folder in once the copy is whole.
+
+    @Test
+    fun aWholeCopysFolderIsMovedIntoTheShareFolder() {
+        val cache = tmp.newFolder("cache")
+        val shares = File(cache, "shared_photos")
+        val staged = File(cache, "shared_staging/u1").apply { mkdirs() }
+        File(staged, "IMG_1.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        // The share folder is made when there is none yet.
+        assertFalse(shares.exists())
+        assertTrue(IntakeRules.moveIn(staged, File(shares, "u1")))
+        assertEquals(listOf<Byte>(1, 2, 3), File(shares, "u1/IMG_1.jpg").readBytes().toList())
+        assertFalse(staged.exists())
+        // And taken as it is when there is one.
+        val next = File(cache, "shared_staging/u2").apply { mkdirs() }
+        File(next, "IMG_2.jpg").writeBytes(byteArrayOf(4))
+        assertTrue(IntakeRules.moveIn(next, File(shares, "u2")))
+        assertEquals(setOf("u1", "u2"), shares.list()!!.toSet())
+        assertEquals(listOf("IMG_2.jpg"), File(shares, "u2").list()!!.toList())
+    }
+
+    @Test
+    fun aCopyIsNeverMovedOverAnotherOrWhereNoShareFolderCanBe() {
+        val cache = tmp.newFolder("cache")
+        val dir = File(cache, "shared_photos/u1").apply { mkdirs() }
+        val staged = File(cache, "shared_staging/u1").apply { mkdirs() }
+        File(staged, "IMG_2.jpg").writeBytes(byteArrayOf(2))
+        // A folder of that name already, empty or not.
+        assertFalse(IntakeRules.moveIn(staged, dir))
+        File(dir, "IMG_1.jpg").writeBytes(byteArrayOf(1))
+        assertFalse(IntakeRules.moveIn(staged, dir))
+        assertEquals(listOf("IMG_1.jpg"), dir.list()!!.toList())
+        assertTrue(File(staged, "IMG_2.jpg").isFile)
+        // A file where the share folder would be.
+        val blocked = File(cache, "blocked").apply { writeText("x") }
+        assertFalse(IntakeRules.moveIn(staged, File(blocked, "u1")))
+        assertTrue(File(staged, "IMG_2.jpg").isFile)
+        // Nothing to move.
+        assertFalse(IntakeRules.moveIn(File(cache, "shared_staging/missing"), File(cache, "shared_photos/u3")))
+        assertFalse(File(cache, "shared_photos/u3").exists())
+    }
+
     // --- A create-document result.
 
     @Test
