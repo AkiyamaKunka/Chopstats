@@ -103,6 +103,38 @@ void main() {
     });
   });
 
+  // An import before 2026-12-12 could store text that is not a number in
+  // these REAL columns (SQLite keeps it as text), and the readers' casts
+  // threw for the whole range: the Body tab showed only its load error.
+  group('a stored value that is not a number', () {
+    test('a weigh-in leaves its day out; the others still list', () async {
+      await dao.saveBodyWeight('2026-08-01', 82.0);
+      await db.insert('body_weight', {
+        'chat_id': 1,
+        'date': '2026-08-02',
+        'weight_kg': '81.6 kg',
+        'logged_at': '2026-08-02T08:00:00',
+      });
+      final all = await dao.listBodyWeights('2026-01-01', '2026-12-31');
+      expect([for (final w in all) (w.date, w.kg)], [('2026-08-01', 82.0)]);
+    });
+
+    test('a girth reads as no value, and its day still lists, so it can be '
+        'deleted', () async {
+      await db.insert('body_measurements', {
+        'chat_id': 1,
+        'date': '2026-08-02',
+        'waist_cm': '84cm',
+        'chest_cm': 100.0,
+        'hip_cm': '',
+        'logged_at': '2026-08-02T08:00:00',
+      });
+      final all = await dao.listBodyMeasurements('2026-01-01', '2026-12-31');
+      expect([for (final m in all) (m.date, m.waistCm, m.chestCm, m.hipCm)],
+          [('2026-08-02', null, 100.0, null)]);
+    });
+  });
+
   test('v2 database gains the body_measurements table on reopen (migration)',
       () async {
     // Simulate an existing install: a database created WITHOUT the new

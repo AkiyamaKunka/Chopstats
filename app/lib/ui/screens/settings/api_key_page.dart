@@ -4,6 +4,8 @@
 /// Pay-per-photo, key on this phone.
 library;
 
+import 'dart:async' show scheduleMicrotask;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
@@ -35,7 +37,12 @@ class ApiKeyProviderPage extends StatefulWidget {
 class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   late final TextEditingController _keyController;
   late final TextEditingController _modelController;
+  final FocusNode _modelFocus = FocusNode();
   late bool _customModel;
+
+  /// The provider a model typed into the Custom field and not saved yet
+  /// was typed for; null when there is no such edit.
+  String? _modelEditFor;
 
   /// Show the key while checking a paste (U5); hidden by default.
   bool _keyVisible = false;
@@ -50,18 +57,59 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     _modelController = TextEditingController(text: widget.settings.model);
     _customModel =
         !isCuratedModel(widget.settings.provider, widget.settings.model);
+    _modelFocus.addListener(() {
+      if (!_modelFocus.hasFocus) _saveModelEdit();
+    });
   }
 
   @override
   void dispose() {
+    // Leaving the page with a model edit not saved yet saves it, once this
+    // frame is done: a store notifying from here would rebuild its
+    // listeners while the tree is locked (as the server page saves its
+    // address).
+    final editFor = _modelEditFor;
+    _modelEditFor = null;
+    if (editFor != null && widget.settings.provider == editFor) {
+      final settings = widget.settings;
+      final model = _modelController.text.trim();
+      scheduleMicrotask(() => settings.update(model: model));
+    }
+    _modelFocus.dispose();
     _keyController.dispose();
     _modelController.dispose();
     super.dispose();
   }
 
+  /// Saves the model typed into the Custom field once the edit is over:
+  /// Done or a pointer going down outside the field (both save in the
+  /// field itself), focus leaving it (for the key field above it, or a
+  /// menu or dialog on top), another provider about to be chosen, or the
+  /// page closing ([dispose]). A system Back, a screen reader's Back or a
+  /// move into the key field sends neither Done nor a pointer outside, and
+  /// the typed id was dropped (hunt 2026-12-12). Never per keystroke:
+  /// each save bumps the credential revision and lifts the analysis pause,
+  /// and the analyzers read the model at each request. An edit typed for
+  /// a provider that is no longer the current one is dropped: the store
+  /// saves the current provider's model.
+  Future<void> _saveModelEdit() async {
+    final editFor = _modelEditFor;
+    if (editFor == null) return;
+    _modelEditFor = null;
+    if (widget.settings.provider != editFor) return;
+    await widget.settings.update(model: _modelController.text.trim());
+  }
+
   Future<void> _selectProvider(String id) async {
     if (id == widget.settings.provider) return;
     HapticFeedback.selectionClick();
+    // A model typed for the provider being left is that provider's: saved
+    // while it is still the current one (a screen reader activates the
+    // row with no pointer, so nothing else has saved it).
+    if (_modelEditFor != null) {
+      await _saveModelEdit();
+      if (!mounted) return;
+    }
     // A new AI recipient while Watch Camera Roll is on: ask now (App Store
     // 5.1.2(i)); Not now keeps the previous provider.
     if (!await confirmAiRecipientChange(context, widget.settings,
@@ -237,6 +285,8 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                       setState(() => _customModel = true);
                       return;
                     }
+                    // The pick replaces a custom edit not saved yet.
+                    _modelEditFor = null;
                     await settings.update(model: v);
                     if (!mounted) return;
                     setState(() {
@@ -251,10 +301,19 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                 cellField(TextField(
                   key: const Key('modelField'),
                   controller: _modelController,
+                  focusNode: _modelFocus,
                   autocorrect: false,
-                  onSubmitted: (v) => settings.update(model: v.trim()),
-                  onTapOutside: (_) => settings.update(
-                      model: _modelController.text.trim()),
+                  // Saved when the edit is over ([_saveModelEdit]), not as
+                  // typed.
+                  onChanged: (_) => _modelEditFor = settings.provider,
+                  onSubmitted: (v) {
+                    _modelEditFor = null;
+                    settings.update(model: v.trim());
+                  },
+                  onTapOutside: (_) {
+                    _modelEditFor = null;
+                    settings.update(model: _modelController.text.trim());
+                  },
                   decoration: cellFieldDecoration(
                     context,
                     labelText: context.l10n.modelCustomLabel,

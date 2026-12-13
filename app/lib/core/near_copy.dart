@@ -17,13 +17,18 @@
 /// compared with it, one library thumbnail with another, and with the
 /// thumbnail kept with the meal one stands for
 /// (services/photo/near_print.dart). The same library photo, edited since,
-/// looks like it. Among those that look like it:
+/// looks like it. A near-copy stands for the photo it copies: it has a
+/// verdict, waits or holds nothing as that photo does; a near-copy of
+/// this very photo holds nothing at all (bug hunt 2026-12-12: the first
+/// shot, let go after a deliberate try failed, became a near-copy of
+/// itself through its own near-copy, and was never sent). Among those
+/// that look like it:
 ///
 ///  * one with a verdict (a meal, not food, leftovers deducted, a meal the
-///    user deleted, or a near-copy itself) makes this photo its near-copy:
-///    not sent, not logged, its ledger row 'skipped' so no scan checks it
-///    again, and the first photo it copies remembered, whose meal Edit
-///    meal shows it under ("+1 similar photo, not counted");
+///    user deleted, or a near-copy of one of those) makes this photo its
+///    near-copy: not sent, not logged, its ledger row 'skipped' so no scan
+///    checks it again, and the first photo it copies remembered, whose
+///    meal Edit meal shows it under ("+1 similar photo, not counted");
 ///  * one still waiting for its answer (being analyzed by any engine, or
 ///    let go for a retry less than [nearCopyWaitLimit] ago) holds this
 ///    photo back: released, not marked, so a later scan decides it once
@@ -84,7 +89,8 @@ enum NearCopyState {
 }
 
 /// One photo the rule knows (a near_copy_photos row), with the ledger's
-/// row for the same photo.
+/// row for the same photo: for a near-copy, the ledger's row for the photo
+/// it copies, which it stands for.
 class NearCopyNeighbour {
   const NearCopyNeighbour({
     required this.imageHash,
@@ -103,10 +109,13 @@ class NearCopyNeighbour {
   /// When an engine last claimed it (was about to send it, or recorded it
   /// a near-copy).
   final DateTime claimedAt;
+
+  /// Where it stands; a near-copy, where the photo it copies stands.
   final NearCopyState state;
 
   /// The first photo it is a near-copy of (never itself a near-copy); null
-  /// when it is no near-copy.
+  /// when it is no near-copy (any more: its ledger row no longer says
+  /// 'skipped').
   final String? copyOf;
 
   /// The meal it stands for, as the ledger says now: its own (a photo
@@ -171,9 +180,14 @@ typedef NearCopyDecision = ({NearCopyAction action, String? of, int? mealId});
 const NearCopyDecision nearCopySend =
     (action: NearCopyAction.send, of: null, mealId: null);
 
-/// The decision for a photo, from its [neighbours] (as read in the
-/// deciding transaction, nearest in time first) and [looksNear]: for each
-/// neighbour the pipeline compared, whether it looks like the photo.
+/// The decision for the photo [imageHash], from its [neighbours] (as read
+/// in the deciding transaction, nearest in time first) and [looksNear]:
+/// for each neighbour the pipeline compared, whether it looks like the
+/// photo.
+///
+/// A near-copy of the photo itself counts for nothing, compared or not:
+/// whatever it stands for comes from this photo. The photo is never its
+/// own near-copy, nor waits for itself.
 ///
 /// A neighbour that is decided or pending but missing from [looksNear]
 /// turned up (or stopped being free) after the comparison: another engine
@@ -185,12 +199,12 @@ const NearCopyDecision nearCopySend =
 /// A decided neighbour that looks like it wins over a pending one: the
 /// photo is a near-copy now. Between two such, the one that stands for a
 /// meal, then the one nearest in time.
-NearCopyDecision decideNearCopy(
+NearCopyDecision decideNearCopy(String imageHash,
     List<NearCopyNeighbour> neighbours, Map<String, bool> looksNear) {
   NearCopyNeighbour? original;
   String? waitFor;
   for (final n in neighbours) {
-    if (n.state == NearCopyState.free) continue;
+    if (n.state == NearCopyState.free || n.copyOf == imageHash) continue;
     final near = looksNear[n.imageHash];
     if (near == null) {
       waitFor ??= n.imageHash;
@@ -257,7 +271,8 @@ class NearCopyPhoto {
 /// pipeline and Edit meal reach it only where it is wired.
 abstract interface class NearCopyStore {
   /// The photos the rule knows that were taken within [nearCopyWindow] of
-  /// [takenAt], other than [imageHash], nearest in time first. Read-only.
+  /// [takenAt], other than [imageHash], nearest in time first, each where
+  /// it stands (a near-copy where the photo it copies does). Read-only.
   Future<List<NearCopyNeighbour>> nearCopyNeighbours(
       String imageHash, DateTime takenAt);
 

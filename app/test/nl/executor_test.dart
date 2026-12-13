@@ -1127,8 +1127,11 @@ void main() {
       final replies = await exec.handleText('log my lunch');
       expect(replies.single.text, contains('Gemini is paused right now.'));
       expect(replies.single.text, contains('did not send this request'));
+      // dayTimeLabel's day and the phone's clock, as the add flow's pause
+      // (executor_zh_test pins both clocks and both days).
       expect(replies.single.text, matches(RegExp(r'paused until '
-          r'\d{4}-\d\d-\d\d \d\d:\d\d \(about [56]h\d\dm remaining\)')));
+          r'(Today|Tomorrow) \d{1,2}:\d\d( [AP]M)? '
+          r'\(about [56]h\d\dm remaining\)')));
       expect(analyzer.lastPrompt, isNull); // NO model call during the pause
     });
   });

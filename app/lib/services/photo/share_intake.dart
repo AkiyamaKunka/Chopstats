@@ -477,6 +477,11 @@ class ShareIntake implements ShareDeliveries {
   /// to the first delivery only, so it is counted, and read, once.
   final Set<String> _delivered = {};
 
+  /// Android: when each copy the start-up sweep found was shared (the
+  /// time MainActivity wrote it), by normalized path ([_leftOver]); taken
+  /// as the copy is read ([_fromPath]).
+  final Map<String, DateTime> _sharedAt = {};
+
   /// Wakes the reader from its pause-wait (set by [photos]).
   void Function()? _wakeReader;
 
@@ -786,7 +791,9 @@ class ShareIntake implements ShareDeliveries {
   /// ones are deleted here, unread: logged days late they would surprise,
   /// and could land on the wrong day. The launch share's own copies are
   /// left out, and those younger than [strandedMinAge] come back second,
-  /// for [strandedRecheck].
+  /// for [strandedRecheck]. Each copy's time on disk, when it was shared,
+  /// is kept for [_fromPath]: one with no date of its own is dated by it,
+  /// not by the start that offers it again.
   Future<(List<String>, List<String>)> _leftOver(List<String> launch) async {
     final String root;
     try {
@@ -812,6 +819,7 @@ class ShareIntake implements ShareDeliveries {
         final age = now.difference(modified);
         if (age < strandedMinAge) {
           young.add((modified, entry.path));
+          _sharedAt[_normalized(entry.path)] = modified;
           continue;
         }
         if (age > strandedMaxAge) {
@@ -819,6 +827,7 @@ class ShareIntake implements ShareDeliveries {
           continue;
         }
         keep.add((modified, entry.path));
+        _sharedAt[_normalized(entry.path)] = modified;
       }
     } catch (_) {
       // No folder yet, or it cannot be listed: nothing left over.
@@ -875,6 +884,7 @@ class ShareIntake implements ShareDeliveries {
     if (!await _isShareCopy(path)) {
       return const _Read.refused(ShareRefusal.unreadable);
     }
+    final sharedAt = _sharedAt.remove(_normalized(path));
     var kept = false;
     try {
       final name = fileBaseName(path);
@@ -894,8 +904,13 @@ class ShareIntake implements ShareDeliveries {
       }
       // A shared file has no library asset date; filename timestamp or bust
       // (§6.3 fallback = intake-time dating, expressed as capturedAt null).
+      // A copy left over from an earlier run is the exception: offered
+      // again up to a day after it was shared, it is dated when it was
+      // shared ([_whenShared]).
+      final now = _clock();
       final capturedAt = deriveCapturedAt(
-          fileName: name, now: _clock(), maxAgeDays: _capturedAtMaxAgeDays);
+              fileName: name, now: now, maxAgeDays: _capturedAtMaxAgeDays) ??
+          _whenShared(sharedAt, bytes, now);
       // How it was taken, from its own bytes (design G2a): no asset, so no
       // creation date and no album.
       final photo = IntakePhoto(bytes, '', name,
@@ -914,6 +929,25 @@ class ShareIntake implements ShareDeliveries {
       // a photo's copy waits until the photo is settled ([photos]).
       if (!kept) await _cleanup(path);
     }
+  }
+
+  /// The capture time of a copy left over from an earlier run whose name
+  /// gives none: [sharedAt], when it was shared (its time on disk,
+  /// [_leftOver]), under the same window as any capture time. An engine
+  /// stopped before the copy was read (Android stopped the process, a
+  /// swipe from Recents) left it for a start up to a day later, and with
+  /// no capture time the pipeline dated its meal then: a 23:00 meal
+  /// shared last night landed on today (h1212 share-2). Null when the
+  /// copy was not left over, and when its bytes give an EXIF shutter
+  /// time: the pipeline dates a photo with no capture time by that,
+  /// which is when it was taken, as before.
+  DateTime? _whenShared(DateTime? sharedAt, Uint8List bytes, DateTime now) {
+    if (sharedAt == null) return null;
+    if (validateCapturedAt(exifCapturedAt(bytes), now: now) != null) {
+      return null;
+    }
+    return validateCapturedAt(sharedAt,
+        now: now, maxAgeDays: _capturedAtMaxAgeDays);
   }
 
   /// [IntakePhoto.onSettled] for [delivery]'s copy at [path], which is in

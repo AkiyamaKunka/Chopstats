@@ -4,6 +4,7 @@
 /// 2026-07-31).
 library;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
@@ -11,7 +12,7 @@ import '../../core/contracts.dart';
 import '../../services/garmin_client.dart';
 import '../../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../format.dart';
-import 'dart:io' show File;
+import 'dart:io' show Directory, File;
 import 'dart:ui' as ui show Image;
 
 import 'package:path_provider/path_provider.dart';
@@ -385,11 +386,21 @@ class TodayScreenState extends State<TodayScreen>
 
   bool _sharing = false;
 
-  /// Render today as one tall PNG and open the system share sheet.
+  /// Render today as one tall PNG and open the system share sheet. The
+  /// image holds the day's meal photos, names and kcal, so it is not left
+  /// in the cache (h1212 priv-2), as an export is not
+  /// (settings/data_section.dart): older ones go before it is written. On
+  /// Android, share_plus (13.2.1, Share.kt) shares a copy it makes in its
+  /// share_plus/ folder before the sheet opens (and empties that folder at
+  /// the next share), so this one goes once the sheet closes. iOS shares
+  /// the file itself, which the app it goes to may read after the sheet
+  /// closes: it stays until the next Share day. One that was never shared
+  /// (a failure, or Today closed while it was drawn) goes at once.
   Future<void> _shareDay() async {
     setState(() => _sharing = true);
     final theme = Theme.of(context); // captured before any await
     final locale = Localizations.localeOf(context);
+    File? file;
     try {
       final today = isoDate(_now());
       final foodMeals = _todayMeals.where(isFoodMeal).toList();
@@ -411,14 +422,22 @@ class TodayScreenState extends State<TodayScreen>
         locale: locale,
       );
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/intake_$today.png');
-      await file.writeAsBytes(png, flush: true);
-      if (!mounted) return;
+      _sweepDayImages(dir);
+      final written = file = File('${dir.path}/intake_$today.png');
+      await written.writeAsBytes(png, flush: true);
+      if (!mounted) {
+        _deleteQuietly(written);
+        return;
+      }
       await SharePlus.instance.share(ShareParams(
-        files: [XFile(file.path, mimeType: 'image/png')],
+        files: [XFile(written.path, mimeType: 'image/png')],
         subject: '${context.l10n.reportTitle} $today',
       ));
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        _deleteQuietly(written);
+      }
     } catch (e) {
+      if (file != null) _deleteQuietly(file);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(context.l10n.shareDayFailed('$e'))));
@@ -426,6 +445,31 @@ class TodayScreenState extends State<TodayScreen>
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
+  }
+
+  /// The name Share day writes its image under: `intake_YYYY-MM-DD.png`.
+  static final RegExp _dayImageName =
+      RegExp(r'^intake_\d{4}-\d{2}-\d{2}\.png$');
+
+  /// Images an earlier Share day left in [dir], and share_plus's copies of
+  /// them in its share_plus/ folder there.
+  static void _sweepDayImages(Directory dir) {
+    for (final d in [dir, Directory('${dir.path}/share_plus')]) {
+      try {
+        if (!d.existsSync()) continue;
+        for (final f in d.listSync()) {
+          if (f is File && _dayImageName.hasMatch(f.path.split('/').last)) {
+            _deleteQuietly(f);
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  static void _deleteQuietly(File file) {
+    try {
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {}
   }
 
   Widget _body(BuildContext context) {
@@ -539,6 +583,32 @@ class TodayScreenState extends State<TodayScreen>
     }
     final footnote = theme.textTheme.bodySmall
         ?.copyWith(color: colors.secondaryLabel);
+    // MFP's transparent arithmetic — and it RECONCILES: typical + burn
+    // frame the arc, eaten IS the ring's centre number. With no
+    // typical day yet there is nothing to reconcile, and an Eaten row
+    // would only repeat the centre ('0 kcal today' / 'Eaten 0').
+    final rows = [
+      if (typical != null) ...[
+        ArithmeticRow(
+            label: l.rowTypical,
+            value: '~${formatKcal(typical)}',
+            dot: colors.tertiaryLabel),
+        if (burn > 0)
+          ArithmeticRow(
+              label: l.rowBurn,
+              value: '+${formatKcal(burn)}',
+              dot: scheme.tertiary),
+        // The eaten row is the EMPHASIZED one: it is what the ring's
+        // center restates. No remaining row — the owner tracks intake,
+        // not a countdown (2026-08-06).
+        ArithmeticRow(
+            key: const Key('arithmeticResultRow'),
+            label: l.rowEaten,
+            value: formatKcal(totals.cal.round()),
+            dot: colors.accent,
+            emphasized: true),
+      ],
+    ];
     // The ring's centre is the ONE hero number (U15): the eaten total used
     // to be printed three times (centre, a 'N kcal' title, the Eaten row).
     // The title line is now the meal count; the Eaten row stays as the
@@ -550,30 +620,9 @@ class TodayScreenState extends State<TodayScreen>
         Text(l.mealsToday(totals.meals),
             key: const Key('todayMealCount'),
             style: theme.textTheme.titleMedium?.copyWith(color: colors.label)),
-        // MFP's transparent arithmetic — and it RECONCILES: typical + burn
-        // frame the arc, eaten IS the ring's centre number. With no
-        // typical day yet there is nothing to reconcile, and an Eaten row
-        // would only repeat the centre ('0 kcal today' / 'Eaten 0').
-        if (typical != null) ...[
+        if (rows.isNotEmpty) ...[
           const SizedBox(height: AppSpace.s8),
-          ArithmeticRow(
-              label: l.rowTypical,
-              value: '~${formatKcal(typical)}',
-              dot: colors.tertiaryLabel),
-          if (burn > 0)
-            ArithmeticRow(
-                label: l.rowBurn,
-                value: '+${formatKcal(burn)}',
-                dot: scheme.tertiary),
-          // The eaten row is the EMPHASIZED one: it is what the ring's
-          // center restates. No remaining row — the owner tracks intake,
-          // not a countdown (2026-08-06).
-          ArithmeticRow(
-              key: const Key('arithmeticResultRow'),
-              label: l.rowEaten,
-              value: formatKcal(totals.cal.round()),
-              dot: colors.accent,
-              emphasized: true),
+          ...rows,
         ],
       ],
     );
@@ -584,23 +633,30 @@ class TodayScreenState extends State<TodayScreen>
     // show the arithmetic that produced the answer, macro trio beneath. At
     // accessibility sizes the rows beside the ring got a third of the card
     // and broke a number per line (zh stress shot 18): the ring centres on
-    // top and the rows take the full width under it.
-    final hero = isLargeText(context)
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(child: ring),
-              const SizedBox(height: AppSpace.s16),
-              summary,
-            ],
-          )
-        : Row(
-            children: [
-              ring,
-              const SizedBox(width: AppSpace.s16),
-              Expanded(child: summary),
-            ],
-          );
+    // top and the rows take the full width under it. The same wherever a
+    // row cannot keep its label and number on one line beside the ring:
+    // on a 320-pt phone (Display Zoom) the rows got 96 pt and every label
+    // read 'Ty…' / '日…' at the standard sizes (hunt 2026-12-12).
+    final hero = LayoutBuilder(builder: (context, constraints) {
+      final beside = constraints.maxWidth - ring.size - AppSpace.s16;
+      return isLargeText(context) ||
+              rows.any((row) => row.oneLineWidth(context) > beside)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(child: ring),
+                const SizedBox(height: AppSpace.s16),
+                summary,
+              ],
+            )
+          : Row(
+              children: [
+                ring,
+                const SizedBox(width: AppSpace.s16),
+                Expanded(child: summary),
+              ],
+            );
+    });
     return GroupedCard(
       key: const Key('todayHero'),
       padding: const EdgeInsets.all(AppSpace.cardPadding),

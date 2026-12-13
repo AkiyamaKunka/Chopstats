@@ -4,6 +4,7 @@ Shared utilities for CalorieTracker.
 
 import json
 import logging
+import math
 import re
 from typing import List, Optional
 
@@ -42,6 +43,29 @@ def parse_ai_json(text: str) -> dict:
             raise
 
         return json.loads(content[start:end + 1])
+
+
+def finite_for_json(value):
+    """[value] (parsed JSON: dicts, lists, scalars) with every float that
+    is not finite replaced by None, at any depth; a copy of each dict and
+    list on the way, nothing else changed.
+
+    json.loads reads a model's NaN, Infinity and -Infinity literals, and
+    turns 1e400 into Infinity. JSON has no such numbers: Flask writes them
+    as bare NaN/Infinity tokens, which a strict reader (the app's
+    jsonDecode) refuses together with the whole reply (2026-12-12). None,
+    not 0: the app reads a missing number as it reads the Infinity its
+    own providers' 1e400 gives (safeNumber's 0, no leftover fraction),
+    where a 0 fraction would say nothing is left. For what the app API
+    sends; the Telegram path stores the raw answer and its readers guard
+    (safe_number)."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: finite_for_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [finite_for_json(item) for item in value]
+    return value
 
 
 def _as_number(value):
@@ -289,11 +313,24 @@ def compact_recent_meals(raw) -> "Optional[list]":
     return out
 
 
+def _dart_round(value) -> int:
+    """Dart's num.round(): the nearest integer, a half away from zero
+    ((152.5).round() == 153, (-2.5).round() == -3). Python's round() takes
+    a half to the even neighbour (152, -2). [value] is finite
+    (safe_number). value - trunc(value) is exact, so only a true half is
+    moved; all else is round()'s nearest integer."""
+    whole = math.trunc(value)
+    if abs(value - whole) == 0.5:
+        return whole + (1 if value > 0 else -1)
+    return round(value)
+
+
 def build_recent_meals_block(compacts) -> str:
     """The RECENT MEALS prompt block — BYTE-IDENTICAL to the Dart
     formatRecentMealsBlock (core/leftover_logic.dart), pinned by
     tests: same analysis text on both platforms or the model behaves
-    differently per provider path.
+    differently per provider path. Its kcal round as Dart's .round()
+    does (_dart_round).
     """
     if not compacts:
         return ""
@@ -301,12 +338,12 @@ def build_recent_meals_block(compacts) -> str:
     for i, c in enumerate(compacts):
         items = c.get("food_items") or []
         bits = ", ".join(
-            f"{it.get('name', '?')} (~{round(safe_number(it.get('estimated_calories'), 0))} kcal)"
+            f"{it.get('name', '?')} (~{_dart_round(safe_number(it.get('estimated_calories'), 0))} kcal)"
             for it in items
         )
         line = (
             f"[{i}] {c.get('time', '')} — {c.get('meal_description', 'Meal')} "
-            f"(~{round(safe_number(c.get('total_calories'), 0))} kcal)"
+            f"(~{_dart_round(safe_number(c.get('total_calories'), 0))} kcal)"
         )
         if bits:
             line += f": {bits}"

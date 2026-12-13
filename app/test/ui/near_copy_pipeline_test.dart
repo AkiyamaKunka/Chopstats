@@ -132,6 +132,20 @@ class _BarrierStore implements NearCopyStore {
       inner.nearCopyOriginalOf(imageHash);
 }
 
+/// Two shots of the plate ("plate…") look alike, nothing else does; it
+/// records which neighbours each photo was compared with.
+class _PlateLooks implements NearLooks {
+  final List<List<String>> asked = [];
+  @override
+  Future<List<bool?>> compare(String assetId, List<NearOther> others) async {
+    asked.add([for (final o in others) o.assetId]);
+    return [
+      for (final o in others)
+        assetId.startsWith('plate') && o.assetId.startsWith('plate'),
+    ];
+  }
+}
+
 /// The library as Log as a separate meal reads it: each photo's original.
 class _Lib implements PhotoLibrary {
   @override
@@ -911,5 +925,162 @@ void main() {
     await e.pipeline.process(
         shot('other', const Duration(minutes: 30), deliberate: true));
     expect(e.analyzer.candidates.last, 2);
+  });
+
+  group('the 8 neighbours nearest in time are compared, not only the '
+      'nearest (nearCopyCompareLimit)', () {
+    // Bug hunt, 2026-12-12 (mut-1): every near-copy above is of the
+    // nearest neighbour in time, so comparing that one alone went
+    // unnoticed, and the plate shot again after another dish on the same
+    // table was logged as a second meal.
+
+    test('the plate shot again after another dish: the plate\'s near-copy',
+        () async {
+      final looks = _PlateLooks();
+      final e = engine(with_: looks);
+      expect((await e.pipeline.process(shot('plate', Duration.zero))).kind,
+          PhotoOutcomeKind.saved);
+      expect(
+          (await e.pipeline.process(shot('soup', const Duration(seconds: 30))))
+              .kind,
+          PhotoOutcomeKind.saved);
+      final again =
+          await e.pipeline.process(shot('plate2', const Duration(seconds: 40)));
+      expect(looks.asked.last, ['soup', 'plate']);
+      expect(again.reason, nearCopyReason);
+      expect(e.analyzer.calls, ['plate', 'soup']);
+      expect(await mealCount(), 2);
+    });
+
+    /// [first] at t0, then [dishes] other dishes 10 s apart from 20 s on,
+    /// then [last] 10 s after the last dish: [first] is [last]'s
+    /// (dishes + 1)th neighbour in time.
+    Future<({PhotoOutcome again, List<String> compared})> behind(int dishes,
+        {String first = 'plate', String last = 'plate2'}) async {
+      final looks = _PlateLooks();
+      final e = engine(with_: looks);
+      expect((await e.pipeline.process(shot(first, Duration.zero))).kind,
+          PhotoOutcomeKind.saved);
+      for (var i = 0; i < dishes; i++) {
+        expect(
+            (await e.pipeline
+                    .process(shot('dish$i', Duration(seconds: 20 + 10 * i))))
+                .kind,
+            PhotoOutcomeKind.saved);
+      }
+      final again = await e.pipeline
+          .process(shot(last, Duration(seconds: 20 + 10 * dishes)));
+      return (again: again, compared: looks.asked.last);
+    }
+
+    test('the 8th nearest is compared', () async {
+      final r = await behind(7);
+      expect(r.compared, hasLength(8));
+      expect(r.compared.last, 'plate');
+      expect(r.again.reason, nearCopyReason);
+    });
+
+    test('the 9th nearest is not: each comparison reads a thumbnail',
+        () async {
+      final r = await behind(8);
+      expect(r.compared, hasLength(8));
+      expect(r.compared, isNot(contains('plate')));
+      // The plate's second shot is then sent and logged as a second meal:
+      // a limit of the bound, not behaviour to keep, so nothing here pins
+      // it (review, 2026-12-12). That a neighbour past the bound holds
+      // nothing back is pinned below, with a photo like none of them.
+    });
+
+    test('the 9th nearest holds nothing back: a photo like none of the '
+        'neighbours is sent, never left waiting for one it was not '
+        'compared with', () async {
+      // Review, 2026-12-12: a neighbour past the bound left out of the
+      // comparison's answers reads as "turned up since", and a decided one
+      // then holds the photo for ever (every scan meets the same 9).
+      final r = await behind(8, first: 'soup', last: 'bowl');
+      expect(r.compared, hasLength(8));
+      expect(r.compared, isNot(contains('soup')));
+      expect(r.again.kind, PhotoOutcomeKind.saved);
+    });
+  });
+
+  group('a photo is never a near-copy of itself', () {
+    // Bug hunt, 2026-12-12 (photo-1). The first of two shots, let go after
+    // a deliberate try whose send failed, was offered again by the next
+    // scan. Its own near-copy looked like it and read as a verdict, so it
+    // was recorded as a near-copy of ITSELF: never sent, never logged, and
+    // Photo Coverage listed it under "not food" again.
+    const network = AnalysisOutcome(
+        error: 'Error contacting the provider (network or service issue).',
+        retryable: true,
+        wall: Duration.zero);
+    final plateHash = originalBytesMd5(_bytes('plate'));
+
+    test('found not food, analyzed again by hand, the send fails: the next '
+        'scan sends it, and its near-copy follows its meal', () async {
+      final e = engine();
+      e.analyzer.answers['plate'] = const AnalysisOutcome(
+          analysis: {'is_food': false}, wall: Duration.zero);
+      expect((await e.pipeline.process(shot('plate', Duration.zero))).kind,
+          PhotoOutcomeKind.skipped);
+      expect(
+          (await e.pipeline
+                  .process(shot('plate2', const Duration(seconds: 5))))
+              .reason,
+          nearCopyReason);
+      // Photo Coverage's Analyze again: a deliberate try, and the server
+      // cannot be reached this time.
+      e.analyzer.answers['plate'] = network;
+      final retry = await e.pipeline
+          .process(shot('plate', Duration.zero, deliberate: true));
+      expect(retry.retryable, isTrue);
+      expect(await ledgerOf('plate'), isNull, reason: 'let go for a retry');
+      // The next session's scan; the AI now finds a meal.
+      e.analyzer.answers.remove('plate');
+      now = now.add(const Duration(minutes: 40));
+      final scan = await e.pipeline.process(shot('plate', Duration.zero));
+      expect(scan.reason, isNot(nearCopyReason));
+      expect(scan.kind, PhotoOutcomeKind.saved);
+      expect(e.analyzer.calls, ['plate', 'plate', 'plate']);
+      expect(await e.dao.nearCopyOriginalOf(plateHash), isNull);
+      expect(await mealCount(), 1);
+      expect([
+        for (final p in await e.dao.nearCopiesOfMeal(scan.mealId!)) p.assetId,
+      ], [
+        'plate2',
+      ]);
+    });
+
+    test('its meal deleted, picked again, the send fails: the next scan '
+        'sends it, and its near-copy follows the new meal', () async {
+      final e = engine();
+      final first = await e.pipeline.process(shot('plate', Duration.zero));
+      expect(first.kind, PhotoOutcomeKind.saved);
+      expect(
+          (await e.pipeline
+                  .process(shot('plate2', const Duration(seconds: 5))))
+              .reason,
+          nearCopyReason);
+      await e.dao.deleteMeal(first.mealId!);
+      // Picked again in the add flow; the server cannot be reached.
+      e.analyzer.answers['plate'] = network;
+      final retry = await e.pipeline
+          .process(shot('plate', Duration.zero, deliberate: true));
+      expect(retry.retryable, isTrue);
+      expect(await ledgerOf('plate'), isNull, reason: 'let go for a retry');
+      e.analyzer.answers.remove('plate');
+      now = now.add(const Duration(minutes: 40));
+      final scan = await e.pipeline.process(shot('plate', Duration.zero));
+      expect(scan.reason, isNot(nearCopyReason));
+      expect(scan.kind, PhotoOutcomeKind.saved);
+      expect(e.analyzer.calls, ['plate', 'plate', 'plate']);
+      expect(await e.dao.nearCopyOriginalOf(plateHash), isNull);
+      expect(await mealCount(), 1);
+      expect([
+        for (final p in await e.dao.nearCopiesOfMeal(scan.mealId!)) p.assetId,
+      ], [
+        'plate2',
+      ]);
+    });
   });
 }
