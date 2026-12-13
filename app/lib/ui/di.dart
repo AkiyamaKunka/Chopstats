@@ -833,9 +833,9 @@ class _AppSettingsStore implements SettingsStore {
   final ReportNotifier _notifier;
   _AppSettingsStore(this._s, this._notifier, {this.onReportTimeChanged});
 
-  /// Re-arm the OS-scheduled summary card when the slot moves or the
-  /// summary is switched back on (both phones). Null = a host with no OS
-  /// scheduler: the in-process Timer.
+  /// Re-arm the OS-scheduled summary card when the slot moves, the summary
+  /// is switched back on or Watch Camera Roll is switched (both phones).
+  /// Null = a host with no OS scheduler: the in-process Timer.
   final Future<void> Function()? onReportTimeChanged;
 
   /// Arm the summary for the current slot on this platform's delivery path.
@@ -1062,6 +1062,11 @@ class _AppSettingsStore implements SettingsStore {
     if (watcherEnabled != null) {
       await _s.setWatcherEnabled(watcherEnabled);
       await syncBackgroundScan(_s); // register/cancel the periodic job
+      // The OS card holds the text it was armed with, and its empty-day
+      // line follows the switch: "it lands here automatically" only with
+      // it on (coach_strings.dart). The Timer words its card as it fires.
+      final rearmOs = onReportTimeChanged;
+      if (_s.summaryEnabled && rearmOs != null) await rearmOs();
     }
     if (watcherDisclosureSeen != null) {
       await _s.setWatcherDisclosureSeen(watcherDisclosureSeen);
