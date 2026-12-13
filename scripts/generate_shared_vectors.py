@@ -350,6 +350,15 @@ def build_coerce():
         '[Estimate: {"is_food": true, "food_items": [{"name": "Rice"}]}')
     paj("unclosed_prose_brace_then_object",
         'Answer {note: blurry photo\n{"is_food": true, "total_calories": 650}')
+    # The fallback tries at most 64 starts (spec §3.4), in both twins: its
+    # only bound on work. Each closed "[n]" note is one start; the answer
+    # as the 64th start is read, as the 65th it is refused.
+    notes_63 = " ".join(f"[{i}]" for i in range(63))
+    paj("answer_as_the_64th_start",
+        f"Notes {notes_63} -> " + '{"is_food": true, "total_calories": 300}')
+    notes_64 = " ".join(f"[{i}]" for i in range(64))
+    paj("answer_past_the_64_start_cap",
+        f"Notes {notes_64} -> " + '{"is_food": true, "total_calories": 300}')
 
     return {"generator": GENERATOR, "encoding": ENCODING_NOTE, "cases": cases}
 
