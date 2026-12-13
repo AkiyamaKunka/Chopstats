@@ -1699,6 +1699,45 @@ def test_nl_log_weight_numeric_field_fallback_saves(mock_db, monkeypatch):
     assert latest["weight_kg"] == 72.5
 
 
+# A weigh-in told with an old weight, a goal or the amount lost: the first
+# weight typed was saved as today's, over the model's answer ("went from
+# 90kg to 75kg" logged 90 kg). Two different weights read as none, and the
+# model's weight_kg decides (hunt r2nlchat-2; the app's twin is the same).
+@pytest.mark.parametrize("text,today", [
+    ("went from 90kg to 75kg since March", 75.0),
+    ("目标60kg，现在68kg", 68.0),
+    ("lost 30 kg so far, now at 95 kg", 95.0),
+])
+def test_nl_log_weight_two_weights_saves_the_models(mock_db, monkeypatch, text, today):
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    bot = FakeBot()
+    client = _intent_client({"intent": "log_weight", "weight_kg": today, "reply": "ok"})
+    telegram_bot.handle_text_message(client, bot, CHAT, text)
+    latest = database.get_latest_body_weight(CHAT)
+    assert latest is not None and latest["weight_kg"] == today
+
+
+@pytest.mark.parametrize("bad_field", [None, "75", -50])
+def test_nl_log_weight_two_weights_without_the_models_saves_nothing(mock_db, monkeypatch, bad_field):
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    bot = FakeBot()
+    client = _intent_client({"intent": "log_weight", "weight_kg": bad_field, "reply": "ok"})
+    telegram_bot.handle_text_message(client, bot, CHAT, "went from 90kg to 75kg since March")
+    assert database.get_latest_body_weight(CHAT) is None
+    assert any("couldn't read a valid body weight" in m["text"] for m in bot.sent)
+
+
+def test_weight_command_with_two_weights_saves_nothing(mock_db, monkeypatch):
+    # /weight has no model to decide, so it asks again instead of guessing.
+    _stable_tz(monkeypatch)
+    bot = FakeBot()
+    telegram_bot._cmd_weight(bot, CHAT, ["90kg", "75kg"])
+    assert database.get_latest_body_weight(CHAT) is None
+    assert any("couldn't read a weight" in m["text"] for m in bot.sent)
+
+
 @pytest.mark.parametrize("payload", [
     {"active_calories": float("inf"), "steps": "many", "distance_km": -3},
     {"active_calories": float("nan"), "steps": -5, "distance_km": "far"},

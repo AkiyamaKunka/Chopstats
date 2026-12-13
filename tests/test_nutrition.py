@@ -727,6 +727,38 @@ def test_parse_weight_kg_a_comma_number_out_of_range_is_passed_over(text, expect
     assert parse_weight_kg(text) == expected
 
 
+@pytest.mark.parametrize("text", [
+    # Two different weights in one sentence (an old one, a goal, the amount
+    # lost) read as none, and the model's weight_kg decides: the first one
+    # typed was saved as today's weigh-in (hunt r2nlchat-2).
+    "went from 90kg to 75kg since March",
+    "lost 30 kg so far, now at 95 kg",
+    "目标60kg，现在68kg",
+    "从90kg降到75kg了",
+    "down from 200 lbs to 180 lbs!",
+    "my weight goal is 65, I weigh 72 now",
+    "was 74 kg last week, I weigh 72 kg now",
+    "my weight goal is 65 kg, I weigh 72",
+    "weighed my 100g steak, I weigh 72",
+    "I weigh 72 kg, was 74 kg last week",
+])
+def test_parse_weight_kg_two_different_weights_are_the_models(text):
+    assert parse_weight_kg(text) is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    # A keyword's number that is a unit's own number is one weight, read
+    # with its unit; a number out of range is no weight (a later keyword
+    # is read too); a weight said twice is one.
+    ("weighed in at 159 lbs", 72.1),
+    ("weighed 80kg", 80.0),
+    ("my dog weighs 8 kg, I weigh 72", 72.0),
+    ("I weigh 72 kg, yes, 72 kg", 72.0),
+])
+def test_parse_weight_kg_one_weight_is_read(text, expected):
+    assert parse_weight_kg(text) == expected
+
+
 def test_parse_weight_kg_unit_number_beats_keyword_bare_number():
     # "weighed in at 159 lbs": the lb reading (72.1 kg) must win — the
     # bare-number keyword path would misread 159 as kg, which is in bounds.

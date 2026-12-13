@@ -1132,6 +1132,63 @@ void main() {
       expect(parseWeightKg('not 20,5kg but really 72kg'), 72.0);
       expect(parseWeightKg('1,075 kg of flour, weighed 72'), 72.0);
     });
+
+    // A weigh-in told with an old weight, a goal or the amount lost: the
+    // first weight typed was saved as today's, over the model's answer
+    // ('went from 90kg to 75kg' logged 90 kg). Two different weights read
+    // as none, and the model's weight_kg decides, as for a decimal comma
+    // (hunt r2nlchat-2). nutrition.py is the same.
+    const twoWeights = <(String, double)>[
+      ('went from 90kg to 75kg since March', 75),
+      ('lost 30 kg so far, now at 95 kg', 95),
+      ('目标60kg，现在68kg', 68),
+      ('从90kg降到75kg了', 75),
+      ('down from 200 lbs to 180 lbs!', 81.6),
+      ('my weight goal is 65, I weigh 72 now', 72),
+      ('was 74 kg last week, I weigh 72 kg now', 72),
+      ('my weight goal is 65 kg, I weigh 72', 72),
+      ('weighed my 100g steak, I weigh 72', 72),
+      ('I weigh 72 kg, was 74 kg last week', 72),
+    ];
+
+    test("a sentence with two different weights saves the model's", () async {
+      for (final (text, today) in twoWeights) {
+        expect(parseWeightKg(text), isNull, reason: text);
+        dao.savedWeights.clear();
+        analyzer.next = {
+          'intent': 'log_weight',
+          'weight_kg': today,
+          'reply': 'ok',
+        };
+        final replies = await exec.handleText(text);
+        expect(dao.savedWeights.single.$2, today, reason: text);
+        final shown = today == today.truncateToDouble()
+            ? '${today.toInt()}'
+            : '$today';
+        expect(replies.single.text, contains('Logged $shown kg for'),
+            reason: text);
+      }
+    });
+
+    test('with no usable weight_kg from the model it saves nothing', () async {
+      for (final (text, _) in twoWeights) {
+        analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+        final replies = await exec.handleText(text);
+        expect(replies.single.text,
+            contains("couldn't read a valid body weight"),
+            reason: text);
+      }
+      expect(dao.savedWeights, isEmpty);
+    });
+
+    test('one weight is read, said once or twice', () {
+      // A keyword's number that is a unit's own number is that weight,
+      // read with its unit; a number out of range is no weight.
+      expect(parseWeightKg('weighed in at 159 lbs'), 72.1);
+      expect(parseWeightKg('weighed 80kg'), 80.0);
+      expect(parseWeightKg('my dog weighs 8 kg, I weigh 72'), 72.0);
+      expect(parseWeightKg('I weigh 72 kg, yes, 72 kg'), 72.0);
+    });
   });
 
   group('log_activity (spec §4.8)', () {
