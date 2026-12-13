@@ -222,6 +222,12 @@ abstract class MealsDao {
   /// naming that meal: the meal outranks the verdict, as at the import.
   Future<void> markPhotoHash(String imageHash, IngestionStatus status,
       {int? mealId, String? ownerStamp});
+
+  /// Deletes the photo's 'processing' row (with [ownerStamp], only the
+  /// row that stamp still holds, else [ReservationLost]), so the photo is
+  /// offered again. A photo that has a meal here by then (an import landed
+  /// it mid-analysis) is settled 'saved' naming that meal instead, as
+  /// [markPhotoHash]'s verdicts yield.
   Future<void> releasePhotoHash(String imageHash, {String? ownerStamp});
 
   /// An automatic leftover verdict, settled in ONE transaction: the
@@ -229,6 +235,9 @@ abstract class MealsDao {
   /// deduction written to meal [mealId] (as [updateMealAnalysis]). Two
   /// separate writes lost the deduction silently when the app was killed,
   /// or the update threw, between them. [ReservationLost] as [markPhotoHash].
+  /// With [ownerStamp] the tombstone yields as [markPhotoHash]'s held
+  /// 'skipped' does: a photo that has a meal here by then is written as
+  /// 'saved' naming that meal, and the deduction still lands.
   ///
   /// [expectedRaw] (design R6a): the deduction lands only while meal
   /// [mealId]'s analysis column still holds exactly that text, checked in
@@ -249,7 +258,9 @@ abstract class MealsDao {
   /// failed (the user-visible retry: a deliberate add, or Photo Coverage
   /// for a photo in the library, outside the Play build). Automatic rows
   /// are released only once stale, since the background run may still own
-  /// them. The near-copy rule's rows past their 45 days go too
+  /// them. A row whose photo has a meal here by then is settled 'saved'
+  /// naming that meal, never released or failed, as [releasePhotoHash]
+  /// settles it. The near-copy rule's rows past their 45 days go too
   /// (core/near_copy.dart nearCopyKeep), whatever its switch says.
   Future<void> reclaimStaleProcessing();
 
