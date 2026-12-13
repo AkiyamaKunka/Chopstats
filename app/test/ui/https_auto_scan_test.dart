@@ -141,13 +141,18 @@ void main() {
   // resume, library change and background run. The address field refuses
   // these now; one saved before stops the automatic scan, as http:// does.
   // So does a host no DNS name or IP holds: a zero-width space from a
-  // paste, the Chinese keyboard's full-width colon (hunt r4input2-2).
+  // paste, the Chinese keyboard's full-width colon (hunt r4input2-2), and a
+  // path that holds one after 'https://10.0.0.5/' (every photo went to
+  // '/%E2%80%8B/api/analyze_photo', a 404 that failed it for good) or whose
+  // escapes are not UTF-8 (its review).
   for (final url in [
     'https://my.server.example:5OOO',
     'https://10.0.0.5/?x',
     'https://10.0.0.5#top',
     'https://chop.example.com\u200b',
     'https://203.0.113.5\uff1a8443',
+    'https://10.0.0.5/\u200b',
+    'https://10.0.0.5/%E2',
   ]) {
     test('"$url": no automatic scan reads a photo; a deliberate add may '
         'still try (and is told why)', () async {

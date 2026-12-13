@@ -1973,13 +1973,16 @@ void main() {
     // address is now as unusable as one that does not parse. So is a host
     // no DNS name or IP holds (hunt r4input2-2): the key check dialled
     // 'chop.example.com%E2%80%8B', and each photo failed as a dropped
-    // connection, tried again.
+    // connection, tried again. And a path that holds such a character
+    // (its review): POST /%E2%80%8B/api/analyze_photo, a 404 that failed
+    // the photo for good.
     for (final url in [
       'https://10.0.0.5/?',
       'https://10.0.0.5?x=1',
       'https://10.0.0.5#top',
       'https://chop.example.com\u200b',
       'https://203.0.113.5\uff1a8443',
+      'https://10.0.0.5/\u200b',
     ]) {
       test('"$url": nothing is sent on any path, the photo kept', () async {
         final s = await serverSettings(url: url, allowed: true);

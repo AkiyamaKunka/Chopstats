@@ -220,13 +220,13 @@ void main() {
   // every scan. An IPv6 literal and its %25 zone are left alone.
   test('a host no DNS name or IP can be is unusable', () {
     for (final url in [
-      'https://chop.example.com​',
+      'https://chop.example.com\u200b',
       'https://203.0.113.5：8443',
       'https://chop。example.com',
       'https://２０３.0.113.5:8443',
       'https://chop example.com',
       'https://bücher.example',
-      'https://chop.example.com​/prefix',
+      'https://chop.example.com\u200b/prefix',
     ]) {
       expect(Uri.parse(url).host, contains('%'), reason: url);
       expect(serverAddressRefused(url, require: true), isFalse, reason: url);
@@ -246,6 +246,69 @@ void main() {
       expect(serverAddressUnusable(url), isFalse, reason: url);
       expect(serverAddressFieldRefuses(url), isFalse, reason: url);
     }
+  });
+
+  // Review of hunt r4input2-2: an invisible character a copy picks up (a
+  // zero-width space, a word joiner, a direction mark) after the '/' of
+  // 'https://10.0.0.7/' lands in the path, which these rules take as a
+  // proxy prefix: it was saved and counted usable, and every photo went to
+  // '/%E2%80%8B/api/analyze_photo', a 404 that failed it for good, while
+  // the field showed only the address. No real prefix holds one. A path
+  // whose escapes are not UTF-8 ('/%E2', a cut paste) threw a
+  // FormatException out of serverAddressFieldRefuses, as the field was
+  // saved or the page built over a saved one.
+  test('a path holding an invisible character, or escapes that are not '
+      'UTF-8, is unusable', () {
+    for (final url in [
+      'https://10.0.0.7/\u200b',
+      'https://chop.example.com/chop\u200b',
+      'https://chop.example.com/\u2060chop',
+      'https://chop.example.com/\u200e',
+      'https://chop.example.com/\ufeffchop',
+      'https://chop.example.com/%E2%80%8B',
+      'https://chop.example.com/%E2',
+    ]) {
+      expect(serverAddressRefused(url, require: true), isFalse, reason: url);
+      expect(serverAddressUnusable(url), isTrue, reason: url);
+      expect(serverAddressFieldRefuses(url), isTrue, reason: url);
+    }
+    for (final url in [
+      'https://chop.example.com/chop',
+      'https://chop.example.com/a%20b',
+      'https://chop.example.com/路径',
+      'https://chop.example.com/%E8%B7%AF',
+    ]) {
+      expect(serverAddressUnusable(url), isFalse, reason: url);
+      expect(serverAddressFieldRefuses(url), isFalse, reason: url);
+    }
+  });
+
+  // The same copy leaves the invisible character at either end of the
+  // field's text far more often than inside it: in front of 'https://' the
+  // address was refused as "Needs https://" under a field that showed
+  // https://; after the address it was saved into the path (above). The
+  // field drops them at the ends, as it drops spaces; one inside is left
+  // for the rules to refuse.
+  test('the field drops the invisible characters a copy leaves at its ends',
+      () {
+    for (final (typed, kept) in [
+      ('https://10.0.0.7/\u200b', 'https://10.0.0.7/'),
+      ('\u200bhttps://10.0.0.7', 'https://10.0.0.7'),
+      ('https://10.0.0.7\u200b', 'https://10.0.0.7'),
+      (' \u2060 https://10.0.0.7 \u200e\n', 'https://10.0.0.7'),
+      ('\ufeff\u202ahttps://10.0.0.7\u202c', 'https://10.0.0.7'),
+      (' https://10.0.0.7 ', 'https://10.0.0.7'),
+      ('\u200b', ''),
+      ('', ''),
+      ('https://10.0.\u200b0.7', 'https://10.0.\u200b0.7'),
+      ('https://10.0.0.7/\u200bchop', 'https://10.0.0.7/\u200bchop'),
+      ('https：//10.0.0.7', 'https：//10.0.0.7'),
+      ('https://bücher.example/路径', 'https://bücher.example/路径'),
+    ]) {
+      expect(serverAddressFromField(typed), kept, reason: typed);
+    }
+    final pasted = serverAddressFromField('\u200bhttps://h.example');
+    expect(serverAddressRefused(pasted, require: true), isFalse);
   });
 
   // Hunt r2setup-2: what an HTTP header can carry as the upload key, as
