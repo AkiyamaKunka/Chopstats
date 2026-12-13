@@ -9,6 +9,11 @@
 ///
 /// Pictures go through [stripThumbnailJpeg]; one that cannot be cleaned is
 /// left out and counted in `thumbs_skipped`.
+///
+/// The writers run on the UI isolate (iCloud Backup, Settings › Export), so
+/// the records are encoded a turn's share at a time ([_kTurnRows],
+/// [_kTurnBytes]), with the event loop let run in between: 20,000 meals in
+/// one turn held it for about 0.7 s, with no frame drawn.
 library;
 
 import 'dart:convert';
@@ -21,6 +26,11 @@ import '../../data/db.dart' show kExportTables;
 import '../../data/meals_logic.dart' show exportEncodable;
 import 'backup_format.dart';
 import 'jpeg_strip.dart';
+
+/// About a frame's work on a phone: after this many rows, or this many
+/// bytes, whichever comes first, the encode lets the event loop run.
+const int _kTurnRows = 200;
+const int _kTurnBytes = 128 * 1024;
 
 /// The app's version, written into every backup header. MUST equal the
 /// x.y.z of `version:` in pubspec.yaml (backup_files_test.dart pins it).
@@ -69,7 +79,7 @@ class BackupFileWriter {
     try {
       out.write(header.envelopePrefix(_clock().toUtc()));
       out.write('{');
-      _writeTables(out, tables);
+      await _writeTables(out, tables);
       out.write('}}');
       return await out.finish(header);
     } catch (_) {
@@ -152,7 +162,7 @@ class BackupFileWriter {
           months: {for (final m in months) m: prints[m]!.count});
       out.write(header.envelopePrefix(_clock().toUtc()));
       out.write('{');
-      _writeTables(out, tables);
+      await _writeTables(out, tables);
       out.write(',"meal_thumbs":[');
       var first = true;
       for (final m in months) {
@@ -207,8 +217,8 @@ class BackupFileWriter {
   static String? _dateOnly(String d) =>
       RegExp(r'^\d{4}-\d{2}-\d{2}').firstMatch(d)?.group(0);
 
-  void _writeTables(
-      _HashingFile out, Map<String, List<Map<String, Object?>>> tables) {
+  Future<void> _writeTables(
+      _HashingFile out, Map<String, List<Map<String, Object?>>> tables) async {
     var firstTable = true;
     for (final name in kExportTables) {
       final rows = tables[name] ?? const [];
@@ -220,6 +230,7 @@ class BackupFileWriter {
         // An Infinity an older import stored is written as null, so it
         // cannot fail every run (exportEncodable).
         out.write(jsonEncode(rows[i], toEncodable: exportEncodable));
+        if (out.countRow()) await out.yieldTurn();
       }
       out.write(']');
     }
@@ -250,6 +261,14 @@ class _HashingFile {
   _HashingFile(this.path)
       : _sink = (File(path)..parent.createSync(recursive: true)).openWrite() {
     _hash = sha256.startChunkedConversion(_digest);
+    // The writers let the event loop run between writes (yieldTurn). An
+    // IOSink whose file fails to open or write while no flush() waits says
+    // so only through `done` (uncaught when no one listens), and a flush()
+    // after that never completes: the first such error is kept, write()
+    // stops on it and finish() throws it.
+    _sink.done.then((_) {}, onError: (Object e, StackTrace s) {
+      _failure ??= (e, s);
+    });
   }
 
   final String path;
@@ -257,15 +276,39 @@ class _HashingFile {
   final _DigestSink _digest = _DigestSink();
   late final ByteConversionSink _hash;
   int _bytes = 0;
+  (Object, StackTrace)? _failure;
+  int _turnRows = 0;
+  int _turnStart = 0;
 
   void write(String s) {
+    _throwFailure();
     final b = utf8.encode(s);
     _sink.add(b);
     _hash.add(b);
     _bytes += b.length;
   }
 
+  /// Counts a row written: true once this turn's share of rows or bytes
+  /// is written and the writer should [yieldTurn].
+  bool countRow() =>
+      ++_turnRows >= _kTurnRows || _bytes - _turnStart >= _kTurnBytes;
+
+  /// Lets the event loop run (a frame is drawn, the sink writes) and
+  /// starts the next turn's share.
+  Future<void> yieldTurn() {
+    _turnRows = 0;
+    _turnStart = _bytes;
+    return Future<void>.delayed(Duration.zero);
+  }
+
+  void _throwFailure() {
+    final f = _failure;
+    if (f != null) Error.throwWithStackTrace(f.$1, f.$2);
+  }
+
   Future<WrittenBackupFile> finish(BackupHeader header) async {
+    // Before the flush: once the sink failed, a flush() never completes.
+    _throwFailure();
     await _sink.flush();
     await _sink.close();
     _hash.close();
