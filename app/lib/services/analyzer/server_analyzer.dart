@@ -199,6 +199,17 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       (settings.serverApiKey ?? '').trim().isNotEmpty &&
       serverKeyForOtherHost(settings.serverKeyHost, settings.serverBaseUrl);
 
+  /// Whether the saved upload key has a character no request can carry in
+  /// its header (core/server_transport.dart serverKeySendable: a zero-width
+  /// space from a copy, an accented letter, a control character). dart:io
+  /// refused such a header before anything left the phone, which read as a
+  /// dropped connection: three tries and 15 s of waits per photo, at every
+  /// scan (hunt r2setup-2). Nothing is built with it; said as user state
+  /// ([kServerKeyUnsendableMessage], classified noServerKey: kept, not
+  /// burned). Read at every call, like the address.
+  bool get _keyUnsendable =>
+      !serverKeySendable((settings.serverApiKey ?? '').trim());
+
   /// Whether the saved address can carry a request ([_uri]; an empty one
   /// is reported on its own, by [buildRequest]).
   bool get _addressUsable {
@@ -254,6 +265,12 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           retryable: true,
           wall: Duration.zero);
     }
+    if (_keyUnsendable) {
+      return const AnalysisOutcome(
+          error: kServerKeyUnsendableMessage,
+          retryable: true,
+          wall: Duration.zero);
+    }
     return _onPlanNow(
         () => super.analyzePhoto(originalBytes, recentMeals: recentMeals));
   }
@@ -295,6 +312,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
         settings.serverBaseUrl.isEmpty ||
         _refused ||
         _keyElsewhere ||
+        !serverKeySendable(key) ||
         !_addressUsable) {
       return null; // refused before the decode, not only at the client
     }
@@ -382,6 +400,11 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     if (_keyElsewhere) {
       // Kept for when the key is this server's; nothing to retry in place.
       throw const _ProviderException(kServerKeyOtherHostMessage,
+          transient: true, retryInPlace: false, verbatimMessage: true);
+    }
+    if (!serverKeySendable(key)) {
+      // Kept for the key copied again; nothing to retry in place.
+      throw const _ProviderException(kServerKeyUnsendableMessage,
           transient: true, retryInPlace: false, verbatimMessage: true);
     }
     final isPhoto = jpegBytes != null;
@@ -476,6 +499,9 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     // was saved for another address; these are the backstops, with no
     // words of their own: the page says it could not start.
     if (!_allowed || _keyElsewhere) return (url: null, error: null);
+    if (!serverKeySendable(key)) {
+      return (url: null, error: kServerKeyUnsendableMessage);
+    }
     final Uri url;
     try {
       url = _uri('/api/claude_auth/start');
@@ -511,6 +537,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   Future<String?> completeClaudeAuth(String code) async {
     final key = (settings.serverApiKey ?? '').trim();
     if (_refused) return kServerNeedsHttpsMessage;
+    if (!serverKeySendable(key)) return kServerKeyUnsendableMessage;
     final Uri url;
     try {
       url = _uri('/api/claude_auth/complete');
@@ -634,6 +661,8 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     if (base.isEmpty || key.isEmpty || _refused || !_allowed || _keyElsewhere) {
       return null;
     }
+    // Could not be asked with this key: "could not check", nothing sent.
+    if (!serverKeySendable(key)) return 'rejected';
     try {
       final req = http.Request('POST', _uri('/api/auth_check'))
         ..headers['content-type'] = 'application/json'
@@ -669,7 +698,11 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   Future<ServerFeatures?> serverFeatures() async {
     final base = settings.serverBaseUrl;
     final key = (settings.serverApiKey ?? '').trim();
-    if (base.isEmpty || key.isEmpty || !_allowed || _keyElsewhere) {
+    if (base.isEmpty ||
+        key.isEmpty ||
+        !_allowed ||
+        _keyElsewhere ||
+        !serverKeySendable(key)) {
       return null;
     }
     try {
@@ -710,7 +743,8 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// that, never the English text). Refused: the key, by the server's own
   /// JSON 401/403; the check, before any request, when it cannot be made
   /// with the key — no address or key, an address nothing is sent to or no
-  /// request can be built on, a key saved for another one; or the address,
+  /// request can be built on, a key saved for another one or one no request
+  /// can carry; or the address,
   /// by a 404 (no auth_check there: the address line) or another 4xx, the
   /// same answer at every try. Any other failure reached no verdict: a 3xx
   /// or a page that is not the server's, a 5xx or a 429, a timeout, a
@@ -727,6 +761,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     final key = apiKey.trim();
     if (key.isEmpty) return refused('Enter your server upload key.');
     if (_keyElsewhere) return refused(kServerKeyOtherHostMessage);
+    if (!serverKeySendable(key)) return refused(kServerKeyUnsendableMessage);
     final Uri url;
     try {
       url = _uri('/api/auth_check');

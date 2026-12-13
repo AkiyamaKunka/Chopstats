@@ -321,7 +321,10 @@ void main() {
         en.serverKeyRemoveKept,
         en.serverUploadKeyLabel,
         en.subPageTitle,
-        // Correct with a note, and removing a note.
+        // Correct with a note, and removing a note. The App Store
+        // version's name for a note's ×: main names each one by its note
+        // (mealNoteRemoveNamed), and mealNoteRemoveLabel stays only for
+        // this check until that version is live (RELEASING.md § 12).
         en.mealNoteHeader,
         en.mealNoteSend,
         en.mealNoteRemoveLabel,
@@ -335,6 +338,19 @@ void main() {
       expect(support, contains('*Saved without its server address*'));
       expect(support, contains('Uninstalling does not delete it'));
       expect(support, contains('iCloud Drive › Chopstats'));
+    });
+
+    // Review of 25d3a74e (C33): main names each kept note's × by how the
+    // note starts, and the page still says VoiceOver calls it 'Remove this
+    // note', as the App Store version does. Only § 12 tells the release-day
+    // docs PR to change that line; this keeps it there while the page
+    // quotes the old name. That PR deletes mealNoteRemoveLabel, the § 12
+    // paragraph and this test.
+    test("a kept note's Remove: the page's old name waits in § 12", () {
+      expect(support, contains('**${en.mealNoteRemoveLabel}**'));
+      expect(s12, contains('`mealNoteRemoveNamed`'));
+      expect(s12, contains('`mealNoteRemoveLabel`'));
+      expect(s12, contains(en.mealNoteRemoveNamed('…')));
     });
 
     // iPhone 1.9.0 went live on 2026-12-07, and the page took what it

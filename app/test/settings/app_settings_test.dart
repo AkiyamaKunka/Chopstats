@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:calorie_tracker/core/app_locales.dart' show phoneLocales;
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart'
     show ServerAnalyzer;
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart'
@@ -593,6 +594,36 @@ void main() {
     await s.setAppLanguage('zh');
     expect(s.repliesInChinese, isTrue);
     tester.platformDispatcher.localeTestValue = const Locale('zh');
+    await s.setAppLanguage('en');
+    expect(s.repliesInChinese, isFalse);
+  });
+
+  // Hunt r2setup-1: the UI on 'system' is chosen over the phone's WHOLE
+  // language list, so [ja-JP, zh-Hans-CN] gets the Chinese app; the meal
+  // names (and the server's lang) follow that UI, not the first language.
+  // The default reader, as production uses it, fed the phone's list.
+  test("repliesInChinese on 'system' follows the language the UI shows, "
+      "over the phone's whole language list", () async {
+    final (s, _, _) = await freshSettings();
+    expect(s.appLanguage, 'system');
+    final real = phoneLocales;
+    addTearDown(() => phoneLocales = real);
+    const zhHansCN = Locale.fromSubtags(
+        languageCode: 'zh', scriptCode: 'Hans', countryCode: 'CN');
+    for (final (phone, chinese) in [
+      (const [Locale('ja', 'JP'), zhHansCN], true),
+      (const [Locale('ko', 'KR'), zhHansCN], true),
+      (const [Locale('de', 'DE'), zhHansCN, Locale('en', 'US')], true),
+      (const [Locale('en', 'US'), zhHansCN], false),
+      (const [zhHansCN, Locale('en', 'US')], true),
+      (const [Locale('ja', 'JP'), Locale('en', 'US'), zhHansCN], false),
+      (const [Locale('ja', 'JP')], false),
+    ]) {
+      phoneLocales = () => phone;
+      expect(s.repliesInChinese, chinese, reason: '$phone');
+    }
+    // An explicit choice still wins over the phone.
+    phoneLocales = () => const [Locale('ja', 'JP'), zhHansCN];
     await s.setAppLanguage('en');
     expect(s.repliesInChinese, isFalse);
   });

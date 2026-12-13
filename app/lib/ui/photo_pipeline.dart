@@ -90,15 +90,19 @@ class PhotoOutcome {
   /// [PhotoOutcomeKind.saved] / [PhotoOutcomeKind.leftoverApplied]: the
   /// parts of [detail], so the UI says it in the app language (zh 千卡, not
   /// 'kcal'). [kcal] is the saved meal's total, or the cut meal's NEW
-  /// total; [deductedKcal] is the leftover's cut. Null when an outcome was
-  /// built without them — the UI then shows [detail].
+  /// total; [deductedKcal] is what the leftover photo changed, as the
+  /// meal stood: positive for a cut, negative when a later photo of a
+  /// meal already cut put calories back, 0 when it changed nothing
+  /// (LeftoverResult.changeKcal). Null when an outcome was built without
+  /// them — the UI then shows [detail].
   final String? mealName;
   final String? kcal;
   final int? deductedKcal;
 
   /// [PhotoOutcomeKind.leftoverApplied]: the meal that was cut, its day,
   /// and its analysis as it stood just BEFORE this deduction — what the
-  /// add flow's "not leftovers" undo writes back (revertedLeftover).
+  /// add flow's "not leftovers" undo writes back (revertedLeftover), or,
+  /// when that was this same photo's own earlier cut, that cut's snapshot.
   /// [analysis] is then the deducted analysis this run stored.
   /// [PhotoOutcomeKind.saved]: the new meal and the day it was logged for
   /// (the add flow says that day when an old photo went to today); no
@@ -315,23 +319,28 @@ class PhotoTurnReports {
   final void Function(IntakePhoto photo) sending;
 
   /// The photo's turn ended with [outcome]: every photo process() was
-  /// handed, sent or not.
-  final void Function(IntakePhoto photo, PhotoOutcome outcome) ended;
+  /// handed, sent or not. [hash]: the photo's ledger hash when the turn
+  /// read one (null when it ended before that), so a photo let go waiting,
+  /// say for another run that holds it, can be looked up again.
+  final void Function(IntakePhoto photo, PhotoOutcome outcome,
+      {String? hash}) ended;
 }
 
 /// The app engine's reports to [status] (services/photo/scan_status.dart).
 /// The row counts the AUTOMATIC photos: the scans', which is what it is
 /// about. A deliberate add (picked in the add flow, logged from Photo
 /// Coverage) is not counted, but once it has a verdict a photo of the same
-/// library asset that was waiting waits no longer.
+/// library asset that was waiting waits no longer. A photo let go waiting
+/// keeps its hash, by which the row finds a verdict another run gives it
+/// later (PhotoScanStatus.recheckWaiting).
 PhotoTurnReports scanStatusReports(PhotoScanStatus status) => PhotoTurnReports(
       sending: (photo) {
         if (!photo.deliberate) status.checking(photo.assetId);
       },
-      ended: (photo, outcome) {
+      ended: (photo, outcome, {hash}) {
         if (!photo.deliberate) {
           status.finished(photo.assetId, scanVerdictOf(outcome),
-              kind: outcome.errorKind);
+              kind: outcome.errorKind, hash: hash);
         } else if (!outcome.retryable) {
           status.settled(photo.assetId);
         }
@@ -593,9 +602,10 @@ class PhotoPipeline {
   /// The food check that ran on the photo in flight, for its record.
   FoodCheck? _foodChecked;
 
-  /// Whether the photo [process] has now was hashed: its verdict was
-  /// reached by looking at it. Read and reset by [process].
-  bool _hashed = false;
+  /// The ledger hash of the photo [process] has now, once it was hashed
+  /// (its verdict was reached by looking at it); null before. Read and
+  /// reset by [process].
+  String? _hashed;
 
   final List<StreamSubscription<IntakePhoto>> _subs = [];
 
@@ -1226,7 +1236,7 @@ class PhotoPipeline {
     _running++;
     try {
       _foodChecked = null;
-      _hashed = false;
+      _hashed = null;
       final time = backgroundTime;
       final outcome = !photo.deliberate && _inBackground()
           ? _waitsForForeground
@@ -1239,15 +1249,15 @@ class PhotoPipeline {
       _held = null;
       final checked = _foodChecked;
       _foodChecked = null;
-      final hashed = _hashed;
-      _hashed = false;
+      final hash = _hashed;
+      _hashed = null;
       try {
         onOutcome?.call(photo, outcome);
       } catch (_) {}
       try {
-        scanReports?.ended(photo, outcome);
+        scanReports?.ended(photo, outcome, hash: hash);
       } catch (_) {}
-      await _recordGlasses(photo, outcome, checked, hashed: hashed);
+      await _recordGlasses(photo, outcome, checked, hashed: hash != null);
       return outcome;
     } finally {
       _running--;
@@ -1323,7 +1333,7 @@ class PhotoPipeline {
       final sameShot =
           shotKey != null && await _sameShotLogged(shotKey, shotClock!);
       hash = normalizeImageHash(await _hash(photo.bytes));
-      _hashed = true;
+      _hashed = hash;
       // A glasses preview copy (< 2 MP) waits once for its full-size
       // version: released with no ledger row and nothing sent. Only a
       // photo no run has settled waits. Every catch-up offers the photos
@@ -1770,20 +1780,35 @@ class PhotoPipeline {
       final newKcal = formatKcal(
           safeNumber(applied.adjusted['total_calories']).round());
       final name = mealDescription(original.analysis);
-      final summary = '$name — −${formatKcal(applied.deductedKcal)} '
-          'kcal, now ~$newKcal kcal';
+      // The change to the meal as the user saw it (outcome_text.dart
+      // leftoverSummary says the same in the app language). A second
+      // photo of a meal already cut is re-based on its original, so it
+      // can put calories back (more eaten since) or change nothing:
+      // "−150 kcal" was said of a meal that went from 665 up to 815
+      // (h1212 r2reports-1).
+      final change = applied.changeKcal;
+      final summary = change > 0
+          ? '$name — −${formatKcal(change)} kcal, now ~$newKcal kcal'
+          : change < 0
+              ? '$name — +${formatKcal(-change)} kcal, now ~$newKcal kcal'
+              : '$name — no change, still ~$newKcal kcal';
       final leftover = PhotoOutcome(
-          PhotoOutcomeKind.leftoverApplied, 'Leftovers deducted: $summary',
+          PhotoOutcomeKind.leftoverApplied,
+          change > 0
+              ? 'Leftovers deducted: $summary'
+              : 'Leftovers updated: $summary',
           analysis: applied.adjusted,
           detail: summary,
           mealName: name,
           kcal: newKcal,
-          deductedKcal: applied.deductedKcal,
+          deductedKcal: change,
           mealId: original.id,
           mealDate: original.date,
           // The row as THIS application found it, not
           // leftover.original: undoing a wrong second deduction
-          // must keep an earlier, correct one.
+          // must keep an earlier, correct one. A repeat of this same
+          // photo's cut is undone to before that cut
+          // (revertedLeftover).
           previousAnalysis: original.analysis,
           shared: shared);
       try {

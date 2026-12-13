@@ -175,10 +175,12 @@ void main() {
 
   // The AI answered in prose: "Error contacting AI" sent the user to retry
   // a request that went through (iPhone check, 2026-11-24). The own
-  // server's "produced no usable result" is not that: the server sends the
-  // same 503 for a prose reply and for a CLI run that never answered (a
-  // lapsed login, an overloaded API, a crash), where "Try saying it another
-  // way" would not help (review, 2026-11-24).
+  // server's "produced no usable result" is not that: a server from before
+  // 2026-12-12 sends the same 503 for a prose reply and for a CLI run that
+  // never answered (a lapsed login, an overloaded API, a crash), where "Try
+  // saying it another way" would not help (review, 2026-11-24). A newer
+  // server answers a run no model answered with retry "later" and its own
+  // reason.
   test('an answer in prose or a bare value is an answer that could not be '
       "used; the own server's no-usable-result 503 and other failures stay "
       'as Fix meals words them', () async {

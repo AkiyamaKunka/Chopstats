@@ -17,6 +17,8 @@ import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/refresh_signal.dart';
+import 'package:flutter_test/flutter_test.dart' show addTearDown;
 
 import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary;
 import '../ui/fakes.dart';
@@ -156,7 +158,11 @@ class PhotoScanRig {
   final FakePhotoLibrary library;
   final FakeDao dao;
   final ScriptedAnalyzer analyzer;
-  final PhotoScanStatus status = PhotoScanStatus();
+
+  /// As AppServices.init builds it: a photo let go waiting is looked up in
+  /// the ledger again ([PhotoScanStatus.recheckWaiting]).
+  late final PhotoScanStatus status = PhotoScanStatus(
+      ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status);
   late final LibraryPhotoIntake intake;
   late final PhotoPipeline pipeline;
 
@@ -168,6 +174,14 @@ class PhotoScanRig {
 
   /// The ids of the photos the pipeline was handed, in order.
   List<String> get offered => [for (final (id, _) in outcomes) id];
+
+  /// As AppServices.init wires it: the row looks its waiting photos up
+  /// again on this engine's meals-changed signal, until the test ends.
+  void hearMealsChanged() {
+    void recheck() => unawaited(status.recheckWaiting());
+    mealsChangedSignal.addListener(recheck);
+    addTearDown(() => mealsChangedSignal.removeListener(recheck));
+  }
 
   /// A photo taken at [at], numbered [n] (its bytes, so its ledger hash).
   FakeAsset photo(String id, int n, DateTime at) => FakeAsset(

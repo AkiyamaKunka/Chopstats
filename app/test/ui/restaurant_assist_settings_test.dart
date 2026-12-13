@@ -1073,6 +1073,33 @@ void main() {
           isNot(contains('Add your server address to use this.')));
     });
 
+    // Review of the settings lane (P6): the server client reports no usable
+    // address for one no request can be built on (a query or a fragment,
+    // saved by an older app, or one that does not parse), and the footer
+    // asked to add an address that is there. It says the address is not
+    // valid, as a photo sent there and Test AI provider say.
+    for (final locale in const [Locale('en'), Locale('zh')]) {
+      testWidgets('Claude Plan at an address no request can be built on '
+          'says it is not valid (${locale.languageCode})', (tester) async {
+        final l = lookupAppLocalizations(locale);
+        for (final url in [
+          'https://bitewise.example.test/?',
+          'https://bitewise.example.test#top',
+          'https://bitewise.example.test:5OOO',
+        ]) {
+          final settings = _planSettings(url: url);
+          final c = _Controls(const LookupSupport.unsupported(
+              LookupUnsupportedReason.noServerAddress));
+          await pump(tester, settings, c, locale: locale);
+          expect(footer(tester), contains(l.errBadServerAddress),
+              reason: url);
+          expect(footer(tester),
+              isNot(contains(l.restaurantNeedsServerAddress)),
+              reason: url);
+        }
+      });
+    }
+
     for (final (state, line) in const [
       (AssistServerState.outdated,
           'Your server needs an update for this feature.'),

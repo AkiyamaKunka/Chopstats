@@ -233,12 +233,14 @@ class _DataSectionState extends State<DataSection> {
                         ?.text;
                   } catch (e) {
                     error = e;
+                    debugPrint('Import: reading the clipboard failed '
+                        '(${e.runtimeType})');
                   }
                   if (!ctx.mounted) return;
                   setDialog(() {
                     if (error != null) {
                       clipboardPayload = null;
-                      clipboardNote = l10n.importFailed('$error');
+                      clipboardNote = l10n.importFailed;
                     } else if (text == null || text.trim().isEmpty) {
                       clipboardPayload = null;
                       clipboardNote = l10n.importClipboardEmpty;
@@ -296,9 +298,13 @@ class _DataSectionState extends State<DataSection> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(_refusalText(l10n, e))));
     } catch (e) {
+      // One translated sentence (L4). The log gets the error's type, never
+      // its text: sqflite's carries the statement's arguments, the rows
+      // being imported.
+      debugPrint('Import: failed (${e.runtimeType})');
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.importFailed('$e'))));
+          .showSnackBar(SnackBar(content: Text(l10n.importFailed)));
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -376,14 +382,18 @@ class _DataSectionState extends State<DataSection> {
           a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
       for (final (_, _, path) in order) {
         try {
-          summaries.add(
-              await widget.dao.importJson(await File(path).readAsString()));
+          summaries.add(await widget.dao.importJson(await _readChosen(path)));
         } on FormatException catch (e) {
           refusal = _refusalText(l10n, e);
         }
       }
     } catch (e) {
-      refusal = l10n.importFailed('$e');
+      // Not a refusal of the parser (those are said above, one sentence
+      // per reason): a file that could not be read, or rows the database
+      // refused. One translated sentence; the log gets the type only (a
+      // file's error carries its path, sqflite's the rows).
+      debugPrint('Import: a file failed (${e.runtimeType})');
+      refusal = l10n.importFailed;
     } finally {
       for (final p in picked.paths) {
         try {
@@ -407,12 +417,30 @@ class _DataSectionState extends State<DataSection> {
         .showSnackBar(SnackBar(content: Text(lines.join(' '))));
   }
 
+  /// A chosen file's text. File.readAsString wraps a file that is not
+  /// UTF-8 (an export saved again as UTF-16, say) in a FileSystemException,
+  /// as if it could not be read, and "Import failed. Try again." does not
+  /// help with a file that fails every time: it is refused as the parser
+  /// refuses text that is not JSON.
+  static Future<String> _readChosen(String path) async {
+    final bytes = await File(path).readAsBytes();
+    try {
+      return utf8.decode(bytes);
+    } on FormatException {
+      throw const ExportFormatException(ExportRefusal.notJson, 'not UTF-8');
+    }
+  }
+
   /// The parser's refusal in the user's language. [ExportFormatException]
   /// carries WHY; a plain FormatException (nothing throws one today, but
-  /// the DAO contract allows it) gets the generic failure line with its
-  /// own message rather than a silent swallow.
+  /// the DAO contract allows it) gets the generic failure line rather than
+  /// a silent swallow; the debug log gets its type only (a FormatException
+  /// can quote the input).
   static String _refusalText(AppLocalizations l10n, FormatException e) {
-    if (e is! ExportFormatException) return l10n.importFailed(e.message);
+    if (e is! ExportFormatException) {
+      debugPrint('Import: refused (${e.runtimeType})');
+      return l10n.importFailed;
+    }
     return switch (e.refusal) {
       ExportRefusal.notJson => l10n.importErrNotJson,
       ExportRefusal.notExport => l10n.importErrNotExport,
@@ -567,9 +595,12 @@ class _DataSectionState extends State<DataSection> {
         await _share(file, l10n);
       }
     } catch (e) {
+      // One translated sentence (L4); the log gets the type only (a
+      // file's error carries its path).
+      debugPrint('Export: failed (${e.runtimeType})');
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.exportFailed('$e'))));
+            .showSnackBar(SnackBar(content: Text(l10n.exportFailed)));
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
