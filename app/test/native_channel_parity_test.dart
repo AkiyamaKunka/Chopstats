@@ -17,6 +17,7 @@
 // The tables below are the contract. A new channel method needs its
 // native handler AND an entry here; a new channel needs its native home.
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:calorie_tracker/services/analysis_keep_alive.dart'
     show keepAliveChannelName;
@@ -173,30 +174,94 @@ final Map<String, ({String? swiftPlugin, String? kotlinConst})> _homes = {
 const _mainActivityPath = 'android/app/src/main/kotlin/dev/calorietracker/'
     'calorie_tracker/MainActivity.kt';
 
-/// How a Dart send names its method: `invokeMethod<T>('name'`, or one of
-/// the files' own wrappers (`_call`, `_invoke`, `_send`); a literal, or a
-/// constant ([_methodConstants]). `method` is a wrapper passing its own
-/// parameter on. Declarations (`_send(String method`) do not match.
-final _dartSend = RegExp(
-    r'(?:\binvoke(?:Map|List)?Method(?:<[^>()]*>)?|\b_call|\b_invoke|\b_send)'
-    r"\(\s*(?:'(\w+)'|([A-Za-z_]\w*)\s*[,)])");
+/// A send on a platform channel.
+final _invoke = RegExp(r'\binvoke(?:Map|List)?Method\b');
 
+/// A function that passes its own `String method` parameter on to a send
+/// (`_call`, `_invoke`, `_send` today), at its declaration.
+final _wrapper =
+    RegExp(r'\b([A-Za-z_]\w*)\s*(?:<[^<>()]*>)?\(\s*String\s+method\b');
+
+/// A first argument this gate can read: a quoted name, or an identifier
+/// (a constant in [_methodConstants], or a wrapper's `method`), then the
+/// next argument or the call's end.
+final _readable = RegExp(r'''\s*(?:'(\w+)'|"(\w+)"|([A-Za-z_]\w*))\s*[,)]''');
+
+int _pastSpace(String code, int i) {
+  while (i < code.length && code[i].trim().isEmpty) {
+    i++;
+  }
+  return i;
+}
+
+/// Where the call whose name ends at [i] opens its arguments: past spaces
+/// and type arguments, nested ones too (`invokeMethod<List<Object?>>(`).
+int _argumentsAt(String code, int i) {
+  i = _pastSpace(code, i);
+  if (i < code.length && code[i] == '<') {
+    var depth = 0;
+    for (; i < code.length; i++) {
+      if (code[i] == '<') depth++;
+      if (code[i] == '>' && --depth == 0) break;
+    }
+    i = _pastSpace(code, i + 1);
+  }
+  return i;
+}
+
+/// The method the call of the name at [start]..[end] sends; null for a
+/// wrapper's `method` passed on. Anything this gate cannot read fails
+/// the test: a send it skipped would pass unchecked.
+String? _methodOf(String path, String code, int start, int end) {
+  final shown =
+      squeezed(code.substring(start, math.min(code.length, end + 60)));
+  final open = _argumentsAt(code, end);
+  expect(open < code.length && code[open] == '(', isTrue,
+      reason: '$path: "$shown" is not a call (a tear-off?): this gate '
+          'cannot read what it sends');
+  final m = _readable.matchAsPrefix(code, open + 1);
+  expect(m, isNotNull,
+      reason: '$path: "$shown": name the method with a quoted literal or '
+          'a constant listed in _methodConstants, so this gate can read it');
+  final literal = m!.group(1) ?? m.group(2);
+  if (literal != null) return literal;
+  final name = m.group(3)!;
+  if (name == 'method') return null;
+  final value = _methodConstants[name];
+  expect(value, isNotNull,
+      reason: '$path sends a method named by $name, which this gate '
+          'cannot read: add it to _methodConstants');
+  return value;
+}
+
+/// Every method [path] sends: each send's own name, and each call of a
+/// wrapper that passes `method` on. Reads every send or fails.
 Set<String> _dartSends(String path) {
   final code = codeOf(appSource(path));
   final sends = <String>{};
-  for (final m in _dartSend.allMatches(code)) {
-    final literal = m.group(1);
-    if (literal != null) {
-      sends.add(literal);
+  final wrappers = <String>{};
+  for (final m in _invoke.allMatches(code)) {
+    final method = _methodOf(path, code, m.start, m.end);
+    if (method != null) {
+      sends.add(method);
       continue;
     }
-    final name = m.group(2)!;
-    if (name == 'method') continue;
-    final value = _methodConstants[name];
-    expect(value, isNotNull,
-        reason: '$path sends a method named by $name, which this gate '
-            'cannot read: add it to _methodConstants');
-    sends.add(value!);
+    final declared = _wrapper.allMatches(code.substring(0, m.start));
+    expect(declared, isNotEmpty,
+        reason: '$path passes `method` on to a send, but no function '
+            'before it takes `String method`');
+    wrappers.add(declared.last.group(1)!);
+  }
+  for (final wrapper in wrappers) {
+    final uses = RegExp('\\b${RegExp.escape(wrapper)}\\b');
+    for (final m in uses.allMatches(code)) {
+      if (_wrapper.matchAsPrefix(code, m.start) != null) continue;
+      final method = _methodOf(path, code, m.start, m.end);
+      expect(method, isNotNull,
+          reason: '$path: $wrapper passes `method` on to another wrapper; '
+              'this gate reads one level');
+      sends.add(method!);
+    }
   }
   return sends;
 }
@@ -370,13 +435,36 @@ void main() {
       }
     }
 
-    test('what MainActivity calls into Dart, Dart answers', () {
-      final calls = {
+    test('what the native side calls into Dart, Dart answers', () {
+      final calls = [
         for (final m
             in RegExp(r'\.invokeMethod\(\s*"(\w+)"').allMatches(kotlin()))
           m.group(1)!,
-      };
-      expect(calls, {'phoneChanged'});
+      ];
+      expect(calls.toSet(), {'phoneChanged'});
+      // Every native call into Dart is one of those: none from iOS (Runner,
+      // the share extension) or another Kotlin file, and none whose method
+      // name this gate cannot read.
+      final callers = <String, int>{};
+      for (final dir in const [
+        'ios/Runner',
+        'ios/ShareExtension',
+        'android/app/src/main/kotlin',
+      ]) {
+        for (final f in Directory('${appRoot().path}/$dir')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => RegExp(r'\.(swift|kt)$').hasMatch(f.path))) {
+          final n = RegExp(r'\binvokeMethod\b')
+              .allMatches(codeOf(f.readAsStringSync()))
+              .length;
+          if (n > 0) callers[f.path.substring(appRoot().path.length + 1)] = n;
+        }
+      }
+      expect(callers, {_mainActivityPath: calls.length},
+          reason: 'a native call into Dart needs its Dart handler checked '
+              'here: name its method with a literal in MainActivity, or '
+              'add the new caller to this test');
       final sync = squeezed(
           codeOf(appSource('lib/services/settings/app_language_sync.dart')));
       for (final method in calls) {
