@@ -239,6 +239,52 @@ void main() {
       expect(usualDisplayName(null), '');
       expect(usualDisplayName('(300 g)'), '(300 g)');
     });
+
+    // Found by the 2026-12-12 hunt (r2usual-5): the name was folded to
+    // ASCII, so the chip read "豆浆(无糖)" under a meal card that shows
+    // "豆浆（无糖）". Shown, never compared: it keeps its width (as
+    // descriptions do since b721f2f6); the key still folds.
+    test('keeps the name\'s width as written; only the measure is cut', () {
+      expect(usualDisplayName('豆浆（无糖）'), '豆浆（无糖）');
+      expect(usualDisplayName('冰拿铁，低脂牛奶（约350毫升）'), '冰拿铁，低脂牛奶');
+      expect(usualDisplayName('鸡蛋（水煮），两个'), '鸡蛋（水煮），两个');
+      expect(usualDisplayName('ＫＦＣ chicken (2 pcs)'), 'ＫＦＣ chicken');
+      expect(usualDisplayName('牛肉面【2份】加蛋'), '牛肉面 加蛋');
+      // The measure is still found in any width.
+      expect(usualDisplayName('米饭（约２００克）'), '米饭');
+      expect(usualDisplayName('米饭（约200克)'), '米饭');
+      expect(usualDisplayName('米饭［2份］'), '米饭');
+      expect(usualDisplayName('Ｏａｔｍｅａｌ（～２５０ｇ）'), 'Ｏａｔｍｅａｌ');
+      // Characters that fold to more or fewer code units around a cut.
+      expect(usualDisplayName('𠮷野家牛丼（约400克）'), '𠮷野家牛丼');
+      expect(usualDisplayName('ﬁsh ﬁllet (~120 g) with ﬁg'),
+          'ﬁsh ﬁllet with ﬁg');
+      expect(usualDisplayName('Tea™ (12 fl oz)…'), 'Tea™ …');
+      // All measure: the name as written.
+      expect(usualDisplayName('（300克）'), '（300克）');
+      expect(usualNameKey('豆浆（无糖）'), usualNameKey('豆浆(无糖)'));
+    });
+  });
+
+  group('usualMealTitle', () {
+    Map<String, dynamic> a(List<String> names, {String desc = 'Meal'}) => {
+          'meal_description': desc,
+          'food_items': [
+            for (final n in names) {'name': n, 'estimated_calories': 100},
+          ],
+        };
+
+    // Found by the 2026-12-12 hunt (r2usual-5): "燕麦粥, 豆浆(无糖)".
+    test('items with Chinese names join with 、 and keep their width', () {
+      expect(usualMealTitle(a(['燕麦粥（约250克）', '豆浆（无糖）'])),
+          '燕麦粥、豆浆（无糖）');
+      expect(usualMealTitle(a(['Oreo', '牛奶'])), 'Oreo、牛奶');
+      expect(usualMealTitle(a(['Oatmeal (~250 g)', 'Banana'])),
+          'Oatmeal, Banana');
+      expect(usualMealTitle(a(['Bibimbap', '김치'])), 'Bibimbap, 김치');
+      expect(usualMealTitle(a(['燕麦粥'], desc: '早餐（在家）')), '早餐（在家）');
+      expect(usualMealTitle(a([])), 'Meal');
+    });
   });
 
   group('usualPortion (T24b)', () {
@@ -2148,6 +2194,20 @@ void main() {
           isNull,
           reason: 'two declines under the key it has now');
     });
+  });
+
+  // Found by the 2026-12-12 hunt (r2usual-5): the chip, the card and its
+  // "From your …" line read "豆浆(无糖)".
+  test('an offer names the food and the numbers it learned from as written',
+      () {
+    final set = meal(1, [mine('豆浆（无糖）', [80, 6, 4, 3])],
+        date: '2026-11-03', source: MealSource.appPhoto, corrected: true);
+    final shot = meal(2, [item('豆浆（无糖）', 120, p: 8, c: 6, f: 4)]);
+    final o = offer([set, shot], shot)!.items.single;
+    expect((o.name, o.learnedName), ('豆浆（无糖）', '豆浆（无糖）'));
+    final measured = meal(3, [item('豆浆（无糖）（约300毫升）', 120)]);
+    final m = offer([set, measured], measured)!.items.single;
+    expect((m.name, m.learnedName), ('豆浆（无糖）', '豆浆（无糖）'));
   });
 
   group('usualLooselyShares (P12)', () {

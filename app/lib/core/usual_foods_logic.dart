@@ -75,13 +75,18 @@ const List<String> _genericNames = [
 bool _isCjkToken(String t) {
   if (t.isEmpty) return false;
   final r = t.runes.first;
-  return (r >= 0x3040 && r <= 0x30FF) ||
-      (r >= 0x3400 && r <= 0x4DBF) ||
-      (r >= 0x4E00 && r <= 0x9FFF) ||
-      (r >= 0xAC00 && r <= 0xD7AF) ||
-      (r >= 0xF900 && r <= 0xFAFF) ||
-      (r >= 0x20000 && r <= 0x2FA1F);
+  return _hanOrKana(r) || (r >= 0xAC00 && r <= 0xD7AF);
 }
+
+/// A Chinese or Japanese character (an ideograph or kana): a list of
+/// names holding one joins them with "、". Hangul is not one (a Korean
+/// list takes ", ").
+bool _hanOrKana(int r) =>
+    (r >= 0x3040 && r <= 0x30FF) ||
+    (r >= 0x3400 && r <= 0x4DBF) ||
+    (r >= 0x4E00 && r <= 0x9FFF) ||
+    (r >= 0xF900 && r <= 0xFAFF) ||
+    (r >= 0x20000 && r <= 0x2FA1F);
 
 int _latinLetters(String t) {
   var n = 0;
@@ -178,15 +183,45 @@ String? _keyOf(Set<String> tokens) {
   return (tokens.toList()..sort()).join(' ');
 }
 
-/// [name] for a chip or a card line: the bracketed weights and counts
-/// cut ([assistMeasureRe]), cleaned and collapsed like any short text,
-/// at most 40 characters. "" for a non-string; the cleaned name itself
-/// when cutting would leave nothing.
+/// [name] for a chip, a card line or a title: the bracketed weights and
+/// counts cut ([assistMeasureRe]), cleaned and collapsed like any short
+/// text, at most 40 characters. Shown, never compared, so it keeps the
+/// width it was written in (豆浆（无糖）, ，), as the meal card shows it
+/// (r2usual-5). "" for a non-string; the cleaned name itself when cutting
+/// would leave nothing.
 String usualDisplayName(Object? name) {
   if (name is! String) return '';
-  final cut =
-      cleanShortText(nfkcLite(name).replaceAll(assistMeasureRe, ' '), 40);
-  return cut.isNotEmpty ? cut : cleanShortText(name, 40);
+  final cut = cleanShortText(_cutMeasures(name), 40, keepWidth: true);
+  return cut.isNotEmpty ? cut : cleanShortText(name, 40, keepWidth: true);
+}
+
+/// [s] with each [assistMeasureRe] match replaced by a space: the matches
+/// are found on [nfkcLite] of [s] (the pattern reads ASCII brackets and
+/// digits, so （约２００克） is one) and cut from [s] as written. Every
+/// bracket folds to exactly one code unit, so a match starts and ends on
+/// a character of [s].
+String _cutMeasures(String s) {
+  final folded = nfkcLite(s);
+  if (!assistMeasureRe.hasMatch(folded)) return s;
+  // Where each code unit of the folded text came from in [s].
+  final from = <int>[];
+  var i = 0;
+  for (final r in s.runes) {
+    for (var k = nfkcLite(String.fromCharCode(r)).length; k > 0; k--) {
+      from.add(i);
+    }
+    i += r > 0xFFFF ? 2 : 1;
+  }
+  from.add(i);
+  final out = StringBuffer();
+  var kept = 0;
+  for (final m in assistMeasureRe.allMatches(folded)) {
+    out
+      ..write(s.substring(kept, from[m.start]))
+      ..write(' ');
+    kept = from[m.end];
+  }
+  return (out..write(s.substring(kept))).toString();
 }
 
 // ─── Portions (spec §3.2, D30a) ────────────────────────────────────────
@@ -475,7 +510,8 @@ final class UsualRecord {
   /// ([_legacyNameKey]): declines stored then hash it (r2usual-4).
   final String? legacyKey;
 
-  /// The item's name, cleaned (at most 80 characters).
+  /// The item's name, cleaned (at most 80 characters), in the width it
+  /// was written: the card's "From your …" line shows it.
   final String name;
 
   /// The AI's name before the user renamed the row (`user.ai_name`).
@@ -598,7 +634,7 @@ UsualRecord? _recordOf(Meal m, Map<String, dynamic> item, int index,
   if (item['published'] == true) return null;
   final key = usualNameKey(item['name']);
   if (key == null) return null;
-  final name = cleanShortText(item['name'], 80);
+  final name = cleanShortText(item['name'], 80, keepWidth: true);
   final user = item['user'];
   UsualNumbers numbers;
   DateTime at;
@@ -1276,19 +1312,22 @@ const num kUsualMaxGrams = 2000;
 
 /// A meal's title for a row, a snackbar or a dialog: its description
 /// (cleaned, at most 80 characters), else — empty, or the editor's
-/// "Meal" placeholder — its items' display names joined by ", ".
+/// "Meal" placeholder — its items' display names joined by "、" when one
+/// holds a Chinese or Japanese character (燕麦粥、豆浆（无糖）), else by
+/// ", ".
 String usualMealTitle(Map<String, dynamic> analysis) {
   // As written (full-width punctuation kept): the meal card shows the
-  // same description unfolded.
+  // same description and names unfolded.
   final desc =
       cleanShortText(analysis['meal_description'], 80, keepWidth: true);
   if (desc.isNotEmpty && desc != 'Meal') return desc;
   final names = [
     for (final it in safeFoodItems(analysis))
-      if (usualDisplayName(it['name']).isNotEmpty) usualDisplayName(it['name']),
+      if (usualDisplayName(it['name']) case final n when n.isNotEmpty) n,
   ];
   if (names.isEmpty) return desc.isEmpty ? 'Meal' : desc;
-  return cleanShortText(names.join(', '), 80);
+  final comma = names.any((n) => n.runes.any(_hanOrKana)) ? '、' : ', ';
+  return cleanShortText(names.join(comma), 80, keepWidth: true);
 }
 
 /// One row of My usual foods.
