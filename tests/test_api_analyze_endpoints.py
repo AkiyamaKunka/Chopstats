@@ -748,6 +748,37 @@ def test_photo_non_jpeg_image_is_converted_to_jpeg_before_analysis(
     assert seen["bytes"][:3] == b"\xff\xd8\xff", "the model must get a JPEG"
 
 
+def test_photo_real_heic_is_decoded_to_jpeg_before_analysis(
+        client, monkeypatch):
+    # The iPhone's own format, written by pillow_heif itself: the decoder
+    # pair (Pillow + pillow_heif) still reads it whole after a Pillow
+    # upgrade (review 2026-11-12, C43).
+    import base64
+    pillow_heif = pytest.importorskip("pillow_heif")
+    from PIL import Image
+    if not pillow_heif.libheif_info().get("encoders"):
+        pytest.skip("this pillow_heif build cannot write HEIC")
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), (200, 120, 60)).save(buf, format="HEIF")
+    heic = buf.getvalue()
+    assert heic[4:12] == b"ftypheic"
+    seen = {}
+
+    def fake(b, p=None, allow_file_fallback=True, backend="claude",
+             raise_on_busy=False, **kw):
+        seen["bytes"] = b
+        return dict(ANALYSIS)
+
+    monkeypatch.setattr(claude_analyzer, "is_configured", lambda: True)
+    monkeypatch.setattr(claude_analyzer, "analyze_food_photo", fake)
+    resp = client.http.post(
+        "/api/analyze_photo", headers={"X-API-Key": "secret-key"},
+        json={"image_b64": base64.b64encode(heic).decode()})
+    assert resp.status_code == 200
+    decoded = Image.open(io.BytesIO(seen["bytes"]))
+    assert decoded.format == "JPEG" and decoded.size == (64, 48)
+
+
 def test_photo_jpeg_passes_through_untouched(client, monkeypatch):
     import base64
     from PIL import Image

@@ -4394,8 +4394,9 @@ def test_crash_boot_tripwire_sees_boot_sweep_crashes(monkeypatch, tmp_path):
 # ─── Outbound-call hang hardening (hunter 6) ──────────────────────────
 
 def test_gemini_hanging_call_cannot_block_past_the_deadline(monkeypatch):
-    """google-genai 0.3.0 sends every Gemini HTTP request with NO socket
-    timeout, and handle_text_message runs on the MAIN polling thread — a
+    """google-genai sends every Gemini HTTP request with NO socket timeout
+    (0.3.0 did, and so does 1.47.0 unless HttpOptions.timeout is set), and
+    handle_text_message runs on the MAIN polling thread — a
     black-holed connection used to freeze the whole bot forever (systemd
     Restart=always never fires because the process stays alive). The
     deadline wrapper must abandon a hanging generate_content and raise a
