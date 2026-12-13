@@ -265,14 +265,24 @@ def complete_session(code: str, apply_token) -> Dict:
         return {"error": "the sign-in expired — start again"}
 
     code = (code or "").strip()
-    if not code or len(code) > 512 or any(c.isspace() for c in code):
+    try:
+        # Carriage return: the CLI reads its input raw, where only CR is
+        # Enter (a line feed is Ctrl+J and never submits the code).
+        typed = (code + "\r").encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate (a JSON \ud83c escape) has no UTF-8 form. It
+        # used to raise at the write below, past the OSError handler:
+        # a 500, and this session, already taken off _session, was never
+        # killed, so its CLI, PTY and folder stayed until a restart
+        # (2026-12-12).
+        typed = None
+    if (typed is None or not code or len(code) > 512
+            or any(c.isspace() for c in code)):
         _kill_session(sess)
         return {"error": "that does not look like a valid code"}
 
     try:
-        # Carriage return: the CLI reads its input raw, where only CR is
-        # Enter (a line feed is Ctrl+J and never submits the code).
-        os.write(sess["fd"], (code + "\r").encode())
+        os.write(sess["fd"], typed)
     except OSError as e:
         _kill_session(sess)
         return {"error": f"could not hand the code to the CLI: {e}"}
