@@ -22,8 +22,9 @@ restaurant lookup and Connect Claude's setup-token get a new folder of
 their own (mkdtemp) for each run.
 
 These tests never start the real CLI. A stand-in takes its place: it
-writes down where it runs, that folder's mode, owner and contents, and
-which of the files above it can see from there, then leaves files of its
+writes down where it runs, the prompt a photo, leftover or text run gave
+it on stdin, that folder's mode, owner and contents, and which of the
+files above it can see from there, then leaves files of its
 own in its folder (as the CLI, an MCP server or npx may) and answers like
 the CLI, fails or hangs. A folder "shared" with those files planted in it
 stands in for /tmp: in each test it is the system's temporary directory
@@ -89,7 +90,7 @@ def would_load(cwd):
         folder = parent
 
 
-def write_record(argv):
+def write_record(argv, stdin):
     cwd = os.getcwd()
     st = os.stat(cwd)
     files = {}
@@ -98,7 +99,8 @@ def write_record(argv):
         files[name] = {"mode": stat.S_IMODE(info.st_mode),
                        "size": info.st_size}
     text = json.dumps({
-        "argv": argv, "cwd": cwd, "mode": stat.S_IMODE(st.st_mode),
+        "argv": argv, "stdin": stdin, "cwd": cwd,
+        "mode": stat.S_IMODE(st.st_mode),
         "uid": st.st_uid, "files": files, "would_load": would_load(cwd),
         "at": time.time()})
     tmp = os.path.join(RECORDS, ".run-%d.tmp" % os.getpid())
@@ -116,8 +118,21 @@ def leave_files():
         f.write("y")
 
 
+def takes_stdin_first(argv):
+    """A photo, leftover or text run: its prompt (or the photo) comes on
+    stdin, written whole and then closed, so it is read before the record
+    is written, and goes into it. A lookup's runner writes its prompt only
+    after it has seen the child start, and setup-token reads its code
+    later: theirs is not read here."""
+    if "-p" not in argv or "--json-schema" in argv:
+        return False
+    after_p = argv[argv.index("-p") + 1:argv.index("-p") + 2]
+    return after_p != [] and after_p[0].startswith("--")
+
+
 def main(argv):
-    write_record(argv)
+    first = takes_stdin_first(argv)
+    write_record(argv, sys.stdin.read() if first else None)
     leave_files()
     if "setup-token" in argv:
         if BEHAVIOR == "fails":
@@ -130,8 +145,8 @@ def main(argv):
         sys.stdout.flush()
         sys.exit(1)
     after_p = argv[argv.index("-p") + 1] if argv.index("-p") + 1 < len(argv) else ""
-    if after_p.startswith("--"):
-        sys.stdin.read()  # the prompt (or the photo) comes on stdin
+    if after_p.startswith("--") and not first:
+        sys.stdin.read()  # the lookup's prompt comes on stdin
     if BEHAVIOR == "hangs":
         time.sleep(60)
     if BEHAVIOR == "fails":
@@ -222,10 +237,12 @@ def _inside(path, folder):
 
 
 def _photo_prefix(argv):
-    """The copy of the photo a run needs in its folder, by its argv."""
+    """The copy of the photo a run needs in its folder, by its argv: the
+    GLM run's (its vision server reads it) and the Read-file run's."""
     if "--mcp-config" in argv:
         return "ct_glm_"
-    if any(a.startswith("Read the image file at ") for a in argv):
+    if "--allowedTools" in argv and \
+            argv[argv.index("--allowedTools") + 1] == "Read":
         return "ct_claude_"
     return None
 
@@ -270,9 +287,11 @@ def _check_run(record, shared, fallback=False):
         (name, info), = record["files"].items()
         assert name.startswith(prefix) and name.endswith(".jpg")
         assert info == {"mode": 0o600, "size": len(JPEG)}
-        # ...and the prompt names that very file.
-        prompt = record["argv"][record["argv"].index("-p") + 1]
-        named = re.search(r"image file at (\S+?\.jpg)", prompt).group(1)
+        # ...and the prompt names that very file. It comes on stdin: argv
+        # can be read by every local account for the whole run.
+        assert [a for a in record["argv"] if "image file at" in a] == []
+        named = re.search(r"image file at (\S+?\.jpg)",
+                          record["stdin"]).group(1)
         assert os.path.realpath(named) == \
             os.path.join(os.path.realpath(cwd), name)
 
@@ -290,10 +309,18 @@ def _killed_then(outcome, tmp_path, real):
 
     def call(cmd, **kwargs):
         before = len(_records(tmp_path))
+        # subprocess.run's input, for a photo, leftover or text run: the
+        # child gets it as from the real call.
+        given = kwargs.get("input")
         proc = real(cmd, cwd=kwargs.get("cwd"), env=kwargs.get("env"),
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL)
+                    stdin=subprocess.DEVNULL if given is None
+                    else subprocess.PIPE,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
+            if given is not None:
+                proc.stdin.write(given.encode() if isinstance(given, str)
+                                 else given)
+                proc.stdin.close()
             _wait_for_records(tmp_path, before + 1)
         finally:
             proc.kill()

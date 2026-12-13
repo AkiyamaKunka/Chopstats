@@ -8,6 +8,7 @@ import 'package:calorie_tracker/ui/theme/tokens.dart' show AppColors;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' show TZDateTime;
 
 /// Records what ReportNotifier hands the real plugin. Everything else
@@ -1296,6 +1297,26 @@ void main() {
     expect(await notifier.scheduledDailyAt(), when);
   });
 
+  // Hunt 2026-12-12 (notif-4): iOS takes a card posted on the id of a
+  // pending one for its replacement, so the card the app posts there goes
+  // on an id of its own, never on the armed card's.
+  test('the daily card the app posts on iOS has an id of its own', () async {
+    expect(ReportNotifier.dailySetIds,
+        isNot(contains(ReportNotifier.iosDailyPostId)));
+    expect(ReportNotifier.iosDailyPostId,
+        isNot(ReportNotifier.mealGroupSummaryId));
+    final shown = <int>[];
+    final notifier =
+        ReportNotifier(presenter: (id, _, _) async => shown.add(id));
+    await notifier.showDailySummary('Today', '1800 kcal');
+    await notifier.showDailySummary('Today', '1800 kcal',
+        id: ReportNotifier.iosDailyPostId);
+    expect(shown, [
+      ReportNotifier.dailyReportNotificationId,
+      ReportNotifier.iosDailyPostId,
+    ]);
+  });
+
   // The daily summary off switch (2026-10-10): cancelDaily only stops this
   // process's Timer; the card already handed to the OS (iOS one-shot, or
   // an unread Android card) has to be withdrawn by id.
@@ -1327,6 +1348,28 @@ void main() {
   test('cancelPendingDaily never throws without a platform plugin', () async {
     final notifier = ReportNotifier(plugin: _BarePlugin());
     await expectLater(notifier.cancelPendingDaily(), completes);
+  });
+
+  // W2 review (hunt 2026-12-12): the next arm takes a noted card that is
+  // past its slot and gone from the OS for delivered, and does not arm its
+  // day again. Settings' switch withdraws the set here, not through an
+  // arm: a card withdrawn before its slot was read as delivered, and with
+  // the time moved later that evening the day had no summary at all.
+  test('cancelPendingDaily drops the note of the cards armed, before them',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      ReportNotifier.armedDailyNotePrefsKey: ['2026-11-13T21:30:00.000Z'],
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final notedAtCancel = <bool>[];
+    final notifier = ReportNotifier(
+        canceller: (id) async => notedAtCancel
+            .add(prefs.containsKey(ReportNotifier.armedDailyNotePrefsKey)));
+    await notifier.cancelPendingDaily();
+    expect(prefs.getStringList(ReportNotifier.armedDailyNotePrefsKey), isNull);
+    expect(notedAtCancel, List.filled(ReportNotifier.dailySetSize, false),
+        reason: 'a withdrawal cut short may leave cards armed, which the '
+            'next arm says again, never a note of cards withdrawn');
   });
 }
 

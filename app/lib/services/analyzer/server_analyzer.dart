@@ -99,6 +99,25 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     return null;
   }
 
+  /// The server refuses a dietary profile over its API_PROFILE_MAX_CHARS
+  /// (4000 by default) with 413 profile_too_large — before any CLI run,
+  /// and again for every photo until the profile is shortened. The bare
+  /// 'HTTP 413' named nothing to change (r171 C22). Any other 413 (a
+  /// proxy's size limit, image_too_large) keeps the generic path.
+  @override
+  String? tooLargeMessage(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['error'] == 'profile_too_large') {
+        return 'Your dietary profile is too long for your server: shorten '
+            'it in Settings › Dietary Profile, then retry the photo.';
+      }
+    } on FormatException {
+      // fall through
+    }
+    return null;
+  }
+
   /// The server runs a Claude CLI analysis (up to ~120 s, and up to ~240 s
   /// across its internal stream→file fallback) behind a synchronous Flask
   /// handler, so the 90 s API default would abandon work that is still
@@ -117,7 +136,17 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   Map<String, String> _replyLanguage() =>
       settings.repliesInChinese ? const {'lang': 'zh'} : const {};
 
-  Uri _uri(String path) => Uri.parse('${settings.serverBaseUrl}$path');
+  /// The URL of [path] on the saved address. FormatException when the
+  /// address cannot carry it ([serverAddressUnusable]): it does not parse,
+  /// or carries a query or a fragment, which would swallow [path] and send
+  /// the request to the server's root.
+  Uri _uri(String path) {
+    final base = settings.serverBaseUrl;
+    if (serverAddressUnusable(base)) {
+      throw FormatException('not a server address', base);
+    }
+    return Uri.parse('$base$path');
+  }
 
   /// What an address that cannot become a URL says ('http://host:5OOO' —
   /// a letter O in the port — throws FormatException in [_uri]). It names
@@ -126,6 +155,22 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   static const String _badAddressMessage =
       'Check your server address in Settings — it is not a valid web '
       'address.';
+
+  /// What a 404 from the server says: the address leads to no Chopstats
+  /// API (a path such as '…/api' saved after it by an older app, or
+  /// another web server there). Permanent, as before: a retry would upload
+  /// the photo again for the same 404, and Photo Coverage's Retry all
+  /// recovers it once the address is fixed. But it names the 'server
+  /// address' and 'not a valid web address', and nothing about the key, so
+  /// the user reads errBadServerAddress in the app's language instead of
+  /// 'Provider request failed: HTTP 404' (settings-2).
+  static const String _notFoundAddressMessage =
+      'Check your server address in Settings — it is not a valid web '
+      'address for your server (HTTP 404). Enter just the server\'s '
+      'address, like https://your.server.';
+
+  @override
+  String? get notFoundMessage => _notFoundAddressMessage;
 
   /// Whether nothing may be sent to the saved address: the https switch
   /// is on and it does not start with https:// (core/server_transport.dart;
@@ -154,9 +199,9 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       (settings.serverApiKey ?? '').trim().isNotEmpty &&
       serverKeyForOtherHost(settings.serverKeyHost, settings.serverBaseUrl);
 
-  /// Whether the saved address parses (an empty one is reported on its
-  /// own, by [buildRequest]).
-  bool get _addressParses {
+  /// Whether the saved address can carry a request ([_uri]; an empty one
+  /// is reported on its own, by [buildRequest]).
+  bool get _addressUsable {
     try {
       _uri('/api/auth_check');
       return true;
@@ -199,7 +244,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           retryable: true,
           wall: Duration.zero);
     }
-    if (settings.serverBaseUrl.isNotEmpty && !_addressParses) {
+    if (settings.serverBaseUrl.isNotEmpty && !_addressUsable) {
       return const AnalysisOutcome(
           error: _badAddressMessage, retryable: true, wall: Duration.zero);
     }
@@ -249,7 +294,8 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     if (key.isEmpty ||
         settings.serverBaseUrl.isEmpty ||
         _refused ||
-        _keyElsewhere) {
+        _keyElsewhere ||
+        !_addressUsable) {
       return null; // refused before the decode, not only at the client
     }
     // The plan as the call starts, before the decode ([_callPlan]).
@@ -430,8 +476,14 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     // was saved for another address; these are the backstops, with no
     // words of their own: the page says it could not start.
     if (!_allowed || _keyElsewhere) return (url: null, error: null);
+    final Uri url;
     try {
-      final req = http.Request('POST', _uri('/api/claude_auth/start'))
+      url = _uri('/api/claude_auth/start');
+    } on FormatException {
+      return (url: null, error: _badAddressMessage);
+    }
+    try {
+      final req = http.Request('POST', url)
         ..headers['content-type'] = 'application/json'
         ..headers['X-API-Key'] = key
         ..body = '{}';
@@ -441,17 +493,16 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           .send(req)
           .then(http.Response.fromStream)
           .timeout(deadline);
-      final body = jsonDecode(resp.body) as Map<String, dynamic>;
-      if (resp.statusCode == 200 && body['url'] is String) {
-        return (url: body['url'] as String, error: null);
+      final body = _jsonObjectOf(resp.body);
+      final link = body?['url'];
+      if (resp.statusCode == 200 && link is String) {
+        return (url: link, error: null);
       }
-      return (
-        url: null,
-        error: (body['reason'] ?? 'Server answered HTTP ${resp.statusCode}.')
-            .toString()
-      );
-    } catch (e) {
-      return (url: null, error: 'Could not reach the server.');
+      return (url: null, error: _connectFailure(resp.statusCode, body));
+    } on ServerCertificateException catch (e) {
+      return (url: null, error: e.message);
+    } catch (_) {
+      return (url: null, error: kConnectUnreachableMessage);
     }
   }
 
@@ -460,8 +511,14 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   Future<String?> completeClaudeAuth(String code) async {
     final key = (settings.serverApiKey ?? '').trim();
     if (_refused) return kServerNeedsHttpsMessage;
+    final Uri url;
     try {
-      final req = http.Request('POST', _uri('/api/claude_auth/complete'))
+      url = _uri('/api/claude_auth/complete');
+    } on FormatException {
+      return _badAddressMessage;
+    }
+    try {
+      final req = http.Request('POST', url)
         ..headers['content-type'] = 'application/json'
         ..headers['X-API-Key'] = key
         ..body = jsonEncode({'code': code.trim()});
@@ -470,12 +527,57 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           .then(http.Response.fromStream)
           .timeout(deadline);
       if (resp.statusCode == 200) return null;
-      final body = jsonDecode(resp.body) as Map<String, dynamic>;
-      return (body['reason'] ?? 'Server answered HTTP ${resp.statusCode}.')
-          .toString();
-    } catch (e) {
-      return 'Could not reach the server.';
+      return _connectFailure(resp.statusCode, _jsonObjectOf(resp.body));
+    } on ServerCertificateException catch (e) {
+      return e.message;
+    } catch (_) {
+      return kConnectUnreachableMessage;
     }
+  }
+
+  /// [body] as a JSON object, or null (an HTML error page, an empty body).
+  static Map<String, dynamic>? _jsonObjectOf(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Connect Claude's line for a reply that is not a success
+  /// (settings-4): one of the kConnect* lines, which the page words in the
+  /// app's language, or the server's own reason when it is none of them.
+  /// The server sends no code per sign-in failure (claude_auth.py), so its
+  /// reasons are told apart by their words; connect_claude_errors_test
+  /// holds them to claude_auth.py. A 404 is the address: no claude_auth
+  /// route answers 404 (they exist since 2026-07-26), so the address leads
+  /// elsewhere ('…/api' saved by an older app) — the photo path's address
+  /// line, which the page words as errBadServerAddress. Any other reply
+  /// with nothing to go on is 'Server answered HTTP N.': the server
+  /// answered, so not "could not reach".
+  static String _connectFailure(int status, Map<String, dynamic>? body) {
+    if (body != null && (status == 401 || status == 403)) {
+      return kConnectKeyRejectedMessage; // the server's own JSON refusal
+    }
+    if (status == 404) return _notFoundAddressMessage;
+    final error = body?['error'];
+    if (error == 'claude_cli_missing') return kConnectCliMissingMessage;
+    if (error == 'no_code') return kConnectCodeRejectedMessage;
+    final reason = body?['reason'];
+    if (reason is String && reason.trim().isNotEmpty) {
+      final r = reason.toLowerCase();
+      if (r.contains('expired') ||
+          r.contains('no sign-in in progress') ||
+          r.contains('replaced this one')) {
+        return kConnectExpiredMessage;
+      }
+      if (r.contains('not accepted') || r.contains('valid code')) {
+        return kConnectCodeRejectedMessage;
+      }
+      return reason.trim();
+    }
+    return 'Server answered HTTP $status.';
   }
 
   /// The server's probe is its FREE /api/auth_check — never the inherited
@@ -485,20 +587,29 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// fails the JSON contract, so a perfectly good setup was reported as
   /// "The key was not accepted" — and the readiness verdicts this class
   /// exists to produce were lost (regression caught 2026-07-31).
+  ///
+  /// [KeyProbeResult.rejected] is a check that refused ([_authCheck]): the
+  /// server's own JSON 401/403, a check that could not be made with the
+  /// key at all, or an address that leads to no auth_check (a 404 says so
+  /// in the address line, which Test AI provider shows as the address,
+  /// not the key: ui/diagnostics.dart). Everything else never reached a
+  /// verdict on the key, and is rate-limited, the closest class that
+  /// rejects nothing ("try again"), with the verbatim message: a portal or
+  /// proxy page, a server-side configuration fact ("not ready", "update
+  /// the server": the key was accepted), and the rule the base probeKey
+  /// has followed since 2026-07-31 — a 5xx, a 429, a timeout, a dropped
+  /// connection or a failed handshake. The probe called those "The key was
+  /// not accepted" with "Re-copy the key": Caddy answers an empty 502
+  /// while Flask is down or restarting (docs/SERVER_TLS.md), which is when
+  /// the page gets opened, and the server answers a wrong key with its own
+  /// JSON 401.
   @override
   Future<KeyProbe> probeKey(String apiKey) async {
-    final error = await validateKey(apiKey);
+    final check = await _authCheck(apiKey);
+    final error = check.error;
     if (error == null) return const KeyProbe(KeyProbeResult.ok);
-    // "backend not ready" / "predates backend selection" are SERVER-side
-    // configuration facts, not a rejected upload key: the key reached the
-    // server and was accepted. A captive portal / proxy page never reached
-    // the server at all. Rate-limited is the closest non-rejecting class
-    // ("try again"), and it carries the verbatim message.
-    final notTheKey = error.contains('not ready') ||
-        error.contains('update the server') ||
-        error == _interceptedMessage;
     return KeyProbe(
-        notTheKey ? KeyProbeResult.rateLimited : KeyProbeResult.rejected,
+        check.refused ? KeyProbeResult.rejected : KeyProbeResult.rateLimited,
         message: error);
   }
 
@@ -592,18 +703,35 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// watcher's liveness channel, and stamping it from here would forge
   /// watcher liveness and mute the stale-watcher outage alert.
   @override
-  Future<String?> validateKey(String apiKey) async {
+  Future<String?> validateKey(String apiKey) async =>
+      (await _authCheck(apiKey)).error;
+
+  /// [validateKey]'s check, with whether it refused ([probeKey] reads
+  /// that, never the English text). Refused: the key, by the server's own
+  /// JSON 401/403; the check, before any request, when it cannot be made
+  /// with the key — no address or key, an address nothing is sent to or no
+  /// request can be built on, a key saved for another one; or the address,
+  /// by a 404 (no auth_check there: the address line) or another 4xx, the
+  /// same answer at every try. Any other failure reached no verdict: a 3xx
+  /// or a page that is not the server's, a 5xx or a 429, a timeout, a
+  /// dropped connection, a failed handshake; and a 200 whose backend is
+  /// not ready accepted the key.
+  Future<({String? error, bool refused})> _authCheck(String apiKey) async {
+    ({String? error, bool refused}) refused(String error) =>
+        (error: error, refused: true);
+    ({String? error, bool refused}) notTheKey(String? error) =>
+        (error: error, refused: false);
     final base = settings.serverBaseUrl;
-    if (base.isEmpty) return 'Add your server address first.';
-    if (_refused) return kServerNeedsHttpsMessage;
+    if (base.isEmpty) return refused('Add your server address first.');
+    if (_refused) return refused(kServerNeedsHttpsMessage);
     final key = apiKey.trim();
-    if (key.isEmpty) return 'Enter your server upload key.';
-    if (_keyElsewhere) return kServerKeyOtherHostMessage;
+    if (key.isEmpty) return refused('Enter your server upload key.');
+    if (_keyElsewhere) return refused(kServerKeyOtherHostMessage);
     final Uri url;
     try {
       url = _uri('/api/auth_check');
     } on FormatException {
-      return _badAddressMessage; // used to throw out of validateKey
+      return refused(_badAddressMessage); // used to throw out of validateKey
     }
     final req = http.Request('POST', url)
       ..headers['content-type'] = 'application/json'
@@ -617,10 +745,11 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           .send(req)
           .then(http.Response.fromStream)
           .timeout(deadline);
-      if (resp.statusCode >= 300 && resp.statusCode < 400) {
-        return _interceptedMessage;
+      final status = resp.statusCode;
+      if (status >= 300 && status < 400) {
+        return notTheKey(_interceptedMessage);
       }
-      if (resp.statusCode == 200) {
+      if (status == 200) {
         // auth_check answers JSON. A non-JSON 200 is a captive portal or
         // proxy page answering INSTEAD of the server (plain HTTP on port
         // 80 is exactly what hotel Wi-Fi intercepts) — "null" here said
@@ -632,7 +761,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
         try {
           decoded = jsonDecode(resp.body);
         } on FormatException {
-          return _interceptedMessage;
+          return notTheKey(_interceptedMessage);
         }
         // The server reports per-backend readiness — surface a chosen
         // backend whose plan key is missing NOW, at test time, instead of
@@ -642,36 +771,46 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           if (decoded is Map) {
             final backends = decoded['backends'];
             if (backends is Map) {
-              final status = backends[backend]?.toString();
-              if (status != null && status != 'ready') {
-                return 'Server reachable, but its $backend backend is not '
-                    'ready: $status.';
+              final readiness = backends[backend]?.toString();
+              if (readiness != null && readiness != 'ready') {
+                return notTheKey('$kServerKeyCheckedLead its $backend '
+                    'backend is not ready: $readiness.');
               }
             } else {
               // A real auth_check reply WITHOUT a backends map is the
               // pre-upgrade server — which ignores the backend field and
               // silently analyzes on the CLAUDE plan. The user chose a
               // different payer; say so here, not never.
-              return 'Server reachable, but it predates backend selection '
-                  '— update the server, or analyses will use the Claude '
-                  'plan instead of $backend.';
+              return notTheKey('$kServerKeyCheckedLead it predates backend '
+                  'selection — update the server, or analyses will use '
+                  'the Claude plan instead of $backend.');
             }
           }
         }
-        return null;
+        return notTheKey(null);
       }
-      if (resp.statusCode == 401 || resp.statusCode == 403) {
+      if (status == 401 || status == 403) {
         // The server's own 401 is JSON; an HTML/text one is a web filter
         // or portal on the plain-HTTP path, not a verdict on the key.
         return isJsonObjectBody(resp.body)
-            ? 'Your server rejected that key.'
-            : _interceptedMessage;
+            ? refused('Your server rejected that key.')
+            : notTheKey(_interceptedMessage);
       }
-      return 'Server answered HTTP ${resp.statusCode}.';
+      // A proxy's 5xx (Flask down behind Caddy) or a 429 never reached a
+      // verdict on the key.
+      if (_isTransientStatus(status)) {
+        return notTheKey('Server answered HTTP $status.');
+      }
+      // No auth_check at this address: the photo path's own line.
+      if (status == 404) return refused(_notFoundAddressMessage);
+      return refused('Server answered HTTP $status.');
     } on TimeoutException {
-      return 'Server did not respond (timeout).';
+      return notTheKey('Server did not respond (timeout).');
+    } on ServerHandshakeException catch (e) {
+      // Reached, but its certificate failed, or no https answered there.
+      return notTheKey(e.message);
     } catch (e) {
-      return 'Could not reach $base.';
+      return notTheKey('Could not reach $base.');
     }
   }
 }

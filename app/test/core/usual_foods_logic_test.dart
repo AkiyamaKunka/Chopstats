@@ -199,6 +199,35 @@ void main() {
       expect(usualNameKey('Fries'), usualNameKey('fry'));
       expect(usualNameKey('ＫＦＣ chicken'), 'chicken kfc');
     });
+
+    // Found by the 2026-12-12 hunt (r2usual-4): "-ies" read as "-y" though
+    // these singulars end in "-ie", and "-oes" kept its "e", so each
+    // plural was another food than its singular.
+    test('-ie and -o nouns fold with their plurals; shoe, roe and aloe '
+        'keep their keys', () {
+      for (final (one, many) in const [
+        ('Chocolate chip cookie', 'Chocolate chip cookies'),
+        ('Apple pie', 'Apple pies'),
+        ('Strawberry smoothie', 'Strawberry smoothies'),
+        ('Fudge brownie', 'Fudge brownies'),
+        ('Roasted veggie', 'Roasted veggies'),
+        ('Mashed potato', 'Mashed potatoes'),
+        ('Cherry tomato', 'Cherry tomatoes'),
+        ('Mango', 'Mangoes'),
+        ('Brie', 'Bries'),
+        ('Salmon roe', 'Salmon roes'),
+      ]) {
+        expect(usualNameKey(one), isNotNull, reason: one);
+        expect(usualNameKey(many), usualNameKey(one), reason: '$one / $many');
+      }
+      expect(usualNameKey('Pie'), 'pie');
+      expect(usualNameKey('Pies'), 'pie', reason: 'it had no key ("py")');
+      expect(usualNameKey('Roe'), 'roe');
+      expect(usualNameKey('Aloe vera'), 'aloe vera');
+      expect(usualNameKey('Shoes'), 'shoe');
+      expect(usualNameKey('Berries'), 'berry');
+      expect(usualNameKey('Cherries'), 'cherry');
+    });
   });
 
   group('usualDisplayName', () {
@@ -209,6 +238,52 @@ void main() {
       expect(usualDisplayName('x' * 60).length, 40);
       expect(usualDisplayName(null), '');
       expect(usualDisplayName('(300 g)'), '(300 g)');
+    });
+
+    // Found by the 2026-12-12 hunt (r2usual-5): the name was folded to
+    // ASCII, so the chip read "豆浆(无糖)" under a meal card that shows
+    // "豆浆（无糖）". Shown, never compared: it keeps its width (as
+    // descriptions do since b721f2f6); the key still folds.
+    test('keeps the name\'s width as written; only the measure is cut', () {
+      expect(usualDisplayName('豆浆（无糖）'), '豆浆（无糖）');
+      expect(usualDisplayName('冰拿铁，低脂牛奶（约350毫升）'), '冰拿铁，低脂牛奶');
+      expect(usualDisplayName('鸡蛋（水煮），两个'), '鸡蛋（水煮），两个');
+      expect(usualDisplayName('ＫＦＣ chicken (2 pcs)'), 'ＫＦＣ chicken');
+      expect(usualDisplayName('牛肉面【2份】加蛋'), '牛肉面 加蛋');
+      // The measure is still found in any width.
+      expect(usualDisplayName('米饭（约２００克）'), '米饭');
+      expect(usualDisplayName('米饭（约200克)'), '米饭');
+      expect(usualDisplayName('米饭［2份］'), '米饭');
+      expect(usualDisplayName('Ｏａｔｍｅａｌ（～２５０ｇ）'), 'Ｏａｔｍｅａｌ');
+      // Characters that fold to more or fewer code units around a cut.
+      expect(usualDisplayName('𠮷野家牛丼（约400克）'), '𠮷野家牛丼');
+      expect(usualDisplayName('ﬁsh ﬁllet (~120 g) with ﬁg'),
+          'ﬁsh ﬁllet with ﬁg');
+      expect(usualDisplayName('Tea™ (12 fl oz)…'), 'Tea™ …');
+      // All measure: the name as written.
+      expect(usualDisplayName('（300克）'), '（300克）');
+      expect(usualNameKey('豆浆（无糖）'), usualNameKey('豆浆(无糖)'));
+    });
+  });
+
+  group('usualMealTitle', () {
+    Map<String, dynamic> a(List<String> names, {String desc = 'Meal'}) => {
+          'meal_description': desc,
+          'food_items': [
+            for (final n in names) {'name': n, 'estimated_calories': 100},
+          ],
+        };
+
+    // Found by the 2026-12-12 hunt (r2usual-5): "燕麦粥, 豆浆(无糖)".
+    test('items with Chinese names join with 、 and keep their width', () {
+      expect(usualMealTitle(a(['燕麦粥（约250克）', '豆浆（无糖）'])),
+          '燕麦粥、豆浆（无糖）');
+      expect(usualMealTitle(a(['Oreo', '牛奶'])), 'Oreo、牛奶');
+      expect(usualMealTitle(a(['Oatmeal (~250 g)', 'Banana'])),
+          'Oatmeal, Banana');
+      expect(usualMealTitle(a(['Bibimbap', '김치'])), 'Bibimbap, 김치');
+      expect(usualMealTitle(a(['燕麦粥'], desc: '早餐（在家）')), '早餐（在家）');
+      expect(usualMealTitle(a([])), 'Meal');
     });
   });
 
@@ -1041,6 +1116,196 @@ void main() {
           (m.analysis['food_items'] as List)[0]);
     });
 
+    // r171 C41: Use moved a total the reply left out from 0, and a total
+    // far below its items past 0: the meal read −250 kcal under a 450 kcal
+    // item, and Today took 250 off the day.
+    group('a total that is missing or far below its items', () {
+      Meal friedRice({Map<String, Object?> totals = const {}}) => Meal(
+          id: 2,
+          date: today,
+          time: '07:40 AM',
+          timestamp: '${today}T07:40:00.000',
+          source: MealSource.appPhoto,
+          analysis: {
+            ...photo().analysis,
+            'food_items': [item('Fried rice', 700, p: 14, c: 90, f: 28)],
+          }
+            ..removeWhere((k, _) => k.startsWith('total_'))
+            ..addAll(totals));
+      Meal learnedRice() =>
+          learned(it: mine('Fried rice', [450, 12, 60, 16]));
+
+      test('a missing total is its items\' sum: Use writes the sums after '
+          'the change, and the undo takes them away again', () {
+        for (final missing in const <Map<String, Object?>>[
+          {},
+          {'total_calories': 'about 700', 'total_protein_g': null},
+        ]) {
+          final m = friedRice(totals: missing);
+          final o = offer([learnedRice(), m], m)!;
+          expect((o.beforeKcal, o.afterKcal), (700, 450), reason: '$missing');
+          final out = applyUsualOffer(m.analysis, o, now: at)!;
+          expect(
+              [
+                out['total_calories'],
+                out['total_protein_g'],
+                out['total_carbs_g'],
+                out['total_fat_g'],
+              ],
+              [450, 12, 60, 16],
+              reason: '$missing');
+          final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+          expect(revertUsualOffer(out, undo), m.analysis, reason: '$missing');
+        }
+      });
+
+      test('a missing macro total a kcal-only Use does not move stays '
+          'missing', () {
+        final m = friedRice();
+        final o = offer(
+            [learned(it: mine('Fried rice', [450, 0, 0, 0])), m], m)!;
+        expect(o.items.single.kcalOnly, isTrue);
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(out['total_calories'], 450);
+        for (final k in ['total_protein_g', 'total_carbs_g', 'total_fat_g']) {
+          expect(out.containsKey(k), isFalse, reason: k);
+        }
+      });
+
+      test('a total far below its items never goes below 0', () {
+        final m = friedRice(totals: {
+          'total_calories': 135,
+          'total_protein_g': 10,
+          'total_carbs_g': 54,
+          'total_fat_g': 6,
+        });
+        final o = offer([learnedRice(), m], m)!;
+        expect((o.beforeKcal, o.afterKcal), (135, 0));
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(
+            [
+              out['total_calories'],
+              out['total_protein_g'],
+              out['total_carbs_g'],
+              out['total_fat_g'],
+            ],
+            [0, 8, 24, 0]);
+        final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+        expect(revertUsualOffer(out, undo), m.analysis);
+        // An offer is never told to write less than 0, whoever builds it
+        // (UsualFoods checks the shown offer against a new one).
+        expect(
+            UsualOffer(
+                    mealId: 2, items: o.items, beforeKcal: 135, afterKcal: -115)
+                .afterKcal,
+            0);
+      });
+    });
+
+    // Found in review of r2usual-1 (P1, option c: the Use write path). A
+    // reply that quoted an item's macros ("12") counts them in its numeric
+    // totals; offers and sums read them as 0. Use moved the totals by the
+    // whole numbers it wrote, so the macro totals doubled.
+    group('an item whose numbers the reply quoted', () {
+      const quoted = {'protein_g': '12', 'carbs_g': '50', 'fat_g': '14'};
+      Meal shot(num kcal) => meal(
+          2, [item('Oatmeal (~260 g)', kcal, extra: quoted)],
+          extra: const {
+            'total_protein_g': 12,
+            'total_carbs_g': 50,
+            'total_fat_g': 14,
+          });
+      List<Object?> totalsOf(Map<String, dynamic> a) => [
+            a['total_calories'],
+            a['total_protein_g'],
+            a['total_carbs_g'],
+            a['total_fat_g'],
+          ];
+
+      test('Use moves the totals by what the numbers moved, read as stored, '
+          'and so does its undo', () {
+        final m = shot(300);
+        final o = offer([learned(), m], m)!;
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(totalsOf(out), [350, 12, 50, 14],
+            reason: 'the totals counted the quoted macros already');
+        final it = (out['food_items'] as List).single as Map;
+        expect([
+          it['estimated_calories'],
+          it['protein_g'],
+          it['carbs_g'],
+          it['fat_g'],
+        ], [350, 12, 50, 14]);
+        expect(usualMarkValid(it, at), isTrue);
+        final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+        expect(revertUsualOffer(out, undo), m.analysis);
+        // The totals moved since: the undo moves them back by the same
+        // reading, so the macro totals stay.
+        final back = revertUsualOffer({...out, 'total_calories': 400}, undo)!;
+        expect(totalsOf(back), [350, 12, 50, 14]);
+        expect((back['food_items'] as List).single,
+            (m.analysis['food_items'] as List).single);
+      });
+
+      test('a kcal-only Use leaves the quoted macros and their totals', () {
+        final m = shot(300);
+        final o = offer(
+            [learned(it: mine('Oatmeal (~250 g)', [350, 0, 0, 0])), m], m)!;
+        expect(o.items.single.kcalOnly, isTrue);
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(totalsOf(out), [350, 12, 50, 14]);
+        final it = (out['food_items'] as List).single as Map;
+        expect([it['protein_g'], it['carbs_g'], it['fat_g']],
+            ['12', '50', '14']);
+        final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+        expect(totalsOf(revertUsualOffer({...out, 'total_calories': 400}, undo)!),
+            [350, 12, 50, 14]);
+      });
+
+      test('a total the reply left out moves from its items\' sum, a quoted '
+          'number read as stored', () {
+        // No totals at all. The fried rice's macros are quoted, and so is
+        // the iced tea's kcal (offered nothing). Use: fried rice 700 → 450.
+        final m = Meal(
+            id: 2,
+            date: today,
+            time: '07:40 AM',
+            timestamp: '${today}T07:40:00.000',
+            source: MealSource.appPhoto,
+            analysis: {
+              ...photo().analysis,
+              'food_items': [
+                item('Fried rice', 700,
+                    extra: const {
+                      'protein_g': '14',
+                      'carbs_g': '90',
+                      'fat_g': '28',
+                    }),
+                item('Iced tea', 0,
+                    p: 0, c: 0, f: 0, extra: const {'estimated_calories': '90'}),
+              ],
+            }..removeWhere((k, _) => k.startsWith('total_')));
+        final o = offer(
+            [learned(it: mine('Fried rice', [450, 12, 60, 16])), m], m)!;
+        expect([for (final i in o.items) i.index], [0]);
+        expect((o.beforeKcal, o.afterKcal), (790, 540));
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(totalsOf(out), [540, 12, 60, 16]);
+        final undo = UsualUndo(before: m.analysis, after: out, indices: [0]);
+        expect(revertUsualOffer(out, undo), m.analysis);
+      });
+
+      test('a macro-only offer the quoted numbers made still leaves the '
+          'totals as they were', () {
+        final m = shot(350);
+        final o = offer([learned(), m], m)!;
+        expect(o.items.single.macroOnly, isTrue,
+            reason: 'offers read "12" as 0 until the owner decides P1');
+        final out = applyUsualOffer(m.analysis, o, now: at)!;
+        expect(totalsOf(out), [350, 12, 50, 14]);
+      });
+    });
+
     // RC 1.6.0 (gate): Use on the oatmeal, then a lookup applied to the
     // Big Mac of the same meal, then the Use's Undo. Moving the totals
     // under the lookup's stamp took away its Undo and "Use AI estimate"
@@ -1086,7 +1351,9 @@ void main() {
           'egg + egg');
       expect(usualMealKey(a([item('Egg', 1)]), index), 'egg');
       expect(usualMealKey(a([], desc: 'Green smoothie'), index),
-          'd:green smoothie');
+          'd:green smoothy');
+      expect(usualMealKey(a([], desc: 'Green smoothies'), index),
+          'd:green smoothy');
       expect(usualMealKey(a([item('Latte', 1), item('Snack', 1)]), index),
           isNull,
           reason: 'any item without a key: never listed');
@@ -1227,6 +1494,51 @@ void main() {
       expect(sheet.single.mergedHideIds, {row.hideId});
       // With no alias a row merges nothing.
       expect(row.mergedHideIds, isEmpty);
+      expect(row.hideIds, {row.hideId});
+    });
+
+    // Found by the 2026-12-12 hunt (r2usual-3): the other direction.
+    test('a meal hidden while an alias merged it stays hidden once the '
+        'alias lapses', () {
+      Meal renamed(int id, String date) => meal(
+          id,
+          [
+            mine('Overnight oats', [350, 12, 50, 14],
+                at: '${date}T14:00:00.000Z', aiName: 'Oatmeal')
+          ],
+          date: date,
+          source: MealSource.appPhoto,
+          corrected: true,
+          description: 'Overnight oats');
+      Meal oats(int id, String date) => meal(id, [item('Oatmeal', 300)],
+          date: date, description: 'Oatmeal with berries');
+      final meals = [
+        renamed(1, '2026-08-20'),
+        renamed(2, '2026-08-21'),
+        oats(3, '2026-10-20'),
+        oats(4, '2026-10-21'),
+      ];
+      final i1 = buildUsualIndex(meals, now: now);
+      expect(i1.aliases, {'oatmeal': 'oat overnight'});
+      final row = usualMealList(i1, now: now, choices: UsualChoicesView.empty)
+          .more
+          .single;
+      expect(row.title, 'Oatmeal with berries');
+      // What Hide stores: the row's id and the ids of the keys it merged.
+      expect(row.hideIds, {row.hideId, usualHideId('oatmeal')});
+      final hidden = UsualChoicesView(hidden: row.hideIds);
+      // Nov 20: the August renames are past the 90 days, the alias is
+      // gone, and the October meals are a row of their own key.
+      final later = DateTime(2026, 11, 20, 12, 30);
+      final i2 = buildUsualIndex(meals, now: later);
+      expect(i2.aliases, isEmpty);
+      final list = usualMealList(i2, now: later, choices: hidden);
+      expect(list.isEmpty, isTrue);
+      expect(list.hiddenCount, 1);
+      expect([
+        for (final m in usualHiddenMeals(i2, now: later, choices: hidden))
+          m.title
+      ], ['Oatmeal with berries']);
     });
 
     test('"Logged today at" comes from today\'s latest log', () {
@@ -1521,6 +1833,253 @@ void main() {
       final out = usualLogAnalysis(row, index, now: now);
       expect(usualMealKey(out, index), row.key);
     });
+
+    // Found by the 2026-12-12 hunt (r2usual-2): a row the AI named read
+    // its numbers through the alias only, so the owner's newer numbers for
+    // that very name lost to the renamed food's older ones. Today's offer
+    // took the newer (the latest record wins, recordFor), and My usual
+    // foods showed and logged the older.
+    group('an AI-named row whose name has a confirmed alias', () {
+      Meal renamed(int id, String date, {String aiName = 'Oatmeal'}) => meal(
+          id,
+          [
+            mine('Overnight oats', [350, 12, 50, 14],
+                at: '${date}T13:00:00.000Z', aiName: aiName)
+          ],
+          date: date,
+          source: MealSource.appPhoto,
+          corrected: true);
+      // The owner's numbers set on the AI's own row, with no rename.
+      Meal edited(int id, String date, {String? aiName}) => meal(
+          id,
+          [
+            mine('Oatmeal', [320, 11, 48, 12],
+                at: '${date}T13:00:00.000Z', aiName: aiName)
+          ],
+          date: date,
+          source: MealSource.appPhoto,
+          corrected: true);
+      Meal ai(int id, String date) =>
+          meal(id, [item('Oatmeal', 260)], date: date);
+
+      test('is logged again with the newer of its own record and the alias '
+          'target\'s, as Today offers it', () {
+        final meals = [
+          renamed(1, '2026-10-01'),
+          renamed(2, '2026-10-02'),
+          edited(3, '2026-11-04'),
+          ai(4, '2026-11-05'),
+        ];
+        final index = buildUsualIndex(meals, now: now);
+        expect(index.aliases, {'oatmeal': 'oat overnight'});
+        final offered = usualOfferFor(ai(9, today), index,
+                now: now,
+                lookupTakesIt: false,
+                choices: UsualChoicesView.empty)!
+            .items
+            .single
+            .mine;
+        expect(offered.kcal, 320);
+        final row = usualMealList(index,
+                now: now, choices: UsualChoicesView.empty)
+            .more
+            .single;
+        expect(row.key, 'oat overnight');
+        expect(row.template.id, 4);
+        expect(row.numbers.kcal, 320, reason: 'the row shows what Today offers');
+        final out = usualLogAnalysis(row, index, now: now);
+        final it = (out['food_items'] as List).single as Map;
+        expect((it['estimated_calories'], it['protein_g']), (320, 11));
+        expect((it['user'] as Map).containsKey('ai_name'), isFalse);
+        expect(usualMealKey(out, index), row.key, reason: 'it stays in its row');
+      });
+
+      test('the alias target still wins when it is the newer', () {
+        final meals = [
+          edited(3, '2026-09-20'),
+          renamed(1, '2026-10-01'),
+          renamed(2, '2026-10-02'),
+          ai(4, '2026-11-05'),
+        ];
+        final index = buildUsualIndex(meals, now: now);
+        final row = usualMealList(index,
+                now: now, choices: UsualChoicesView.empty)
+            .more
+            .single;
+        final out = usualLogAnalysis(row, index, now: now);
+        expect(((out['food_items'] as List).single as Map)['estimated_calories'],
+            350);
+        expect(row.numbers.kcal, 350);
+      });
+
+      test('a re-log takes no other food\'s AI name, so it stays in its row',
+          () {
+        // The newest "oatmeal" numbers come from a rename Porridge ->
+        // Oatmeal: copying that old name onto the row would make it a row
+        // the user renamed, read without the alias, in another group.
+        final meals = [
+          renamed(1, '2026-10-01'),
+          renamed(2, '2026-10-02'),
+          edited(3, '2026-11-01', aiName: 'Porridge'),
+          ai(4, '2026-11-04'),
+          ai(5, '2026-11-05'),
+        ];
+        final index = buildUsualIndex(meals, now: now);
+        expect(index.aliases, {'oatmeal': 'oat overnight'});
+        final row = [
+          ...usualMealList(index, now: now, choices: UsualChoicesView.empty)
+              .more
+        ].firstWhere((m) => m.key == 'oat overnight');
+        final out = usualLogAnalysis(row, index, now: now);
+        final it = (out['food_items'] as List).single as Map;
+        expect(it['estimated_calories'], 320);
+        expect((it['user'] as Map).containsKey('ai_name'), isFalse);
+        expect(usualMealKey(out, index), 'oat overnight');
+      });
+    });
+
+    // Found by the 2026-12-12 hunt (r2usual-1): the analyzers store a
+    // model's reply as it came, so an item can hold "350". The meal card
+    // shows it and Edit meal loads it, but a re-log read it as 0 and
+    // saved a 0 kcal, 0 g meal (the editor had the same bug, fd31f3d0).
+    group('a template whose numbers are stored as numeric strings', () {
+      Map<String, dynamic> quoted(Object? kcal, Object? p, Object? c,
+              Object? f, {Map<String, dynamic>? user}) =>
+          {
+            'name': 'Oatmeal with berries',
+            'estimated_calories': kcal,
+            'protein_g': p,
+            'carbs_g': c,
+            'fat_g': f,
+            'user': ?user,
+          };
+      Meal stored(int id, String date, List<Map<String, dynamic>> items,
+              {bool corrected = false,
+              Map<String, dynamic> totals = const {
+                'total_calories': 350,
+                'total_protein_g': 12,
+                'total_carbs_g': 50,
+                'total_fat_g': 14,
+              }}) =>
+          Meal(
+            id: id,
+            date: date,
+            time: '07:40 AM',
+            timestamp: '${date}T07:40:00.000',
+            source: MealSource.appWatch,
+            corrected: corrected,
+            analysis: {
+              'is_food': true,
+              'meal_description': 'Oatmeal with berries',
+              ...totals,
+              'food_items': items,
+            },
+          );
+      List<Meal> twice(Map<String, dynamic> it, {bool corrected = false}) => [
+            stored(5, '2026-11-04', [it], corrected: corrected),
+            stored(6, '2026-11-05', [it], corrected: corrected),
+          ];
+      List<Object?> numbersOf(Map<String, dynamic> out) {
+        final it = (out['food_items'] as List).single as Map;
+        return [
+          it['estimated_calories'],
+          it['protein_g'],
+          it['carbs_g'],
+          it['fat_g'],
+        ];
+      }
+
+      List<Object?> totalsOf(Map<String, dynamic> out) => [
+            out['total_calories'],
+            out['total_protein_g'],
+            out['total_carbs_g'],
+            out['total_fat_g'],
+          ];
+
+      test('are logged again as those numbers, and the row shows them', () {
+        final meals = twice(quoted('350', '12', '50', '14'));
+        expect(rowOf(meals).numbers, (kcal: 350, p: 12, c: 50, f: 14));
+        final out = logOf(meals);
+        expect(numbersOf(out), [350, 12, 50, 14]);
+        expect(numbersOf(out), everyElement(isA<num>()),
+            reason: 'written as numbers, as the editor saves them');
+        expect(totalsOf(out), [350, 12, 50, 14]);
+        // Numeric kcal beside quoted macros keeps the macros.
+        expect(numbersOf(logOf(twice(quoted(350, '12', '50', ' 14 ')))),
+            [350, 12, 50, 14]);
+      });
+
+      test('only a string that is wholly a finite number is read, inside '
+          'the editor\'s bounds', () {
+        num kcal(Object? v) => numbersOf(logOf(twice(quoted(v, 1, 1, 1))))[0]
+            as num;
+        expect(kcal(' 350 '), 350);
+        expect(kcal('12.5'), 12.5);
+        expect(kcal('25000'), kUsualMaxKcal, reason: 'clamped like a number');
+        expect(kcal('-40'), 0, reason: 'never below 0');
+        for (final junk in <Object?>[
+          'abc',
+          '350 kcal',
+          '',
+          'NaN',
+          'Infinity',
+          '1e12',
+          true,
+          null,
+        ]) {
+          expect(kcal(junk), 0, reason: '$junk');
+        }
+      });
+
+      test('a kcal-only record keeps the template\'s quoted macros', () {
+        final out = logOf([
+          meal(1, [mine('Oatmeal with berries', [300, 0, 0, 0])],
+              date: '2026-11-03', corrected: true),
+          ...twice(quoted('350', '12', '50', '14')),
+        ]);
+        expect(numbersOf(out), [300, 12, 50, 14]);
+        expect(((out['food_items'] as List).single as Map).containsKey('user'),
+            isFalse);
+      });
+
+      test('a template with no items and quoted totals is logged again at '
+          'those totals', () {
+        final meals = [
+          for (final (id, date) in [(5, '2026-11-04'), (6, '2026-11-05')])
+            stored(id, date, const [], totals: {
+              'total_calories': '650',
+              'total_protein_g': '21.26',
+              'total_carbs_g': ' 80 ',
+              'total_fat_g': 'lots',
+            }),
+        ];
+        expect(totalsOf(logOf(meals)), [650, 21.3, 80, 0]);
+        expect(rowOf(meals).numbers, (kcal: 650, p: 21.3, c: 80, f: 0));
+      });
+
+      test('a mark over quoted numbers is not brought back to life', () {
+        // The index reads the row strictly (usualItemNumbers), so for it
+        // this mark vouches for nothing; the re-log must not write it
+        // over the numbers it now reads.
+        final row = quoted('350', '12', '50', '14',
+            user: mark([350, 12, 50, 14], aiName: 'Oatmeal'));
+        expect(usualMarkValid(row, now), isFalse);
+        final out = logOf(twice(row, corrected: true));
+        expect(numbersOf(out), [350, 12, 50, 14]);
+        expect(((out['food_items'] as List).single as Map)['user'],
+            {'ai_name': 'Oatmeal'});
+        // A string the index reads as the same number ("0") leaves the
+        // mark as valid as it was, and it is copied.
+        final zero = quoted(350, '0', 50, 14,
+            user: mark([350, 0, 50, 14], aiName: 'Oatmeal'));
+        expect(usualMarkValid(zero, now), isTrue);
+        final kept =
+            (logOf(twice(zero, corrected: true))['food_items'] as List).single
+                as Map;
+        expect(kept['user'], mark([350, 0, 50, 14], aiName: 'Oatmeal'));
+        expect(usualMarkValid(kept, now), isTrue);
+      });
+    });
   });
 
   group('usualLogAnalysis: the whitelist (T39)', () {
@@ -1596,7 +2155,8 @@ void main() {
         'estimated_calories': 20000,
         'protein_g': 2000,
         'carbs_g': 0,
-        'fat_g': 0,
+        // A quoted number is read as the editor reads it (r2usual-1).
+        'fat_g': 40,
         'qty': 2,
         'unit': 'bowl',
       });
@@ -1642,6 +2202,179 @@ void main() {
       expect(none['total_protein_g'], 21.3);
       expect(none['total_carbs_g'], 0);
     });
+  });
+
+  // Found by the 2026-12-12 hunt (r2usual-4): the singular and the plural
+  // of an -ie or -o noun now share a key, and what the user chose under
+  // the key 1.9.0 gave a name still holds.
+  group('-ie and -o plurals are one food (r2usual-4)', () {
+    Meal on(int id, String date, Map<String, dynamic> it,
+            {String source = MealSource.appWatch, bool corrected = false}) =>
+        meal(id, [it],
+            date: date,
+            source: source,
+            corrected: corrected,
+            description: it['name'] as String);
+
+    test('a hand-typed "Mashed potato" is offered on the AI\'s "Mashed '
+        'potatoes", and the other way round', () {
+      final typed = on(1, '2026-11-03', item('Mashed potato', 210),
+          source: MealSource.appManual);
+      final photo = on(2, today, item('Mashed potatoes', 300));
+      expect(offer([typed, photo], photo)?.items.single.mine.kcal, 210);
+      final set = on(3, '2026-11-03',
+          mine('Cherry tomatoes', [120, 2, 20, 1]),
+          source: MealSource.appPhoto, corrected: true);
+      final one = on(4, today, item('Cherry tomato', 80, p: 2, c: 16, f: 0));
+      expect(offer([set, one], one)?.items.single.mine.kcal, 120);
+    });
+
+    test('"cookie" one day and "cookies" the next are one row on 2 days', () {
+      final list = usualMealList(
+          buildUsualIndex([
+            on(1, '2026-11-05', item('Chocolate chip cookie', 220)),
+            on(2, '2026-11-06', item('Chocolate chip cookies', 440)),
+          ], now: now),
+          now: now,
+          choices: UsualChoicesView.empty);
+      final rows = [...list.around, ...list.more];
+      expect(rows, hasLength(1));
+      expect(rows.single.days90, 2);
+    });
+
+    test('a row hidden under the key 1.9.0 gave it stays hidden, and Show '
+        'again clears that id too', () {
+      final meals = [
+        on(1, '2026-11-05', item('Chocolate chip cookie', 220)),
+        on(2, '2026-11-06', item('Chocolate chip cookie', 220)),
+      ];
+      final index = buildUsualIndex(meals, now: now);
+      final old = usualHideId('chip chocolate cookie');
+      final row =
+          usualMealList(index, now: now, choices: UsualChoicesView.empty)
+              .more
+              .single;
+      expect(row.key, 'chip chocolate cooky');
+      expect(row.hideIds, {row.hideId, old});
+      final hidden = UsualChoicesView(hidden: {old});
+      final list = usualMealList(index, now: now, choices: hidden);
+      expect((list.isEmpty, list.hiddenCount), (true, 1));
+      expect(usualHiddenMeals(index, now: now, choices: hidden).single.key,
+          row.key);
+      // A row of one spelling only, hidden under its own 1.9.0 key, and
+      // the other spelling logged since: the merged row stays hidden.
+      final merged = buildUsualIndex(
+          [...meals, on(3, today, item('Chocolate chip cookies', 440))],
+          now: now);
+      expect(usualMealList(merged, now: now, choices: hidden).hiddenCount, 1);
+    });
+
+    test('a food muted by declines stored under the key 1.9.0 gave it '
+        'stays muted', () {
+      final set = on(1, '2026-11-03',
+          mine('Mashed potatoes', [210, 4, 30, 9],
+              at: '2026-11-03T08:00:00.000Z'),
+          source: MealSource.appPhoto, corrected: true);
+      final photo = on(2, today, item('Mashed potatoes', 300));
+      UsualDecline d(int m, String key) => UsualDecline(
+          mealId: m,
+          hideId: usualHideId(key),
+          at: DateTime.utc(2026, 11, 4));
+      expect(offer([set, photo], photo), isNotNull);
+      expect(
+          offer([set, photo], photo,
+              choices: UsualChoicesView(declined: [
+                d(5, 'mashed potatoe'),
+                d(6, 'mashed potatoe'),
+              ])),
+          isNull,
+          reason: 'two declines of 1.9.0\'s "mashed potatoe"');
+      expect(
+          offer([set, photo], photo,
+              choices: UsualChoicesView(declined: [
+                d(5, 'mashed potato'),
+                d(6, 'mashed potato'),
+              ])),
+          isNull,
+          reason: 'two declines under the key it has now');
+    });
+
+    // Found in review of r2usual-4: 1.9.0's Hide stored the key it listed
+    // the row under, its items read through 1.9.0's confirmed aliases. A
+    // row whose key read an item through an alias and held an -ie word
+    // came back after the update.
+    group('a row hidden in 1.9.0 under a key an alias read', () {
+      Meal renamed(int id, String date, String name, String aiName,
+              {List<Map<String, dynamic>> extra = const []}) =>
+          meal(
+              id,
+              [
+                mine(name, [350, 12, 50, 14],
+                    at: '${date}T13:00:00.000Z', aiName: aiName),
+                ...extra,
+              ],
+              date: date,
+              source: MealSource.appPhoto,
+              corrected: true,
+              description: name);
+
+      void staysHidden(List<Meal> meals,
+          {required String was, required String key, required String other}) {
+        final index = buildUsualIndex(meals, now: now);
+        final hidden = UsualChoicesView(hidden: {usualHideId(was)});
+        final list = usualMealList(index, now: now, choices: hidden);
+        expect([for (final r in [...list.around, ...list.more]) r.key],
+            [other],
+            reason: 'hidden in 1.9.0 as "$was"');
+        expect(list.hiddenCount, 1);
+        final row = usualHiddenMeals(index, now: now, choices: hidden).single;
+        expect((row.key, row.title), (key, 'Oatmeal and brownie'));
+        expect(row.hideIds, contains(usualHideId(was)),
+            reason: 'Show again clears it');
+      }
+
+      test('the AI\'s "Oatmeal", renamed "Overnight oats" twice: 1.9.0 '
+          'listed "brownie + oat overnight"', () {
+        staysHidden([
+          renamed(1, '2026-10-01', 'Overnight oats', 'Oatmeal'),
+          renamed(2, '2026-10-02', 'Overnight oats', 'Oatmeal'),
+          for (final (id, date) in const [(3, '2026-11-05'), (4, '2026-11-06')])
+            meal(id, [item('Oatmeal', 300), item('Brownie', 200)],
+                date: date, description: 'Oatmeal and brownie'),
+        ],
+            was: 'brownie + oat overnight',
+            key: 'browny + oat overnight',
+            other: 'oat overnight');
+      });
+
+      test('the alias target holds the -ie word: the AI\'s "Cake", renamed '
+          '"Brownie" twice, 1.9.0 listed "brownie + oatmeal"', () {
+        staysHidden([
+          renamed(1, '2026-10-01', 'Brownie', 'Cake', extra: [item('Tea', 30)]),
+          renamed(2, '2026-10-02', 'Brownie', 'Cake', extra: [item('Tea', 30)]),
+          for (final (id, date) in const [(3, '2026-11-05'), (4, '2026-11-06')])
+            meal(id, [item('Cake', 300), item('Oatmeal', 200)],
+                date: date, description: 'Oatmeal and brownie'),
+        ],
+            was: 'brownie + oatmeal',
+            key: 'browny + oatmeal',
+            other: 'browny + tea');
+      });
+    });
+  });
+
+  // Found by the 2026-12-12 hunt (r2usual-5): the chip, the card and its
+  // "From your …" line read "豆浆(无糖)".
+  test('an offer names the food and the numbers it learned from as written',
+      () {
+    final set = meal(1, [mine('豆浆（无糖）', [80, 6, 4, 3])],
+        date: '2026-11-03', source: MealSource.appPhoto, corrected: true);
+    final shot = meal(2, [item('豆浆（无糖）', 120, p: 8, c: 6, f: 4)]);
+    final o = offer([set, shot], shot)!.items.single;
+    expect((o.name, o.learnedName), ('豆浆（无糖）', '豆浆（无糖）'));
+    final measured = meal(3, [item('豆浆（无糖）（约300毫升）', 120)]);
+    final m = offer([set, measured], measured)!.items.single;
+    expect((m.name, m.learnedName), ('豆浆（无糖）', '豆浆（无糖）'));
   });
 
   group('usualLooselyShares (P12)', () {

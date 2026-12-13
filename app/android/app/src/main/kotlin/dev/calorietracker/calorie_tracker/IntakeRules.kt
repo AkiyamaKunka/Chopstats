@@ -295,7 +295,11 @@ internal object IntakeRules {
     /// without one (IMG_1731500000000, "Lunch with.Sarah"), and share
     /// intake takes a copy by its name's type: such a JPEG was refused as a
     /// kind of file Chopstats can't read. Unchanged when the type gives no
-    /// plain extension, or the name would grow past MAX_NAME_BYTES.
+    /// plain extension. A name that would grow past MAX_NAME_BYTES with it
+    /// is cut to fit, keeping its start and the extension (fittedName;
+    /// h1212 share-5): kept whole, one of up to four bytes short of that
+    /// had no extension and was refused, while a longer one was logged
+    /// (review).
     fun copyName(name: String, isKnownExtension: (String) -> Boolean, typeExtension: () -> String?): String {
         val dot = name.lastIndexOf('.')
         if (dot in 0 until name.length - 1 &&
@@ -305,7 +309,52 @@ internal object IntakeRules {
             e.isNotEmpty() && e.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
         } ?: return name
         val named = if (name.endsWith('.')) name + ext else "$name.$ext"
-        return if (named.toByteArray(Charsets.UTF_8).size > MAX_NAME_BYTES) name else named
+        return fittedName(named)
+    }
+
+    /// The longest part after a name's last dot that fittedName keeps as
+    /// its extension.
+    private const val MAX_KEPT_EXTENSION = 16
+
+    /// The name a shared or picked image's copy is written under
+    /// (MainActivity.copyShare, onPhotosPicked): [name] when it fits in a
+    /// file name (MAX_NAME_BYTES of UTF-8); else cut to fit, on a
+    /// character's boundary, keeping its start, where a camera's stamp is
+    /// (IMG_20261211_193042…, which share intake dates a copy by), and its
+    /// extension, by which share intake takes it: a plain one of up to
+    /// MAX_KEPT_EXTENSION letters and digits after the last dot. A name
+    /// with none is cut whole. A provider may show a longer name than a
+    /// file can have (a cloud drive's caption of 85 or more Chinese
+    /// characters), and no copy of that name could be made: a normal JPEG
+    /// was refused as unreadable (h1212 share-5).
+    fun fittedName(name: String): String {
+        if (name.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES) return name
+        val dot = name.lastIndexOf('.')
+        val ext = if (dot > 0) name.substring(dot + 1) else ""
+        val keepsExtension = ext.length in 1..MAX_KEPT_EXTENSION &&
+            ext.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
+        if (!keepsExtension) return startOf(name, MAX_NAME_BYTES)
+        return startOf(name.substring(0, dot), MAX_NAME_BYTES - 1 - ext.length) + "." + ext
+    }
+
+    /// The longest start of [text] whose UTF-8 is at most [maxBytes], never
+    /// cut inside a character.
+    private fun startOf(text: String, maxBytes: Int): String {
+        var end = 0
+        var used = 0
+        while (end < text.length) {
+            val point = text.codePointAt(end)
+            val size = when {
+                point < 0x80 -> 1
+                point < 0x800 -> 2
+                point < 0x10000 -> 3
+                else -> 4
+            }
+            if (used + size > maxBytes) break
+            used += size
+            end += Character.charCount(point)
+        }
+        return text.substring(0, end)
     }
 
     /// The name whose extension a shared image's refused item carries when
@@ -388,7 +437,9 @@ internal object IntakeRules {
     /// with the engine that made it (onPhotosPicked copies nothing without
     /// an open call), so a copy still there has no reader: one an app
     /// stopped mid-pick left, partial or whole, used to stay until a pick
-    /// at least a day later (tidyPickFolders), or for good.
+    /// at least a day later (tidyPickFolders), or for good. It clears the
+    /// share copies an app stopped mid-copy left in their staging folder
+    /// the same way (MainActivity.copyShare, moveIn).
     fun clearPickFolders(root: File) {
         root.listFiles()?.forEach { entry ->
             try {
@@ -397,6 +448,20 @@ internal object IntakeRules {
                 // The next start tries again.
             }
         }
+    }
+
+    /// Moves [staged], the folder a shared image was copied into whole
+    /// (MainActivity.copyShare, under its staging folder), to [dir] in the
+    /// share folder, which it makes when there is none: one rename on the
+    /// same disk, so share intake (Dart), which takes every file in the
+    /// share folder as a whole photo, never sees a copy before it is whole
+    /// (h1212 share-3). False when it was not moved: [dir] is there
+    /// already, the share folder cannot be made, or [staged] is gone.
+    fun moveIn(staged: File, dir: File): Boolean = try {
+        val shares = dir.parentFile
+        !dir.exists() && (shares == null || shares.isDirectory || shares.mkdirs()) && staged.renameTo(dir)
+    } catch (e: Exception) {
+        false
     }
 
     /// What a create-document result leads to: CANCEL when nothing was

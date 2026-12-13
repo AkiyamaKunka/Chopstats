@@ -289,69 +289,126 @@ class ArithmeticRow extends StatelessWidget {
   /// same 14 w500, so the emphasis never reached the screen (U15).
   final bool emphasized;
 
+  static const double _dotSize = 8;
+
+  TextStyle? _labelStyle(BuildContext context) => Theme.of(context)
+      .textTheme
+      .bodyMedium
+      ?.copyWith(color: AppColors.of(context).secondaryLabel);
+
+  TextStyle _valueStyle(BuildContext context) {
+    final nums = AppNumerals.of(context);
+    return (emphasized ? nums.value : nums.inline)
+        .copyWith(color: AppColors.of(context).label);
+  }
+
+  /// The width this row needs in [context] to keep its label and its
+  /// number on one line: the dot, the gap after it, the whole label, at
+  /// least [AppSpace.s8] before the number, and the number at its full
+  /// size. Measured as the row draws the text (the context's fonts, text
+  /// size, bold text and locale), so a caller can pick its layout before a
+  /// label is cut.
+  double oneLineWidth(BuildContext context) =>
+      _dotSize +
+      AppSpace.s8 +
+      _textWidth(context, label, _labelStyle(context)) +
+      AppSpace.s8 +
+      _textWidth(context, value, _valueStyle(context));
+
+  /// [text]'s width on one line, styled as a [Text] with [style] resolves
+  /// it in [context].
+  static double _textWidth(
+      BuildContext context, String text, TextStyle? style) {
+    var resolved = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      resolved = resolved.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+    resolved = resolved.merge(TextStyle(
+      height: MediaQuery.maybeLineHeightScaleFactorOverrideOf(context),
+      letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(context),
+      wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
+    ));
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: resolved),
+      textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+      locale: Localizations.maybeLocaleOf(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    try {
+      return painter.maxIntrinsicWidth;
+    } finally {
+      painter.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = AppColors.of(context);
-    final nums = AppNumerals.of(context);
     final dotBox = Container(
-      width: 8,
-      height: 8,
+      width: _dotSize,
+      height: _dotSize,
       decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
     );
-    final labelStyle =
-        theme.textTheme.bodyMedium?.copyWith(color: colors.secondaryLabel);
-    // FittedBox: at narrow widths × large font scale the number wins
-    // over the label, shrinking instead of overflowing the row.
+    final labelStyle = _labelStyle(context);
+    // FittedBox: under its label the number gets the row's width and
+    // shrinks only if even that is too narrow. Beside the label it never
+    // shrinks (a Row lays it out at its natural width), which is why the
+    // row only goes on one line where [oneLineWidth] fits.
     final valueBox = FittedBox(
       fit: BoxFit.scaleDown,
       child: Text(value,
           maxLines: 1,
           softWrap: false,
-          style: (emphasized ? nums.value : nums.inline)
-              .copyWith(color: colors.label)),
+          style: _valueStyle(context)),
     );
-    if (isLargeText(context)) {
-      // At accessibility sizes the one-line label was cut to '已…', and
-      // with three rows (日常 / 消耗 / 已摄入) the numbers lost their
-      // meaning: the label gets the full width and wraps, the number
-      // sits under it.
+    return LayoutBuilder(builder: (context, constraints) {
+      if (isLargeText(context) ||
+          oneLineWidth(context) > constraints.maxWidth) {
+        // At accessibility sizes the one-line label was cut to '已…', and
+        // with three rows (日常 / 消耗 / 已摄入) the numbers lost their
+        // meaning: the label gets the full width and wraps, the number
+        // sits under it. The same wherever the row is too narrow for
+        // both on one line (beside the ring on a 320-pt phone every
+        // label read 'Ty…' / '日…', hunt 2026-12-12): Today moves its
+        // rows under the ring first, and this keeps a label whole
+        // wherever a row still lands too narrow.
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  dotBox,
+                  const SizedBox(width: AppSpace.s8),
+                  Flexible(child: Text(label, style: labelStyle)),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: AppSpace.s16),
+                child: valueBox,
+              ),
+            ],
+          ),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            Row(
-              children: [
-                dotBox,
-                const SizedBox(width: AppSpace.s8),
-                Flexible(child: Text(label, style: labelStyle)),
-              ],
+            dotBox,
+            const SizedBox(width: AppSpace.s8),
+            Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: labelStyle),
             ),
-            Padding(
-              padding: const EdgeInsets.only(left: AppSpace.s16),
-              child: valueBox,
-            ),
+            valueBox,
           ],
         ),
       );
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          dotBox,
-          const SizedBox(width: AppSpace.s8),
-          Expanded(
-            child: Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: labelStyle),
-          ),
-          valueBox,
-        ],
-      ),
-    );
+    });
   }
 }
 
@@ -390,13 +447,17 @@ class MacroTrio extends StatelessWidget {
     final colors = AppColors.of(context);
     // The track is decorative, like the ring's: the coloured fill is what
     // carries the value.
-    Widget bar(String label, num g, num kcal, Color color) {
+    // A screen reader hears the macro's full [name], as the detail chart's
+    // legend reads ('Protein 53 g'): read aloud, 'P 53g' named nothing,
+    // and in Chinese 蛋 alone is 'egg' and 碳 'carbon' (C31).
+    Widget bar(String label, String name, num g, num kcal, Color color) {
       final frac =
           totalKcal <= 0 ? 0.0 : (kcal / totalKcal).clamp(0.0, 1.0).toDouble();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('$label ${g.round()}g',
+              semanticsLabel: '$name ${g.round()} g',
               style: theme.textTheme.labelSmall
                   ?.copyWith(color: colors.secondaryLabel)),
           const SizedBox(height: AppSpace.s4),
@@ -419,9 +480,9 @@ class MacroTrio extends StatelessWidget {
     }
 
     final bars = [
-      bar(l.macroProteinShort, proteinG, pKcal, proteinColor),
-      bar(l.macroCarbsShort, carbsG, cKcal, carbsColor),
-      bar(l.macroFatShort, fatG, fKcal, fatColor),
+      bar(l.macroProteinShort, l.macroProtein, proteinG, pKcal, proteinColor),
+      bar(l.macroCarbsShort, l.macroCarbs, carbsG, cKcal, carbsColor),
+      bar(l.macroFatShort, l.macroFat, fatG, fKcal, fatColor),
     ];
     if (isLargeText(context)) {
       // Three columns left each label a third of the card at 3x, so

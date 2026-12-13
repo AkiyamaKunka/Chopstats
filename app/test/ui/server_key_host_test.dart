@@ -1422,6 +1422,108 @@ void main() {
           contains('另一个服务器地址'));
     });
   });
+
+  // Review of the settings lane: an address edit the field refuses is not
+  // saved, so the saved address stays a.example's while the field shows
+  // b.example's. A key typed then was saved for the address the key field
+  // was filled at, a.example, and went there with the next photo or check
+  // (a.example answered 401 and the rejected-key latch armed). Pasting the
+  // docs' curl URL is the likely way in since the field refuses '/api'; an
+  // http:// edit was the same before. The key typed is for the address in
+  // the field: the store refuses it when that names another host.
+  group('a key typed while the address field holds a refused edit', () {
+    const keyA = 'key-a-0123456789';
+    late AppSettings settings;
+
+    Future<void> open(WidgetTester tester, {String saved = 'https://a.example',
+        bool withKey = true}) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      settings = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+      await settings.setProvider(AiProvider.server);
+      await settings.setServerBaseUrl(saved);
+      if (withKey) await settings.setServerApiKey(keyA);
+      await settings.setAiConsent(aiConsentRoute('server', 'claude'),
+          granted: true);
+      await tester.pumpWidget(MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: SubscriptionProviderPage(settings: createSettingsStore(settings)),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    final address = find.byKey(const Key('serverUrlField'));
+    final keyField = find.byKey(const Key('serverUploadKeyField'));
+    String keyText(WidgetTester tester) =>
+        tester.widget<TextField>(keyField).controller!.text;
+
+    /// [url] typed into the address field, then the key field tapped: the
+    /// edit is judged as the focus moves.
+    Future<void> typeAddress(WidgetTester tester, String url) async {
+      await tester.enterText(address, url);
+      await tester.tap(keyField);
+      await tester.pumpAndSettle();
+    }
+
+    for (final refused in [
+      'https://b.example/api/auth_check',
+      'http://b.example',
+    ]) {
+      testWidgets('"$refused": nothing typed is bound to a.example; once '
+          'the address is b.example\'s, the key is', (tester) async {
+        await open(tester);
+        await typeAddress(tester, refused);
+        expect(settings.serverBaseUrl, 'https://a.example',
+            reason: 'the edit was refused');
+        await tester.enterText(keyField, 'key-b');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(settings.serverApiKey, keyA);
+        expect(settings.serverKeyHost, 'a.example');
+        expect(settings.serverKeyFor('a.example'), keyA);
+        expect(keyText(tester), keyA,
+            reason: 'filled again with what is saved for the address');
+
+        await typeAddress(tester, 'https://b.example');
+        expect(settings.serverBaseUrl, 'https://b.example');
+        expect(keyText(tester), isEmpty);
+        await tester.enterText(keyField, 'key-b');
+        await tester.pumpAndSettle();
+        expect(settings.serverKeyFor('b.example'), 'key-b');
+        expect(settings.serverKeyFor('a.example'), isNull);
+      });
+    }
+
+    testWidgets('a refused edit on the same host: the key is that host\'s',
+        (tester) async {
+      await open(tester);
+      await typeAddress(tester, 'https://a.example/api');
+      expect(settings.serverBaseUrl, 'https://a.example');
+      await tester.enterText(keyField, 'key-a2');
+      await tester.pumpAndSettle();
+      expect(settings.serverKeyFor('a.example'), 'key-a2');
+    });
+
+    testWidgets('no address saved yet: the key typed is kept for the first '
+        'address saved, as before', (tester) async {
+      await open(tester, saved: '', withKey: false);
+      await typeAddress(tester, 'https://b.example/api');
+      expect(settings.serverBaseUrl, '');
+      await tester.enterText(keyField, 'key-b');
+      await tester.pumpAndSettle();
+      expect(settings.serverApiKey, 'key-b');
+      await typeAddress(tester, 'https://b.example');
+      expect(settings.serverBaseUrl, 'https://b.example');
+      expect(settings.serverKeyFor('b.example'), 'key-b');
+      expect(keyText(tester), 'key-b');
+    });
+  });
 }
 
 /// A store that holds back its change notices while [hold] is set: what the

@@ -169,8 +169,24 @@ class _PhotoManagerAsset implements LibraryAsset, ScreenshotMarked {
       _entity.subtype & iosScreenshotSubtype != 0 ||
       inScreenshotsFolder(_entity.relativePath);
 
+  /// The library's date for the photo; the epoch, which photo_manager
+  /// gives a photo with none, when that is past what a date can hold
+  /// (h1212 share-4, review). Android's photo_manager hands on DATE_TAKEN
+  /// / 1000 unchecked, and its own createDateTime threw a RangeError for
+  /// one written in nanoseconds, or from an EXIF year past 275,760: every
+  /// listing such a photo was in failed, so the automatic scans offered
+  /// nothing while it was in their window. Read as that old, it is left
+  /// out of them, as a photo taken before the window is
+  /// ([PhotoManagerLibrary.imagesCreatedAfter]); shared or picked, it is
+  /// still logged, dated by its name or when it is logged.
   @override
-  DateTime get createDateTime => _entity.createDateTime;
+  DateTime get createDateTime {
+    final seconds = _entity.createDateSecond ?? 0;
+    if (seconds.abs() > _maxDateSeconds) {
+      return DateTime.fromMillisecondsSinceEpoch(0);
+    }
+    return _entity.createDateTime;
+  }
 
   @override
   Future<String> fileName() => _entity.titleAsync;
@@ -178,6 +194,9 @@ class _PhotoManagerAsset implements LibraryAsset, ScreenshotMarked {
   @override
   Future<Uint8List?> originBytes() => _entity.originBytes;
 }
+
+/// The latest date a DateTime holds, in seconds since the epoch.
+const int _maxDateSeconds = 8640000000000;
 
 /// [entity] as the scans see it (tests: what the library says of an
 /// asset, without a platform channel).

@@ -11,11 +11,15 @@ import 'dart:typed_data';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart' show aiSendGateFor;
+import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
+import 'package:calorie_tracker/ui/diagnostics.dart'
+    show DiagStatus, ProviderDiagnostics;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -654,6 +658,177 @@ void main() {
     expect(bad.result, KeyProbeResult.rejected);
   });
 
+  // Caddy in front of Flask (docs/SERVER_TLS.md) answers an empty 502 while
+  // Flask is down or restarting, and that is when people open Test AI
+  // provider. The probe called it "The key was not accepted" with "Re-copy
+  // the key", for a key the server never saw: the server answers a wrong
+  // key with its own JSON 401. The base probeKey's rule holds here too: a
+  // transient failure is "try again", with the evidence verbatim.
+  test('probeKey: a proxy 5xx, a 429, a timeout or a dropped connection is '
+      'not a rejected key', () async {
+    final s = await serverSettings();
+    Future<KeyProbe> probe(Future<http.Response> Function() answer) =>
+        ServerAnalyzer(s,
+                normalizer: (b) async => b,
+                sleep: (_) async {},
+                client: MockClient((_) => answer()))
+            .probeKey('upload-key');
+
+    for (final status in [500, 502, 503, 504]) {
+      for (final body in ['', '<html><body>$status</body></html>']) {
+        final p = await probe(() async => http.Response(body, status,
+            headers: {'content-type': 'text/html'}));
+        expect(p.result, KeyProbeResult.rateLimited,
+            reason: 'HTTP $status "$body": ${p.message}');
+        expect(p.message, 'Server answered HTTP $status.');
+      }
+    }
+    final limited = await probe(() async => http.Response('', 429));
+    expect(limited.result, KeyProbeResult.rateLimited);
+    expect(limited.message, 'Server answered HTTP 429.');
+    final slow = await probe(() async => throw TimeoutException('t'));
+    expect(slow.result, KeyProbeResult.rateLimited);
+    expect(slow.message, 'Server did not respond (timeout).');
+    final dropped = await probe(
+        () async => throw http.ClientException('Connection reset'));
+    expect(dropped.result, KeyProbeResult.rateLimited);
+    expect(dropped.message, 'Could not reach https://10.0.0.5.');
+
+    // The server's own refusal still rejects, 401 and 403 alike.
+    for (final status in [401, 403]) {
+      final refused = await probe(
+          () async => http.Response('{"error": "Unauthorized"}', status));
+      expect(refused.result, KeyProbeResult.rejected, reason: '$status');
+      expect(refused.message, 'Your server rejected that key.');
+    }
+  });
+
+  // The same on the page, through the store and stages the Test AI provider
+  // button builds.
+  for (final (locale, l) in [
+    ('en', AppLocalizationsEn() as AppLocalizations),
+    ('zh', AppLocalizationsZh() as AppLocalizations),
+  ]) {
+    test('Test AI provider ($locale): a server down behind its proxy is not '
+        'a rejected key, and the checks go on', () async {
+      final s = await serverSettings(allowed: true);
+      final sent = <String>[];
+      final client = MockClient((req) async {
+        sent.add('${req.method} ${req.url.path}');
+        return http.Response('', 502);
+      });
+      final results = await ProviderDiagnostics(
+        settings: createSettingsStore(s),
+        analyzer: ServerAnalyzer(s,
+            client: client, normalizer: (b) async => b, sleep: (_) async {}),
+        l10n: l,
+        client: client,
+      ).run().toList();
+      expect(sent, contains('POST /api/auth_check'));
+      final auth = results.singleWhere((r) => r.stage == l.diagStageAuth);
+      expect(auth.status, DiagStatus.warn);
+      expect(auth.summary, isNot(l.diagKeyRejected));
+      expect(auth.fix, isNot(l.diagFixRecopyKey));
+      // Nobody checked the key: not "The key works, but the provider is
+      // rate-limiting" either (review of the settings lane).
+      expect(auth.summary, l.diagServerKeyNotChecked);
+      expect(auth.fix, l.diagFixServerUnreachable);
+      expect(auth.detail, 'Server answered HTTP 502.');
+      final photo = results.singleWhere((r) => r.stage == l.diagStagePhoto);
+      expect(photo.summary, l.diagPhotoTempFail);
+    });
+
+    // Review of the settings lane: an address an older app saved with a
+    // path ('…/api', still sent to as typed) asks POST /api/api/auth_check,
+    // and Flask answers its HTML 404. The page said "The key was not
+    // accepted" with "Re-copy the key"; the address line was only in the
+    // English detail.
+    test('Test AI provider ($locale): a 404 from the server is the address, '
+        'not the key', () async {
+      final s = await serverSettings(url: 'https://10.0.0.5/api',
+          allowed: true);
+      final sent = <String>[];
+      final client = MockClient((req) async {
+        sent.add('${req.method} ${req.url.path}');
+        return http.Response('<!doctype html><title>404 Not Found</title>',
+            404, headers: {'content-type': 'text/html; charset=utf-8'});
+      });
+      final results = await ProviderDiagnostics(
+        settings: createSettingsStore(s),
+        analyzer: ServerAnalyzer(s,
+            client: client, normalizer: (b) async => b, sleep: (_) async {}),
+        l10n: l,
+        client: client,
+      ).run().toList();
+      expect(sent, ['GET /api', 'POST /api/api/auth_check']);
+      final auth = results.last;
+      expect(auth.stage, l.diagStageAuth);
+      expect(auth.status, DiagStatus.fail);
+      expect(auth.summary, l.errBadServerAddress);
+      expect(auth.fix, l.diagFixServerAddress);
+      expect(auth.detail, contains('HTTP 404'));
+    });
+
+    // One no request can be built on (a query or a fragment swallows the
+    // /api/… the app appends; a letter O in the port does not parse):
+    // nothing is sent to it, the probe included, and the key check would
+    // only have called the key rejected.
+    for (final url in ['https://10.0.0.5/?', 'https://10.0.0.5:5OOO']) {
+      test('Test AI provider ($locale): "$url" stops at Configuration, '
+          'contacting nothing', () async {
+        final s = await serverSettings(url: url, allowed: true);
+        final sent = <String>[];
+        final client = MockClient((req) async {
+          sent.add('${req.method} ${req.url}');
+          return http.Response('', 200);
+        });
+        final results = await ProviderDiagnostics(
+          settings: createSettingsStore(s),
+          analyzer: ServerAnalyzer(s,
+              client: client,
+              normalizer: (b) async => b,
+              sleep: (_) async {}),
+          l10n: l,
+          client: client,
+        ).run().toList();
+        expect(sent, isEmpty);
+        expect(results.single.stage, l.diagStageConfiguration);
+        expect(results.single.status, DiagStatus.fail);
+        expect(results.single.summary, l.errBadServerAddress);
+        expect(results.single.fix, l.diagFixServerAddress);
+      });
+    }
+
+    // Control: a server that accepted the key but whose plan is not ready
+    // keeps the line it had (the key works).
+    test('Test AI provider ($locale): a backend not ready keeps its line',
+        () async {
+      final s = await serverSettings(allowed: true);
+      await s.setServerBackend('glm');
+      await s.setAiConsent('server:glm', granted: true);
+      final client = MockClient((req) async => req.url.path ==
+              '/api/auth_check'
+          ? http.Response(
+              jsonEncode({
+                'ok': true,
+                'backends': {'claude': 'ready', 'glm': 'no key'}
+              }),
+              200)
+          : http.Response('', 200));
+      final results = await ProviderDiagnostics(
+        settings: createSettingsStore(s),
+        analyzer: ServerAnalyzer(s,
+            client: client, normalizer: (b) async => b, sleep: (_) async {}),
+        l10n: l,
+        client: client,
+      ).run().toList();
+      final auth = results.singleWhere((r) => r.stage == l.diagStageAuth);
+      expect(auth.status, DiagStatus.warn);
+      expect(auth.summary, l.diagRateLimited);
+      expect(auth.detail, contains('backend is not ready'));
+    });
+  }
+
   test('a reply analyzed by the WRONG backend is refused, not logged',
       () async {
     final s = await serverSettings();
@@ -1147,6 +1322,76 @@ void main() {
     final bareOut = await bare.analyzePhoto(jpeg());
     expect(bareOut.retryable, isFalse);
     expect(bareOut.error, isNot(contains('rejected this request')));
+  });
+
+  // r171 C22: the app sends the dietary profile with every photo, and the
+  // server refuses one over its API_PROFILE_MAX_CHARS (4000 by default)
+  // with 413 profile_too_large. The outcome said "Provider request
+  // failed: HTTP 413", which named nothing the user could change.
+  test('a 413 for the dietary profile says to shorten it; the photo\'s '
+      'verdict stays terminal', () async {
+    final s = await serverSettings(profile: 'vegetarian ' * 500);
+    var calls = 0;
+    Object? sent;
+    final analyzer = ServerAnalyzer(
+      s,
+      normalizer: (b) async => b,
+      sleep: (_) async {},
+      client: MockClient((req) async {
+        calls++;
+        sent = (jsonDecode(req.body) as Map)['dietary_profile'];
+        return http.Response(jsonEncode({'error': 'profile_too_large'}), 413);
+      }),
+    );
+    final out = await analyzer.analyzePhoto(jpeg());
+    expect(calls, 1, reason: 'the same profile is refused again');
+    expect(sent, s.dietaryProfile, reason: 'sent as the user wrote it');
+    expect(out.retryable, isFalse);
+    expect(
+        out.error,
+        'Your dietary profile is too long for your server: shorten it in '
+        'Settings › Dietary Profile, then retry the photo.');
+    expect(classifyAnalysisError(out.error), AnalysisErrorKind.profileTooLong,
+        reason: 'its own kind: the outcome line and the scan pause say to '
+            'shorten the profile, and nothing points elsewhere');
+    // A 413 that names no code (a proxy's size limit) keeps the generic
+    // line, as does a code the app does not know.
+    for (final body in ['<html>too big</html>', '{"error":"image_too_large"}']) {
+      final other = ServerAnalyzer(s,
+          normalizer: (b) async => b,
+          client: MockClient((_) async => http.Response(body, 413)));
+      final otherOut = await other.analyzePhoto(jpeg());
+      expect(otherOut.retryable, isFalse, reason: body);
+      expect(otherOut.error, 'Provider request failed: HTTP 413', reason: body);
+    }
+  });
+
+  test('pipeline: an automatic photo refused for the profile is kept for a '
+      'retry, and the snackbar names the profile', () async {
+    final s = await serverSettings(profile: 'x' * 4001);
+    final notes = <PhotoOutcome>[];
+    final pipeline = PhotoPipeline(
+        dao: FakeDao(),
+        analyzer: ServerAnalyzer(s,
+            normalizer: (b) async => b,
+            sleep: (_) async {},
+            client: MockClient((_) async => http.Response(
+                jsonEncode({'error': 'profile_too_large'}), 413))),
+        notify: notes.add);
+    final out =
+        await pipeline.process(IntakePhoto(jpeg(), 'a1', 'IMG_1.jpg'));
+    expect(out.kind, PhotoOutcomeKind.failed);
+    expect(out.retryable, isFalse);
+    for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
+      final line = outcomeSnackbar(l, notes.single);
+      // In the app's language (errProfileTooLong): the English line is
+      // ServerAnalyzer's own words, the Chinese one names 「设置 › 饮食偏好」.
+      expect(line, contains(l.errProfileTooLong), reason: l.localeName);
+      expect(line, isNot(contains('HTTP 413')), reason: l.localeName);
+    }
+    expect(AppLocalizationsEn().errProfileTooLong,
+        contains('Settings › Dietary Profile'));
+    expect(AppLocalizationsZh().errProfileTooLong, contains('「设置 › 饮食偏好」'));
   });
 
   test('an undecodable NON-JPEG original is never uploaded (HEIC, 2026-09-30)',
@@ -1716,6 +1961,93 @@ void main() {
           errorKind: classifyAnalysisError(unset.error),
           detail: unset.error);
       expect(outcomeBody(zh, o2), zh.errNoServerKey);
+    });
+
+    // The app appends /api/… to the address as typed: '…/?' sent every
+    // photo to POST /?/api/analyze_photo and '…#top' to POST /, each a 404
+    // that burned the photo with a raw English line (settings-2). Such an
+    // address is now as unusable as one that does not parse.
+    for (final url in [
+      'https://10.0.0.5/?',
+      'https://10.0.0.5?x=1',
+      'https://10.0.0.5#top',
+    ]) {
+      test('"$url": nothing is sent on any path, the photo kept', () async {
+        final s = await serverSettings(url: url, allowed: true);
+        final seen = <String>[];
+        var decodes = 0;
+        final analyzer = ServerAnalyzer(s,
+            normalizer: (b) async {
+              decodes++;
+              return b;
+            },
+            sleep: (_) async {},
+            client: MockClient((req) async {
+              seen.add('${req.method} ${req.url}');
+              return http.Response('<html>404</html>', 404,
+                  headers: {'content-type': 'text/html'});
+            }));
+        final out = await analyzer.analyzePhoto(jpeg());
+        expect(out.retryable, isTrue, reason: '${out.error}');
+        expect(classifyAnalysisError(out.error), AnalysisErrorKind.noServerKey);
+        expect(out.error, contains('not a valid web address'));
+        expect(decodes, 0);
+        final text = await analyzer.textIntentOutcome('lunch 500 kcal');
+        expect(text.error, contains('not a valid web address'));
+        expect(await analyzer.validateKey('upload-key'),
+            contains('not a valid web address'));
+        expect(await analyzer.leftoverIntent(jpeg(), '{}'), isNull);
+        expect(decodes, 0, reason: 'a leftover is not decoded for nothing');
+        expect(await analyzer.serverLoginState(), 'unreachable');
+        expect(await analyzer.serverFeatures(), isNull);
+        expect((await analyzer.startClaudeAuth()).url, isNull);
+        expect(seen, isEmpty);
+      });
+    }
+
+    // The address field takes only the server's address now, but one saved
+    // before with a path is sent to as typed (nothing that works today
+    // stops working), so '…/api' asks POST /api/api/analyze_photo: Flask's
+    // HTML 404. The photo stays failed, as before — a retry would upload it
+    // again for the same 404, and Retry all recovers it once the address is
+    // fixed — but the line names the address in the app's language, not
+    // 'Provider request failed: HTTP 404', and says nothing of the key.
+    test('a 404 from the server names the server address', () async {
+      final s = await serverSettings(url: 'https://10.0.0.5/api');
+      final seen = <String>[];
+      final analyzer = ServerAnalyzer(s,
+          normalizer: (b) async => b,
+          sleep: (_) async {},
+          client: MockClient((req) async {
+            seen.add(req.url.path);
+            return http.Response('<html>404 Not Found</html>', 404,
+                headers: {'content-type': 'text/html'});
+          }));
+      final out = await analyzer.analyzePhoto(jpeg());
+      expect(seen, ['/api/api/analyze_photo']);
+      expect(out.retryable, isFalse,
+          reason: 'a retry uploads the photo again for the same 404');
+      expect(out.error, contains('server address'));
+      expect(out.error, contains('HTTP 404'));
+      expect(out.error!.toLowerCase(), isNot(contains('key')));
+      final o = PhotoOutcome(PhotoOutcomeKind.failed, out.error!,
+          errorKind: classifyAnalysisError(out.error), detail: out.error);
+      expect(o.errorKind, AnalysisErrorKind.noServerKey);
+      final zh = AppLocalizationsZh(), en = AppLocalizationsEn();
+      expect(outcomeBody(zh, o), zh.errBadServerAddress);
+      expect(outcomeBody(en, o), en.errBadServerAddress);
+      for (final line in [outcomeBody(zh, o), outcomeSnackbar(zh, o)]) {
+        expect(line, contains('服务器地址'));
+        expect(line, isNot(matches(RegExp('[a-z]{4,}'))), reason: line);
+      }
+      final text = await analyzer.textIntentOutcome('lunch 500 kcal');
+      expect(seen.last, '/api/api/text_intent');
+      expect(classifyAnalysisError(text.error), AnalysisErrorKind.noServerKey);
+      expect(text.error, contains('not a valid web address'));
+      expect(await analyzer.validateKey('upload-key'),
+          allOf(contains('server address'), contains('HTTP 404')));
+      final probe = await analyzer.probeKey('upload-key');
+      expect(probe.message, allOf(contains('server address'), contains('HTTP 404')));
     });
   });
 

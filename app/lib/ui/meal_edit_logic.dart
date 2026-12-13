@@ -44,9 +44,9 @@
 ///     not concern stay exactly as they were.
 ///   - a row whose numbers changed only because the editor gave it a share
 ///     of totals the items lacked ([MealItemDraft.shared]: Add item,
-///     Remove, another row's edit) is saved with those numbers, so the
-///     totals are the items' sums, and otherwise as it was: every key, its
-///     mark as it was, no mark for the share.
+///     Remove, another row's edit, a note's answer) is saved with those
+///     numbers, so the totals are the items' sums, and otherwise as it was:
+///     every key, its mark as it was, no mark for the share.
 ///   - the notes kept on the meal (`user_notes`, core/meal_correction.dart)
 ///     survive every save through the base merge; a save writes them only
 ///     when the user changed them ([MealDraft.toAnalysis] `notes`): the
@@ -62,6 +62,9 @@ import '../core/meal_correction.dart';
 import '../core/usual_foods_logic.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/app_localizations_en.dart';
+// meal_link_logic.dart reads the form's numbers by this file's rules
+// ([parseNumberField]): the two libraries import each other.
+import 'meal_link_logic.dart' show shareLackingTotals;
 
 // The stored meal clock's codec lives in core; the editor's importers still
 // find it here.
@@ -284,7 +287,8 @@ class MealItemDraft {
 
   /// The four number texts the editor last wrote into this row as its
   /// share of totals the items lacked (Add item, Remove, another row's
-  /// edit, a total's edit that changed nothing else in it), while the row
+  /// edit, a total's edit that changed nothing else in it, a note's answer
+  /// that kept the row: [MealDraft.withCorrection]), while the row
   /// held numbers that were not the user's: those it was made with, or an
   /// earlier share (design P5: a share is the editor's write, never the
   /// user's number). Null otherwise. While the row still holds exactly
@@ -724,9 +728,12 @@ class MealDraft {
   /// [validate] and [toAnalysis] skip them; a row's position among them
   /// is its id) with their four numbers read as [validate] reads them (a
   /// blank is 0; a 1.5.0 leftover row's macros are the eaten part the form
-  /// shows), the four totals — and [earlierNotes]. Nothing else of the
-  /// stored analysis is read: a whitelist by construction. Call only when
-  /// [validate] is empty.
+  /// shows), the four totals — and [earlierNotes]. A total the rows lack
+  /// goes as the rows' shares of it ([_filledWithShares]), as the answer
+  /// keeps it ([withCorrection]): the foods sent add up to the totals sent.
+  /// Nothing else of the stored analysis is read: a whitelist by
+  /// construction. The form is not changed. Call only when [validate] is
+  /// empty.
   MealCorrectionInput correctionInput(
       {List<String> earlierNotes = const []}) {
     num field(String raw, num max) =>
@@ -734,15 +741,14 @@ class MealDraft {
     return MealCorrectionInput(
       description: description.trim(),
       items: [
-        for (final it in items)
-          if (!it.isBlank)
-            MealCorrectionItem(
-              name: it.name.trim(),
-              calories: field(it.calories, maxMealCalories),
-              protein: field(it.protein, maxMacroGrams),
-              carbs: field(it.carbs, maxMacroGrams),
-              fat: field(it.fat, maxMacroGrams),
-            ),
+        for (final it in _filledWithShares())
+          MealCorrectionItem(
+            name: it.name.trim(),
+            calories: field(it.calories, maxMealCalories),
+            protein: field(it.protein, maxMacroGrams),
+            carbs: field(it.carbs, maxMacroGrams),
+            fat: field(it.fat, maxMacroGrams),
+          ),
       ],
       totals: MealCorrectionTotals(
         calories: field(calories, maxMealCalories),
@@ -761,23 +767,28 @@ class MealDraft {
   ///
   /// Rows, in form order with blank rows dropped: a removed one goes; a
   /// changed one becomes [MealItemDraft.fromNote] (the AI's until the
-  /// user changes a number), remembering the row it replaced; every other
-  /// row is copied as it is, so a row the note did not concern keeps every
-  /// key it was stored with. Added foods come last. The totals are the
-  /// rows' sums (the editor's totals follow its rows); a meal with no rows
-  /// takes [p]'s totals, which also become the totals a later Add item
-  /// seeds its row with (the AI's, not the user's). The description is
-  /// [p]'s when it gives one.
+  /// user changes a number), remembering the row it replaced as the form
+  /// showed it; every other row is copied, so a row the note did not
+  /// concern keeps every key it was stored with. Added foods come last.
+  /// The totals are the rows' sums (the editor's totals follow its rows),
+  /// so a total the rows lack is shared between them first, as
+  /// [correctionInput] sent it ([_filledWithShares]): a copied row holds
+  /// its share, a removed one takes its share with it, and a changed one
+  /// is the AI's answer to its share. A meal with no rows takes [p]'s
+  /// totals, which also become the totals a later Add item seeds its row
+  /// with (the AI's, not the user's). The description is [p]'s when it
+  /// gives one.
   MealDraft withCorrection(MealCorrectionProposal p, {required int step}) {
-    final filled = [for (final it in items) if (!it.isBlank) it];
+    final shown = [for (final it in items) if (!it.isBlank) it];
+    final kept = _filledWithShares();
     final rows = <MealItemDraft>[
-      for (var i = 0; i < filled.length; i++)
+      for (var i = 0; i < kept.length; i++)
         if (!p.removed.contains(i))
           if (p.changed[i] case final change?)
             MealItemDraft.fromNote(change,
-                noteBefore: {...filled[i].noteBefore, step: filled[i].texts})
+                noteBefore: {...shown[i].noteBefore, step: shown[i].texts})
           else
-            filled[i].copy(),
+            kept[i],
       for (final a in p.added)
         MealItemDraft.fromNote(a, noteBefore: {step: null}),
     ];
@@ -811,6 +822,52 @@ class MealDraft {
         .._loadedTotals = List<num>.of(t.numbers);
     }
     return out;
+  }
+
+  /// Copies of the filled rows (blank rows skipped, as [correctionInput]
+  /// and [withCorrection] skip them), each holding its share of the totals
+  /// the rows lack (ui/meal_link_logic.dart shareLackingTotals: a total
+  /// over 0 while every row holds blank or 0 there, as a meal typed by
+  /// hand in 1.8.0 or a provider that gives each food's calories only can
+  /// have). A note's answer makes the totals the rows' sums, and without
+  /// the shares such a total was lost. A share is the editor's write, as
+  /// Remove's (the editor's _shareLacking): a row that held the numbers it
+  /// was made with, or an earlier share, holds it as
+  /// [MealItemDraft.shared], so Save keeps the row as it was, with these
+  /// numbers. Nothing lacking: plain copies.
+  List<MealItemDraft> _filledWithShares() {
+    final filled = [
+      for (final it in items)
+        if (!it.isBlank) it.copy()
+    ];
+    final shares = shareLackingTotals(
+      totals: (calories: calories, protein: protein, carbs: carbs, fat: fat),
+      rows: [
+        for (final it in filled)
+          (
+            name: it.name,
+            calories: it.calories,
+            protein: it.protein,
+            carbs: it.carbs,
+            fat: it.fat,
+          ),
+      ],
+    );
+    for (var i = 0; i < filled.length && i < shares.length; i++) {
+      final it = filled[i];
+      final before = it.numbers;
+      final share = shares[i];
+      final after = (share.calories, share.protein, share.carbs, share.fat);
+      if (after == before) continue;
+      final editors = before == it.startNumbers || before == it.shared;
+      it
+        ..calories = share.calories
+        ..protein = share.protein
+        ..carbs = share.carbs
+        ..fat = share.fat
+        ..shared = editors && after != it.startNumbers ? after : null;
+    }
+    return filled;
   }
 
   /// Whether this form still holds a change the note of [step] made (the
@@ -940,7 +997,7 @@ class MealDraft {
     num field(String raw, num max) =>
         parseNumberField(raw, label: 'x', max: max).value ?? 0;
     final desc = description.trim();
-    out['meal_description'] = desc.isEmpty ? 'Meal' : desc;
+    out['meal_description'] = desc.isEmpty ? _storedNoDescription : desc;
     out['total_calories'] = field(calories, maxMealCalories);
     out['total_protein_g'] = field(protein, maxMacroGrams);
     out['total_carbs_g'] = field(carbs, maxMacroGrams);
@@ -985,11 +1042,21 @@ bool _sameNumbers(List<String> a, List<String> b) {
   return true;
 }
 
-/// Description without the display fallback (the editor shows an empty field
-/// rather than the literal word "Meal" for an unset description).
+/// What [MealDraft.toAnalysis] stores for a meal with no description: the
+/// word every other screen reads as unnamed (ui/format.dart
+/// kStoredMealPlaceholder, 未命名的一餐 / Unnamed meal).
+const String _storedNoDescription = 'Meal';
+
+/// Description without the display fallback: the editor shows an empty
+/// field rather than the literal word "Meal", for an unset description and
+/// for the word a save stores for one ([_storedNoDescription]), which the
+/// field showed in English in the Chinese UI and a note sent as the meal's
+/// name. An empty field saves it again.
 String mealDescriptionRaw(Map<String, dynamic> analysis) {
   final d = analysis['meal_description'];
-  return d is String ? d.trim() : '';
+  if (d is! String) return '';
+  final t = d.trim();
+  return t == _storedNoDescription ? '' : t;
 }
 
 /// True only for a calendar date that actually exists. DateTime.parse is NOT

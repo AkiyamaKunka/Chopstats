@@ -1716,9 +1716,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get notificationChannelDescription => '在你设定的时间发送当天的热量总结';
 
   @override
-  String dayLoadFailed(String error) {
-    return '无法加载这一天：$error';
-  }
+  String get dayLoadFailed => '无法加载这一天的记录。';
 
   @override
   String get todayLoadFailed => '无法加载今天的记录。';
@@ -1872,9 +1870,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorItemLabel => '食物';
 
   @override
-  String get editorRemoveItemTooltip => '移除';
-
-  @override
   String editorItemShowMacros(String item) {
     return '显示「$item」的蛋白质、碳水和脂肪';
   }
@@ -1960,9 +1955,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covPermissionRequired => '检查需要照片权限。';
 
   @override
-  String covCheckFailed(String error) {
-    return '检查失败：$error';
-  }
+  String get covCheckFailed => '没能检查照片，请再试一次。';
 
   @override
   String get covNoAnalysis => '现在无法分析 —— 请为当前服务添加 Key，或等待额度暂停结束。';
@@ -3081,9 +3074,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualListFailed => '没能载入你常吃的食物。';
 
   @override
-  String get usualMoreActions => '更多操作';
-
-  @override
   String get usualHide => '不在列表里显示';
 
   @override
@@ -3860,6 +3850,97 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get aiConsentUpdateLeadMealNote =>
       '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
+
+  @override
+  String editorRemoveItemNamed(String item) {
+    return '移除「$item」';
+  }
+
+  @override
+  String editorRemoveItemNth(int n) {
+    return '移除第 $n 项食物';
+  }
+
+  @override
+  String editorItemFieldNamed(String label, String field, String item) {
+    String _temp0 = intl.Intl.selectLogic(field, {
+      'calories': '热量',
+      'protein': '蛋白质',
+      'carbs': '碳水',
+      'other': '脂肪',
+    });
+    return '$label，「$item」的$_temp0';
+  }
+
+  @override
+  String editorItemFieldNth(String label, String field, int n) {
+    String _temp0 = intl.Intl.selectLogic(field, {
+      'calories': '热量',
+      'protein': '蛋白质',
+      'carbs': '碳水',
+      'other': '脂肪',
+    });
+    return '$label，第 $n 项食物的$_temp0';
+  }
+
+  @override
+  String get errProfileTooLong =>
+      '你的饮食偏好太长，你的服务器不接受：请在「设置 › 饮食偏好」里缩短后，再重试这张照片。';
+
+  @override
+  String autoScanPausedProfile(String time) {
+    return '监控相册已暂停：你的饮食偏好太长，你的服务器不接受。照片都会保留 —— 在「设置 › 饮食偏好」里缩短后，在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String get serverAddressInvalidField =>
+      '只填写服务器地址，例如 https://your.server，后面不要加 /api 等内容';
+
+  @override
+  String get connectUnreachable => '连不上你的服务器。请检查地址，并确认服务器正在运行。';
+
+  @override
+  String connectServerAnswered(String status) {
+    return '无法使用你的服务器的回应（HTTP $status）。请确认它正在运行，并且已经更新。';
+  }
+
+  @override
+  String get connectKeyRejected => '你的服务器没有接受上传密钥。请检查上方的密钥，或从服务器的设置中重新复制。';
+
+  @override
+  String get connectCliMissing => '你的服务器上没有安装 Claude 命令行工具。请先在服务器上安装，然后重试。';
+
+  @override
+  String get connectExpired => '这次登录已过期，或已被新的登录取代。请点「连接 Claude」重新开始。';
+
+  @override
+  String get connectCodeRejected => '代码未被接受。请点「连接 Claude」重新登录，并粘贴完整的代码。';
+
+  @override
+  String get connectCertificateFailed =>
+      '无法验证你的服务器的 https 证书。请检查服务器的 https 设置。';
+
+  @override
+  String connectFailedReason(String reason) {
+    return '无法连接 Claude。服务器的说明：$reason';
+  }
+
+  @override
+  String get diagFixServerAddress =>
+      '在设置 ›「AI 服务」›「你自己的服务器」里只填写服务器地址，例如 https://your.server，然后重新测试。';
+
+  @override
+  String get diagServerKeyNotChecked => '无法检查上传密钥：没有从你的服务器得到可用的回应。';
+
+  @override
+  String usualMoreActionsNamed(String name) {
+    return '「$name」的更多操作';
+  }
+
+  @override
+  String usualUnhideNamed(String name) {
+    return '重新显示「$name」';
+  }
 
   @override
   String get aiConsentRelayChinaNote =>

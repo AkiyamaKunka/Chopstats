@@ -115,3 +115,15 @@ def pid_alive(pid):
     except PermissionError:  # pragma: no cover - not ours, but alive
         return True
     return True
+
+
+def preempt_lookup():
+    """Pre-empt the lookup that holds the CLI, as a photo, leftover or
+    text request does (claude_analyzer._acquire_cli_for_foreground): True
+    when a lookup held it, False when nothing did."""
+    import claude_analyzer
+    with claude_analyzer._LOOKUP_STATE_LOCK:
+        if not claude_analyzer._LOOKUP_STATE["holding"]:
+            return False
+        claude_analyzer._preempt_locked()
+    return True

@@ -73,7 +73,11 @@ Rect _global(RenderBox box) =>
 List<({Rect field, Rect label, String text})> _fields(WidgetTester tester) {
   final out = <({Rect field, Rect label, String text})>[];
   for (final e in find.byType(InputDecorator).evaluate()) {
-    final text = (e.widget as InputDecorator).decoration.labelText;
+    // An item row's number field draws its label as a Text with its own
+    // screen-reader name (C33), the very Text a labelText would be.
+    final decoration = (e.widget as InputDecorator).decoration;
+    final drawn = decoration.label;
+    final text = decoration.labelText ?? (drawn is Text ? drawn.data : null);
     if (text == null) continue;
     final label = find
         .descendant(
@@ -786,8 +790,9 @@ void main() {
     );
     expect(
       field.textInputAction,
-      TextInputAction.done,
-      reason: 'Return still finishes; the text stays one paragraph',
+      TextInputAction.next,
+      reason: 'Return still finishes (Next, on to Calories); the text stays '
+          'one paragraph',
     );
   });
 
@@ -839,7 +844,8 @@ void main() {
   // On one line that was what got cut: 'Caesar salad, croutons, parmesan
   // (~170 g' on a 6.9-inch iPhone at the default size, more on a 375-pt
   // one. The long ones wrap now, whole, and Return still finishes the
-  // field: a text keyboard with Done, the text one paragraph.
+  // field: a text keyboard with Done (Next on the description, which goes
+  // on to Calories), the text one paragraph.
   testWidgets('at the default size on 375 pt a long item name and '
       'description wrap, whole, and Return still finishes them',
       (tester) async {
@@ -871,13 +877,17 @@ void main() {
       final input = tester.testTextInput.setClientArgs!;
       expect((input['inputType'] as Map)['name'], 'TextInputType.text',
           reason: '$key asks for a one-line keyboard');
-      expect(input['inputAction'], 'TextInputAction.done');
+      // The description's Return is Next (on to Calories); a name's, Done.
+      final action = key == 'editorDescription'
+          ? TextInputAction.next
+          : TextInputAction.done;
+      expect(input['inputAction'], action.toString());
       final focus = tester
           .widget<EditableText>(
               find.descendant(of: field, matching: find.byType(EditableText)))
           .focusNode;
       expect(focus.hasFocus, isTrue);
-      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.testTextInput.receiveAction(action);
       await tester.pump();
       expect(focus.hasFocus, isFalse, reason: 'Return finished $key');
       expect(editable.text?.toPlainText(), text);

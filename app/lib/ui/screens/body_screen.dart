@@ -300,7 +300,7 @@ class BodyScreenState extends State<BodyScreen> {
               message: l.bodyEmptyHint,
             ),
           )
-        else
+        else ...[
           SliverList.list(children: [
             if (_weights.isNotEmpty)
               _WeightCard(weights: _weights, imperial: imperial, now: now),
@@ -311,23 +311,41 @@ class BodyScreenState extends State<BodyScreen> {
                 now: now,
                 top: _weights.isNotEmpty ? AppSpace.cardGap : 0,
               ),
-            GroupedSection(
-              header: l.bodyHistoryHeader,
-              separatorInset: AppSpace.separatorInset,
-              children: [
-                for (final date in _dates) _historyRow(context, date, imperial),
-              ],
-            ),
-            const SizedBox(height: AppSpace.fabClearance),
           ]),
+          // A row per day logged, all time: built as they near the screen.
+          // In one Column every reload and tab tap built and laid out them
+          // all — 730 after two years of daily weigh-ins, for the three on
+          // screen (C1).
+          SliverGroupedSection(
+            header: l.bodyHistoryHeader,
+            separatorInset: AppSpace.separatorInset,
+            itemCount: _dates.length,
+            itemBuilder: (context, i) =>
+                _historyRow(context, _dates[i], imperial),
+            findItemIndex: (key) {
+              final i = key is ValueKey<String> &&
+                      key.value.startsWith(_dismissKey)
+                  ? _dates.indexOf(key.value.substring(_dismissKey.length))
+                  : -1;
+              return i < 0 ? null : i;
+            },
+            semanticIndexOffset: (_weights.isNotEmpty ? 1 : 0) +
+                (_measurements.isNotEmpty ? 1 : 0),
+          ),
+          const SliverToBoxAdapter(
+              child: SizedBox(height: AppSpace.fabClearance)),
+        ],
       ]),
     );
   }
 
+  /// A history row's key: [_dismissKey] and its date.
+  static const _dismissKey = 'dismiss';
+
   Widget _historyRow(BuildContext context, String date, bool imperial) {
     final l = context.l10n;
     return Dismissible(
-      key: ValueKey('dismiss$date'),
+      key: ValueKey('$_dismissKey$date'),
       direction: DismissDirection.endToStart,
       // Swipe-to-delete (Apple's per-item idiom). The red is the danger
       // FILL under a white glyph (5.38:1 light, 3.41:1 dark); the old
@@ -535,6 +553,12 @@ class _BodySheetHostState extends State<_BodySheetHost> {
 
 // ─── weight card ────────────────────────────────────────────────────
 
+/// [v] as the page prints it: one decimal, rounded the way
+/// [double.toStringAsFixed] rounds (fmtBodyValue, the history rows and
+/// the chart's labels). Not (v * 10).round() / 10, which takes 72.35 to
+/// 72.4 where the page prints 72.3.
+double _asPrinted(double v) => double.parse(v.toStringAsFixed(1));
+
 class _WeightCard extends StatelessWidget {
   const _WeightCard(
       {required this.weights, required this.imperial, required this.now});
@@ -551,11 +575,14 @@ class _WeightCard extends StatelessWidget {
     String short(String iso) => AppFormats.shortDate(context, iso, now: now);
     // Delta CONVERTS-then-subtracts (not subtract-then-convert): both give
     // the same number for a linear unit, but rounding happens per-value on
-    // screen, so the chip must match what the two headlines imply.
+    // screen, so the chip must match what the two headlines imply. So it
+    // subtracts the two values as PRINTED: rounding the raw difference
+    // put 'no change' beside a printed 72.3 and 72.4 (72.34 → 72.36) and
+    // '▲ +0.2 lb' beside 154.5 and 154.8 (hunt 2026-12-12).
     final delta = previous == null
         ? null
-        : weightForDisplay(latest.kg, imperial) -
-            weightForDisplay(previous.kg, imperial);
+        : _asPrinted(weightForDisplay(latest.kg, imperial)) -
+            _asPrinted(weightForDisplay(previous.kg, imperial));
     final unit = weightUnitLabel(imperial);
     // The hero numeral stops growing at 2x (68 pt): linear Dynamic Type
     // took a 34-pt number to 105 pt at AX5, wider than an iPhone SE card
@@ -580,16 +607,19 @@ class _WeightCard extends StatelessWidget {
     // Accessibility sizes: the number and unit wrap, and the chip takes
     // its own line — side by side they overflowed the card by 185 px at
     // AX5 (stress shot 40, A5).
+    //
+    // The number and unit are no node of their own: the card is one stop,
+    // read in the order drawn. Merged apart, they were read after the
+    // change and the date — a node's own label comes before its children
+    // ("Weight, ▼ 0.5 kg, on Nov 13", then "71.9 kg") (C34).
     final Widget value = isLargeText(context)
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              MergeSemantics(
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.end,
-                  spacing: AppSpace.s4,
-                  children: [number, unitText],
-                ),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.end,
+                spacing: AppSpace.s4,
+                children: [number, unitText],
               ),
               if (chip != null) ...[
                 const SizedBox(height: AppSpace.s8),
@@ -610,17 +640,15 @@ class _WeightCard extends StatelessWidget {
               spacing: AppSpace.s8,
               runSpacing: AppSpace.s8,
               children: [
-                MergeSemantics(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      number,
-                      const SizedBox(width: AppSpace.s4),
-                      unitText,
-                    ],
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    number,
+                    const SizedBox(width: AppSpace.s4),
+                    unitText,
+                  ],
                 ),
                 ?chip,
               ],
@@ -820,10 +848,12 @@ class _MeasurementsCard extends StatelessWidget {
             '${girthUnitLabel(imperial)}',
             key: Key('${m.keyName}Latest'),
             style: context.nums.value.copyWith(color: colors.label));
+    // Between the two values as printed (this row, the history row), as
+    // the weight chip's is.
     final delta = latest == null || previous == null
         ? null
-        : girthForDisplay(latest.$2, imperial) -
-            girthForDisplay(previous.$2, imperial);
+        : _asPrinted(girthForDisplay(latest.$2, imperial)) -
+            _asPrinted(girthForDisplay(previous.$2, imperial));
     // Display-precision gate: a sub-0.05 delta must not render the
     // self-contradictory '▲ +0.0' (same rule as the weight chip). The
     // ▲/▼ carries the direction in text, so it is never the part cut.
@@ -936,13 +966,27 @@ class _HistoryRowContent extends StatelessWidget {
     // A no-break space keeps each short label with its number: at AX5 the
     // zh row broke '胸' from '98.5' across lines.
     const nb = '\u00A0';
+    final weightText = weight == null
+        ? null
+        : '${weightForDisplay(weight!.kg, imperial).toStringAsFixed(1)} '
+            '${weightUnitLabel(imperial)}';
+    final girths = [
+      (m?.waistCm, l.bodyWaistShort, l.bodyWaist),
+      (m?.chestCm, l.bodyChestShort, l.bodyChest),
+      (m?.hipCm, l.bodyHipShort, l.bodyHip),
+    ];
     final parts = <String>[
-      if (weight != null)
-        '${weightForDisplay(weight!.kg, imperial).toStringAsFixed(1)} '
-            '${weightUnitLabel(imperial)}',
-      if (m?.waistCm != null) '${l.bodyWaistShort}$nb${girth(m!.waistCm!)}',
-      if (m?.chestCm != null) '${l.bodyChestShort}$nb${girth(m!.chestCm!)}',
-      if (m?.hipCm != null) '${l.bodyHipShort}$nb${girth(m!.hipCm!)}',
+      ?weightText,
+      for (final (cm, short, _) in girths)
+        if (cm != null) '$short$nb${girth(cm)}',
+    ];
+    // The short labels are for the eye. A screen reader hears each girth's
+    // name and unit, as the Measurements card reads: 'W 80, C 95' read as
+    // letters, and C is Carbs on Today but Chest here (C31).
+    final spoken = <String>[
+      ?weightText,
+      for (final (cm, _, name) in girths)
+        if (cm != null) '$name ${girth(cm)} ${girthUnitLabel(imperial)}',
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -953,6 +997,7 @@ class _HistoryRowContent extends StatelessWidget {
         if (parts.isNotEmpty) ...[
           const SizedBox(height: AppSpace.s2),
           Text(parts.join('  ·  '),
+              semanticsLabel: spoken.join('  ·  '),
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: colors.secondaryLabel)),
         ],

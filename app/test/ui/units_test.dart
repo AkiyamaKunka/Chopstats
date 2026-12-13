@@ -131,6 +131,21 @@ void main() {
     expect(dao.weightsByDate['2026-08-02']!.kg, 81.6);
   });
 
+  testWidgets('the prefill typed again in the decimal pad\'s native digits '
+      'also saves the stored kg bit-for-bit', (tester) async {
+    final dao = await pump(tester, weights: {'2026-08-02': 81.6});
+    await tester.tap(find.byKey(const Key('logBodyButton')));
+    await tester.pumpAndSettle();
+    // '١٧٩٫٩' is the shown 179.9 as an Arabic-numbering region's decimal
+    // pad types it: the same number, so the stored 81.6 stays exact.
+    await tester.enterText(find.byKey(const Key('bodyWeightField')), '١٧٩٫٩');
+    await tester.tap(find.byKey(const Key('bodySheetSave')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('bodySheetError')), findsNothing);
+    expect(dao.savedWeights, [('2026-08-02', 81.6)]);
+    expect(dao.weightsByDate['2026-08-02']!.kg, 81.6);
+  });
+
   testWidgets('metric setting renders kg/cm unchanged', (tester) async {
     await pump(tester,
         weights: {'2026-08-02': 81.6},

@@ -10,7 +10,6 @@ from nutrition import (
     diet_targets,
     format_macro_report,
     parse_weight_kg,
-    report_line,
 )
 
 
@@ -255,7 +254,7 @@ def test_analyze_macros_small_protein_shortfalls_pick_smaller_foods():
     assert "an egg" in " ".join(result["suggestions"])
 
 
-# ── format_macro_report / report_line ─────────────────────────────────────
+# ── format_macro_report ───────────────────────────────────────────────────
 
 def test_format_macro_report_has_disclaimer_once():
     targets = diet_targets("keto", weight_kg=70, calorie_target=2000)
@@ -278,20 +277,6 @@ def test_format_macro_report_tolerates_empty_inputs():
 def test_format_macro_report_unknown_mode_labelled_balanced():
     report = format_macro_report({}, {}, "zzz")
     assert "Balanced" in report
-
-
-def test_report_line_is_compact_and_flags_status():
-    targets = diet_targets("keto", weight_kg=70, calorie_target=2000)
-    result = analyze_macros([_meal(total_protein_g=112, total_carbs_g=68,
-                                    total_fat_g=150, total_calories=2000)], targets)
-    line = report_line(result, targets, "keto")
-    assert "\n" not in line
-    assert "Keto" in line
-    assert "carbs over" in line
-
-
-def test_report_line_tolerates_junk():
-    assert isinstance(report_line(None, None, "nonsense"), str)
 
 
 # ── parse_weight_kg ───────────────────────────────────────────────────────
@@ -502,18 +487,6 @@ def test_real_day_high_protein_runner_numbers_match_hand_calculation():
     assert "Protein: 124g / 144g ⬇️" in report
 
 
-def test_report_line_flags_protein_first_when_multiple_macros_off():
-    # Protein outranks carbs/fat in the one-liner — the signal a
-    # high-protein user acts on first.
-    targets = {"target_protein_g": 144, "target_carbs_g": 100, "target_fat_g": 60}
-    result = analyze_macros(
-        [_meal(total_protein_g=50, total_carbs_g=200, total_fat_g=60)], targets
-    )
-    line = report_line(result, targets, "high_protein")
-    assert "— protein short" in line
-    assert "carbs" not in line
-
-
 # ── HTML injection / rendering safety ─────────────────────────────────────
 
 def test_format_macro_report_escapes_hostile_suggestion_strings():
@@ -546,9 +519,6 @@ def test_hostile_mode_strings_never_reach_rendered_output(hostile_mode):
     report = format_macro_report({}, {}, hostile_mode)
     assert hostile_mode not in report
     assert "Balanced" in report
-    line = report_line({}, {}, hostile_mode)
-    assert hostile_mode not in line
-    assert "<" not in line
 
 
 def test_format_macro_report_junk_macro_status_and_values_render_safely():
@@ -589,7 +559,6 @@ def test_analyze_macros_negative_grams_never_raise_and_still_render():
     )
     report = format_macro_report(result, targets, "keto")
     assert DISCLAIMER in report
-    assert isinstance(report_line(result, targets, "keto"), str)
 
 
 def test_actual_split_percentages_stay_within_zero_and_hundred():
@@ -668,6 +637,63 @@ def test_parse_weight_kg_distance_does_not_shadow_weight(text, expected):
 ])
 def test_parse_weight_kg_scientific_notation_is_not_misread(text):
     assert parse_weight_kg(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    # A decimal comma is not read ("72,5 kg" above): such a number is the
+    # model's. The keyword path took the "72" of "72,5" (72 kg saved, the
+    # model's 72.5 never used) and the unit path the digits after the
+    # comma ("72,50 kg" as 50 kg) (r171 C20). The Dart port is the same.
+    "I weigh 72,5 kg",
+    "weighed 72,5 this morning",
+    "weight 72,5kg",
+    "my weight is 72,5",
+    "weight: 72,9 kg",
+    "I weigh 160,5 lbs",
+    "72,50 kg",
+    "80,75 kg",
+    "1,075 kg",            # a thousands separator: not 75 kg
+])
+def test_parse_weight_kg_reads_no_number_on_either_side_of_a_decimal_comma(text):
+    assert parse_weight_kg(text) is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("weighed 72, ate 1,200 kcal", 72.0),  # a clause's comma ends the number
+    ("weighed 72,", 72.0),
+    ("ran 5,5 km, weighed 72.5kg", 72.5),
+])
+def test_parse_weight_kg_a_comma_after_the_number_still_ends_it(text, expected):
+    assert parse_weight_kg(text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    # Passing over a decimal-comma number was not enough: the scan went on
+    # and read a later number in its place, so "Weighed 72,5 ..., weighed
+    # 73 yesterday" saved 73 kg (C20 review). The candidate the parser
+    # would read with dots decides; with a decimal comma it is the model's.
+    "Weighed 72,5 this morning, weighed 73 yesterday",
+    "weighed 72,5 weighed 73",
+    "I weigh 72,5 kg, was 74 kg last week",
+    "weighed 72,5 kg, 160 lb last month",
+    "weighed 72,5,3 then weighed 73",
+    "weighed 72.5.3 then weighed 73",   # nor a run that is no number
+    # The unit path comes first, as for "... 72.5 kg yesterday" (72.5).
+    "weighed 72 this morning; 72,5 kg yesterday",
+])
+def test_parse_weight_kg_a_decimal_comma_weight_is_not_passed_over(text):
+    assert parse_weight_kg(text) is None
+
+
+@pytest.mark.parametrize("text,expected", [
+    # A comma number its dot twin puts out of range is passed over, as
+    # "1.5kg of chicken, I weigh 72 kg" passes over 1.5 kg.
+    ("1,5kg of chicken, I weigh 72 kg", 72.0),
+    ("not 20,5kg but really 72kg", 72.0),
+    ("1,075 kg of flour, weighed 72", 72.0),
+])
+def test_parse_weight_kg_a_comma_number_out_of_range_is_passed_over(text, expected):
+    assert parse_weight_kg(text) == expected
 
 
 def test_parse_weight_kg_unit_number_beats_keyword_bare_number():

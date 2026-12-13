@@ -627,9 +627,13 @@ class World {
         reason: 'Use changed a row it did not offer',
       );
     }
-    // The totals moved by the item deltas.
-    expect(r.beforeKcal, oNum(was.analysis['total_calories']));
-    expect(r.afterKcal, (r.beforeKcal + dk).round());
+    // The totals moved by the item deltas, never below 0; a missing one
+    // from its items' sum (r171 C41).
+    expect(
+      r.beforeKcal,
+      oUseTotal(was.analysis, 'total_calories', 'estimated_calories'),
+    );
+    expect(r.afterKcal, max<num>(0, (r.beforeKcal + dk).round()));
     expect(oNum(isNow.analysis['total_calories']), r.afterKcal);
     // And the meal is never offered again.
     expect(

@@ -141,16 +141,18 @@ unsent (the scan's allowance of Meta glasses photos, the consent once more
 at the send, the run's deadline), and stays when one of them does: that
 photo is then one let go for a retry, below. The meal a near-copy stands
 for is read from that photo's ledger row whenever it is needed, so it
-follows the meal deleted and logged again. Among the neighbours that look
-like the photo:
+follows the meal deleted and logged again. A photo is never compared with
+itself, and a neighbour that is a near-copy stands for the photo it copies:
+it has that photo's verdict, wait or nothing. Among the neighbours that
+look like the photo:
 
 - one with a verdict (a meal, not food, leftovers deducted, a meal the
-  user deleted, or a near-copy itself) makes the photo its near-copy: not
-  sent, not logged, and its ledger row `skipped`, so no engine checks it
-  again. Edit meal shows "+1 similar photo, not counted" on the meal, with
-  Log as a separate meal, which sends the photo as a deliberate pick, as a
-  meal of its own: no meal of the day goes with it for the leftover check,
-  its own original least of all;
+  user deleted, or a near-copy of one of those) makes the photo its
+  near-copy: not sent, not logged, and its ledger row `skipped`, so no
+  engine checks it again. Edit meal shows "+1 similar photo, not counted"
+  on the meal, with Log as a separate meal, which sends the photo as a
+  deliberate pick, as a meal of its own: no meal of the day goes with it
+  for the leftover check, its own original least of all;
 - one still waiting for its answer (being analyzed by any engine, or let
   go for a retry less than 30 minutes ago) holds the photo back: released
   unsent and unmarked, so a later scan decides it once that one has an
@@ -289,6 +291,10 @@ already deducted.
 - A neighbour with a verdict whose pictures are all gone (a photo found
   not food and then deleted in Photos) cannot be compared, and the photo
   is sent.
+- Only the 8 neighbours nearest in time are compared
+  (`nearCopyCompareLimit`). With 9 or more other shots within 3 minutes, a
+  near-copy of a farther one is sent and logged as a second meal, as
+  before the rule.
 - Photos logged before the upgrade have no row, so a near-copy of one is
   sent as before.
 - The rows are not in exports or iCloud Backup files. After a restore on
