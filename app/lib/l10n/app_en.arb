@@ -4709,5 +4709,13 @@
   "mealNoteReloadFailed": "Couldn't load the updated meal, so your note wasn't sent. Try again.",
   "@mealNoteReloadFailed": {
     "description": "Edit meal's error card and snackbar when Correct with AI (mealNoteSend) found that the meal changed since the form was loaded (editorSaveConflict, typed over a newer meal) and reading the newer meal then failed (a database error): nothing was sent, the note stays in its field and the form still shows the older meal. Sending again shows the newer meal. Used there instead of editorSaveFailed, as Save was never tapped (the raw error goes to the debug log only, its type)."
+  },
+  "aiConsentRelayChinaNote": "Depending on the model you pick, OpenRouter may pass it to a company that processes it on servers in mainland China, such as DeepSeek or Alibaba Cloud (Qwen).",
+  "@aiConsentRelayChinaNote": {
+    "description": "Added to the consent dialog for OpenRouter whatever the model (core/ai_consent.dart aiRoutesMaybeInMainlandChina; sweep C14): OpenRouter hands a request to one of the services that host the model picked, and for a DeepSeek or Qwen model that can be DeepSeek's or Alibaba Cloud's own, in mainland China. Hedged ('may'): most requests go elsewhere, and the model can change without a new question. The company names are aiConsentCompany's. A processing-location disclosure like aiConsentChinaNote, which R-F11 keeps in English."
+  },
+  "restaurantConsentRelayChinaNote": "Depending on the model you pick, OpenRouter may pass your lookups to a company that processes them on servers in mainland China, such as DeepSeek or Alibaba Cloud (Qwen).",
+  "@restaurantConsentRelayChinaNote": {
+    "description": "Restaurant nutrition consent sheet bullet for an OpenRouter key, right after restaurantConsentSent / restaurantConsentSentAndroid, whatever the model (ui/widgets/restaurant_consent_sheet.dart restaurantConsentBullets; review of sweep C14): an OpenRouter lookup is answered by the model picked in Settings (openrouter_lookup_client.dart), and for a DeepSeek or Qwen model OpenRouter can hand it to DeepSeek's or Alibaba Cloud's own service, in mainland China. Hedged ('may') like aiConsentRelayChinaNote, the photo consent's line: the model can change without a new question. A processing-location disclosure, which R-F11 keeps in English."
   }
 }

@@ -289,8 +289,12 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// not be read, said as a note not sent rather than a failed save
 /// (mealNoteReloadFailed); and the h8-pause lane's 1 (2026-12-13): the
 /// scan's pause for a model the own server's plan refuses for good, as it
-/// needs usage credits (autoScanPausedModel).
-const _keyCount = 1089;
+/// needs usage credits (autoScanPausedModel); and the privacy lane's 2
+/// (2026-12-12, sweep C14 and its review): the OpenRouter consent's and the
+/// Restaurant nutrition sheet's lines that the model picked may take the
+/// data to a company in mainland China (aiConsentRelayChinaNote,
+/// restaurantConsentRelayChinaNote).
+const _keyCount = 1091;
 
 Directory _appRoot() {
   var dir = Directory.current;

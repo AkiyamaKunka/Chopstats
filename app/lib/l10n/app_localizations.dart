@@ -6657,6 +6657,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.'**
   String get mealNoteReloadFailed;
+
+  /// Added to the consent dialog for OpenRouter whatever the model (core/ai_consent.dart aiRoutesMaybeInMainlandChina; sweep C14): OpenRouter hands a request to one of the services that host the model picked, and for a DeepSeek or Qwen model that can be DeepSeek's or Alibaba Cloud's own, in mainland China. Hedged ('may'): most requests go elsewhere, and the model can change without a new question. The company names are aiConsentCompany's. A processing-location disclosure like aiConsentChinaNote, which R-F11 keeps in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Depending on the model you pick, OpenRouter may pass it to a company that processes it on servers in mainland China, such as DeepSeek or Alibaba Cloud (Qwen).'**
+  String get aiConsentRelayChinaNote;
+
+  /// Restaurant nutrition consent sheet bullet for an OpenRouter key, right after restaurantConsentSent / restaurantConsentSentAndroid, whatever the model (ui/widgets/restaurant_consent_sheet.dart restaurantConsentBullets; review of sweep C14): an OpenRouter lookup is answered by the model picked in Settings (openrouter_lookup_client.dart), and for a DeepSeek or Qwen model OpenRouter can hand it to DeepSeek's or Alibaba Cloud's own service, in mainland China. Hedged ('may') like aiConsentRelayChinaNote, the photo consent's line: the model can change without a new question. A processing-location disclosure, which R-F11 keeps in English.
+  ///
+  /// In en, this message translates to:
+  /// **'Depending on the model you pick, OpenRouter may pass your lookups to a company that processes them on servers in mainland China, such as DeepSeek or Alibaba Cloud (Qwen).'**
+  String get restaurantConsentRelayChinaNote;
 }
 
 class _AppLocalizationsDelegate

@@ -97,11 +97,23 @@ steps 1 and 2 on 2026-10-29 (the recommended answer each time) and they are
      and an empty note shows no value), the Gemini, DeepSeek, Qwen and
      Doubao key footers, Connect Claude, the diagnostics fixes, the
      region-block messages, the Describe/Fix examples, and the model labels
-     (`{free}` is "FREE" in en and "FREE 免费" in zh). zh is unchanged. One
-     deliberate exception: the consent dialog keeps "{company} processes it
-     on servers in mainland China" — that says where the data goes, not how
-     to reach a provider. Provider brand names keep their Chinese name
-     (Qwen 通义千问). Pinned by `release_decisions_test.dart`.
+     (`{free}` is "FREE" in en and "FREE 免费" in zh). zh is unchanged. The
+     deliberate exceptions say where the data goes, not how to reach a
+     provider, and only in a consent. The owner's: the consent dialog keeps
+     "{company} processes it on servers in mainland China"
+     (`aiConsentChinaNote`), shown only for the routes whose company is
+     there (DeepSeek, Qwen, Doubao, GLM and the GLM/Doubao plans). Added by
+     sweep C14 (2026-12-12), awaiting the owner's OK: OpenRouter's consent
+     dialog says that, depending on the model picked, OpenRouter may pass
+     it to a company that processes it there, such as DeepSeek or Alibaba
+     Cloud (`aiConsentRelayChinaNote`), and OpenRouter's Restaurant
+     nutrition sheet says the same of the lookups
+     (`restaurantConsentRelayChinaNote`). Unlike the first, these show for
+     every OpenRouter key, the default Gemini model and Claude or Llama
+     picks included, because the model can change without a new question.
+     Provider brand names keep their Chinese name (Qwen 通义千问). Pinned
+     by `release_decisions_test.dart`, which also checks that this entry
+     names every exempt key.
    - *Privacy policy* (R-F7) — **A.** `docs/PRIVACY.md` has a "Third
      parties and your consent" / 第三方与你的同意 section and the effective
      date 2026-10-29: who receives what (the provider you picked, or your
@@ -335,7 +347,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1089 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1091 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -347,7 +359,8 @@ When merging #22 after this PR:
   lane, the settings lane, the h1212 latch lane, the h1212 editor-2
   lane, the h1212 restaurant lane, the h1212 setup lane, the Fix meals
   compare-and-set fix, the h1212 address lane, the h1212 leftovers
-  lane, the h3 keysafe lane, the h3 l10n lane and the h4 flows-2 lane
+  lane, the h3 keysafe lane, the h3 l10n lane, the h4 flows-2 lane and
+  the privacy lane of 2026-12-12
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -437,8 +450,11 @@ When merging #22 after this PR:
   as the why in the lines that ask for the photo again, never the
   exception's text), the h4 flows-2 lane's 1 (`mealNoteReloadFailed`:
   Correct with AI on a meal changed meanwhile whose newer copy could
-  not be read, said as a note not sent rather than a failed save),
-  none shared;
+  not be read, said as a note not sent rather than a failed save), the
+  privacy lane's 2 (`aiConsentRelayChinaNote` and
+  `restaurantConsentRelayChinaNote`: the OpenRouter consent's and the
+  Restaurant nutrition sheet's lines that the model picked may take
+  the data to a company in mainland China), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more, and
@@ -694,7 +710,9 @@ All done; this is what each one is and where it lives.
    a meal* (the text only), with *Fix or delete a meal* (the last 7
    days of meals) and with a note in *Edit meal* (that one meal's
    description, foods, numbers and earlier notes), and says where DeepSeek, Qwen,
-   Doubao, GLM and the GLM/Doubao plans process data (mainland China). It
+   Doubao, GLM and the GLM/Doubao plans process data (mainland China), and,
+   for OpenRouter, that the model picked may take it to a company there,
+   such as DeepSeek or Alibaba Cloud (sweep C14, 2026-12-12). It
    is asked:
    - before a picked photo's bytes are read, before Describe/Fix a meal,
      Leftovers, *Test This Provider*, Photo Coverage *Log all / Retry* and
