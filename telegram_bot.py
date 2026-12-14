@@ -181,6 +181,18 @@ API_ANALYZE_MAX_BYTES = _env_int(
 API_TEXT_MAX_CHARS = _env_int("API_TEXT_MAX_CHARS", 200_000, 1000, 2_000_000)
 # The dietary-profile appendix the app may contribute to the photo prompt.
 API_PROFILE_MAX_CHARS = _env_int("API_PROFILE_MAX_CHARS", 4000, 100, 40_000)
+# Decoded-size budget for an uploaded image (r3ssec-2): a 0.5 MB PNG can
+# claim 13000 x 13000 pixels, about 1.4 GB once decoded and copied, an OOM
+# on the 1 GB VM. The size is estimated from the header (after the JPEG
+# draft reduction) and an image over the budget is refused undecoded.
+IMAGE_DECODE_BUDGET_MB_DEFAULT = 200
+
+
+def _read_image_decode_budget_mb() -> int:
+    return _env_int("IMAGE_DECODE_BUDGET_MB", IMAGE_DECODE_BUDGET_MB_DEFAULT, 16, 2048)
+
+
+IMAGE_DECODE_BUDGET_MB = _read_image_decode_budget_mb()
 # Admission control for photo-analysis fan-out: every analysis thread pins its
 # full image bytes for its whole life, and the threads convoy on the Claude
 # CLI lock — a 10-photo album on the 1GB host is an OOM. Slots are taken
@@ -1227,30 +1239,97 @@ def _gemini_failure_context() -> str:
     return "\n".join(lines)
 
 
-def _normalize_photo_for_analysis(image_bytes: bytes) -> Optional[bytes]:
+class ImageTooLarge(ValueError):
+    """An uploaded image that would decode over IMAGE_DECODE_BUDGET_MB."""
+
+
+def _decoded_bytes_estimate(img) -> int:
+    """What load() and the resize after it allocate for img at its current
+    (header or draft) size: Pillow keeps 1 byte a pixel for 1/L/P, 2 for
+    the I;16 modes and 4 for every other mode (RGB is stored as RGBX).
+    LA and RGBA count twice: resize premultiplies a full-size copy first."""
+    if img.mode in ("1", "L", "P"):
+        per_pixel = 1
+    elif img.mode.startswith("I;16"):
+        per_pixel = 2
+    elif img.mode in ("LA", "RGBA"):
+        per_pixel = 8
+    else:
+        per_pixel = 4
+    width, height = img.size
+    return width * height * per_pixel
+
+
+def _open_image_within_budget(image_bytes: bytes, max_dimension: int):
+    """Open lazily (the header only), let a JPEG decode at the smallest DCT
+    scale that still covers max_dimension, and raise ImageTooLarge before
+    any pixel is decoded when the decode would be over the budget. draft()
+    needs an aspect-corrected box: PIL only engages the cheap DCT-domain
+    downscale when BOTH dims stay >= the request, so a square box on a 4:3
+    image never bites. PIL's own bomb limit is a refusal too."""
+    try:
+        img = Image.open(io.BytesIO(image_bytes))
+    except Image.DecompressionBombError as e:
+        raise ImageTooLarge(str(e)) from e
+    _draft_within_budget(img, max_dimension)
+    return img
+
+
+def _draft_within_budget(img, max_dimension: int) -> None:
+    """The draft and the budget check of _open_image_within_budget, for an
+    image already opened lazily."""
+    width, height = img.size
+    scale = max_dimension / max(width, height, 1)
+    if 0 < scale < 1:
+        img.draft("RGB", (max(1, round(width * scale)), max(1, round(height * scale))))
+    if _decoded_bytes_estimate(img) > IMAGE_DECODE_BUDGET_MB * 1024 * 1024:
+        raise ImageTooLarge(
+            f"{width}x{height} {img.mode} would decode over the "
+            f"{IMAGE_DECODE_BUDGET_MB} MB budget (IMAGE_DECODE_BUDGET_MB)")
+
+
+def _image_over_decode_budget(image_bytes: bytes) -> bool:
+    """True when the image would decode over IMAGE_DECODE_BUDGET_MB even
+    after the JPEG draft reduction. Reads the header only; bytes PIL cannot
+    open are left to the paths that already handle them."""
+    try:
+        _open_image_within_budget(image_bytes, NORMALIZE_MAX_DIMENSION_PX)
+    except ImageTooLarge:
+        return True
+    except Exception:
+        return False
+    return False
+
+
+def _normalize_photo_for_analysis(image_bytes: bytes,
+                                  raise_too_large: bool = False) -> Optional[bytes]:
     """Single-decode normalize: EXIF-upright, <=1568px, JPEG quality 85.
 
     Computed once per photo and reused by every consumer (Claude temp file,
     Gemini inline blob, chat echo), replacing three separate full-size PIL
     decodes — the biggest RAM spike on the 1GB host. 1568px matches the
     Anthropic API's own server-side cap (accuracy-neutral for Claude) and is
-    comfortably above Gemini's needs. draft() needs an aspect-corrected box:
-    PIL only engages the cheap DCT-domain downscale when BOTH dims stay >=
-    the request, so a square (1568,1568) box on a 4:3 image never bites.
+    comfortably above Gemini's needs. The decoded size is checked against
+    IMAGE_DECODE_BUDGET_MB from the header first, and the image is made
+    small BEFORE the EXIF transpose, so the transpose copies the small
+    image, not the full one (r3ssec-2).
     Returns None on any failure — callers fall back to the original bytes
-    and the pre-existing per-consumer preparation paths.
+    and the pre-existing per-consumer preparation paths, which refuse an
+    image over the budget too. With raise_too_large, an image over the
+    budget raises ImageTooLarge instead (the app API answers 413).
     """
     try:
-        img = Image.open(io.BytesIO(image_bytes))
-        width, height = img.size
-        scale = NORMALIZE_MAX_DIMENSION_PX / max(width, height)
-        if 0 < scale < 1:
-            img.draft("RGB", (max(1, round(width * scale)), max(1, round(height * scale))))
-        img = ImageOps.exif_transpose(img)
+        img = _open_image_within_budget(image_bytes, NORMALIZE_MAX_DIMENSION_PX)
         img.thumbnail((NORMALIZE_MAX_DIMENSION_PX, NORMALIZE_MAX_DIMENSION_PX))
+        img = ImageOps.exif_transpose(img)
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="JPEG", quality=NORMALIZE_JPEG_QUALITY)
         return buf.getvalue()
+    except ImageTooLarge as e:
+        if raise_too_large:
+            raise
+        log.warning(f"Photo not decoded: {e}")
+        return None
     except Exception as e:
         log.warning(f"Could not normalize photo for analysis; using originals: {e}")
         return None
@@ -1267,9 +1346,12 @@ def _prepare_image_for_gemini(image_bytes: bytes) -> Image.Image:
     """
     img = Image.open(io.BytesIO(image_bytes))
     try:
-        img = ImageOps.exif_transpose(img)
+        _draft_within_budget(img, 1024)
         img.thumbnail((1024, 1024))
+        img = ImageOps.exif_transpose(img)
         return img.convert("RGB")
+    except ImageTooLarge:
+        raise
     except Exception as e:
         log.warning(f"Could not downscale image for Gemini; sending original: {e}")
         return Image.open(io.BytesIO(image_bytes))
@@ -1283,12 +1365,15 @@ def _compress_photo_for_echo(image_bytes: bytes) -> Optional[bytes]:
     to a text-only meal card).
     """
     try:
-        img = Image.open(io.BytesIO(image_bytes))
-        img = ImageOps.exif_transpose(img)
+        img = _open_image_within_budget(image_bytes, 1280)
         img.thumbnail((1280, 1280))
+        img = ImageOps.exif_transpose(img)
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="JPEG", quality=82)
         return buf.getvalue()
+    except ImageTooLarge as e:
+        log.warning(f"Photo not echoed: {e}")
+        return None
     except Exception as e:
         log.warning(f"Could not compress photo for echo: {e}")
         # Pass the original through only when Telegram will actually accept
@@ -1418,6 +1503,13 @@ def analyze_food_photo_with_retries(
     pause = _gemini_quota_pause()
     if pause:
         log.warning("Skipping Gemini photo analysis because daily quota pause is active.")
+        return None
+
+    # Without the normalized JPEG, Gemini's own preparation would decode
+    # the original: one over the decode budget is not a Gemini failure,
+    # so it is not tried (and not counted against Gemini's health).
+    if not normalized_bytes and _image_over_decode_budget(image_bytes):
+        log.warning("Photo not sent to Gemini: it would decode over IMAGE_DECODE_BUDGET_MB.")
         return None
 
     max_attempts = max(1, max_attempts)
@@ -4918,6 +5010,17 @@ def handle_photo_message(
             )
             return True
 
+        # Header only: an image that would decode over the budget is turned
+        # away before any decode, hash or reservation (r3ssec-2).
+        if _image_over_decode_budget(image_bytes):
+            log.warning("  Photo refused: it would decode over IMAGE_DECODE_BUDGET_MB")
+            bot.send_message(
+                chat_id,
+                "❌ That image is too large for me to analyze. "
+                "Please send a smaller photo.",
+            )
+            return True
+
         # Duplicate detection
         img_hash = hashlib.md5(image_bytes).hexdigest()
         if is_duplicate_photo(chat_id, img_hash):
@@ -5376,7 +5479,8 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         """
         if data[:3] == b"\xff\xd8\xff" or not _looks_like_image(data):
             return data
-        return _normalize_photo_for_analysis(data)
+        # An image over IMAGE_DECODE_BUDGET_MB raises ImageTooLarge, a 413.
+        return _normalize_photo_for_analysis(data, raise_too_large=True)
 
     def _plan_model_effort(payload, backend):
         """Validate the app's optional model/effort choice (2026-08-05).
@@ -5541,7 +5645,10 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             return _api_bad_request("analyze_photo", "no_image")
         if len(data) > API_ANALYZE_MAX_BYTES:
             return jsonify({"error": "image_too_large"}), 413
-        data = _api_jpeg_bytes(data)
+        try:
+            data = _api_jpeg_bytes(data)
+        except ImageTooLarge:
+            return jsonify({"error": "image_too_large"}), 413
         if data is None:
             return _api_bad_request("analyze_photo", "bad_image_format")
         if backend not in claude_analyzer.SUBSCRIPTION_BACKENDS:
@@ -5593,7 +5700,10 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             return _api_bad_request("analyze_leftover", "no_image")
         if len(data) > API_ANALYZE_MAX_BYTES:
             return jsonify({"error": "image_too_large"}), 413
-        data = _api_jpeg_bytes(data)
+        try:
+            data = _api_jpeg_bytes(data)
+        except ImageTooLarge:
+            return jsonify({"error": "image_too_large"}), 413
         if data is None:
             return _api_bad_request("analyze_leftover", "bad_image_format")
         compact = compact_leftover_original(payload.get("original_analysis"))
