@@ -77,6 +77,11 @@ class _Controls {
   AssistWhereNow where = AssistWhereNow.us;
   int clears = 0;
 
+  /// What Clear learned places answers: false is a failed delete; [clearThrows]
+  /// a store that threw past MealAssist's own catch.
+  bool clearOk = true;
+  bool clearThrows = false;
+
   /// How many times the own server was asked about lookups.
   int serverAsks = 0;
   final ValueNotifier<LookupSupport?> consentNeeded =
@@ -86,7 +91,8 @@ class _Controls {
         lookupSupport: () => support,
         clearLearnedPlaces: () async {
           clears++;
-          return true;
+          if (clearThrows) throw StateError('places store');
+          return clearOk;
         },
         consentNeeded: consentNeeded,
         serverState: () async {
@@ -378,6 +384,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.restaurantAssist, 'off');
       expect(c.clears, 1);
+      expect(find.text("Couldn't delete. Try again."), findsNothing);
+      expect(find.text('That did not work. Try again later.'), findsNothing);
+    });
+
+    testWidgets('Off with the box ticked whose clear failed is Off, and says '
+        'the clear did not work', (tester) async {
+      final settings = _planSettings()
+        ..restaurantAssist = 'auto'
+        ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
+        ..restaurantAssistConsentRecipient = 'claude_plan:0a1b2c3d';
+      final c = _Controls(_plan)..clearOk = false;
+      await pump(tester, settings, c);
+      await pickMode(tester, 'off');
+      await tester.tap(find.byKey(const Key('restaurantOffClearPlaces')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('restaurantOffConfirm')));
+      await tester.pumpAndSettle();
+      expect(settings.restaurantAssist, 'off');
+      expect(c.clears, 1);
+      // The line names the delete: Off itself took effect, so a generic
+      // "That did not work" would read as if Off had failed.
+      expect(find.text("Couldn't delete. Try again."), findsOneWidget);
+      expect(find.text('That did not work. Try again later.'), findsNothing);
     });
 
     testWidgets('Off without the box keeps what was learned', (tester) async {
@@ -415,6 +444,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.clears, 1);
       expect(find.text('Learned places cleared.'), findsOneWidget);
+    });
+
+    testWidgets(
+        'a Clear learned places that failed says so, never "cleared" and '
+        'never nothing', (tester) async {
+      for (final throws in [false, true]) {
+        final settings = _planSettings();
+        final c = _Controls(_plan)
+          ..clearOk = false
+          ..clearThrows = throws;
+        await pump(tester, settings, c);
+        final row = find.byKey(const Key('clearLearnedPlacesRow'));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('clearPlacesConfirm')));
+        await tester.pumpAndSettle();
+        expect(c.clears, 1);
+        expect(find.text('Learned places cleared.'), findsNothing);
+        expect(find.text("Couldn't delete. Try again."), findsOneWidget,
+            reason: 'throws: $throws — the tap is answered');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
     });
   });
 

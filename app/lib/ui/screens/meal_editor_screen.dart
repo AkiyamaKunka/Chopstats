@@ -2030,17 +2030,23 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// Opens the source page: only a normalized https address, in the
-  /// browser.
+  /// browser. A link that did not open says so, whether the guards below
+  /// refused it (normalizeSourceUrl strips one leading "www.", so a
+  /// www.www. host shown on the card normalizes again to another form) or
+  /// the launch was refused or threw: the tap is never answered with
+  /// nothing.
   Future<void> _openSource(String url) async {
-    if (normalizeSourceUrl(url) != url) return;
-    final uri = Uri.tryParse(url);
-    if (uri == null || uri.scheme != 'https') return;
-    final open = widget.openUrl ??
-        (u) => launcher.launchUrl(u,
-            mode: launcher.LaunchMode.externalApplication);
-    try {
-      await open(uri);
-    } catch (_) {}
+    var opened = false;
+    final uri = normalizeSourceUrl(url) == url ? Uri.tryParse(url) : null;
+    if (uri != null && uri.scheme == 'https') {
+      final open = widget.openUrl ??
+          (u) => launcher.launchUrl(u,
+              mode: launcher.LaunchMode.externalApplication);
+      try {
+        opened = await open(uri);
+      } catch (_) {}
+    }
+    if (!opened && mounted) _say(context.l10n.connectBrowserFailed);
   }
 
   /// The source card for the stored meal, or null when there is nothing to
