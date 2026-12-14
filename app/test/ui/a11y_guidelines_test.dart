@@ -9,8 +9,10 @@
 // link inside a sentence) and one touching the edge of the view or of a
 // scrollable (it might be half scrolled off): a nav-bar action or a link
 // on its own line is never judged by them, so expectTapSize measures it.
-// Two such targets miss and are handed off with GroupedRow: the 44-pt nav
-// bar's share-day button (Android) and the restaurant source link (both).
+// One such target misses and is handed off with GroupedRow: the 44-pt nav
+// bar's share-day button (Android). The restaurant source link, 28 pt
+// until 2026-12-13, is 44 pt tall on iOS and 48 on Android (run 4
+// decision 2).
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -331,9 +333,9 @@ void main() {
         );
         expect(find.byKey(const Key('assistSourceCard')), findsOneWidget);
         await expectGuidelines(tester);
-        // A link on its own line, not in a sentence: 28 pt tall (4-pt
-        // padding around one line of text).
-        expectTapSize(tester, const Key('assistSourceLink'), iosShort: true);
+        // A link on its own line, not in a sentence: the platform's
+        // minimum tall (48 here, Android; 44 on iOS: assist_source_card_test).
+        expectTapSize(tester, const Key('assistSourceLink'));
         handle.dispose();
       });
     }

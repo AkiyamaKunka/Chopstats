@@ -30,6 +30,8 @@
 /// button; [busy] disables them all.
 library;
 
+import 'package:flutter/cupertino.dart'
+    show kMinInteractiveDimensionCupertino;
 import 'package:flutter/material.dart';
 
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
@@ -333,14 +335,32 @@ class AssistSourceCard extends StatelessWidget {
                 child: InkWell(
                   onTap: onOpenSource == null ? null : () => onOpenSource!(url),
                   child: ExcludeSemantics(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text(
-                        l.assistSourceHost(host),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.primary,
-                          decoration: TextDecoration.underline,
-                          decorationColor: scheme.primary,
+                    // On its own line, so no sentence exempts it: the
+                    // platform's minimum tap height (44 pt iOS, 48 dp
+                    // Android; it was 28), the text centred in it at its
+                    // start, as it was.
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: switch (theme.platform) {
+                          TargetPlatform.iOS ||
+                          TargetPlatform.macOS =>
+                            kMinInteractiveDimensionCupertino,
+                          _ => kMinInteractiveDimension,
+                        },
+                      ),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        widthFactor: 1,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            l.assistSourceHost(host),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.primary,
+                              decoration: TextDecoration.underline,
+                              decorationColor: scheme.primary,
+                            ),
+                          ),
                         ),
                       ),
                     ),

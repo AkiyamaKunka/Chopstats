@@ -561,6 +561,59 @@ void main() {
       expect(opened, isEmpty);
     });
 
+    // Run 4 decision 2 (owner, 2026-12-13): the source link sat on its own
+    // line 28 pt tall (4-pt padding around one line), under both
+    // platforms' minimum tap size. Its hit area is now 44 pt on iOS and 48
+    // on Android; the text, its look and where it starts stay the same.
+    testWidgets('the source link is 44 pt tall on iOS and 48 on Android, '
+        'its text as it was', (tester) async {
+      for (final (platform, height) in const [
+        (TargetPlatform.iOS, 44.0),
+        (TargetPlatform.android, 48.0),
+      ]) {
+        final opened = <String>[];
+        await tester.pumpWidget(MaterialApp(
+          theme: ThemeData(platform: platform),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AssistSourceCard(
+                view: AssistView.of(appliedBigMac()),
+                onUseEstimate: () {},
+                onOpenSource: opened.add,
+              ),
+            ),
+          ),
+        ));
+        // The theme animates from the last platform's.
+        await tester.pumpAndSettle();
+        final link = find.byKey(const Key('assistSourceLink'));
+        final box = tester.getRect(link);
+        expect(box.height, height, reason: '$platform');
+        expect(box.width, greaterThanOrEqualTo(48), reason: '$platform');
+        final text = find.descendant(
+          of: link,
+          matching: find.text('Source: mcdonalds.com'),
+        );
+        final textBox = tester.getRect(text);
+        // One line of text, starting at the link's start, centred in it.
+        expect(textBox.height, 20, reason: '$platform');
+        expect(textBox.left, box.left, reason: '$platform');
+        expect(textBox.center.dy, box.center.dy, reason: '$platform');
+        final style = tester.widget<Text>(text).style!;
+        expect(style.decoration, TextDecoration.underline);
+        // A tap anywhere in the hit area opens the source, even at its
+        // top and bottom edges, outside the text.
+        await tester.tapAt(Offset(textBox.left + 4, box.top + 1));
+        await tester.tapAt(Offset(textBox.left + 4, box.bottom - 1));
+        expect(opened, [
+          'https://mcdonalds.com/us/en-us/product/big-mac.html',
+          'https://mcdonalds.com/us/en-us/product/big-mac.html',
+        ], reason: '$platform');
+      }
+    });
+
     // RC 1.6.0: VoiceOver read the source link as plain text inside the
     // card's text, with no link trait — nothing said it could be opened.
     testWidgets('the source link is announced as a link, with its own '
