@@ -16,6 +16,7 @@ library;
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/chain_match.dart' show chainByKey;
+import '../core/cjk_spacing.dart';
 import '../core/coerce.dart' show calendarDaysBetween;
 import '../core/contracts.dart' show RefusedShareFiles, ShareRefusal;
 import '../core/outcome_kind.dart';
@@ -129,7 +130,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
                         : l.errNoServerKey,
         AnalysisErrorKind.rejectedKey => l.errRejectedKey,
         AnalysisErrorKind.regionBlocked =>
-          l.errRegionBlocked(regionProvider(l, o.message)),
+          joinCjkSpaces(l.errRegionBlocked(regionProvider(l, o.message))),
         AnalysisErrorKind.contentBlocked => l.errContentBlocked,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
         AnalysisErrorKind.quotaPaused => l.errQuotaPaused,
@@ -359,7 +360,7 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
                     ? l.reasonServerKeyUnsendable
                     : l.reasonNoServerKey,
     AnalysisErrorKind.regionBlocked =>
-      l.reasonRegionBlocked(regionProvider(l, o.message)),
+      joinCjkSpaces(l.reasonRegionBlocked(regionProvider(l, o.message))),
     _ => null,
   };
 }
@@ -520,9 +521,9 @@ String? autoScanPausedLine(AppLocalizations l,
         DateTime? now}) =>
     switch (kind) {
       'rejectedKey' => l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
-      'regionBlocked' => l.autoScanPausedRegion(
+      'regionBlocked' => joinCjkSpaces(l.autoScanPausedRegion(
           providerDisplayLabel(l, provider, serverBackend),
-          dayTimeLabel(l, until, now: now)),
+          dayTimeLabel(l, until, now: now))),
       'billing' => l.autoScanPausedBilling(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now)),

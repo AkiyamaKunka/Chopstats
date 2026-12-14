@@ -720,6 +720,60 @@ void main() {
           findsOneWidget);
     });
 
+    testWidgets('zh: Stop sharing with the server Claude plan has no space '
+        'between two Chinese characters; beside a Latin name it stays',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final settings = FakeSettings(apiKey: 'k', watcherDisclosureSeen: true)
+        ..provider = 'server'
+        ..serverBackend = 'claude'
+        ..serverBaseUrl = 'https://my.example.test';
+      await tester.pumpWidget(_app(
+          Scaffold(
+              body: SettingsScreen(
+            settings: settings,
+            analyzer: FakeAnalyzer(),
+            dao: FakeDao(),
+            photoIntake: FakeIntake(),
+            requestPhotoPermission: () async => true,
+          )),
+          locale: const Locale('zh')));
+      await tester.pumpAndSettle();
+      expect(find.text('停止发送给你服务器上的 Claude'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('aiStopSharingRow')));
+      await tester.pumpAndSettle();
+      expect(find.text('停止发送给你服务器上的 Claude？'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('aiStopSharingConfirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('已停止 — 不再向你服务器上的 Claude 发送任何内容。'),
+          findsOneWidget);
+
+      // Beside a Latin name the space stays.
+      final zh = AppLocalizationsZh();
+      settings.provider = 'gemini';
+      await tester.pumpWidget(_app(
+          Scaffold(
+              body: SettingsScreen(
+            key: UniqueKey(),
+            settings: settings,
+            analyzer: FakeAnalyzer(),
+            dao: FakeDao(),
+            photoIntake: FakeIntake(),
+            requestPhotoPermission: () async => true,
+          )),
+          locale: const Locale('zh')));
+      await tester.pumpAndSettle();
+      expect(
+          find.text(zh.aiStopSharingRow(
+              providerDisplayLabel(zh, 'gemini', 'claude'))),
+          findsOneWidget);
+      expect(zh.aiStopSharingRow(providerDisplayLabel(zh, 'gemini', 'claude')),
+          contains('停止发送给 '));
+    });
+
     testWidgets('no Stop sharing row before anything was allowed',
         (tester) async {
       await pumpSettings(tester, _unasked());

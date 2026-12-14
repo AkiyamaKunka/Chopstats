@@ -1536,15 +1536,16 @@ void main() {
       await pump(tester, settings, c, locale: const Locale('zh'));
       await open(tester);
       expect(
-          find.text('筷拍不再把照片、餐食文字和餐厅营养查询发送给 你服务器上的 Claude，'
+          // No space between two Chinese characters (core/cjk_spacing.dart).
+          find.text('筷拍不再把照片、餐食文字和餐厅营养查询发送给你服务器上的 Claude，'
               '「监控相册」和餐厅营养查询都会关闭，未完成的查询会被取消。'
-              '已记录的餐食仍保存在这台手机上。再向 你服务器上的 Claude '
+              '已记录的餐食仍保存在这台手机上。再向你服务器上的 Claude '
               '发送任何内容之前，筷拍会再次征求你的同意。'),
           findsOneWidget);
       await confirm(tester);
       expect(settings.restaurantAssist, 'off');
       expect(settings.restaurantAssistConsentRecipient, isNull);
-      expect(find.text('已停止 — 不再向 你服务器上的 Claude 发送任何内容，餐厅营养查询已关闭。'),
+      expect(find.text('已停止 — 不再向你服务器上的 Claude 发送任何内容，餐厅营养查询已关闭。'),
           findsOneWidget);
     });
   });
