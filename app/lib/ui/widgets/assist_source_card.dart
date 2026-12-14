@@ -32,6 +32,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
 import '../l10n.dart';
@@ -353,7 +354,8 @@ class AssistSourceCard extends StatelessWidget {
                 style: muted,
               ),
             Text(
-              view.fetchedOn.isNotEmpty
+              // zh: '通过 {provider}' beside a plan (你服务器上的 Claude).
+              joinCjkSpaces(view.fetchedOn.isNotEmpty
                   ? l.assistViaSaved(
                       provider.isEmpty ? '—' : provider,
                       view.fetchedOn,
@@ -361,7 +363,7 @@ class AssistSourceCard extends StatelessWidget {
                   : l.assistVia(
                       provider.isEmpty ? '—' : provider,
                       view.decidedOn.isEmpty ? '—' : view.decidedOn,
-                    ),
+                    )),
               key: const Key('assistVia'),
               style: muted,
             ),

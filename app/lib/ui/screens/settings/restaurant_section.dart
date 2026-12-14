@@ -20,6 +20,7 @@ import 'dart:async' show Timer, unawaited;
 import 'package:flutter/material.dart';
 
 import '../../../core/ai_consent.dart' show aiConsentRoute;
+import '../../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../../../core/server_transport.dart'
     show serverAddressRefused, serverAddressUnusable;
 import '../../../services/assist/clients/lookup_client.dart'
@@ -374,8 +375,8 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
               : serverAddressUnusable(_s.serverBaseUrl)
                   ? l.errBadServerAddress
                   : l.restaurantNeedsServerAddress
-          : l.restaurantUnsupported(
-              providerDisplayLabel(l, _s.provider, _s.serverBackend)));
+          : joinCjkSpaces(l.restaurantUnsupported(
+              providerDisplayLabel(l, _s.provider, _s.serverBackend))));
       return lines;
     }
     if (!_c.locationSupported) {

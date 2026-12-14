@@ -1024,6 +1024,16 @@ void main() {
       expect(footer(tester), contains('Not available with Gemini yet.'));
     });
 
+    // h6-zh: a server plan's name is Chinese, so no space before 暂不支持.
+    testWidgets('zh: an unsupported server plan shows no space beside its '
+        'Chinese name', (tester) async {
+      final settings = _planSettings()..serverBackend = 'doubao';
+      final c = _Controls(const LookupSupport.unsupported('needs_l1'));
+      await pump(tester, settings, c, locale: const Locale('zh'));
+      expect(footer(tester), contains('你服务器上的豆包暂不支持此功能。'));
+      expect(footer(tester), isNot(contains('豆包 暂不支持')));
+    });
+
     testWidgets('Claude Plan without an address asks for one', (tester) async {
       final settings = _planSettings(url: '');
       final c = _Controls(const LookupSupport.unsupported(

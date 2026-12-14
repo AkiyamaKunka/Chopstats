@@ -87,6 +87,7 @@ import '../../core/coerce.dart'
         isFoodTruthy,
         normalizeImageHash,
         safeNumber;
+import '../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../../core/contracts.dart';
 import '../../core/meal_correction.dart';
 import '../../core/near_copy.dart' show NearCopyPhoto;
@@ -2735,7 +2736,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           const SizedBox(height: 8),
           Semantics(
             container: true,
-            child: Text(l.mealNoteFooter(provider),
+            child: Text(joinCjkSpaces(l.mealNoteFooter(provider)),
                 key: const Key('mealNoteFooter'), style: muted),
           ),
           const SizedBox(height: 12),
@@ -2750,7 +2751,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 runSpacing: 4,
                 children: [
                   const SmallSpinner(),
-                  Text(l.mealNoteAsking(provider)),
+                  Text(joinCjkSpaces(l.mealNoteAsking(provider))),
                   TextButton(
                       key: const Key('mealNoteStop'),
                       onPressed: _stopNote,
