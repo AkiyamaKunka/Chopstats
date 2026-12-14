@@ -25,7 +25,9 @@ def timestamp() -> str:
 def load(path=DEFAULT_PATH, warn=print) -> dict:
     try:
         data = json.loads(Path(path).read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
+    # A file that is not UTF-8 (a torn write) is as unreadable as invalid
+    # JSON: before 2026-12-13 its UnicodeDecodeError stopped the bot's start.
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
         return {}
     except OSError as e:
         warn(f"Could not read service health file: {e}")

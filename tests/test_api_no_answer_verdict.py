@@ -16,8 +16,11 @@ the photo ("the analysis ran but produced no usable result"). Those now
 answer "later", with a reason that says what happened.
 
 What stays terminal: a model that answered junk or nothing, an API that
-refused the request itself (400 or 413: the image or the prompt), a plan
-that needs credits, and a GLM run whose vision tool never ran.
+refused the request itself (400 or 413: the image or the prompt), and a
+plan that needs credits. A GLM run whose vision tool never ran (a blind
+run: no model saw the photo) was terminal too until 2026-12-13; it now
+answers "later", and a cool-down keeps an outage of the tool from
+spending one plan prompt per photo (r4contract-2).
 
 Through the real endpoints and the real analyzer: only the CLI process
 (subprocess.run) and where the CLI and npx are (shutil.which) are stood
@@ -394,12 +397,173 @@ def test_a_closed_glm_usage_window_comes_back_later_in_its_own_words(
         "You have hit your usage limit. It resets at 3pm.")
 
 
-def test_a_blind_glm_run_stays_terminal(client, server, monkeypatch):
-    """The vision tool never ran, and the model answered about a photo it
-    never saw: the run happened, so the verdict stays."""
+# ─── A blind GLM run: the vision tool did not start (r4contract-2) ───
+
+BLIND = (0, json.dumps(_answer(json.dumps(GOOD), turns=1)))
+SEEN = (0, json.dumps(_answer(json.dumps(GOOD), turns=2)))
+BLIND_LATER = {"error": "claude_unavailable",
+               "reason": "the GLM vision tool did not start; the photo is "
+                         "kept and tried again later",
+               "retry": "later"}
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The cool-down's clock, moved by hand: no sleeps."""
+    now = [1000.0]
+    monkeypatch.setattr(claude_analyzer, "_glm_blind_clock", lambda: now[0])
+    return now
+
+
+def _blind_later(resp):
+    """The exact reply the app reads as "keep the photo, offer it at the
+    next scan" (ServerAnalyzer.unavailableRetry: a non-bool retry)."""
+    assert resp.status_code == 503, (resp.status_code, resp.get_data())
+    assert resp.get_json() == BLIND_LATER
+    assert "Retry-After" not in resp.headers
+
+
+def test_a_blind_glm_run_keeps_the_photo_for_later(client, server,
+                                                    monkeypatch, clock):
+    """The vision tool never ran, so no model saw the photo: an outage of
+    the tool, not a verdict on the photo. Until 2026-12-13 this was the
+    terminal retry False, and one outage marked the whole backlog failed.
+    The blind answer is still never used."""
     monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
-    _Cli(monkeypatch, (0, json.dumps(_answer(json.dumps(GOOD), turns=1))))
-    _terminal(_photo(client, backend="glm"))
+    cli = _Cli(monkeypatch, BLIND)
+    _blind_later(_photo(client, backend="glm"))
+    assert len(cli.runs) == 1
+    assert claude_analyzer._ANSWER_MEMO == {}
+    assert claude_analyzer._CLI_LOCK.locked() is False
+
+
+def test_the_cool_down_answers_later_at_once_then_allows_one_attempt(
+        client, server, monkeypatch, clock):
+    """For 10 minutes after a blind run, every GLM photo is answered
+    "later" without a CLI run (one plan prompt per cool-down during an
+    outage, not one per photo). At 600 s, one real attempt."""
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch, BLIND, SEEN)
+    _blind_later(_photo(client, backend="glm"))
+    assert len(cli.runs) == 1
+
+    for offset in (0.0, 1.0, 300.0, 599.0, 599.999):
+        clock[0] = 1000.0 + offset
+        _blind_later(_photo(client, backend="glm"))
+    assert len(cli.runs) == 1, "no tool may start during the cool-down"
+
+    clock[0] = 1000.0 + claude_analyzer.GLM_BLIND_COOLDOWN_SECONDS
+    resp = _photo(client, backend="glm")
+    assert resp.status_code == 200, resp.get_data()
+    assert len(cli.runs) == 2
+
+
+def test_a_glm_leftover_is_never_held_back_and_a_seen_run_ends_the_cool_down(
+        client, server, monkeypatch, clock):
+    """A leftover estimate is never automatic: the user starts it on the
+    leftover screen and waits for it. So the cool-down never answers one
+    without a run. A blind leftover answers "later" too; a leftover whose
+    tool ran ends the cool-down, and the next photo runs at once."""
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch, BLIND, BLIND, SEEN, SEEN)
+    _blind_later(_photo(client, backend="glm"))     # cool-down to 1600
+    assert len(cli.runs) == 1
+
+    clock[0] = 1300.0
+    _blind_later(_leftover(client, backend="glm"))  # a real run, blind
+    assert len(cli.runs) == 2                       # cool-down to 1900
+    clock[0] = 1301.0
+    assert _leftover(client, backend="glm").get_json() != BLIND_LATER
+    assert len(cli.runs) == 3                       # the tool ran
+
+    clock[0] = 1302.0                               # inside both windows
+    resp = _photo(client, backend="glm")
+    assert resp.status_code == 200, resp.get_data()
+    assert len(cli.runs) == 4
+
+
+def test_the_cool_down_answers_a_photo_before_it_waits_for_the_cli(
+        client, server, monkeypatch, clock):
+    """"At once" means before the CLI lock: during the cool-down a GLM
+    photo is answered "later" while another run holds _CLI_LOCK, with no
+    wait for it (the in-lock check alone would make it wait up to
+    CLAUDE_API_BUSY_WAIT_SECONDS, then answer busy). A GLM leftover still
+    asks for the CLI."""
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch)
+    asked = []
+
+    def cli_for_request(raise_on_busy, kind, declined):
+        asked.append(kind)
+        return False                    # as if still busy: no run
+
+    monkeypatch.setattr(claude_analyzer, "_cli_for_request",
+                        cli_for_request)
+    claude_analyzer._arm_glm_blind_cooldown()
+    assert claude_analyzer._CLI_LOCK.acquire(blocking=False)
+    try:
+        _blind_later(_photo(client, backend="glm"))
+        assert asked == []
+        _leftover(client, backend="glm")
+        assert asked == ["leftover"]
+    finally:
+        claude_analyzer._CLI_LOCK.release()
+    assert cli.runs == []
+
+
+def test_a_blind_attempt_after_the_cool_down_starts_a_new_one(
+        client, server, monkeypatch, clock):
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch, BLIND, BLIND, SEEN)
+    _blind_later(_photo(client, backend="glm"))
+    clock[0] = 1600.0                       # the cool-down just ended
+    _blind_later(_leftover(client, backend="glm"))
+    assert len(cli.runs) == 2
+    clock[0] = 2199.999                     # the new one holds to the end
+    _blind_later(_photo(client, backend="glm"))
+    assert len(cli.runs) == 2
+    clock[0] = 2200.0
+    assert _photo(client, backend="glm").status_code == 200
+    assert len(cli.runs) == 3
+
+
+def test_a_request_that_waited_behind_the_attempt_makes_no_second_one(
+        server, monkeypatch, clock):
+    """The check is made again with _CLI_LOCK held: a request that waited
+    for the CLI while the one attempt went blind is answered "later"
+    without starting the tool."""
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch)
+    claude_analyzer._arm_glm_blind_cooldown()
+    with pytest.raises(claude_analyzer.AnalyzerUnavailable) as refused:
+        claude_analyzer._attempt_glm_vision(
+            "/opt/fake/bin/claude", JPEG, {}, 0.0, no_answer_raises=True,
+            honor_cooldown=True)
+    assert refused.value.reason == BLIND_LATER["reason"]
+    assert cli.runs == []
+
+
+def test_the_glm_cool_down_holds_back_no_other_plan(client, server,
+                                                     monkeypatch, clock):
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch, BLIND)
+    _blind_later(_photo(client, backend="glm"))
+    assert _photo(client).status_code == 200    # the Claude plan
+    assert len(cli.runs) == 2
+
+
+def test_a_telegram_glm_photo_keeps_none_and_is_never_held_back(
+        server, monkeypatch, clock):
+    """The no-raise path keeps "None → use Gemini": a blind run is None,
+    and the cool-down never refuses it. No production caller takes this
+    path today: Telegram photos run on the Claude plan (telegram_bot
+    calls analyze_food_photo with the default backend), so this pins the
+    analyzer's contract, not a live GLM route."""
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    cli = _Cli(monkeypatch, BLIND, BLIND)
+    assert claude_analyzer.analyze_food_photo(JPEG, backend="glm") is None
+    assert claude_analyzer.analyze_food_photo(JPEG, backend="glm") is None
+    assert len(cli.runs) == 2
 
 
 def test_a_refused_doubao_plan_key_keeps_the_photo_for_later(

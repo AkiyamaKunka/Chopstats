@@ -1047,6 +1047,42 @@ def _set_gemini_daily_quota_pause(error: Exception) -> str:
     return pause_until.isoformat(timespec="seconds")
 
 
+_QUOTA_PAUSE_FIELDS = ("quota_pause_until", "quota_pause_set_at", "quota_pause_reason")
+
+
+def _clear_gemini_quota_pause_at_start():
+    """Clear the stored Gemini daily-quota pause when the bot process starts.
+
+    Only a success cleared it, so a new GEMINI_API_KEY plus a restart still
+    waited out the old key's pause, up to 12 h (#186). Only the three pause
+    fields go; every other health field stays. Nothing is written when there
+    is no pause, and a missing or unreadable file never stops the start.
+    daily_report.py must never call this: it runs on a timer, and a pause it
+    cleared would never hold (pinned in tests/test_quota_pause_boot.py)."""
+    cleared = []
+
+    def mutate(data):
+        gemini = data.get("gemini")
+        if not isinstance(gemini, dict):
+            return
+        for field in _QUOTA_PAUSE_FIELDS:
+            if field in gemini:
+                gemini.pop(field)
+                cleared.append(field)
+
+    try:
+        gemini = _load_service_health().get("gemini")
+        if not (isinstance(gemini, dict)
+                and any(field in gemini for field in _QUOTA_PAUSE_FIELDS)):
+            return
+        _update_service_health(mutate)
+    except Exception as e:
+        log.warning(f"Could not clear the Gemini quota pause at start ({type(e).__name__}).")
+        return
+    if cleared:
+        log.info("Gemini quota pause cleared at start: the next photo tries Gemini again.")
+
+
 def _record_gemini_health(
     ok: bool,
     *,
@@ -5408,12 +5444,15 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                           retry "later": no model answered either (the
                           plan's sign-in or key was refused, the API
                           failed or was overloaded, the CLI could not
-                          start or was killed). Its reason says which;
-                          until 2026-12-12 these were the empty result
-                          below, and the app burned every such photo.
+                          start or was killed, a GLM vision tool did not
+                          start, or the cool-down after that holds).
+                          Its reason says which; until 2026-12-12 these
+                          were the empty result below (a blind GLM run
+                          until 2026-12-13), and the app burned every
+                          such photo.
           empty result    retry False: the run HAPPENED and failed (a reply
-                          that broke the contract, a blind GLM run, a
-                          request the API refused as such: 400, 413).
+                          that broke the contract, a request the API
+                          refused as such: 400, 413).
                           Retrying spends another full CLI run (up to 120 s
                           of the subscription) on a request that already
                           answered, so the app stops at one.
@@ -6727,6 +6766,9 @@ def main():
     # must still count as a crash boot, or a boot-time crash loop restarts
     # forever without ever feeding the alert.
     _record_boot_and_maybe_alert(bot)
+    # The pause belonged to the key the last process used; this start may
+    # run on a new one (#186). The bot process only, never daily_report.
+    _clear_gemini_quota_pause_at_start()
     # None when the key is absent: every call site already treats a failed
     # Gemini attempt as "fall back / report", so a missing client degrades
     # to "no fallback" instead of crashing the process.
