@@ -15,6 +15,7 @@
 library;
 
 import '../core/chain_match.dart' show chainByKey, isChainHost;
+import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/coerce.dart' show coerceQty;
 import '../core/restaurant_assist_logic.dart';
 import '../core/restaurant_lookup_contract.dart' show kLookupMaxItems;
@@ -357,12 +358,14 @@ final class AssistView {
   String brandLabel(AppLocalizations l) =>
       assistBrandLabel(l, chainKey, brandName);
 
-  /// The meal card's chip, or null when there is none (design R7b).
+  /// The meal card's chip, or null when there is none (design R7b). In zh
+  /// the template's spaces beside a Chinese chain name are joined
+  /// ('已采用麦当劳公布的数值（1 项）'); a Latin name keeps them.
   String? chipText(AppLocalizations l) {
     if (brandName.isEmpty && chainKey == null) return null;
     switch (kind) {
       case AssistViewKind.applied:
-        return l.assistChipApplied(brandLabel(l), items.length);
+        return joinCjkSpaces(l.assistChipApplied(brandLabel(l), items.length));
       case AssistViewKind.suggested:
         // Nothing to review into a meal a leftover deduction counts.
         if (hasLeftover) return null;
@@ -372,7 +375,7 @@ final class AssistView {
         // not something to "review" into the meal.
         return reason == AssistReason.portionNotWhole
             ? l.assistChipSuggestedWhole(brandLabel(l), kcal)
-            : l.assistChipSuggested(brandLabel(l), kcal);
+            : joinCjkSpaces(l.assistChipSuggested(brandLabel(l), kcal));
       default:
         return null;
     }

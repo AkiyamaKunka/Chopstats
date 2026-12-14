@@ -36,6 +36,7 @@ import '../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
 import '../l10n.dart';
+import '../theme/tokens.dart' show AppSpace;
 import '../unit_text.dart';
 import 'small_spinner.dart';
 
@@ -333,14 +334,27 @@ class AssistSourceCard extends StatelessWidget {
                 child: InkWell(
                   onTap: onOpenSource == null ? null : () => onOpenSource!(url),
                   child: ExcludeSemantics(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text(
-                        l.assistSourceHost(host),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.primary,
-                          decoration: TextDecoration.underline,
-                          decorationColor: scheme.primary,
+                    // On its own line, so no sentence exempts it: the
+                    // platform's minimum tap height (44 pt iOS, 48 dp
+                    // Android; it was 28). The text stays where it was,
+                    // at the top start; the extra height goes below it.
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: AppSpace.tapHeightOf(context),
+                      ),
+                      child: Align(
+                        alignment: AlignmentDirectional.topStart,
+                        widthFactor: 1,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            l.assistSourceHost(host),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.primary,
+                              decoration: TextDecoration.underline,
+                              decorationColor: scheme.primary,
+                            ),
+                          ),
                         ),
                       ),
                     ),
