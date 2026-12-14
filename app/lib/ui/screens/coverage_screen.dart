@@ -239,10 +239,12 @@ class _CoverageScreenState extends State<CoverageScreen> {
             // rejected key is permanent for a deliberate photo, yet refuses
             // photos 2..N just the same: stop there too rather than upload
             // every one of them for the same verdict. So is a dietary
-            // profile too long for the own server (r171 C22).
+            // profile too long for the own server (r171 C22), and a model
+            // the own server's plan refuses for good (r4contract-1).
             if (outcome.retryable ||
                 outcome.errorKind == AnalysisErrorKind.rejectedKey ||
-                outcome.errorKind == AnalysisErrorKind.profileTooLong) {
+                outcome.errorKind == AnalysisErrorKind.profileTooLong ||
+                outcome.errorKind == AnalysisErrorKind.modelRefused) {
               stopOutcome = outcome;
               stopped = true;
               if (mounted) setState(() => _progressDone = attempted);

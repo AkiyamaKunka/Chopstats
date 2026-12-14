@@ -265,6 +265,21 @@ def test_the_deploy_guide_quotes_the_journal_lines_the_code_writes():
         assert '"%s' % line in source, line
 
 
+
+def test_the_day_one_check_counts_lines_the_server_writes():
+    """The deploy guide's day-one check counts journal lines by their
+    words (#148, #178, #198): each must be the code's own, or the count
+    reads 0 for a line that is there."""
+    guide = _read("docs", "SERVER_DEPLOY.md")
+    for words, name in (
+            ("No model answered the run", "claude_analyzer.py"),
+            ("body stopped part way", "telegram_bot.py"),
+            ("Connection limit (", "utils.py"),
+            ("GLM vision cool-down", "claude_analyzer.py"),
+            ("Could not clear the Gemini quota pause", "telegram_bot.py")):
+        assert words in _read(name), (words, name)
+        assert "|%s" % words.replace("(", "\\(") in guide, words
+
 # ─── CLAUDE_API_ANSWER_MEMO_SECONDS: the answer kept for the same request
 # (2026-11-28) ─────────────────────────────────────────────────────────
 #

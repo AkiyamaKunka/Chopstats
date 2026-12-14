@@ -64,7 +64,14 @@ void main() {
           : 'raw english line';
       final o = PhotoOutcome(PhotoOutcomeKind.failed, line,
           errorKind: kind, detail: line);
-      final body = outcomeBody(zh, o);
+      var body = outcomeBody(zh, o);
+      // A model the own server's plan refuses repeats the CLI's own words
+      // by design (errServerModelRefused), as the terminal serverError
+      // line does; the rest of it is Chinese.
+      if (kind == AnalysisErrorKind.modelRefused) {
+        expect(body, startsWith('你的服务器无法使用所选模型：raw english line'));
+        body = body.replaceAll('raw english line', '');
+      }
       // A provider's NAME is not English leaking (Gemini's region and
       // withheld-answer lines are about Gemini specifically).
       expect(RegExp(r'[a-z]{4,}').hasMatch(body.replaceAll('Gemini', '')),

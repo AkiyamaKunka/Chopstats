@@ -48,6 +48,10 @@ _Dao _midnightDao() => _Dao()
   ..put(_meal('2026-12-01', 900))
   ..put(_meal('2026-12-02', 300));
 
+/// [date]'s row labelled Today.
+Finder _label(String date) => find.descendant(
+    of: find.byKey(Key('historyDay$date')), matching: find.text('Today'));
+
 /// A clock that reads [start] now and runs with the test's fake time.
 DateTime Function() _runningClock(WidgetTester tester, DateTime start) {
   final origin = tester.binding.clock.now();
@@ -67,21 +71,23 @@ void main() {
     final clock = _runningClock(tester, DateTime(2026, 12, 1, 23, 58));
     final dao = _midnightDao();
     await pumpHistory(tester, dao, clock);
-    expect(dao.windows, ['2026-11-02..2026-12-01']);
+    // The window reads tomorrow too (history_tomorrow_test.dart): 2 Dec's
+    // meal is tomorrow's, the first row, labelled as a day.
+    expect(dao.windows, ['2026-11-02..2026-12-02']);
     expect(find.byKey(const Key('historyDay2026-11-02')), findsOneWidget);
-    expect(find.byKey(const Key('historyDay2026-12-02')), findsNothing);
+    expect(_label('2026-12-02'), findsNothing);
 
     // The app stays in front; nothing else reloads History.
     await tester.pump(const Duration(minutes: 1, seconds: 59));
-    expect(dao.windows, ['2026-11-02..2026-12-01'],
+    expect(dao.windows, ['2026-11-02..2026-12-02'],
         reason: 'one second before midnight it is still 1 Dec');
     await tester.pump(const Duration(minutes: 3));
     await tester.pump();
     expect(isoDate(clock()), '2026-12-02');
-    expect(dao.windows, ['2026-11-02..2026-12-01', '2026-11-03..2026-12-02'],
+    expect(dao.windows, ['2026-11-02..2026-12-02', '2026-11-03..2026-12-03'],
         reason: 'one reload, at midnight, for the new window');
-    expect(find.byKey(const Key('historyDay2026-12-02')), findsOneWidget,
-        reason: 'the new day has its row');
+    expect(_label('2026-12-02'), findsOneWidget,
+        reason: 'the new day is Today');
     expect(find.byKey(const Key('historyDay2026-11-02')), findsNothing,
         reason: 'the day that left the window is gone');
   });
@@ -103,7 +109,7 @@ void main() {
     }
     await tester.pump(const Duration(minutes: 5));
     await tester.pump();
-    expect(dao.windows, ['2026-11-02..2026-12-01'],
+    expect(dao.windows, ['2026-11-02..2026-12-02'],
         reason: 'no reload in the background');
 
     // The return: the shell's reload, which arms the next roll.
@@ -116,15 +122,15 @@ void main() {
     }
     await key.currentState!.reload();
     await tester.pump();
-    expect(find.byKey(const Key('historyDay2026-12-02')), findsOneWidget);
+    expect(_label('2026-12-02'), findsOneWidget);
 
     // In front, the next midnight rolls as before.
     await tester.pump(DateTime(2026, 12, 3, 0, 0, 2).difference(clock()));
     await tester.pump();
     expect(dao.windows, [
-      '2026-11-02..2026-12-01',
-      '2026-11-03..2026-12-02',
-      '2026-11-04..2026-12-03',
+      '2026-11-02..2026-12-02',
+      '2026-11-03..2026-12-03',
+      '2026-11-04..2026-12-04',
     ]);
   });
 
@@ -135,7 +141,7 @@ void main() {
     await pumpHistory(tester, dao, clock);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(days: 2));
-    expect(dao.windows, ['2026-11-02..2026-12-01']);
+    expect(dao.windows, ['2026-11-02..2026-12-02']);
   });
 
   testWidgets('each reload arms one roll, not one more', (tester) async {
@@ -148,7 +154,7 @@ void main() {
     await key.currentState!.reload();
     await tester.pump(const Duration(minutes: 5));
     await tester.pump();
-    expect(dao.windows.where((w) => w.endsWith('2026-12-02')), hasLength(1),
+    expect(dao.windows.where((w) => w.endsWith('2026-12-03')), hasLength(1),
         reason: 'one roll at midnight, whatever reloaded before it');
   });
 }

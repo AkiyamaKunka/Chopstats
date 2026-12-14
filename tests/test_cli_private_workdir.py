@@ -825,20 +825,19 @@ def test_the_deploy_guide_says_what_no_longer_applies_to_the_runs():
             "/home/ubuntu/CalorieTracker/logs | grep") in deploy
 
 
-def test_the_deploy_guide_lists_this_change_as_waiting():
-    """What changes on the VM with the next deploy: the deploy guide's
-    "Waiting for the next deploy" table has a row for it, which names the
-    new folder, auto memory off and what it does to each run's input, the
-    stream and text runs leaving the app folder, and the prompt cache."""
+def test_the_deploy_guide_says_this_change_is_on_the_vm():
+    """This change reached the VM with 9ca541d8, which the third rollout
+    replaced: the deploy guide's "What is on the VM" section names that
+    commit and the new folder, and its "Waiting for the next deploy" line
+    no longer lists it. What the change does to each run (the folders,
+    auto memory off, the prompt cache) is pinned in "Before you start"
+    by the tests above."""
     text = ROOT.joinpath("docs", "SERVER_DEPLOY.md").read_text(
         encoding="utf-8")
-    waiting = text[text.index("Waiting for the next deploy:"):
-                   text.index("## Before you start")]
-    (row,) = [line for line in waiting.splitlines()
-              if line.startswith("| #122 |")]
-    for part in ("`~/CalorieTracker/logs/cli_runs/`", "`run/`",
-                 "auto memory", "about 13 KB", "no longer start in the app "
-                 "folder", "prompt cache", "Nothing in `.env` changes"):
-        assert part in row, part
-    assert "None of them needs a new pip package" in waiting
+    on_vm = " ".join(text[text.index("## What is on the VM"):
+                          text.index("## Before you start")].split())
+    assert "9ca541d8 (#122)" in on_vm
+    assert "`~/CalorieTracker/logs/cli_runs/`" in on_vm
+    waiting = on_vm[on_vm.index("Waiting for the next deploy:"):]
+    assert "#122" not in waiting
 

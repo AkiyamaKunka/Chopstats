@@ -149,9 +149,9 @@ void main() {
 
   testWidgets('a hand-edited FUTURE meal stays OUT of History — the §5.3 '
       'window ends at today', (tester) async {
-    // The query window is [today-29, today] (server parity), so a
-    // future-dated meal never reaches _perDay; the span-end guard in the
-    // screen exists only for clock skew between load and build.
+    // The query window is [today-29, today] (server parity), and tomorrow
+    // when it has meals (history_tomorrow_test.dart), so a meal dated
+    // later never reaches _perDay.
     final now = DateTime.now();
     final today = _iso(now);
     final future = _iso(DateTime(now.year, now.month, now.day + 2));

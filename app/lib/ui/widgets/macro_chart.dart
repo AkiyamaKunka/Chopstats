@@ -358,7 +358,8 @@ class CalorieTrendChart extends StatelessWidget {
     final labelHeight = probe.height;
     probe.dispose();
     // The date axis: where the span starts, and where it ends — 'Today'
-    // when it ends today, as it always does on History.
+    // when it ends today. History ends at tomorrow only when tomorrow has
+    // meals; that end is labelled by its date.
     final endLabel = dates.last == isoDate(DateTime.now())
         ? l.tabToday
         : AppFormats.shortDate(context, dates.last);
