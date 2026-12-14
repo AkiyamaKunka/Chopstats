@@ -1873,6 +1873,30 @@ void main() {
       }
     });
 
+    testWidgets('a source the editor will not launch says so too', (
+      tester,
+    ) async {
+      // normalizeSourceUrl strips one leading "www.", so a www.www. host
+      // shows www.mcdonalds.com, which normalizes again to another form:
+      // the launch guard refuses it. That tap is answered as well.
+      final a = appliedBigMac();
+      ((a['assist'] as Map)['source'] as Map)['url'] =
+          'https://www.www.mcdonalds.com/us/en-us/product/big-mac.html';
+      var calls = 0;
+      await open(
+        tester,
+        a,
+        openUrl: (u) async {
+          calls++;
+          return true;
+        },
+      );
+      await tester.tap(find.byKey(const Key('assistSourceLink')));
+      await tester.pumpAndSettle();
+      expect(calls, 0);
+      expect(find.text('Could not open the browser.'), findsOneWidget);
+    });
+
     testWidgets('Off: no lookup offered; applied numbers can still be undone', (
       tester,
     ) async {
