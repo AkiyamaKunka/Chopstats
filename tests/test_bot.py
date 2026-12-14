@@ -1057,6 +1057,150 @@ def test_format_recent_logs_escapes_journal_output(monkeypatch):
     assert " &amp; " in result
 
 
+def _telegram_html_problems(text):
+    """What Telegram's HTML parser would refuse: a '<' that is not an
+    allowed tag, an unbalanced tag, or an '&' that is not an entity."""
+    import re
+    tag = re.compile(r'<(/?)(b|i|u|s|code|pre|a)((?:\s+href="[^"<>]*")?)>')
+    entity = re.compile(r'&(lt|gt|amp|quot|#\d+|#x[0-9a-fA-F]+);')
+    problems, stack, i = [], [], 0
+    while i < len(text):
+        if text[i] == "<":
+            m = tag.match(text, i)
+            if not m:
+                problems.append(f"bare '<' at {i}")
+                i += 1
+                continue
+            if m.group(1):
+                if stack and stack[-1] == m.group(2):
+                    stack.pop()
+                else:
+                    problems.append(f"unmatched </{m.group(2)}> at {i}")
+            else:
+                stack.append(m.group(2))
+            i = m.end()
+            continue
+        if text[i] == "&":
+            m = entity.match(text, i)
+            if not m:
+                problems.append(f"bare '&' at {i}")
+                i += 1
+                continue
+            i = m.end()
+            continue
+        i += 1
+    if stack:
+        problems.append(f"unclosed {stack}")
+    return problems
+
+
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_recent_logs_with_many_quotes_fit_one_valid_message(monkeypatch, returncode):
+    """/logs sliced the journal to 3500 characters BEFORE escaping, and every
+    quote, '<' or '&' escapes to 4-6 characters, so an ordinary 80-line
+    journal full of Python reprs ('claude', "x") grew past the 3900-unit
+    chunk size. send_long_message then split the <pre> block across two
+    messages — one with an unclosed <pre>, one with a stray </pre> — that
+    Telegram refuses to parse, so both fell back to plain text full of
+    &#x27; and &quot;."""
+    journal = "\n".join(
+        f"2026-12-13T20:{n % 60:02d}:00-0600 bot[1]: refused: backend 'claude' "
+        f"unavailable ({{'reason': \"x<{n}>&y\"}})"
+        for n in range(80)
+    )
+
+    def fake_run(*args, **kwargs):
+        if returncode:
+            return SimpleNamespace(returncode=returncode, stdout="", stderr=journal)
+        return SimpleNamespace(returncode=0, stdout=journal, stderr="")
+
+    monkeypatch.setattr(telegram_bot.subprocess, "run", fake_run)
+    sent = []
+
+    class CaptureBot:
+        def send_message(self, chat_id, text, parse_mode="HTML", reply_markup=None):
+            sent.append(text)
+
+    telegram_bot.send_long_message(CaptureBot(), 1, telegram_bot.format_recent_logs(80))
+
+    assert len(sent) == 1
+    assert _telegram_html_problems(sent[0]) == []
+    # The newest journal line is the one kept.
+    assert "x&lt;79&gt;&amp;y" in sent[0]
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n", " "])
+def test_report_with_a_multiline_meal_description_splits_into_valid_messages(
+        monkeypatch, tmp_path, line_break):
+    """generate_report wraps each meal description in <b>…</b> on its meal
+    line, but a stored description keeps its line breaks (the relay saves
+    the app's analysis as sent), and telegram_message_chunks cuts a long
+    report at str.splitlines boundaries. When the 3900-unit cut fell inside
+    such a description, one message ended in an unclosed <b> and the next
+    began with a stray </b>: Telegram refused both, so /report and the
+    nightly report fell back to plain text full of raw tags and &amp;."""
+    import daily_report
+    from utils import telegram_message_chunks
+
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "report.db")
+    database.init_db()
+    monkeypatch.setattr(daily_report, "CHAT_ID", "12345")
+    monkeypatch.setattr(daily_report, "_sync_garmin_activity", lambda target_date: None)
+    monkeypatch.setattr(daily_report, "save_report_file", lambda target_date, report: tmp_path / "r.md")
+    real_generate_report = daily_report.generate_report
+    reports = []
+
+    def capture_report(target_date):
+        reports.append(real_generate_report(target_date))
+        return reports[-1]
+
+    monkeypatch.setattr(daily_report, "generate_report", capture_report)
+
+    def meal(n, description):
+        return {
+            "time": f"12:{n:02d}",
+            "corrected": False,
+            "image_hash": f"hash-{n}",
+            "analysis": {
+                "is_food": True,
+                "meal_description": description,
+                "total_calories": 500,
+                "total_protein_g": 30,
+                "total_carbs_g": 50,
+                "total_fat_g": 20,
+                "food_items": [{"name": "chicken", "estimated_calories": 500,
+                                "protein_g": 30, "carbs_g": 50, "fat_g": 20}],
+            },
+        }
+
+    sent = []
+
+    class CaptureBot:
+        def send_message(self, chat_id, text, parse_mode="HTML", reply_markup=None):
+            sent.append(text)
+
+    # Every description has a line break, and the first meal grows by one
+    # character a round, so the cut slides across every line of a meal block,
+    # the gap inside a description included.
+    for pad in range(180):
+        meals = [meal(n, f"Chicken & salad{'s' * pad if n == 0 else ''}{line_break}"
+                         f"with <extra> dressing {n}") for n in range(40)]
+        monkeypatch.setattr(
+            daily_report.database, "get_meals",
+            lambda chat_id, start, end, meals=meals: meals if start == "2026-12-13" else [])
+        sent.clear()
+        telegram_bot.send_long_message(
+            CaptureBot(), 1, telegram_bot.generate_report_for_command("2026-12-13"))
+        # The nightly cron sends the bare report through the same chunker.
+        for messages in (telegram_message_chunks(reports[-1]), list(sent)):
+            assert len(messages) > 1
+            for text in messages:
+                assert _telegram_html_problems(text) == [], (pad, text[-120:])
+
+    # The description still reads in full, on its one meal line.
+    assert "<b>2. Chicken &amp; salad with &lt;extra&gt; dressing 1</b> — 12:01" in reports[-1]
+
+
 def test_format_safe_config_does_not_expose_secret_values(monkeypatch, tmp_path):
     monkeypatch.setattr(telegram_bot, "BOT_TOKEN", "dummy-telegram-token")
     monkeypatch.setattr(telegram_bot, "GEMINI_API_KEY", "dummy-gemini-key")
