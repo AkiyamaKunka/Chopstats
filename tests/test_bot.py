@@ -35,6 +35,46 @@ def test_parse_ai_json_accepts_wrapped_json():
 
     assert result == {"is_food": True}
 
+
+# Nested deeper than json.loads goes (a RecursionError: past about 1,000
+# levels on Python 3.9 and 3.10, about 100,000 on 3.12). The app's
+# jsonDecode has no such limit. Built here, not a shared vector (200 KB).
+_TOO_DEEP = "[" * 100_000 + "]" * 100_000
+
+
+def test_parse_ai_json_skips_a_closed_span_too_deep_to_decode():
+    """A closed span is skipped whole, decoded or not (spec §3.4), one
+    json.loads cannot decode included: the reply's one object is the
+    answer, as the app reads it. '{x}' fails the whole reply and its cut
+    at once, so only the lone-value scan meets the deep span."""
+    assert parse_ai_json(f'Note {{x}} {_TOO_DEEP} {{"is_food": true}}') == {
+        "is_food": True}
+
+
+def test_parse_ai_json_reads_the_answer_after_a_part_too_deep_to_decode():
+    """When the whole reply or its first-to-last cut starts with that
+    span, json.loads' RecursionError is that decode failing too: the
+    reply's one object is still found, as the app reads it. It used to
+    escape parse_ai_json, and the own server refused the photo."""
+    for reply in (f'Note: {_TOO_DEEP} {{"is_food": true}}',
+                  f'{_TOO_DEEP} {{"is_food": true}}'):
+        assert parse_ai_json(reply) == {"is_food": True}
+
+
+def test_parse_ai_json_refuses_a_reply_too_deep_to_decode_as_unreadable():
+    """With no answer in it, such a reply raises the JSONDecodeError
+    every caller handles as an unreadable reply, not a RecursionError
+    (an unexpected failure to the photo analysis and the Telegram bot)."""
+    try:
+        json.loads(_TOO_DEEP)
+    except RecursionError:
+        pass
+    else:
+        pytest.skip("this Python's json.loads decodes 100,000 levels")
+    for reply in (_TOO_DEEP, f"Note: {_TOO_DEEP}", "[" * 100_000):
+        with pytest.raises(json.JSONDecodeError):
+            parse_ai_json(reply)
+
 def test_format_food_result_escapes_dynamic_html(monkeypatch):
     monkeypatch.setattr(telegram_bot, "format_daily_totals", lambda chat_id: "")
     analysis = {
@@ -1121,6 +1161,38 @@ def test_format_recent_meals_escapes_html_and_keeps_indexes(monkeypatch):
 
     assert "[0]" in result
     assert "Fish &lt;rice&gt;" in result
+
+
+def test_format_recent_meals_prints_a_whole_float_total_bare(monkeypatch):
+    # A model that answered 550.0 stored a float: /recent printed
+    # '~550.0 kcal'. A whole float prints bare, by the delete label's
+    # bounded rule; a fractional total and an int print as before, and
+    # a float too large to be a whole kcal count is left alone.
+    totals = [550.0, 612.4, 500, 1e20, -0.0]
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", lambda chat_id, days: [
+        {
+            "date": "2026-06-27",
+            "time": "12:00",
+            "corrected": False,
+            "analysis": {
+                "is_food": True,
+                "meal_description": f"Meal {i}",
+                "total_calories": total,
+            },
+        }
+        for i, total in enumerate(totals)
+    ])
+
+    lines = telegram_bot.format_recent_meals(12345).splitlines()
+
+    kcal_lines = [line.strip() for line in lines if line.strip().startswith("~")]
+    assert kcal_lines == [
+        "~550 kcal",
+        "~612.4 kcal",
+        "~500 kcal",
+        "~1e+20 kcal",
+        "~0 kcal",
+    ]
 
 
 def test_format_saved_reports(monkeypatch, tmp_path):

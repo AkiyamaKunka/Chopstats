@@ -325,6 +325,26 @@ void main() {
       expect(t, contains('中国大陆'));
     });
 
+    // zh puts an ASCII space beside {recipient} and {company}: wrong between
+    // two Chinese characters, kept beside a Latin name (core/cjk_spacing).
+    test('Chinese: no space between two Chinese characters by the company',
+        () {
+      final qwen = aiConsentText(zh,
+          provider: 'qwen', serverBackend: 'claude', serverBaseUrl: '');
+      expect(qwen, contains('发送给阿里云（通义千问）：'));
+      expect(qwen, contains('阿里云（通义千问）在中国大陆的服务器上'));
+      final plan = aiConsentText(zh,
+          provider: 'server',
+          serverBackend: 'doubao',
+          serverBaseUrl: 'https://h.example');
+      expect(plan, contains('发送给你自己的服务器（h.example），再由它转交给火山引擎（豆包）：'));
+      expect(plan, contains('火山引擎（豆包）在中国大陆'));
+      final gemini = aiConsentText(zh,
+          provider: 'gemini', serverBackend: 'claude', serverBaseUrl: '');
+      expect(gemini, contains('发送给 Google（Gemini）：'));
+      expect(gemini, contains('凌晨 4 点前'));
+    });
+
     // U26: the camera-roll notice sits above aiConsentBody, which already
     // says the developer receives nothing.
     test('the camera-roll notice leaves the developer to the general text',
@@ -754,6 +774,60 @@ void main() {
       expect(row, findsNothing);
       expect(find.text('Stopped — nothing more is sent to Gemini.'),
           findsOneWidget);
+    });
+
+    testWidgets('zh: Stop sharing with the server Claude plan has no space '
+        'between two Chinese characters; beside a Latin name it stays',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final settings = FakeSettings(apiKey: 'k', watcherDisclosureSeen: true)
+        ..provider = 'server'
+        ..serverBackend = 'claude'
+        ..serverBaseUrl = 'https://my.example.test';
+      await tester.pumpWidget(_app(
+          Scaffold(
+              body: SettingsScreen(
+            settings: settings,
+            analyzer: FakeAnalyzer(),
+            dao: FakeDao(),
+            photoIntake: FakeIntake(),
+            requestPhotoPermission: () async => true,
+          )),
+          locale: const Locale('zh')));
+      await tester.pumpAndSettle();
+      expect(find.text('停止发送给你服务器上的 Claude'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('aiStopSharingRow')));
+      await tester.pumpAndSettle();
+      expect(find.text('停止发送给你服务器上的 Claude？'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('aiStopSharingConfirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('已停止 — 不再向你服务器上的 Claude 发送任何内容。'),
+          findsOneWidget);
+
+      // Beside a Latin name the space stays.
+      final zh = AppLocalizationsZh();
+      settings.provider = 'gemini';
+      await tester.pumpWidget(_app(
+          Scaffold(
+              body: SettingsScreen(
+            key: UniqueKey(),
+            settings: settings,
+            analyzer: FakeAnalyzer(),
+            dao: FakeDao(),
+            photoIntake: FakeIntake(),
+            requestPhotoPermission: () async => true,
+          )),
+          locale: const Locale('zh')));
+      await tester.pumpAndSettle();
+      expect(
+          find.text(zh.aiStopSharingRow(
+              providerDisplayLabel(zh, 'gemini', 'claude'))),
+          findsOneWidget);
+      expect(zh.aiStopSharingRow(providerDisplayLabel(zh, 'gemini', 'claude')),
+          contains('停止发送给 '));
     });
 
     testWidgets('no Stop sharing row before anything was allowed',

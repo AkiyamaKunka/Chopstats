@@ -15,6 +15,7 @@ import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
+import '../core/cjk_spacing.dart';
 import '../core/coerce.dart'
     show EstimateConfidence, isFoodTruthy, mealContextFields;
 import '../core/contracts.dart';
@@ -284,9 +285,9 @@ class ProviderDiagnostics {
         // Every later stage fails the same way; "re-copy the key" would
         // be the wrong fix for a key the provider never looked at.
         yield DiagResult(l.diagStageAuth, DiagStatus.fail,
-            l.errRegionBlocked(providerLabel(provider)),
+            joinCjkSpaces(l.errRegionBlocked(providerLabel(provider))),
             detail: probe.message,
-            fix: l.diagFixVpnRegion(providerLabel(provider)));
+            fix: joinCjkSpaces(l.diagFixVpnRegion(providerLabel(provider))));
         return;
       case KeyProbeResult.rejected:
         // The own server's address, not the key: a 404 (no auth_check

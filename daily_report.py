@@ -36,6 +36,7 @@ from utils import (
     meal_calorie_mismatch,
     parse_boolish,
     push_wechat,
+    report_number,
     safe_food_items,
     safe_number,
     telegram_message_chunks as _telegram_chunks,
@@ -440,10 +441,12 @@ def generate_report(target_date: str) -> str:
     # ─── Daily totals ──────────────────────────────────────────
     lines.append("━━━━━━━━━━━━━━━━━━")
     lines.append("<b>📊 Daily Summary</b>\n")
-    lines.append(f"🔥 <b>Total Calories: ~{grand_cal:,} kcal</b>")
-    lines.append(f"🥩 <b>Protein:</b> {grand_p}g")
-    lines.append(f"🍞 <b>Carbs:</b> {grand_c}g")
-    lines.append(f"🧈 <b>Fat:</b> {grand_f}g")
+    # report_number: a sum of one-decimal values printed its binary noise,
+    # 'Carbs: 0.30000000000000004g' (h1213 review of r4math-1/2).
+    lines.append(f"🔥 <b>Total Calories: ~{report_number(grand_cal):,} kcal</b>")
+    lines.append(f"🥩 <b>Protein:</b> {report_number(grand_p)}g")
+    lines.append(f"🍞 <b>Carbs:</b> {report_number(grand_c)}g")
+    lines.append(f"🧈 <b>Fat:</b> {report_number(grand_f)}g")
     lines.append(f"📸 <b>Meals logged:</b> {len(food_meals)}")
 
     # ─── 7-day average comparison ──────────────────────────────
@@ -471,7 +474,7 @@ def generate_report(target_date: str) -> str:
         avg = round(sum(prior_day_totals.values()) / len(prior_day_totals))
         lines.append(f"📈 <b>7-day avg:</b> ~{avg:,} kcal")
         delta = grand_cal - avg
-        delta_line = f"    Today vs avg: {delta:+,} kcal"
+        delta_line = f"    Today vs avg: {report_number(delta):+,} kcal"
         if avg != 0:
             delta_line += f" ({delta / avg * 100:+.0f}%)"
         lines.append(delta_line)

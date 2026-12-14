@@ -109,20 +109,33 @@ def _lone_json_value(text: str):
     return found[0] if found else None
 
 
+def _decode_reply(text: str):
+    """json.loads, with nesting deeper than it goes (a RecursionError; the
+    app's jsonDecode has no such limit) raised as the JSONDecodeError of a
+    reply that does not decode, so the fallback after it still runs
+    (review of r4mut3, 2026-12-13)."""
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise json.JSONDecodeError(
+            "Nesting too deep to decode", text, 0) from None
+
+
 def parse_ai_json(text: str) -> dict:
     """Parse JSON from a model's reply, tolerating markdown fences and prose
     around the payload (spec §3.4). The whole reply first, then the cut from
     its first '{' or '[' to its last '}' or ']'; when a bracket in the prose
     breaks that cut, the reply's one balanced object or array of objects
     (_lone_json_value). Raises the cut's JSONDecodeError when none is
-    found, two are or the reply was cut short (r3parse-1, 2026-12-13)."""
+    found, two are or the reply was cut short (r3parse-1, 2026-12-13); a
+    part nested too deep to decode is a part that does not decode."""
     content = (text or "").strip()
     if content.startswith("```"):
         content = re.sub(r"^```(?:json)?\s*", "", content, flags=re.IGNORECASE)
         content = re.sub(r"\s*```$", "", content)
 
     try:
-        return json.loads(content)
+        return _decode_reply(content)
     except json.JSONDecodeError:
         start_candidates = [pos for pos in (content.find("{"), content.find("[")) if pos != -1]
         if not start_candidates:
@@ -136,7 +149,7 @@ def parse_ai_json(text: str) -> dict:
             raise
 
         try:
-            return json.loads(content[start:end + 1])
+            return _decode_reply(content[start:end + 1])
         except json.JSONDecodeError:
             lone = _lone_json_value(content)
             if lone is None:
@@ -186,6 +199,22 @@ def safe_number(value, default=0):
     """
     number = _as_number(value)
     return default if number is None else number
+
+
+def report_number(value):
+    """A report's sum or difference as it prints: a float without the
+    binary noise its arithmetic left, so 23.7 + 69.4 + 14.9 reads 108.0,
+    not 108.00000000000001 (h1213 review of r4math-1/2).
+
+    Rounds a finite float to 6 decimals: far finer than any stored value
+    and far coarser than the noise of a day's sums, and never an exact
+    binary tie, so the app's reportNumber (builders.dart) gives the same
+    value. A noise-sized negative becomes 0.0, not -0.0. Anything else
+    (an int, a non-finite float) is returned as it is.
+    """
+    if isinstance(value, float) and math.isfinite(value):
+        return round(value, 6) + 0.0
+    return value
 
 
 def safe_food_items(analysis):

@@ -6,6 +6,7 @@
 /// screen.
 library;
 
+import 'dart:math' as math;
 import 'dart:ui' as ui show PlatformDispatcher;
 
 import 'package:flutter/widgets.dart'
@@ -38,8 +39,20 @@ String formatKcal(num v) =>
 /// '12.3'): grams on the macro legend, usual foods and the restaurant
 /// card, and the Body screen's values. Finite input only (`round()` throws
 /// on Infinity).
-String formatOneDecimal(num v) =>
-    v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+///
+/// A whole number that binary arithmetic left a hair off (within 1e-9 of
+/// it, relative past 1) is whole: 150 lb stored as kg reads back as
+/// 149.99999999999997 lb, and 23.7 + 69.4 + 14.9 g add up to
+/// 108.00000000000001 g; both printed 'N.0' (h1213 r4math-1). A value
+/// genuinely off a whole number keeps its '.0' (12.04 → '12.0'): that is
+/// the open owner decision pinned in display_macro_test.
+String formatOneDecimal(num v) {
+  final r = v.roundToDouble();
+  if (v == r || (v - r).abs() <= 1e-9 * math.max(1, v.abs())) {
+    return '${r.round()}';
+  }
+  return v.toStringAsFixed(1);
+}
 
 bool isFoodMeal(Meal m) => isFoodTruthy(m.analysis['is_food']);
 

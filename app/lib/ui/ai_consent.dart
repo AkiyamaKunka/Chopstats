@@ -37,6 +37,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/ai_consent.dart';
+import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/contracts.dart' show IntakePhoto, ShareDeliveries;
 import '../core/server_transport.dart'
     show isCleartextServerUrl, serverAddressRefused;
@@ -96,7 +97,9 @@ String aiConsentText(AppLocalizations l,
       : aiRoutesMaybeInMainlandChina.contains(route)
           ? l.aiConsentRelayChinaNote
           : null;
-  final text = china == null ? body : '$body\n\n$china';
+  // zh puts an ASCII space beside {recipient} and {company}; drop it where
+  // both neighbours are CJK (core/cjk_spacing.dart). Display only.
+  final text = joinCjkSpaces(china == null ? body : '$body\n\n$china');
   final transport = provider != 'server'
       ? null
       : serverAddressRefused(serverBaseUrl)

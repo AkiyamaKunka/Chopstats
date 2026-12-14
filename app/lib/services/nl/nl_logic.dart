@@ -135,7 +135,12 @@ List<Map> normalizeActions(dynamic result) {
 /// today's (hunt r2nlchat-2). A keyword's number that is a unit's own
 /// number ("weighed in at 159 lbs") is that one weight, read with its unit;
 /// out of range ("the suitcase weighs 45 lbs"), it is no weight at all.
-double? parseWeightKg(dynamic input) {
+///
+/// [bareInPounds] reads a keyword's bare number as pounds: the English UI
+/// with imperial units, where 'weighed 165 this morning' was saved as
+/// 165 kg (hunt r4input2-1). The bounds are checked after converting. The
+/// default (kg) is nutrition.py's and the shared vectors'.
+double? parseWeightKg(dynamic input, {bool bareInPounds = false}) {
   if (input is! String) return null;
   // Chinese-IME normalization: fullwidth digits (７２．５) become ASCII
   // before the regexes run — Python's float() understood them natively,
@@ -173,7 +178,7 @@ double? parseWeightKg(dynamic input) {
     // Only a plain number parses: '72,5' and '72.5.3' are the model's.
     final value = double.tryParse(number);
     if (value == null) return null;
-    final kg = _round1(value);
+    final kg = _round1(bareInPounds ? value * _lbToKg : value);
     if (kg >= minWeightKg && kg <= maxWeightKg) weights.add(kg);
   }
   return weights.length == 1 ? weights.single : null;

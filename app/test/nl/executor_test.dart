@@ -60,6 +60,10 @@ class _WritesBeforeRead extends FakeDao {
   }
 }
 
+/// A weight as the reply prints it: '68', '74.8'.
+String _shownKg(double kg) =>
+    kg == kg.truncateToDouble() ? '${kg.toInt()}' : '$kg';
+
 void main() {
   late FakeDao dao;
   late FakeAnalyzer analyzer;
@@ -438,6 +442,74 @@ void main() {
           'fix', await dao.recentMeals());
       expect(replies.single.text, '✏️ Corrected meal 2!\n📅 2026-07-17 12:30 PM\n\n'
           '面条 → 烧鸭饭\n🔥 550 kcal → 780 kcal (+230)\n\n💬 改为烧鸭饭');
+    });
+
+    // A total with a decimal (typed in Edit meal, or as a model answered
+    // it) made the change a raw double difference: '(-32.39999999999998)'
+    // (h1213 r4math-2). It is rounded to 0.1 kcal, half to even as
+    // telegram_bot.py's round() does, and a whole change prints bare.
+    test('the kcal change reads to 0.1 kcal, never float noise', () async {
+      Future<String> change(num from, num to) async {
+        final d = FakeDao();
+        final e = createExecutor(d, analyzer, settings) as DefaultNlExecutor;
+        d.seed('面条', from);
+        final replies = await e.executeParsed({
+          'intent': 'correction',
+          'meal_index': 0,
+          'analysis': {
+            'is_food': true,
+            'meal_description': '牛肉面',
+            'total_calories': to,
+          },
+        }, '那碗面其实是牛肉面', await d.recentMeals());
+        return replies.single.text;
+      }
+
+      expect(await change(612.4, 580),
+          contains('🔥 612.4 kcal → 580 kcal (-32.4)'));
+      expect(await change(452.5, 380.1),
+          contains('🔥 452.5 kcal → 380.1 kcal (-72.4)'));
+      expect(await change(100.25, 100),
+          contains('🔥 100.2 kcal → 100 kcal (-0.2)'));
+      expect(await change(100, 100.25),
+          contains('🔥 100 kcal → 100.2 kcal (+0.2)'));
+      expect(await change(33.3, 66.6),
+          contains('🔥 33.3 kcal → 66.6 kcal (+33.3)'));
+      expect(await change(550.0, 300.0),
+          contains('🔥 550 kcal → 300 kcal (-250)'));
+      expect(await change(100.04, 100),
+          contains('🔥 100 kcal → 100 kcal (0)'));
+    });
+
+    test('the old and new totals read like the change: to 0.1, a whole one bare',
+        () async {
+      // r4math-2 made the change bare, so a total the model answered as a
+      // whole double read '550.0 kcal → 300.0 kcal (-250)', and a total
+      // summed with float noise read raw (h1213 review of r4math-2).
+      Future<String> line(num from, num to) async {
+        final d = FakeDao();
+        final e = createExecutor(d, analyzer, settings) as DefaultNlExecutor;
+        d.seed('面条', from);
+        final replies = await e.executeParsed({
+          'intent': 'correction',
+          'meal_index': 0,
+          'analysis': {
+            'is_food': true,
+            'meal_description': '牛肉面',
+            'total_calories': to,
+          },
+        }, '那碗面其实是牛肉面', await d.recentMeals());
+        return replies.single.text.split('\n').firstWhere(
+            (l) => l.startsWith('🔥'));
+      }
+
+      expect(await line(550.0, 300.0), '🔥 550 kcal → 300 kcal (-250)');
+      expect(await line(612.4000000000001, 580.0),
+          '🔥 612.4 kcal → 580 kcal (-32.4)');
+      expect(await line(23.7 + 69.4 + 14.9, 100),
+          '🔥 108 kcal → 100 kcal (-8)');
+      expect(await line(550, 780), '🔥 550 kcal → 780 kcal (+230)');
+      expect(await line(-100.25, 0), '🔥 -100.2 kcal → 0 kcal (+100.2)');
     });
 
     test('a corrected glasses meal keeps its capture block', () async {
@@ -1123,6 +1195,32 @@ void main() {
       expect(confirmText, contains('白粥'));
     });
 
+    test('a whole double total reads bare in the label (550, not 550.0)',
+        () async {
+      // A model's total answered as a whole double ("total_calories":
+      // 550.0) printed '~550.0 kcal' in the staging label, beside a Fix
+      // meals line that says 550 (h1213 review of r4math-2). Mirrors
+      // test_nl_delete_label_prints_whole_float_total_bare.
+      dao.seed('白粥', 150, time: '08:00 AM');
+      dao.seed('面条', 550.0, time: '12:30 PM');
+      dao.seed('米饭', 612.4, time: '07:00 PM');
+      analyzer.next = {
+        'intent': 'delete',
+        'meal_indices': [0, 1, 2],
+        'reason': 'user asked',
+      };
+      final r = (await exec.handleText('delete all three')).single;
+      expect(r.needsDeleteConfirmation, isTrue);
+      expect(
+          r.pendingDeleteLabels,
+          unorderedEquals([
+            '白粥 (2026-07-17 8:00 AM, ~150 kcal)',
+            '面条 (2026-07-17 12:30 PM, ~550 kcal)',
+            '米饭 (2026-07-17 7:00 PM, ~612.4 kcal)',
+          ]));
+      expect(r.text, isNot(contains('550.0')));
+    });
+
     test('cancel (never confirming) keeps every meal', () async {
       // Mirrors test_nl_delete_cancel_keeps_meals: the modal dialog's Cancel
       // is simply "confirmPendingDelete never called".
@@ -1450,6 +1548,70 @@ void main() {
       analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
       await exec.handleText('the suitcase weighs 45 lbs, I weigh 80 kg');
       expect(dao.savedWeights.single.$2, 80.0);
+    });
+  });
+
+  group('imperial (English UI): a bare weigh-in number is pounds', () {
+    // With Body in pounds, 'weighed 165 this morning' was saved as 165 kg
+    // (363.8 lb) over the model's 74.8: the text parse read a bare number
+    // as kg whatever the unit setting (hunt r4input2-1). Bounds are
+    // checked after converting; a number with its unit reads as written.
+    setUp(() => settings.setUnits('imperial'));
+
+    for (final (text, kg) in [
+      ('weighed 165 this morning', 74.8),
+      ('I weigh 180 today', 81.6),
+      ('weight 150', 68.0),
+      ('weighed 310', 140.6),
+      ('weighed 72.5 kg', 72.5),
+      ('weighed 159 lb today', 72.1),
+      ('weighed in at 159 lbs', 72.1),
+    ]) {
+      test('"$text" is saved as $kg kg', () async {
+        // No weight_kg from the model: the text alone decides.
+        analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+        final replies = await exec.handleText(text);
+        expect(dao.savedWeights.single.$2, kg);
+        // The reply stays in kg (documented: NL replies are metric).
+        expect(replies.single.text, contains('Logged ${_shownKg(kg)} kg for'));
+      });
+    }
+
+    test("a bare number past 300 kg once converted is the model's", () async {
+      expect(parseWeightKg('weighed 700', bareInPounds: true), isNull);
+      // 700 lb is 317.5 kg: no parse, and the model's bounded weight_kg
+      // decides; one past the bounds saves nothing.
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': 70.0};
+      await exec.handleText('weighed 700');
+      expect(dao.savedWeights.single.$2, 70.0);
+      dao.savedWeights.clear();
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': 317.5};
+      final replies = await exec.handleText('weighed 700');
+      expect(replies.single.text,
+          contains("couldn't read a valid body weight"));
+      expect(dao.savedWeights, isEmpty);
+    });
+
+    test("two different weights in pounds are still the model's", () async {
+      expect(
+          parseWeightKg('my weight goal is 150, I weigh 165 now',
+              bareInPounds: true),
+          isNull);
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': 74.8};
+      await exec.handleText('my weight goal is 150, I weigh 165 now');
+      expect(dao.savedWeights.single.$2, 74.8);
+    });
+
+    test('a metric user\'s bare number is still kg', () async {
+      await settings.setUnits('metric');
+      analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+      await exec.handleText('weighed 165');
+      expect(dao.savedWeights.single.$2, 165.0);
+      // The parser's default reads kg: the shared vectors and nutrition.py
+      // (metric only) are unchanged.
+      expect(parseWeightKg('weighed 165 this morning'), 165.0);
+      expect(parseWeightKg('weighed 165 this morning', bareInPounds: true),
+          74.8);
     });
   });
 

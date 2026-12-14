@@ -13,6 +13,7 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
+import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
 import 'package:calorie_tracker/ui/coach_strings.dart' show localizationsFor;
@@ -25,7 +26,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'background_glue_test.dart' show EmittingIntake, photo;
+import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary;
+import 'background_glue_test.dart' show EmittingIntake, photo, settingsWith;
 import 'fakes.dart' show FakeAnalyzer, FakeDao;
 
 class _MemKeys implements SecureKeyStore {
@@ -262,6 +264,33 @@ void main() {
       await fg.reloadAnalysisBlock();
       expect(fg.canAutoAnalyze, isTrue);
       expect((await otherIsolate(keys)).canAutoAnalyze, isTrue);
+    });
+
+    // Hunt r4prefs-2 (2026-12-13): the run keeps the key it loaded, but
+    // its refresh before each photo re-read the revision from disk. A key
+    // saved in the open app between two photos of one run: the next photo
+    // went out with the old key under the new revision, and its refusal
+    // parked the new key for 24 h.
+    test('B4: a key saved between two photos of a background run is not '
+        'parked by the old key\'s refusal', () async {
+      final (fg, keys) = await foreground();
+      final bg = await otherIsolate(keys);
+      await fg.setGeminiApiKey('new-working-key');
+      String? sentWith;
+      final out = await PhotoPipeline(
+              dao: FakeDao(),
+              analyzer: FakeAnalyzer()
+                ..nextPhotoOutcome = rejected
+                ..onAnalyze = () async => sentWith = bg.activeApiKey,
+              latch: autoScanLatchFor(bg, rereadProfile: true))
+          .process(_auto(2));
+      expect(sentWith, 'old', reason: 'the run sends with the key it loaded');
+      expect(out.retryable, isTrue, reason: 'released for a later run');
+      expect(bg.isAnalysisBlocked, isFalse);
+      await fg.reloadAnalysisBlock(); // the open app's next resume
+      expect(fg.canAutoAnalyze, isTrue);
+      expect((await otherIsolate(keys)).canAutoAnalyze, isTrue,
+          reason: 'the next background run scans with the new key');
     });
   });
 
@@ -710,6 +739,114 @@ void main() {
       expect(await run(), BackgroundStop.done);
       expect(server.uploads, hasLength(4));
       expect(dao.meals, hasLength(3));
+    });
+  });
+
+  // h4 r4scan-1: the open app's live watcher, as createPhotoIntake wires
+  // its scan after each change (Android: canAutoAnalyze alone), bound to
+  // the pipeline with the settings latch. Each change used to read every
+  // photo taken since in full, only for the pipeline to let it go.
+  group('the live watcher while no automatic analysis can succeed', () {
+    Future<(int reads, int analyses)> threeChanges(AppSettings s,
+        {AnalysisOutcome? reply}) async {
+      var t = DateTime(2026, 12, 13, 12, 0);
+      var reads = 0;
+      var analyses = 0;
+      final library = FakePhotoLibrary();
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2,
+          library: library,
+          clock: () => t,
+          liveScanShouldContinue: () => s.canAutoAnalyze);
+      final analyzer = FakeAnalyzer()..onAnalyze = () async => analyses++;
+      if (reply != null) analyzer.nextPhotoOutcome = reply;
+      PhotoPipeline(
+              dao: FakeDao(), analyzer: analyzer, latch: autoScanLatchFor(s))
+          .bind(intake);
+      await intake.start();
+      for (var i = 1; i <= 3; i++) {
+        t = t.add(const Duration(minutes: 30));
+        library.assets.add(FakeAsset('p$i', 'IMG_$i.jpg', t,
+            Uint8List.fromList(List.filled(64, i)),
+            onRead: () => reads++));
+        library.changeListener!();
+        await pumpEventQueue();
+      }
+      return (reads, analyses);
+    }
+
+    test('the rejected-key pause: no photo is read at any change', () async {
+      final s = await settingsWith(key: 'k');
+      await s.blockAutomaticAnalysis('rejectedKey');
+      expect(s.canAutoAnalyze, isFalse);
+      final (reads, analyses) = await threeChanges(s);
+      expect(reads, 0, reason: 'was 1 + 2 + 3 full reads');
+      expect(analyses, 0);
+    });
+
+    test('no key: no photo is read, none reaches the analyzer', () async {
+      final s = await settingsWith(); // Watch Camera Roll on, no key
+      expect(s.canAutoAnalyze, isFalse);
+      final (reads, analyses) = await threeChanges(s,
+          reply: const AnalysisOutcome(
+              error: 'No API key set.', retryable: true, wall: Duration.zero));
+      expect(reads, 0, reason: 'each photo was read, hashed, reserved and '
+          'refused at every change');
+      expect(analyses, 0);
+    });
+  });
+
+  // h4 review of r4scan-1: the catch-ups (launch, resume, after an iCloud
+  // Backup hold, Retry, the Settings switch's sweep) asked canAutoAnalyze
+  // once, before they began. Once their first photo armed the pause, every
+  // later photo of the lookback window was still read in full (on iPhone,
+  // downloaded from iCloud first) only for the latch to let it go. They
+  // now ask before each photo, as the app wires them (di.dart, app.dart,
+  // settings_screen.dart; production_wiring_test pins the wiring).
+  group('a catch-up whose first photo pauses the scan', () {
+    Future<(int reads, int analyses)> catchUp(AppSettings s,
+        {required bool gated}) async {
+      final t = DateTime(2026, 12, 13, 12, 0);
+      var reads = 0;
+      var analyses = 0;
+      final library = FakePhotoLibrary();
+      for (var i = 1; i <= 6; i++) {
+        library.assets.add(FakeAsset('p$i', 'IMG_$i.jpg',
+            t.subtract(Duration(hours: i)),
+            Uint8List.fromList(List.filled(64, i)),
+            onRead: () => reads++));
+      }
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2, library: library, clock: () => t);
+      final analyzer = FakeAnalyzer()
+        ..nextPhotoOutcome = const AnalysisOutcome(
+            error: 'The provider rejected the API key. Check Settings.',
+            wall: Duration.zero)
+        ..onAnalyze = () async => analyses++;
+      PhotoPipeline(
+              dao: FakeDao(), analyzer: analyzer, latch: autoScanLatchFor(s))
+          .bind(intake);
+      await foregroundCatchUp(intake,
+          clock: () => t,
+          shouldContinue: gated ? () => s.canAutoAnalyze : null);
+      await pumpEventQueue();
+      return (reads, analyses);
+    }
+
+    test('reads no photo after the one that armed the pause', () async {
+      final s = await settingsWith(key: 'k');
+      final (reads, analyses) = await catchUp(s, gated: true);
+      expect(s.analysisBlockedKind, 'rejectedKey');
+      expect(analyses, 1);
+      expect(reads, 1, reason: 'the other five were read only to be let go');
+    });
+
+    test('ungated, as Android was: the whole window is read', () async {
+      final s = await settingsWith(key: 'k');
+      final (reads, analyses) = await catchUp(s, gated: false);
+      expect(s.analysisBlockedKind, 'rejectedKey');
+      expect(analyses, 1, reason: 'the latch lets the rest go unsent');
+      expect(reads, 6);
     });
   });
 }

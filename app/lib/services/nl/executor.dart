@@ -10,6 +10,7 @@ library;
 import 'dart:convert' show jsonEncode;
 import 'dart:math' as math;
 
+import '../../core/cjk_spacing.dart';
 import '../../core/coerce.dart';
 import '../../core/contracts.dart';
 import '../../core/meal_correction.dart'
@@ -212,7 +213,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.badModel => '❌ ${badModelText(_l, error)}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
       AnalysisErrorKind.regionBlocked =>
-        '❌ ${_l.errRegionBlocked(regionProvider(_l, error))}',
+        '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),
@@ -547,8 +548,20 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // them and every card reads them as unnamed, so the line says so; the
     // old name would claim it was kept.
     final newDesc = _desc(sanitized);
-    final diff = newCal - oldCal;
-    final diffStr = diff > 0 ? '+$diff' : '$diff';
+    // The change to 0.1 kcal, a whole one bare: a total with a decimal
+    // (typed in Edit meal, or as the model answered it) printed the raw
+    // double difference, '(-32.39999999999998)' (h1213 r4math-2). The
+    // magnitude is rounded and the sign put back, so a tie goes to even
+    // either way, as telegram_bot.py's round() does. The old and new
+    // totals read the same way, so a whole double total is '550', not
+    // '550.0', next to a bare change (h1213 review of r4math-2).
+    double tenth(num v) {
+      final mag = _round1(v.abs());
+      return v < 0 ? -mag : mag;
+    }
+
+    final diff = tenth(newCal - oldCal);
+    final diffStr = diff > 0 ? '+${_g(diff)}' : _g(diff);
     // Which day's row was rewritten. A correction has no confirmation step
     // (unlike delete, whose modal lists date and time), and over the
     // seven-day window the same dish recurs — without this line the owner
@@ -573,7 +586,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       '📅 $when',
       '',
       '$oldDesc → $newDesc',
-      _l.nlKcalChange(_kcal(oldCal), _kcal(newCal), diffStr),
+      _l.nlKcalChange(
+          _kcal(_g(tenth(oldCal))), _kcal(_g(tenth(newCal))), diffStr),
     ];
     if (isTruthy(reason)) lines.add('\n💬 $reason');
     return NlReply(lines.join('\n'), applied: true);
@@ -623,11 +637,15 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
         final meal = meals[index];
         final a = meal.analysis;
         ids.add(meal.id);
+        // A whole double total reads bare, as the Fix meals line says it:
+        // '~550 kcal', not '~550.0 kcal' (h1213 review of r4math-2).
+        // Bounded as telegram_bot.py is, so both print the same.
+        final total = _orElse(a['total_calories'], 0);
         labels.add(_l.nlMealLabel(
             _desc(a),
             meal.date,
             _clock(meal.time),
-            _kcal(_orElse(a['total_calories'], 0))));
+            _kcal(total is double && total.abs() < 1e15 ? _g(total) : total)));
       }
     }
     if (ids.isEmpty) return NlReply(_l.nlDeleteNoMatch);
@@ -710,9 +728,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// _nl_log_weight (spec §4.7, telegram_bot.py:4112-4128): deterministic
   /// text parse first; the model's weight_kg is only a bounded-numeric
   /// fallback (string numerics are deliberately NOT trusted). Logged for
-  /// the day of [sentAt], when the request was sent.
+  /// the day of [sentAt], when the request was sent. A bare number is read
+  /// in the unit the Body tab shows (ui/units.dart useImperial: pounds only
+  /// in the English UI); the reply stays in kg.
   Future<NlReply> _logWeight(String text, Map action, DateTime sentAt) async {
-    var kg = parseWeightKg(text);
+    var kg = parseWeightKg(text,
+        bareInPounds: settings.units == 'imperial' &&
+            !_l.localeName.startsWith('zh'));
     if (kg == null) {
       final field = safeNumber(action['weight_kg']);
       if (field >= minWeightKg && field <= maxWeightKg) kg = _round1(field);

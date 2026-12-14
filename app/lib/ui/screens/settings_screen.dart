@@ -15,6 +15,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
+import '../../core/cjk_spacing.dart';
 import '../../core/contracts.dart';
 import '../../core/server_transport.dart'
     show serverAddressRefused, serverAddressUnusable;
@@ -493,9 +494,11 @@ class _SettingsScreenState extends State<SettingsScreen>
       // Only when analyses can actually succeed (key present, no quota
       // pause, no rejected-key/region latch) — otherwise the sweep reads
       // bytes for nothing.
-      if (widget.settings.canAutoAnalyze) {
+      // A photo of it that pauses the scan ends it too.
+      final settings = widget.settings;
+      if (settings.canAutoAnalyze) {
         unawaited(widget.photoIntake
-            ?.backfillScan()
+            ?.backfillScan(shouldContinue: () => settings.canAutoAnalyze)
             .then((_) {}, onError: (Object _) {}));
       }
     } else {
@@ -578,17 +581,18 @@ class _SettingsScreenState extends State<SettingsScreen>
       context: context,
       builder: (ctx) => appAlertDialog(
         key: const Key('aiStopSharingDialog'),
-        title: Text(ctx.l10n.aiStopSharingTitle(provider)),
+        title: Text(joinCjkSpaces(ctx.l10n.aiStopSharingTitle(provider))),
         // The Play build has no Watch Camera Roll to turn off: the same
         // words without it (core/app_channel.dart).
         content: SingleChildScrollView(
-            child: Text(switch ((lookupsToo, photoLibraryInBuild)) {
+            child: Text(joinCjkSpaces(
+                switch ((lookupsToo, photoLibraryInBuild)) {
           (true, true) => ctx.l10n.aiStopSharingBodyWithLookups(provider),
           (false, true) => ctx.l10n.aiStopSharingBody(provider),
           (true, false) =>
             ctx.l10n.aiStopSharingBodyWithLookupsPlay(provider),
           (false, false) => ctx.l10n.aiStopSharingBodyPlay(provider),
-        })),
+        }))),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -614,9 +618,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted) return;
     setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(assist.turnOff
+        content: Text(joinCjkSpaces(assist.turnOff
             ? l.aiStopSharingDoneWithLookups(provider)
-            : l.aiStopSharingDone(provider))));
+            : l.aiStopSharingDone(provider)))));
   }
 
   Future<void> _pickReportTime() async {
@@ -819,10 +823,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                 key: const Key('aiStopSharingRow'),
                 icon: Icons.block,
                 iconColor: theme.colorScheme.error,
-                title: context.l10n.aiStopSharingRow(providerDisplayLabel(
-                    context.l10n,
-                    widget.settings.provider,
-                    widget.settings.serverBackend)),
+                title: joinCjkSpaces(context.l10n.aiStopSharingRow(
+                    providerDisplayLabel(
+                        context.l10n,
+                        widget.settings.provider,
+                        widget.settings.serverBackend))),
                 showChevron: false,
                 onTap: _stopSharing,
               ),

@@ -750,6 +750,87 @@ void main() {
       expect(delivered, ['n1']);
     });
 
+    // h4 r4scan-1: with no key, a quota pause or the rejected-key / region
+    // latch, the scan after each change read every photo taken since in
+    // full only for the pipeline to release it, and the released photo
+    // halted the cutoff: three photos, one change each, read 1 + 2 + 3
+    // times. Only the late-import pass had a gate.
+    test('while its gate is closed the live scan reads no photo at any '
+        'change; once it opens each one is read once, oldest first',
+        () async {
+      final library = FakePhotoLibrary();
+      var t = now;
+      var open = false;
+      final reads = <String>[];
+      final delivered = <String>[];
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2,
+          library: library,
+          clock: () => t,
+          liveScanShouldContinue: () => open)
+        ..attachSink((p, safe) async {
+          delivered.add(p.assetId);
+          return false; // what the pipeline answers a paused photo
+        });
+      await intake.start();
+      for (var i = 1; i <= 3; i++) {
+        t = t.add(const Duration(minutes: 30));
+        library.assets.add(FakeAsset('p$i', 'IMG_$i.jpg', t, bytesOf(i),
+            onRead: () => reads.add('p$i')));
+        library.changeListener!();
+        await pumpEventQueue();
+      }
+      expect(reads, isEmpty, reason: 'nothing is read while closed');
+      expect(delivered, isEmpty);
+      expect(library.queriedCutoffs.toSet(), {now},
+          reason: 'the cutoff waits for the photos it did not read');
+
+      // A key, or the pause lifted: the next change reads each one once.
+      open = true;
+      intake.attachSink((p, safe) async {
+        delivered.add(p.assetId);
+        return true;
+      });
+      library.changeListener!();
+      await pumpEventQueue();
+      expect(reads, ['p1', 'p2', 'p3']);
+      expect(delivered, ['p1', 'p2', 'p3']);
+      library.changeListener!();
+      await pumpEventQueue();
+      expect(reads, ['p1', 'p2', 'p3'], reason: 'nothing is read again');
+      expect(library.queriedCutoffs.last, t,
+          reason: 'the cutoff moved over them');
+    });
+
+    test('a live-scan gate that throws reads as open; the iCloud Backup '
+        'hold still applies with it', () async {
+      final library = FakePhotoLibrary();
+      var held = true;
+      final delivered = <String>[];
+      final intake = LibraryPhotoIntake(
+          lookbackDays: () => 2,
+          library: library,
+          clock: () => now,
+          liveScanShouldContinue: () => throw StateError('no settings yet'),
+          liveHeld: () => held)
+        ..attachSink((p, safe) async {
+          delivered.add(p.assetId);
+          return true;
+        });
+      await intake.start();
+      library.assets = [
+        FakeAsset('n1', 'IMG_20260717_120100.jpg',
+            now.add(const Duration(minutes: 1)), bytesOf(1)),
+      ];
+      library.changeListener!();
+      await pumpEventQueue();
+      expect(delivered, isEmpty, reason: 'held');
+      held = false;
+      library.changeListener!();
+      await pumpEventQueue();
+      expect(delivered, ['n1']);
+    });
+
     test('permission denied: silent no-op, no subscription', () async {
       final library = FakePhotoLibrary()..permissionGranted = false;
       final intake = LibraryPhotoIntake(

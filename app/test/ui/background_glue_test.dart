@@ -2076,10 +2076,11 @@ void main() {
       final background = await SharedPreferences.getInstance();
       await background.setString(
           backgroundWatermarkPrefsKey, t2.toIso8601String());
-      expect(await advanceBackgroundWatermark(app, t1, cap: t3), isNull);
+      expect(await advanceBackgroundWatermark(app, t1, cap: t3, now: t3),
+          isNull);
       expect(app.getString(backgroundWatermarkPrefsKey), t2.toIso8601String(),
           reason: 'still the later mark');
-      expect(await advanceBackgroundWatermark(app, t3, cap: t3), t3);
+      expect(await advanceBackgroundWatermark(app, t3, cap: t3, now: t3), t3);
       await background.reload();
       expect(background.getString(backgroundWatermarkPrefsKey),
           t3.toIso8601String(),
@@ -2087,7 +2088,7 @@ void main() {
     });
 
     test('never past the cap (the scan start)', () async {
-      expect(await advanceBackgroundWatermark(prefs, t3, cap: t2), t2);
+      expect(await advanceBackgroundWatermark(prefs, t3, cap: t2, now: t3), t2);
       expect(storedMark(), t2);
     });
 
@@ -2225,6 +2226,175 @@ void main() {
           loadPrefs: () async => throw StateError('no store'));
       expect(delivered, ['asset1', 'asset2']);
       expect(frontier, t2);
+    });
+  });
+
+  // Hunt r4prefs-1 (2026-12-13): every mark is a covered photo's date
+  // capped at its writer's scan start, so with a right clock none is ever
+  // later than now. Stamped while the clock read a month ahead (set by
+  // hand, or wrong after a reboot), the mark was believed once the clock
+  // was right again: the Android run listed only photos taken after it,
+  // which is none, and the forward-only checkpoints never moved it back.
+  group('a watermark stamped while the clock read ahead', () {
+    final now = DateTime.utc(2026, 12, 13, 18);
+    final ahead = now.add(const Duration(days: 30));
+    // Lunch, shot 10 minutes ago with the clock right again.
+    final lunch = now.subtract(const Duration(minutes: 10));
+    late SharedPreferences prefs;
+
+    Future<AppSettings> storeHolding(DateTime mark) async {
+      final settings = await settingsWith(key: 'k');
+      prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+          backgroundWatermarkPrefsKey, mark.toUtc().toIso8601String());
+      return settings;
+    }
+
+    DateTime? storedMark() =>
+        readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey))
+            ?.toUtc();
+
+    Future<EmittingIntake> backgroundRun(AppSettings settings,
+        {Duration? recentFirstWindow,
+        DateTime Function()? clock,
+        void Function()? photoOffered}) async {
+      final intake = EmittingIntake()
+        ..batch = [photo(1)]
+        ..safeFrontiers = [lunch]
+        ..frontier = lunch;
+      await headlessBackfillWith(
+        settings: settings,
+        prefs: prefs,
+        intake: intake,
+        pipeline: () async =>
+            PhotoPipeline(dao: FakeDao(), analyzer: FakeAnalyzer()),
+        showMealCard: (_, _, {payload}) async {},
+        clock: clock ?? () => now,
+        photoOffered: photoOffered,
+        recentFirstWindow: recentFirstWindow,
+      );
+      return intake;
+    }
+
+    test('the Android run lists its whole window and leaves the mark of the '
+        'photo it covered', () async {
+      final intake = await backgroundRun(await storeHolding(ahead));
+      expect(intake.sinceArgs.single, isNull,
+          reason: 'a scan from a month ahead lists none of today\'s photos');
+      expect(storedMark(), lunch,
+          reason: 'the covered photo\'s mark replaces the one ahead');
+    });
+
+    test('the iOS run: its recent pass is not told every photo before the '
+        'mark was checked', () async {
+      final intake = await backgroundRun(await storeHolding(ahead),
+          recentFirstWindow: iosRecentFirstWindow);
+      expect(intake.sinceArgs.single, isNull);
+      final recent = intake.recentFirstArgs.single!;
+      expect(recent.since, now.subtract(iosRecentFirstWindow));
+      expect(recent.checkedThrough, isNull);
+      expect(storedMark(), lunch);
+    });
+
+    test('a mark within the slack of the clock (an NTP nudge) is still used, '
+        'less the overlap', () async {
+      for (final nudged in [
+        now.add(const Duration(minutes: 1)),
+        now.add(watermarkClockSlack),
+      ]) {
+        final intake = await backgroundRun(await storeHolding(nudged),
+            recentFirstWindow: iosRecentFirstWindow);
+        expect(intake.sinceArgs.single?.toUtc(),
+            nudged.subtract(backgroundScanOverlap));
+        expect(intake.recentFirstArgs.single!.checkedThrough?.toUtc(), nudged);
+        expect(storedMark(), nudged,
+            reason: 'forward only: the photo 10 minutes ago moves nothing');
+      }
+      final past = now.add(watermarkClockSlack + const Duration(seconds: 1));
+      final intake = await backgroundRun(await storeHolding(past));
+      expect(intake.sinceArgs.single, isNull,
+          reason: 'one second past the slack is not believed');
+    });
+
+    test('advanceBackgroundWatermark and the app\'s catch-up replace it with '
+        'the covered photo\'s mark, never past the scan start', () async {
+      await storeHolding(ahead);
+      expect(
+          await advanceBackgroundWatermark(prefs, lunch, cap: now, now: now),
+          lunch);
+      expect(storedMark(), lunch);
+
+      await prefs.setString(
+          backgroundWatermarkPrefsKey, ahead.toUtc().toIso8601String());
+      final seenMidScan = <DateTime?>[];
+      // The second photo is dated 5 minutes after the catch-up's start.
+      final later = now.add(const Duration(minutes: 5));
+      final intake = EmittingIntake()
+        ..batch = [photo(1), photo(2)]
+        ..safeFrontiers = [lunch, later]
+        ..frontier = later;
+      intake.attachSink((_, _) async {
+        seenMidScan.add(storedMark());
+        return true;
+      });
+      await foregroundCatchUp(intake,
+          clock: () => now, loadPrefs: () async => prefs);
+      expect(seenMidScan, [ahead, lunch],
+          reason: 'photo 1\'s checkpoint replaced the mark ahead');
+      expect(storedMark(), now, reason: 'capped at the scan start');
+    });
+
+    // Compared with the clock, not with this scan's start: an Android run
+    // takes minutes, and the app's catch-up, started after it, may store
+    // its own start meanwhile. That mark is right and must stay.
+    test('a mark the other engine stored after this scan started is not moved '
+        'back', () async {
+      final otherStart = now.add(const Duration(minutes: 5));
+      final sixMinutesIn = now.add(const Duration(minutes: 6));
+      await storeHolding(otherStart);
+      expect(
+          await advanceBackgroundWatermark(prefs, lunch,
+              cap: now, now: sixMinutesIn),
+          isNull);
+      expect(storedMark(), otherStart);
+
+      // The same through the app's catch-up and the background run, each
+      // started at [now], the other engine writing while a photo is in.
+      await prefs.remove(backgroundWatermarkPrefsKey);
+      var t = now;
+      final intake = EmittingIntake()
+        ..batch = [photo(1)]
+        ..safeFrontiers = [lunch]
+        ..frontier = lunch;
+      intake.attachSink((_, _) async {
+        t = sixMinutesIn;
+        await prefs.setString(backgroundWatermarkPrefsKey,
+            otherStart.toUtc().toIso8601String());
+        return true;
+      });
+      await foregroundCatchUp(intake,
+          clock: () => t, loadPrefs: () async => prefs);
+      expect(storedMark(), otherStart, reason: 'the app\'s catch-up');
+
+      final settings = await storeHolding(lunch);
+      t = now;
+      await backgroundRun(settings, clock: () => t, photoOffered: () {
+        t = sixMinutesIn;
+        unawaited(prefs.setString(backgroundWatermarkPrefsKey,
+            otherStart.toUtc().toIso8601String()));
+      });
+      expect(storedMark(), otherStart, reason: 'the background run');
+    });
+
+    test('Today\'s "Checking photos" row does not count the photos before it '
+        'as checked', () async {
+      await storeHolding(ahead);
+      expect(cachedBackgroundWatermark(prefs, clock: () => now), isNull);
+      final nudged = now.add(watermarkClockSlack);
+      await prefs.setString(
+          backgroundWatermarkPrefsKey, nudged.toUtc().toIso8601String());
+      expect(
+          cachedBackgroundWatermark(prefs, clock: () => now)?.toUtc(), nudged);
     });
   });
 
@@ -3009,6 +3179,102 @@ void main() {
       );
       expect(cards, isEmpty);
       expect(settings.isAnalysisBlocked, isFalse);
+    });
+
+    // h4 r4scan-3: a pause the open app armed while the run went on (the
+    // overlap is expected on Android) was said there, in its snackbar; the
+    // run's card said it again, and its record read 'paused' for a run
+    // that had handled every photo before the pause. Review of r4scan-3:
+    // an Android app engine in the background analyzes too, and its
+    // snackbar waits for the user's return (and dies with the process):
+    // a pause it arms there still gets the run's card.
+    group('a pause the open app armed during the run', () {
+      const network = AnalysisOutcome(
+          error: 'Error contacting the provider (network or service issue).',
+          retryable: true,
+          wall: Duration.zero);
+
+      Future<
+          ({
+            List<(String, String)> cards,
+            String? stop,
+            int calls,
+            String title
+          })> runWith(List<IntakePhoto> batch, {required bool onScreen}) async {
+        final settings = await settingsWith(key: 'k');
+        final store = await SharedPreferences.getInstance();
+        // The open app's engine: its own AppSettings over the same store,
+        // and its own latch, as di.dart builds it.
+        final app = await AppSettings.load(
+            prefs: store,
+            keyStore: MemoryKeyStore()..data['gemini_api_key'] = 'k');
+        final appLatch = autoScanLatchFor(app, onScreen: () => onScreen);
+        final cards = <(String, String)>[];
+        var calls = 0;
+        final analyzer = FakeAnalyzer()
+          ..nextPhotoOutcome = network
+          // Meanwhile the app's own scan got 'key rejected', armed the
+          // pause and gave its notice (PhotoPipeline._settleFailedAnalysis).
+          ..onAnalyze = () async {
+            calls++;
+            await appLatch.block(
+                AnalysisErrorKind.rejectedKey, appLatch.revision());
+            await appLatch.said!();
+          };
+        final recorder = BackgroundRunRecorder(store, platform: 'android');
+        await recorder.begin();
+        await headlessBackfillWith(
+          settings: settings,
+          prefs: store,
+          intake: EmittingIntake()..batch = batch,
+          pipeline: () async => PhotoPipeline(
+              dao: FakeDao(),
+              analyzer: analyzer,
+              latch: autoScanLatchFor(settings, rereadProfile: true)),
+          showMealCard: (t, b, {payload}) async => cards.add((t, b)),
+          recorder: recorder,
+          clock: () => DateTime(2026, 7, 24, 5, 0),
+        );
+        expect(app.analysisBlockedKind, 'rejectedKey');
+        expect(settings.analysisBlockedKind, 'rejectedKey',
+            reason: 'the run reads it from disk at its end');
+        return (
+          cards: cards,
+          stop: recorder.current?.stopReason,
+          calls: calls,
+          title: localizationsFor(settings.appLanguage).autoScanPausedTitle
+        );
+      }
+
+      test('said on screen: no card, and a run that handled every photo is '
+          'recorded done', () async {
+        final r = await runWith([photo(1)], onScreen: true);
+        expect(r.cards, isEmpty, reason: 'the app said it on screen');
+        expect(r.stop, BackgroundStop.done);
+      });
+
+      test('said on screen: no card either when it held back a photo of the '
+          'run, which is then recorded paused', () async {
+        final r = await runWith([photo(1), photo(2)], onScreen: true);
+        expect(r.calls, 1, reason: 'photo 2 was let go for the pause');
+        expect(r.cards, isEmpty);
+        expect(r.stop, BackgroundStop.paused);
+      });
+
+      test('armed with the app in the background: the run posts the one '
+          'card, and records it was paused', () async {
+        for (final batch in [
+          [photo(1)],
+          [photo(1), photo(2)],
+        ]) {
+          SharedPreferences.setMockInitialValues({});
+          final r = await runWith(batch, onScreen: false);
+          expect(r.cards, hasLength(1),
+              reason: 'its snackbar waits for the return (${batch.length})');
+          expect(r.cards.single.$1, r.title);
+          expect(r.stop, BackgroundStop.paused);
+        }
+      });
     });
 
     test('does nothing while a blocked region latched the scan', () async {

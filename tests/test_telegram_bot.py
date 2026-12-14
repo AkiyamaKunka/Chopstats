@@ -547,6 +547,81 @@ def test_today_summary_flags_calories_above_typical(mock_db, monkeypatch):
     assert "headroom" not in summary
 
 
+def _seed_macro_meal(chat_id, date_str, cal, p, c, f, image_hash):
+    database.save_meal(
+        chat_id, date_str, "12:00 PM", datetime.now().isoformat(), "test", image_hash, "file",
+        {"is_food": True, "meal_description": "Meal", "total_calories": cal,
+         "total_protein_g": p, "total_carbs_g": c, "total_fat_g": f},
+    )
+
+
+def test_today_summary_totals_and_typical_gap_carry_no_float_noise(mock_db, monkeypatch):
+    """Summed one-decimal values printed the binary noise of the sum:
+    'Carbs: 0.30000000000000004g' and '~120.29999999999995 kcal above
+    typical' (h1213 review of r4math-1/2). A sum or difference drops only
+    the noise; its own decimals stay as stored (12.25)."""
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_macro_meal(12345, today.isoformat(), 300.1, 23.7, 0.1, 12.25, "h-t1")
+    _seed_macro_meal(12345, today.isoformat(), 200.2, 69.4, 0.2, 0, "h-t2")
+    _seed_macro_meal(12345, today.isoformat(), 100, 14.9, 0, 0, "h-t3")
+    _seed_food_meal(12345, (today - timedelta(days=1)).isoformat(), 480, "h-d1")
+    _seed_food_meal(12345, (today - timedelta(days=2)).isoformat(), 480, "h-d2")
+
+    summary = telegram_bot.format_today_summary(12345)
+
+    assert "🔥 <b>600.3 kcal</b>" in summary
+    assert "🥩 Protein: 108.0g" in summary
+    assert "🍞 Carbs: 0.3g" in summary
+    assert "🧈 Fat: 12.25g" in summary
+    assert "📊 Typical day: ~480 kcal" in summary
+    assert "📈 ~120.3 kcal above typical" in summary
+
+
+def test_today_summary_headroom_carries_no_float_noise(mock_db, monkeypatch):
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_food_meal(12345, today.isoformat(), 360.3, "h-t1")
+    _seed_food_meal(12345, (today - timedelta(days=1)).isoformat(), 480, "h-d1")
+    _seed_food_meal(12345, (today - timedelta(days=2)).isoformat(), 480, "h-d2")
+
+    summary = telegram_bot.format_today_summary(12345)
+
+    # 480 - 360.3 is 119.69999999999999 in binary.
+    assert "⏳ ~119.7 kcal headroom vs typical" in summary
+
+
+def test_history_and_meals_list_day_totals_carry_no_float_noise(mock_db, monkeypatch):
+    """A day's summed kcal printed its binary noise: 612.4 + 300.2 read
+    '~912.5999999999999 kcal' in /history and in the /meals total (h1213
+    review of r4math-1/2)."""
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_food_meal(12345, today.isoformat(), 612.4, "h-t1")
+    _seed_food_meal(12345, today.isoformat(), 300.2, "h-t2")
+    _seed_food_meal(12345, (today - timedelta(days=1)).isoformat(), 12.25, "h-d1")
+
+    history = telegram_bot.format_history(12345)
+    assert "• Today: <b>~912.6 kcal</b>" in history
+    assert ": <b>~12.25 kcal</b>" in history
+    assert "🔥 <b>Total: ~912.6 kcal</b> (2 meals)" in telegram_bot.format_meals_list(12345)
+
+
+def test_running_daily_totals_carry_no_float_noise(mock_db, monkeypatch):
+    """The totals block under every logged meal printed a sum's binary
+    noise: 'C: 0.30000000000000004g' (h1213 review of r4math-1/2)."""
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_macro_meal(12345, today.isoformat(), 612.4, 23.7, 0.1, 12.25, "h-t1")
+    _seed_macro_meal(12345, today.isoformat(), 300.2, 69.4, 0.2, 0, "h-t2")
+    _seed_macro_meal(12345, today.isoformat(), 0, 14.9, 0, 0, "h-t3")
+
+    block = telegram_bot.format_daily_totals(12345)
+
+    assert "🔥 912.6 kcal" in block
+    assert "🥩 P: 108.0g | 🍞 C: 0.3g | 🧈 F: 12.25g" in block
+
+
 def test_today_summary_hides_typical_day_with_sparse_history(mock_db, monkeypatch):
     """Fewer than 2 prior days with data suppresses the typical-day block."""
     monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
@@ -624,6 +699,35 @@ def test_b7_nl_delete_requires_confirmation_then_deletes(mock_db, monkeypatch, t
     assert len(remaining) == 1
     assert remaining[0]["analysis"]["meal_description"] == expected_remaining
     assert 12345 not in telegram_bot._pending_nl_deletes
+
+
+def test_nl_delete_label_prints_whole_float_total_bare(mock_db, monkeypatch, tmp_path):
+    """A model's total answered as a whole float ("total_calories": 550.0)
+    printed '~550.0 kcal' in the staging label, beside a correction line
+    that says 550 (h1213 review of r4math-2). Mirrors the app's
+    'a whole double total reads bare in the label (550, not 550.0)'."""
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", tmp_path / "health.json")
+    monkeypatch.setattr(telegram_bot, "ALLOWED_CHAT_ID", 12345)
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    telegram_bot._pending_nl_deletes.clear()
+
+    today = database.user_local_now().date().isoformat()
+    now_iso = datetime.now().isoformat()
+    for i, (desc, cal) in enumerate((("Porridge", 150), ("Noodles", 550.0), ("Rice", 612.4))):
+        database.save_meal(12345, today, f"12:0{i}", now_iso, "test", f"hash{i}", f"file{i}",
+                           {"is_food": True, "meal_description": desc, "total_calories": cal})
+
+    bot = FakeBot()
+    telegram_bot.handle_text_message(_delete_intent_client([0, 1, 2]), bot, 12345, "delete all three")
+
+    labels = telegram_bot._pending_nl_deletes[12345]["labels"]
+    assert sorted(labels) == [
+        f"Noodles ({today} 12:01, ~550 kcal)",
+        f"Porridge ({today} 12:00, ~150 kcal)",
+        f"Rice ({today} 12:02, ~612.4 kcal)",
+    ]
+    assert "550.0" not in bot.sent[-1]["text"]
 
 
 def test_nl_delete_cancel_keeps_meals(mock_db, monkeypatch, tmp_path):
@@ -1700,6 +1804,41 @@ def test_nl_correction_without_description_keeps_the_stored_name(mock_db, monkey
     reply = bot.sent[-1]["text"]
     assert "<b>白粥</b> → <b>白粥</b>" in reply
     assert "→ <b></b>" not in reply
+
+
+@pytest.mark.parametrize("old,new,line", [
+    (612.4, 580, "🔥 612.4 kcal → 580 kcal (-32.4)"),
+    (452.5, 380.1, "🔥 452.5 kcal → 380.1 kcal (-72.4)"),
+    (100.25, 100, "🔥 100.2 kcal → 100 kcal (-0.2)"),
+    (100, 100.25, "🔥 100 kcal → 100.2 kcal (+0.2)"),
+    (33.3, 66.6, "🔥 33.3 kcal → 66.6 kcal (+33.3)"),
+    (550.0, 300.0, "🔥 550 kcal → 300 kcal (-250)"),
+    (100.04, 100, "🔥 100 kcal → 100 kcal (0)"),
+    (550, 780, "🔥 550 kcal → 780 kcal (+230)"),
+    # The old and new totals read like the change (h1213 review of
+    # r4math-2): a whole double total bare, a summed total without noise.
+    (612.4000000000001, 580.0, "🔥 612.4 kcal → 580 kcal (-32.4)"),
+    (23.7 + 69.4 + 14.9, 100, "🔥 108 kcal → 100 kcal (-8)"),
+    (-100.25, 0, "🔥 -100.2 kcal → 0 kcal (+100.2)"),
+])
+def test_nl_correction_kcal_change_reads_to_a_tenth(mock_db, monkeypatch, old, new, line):
+    """A total with a decimal made the change a raw float difference:
+    '580 kcal (-32.39999999999998)' (h1213 r4math-2). It is rounded to 0.1
+    kcal, a whole change bare, as the app's executor says it."""
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    today = database.user_local_now().date().isoformat()
+    database.save_meal(CHAT, today, "12:00", datetime.now().isoformat(), "t", "hz", "f",
+                       {"is_food": True, "meal_description": "面条", "total_calories": old})
+    bot = FakeBot()
+    telegram_bot.handle_text_message(_intent_client({
+        "intent": "correction", "meal_index": 0,
+        "analysis": {"is_food": True, "meal_description": "牛肉面", "total_calories": new},
+    }), bot, CHAT, "那碗面其实是牛肉面")
+    reply = bot.sent[-1]["text"]
+    assert line in reply
+    assert "999999" not in reply and "000000" not in reply
 
 
 # ── Quota-pause resilience: all nine fitness commands are pure DB ──

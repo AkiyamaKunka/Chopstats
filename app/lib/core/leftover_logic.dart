@@ -170,6 +170,39 @@ double? _rowNumber(dynamic v) {
   return n?.toDouble();
 }
 
+/// [exact] as whole numbers that add up to [total] (by default the sum of
+/// [exact], rounded; a caller's total is within a half of that sum): each
+/// rounded down, then one more to those with the largest remainders, the
+/// earlier one first when equal, as Edit meal's linked numbers share a
+/// typed total (ui/meal_link_logic.dart). Binary noise is read a hair
+/// wide: 16.999999999999996 is 17, and remainders that agree to a
+/// millionth are equal.
+List<int> _largestRemainder(List<double> exact, {int? total}) {
+  const hair = 1e-9;
+  final floors = [for (final x in exact) (x + hair).floor()];
+  var extra = (total ?? exact.fold<double>(0, (a, x) => a + x).round()) -
+      floors.fold<int>(0, (a, f) => a + f);
+  final remainders = [
+    for (var i = 0; i < exact.length; i++)
+      ((exact[i] - floors[i]) * 1e6).round()
+  ];
+  final order = [for (var i = 0; i < exact.length; i++) i]..sort((a, b) {
+      final byRemainder = remainders[b].compareTo(remainders[a]);
+      return byRemainder != 0 ? byRemainder : a.compareTo(b);
+    });
+  final out = List<int>.of(floors);
+  for (final i in order) {
+    if (extra <= 0) break;
+    out[i]++;
+    extra--;
+  }
+  return out;
+}
+
+/// Whether two amounts are the same up to binary noise (rows of 3.3 g add
+/// up to 9.899999999999999 g, not 9.9).
+bool _sameAmount(double a, double b) => (a - b).abs() <= 1e-6;
+
 /// The fraction of [item] the editor should show as eaten when it loads a
 /// meal: `1 - leftover_left_fraction` for a row of a leftover block 1.5.0
 /// wrote (its macros are the whole plate's), else null (nothing to scale).
@@ -274,6 +307,15 @@ LeftoverResult? applyLeftover(
   final macroBase = {for (final k in _itemMacroKeys) k: 0.0};
   final macroEaten = {for (final k in _itemMacroKeys) k: 0.0};
   final macroOnEveryRow = {for (final k in _itemMacroKeys) k: true};
+  // Each row's exact eaten calories, and per macro the exact eaten grams
+  // of the rows that carry it (by row index): written after the loop, so
+  // the rows add up to the meal's new total (h1213 r4math-3).
+  final eatenKcal = <double>[];
+  final eatenGrams = {for (final k in _itemMacroKeys) k: <int, double>{}};
+  // Whether no row is below 0 (model output is stored raw): only then do
+  // the rows' sums stay within the meal as it was.
+  var rowsNonNegative = true;
+  final macroNonNegative = {for (final k in _itemMacroKeys) k: true};
   for (final it in baseItems) {
     final name = '${it['name'] ?? '?'}';
     // Read as the row's macros below are (and as Edit meal reads it): model
@@ -285,9 +327,12 @@ LeftoverResult? applyLeftover(
     final eaten = cal * (1 - left);
     baseSum += cal;
     eatenSum += eaten;
+    eatenKcal.add(eaten);
+    if (cal < 0) rowsNonNegative = false;
     final row = <String, dynamic>{
       ...it,
-      'estimated_calories': eaten.round(),
+      // The row's share of the new total, set below.
+      'estimated_calories': 0,
       'leftover_left_fraction': double.parse(left.toStringAsFixed(2)),
     };
     // The row's protein / carbs / fat are the eaten part too. Left whole,
@@ -303,7 +348,8 @@ LeftoverResult? applyLeftover(
       final scaled = v * (1 - left);
       macroBase[k] = macroBase[k]! + v;
       macroEaten[k] = macroEaten[k]! + scaled;
-      row[k] = double.parse(scaled.toStringAsFixed(1));
+      if (v < 0) macroNonNegative[k] = false;
+      eatenGrams[k]![adjustedItems.length] = scaled;
     }
     adjustedItems.add(row);
   }
@@ -338,6 +384,38 @@ LeftoverResult? applyLeftover(
   final macros = {
     for (final key in _totalToItemMacro.keys) key: scaledMacro(key),
   };
+
+  // The rows share by largest remainder, kcal whole and grams to 0.1 g, as
+  // Edit meal's linked numbers share a typed total (spec: Linked numbers
+  // in Edit meal). A meal whose total was its rows' sum keeps it so: its
+  // rows share the new total exactly. Each row rounded on its own made
+  // 33/33/34 kcal with half left 17/17/17 under a 50 kcal total, and the
+  // first row edit in Edit meal then moved the meal by the hidden
+  // difference (h1213 r4math-3). Rows under a total stored apart from
+  // them share their own rounded sum.
+  final kcalShares = _largestRemainder(eatenKcal,
+      total: baseItems.isNotEmpty &&
+              rowsNonNegative &&
+              _sameAmount(baseTotal, baseSum)
+          ? newTotal
+          : null);
+  for (var i = 0; i < adjustedItems.length; i++) {
+    adjustedItems[i]['estimated_calories'] = kcalShares[i];
+  }
+  for (final MapEntry(key: totalKey, value: itemKey)
+      in _totalToItemMacro.entries) {
+    final rows = eatenGrams[itemKey]!;
+    final madeTotal = baseItems.isNotEmpty &&
+        macroOnEveryRow[itemKey]! &&
+        macroNonNegative[itemKey]! &&
+        _sameAmount(safeNumber(base[totalKey]).toDouble(), macroBase[itemKey]!);
+    final tenths = _largestRemainder([for (final g in rows.values) g * 10],
+        total: madeTotal ? (macros[totalKey]! * 10).round() : null);
+    var j = 0;
+    for (final i in rows.keys) {
+      adjustedItems[i][itemKey] = tenths[j++] / 10;
+    }
+  }
   final adjusted = <String, dynamic>{
     ...current,
     'total_calories': newTotal,

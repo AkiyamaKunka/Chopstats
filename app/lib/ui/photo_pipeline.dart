@@ -397,7 +397,8 @@ class AutoScanLatch {
       required this.revision,
       required this.block,
       required this.clear,
-      this.refresh});
+      this.refresh,
+      this.said});
 
   /// Re-read the latch from disk before an automatic photo is checked: the
   /// other engine (the background run is another isolate with its own
@@ -421,6 +422,12 @@ class AutoScanLatch {
 
   /// Lift the latch (an analysis succeeded).
   final Future<void> Function() clear;
+
+  /// The pipeline has just given its notice of the pause that now holds:
+  /// recorded when the user could see it (the open app on screen), so the
+  /// background run's card does not say that pause again (h4 r4scan-3).
+  /// Null (the background run's own latch, tests): nothing is recorded.
+  final Future<void> Function()? said;
 }
 
 /// The AI consent (App Store 5.1.2(i)) as the pipeline reads it AT THE
@@ -624,6 +631,19 @@ class PhotoPipeline {
   /// Set by [abandon]: nothing more is uploaded, settled or saved.
   bool _abandoned = false;
 
+  /// Whether this pipeline's own arm began an automatic-scan pause since
+  /// it was built (the latch held no pause of that kind before it): the
+  /// background run then records it was paused, like [heldByPause]
+  /// (ui/background_glue.dart headlessBackfillWith, h4 r4scan-3).
+  bool get armedPause => _armedPause;
+  bool _armedPause = false;
+
+  /// Whether the latch held back an automatic photo of this pipeline
+  /// (released before it was hashed) since it was built: the background
+  /// run then records it was paused, whichever engine armed the pause.
+  bool get heldByPause => _heldByPause;
+  bool _heldByPause = false;
+
   // FIFO tail: bound-stream photos process ONE at a time. A backfill batch
   // fired concurrently self-inflicts Gemini RPM 429s (free tier) and piles
   // write contention onto the ledger; the server processed sequentially too.
@@ -727,7 +747,10 @@ class PhotoPipeline {
 
   /// When the automatic scan last told the user their key was rejected or
   /// their region blocked: a backlog of 40 photos against a revoked key is
-  /// ONE problem, not 40 stacked snackbars.
+  /// ONE problem, not 40 stacked snackbars. Said once per pause the latch
+  /// arms (a key re-entered and rejected again within the interval is a
+  /// new pause, h4 r4scan-2), and once per [rejectedKeyNoticeInterval]
+  /// where no latch holds the kind (tests, a refused arm).
   DateTime? _lastRejectedKeyNotice;
   static const rejectedKeyNoticeInterval = Duration(minutes: 10);
 
@@ -1325,6 +1348,7 @@ class PhotoPipeline {
       }
       final latched = gate?.blockedKind();
       if (latched != null) {
+        _heldByPause = true;
         return PhotoOutcome(PhotoOutcomeKind.failed, _latchedMessage,
             retryable: true, errorKind: latched, detail: _latchedMessage);
       }
@@ -1648,16 +1672,29 @@ class PhotoPipeline {
   }
 
   /// Arms the latch for [kind] with the credentials [revision] read before
-  /// the analysis; whether it now holds [kind]. Never throws: no latch
-  /// (tests, the add flow's own instance) or a refused arm is false.
-  Future<bool> _armLatch(AnalysisErrorKind kind, int? revision) async {
+  /// the analysis: whether it now [holds] [kind], and whether this arm
+  /// began that pause ([began]: the latch held no [kind] before it; a
+  /// pause of another kind, or none, did). Never throws: no latch (tests,
+  /// the add flow's own instance) or a refused arm holds nothing.
+  Future<({bool holds, bool began})> _armLatch(
+      AnalysisErrorKind kind, int? revision) async {
+    const nothing = (holds: false, began: false);
     final gate = latch;
-    if (gate == null || revision == null) return false;
+    if (gate == null || revision == null) return nothing;
+    AnalysisErrorKind? before;
+    try {
+      before = gate.blockedKind();
+    } catch (_) {
+      // Unknown: an arm that holds is taken for a new pause.
+    }
     try {
       await gate.block(kind, revision);
-      return gate.blockedKind() == kind;
+      final holds = gate.blockedKind() == kind;
+      final began = holds && before != kind;
+      if (began) _armedPause = true;
+      return (holds: holds, began: began);
     } catch (_) {
-      return false;
+      return nothing;
     }
   }
 
@@ -1681,11 +1718,12 @@ class PhotoPipeline {
     // catch-up; a latch that cannot hold the kind leaves the photo the
     // permanent verdict below, the one it always got.
     final latchFirst = errorKind == AnalysisErrorKind.profileTooLong;
-    final held =
-        latchFirst && !photo.deliberate && await _armLatch(errorKind, revision);
+    final firstArm = latchFirst && !photo.deliberate
+        ? await _armLatch(errorKind, revision)
+        : null;
     if (!photo.deliberate &&
         _refusesEveryPhoto(errorKind) &&
-        (!latchFirst || held)) {
+        (!latchFirst || firstArm!.holds)) {
       // A rejected key (or a region the provider does not serve) is
       // the USER's state, like a missing key: every photo of the
       // automatic scan would fail the same way. Burning each to
@@ -1693,23 +1731,37 @@ class PhotoPipeline {
       // reclaims) and stacked one snackbar per photo. Release instead —
       // fixing the key / VPN brings them all back — arm the latch so
       // the rest of this scan and later scans stop uploading, and say
-      // it once per [rejectedKeyNoticeInterval], since a retryable
-      // failure is otherwise never announced. The analyzer still calls
-      // the key non-retryable (probeKey/diagnostics read that);
-      // deliberate adds keep their own verdict below.
+      // so for each pause this arms (a new key rejected too, or another
+      // kind), else once per [rejectedKeyNoticeInterval], since a
+      // retryable failure is otherwise never announced. The analyzer
+      // still calls the key non-retryable (probeKey/diagnostics read
+      // that); deliberate adds keep their own verdict below.
       await dao.releasePhotoHash(hash, ownerStamp: stamp);
       final released = PhotoOutcome(PhotoOutcomeKind.failed, why,
           retryable: true, errorKind: errorKind, detail: why);
-      if (!latchFirst) await _armLatch(errorKind, revision);
+      final arm = firstArm ?? await _armLatch(errorKind, revision);
       final now = _clock();
       final last = _lastRejectedKeyNotice;
-      if (last == null ||
+      if (arm.began ||
+          last == null ||
           now.isBefore(last) ||
           now.difference(last) >= rejectedKeyNoticeInterval) {
         _lastRejectedKeyNotice = now;
+        var given = false;
         try {
-          notify?.call(released);
+          final sink = notify;
+          if (sink != null) {
+            sink(released);
+            given = true;
+          }
         } catch (_) {}
+        // Said where the user may see it: the background run leaves that
+        // pause to this notice ([AutoScanLatch.said]).
+        if (given && arm.holds) {
+          try {
+            await latch?.said?.call();
+          } catch (_) {}
+        }
       }
       return released;
     }
@@ -1958,14 +2010,26 @@ class PhotoPipeline {
     final outcome = verdict.outcome;
     if (retried) {
       // Lost twice: report what is there, never a third try.
-      return switch (status) {
-        IngestionStatus.skipped => _notFood,
-        IngestionStatus.failed => PhotoOutcome(
-            PhotoOutcomeKind.failed, outcome.error ?? 'Analysis failed.',
-            errorKind: classifyAnalysisError(outcome.error),
-            detail: outcome.error ?? 'Analysis failed.'),
-        _ => _inFlight,
-      };
+      if (status != IngestionStatus.failed) {
+        return status == IngestionStatus.skipped ? _notFood : _inFlight;
+      }
+      // A verdict with no error carried an analysis: it is the row another
+      // run burned that failed, not this run's analysis. Said as the fixed
+      // sentence of a photo this phone could not save (intakeFailedReason),
+      // never the bare English 'Analysis failed.' in either language.
+      final failed = PhotoOutcome(
+          PhotoOutcomeKind.failed, outcome.error ?? 'Analysis failed.',
+          errorKind: classifyAnalysisError(outcome.error),
+          detail: outcome.error ?? 'Analysis failed.',
+          reason: outcome.error == null ? intakeFailedReason : null);
+      // A permanent failure, which process() announces itself like every
+      // other (unannouncedOutcome leaves those to it): unsaid, a share, or
+      // a pick whose add flow was closed meanwhile, was never told.
+      // Neither settle got as far as its own notice, so it is said once.
+      try {
+        notify?.call(failed);
+      } catch (_) {}
+      return failed;
     }
     if (outcome.analysis == null && outcome.retryable) {
       // A transient failure settles as a release: nothing to re-write, and
