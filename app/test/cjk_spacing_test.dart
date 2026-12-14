@@ -115,4 +115,25 @@ void main() {
       expect(billing('gemini', ''), startsWith('监控相册已暂停：Gemini 账户的余额'));
     });
   });
+
+  // Edit meal note, the food lines: the zh template has no space of its
+  // own before {name}, so a Han food name reads as one phrase and the
+  // food's own text (a space in it included) is never touched.
+  group('mealNoteItemAdded / mealNoteItemRemoved (zh)', () {
+    final zh = AppLocalizationsZh();
+    final en = AppLocalizationsEn();
+
+    test('a Han food name follows 新增 / 去掉 with no space', () {
+      expect(zh.mealNoteItemAdded('红烧肉', '350'), '新增红烧肉，350 千卡');
+      expect(zh.mealNoteItemRemoved('红烧肉', '350'), '去掉红烧肉，350 千卡');
+    });
+
+    test('a Latin food name does too; en keeps its space', () {
+      expect(zh.mealNoteItemAdded('Pizza', '1,250'), '新增Pizza，1,250 千卡');
+      expect(zh.mealNoteItemRemoved('Pizza', '1,250'), '去掉Pizza，1,250 千卡');
+      expect(en.mealNoteItemAdded('Pizza', '1,250'), 'Added Pizza, 1,250 kcal');
+      expect(en.mealNoteItemRemoved('Pizza', '1,250'),
+          'Removed Pizza, 1,250 kcal');
+    });
+  });
 }

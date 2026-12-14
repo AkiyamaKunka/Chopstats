@@ -72,12 +72,12 @@ const _downstream = {
   'aiConsentServerRecipientNoHost',
 };
 
-/// Known and NOT wrapped: {name} is a food name the user typed, and
-/// joinCjkSpaces would also drop a space inside it ('红烧 牛肉'). Handoff
-/// (h6-zh lane, 2026-12-13): these need a join that touches only the
-/// template's own space ('新增 {name}，'), e.g. a zh template without it.
-/// outcomeSavedSummary ('{name} —— 约') is not flagged: its space sits
-/// beside a dash, which joinCjkSpaces keeps anyway.
+/// Known and NOT wrapped. {name} is a food name the user typed, and
+/// joinCjkSpaces would also drop a space inside it ('红烧 牛肉'), so the
+/// Edit meal note lines are never wrapped: their zh templates carry no
+/// space of their own ('新增{name}，', '去掉{name}，'), so the guard does not
+/// flag them. outcomeSavedSummary ('{name} —— 约') is not flagged either:
+/// its space sits beside a dash, which joinCjkSpaces keeps anyway.
 ///
 /// {brand} is the chain's zh name (assistBrandLabel: 麦当劳), so these show
 /// '已采用 麦当劳 公布的数值' and '麦当劳 公布为 590 千卡'. The spaced form is
@@ -86,8 +86,6 @@ const _downstream = {
 /// assist_view.dart chipText and assistAppliedSnackbar, move these three
 /// to _wrapped and update the zh expectations that pin the spaced text.
 const _knownUnwrapped = {
-  'mealNoteItemAdded',
-  'mealNoteItemRemoved',
   'assistAppliedSnack',
   'assistChipApplied',
   'assistChipSuggested',

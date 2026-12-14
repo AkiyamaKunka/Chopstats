@@ -3775,12 +3775,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String mealNoteItemAdded(String name, String kcal) {
-    return '新增 $name，$kcal 千卡';
+    return '新增$name，$kcal 千卡';
   }
 
   @override
   String mealNoteItemRemoved(String name, String kcal) {
-    return '去掉 $name，$kcal 千卡';
+    return '去掉$name，$kcal 千卡';
   }
 
   @override
