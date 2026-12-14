@@ -337,8 +337,8 @@ class AssistSourceCard extends StatelessWidget {
                   child: ExcludeSemantics(
                     // On its own line, so no sentence exempts it: the
                     // platform's minimum tap height (44 pt iOS, 48 dp
-                    // Android; it was 28), the text centred in it at its
-                    // start, as it was.
+                    // Android; it was 28). The text stays where it was,
+                    // at the top start; the extra height goes below it.
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
                         minHeight: switch (theme.platform) {
@@ -349,7 +349,7 @@ class AssistSourceCard extends StatelessWidget {
                         },
                       ),
                       child: Align(
-                        alignment: AlignmentDirectional.centerStart,
+                        alignment: AlignmentDirectional.topStart,
                         widthFactor: 1,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),

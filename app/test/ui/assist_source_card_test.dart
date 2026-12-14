@@ -597,10 +597,12 @@ void main() {
           matching: find.text('Source: mcdonalds.com'),
         );
         final textBox = tester.getRect(text);
-        // One line of text, starting at the link's start, centred in it.
+        // One line of text where it was: at the link's start, 4 pt below
+        // the link's top (the padding it always had). The extra height
+        // goes below the text, so the text does not move.
         expect(textBox.height, 20, reason: '$platform');
         expect(textBox.left, box.left, reason: '$platform');
-        expect(textBox.center.dy, box.center.dy, reason: '$platform');
+        expect(textBox.top, box.top + 4, reason: '$platform');
         final style = tester.widget<Text>(text).style!;
         expect(style.decoration, TextDecoration.underline);
         // A tap anywhere in the hit area opens the source, even at its
