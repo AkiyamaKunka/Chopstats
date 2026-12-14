@@ -512,6 +512,26 @@ void main() {
     final share = tester.getSize(find.byKey(const Key('shareDayButton')));
     expect(share.width, greaterThanOrEqualTo(48));
     expect(share.height, height, reason: 'the nav bar button');
+
+    // Small bars (day detail, meal editor, leftover, coverage, ...) take
+    // their height from the theme's AppBar toolbarHeight.
+    await pump(Scaffold(
+      appBar: AppBar(
+        title: const Text('Small bar'),
+        actions: [
+          IconButton(
+            key: const Key('smallBarAction'),
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () {},
+          ),
+        ],
+      ),
+    ));
+    expect(tester.getSize(find.byType(NavigationToolbar)).height, height,
+        reason: 'a small bar');
+    final action = tester.getSize(find.byKey(const Key('smallBarAction')));
+    expect(action.height, height, reason: 'a small bar action');
+    expect(action.width, greaterThanOrEqualTo(48));
     handle.dispose();
   }, variant: platforms);
 }
