@@ -5,6 +5,12 @@
 // 4000-pt-tall view: the guidelines judge only what is on screen, so every
 // row is. 2026-12-13 (H5-A11Y): every target was named; only the Android
 // size failed, on the GroupedRow screens (see expectGuidelines).
+// The two size guidelines skip a target flagged as a link (WCAG exempts a
+// link inside a sentence) and one touching the edge of the view or of a
+// scrollable (it might be half scrolled off): a nav-bar action or a link
+// on its own line is never judged by them, so expectTapSize measures it.
+// Two such targets miss and are handed off with GroupedRow: the 44-pt nav
+// bar's share-day button (Android) and the restaurant source link (both).
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -101,6 +107,33 @@ void main() {
     }
   }
 
+  /// Measures a target the size guidelines skip (see the header): at
+  /// least 48 wide, and at least 44 (iOS) and 48 (Android) tall. A KNOWN
+  /// SHORTFALL, handed off on 2026-12-13 (H5-A11Y), is pinned instead:
+  /// with [androidShort] the height stays under 48, with [iosShort] under
+  /// 44 as well. A fix makes the pin fail; then drop the flag.
+  void expectTapSize(
+    WidgetTester tester,
+    Key key, {
+    bool androidShort = false,
+    bool iosShort = false,
+  }) {
+    final size = tester.getSize(find.byKey(key));
+    expect(size.width, greaterThanOrEqualTo(48), reason: '$key width');
+    expect(
+      size.height,
+      iosShort ? lessThan(44) : greaterThanOrEqualTo(44),
+      reason: iosShort ? '$key: known iOS shortfall, handed off' : '$key',
+    );
+    expect(
+      size.height,
+      androidShort || iosShort ? lessThan(48) : greaterThanOrEqualTo(48),
+      reason: androidShort || iosShort
+          ? '$key: known Android shortfall, handed off'
+          : '$key',
+    );
+  }
+
   FakeDao mealsDao() => FakeDao()
     ..seed(dayMeal(1, 0, 640))
     ..seed(dayMeal(2, 0, 380))
@@ -126,6 +159,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('addMealFab')), findsOneWidget);
       await expectGuidelines(tester);
+      // 48x44 in the 44-pt nav bar (AppSpace.toolbarHeight).
+      expectTapSize(tester, const Key('shareDayButton'), androidShort: true);
       handle.dispose();
     });
 
@@ -138,6 +173,7 @@ void main() {
       );
       expect(find.text('Lunch'), findsWidgets, reason: 'meal cards drawn');
       await expectGuidelines(tester);
+      expectTapSize(tester, const Key('shareDayButton'), androidShort: true);
       handle.dispose();
     });
 
@@ -295,6 +331,9 @@ void main() {
         );
         expect(find.byKey(const Key('assistSourceCard')), findsOneWidget);
         await expectGuidelines(tester);
+        // A link on its own line, not in a sentence: 28 pt tall (4-pt
+        // padding around one line of text).
+        expectTapSize(tester, const Key('assistSourceLink'), iosShort: true);
         handle.dispose();
       });
     }
