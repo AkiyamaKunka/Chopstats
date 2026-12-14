@@ -8,7 +8,10 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:calorie_tracker/core/ai_consent.dart' show aiConsentRoute;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/ui/ai_consent.dart'
+    show askAiConsentUpdate, confirmAiRecipientChange;
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 
 import 'fakes.dart';
@@ -138,6 +141,56 @@ void main() {
         findsOneWidget);
     expect(find.descendant(of: dialog, matching: find.textContaining('给 你')),
         findsNothing);
+  });
+
+  // h6-zh: the same notice where ai_consent.dart builds it, with the
+  // watcher on: a switch to a server plan (confirmAiRecipientChange) and
+  // the update question for a grant under older text (askAiConsentUpdate).
+  testWidgets('[zh] a switch to a server plan and the update question: the '
+      'notice puts no space beside its Chinese name', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final settings = FakeSettings(watcherEnabled: true)
+      ..provider = 'server'
+      ..serverBackend = 'doubao'
+      ..serverBaseUrl = 'https://bitewise.example.test'
+      ..apiKey = 'k'
+      ..aiConsent = {};
+    late BuildContext ctx;
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(body: Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })),
+    ));
+    const joined = '都会发送给你服务器上的豆包，';
+
+    final switched = confirmAiRecipientChange(ctx, settings,
+        provider: 'server', serverBackend: 'doubao');
+    await tester.pumpAndSettle();
+    expect(find.textContaining(joined), findsOneWidget);
+    expect(find.textContaining('给 你'), findsNothing);
+    await tester.tap(find.byKey(const Key('aiConsentAllow')));
+    await tester.pumpAndSettle();
+    expect(await switched, isTrue);
+
+    final route = aiConsentRoute('server', 'doubao');
+    settings.aiConsentVersions = {...settings.aiConsentVersions, route: 1};
+    final asked = askAiConsentUpdate(ctx, settings);
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('aiConsentUpdateDialog')),
+            matching: find.textContaining(joined)),
+        findsOneWidget);
+    expect(find.textContaining('给 你'), findsNothing);
+    await tester.tap(find.byKey(const Key('aiConsentUpdateNotNow')));
+    await tester.pumpAndSettle();
+    expect(await asked, isFalse);
   });
 
   testWidgets('a watcher that is already on is never prompted, and turning '
