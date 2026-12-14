@@ -5444,12 +5444,15 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                           retry "later": no model answered either (the
                           plan's sign-in or key was refused, the API
                           failed or was overloaded, the CLI could not
-                          start or was killed). Its reason says which;
-                          until 2026-12-12 these were the empty result
-                          below, and the app burned every such photo.
+                          start or was killed, a GLM vision tool did not
+                          start, or the cool-down after that holds).
+                          Its reason says which; until 2026-12-12 these
+                          were the empty result below (a blind GLM run
+                          until 2026-12-13), and the app burned every
+                          such photo.
           empty result    retry False: the run HAPPENED and failed (a reply
-                          that broke the contract, a blind GLM run, a
-                          request the API refused as such: 400, 413).
+                          that broke the contract, a request the API
+                          refused as such: 400, 413).
                           Retrying spends another full CLI run (up to 120 s
                           of the subscription) on a request that already
                           answered, so the app stops at one.

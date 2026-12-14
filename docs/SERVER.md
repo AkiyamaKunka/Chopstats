@@ -438,6 +438,19 @@ Response contract worth knowing:
   or ended with no result. The phone keeps that photo and offers it
   again at its next scan, and `reason` says what happened (for a
   refused Claude sign-in, to connect Claude again).
+- On the GLM plan, a photo or leftover run whose vision tool did not
+  start (a blind run: the model answered without seeing the photo, and
+  that answer is never used) answers `retry: "later"` with the reason
+  "the GLM vision tool did not start; the photo is kept and tried again
+  later". It then starts a 10-minute cool-down: every GLM photo or
+  leftover request from the app gets that same answer at once, with no
+  CLI run, and the first request after the cool-down is one real
+  attempt. So an outage of the vision tool costs one plan prompt every
+  10 minutes, not one for each photo in the phone's backlog. Until
+  2026-12-13 a blind run answered `retry: false`, and the phone marked
+  every automatic photo taken during such an outage failed. Telegram
+  photos are not held back by the cool-down; a blind run there still
+  falls back to Gemini.
 - Before it answers "busy", the server makes the request wait for the
   CLI: up to `CLAUDE_API_BUSY_WAIT_SECONDS` (the default wait is 20 s),
   and at most 2 requests wait at a time, one more is answered at once.

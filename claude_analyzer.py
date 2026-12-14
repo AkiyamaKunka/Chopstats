@@ -100,10 +100,10 @@ class AnalyzerBusy(Exception):
     many requests were waiting for it already.
 
     Distinct from a None return, which means the run HAPPENED and failed
-    (junk reply, blind GLM run) — those are terminal for this photo, and
+    (a junk reply) — those are terminal for this photo, and
     the app must not spend three more 120 s CLI runs on them. A timeout
-    or a run that no model answered is neither: see AnalyzerTimeout and
-    AnalyzerUnavailable. The endpoints map busy → retryable 503,
+    or a run that no model answered (a blind GLM run included, since
+    2026-12-13) is neither: see AnalyzerTimeout and AnalyzerUnavailable. The endpoints map busy → retryable 503,
     terminal → non-retryable, timeout and unanswered → "come back later".
     """
 
@@ -1299,6 +1299,50 @@ def _zai_mcp_config(key: str) -> str:
     })
 
 
+# A blind GLM run (the zai vision tool did not start, so no model saw the
+# photo) answered an app request with the terminal "produced no usable
+# result" until 2026-12-13, so one vision-tool outage marked every
+# automatic photo of the backlog failed (r4contract-2). It now raises
+# AnalyzerUnavailable to API callers: the endpoints' 503 "retry": "later",
+# and the app keeps the photo for a later scan. A blind run also starts a
+# cool-down: for GLM_BLIND_COOLDOWN_SECONDS every GLM photo or leftover
+# request from the app is answered "later" at once, with no CLI run and no
+# tool started, so an outage costs one plan prompt per cool-down, not one
+# per photo. The first request after it is one real attempt (requests are
+# one at a time under _CLI_LOCK, and the check is made again with the lock
+# held). The Telegram path (no_answer_raises False) keeps "None → use
+# Gemini" and is never refused by the cool-down.
+GLM_BLIND_COOLDOWN_SECONDS = 600
+GLM_BLIND_REASON = ("the GLM vision tool did not start; the photo is kept "
+                    "and tried again later")
+_GLM_BLIND_LOCK = threading.Lock()
+_glm_blind_until: Optional[float] = None
+# The clock the cool-down reads; tests stand in their own.
+_glm_blind_clock: Callable[[], float] = time.monotonic
+
+
+def _arm_glm_blind_cooldown() -> None:
+    global _glm_blind_until
+    with _GLM_BLIND_LOCK:
+        _glm_blind_until = _glm_blind_clock() + GLM_BLIND_COOLDOWN_SECONDS
+
+
+def clear_glm_blind_cooldown() -> None:
+    global _glm_blind_until
+    with _GLM_BLIND_LOCK:
+        _glm_blind_until = None
+
+
+def _refuse_glm_during_blind_cooldown() -> None:
+    """AnalyzerUnavailable while the cool-down after a blind run holds."""
+    with _GLM_BLIND_LOCK:
+        until = _glm_blind_until
+    if until is not None and _glm_blind_clock() < until:
+        log.info("GLM vision cool-down after a blind run: app request "
+                 "answered 'later' without a run.")
+        raise AnalyzerUnavailable(GLM_BLIND_REASON)
+
+
 def _attempt_glm_vision(
     cli: str, image_bytes: bytes, env: Dict[str, str], start: float,
     prompt: Optional[str] = None,
@@ -1327,6 +1371,10 @@ def _attempt_glm_vision(
         log.warning("GLM vision needs npx (node) for @z_ai/mcp-server — "
                     "not installed on this machine.")
         return None
+    if no_answer_raises:
+        # With _CLI_LOCK held: a request that waited behind the one
+        # attempt after a cool-down does not make a second one.
+        _refuse_glm_during_blind_cooldown()
     cfg_path = None
     try:
         # A working directory that holds the image only: the image and the
@@ -1420,7 +1468,12 @@ def _attempt_glm_vision(
                 f"GLM vision run had no tool round-trip (num_turns={turns})"
                 " — the zai MCP server likely failed to start; discarding "
                 "the blind answer.")
+            _arm_glm_blind_cooldown()
+            if no_answer_raises:
+                raise AnalyzerUnavailable(GLM_BLIND_REASON)
             return None
+        # The tool ran: whatever cool-down a blind run started is over.
+        clear_glm_blind_cooldown()
         return _finish_analysis(envelope, text, start, "glm",
                                 require_is_food=require_is_food)
     except subprocess.TimeoutExpired:
@@ -1910,6 +1963,8 @@ def analyze_leftover_photo(
     remembered = _remembered_answer(memo_key, "leftover")
     if remembered is not None:
         return remembered  # no lock taken, no waiter counted
+    if backend == "glm" and raise_on_busy:
+        _refuse_glm_during_blind_cooldown()  # at once, no wait for the CLI
     if not _cli_for_request(raise_on_busy, "leftover",
                             "leftover estimation declined."):
         return None
@@ -2071,6 +2126,8 @@ def analyze_food_photo(
     # need to tell the app "retry in seconds" from "do not retry" — and
     # only their requests, which have no Gemini, wait a short turn for
     # the CLI before they are told so (_cli_for_request).
+    if backend == "glm" and raise_on_busy:
+        _refuse_glm_during_blind_cooldown()  # at once, no wait for the CLI
     if not _cli_for_request(raise_on_busy, "photo",
                             "falling back to Gemini for this photo."):
         return None
