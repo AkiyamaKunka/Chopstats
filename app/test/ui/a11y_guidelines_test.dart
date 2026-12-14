@@ -4,13 +4,14 @@
 // 44x44 (iOS). Each screen is pumped the way its own tests pump it, on a
 // 4000-pt-tall view: the guidelines judge only what is on screen, so every
 // row is. 2026-12-13 (H5-A11Y): every target was named; only the Android
-// size failed, on the GroupedRow screens (see expectGuidelines).
+// size failed, on the GroupedRow screens. Run 4 decision 1 (2026-12-13):
+// rows and the nav bar are 48 dp on Android, 44 pt on iOS, so they pass.
 // The two size guidelines skip a target flagged as a link (WCAG exempts a
 // link inside a sentence) and one touching the edge of the view or of a
 // scrollable (it might be half scrolled off): a nav-bar action or a link
 // on its own line is never judged by them, so expectTapSize measures it.
-// Two such targets miss and are handed off with GroupedRow: the 44-pt nav
-// bar's share-day button (Android) and the restaurant source link (both).
+// One such target misses and is handed off: the restaurant source link
+// (both platforms).
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -32,6 +33,9 @@ import 'package:calorie_tracker/ui/screens/settings/subscription_page.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
+import 'package:calorie_tracker/ui/theme/app_theme.dart';
+import 'package:calorie_tracker/ui/widgets/grouped.dart' show GroupedRow;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -92,19 +96,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// [android] false: the screen is a list of GroupedRows, 44 pt tall as
-  /// UIKit's list cells (46 in the test font): above iOS's 44x44, under
-  /// Android's 48x48. Handed off (H5-A11Y, 2026-12-13): growing every row
-  /// on Android moves the layout, a design decision.
-  Future<void> expectGuidelines(
-    WidgetTester tester, {
-    bool android = true,
-  }) async {
+  /// Names, and both platforms' sizes (the tests run on flutter_test's
+  /// default platform, Android, where GroupedRows are 48 dp tall).
+  Future<void> expectGuidelines(WidgetTester tester) async {
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
-    if (android) {
-      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-    }
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
   }
 
   /// Measures a target the size guidelines skip (see the header): at
@@ -159,8 +156,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('addMealFab')), findsOneWidget);
       await expectGuidelines(tester);
-      // 48x44 in the 44-pt nav bar (AppSpace.toolbarHeight).
-      expectTapSize(tester, const Key('shareDayButton'), androidShort: true);
+      // 48x48 in the nav bar's 48-dp toolbar on Android (AppSpace).
+      expectTapSize(tester, const Key('shareDayButton'));
       handle.dispose();
     });
 
@@ -173,7 +170,7 @@ void main() {
       );
       expect(find.text('Lunch'), findsWidgets, reason: 'meal cards drawn');
       await expectGuidelines(tester);
-      expectTapSize(tester, const Key('shareDayButton'), androidShort: true);
+      expectTapSize(tester, const Key('shareDayButton'));
       handle.dispose();
     });
 
@@ -288,7 +285,7 @@ void main() {
           nextSummaryAt: () async => now.add(const Duration(hours: 2)),
         ),
       );
-      await expectGuidelines(tester, android: false);
+      await expectGuidelines(tester);
       handle.dispose();
     });
 
@@ -361,7 +358,7 @@ void main() {
       await usual.hide(listed.firstWhere((m) => m.title.contains('Latte')));
       await pumpScreen(tester, lang, UsualFoodsScreen(usual: usual, now: now));
       expect(find.textContaining('Oatmeal'), findsWidgets);
-      await expectGuidelines(tester, android: false);
+      await expectGuidelines(tester);
       handle.dispose();
     });
 
@@ -386,7 +383,7 @@ void main() {
           analyzer: FakeAnalyzer(),
         ),
       );
-      await expectGuidelines(tester, android: false);
+      await expectGuidelines(tester);
       handle.dispose();
     });
 
@@ -399,7 +396,7 @@ void main() {
           settings: FakeSettings(apiKey: 'k')..provider = 'gemini',
         ),
       );
-      await expectGuidelines(tester, android: false);
+      await expectGuidelines(tester);
       handle.dispose();
     });
 
@@ -414,7 +411,7 @@ void main() {
             ..serverBackend = 'claude',
         ),
       );
-      await expectGuidelines(tester, android: false);
+      await expectGuidelines(tester);
       handle.dispose();
     });
 
@@ -453,4 +450,68 @@ void main() {
       handle.dispose();
     });
   }
+
+  // Run 4 decision 1 (2026-12-13): Settings rows (GroupedRow) and the
+  // large-title bar's toolbar, with its buttons, are Material's 48 dp tall
+  // on Android and stay Apple's 44 pt on iOS. In the app's own theme a
+  // one-line row is exactly that minimum.
+  final platforms = TargetPlatformVariant(
+    const {TargetPlatform.android, TargetPlatform.iOS},
+  );
+  testWidgets('Settings rows and the nav bar: 48 on Android, 44 on iOS', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    final height = android ? 48.0 : 44.0;
+    tester.view.physicalSize = const Size(390, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    Future<void> pump(Widget home) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.build(Brightness.light),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: home,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final now = DateTime.now();
+    await pump(
+      SettingsScreen(
+        settings: FakeSettings(apiKey: 'k', watcherEnabled: true)
+          ..provider = 'server'
+          ..serverBackend = 'claude'
+          ..calorieGoal = 1800,
+        analyzer: FakeAnalyzer(),
+        dao: FakeDao(),
+        requestPhotoPermission: () async => true,
+        lastBackgroundScan: () async => now.subtract(const Duration(hours: 1)),
+        backgroundRefreshEnabled: () async => true,
+        openSystemSettings: () async {},
+        nextSummaryAt: () async => now.add(const Duration(hours: 2)),
+      ),
+    );
+    final rows = [
+      for (final row in find.byType(GroupedRow).evaluate())
+        (row.renderObject! as RenderBox).size.height,
+    ];
+    expect(rows, isNotEmpty);
+    expect(rows.reduce((a, b) => a < b ? a : b), height,
+        reason: 'the shortest Settings row');
+    expect(tester.getSize(find.byType(NavigationToolbar)).height, height);
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    if (android) {
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    }
+
+    await pump(Scaffold(body: TodayScreen(dao: mealsDao())));
+    final share = tester.getSize(find.byKey(const Key('shareDayButton')));
+    expect(share.width, greaterThanOrEqualTo(48));
+    expect(share.height, height, reason: 'the nav bar button');
+    handle.dispose();
+  }, variant: platforms);
 }

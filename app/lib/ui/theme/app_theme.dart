@@ -205,7 +205,7 @@ abstract final class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         // Small bars only: SliverAppBar always passes its own height.
-        toolbarHeight: AppSpace.toolbarHeight,
+        toolbarHeight: AppSpace.tapHeightFor(platform),
         centerTitle: true,
         iconTheme: IconThemeData(color: c.accent, size: 22),
         actionsIconTheme: IconThemeData(color: c.accent, size: 22),

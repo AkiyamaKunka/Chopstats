@@ -678,7 +678,6 @@ abstract final class AppSpace {
   static const double rowH = 16;
   static const double rowV = 11;
   static const double rowVStacked = 12;
-  static const double rowMinHeight = 44;
   static const double badge = 29;
   static const double badgeGap = 12;
 
@@ -710,8 +709,24 @@ abstract final class AppSpace {
   static const double dialogInset = 24;
   static const double tabBarHeight = 56;
 
-  /// The large-title bar's toolbar row.
-  static const double toolbarHeight = 44;
+  /// The minimum height of a row (GroupedRow and the rows that copy it)
+  /// and of the nav bar's toolbar, so of its buttons: Apple's 44 pt on
+  /// iOS, Material's 48 dp on Android (run 4 decision 1, 2026-12-13; both
+  /// were 44, under Android's 48-dp tap target). By the theme's platform,
+  /// so a test drives it with debugDefaultTargetPlatformOverride or
+  /// ThemeData.platform.
+  static double tapHeightOf(BuildContext context) =>
+      tapHeightFor(Theme.of(context).platform);
+
+  /// [tapHeightOf] for [platform].
+  static double tapHeightFor(TargetPlatform platform) => switch (platform) {
+        TargetPlatform.iOS || TargetPlatform.macOS => 44,
+        TargetPlatform.android ||
+        TargetPlatform.fuchsia ||
+        TargetPlatform.linux ||
+        TargetPlatform.windows =>
+          48,
+      };
 }
 
 /// Corner radii.

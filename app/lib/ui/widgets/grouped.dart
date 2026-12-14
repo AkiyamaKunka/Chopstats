@@ -3,10 +3,10 @@
 /// Anatomy per Apple's HIG and the iOS Settings app (2026 pass): sections
 /// are inset rounded cards on a *grouped* background, headers are quiet
 /// sentence-case captions, and FOOTERS carry the helper sentence that
-/// Material screens scatter as inline paragraphs. Rows are ≥44pt with a
-/// 29pt icon badge, label, trailing value, and a chevron when they
-/// disclose. Forms live one level down (progressive disclosure): the root
-/// shows STATE, subpages hold controls.
+/// Material screens scatter as inline paragraphs. Rows are ≥44pt (48 dp
+/// on Android) with a 29pt icon badge, label, trailing value, and a
+/// chevron when they disclose. Forms live one level down (progressive
+/// disclosure): the root shows STATE, subpages hold controls.
 ///
 /// Hand-rolled rather than CupertinoListSection so both platforms render
 /// identically inside MaterialApp. Colours, type and radii come from the
@@ -375,7 +375,8 @@ class RowBadge extends StatelessWidget {
   }
 }
 
-/// One grouped row: badge · title · value · chevron/trailing. ≥44pt,
+/// One grouped row: badge · title · value · chevron/trailing. ≥44pt
+/// (≥48dp on Android: AppSpace.tapHeightOf),
 /// selection haptic on tap (Apple's interactions are FELT, not only seen).
 class GroupedRow extends StatelessWidget {
   const GroupedRow({
@@ -560,7 +561,7 @@ class GroupedRow extends StatelessWidget {
               },
         child: ConstrainedBox(
           constraints:
-              const BoxConstraints(minHeight: AppSpace.rowMinHeight),
+              BoxConstraints(minHeight: AppSpace.tapHeightOf(context)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.rowH),
             child: Row(
@@ -755,7 +756,8 @@ class GroupedPage extends StatelessWidget {
   }
 }
 
-/// The iOS large-title bar every tab and subpage uses: a 44-pt toolbar,
+/// The iOS large-title bar every tab and subpage uses: a 44-pt toolbar
+/// (48 dp on Android: AppSpace.tapHeightOf),
 /// a 34-pt bold title under it that collapses into the toolbar on scroll,
 /// the page colour at rest and the chrome colour once content scrolls
 /// under it.
@@ -784,6 +786,7 @@ Widget appLargeTitleBar(
 }) {
   final colors = AppColors.of(context);
   final top = MediaQuery.paddingOf(context).top;
+  final toolbar = AppSpace.tapHeightOf(context);
   final titleScale =
       (MediaQuery.textScalerOf(context).scale(34) / 34).clamp(1.0, 1.34);
   return SliverAppBar.large(
@@ -805,9 +808,9 @@ Widget appLargeTitleBar(
     ),
     leading: leading,
     actions: actions,
-    toolbarHeight: AppSpace.toolbarHeight,
-    collapsedHeight: top + AppSpace.toolbarHeight,
-    expandedHeight: AppSpace.toolbarHeight + 28 + 41 * titleScale,
+    toolbarHeight: toolbar,
+    collapsedHeight: top + toolbar,
+    expandedHeight: toolbar + 28 + 41 * titleScale,
     backgroundColor: WidgetStateColor.resolveWith((states) =>
         states.contains(WidgetState.scrolledUnder)
             ? colors.chrome
