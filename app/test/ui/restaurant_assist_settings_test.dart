@@ -384,6 +384,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.restaurantAssist, 'off');
       expect(c.clears, 1);
+      expect(find.text("Couldn't delete. Try again."), findsNothing);
       expect(find.text('That did not work. Try again later.'), findsNothing);
     });
 
@@ -402,7 +403,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.restaurantAssist, 'off');
       expect(c.clears, 1);
-      expect(find.text('That did not work. Try again later.'), findsOneWidget);
+      // The line names the delete: Off itself took effect, so a generic
+      // "That did not work" would read as if Off had failed.
+      expect(find.text("Couldn't delete. Try again."), findsOneWidget);
+      expect(find.text('That did not work. Try again later.'), findsNothing);
     });
 
     testWidgets('Off without the box keeps what was learned', (tester) async {
@@ -459,8 +463,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(c.clears, 1);
         expect(find.text('Learned places cleared.'), findsNothing);
-        expect(find.text('That did not work. Try again later.'),
-            findsOneWidget,
+        expect(find.text("Couldn't delete. Try again."), findsOneWidget,
             reason: 'throws: $throws — the tap is answered');
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
