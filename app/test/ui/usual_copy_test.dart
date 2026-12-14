@@ -287,8 +287,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// reasonPhotoNotSaved); and the h4 flows-2 lane's 1 (2026-12-13): Edit
 /// meal's Correct with AI on a meal changed meanwhile whose newer copy could
 /// not be read, said as a note not sent rather than a failed save
-/// (mealNoteReloadFailed).
-const _keyCount = 1088;
+/// (mealNoteReloadFailed); and the h8-pause lane's 1 (2026-12-13): the
+/// scan's pause for a model the own server's plan refuses for good, as it
+/// needs usage credits (autoScanPausedModel).
+const _keyCount = 1089;
 
 Directory _appRoot() {
   var dir = Directory.current;

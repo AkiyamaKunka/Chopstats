@@ -31,6 +31,13 @@ enum AnalysisErrorKind {
   /// refused for every photo until it is shortened in Settings.
   profileTooLong,
 
+  /// The own server's plan refused the selected model for good: it needs
+  /// usage credits the plan does not include (503 claude_unavailable,
+  /// "retry": false, the CLI's own words naming credits — r4contract-1).
+  /// Every photo is refused the same way until another model, plan or
+  /// provider is chosen in AI Provider.
+  modelRefused,
+
   /// Not an analyzer error: the model answered that the photo shows the
   /// leftovers of an earlier meal, but nothing could be applied (it was
   /// unsure, or named a meal not in the list) and the reply carries no meal
@@ -47,6 +54,12 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
   // profile that was refused, never the address, the key or the photo.
   if (e.contains('dietary profile is too long')) {
     return AnalysisErrorKind.profileTooLong;
+  }
+  // ServerAnalyzer's line for the plan's terminal refusal of the model
+  // (503, "retry": false, credits). Before 'credits exhausted': the fix is
+  // another model, not a top-up.
+  if (e.contains('cannot use the selected model')) {
+    return AnalysisErrorKind.modelRefused;
   }
   if (e.contains('server upload key') || e.contains('server address')) {
     return AnalysisErrorKind.noServerKey;

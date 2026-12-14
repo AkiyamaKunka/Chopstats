@@ -159,6 +159,10 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
             : l.errServerRejectedPlay(rejectionCode(o.message)),
         AnalysisErrorKind.leftoverUnsure => l.errLeftoverUnsure,
         AnalysisErrorKind.profileTooLong => l.errProfileTooLong,
+        // The own server's plan refused the model for good: the CLI's
+        // words and where to choose another.
+        AnalysisErrorKind.modelRefused =>
+          l.errServerModelRefused(serverReason(o.message) ?? _bare(o.message)),
         AnalysisErrorKind.none || AnalysisErrorKind.unknown => o.message,
       };
   }
@@ -533,5 +537,8 @@ String? autoScanPausedLine(AppLocalizations l,
       // A dietary profile too long for the own server (r171 C22).
       'profileTooLong' =>
         l.autoScanPausedProfile(dayTimeLabel(l, until, now: now)),
+      // A model the own server's plan refuses for good (r4contract-1).
+      'modelRefused' =>
+        l.autoScanPausedModel(dayTimeLabel(l, until, now: now)),
       _ => null,
     };

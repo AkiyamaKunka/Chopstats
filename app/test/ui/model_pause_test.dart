@@ -1,0 +1,289 @@
+// r4contract-1 (run 3 decision 1, owner-approved 2026-12-13): the own
+// server's Claude plan refuses a model that needs usage credits for every
+// photo, for good (telegram_bot.py _api_plan_refused: 503
+// claude_unavailable, the CLI's own words, "retry": false). Each automatic
+// photo used to be uploaded, burned to 'failed' and announced, one by one;
+// a closed-app run burned the backlog in silence. Now it is a pause of its
+// own kind: the photo is kept, Watch Camera Roll pauses with ONE notice,
+// and choosing another model (or plan, or provider) lifts it.
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
+import 'package:calorie_tracker/services/photo/background_runs.dart';
+import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/background_glue.dart';
+import 'package:calorie_tracker/ui/coach_strings.dart' show localizationsFor;
+import 'package:calorie_tracker/ui/outcome_text.dart';
+import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'background_glue_test.dart' show EmittingIntake, photo;
+import 'fakes.dart' show FakeDao;
+
+class _MemKeys implements SecureKeyStore {
+  final Map<String, String> data = {};
+  @override
+  Future<String?> read(String key) async => data[key];
+  @override
+  Future<void> write(String key, String value) async => data[key] = value;
+  @override
+  Future<void> delete(String key) async => data.remove(key);
+}
+
+IntakePhoto _auto(int n) =>
+    IntakePhoto(Uint8List.fromList([n, n, n]), 'm$n', 'IMG_$n.jpg');
+
+/// The CLI's own words for a model the plan has no credits for.
+const _credits = 'Fable 5 requires usage credits.';
+
+/// The own server as telegram_bot.py answers the app: the model in
+/// [refused] is refused for good (_api_plan_refused, terminal); any other
+/// model is analyzed.
+class _PlanServer {
+  /// The model this plan has no credits for.
+  static const refused = 'fable';
+
+  /// The model each photo upload asked for ('' = the server's default).
+  final List<String> uploads = [];
+
+  late final http.Client client = MockClient((req) async {
+    if (req.method == 'GET') return http.Response('ok', 200);
+    if (req.url.path == '/api/auth_check') return http.Response('{}', 200);
+    if (req.url.path == '/api/analyze_photo') {
+      final model = '${(jsonDecode(req.body) as Map)['model'] ?? ''}';
+      uploads.add(model);
+      if (model == refused) {
+        return http.Response(
+            jsonEncode({
+              'error': 'claude_unavailable',
+              'reason': _credits,
+              'retry': false,
+            }),
+            503);
+      }
+      return http.Response(
+          jsonEncode({
+            'ok': true,
+            'analysis': {
+              'is_food': true,
+              'total_calories': 420,
+              'meal_description': 'Fried rice',
+            },
+          }),
+          200);
+    }
+    return http.Response('', 404);
+  });
+
+  ServerAnalyzer analyzer(AppSettings s) => ServerAnalyzer(s,
+      normalizer: (b) async => b, sleep: (_) async {}, client: client);
+}
+
+/// The own server on its Claude plan, asked for [model].
+Future<AppSettings> _onPlan(String model, {_MemKeys? keys}) async {
+  final s = await AppSettings.load(
+      prefs: await SharedPreferences.getInstance(),
+      keyStore: keys ?? _MemKeys());
+  await s.setProvider(AiProvider.server);
+  await s.setServerBaseUrl('https://10.0.0.5');
+  await s.setServerApiKey('k');
+  await s.setServerBackend('claude');
+  await s.setServerModel(model);
+  return s;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() => SharedPreferences.setMockInitialValues({
+        'settings.watcher_enabled': true,
+        'settings.lookback_days': 2,
+      }));
+
+  test("the server's terminal credits refusal is its own kind", () {
+    expect(
+        classifyAnalysisError('The server cannot use the selected model, so '
+            'it cannot analyze right now: $_credits.'),
+        AnalysisErrorKind.modelRefused);
+    expect(
+        serverReason('The server cannot use the selected model, so it '
+            'cannot analyze right now: $_credits.'),
+        'Fable 5 requires usage credits');
+    // The server's other 503s keep theirs: busy, "later", a run that
+    // answered nothing usable.
+    expect(
+        classifyAnalysisError('The server cannot analyze right now: the '
+            'analysis ran but produced no usable result.'),
+        AnalysisErrorKind.serverError);
+    expect(
+        classifyAnalysisError('The server cannot analyze right now: '
+            'Claude usage limit reached.'),
+        AnalysisErrorKind.serverError);
+    // A provider's own empty balance is still billing.
+    expect(classifyAnalysisError('OpenAI credits exhausted (HTTP 402).'),
+        AnalysisErrorKind.billing);
+  });
+
+  test('the analyzer says the terminal refusal apart; "later" and an '
+      'unusable run keep the old line', () async {
+    final a = _PlanServer().analyzer(await _onPlan('fable'));
+    AnalysisErrorKind kindOf(Object? retry, String reason) =>
+        classifyAnalysisError(a.unavailableMessage(jsonEncode({
+          'error': 'claude_unavailable',
+          'reason': reason,
+          'retry': retry,
+        })));
+    const noSentence = 'this plan cannot serve the selected model right now';
+    expect(kindOf(false, _credits), AnalysisErrorKind.modelRefused);
+    expect(kindOf(false, noSentence), AnalysisErrorKind.modelRefused);
+    expect(kindOf('later', _credits), AnalysisErrorKind.serverError);
+    expect(kindOf('later', noSentence), AnalysisErrorKind.serverError);
+    expect(kindOf(false, 'the analysis ran but produced no usable result'),
+        AnalysisErrorKind.serverError);
+  });
+
+  test('open app: one upload and one notice across scans; photos kept; '
+      'another model lifts the pause', () async {
+    final server = _PlanServer();
+    final s = await _onPlan('fable');
+    final notes = <PhotoOutcome>[];
+    final dao = FakeDao();
+    final pipeline = PhotoPipeline(
+        dao: dao,
+        analyzer: server.analyzer(s),
+        notify: notes.add,
+        latch: autoScanLatchFor(s));
+    for (var scan = 0; scan < 2; scan++) {
+      for (var n = 1; n <= 3; n++) {
+        final out = await pipeline.process(_auto(n));
+        expect(out.kind, PhotoOutcomeKind.failed);
+        expect(out.retryable, isTrue, reason: 'scan $scan photo $n kept');
+        expect(out.errorKind, AnalysisErrorKind.modelRefused);
+      }
+    }
+    expect(server.uploads, ['fable'], reason: 'was one upload per photo');
+    expect(dao.ledger, isEmpty, reason: 'released, never burned to failed');
+    expect(notes, hasLength(1), reason: 'was one notice per photo');
+    final en = AppLocalizationsEn();
+    expect(outcomeSnackbar(en, notes.single),
+        contains(en.errServerModelRefused('Fable 5 requires usage credits')));
+    expect(s.analysisBlockedKind, 'modelRefused');
+    expect(s.canAutoAnalyze, isFalse);
+    expect(s.canAnalyze, isTrue);
+    final until = s.analysisBlockedUntil!;
+    expect(
+        autoScanPausedLine(en,
+            kind: s.analysisBlockedKind,
+            until: until,
+            provider: 'server',
+            serverBackend: 'claude'),
+        en.autoScanPausedModel(dayTimeLabel(en, until)));
+
+    // A passing key check says nothing about the model; a photo
+    // round-trip that went through does.
+    await s.credentialsProven(reachedGeneration: false);
+    expect(s.analysisBlockedKind, 'modelRefused');
+
+    // Another model: the pause is lifted and the kept photos go through.
+    await s.setServerModel('sonnet');
+    expect(s.analysisBlockedKind, isNull);
+    expect(s.canAutoAnalyze, isTrue);
+    final again = await pipeline.process(_auto(1));
+    expect(again.kind, PhotoOutcomeKind.saved);
+    expect(server.uploads, ['fable', 'sonnet']);
+  });
+
+  test('a change of plan or provider lifts it too', () async {
+    final s = await _onPlan('fable');
+    await s.blockAutomaticAnalysis('modelRefused',
+        revision: s.credentialRevision);
+    expect(s.analysisBlockedKind, 'modelRefused');
+    await s.setServerBackend('glm');
+    expect(s.analysisBlockedKind, isNull);
+
+    await s.blockAutomaticAnalysis('modelRefused',
+        revision: s.credentialRevision);
+    expect(s.analysisBlockedKind, 'modelRefused');
+    await s.setProvider(AiProvider.gemini);
+    expect(s.analysisBlockedKind, isNull);
+  });
+
+  test('a photo round-trip that passes lifts it', () async {
+    final s = await _onPlan('fable');
+    await s.blockAutomaticAnalysis('modelRefused',
+        revision: s.credentialRevision);
+    await s.credentialsProven(reachedGeneration: true);
+    expect(s.analysisBlockedKind, isNull);
+  });
+
+  test('closed app: the background run arms the same kind, posts one card, '
+      'keeps the photos; another model resumes', () async {
+    final server = _PlanServer();
+    final prefs = await SharedPreferences.getInstance();
+    final s = await _onPlan('fable');
+    final intake = EmittingIntake()..batch = [photo(1), photo(2), photo(3)];
+    final dao = FakeDao();
+    final cards = <(String, String)>[];
+    Future<String?> run() async {
+      final recorder = BackgroundRunRecorder(prefs, platform: 'android');
+      await recorder.begin();
+      await headlessBackfillWith(
+        settings: s,
+        prefs: prefs,
+        intake: intake,
+        // Production wiring (runHeadlessBackfill): the settings latch.
+        pipeline: () async => PhotoPipeline(
+            dao: dao,
+            analyzer: server.analyzer(s),
+            latch: autoScanLatchFor(s, rereadProfile: true)),
+        showMealCard: (t, b, {payload}) async => cards.add((t, b)),
+        recorder: recorder,
+      );
+      return recorder.current?.stopReason;
+    }
+
+    expect(await run(), BackgroundStop.paused);
+    expect(server.uploads, ['fable'],
+        reason: 'photos 2 and 3 were let go without an upload');
+    expect(dao.ledger, isEmpty, reason: 'kept, not burned in silence');
+    expect(s.analysisBlockedKind, 'modelRefused',
+        reason: 'the kind the open app arms');
+    final l = localizationsFor(s.appLanguage);
+    final until = s.analysisBlockedUntil!;
+    expect(cards, [
+      (l.autoScanPausedTitle, l.autoScanPausedModel(dayTimeLabel(l, until)))
+    ]);
+
+    expect(await run(), BackgroundStop.paused);
+    expect(server.uploads, hasLength(1));
+    expect(cards, hasLength(1), reason: 'one notice per pause');
+
+    await s.setServerModel('sonnet');
+    expect(await run(), BackgroundStop.done);
+    expect(dao.meals, hasLength(3));
+  });
+
+  test('zh: the pause line follows its siblings', () {
+    final zh = AppLocalizationsZh();
+    final until = DateTime(2026, 12, 14, 9, 30);
+    final now = DateTime(2026, 12, 13, 9, 30);
+    final line = autoScanPausedLine(zh,
+        kind: 'modelRefused',
+        until: until,
+        provider: 'server',
+        serverBackend: 'claude',
+        now: now)!;
+    expect(line, startsWith('监控相册已暂停：'));
+    expect(line, contains('照片都会保留'));
+    expect(line, contains('AI 服务'));
+    expect(line, endsWith('（${dayTimeLabel(zh, until, now: now)} 自动再试）。'));
+  });
+}

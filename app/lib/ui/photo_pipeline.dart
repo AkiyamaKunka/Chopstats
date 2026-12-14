@@ -410,7 +410,8 @@ class AutoScanLatch {
 
   /// The armed latch's kind ([AnalysisErrorKind.rejectedKey],
   /// [AnalysisErrorKind.regionBlocked], [AnalysisErrorKind.billing], or
-  /// [AnalysisErrorKind.profileTooLong] once the store knows it); null
+  /// [AnalysisErrorKind.profileTooLong] or [AnalysisErrorKind.modelRefused]
+  /// once the store knows it); null
   /// while automatic analysis may run. Read right after [block] to learn
   /// whether the arm held.
   final AnalysisErrorKind? Function() blockedKind;
@@ -761,12 +762,15 @@ class PhotoPipeline {
   /// and never said why logging stopped (run 7, B6). And a dietary profile
   /// too long for the own server (413 profile_too_large, r171 C22): each
   /// automatic photo was uploaded, burned to 'failed' and announced, one
-  /// by one, until the profile was shortened.
+  /// by one, until the profile was shortened. And a model the own
+  /// server's plan refuses for good (it needs usage credits, r4contract-1):
+  /// the same, and a closed-app run burned the backlog in silence.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
       k == AnalysisErrorKind.regionBlocked ||
       k == AnalysisErrorKind.billing ||
-      k == AnalysisErrorKind.profileTooLong;
+      k == AnalysisErrorKind.profileTooLong ||
+      k == AnalysisErrorKind.modelRefused;
 
   /// Wire the watcher intake with BACKPRESSURE: the intake awaits each
   /// photo's turn through the same global FIFO the share stream uses, so
@@ -1716,8 +1720,10 @@ class PhotoPipeline {
     // holds it, so the latch is armed first. Let go with nothing to hold
     // the next scan back, each photo would be uploaded again on every
     // catch-up; a latch that cannot hold the kind leaves the photo the
-    // permanent verdict below, the one it always got.
-    final latchFirst = errorKind == AnalysisErrorKind.profileTooLong;
+    // permanent verdict below, the one it always got. So is a model the
+    // own server's plan refuses for good (r4contract-1).
+    final latchFirst = errorKind == AnalysisErrorKind.profileTooLong ||
+        errorKind == AnalysisErrorKind.modelRefused;
     final firstArm = latchFirst && !photo.deliberate
         ? await _armLatch(errorKind, revision)
         : null;
