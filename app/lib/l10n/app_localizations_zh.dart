@@ -3879,6 +3879,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String autoScanPausedModel(String time) {
+    return '监控相册已暂停：你的服务器无法使用所选模型。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
   String get serverAddressInvalidField =>
       '只填写服务器地址，例如 https://your.server，后面不要加 /api 等内容';
 

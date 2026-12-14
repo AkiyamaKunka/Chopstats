@@ -2066,6 +2066,14 @@ class AppSettings extends ChangeNotifier {
   /// Provider's photo round-trip, resumes the scan then.
   static const Duration profileTooLongBlockTtl = Duration(hours: 24);
 
+  /// A model the own server's plan refuses for good (it needs usage
+  /// credits the plan does not include, r4contract-1) is refused until
+  /// another model, plan or provider is chosen, and that edit lifts the
+  /// pause at once ([_credentialsEdited]). Credits bought for the plan
+  /// edit nothing here: a deliberate add, or Test This Provider's photo
+  /// round-trip, resumes the scan then.
+  static const Duration modelRefusedBlockTtl = Duration(hours: 24);
+
   /// Automatic-analysis latch (2026-10-12): armed when an AUTOMATIC photo
   /// came back 'rejectedKey', 'regionBlocked', (run 7) 'billing' or
   /// (r171 C22) 'profileTooLong', the own server's refusal of the dietary
@@ -2093,8 +2101,8 @@ class AppSettings extends ChangeNotifier {
     return owner != null && owner == _provider.name;
   }
 
-  /// 'rejectedKey' | 'regionBlocked' | 'billing' | 'profileTooLong' while
-  /// [isAnalysisBlocked], else null.
+  /// 'rejectedKey' | 'regionBlocked' | 'billing' | 'profileTooLong' |
+  /// 'modelRefused' while [isAnalysisBlocked], else null.
   String? get analysisBlockedKind =>
       isAnalysisBlocked ? _analysisBlockedKind : null;
 
@@ -2118,6 +2126,16 @@ class AppSettings extends ChangeNotifier {
   /// refusal parked the new key for 24 h.
   int get credentialRevision => _credentialRevision;
 
+  /// Whether credentials newer than [revision] were saved: by this engine,
+  /// or on disk by the other one (as this engine's preferences cache last
+  /// read it). The same test that drops a stale arm
+  /// ([blockAutomaticAnalysis]). The background run keeps the setup it
+  /// loaded, so after a key, model, plan or provider was saved in the open
+  /// app during the run, its next upload would use the old one (review of
+  /// r4contract-1).
+  bool credentialsChangedSince(int revision) =>
+      _newestCredentialRevision != revision;
+
   /// The newest revision this engine knows of: the one on disk (an edit in
   /// the other engine) or its own last edit, whichever is later. A reload
   /// whose reply was already on its way when an edit wrote puts the older
@@ -2128,7 +2146,8 @@ class AppSettings extends ChangeNotifier {
       max(_prefs.getInt(_kCredentialRevision) ?? 0, _credentialRevision);
 
   /// Arm the latch for [kind] ('rejectedKey' | 'regionBlocked' |
-  /// 'billing' | 'profileTooLong'; anything else is ignored), for that
+  /// 'billing' | 'profileTooLong' | 'modelRefused'; anything else is
+  /// ignored), for that
   /// kind's TTL. [revision] stale = dropped: compared against the
   /// revision ON DISK (or this engine's own later edit,
   /// [_newestCredentialRevision]), before and after the write, because the
@@ -2174,6 +2193,7 @@ class AppSettings extends ChangeNotifier {
         'regionBlocked' => regionBlockTtl,
         'billing' => billingBlockTtl,
         'profileTooLong' => profileTooLongBlockTtl,
+        'modelRefused' => modelRefusedBlockTtl,
         _ => null,
       };
 
@@ -2200,14 +2220,17 @@ class AppSettings extends ChangeNotifier {
   /// photo round-trip passes it, and only a photo carries the dietary
   /// profile: its key check never sends it, so a pass there would lift a
   /// profile pause only for the next catch-up to upload a photo for the
-  /// same refusal and post the notice again (r171 C22).
+  /// same refusal and post the notice again (r171 C22). Nor does it run
+  /// the model, so a 'modelRefused' pause waits for the photo too.
   Future<void> credentialsProven({required bool reachedGeneration}) async {
     await reloadAnalysisBlock();
     final kind = _prefs.getString(_kAnalysisBlockedKind);
     if (kind == null) return;
     final owner = _prefs.getString(_kAnalysisBlockedProvider);
     if (owner != null && owner != _provider.name) return;
-    if ((kind == 'regionBlocked' || kind == 'profileTooLong') &&
+    if ((kind == 'regionBlocked' ||
+            kind == 'profileTooLong' ||
+            kind == 'modelRefused') &&
         !reachedGeneration) {
       return;
     }

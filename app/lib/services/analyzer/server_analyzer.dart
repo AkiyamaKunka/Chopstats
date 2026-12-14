@@ -52,6 +52,17 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
           // the run HAPPENED and produced nothing usable, and three more
           // 120 s CLI runs would spend the subscription for the same
           // answer (review 2026-07-31).
+          //
+          // retry:false on the plan's credits refusal (telegram_bot.py
+          // _api_plan_refused: the CLI's words name credits, or the
+          // server's own line for it): the selected model is refused for
+          // every photo until another is chosen (r4contract-1). Said apart
+          // so the pipeline pauses the scan rather than burn each photo;
+          // it keeps the words serverReason reads the reason after.
+          if (decoded['retry'] == false && _refusesModel(reason)) {
+            return 'The server cannot use the selected model, so it '
+                'cannot analyze right now: $reason.';
+          }
           return 'The server cannot analyze right now: $reason.';
         }
       }
@@ -59,6 +70,15 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // fall through to the generic transient message
     }
     return null;
+  }
+
+  /// The plan's terminal refusal of the model, in the words the server
+  /// passes on: the CLI's sentence names credits (claude_analyzer
+  /// _plan_refusal calls exactly those terminal), or, with no sentence,
+  /// the server's own "cannot serve the selected model".
+  static bool _refusesModel(String reason) {
+    final r = reason.toLowerCase();
+    return r.contains('credit') || r.contains('cannot serve the selected model');
   }
 
   @override

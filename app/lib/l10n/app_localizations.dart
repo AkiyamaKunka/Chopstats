@@ -6370,6 +6370,12 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedProfile(String time);
 
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected Claude-plan model for good (it needs usage credits the plan does not include: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider's key check is not offered: it never runs the model.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
+  String autoScanPausedModel(String time);
+
   /// Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit the field refuses, which is not saved (core/server_transport.dart serverAddressFieldRefuses: a path naming the API such as /api or /api/auth_check — the docs' curl URL pasted —, a query ?…, a fragment #…, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under such an address saved before. The example is the field's hint text, not translated.
   ///
   /// In en, this message translates to:

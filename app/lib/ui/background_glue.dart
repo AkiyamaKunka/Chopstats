@@ -353,6 +353,7 @@ AutoScanLatch autoScanLatchFor(AppSettings settings,
         'regionBlocked' => AnalysisErrorKind.regionBlocked,
         'billing' => AnalysisErrorKind.billing,
         'profileTooLong' => AnalysisErrorKind.profileTooLong,
+        'modelRefused' => AnalysisErrorKind.modelRefused,
         _ => null,
       },
       revision: () => settings.credentialRevision,
@@ -361,6 +362,9 @@ AutoScanLatch autoScanLatchFor(AppSettings settings,
       clear: settings.clearAnalysisBlock,
       refresh: () =>
           settings.reloadAnalysisBlock(dietaryProfile: rereadProfile),
+      // The background run only: its revision is the snapshot's, and an
+      // edit in the open app is seen on disk after the refresh.
+      changedSince: rereadProfile ? settings.credentialsChangedSince : null,
       said: onScreen == null
           ? null
           : () async {

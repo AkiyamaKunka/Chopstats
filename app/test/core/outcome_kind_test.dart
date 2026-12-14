@@ -79,6 +79,11 @@ void main() {
     'Your dietary profile is too long for your server: shorten it in '
             'Settings › Dietary Profile, then retry the photo.':
         AnalysisErrorKind.profileTooLong,
+    // ServerAnalyzer's line for the own server's terminal plan refusal
+    // (503, "retry": false, credits — r4contract-1).
+    'The server cannot use the selected model, so it cannot analyze right '
+            'now: Fable 5 requires usage credits..':
+        AnalysisErrorKind.modelRefused,
     'Provider request failed: something odd': AnalysisErrorKind.unknown,
   };
 
