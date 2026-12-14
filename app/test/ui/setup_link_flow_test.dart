@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:calorie_tracker/core/ai_consent.dart'
     show aiConsentMealNoteVersion;
+import 'package:calorie_tracker/core/cjk_spacing.dart' show joinCjkSpaces;
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/core/setup_link.dart'
     show setupLinkRepeatWindow;
@@ -456,8 +457,10 @@ void main() {
       // The lookback is clamped to 30 days, as the switch's notice is.
       expect(
           dialogText(tester),
-          startsWith(l.watcherDisclosureBody(
-              providerDisplayLabel(l, 'server', 'glm'), 30)));
+          startsWith(joinCjkSpaces(l.watcherDisclosureBody(
+              providerDisplayLabel(l, 'server', 'glm'), 30))));
+      // No space between 发送给 and the plan's name.
+      expect(dialogText(tester), contains('都会发送给你服务器上的 GLM，'));
       await links.close();
     });
 

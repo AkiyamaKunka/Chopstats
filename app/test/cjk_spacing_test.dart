@@ -1,7 +1,9 @@
 import 'package:calorie_tracker/core/cjk_spacing.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart' show autoScanPausedLine;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 void main() {
   group('joinCjkSpaces', () {
@@ -55,6 +57,56 @@ void main() {
         joinCjkSpaces(zh.errRegionBlocked('豆包')),
         startsWith('豆包在当前网络地区不可用'),
       );
+    });
+
+    test('the eight provider strings #193 left out: joined beside a server '
+        'plan, spaced beside a Latin name', () {
+      final zh = AppLocalizationsZh();
+      final plan = zh.planShortDoubao; // 你服务器上的豆包
+      // The card's dates are ISO (assist_view.dart _isoDateRe).
+      expect(joinCjkSpaces(zh.assistVia(plan, '2026-12-13')),
+          '通过你服务器上的豆包 · 2026-12-13');
+      expect(joinCjkSpaces(zh.assistViaSaved(zh.planShortClaude, '2026-12-13')),
+          '通过你服务器上的 Claude · 2026-12-13 保存的结果');
+      expect(joinCjkSpaces(zh.mealNoteAsking(plan)), '正在询问你服务器上的豆包…');
+      expect(joinCjkSpaces(zh.mealNoteFooter(plan)), contains('会发送给你服务器上的豆包。'));
+      expect(joinCjkSpaces(zh.nlMissingKey('豆包')), startsWith('❌ 还没有豆包的 API Key'));
+      expect(joinCjkSpaces(zh.restaurantUnsupported(plan)), '你服务器上的豆包暂不支持此功能。');
+      final watcher = joinCjkSpaces(zh.watcherDisclosureBody(plan, 3));
+      expect(watcher, contains('都会发送给你服务器上的豆包，'));
+      // The template's other spaces sit beside a digit or a Latin word.
+      expect(watcher, contains('最近 3 天内'));
+      expect(watcher, contains('（例如 Gemini）'));
+
+      const latin = 'Google Gemini';
+      expect(joinCjkSpaces(zh.assistVia(latin, '2026-12-13')),
+          '通过 Google Gemini · 2026-12-13');
+      expect(joinCjkSpaces(zh.mealNoteAsking(latin)), '正在询问 Google Gemini…');
+      expect(joinCjkSpaces(zh.mealNoteFooter(latin)), contains('会发送给 Google Gemini。'));
+      expect(joinCjkSpaces(zh.nlMissingKey('Qwen')), startsWith('❌ 还没有 Qwen 的 API Key'));
+      expect(joinCjkSpaces(zh.restaurantUnsupported(latin)), 'Google Gemini 暂不支持此功能。');
+      expect(joinCjkSpaces(zh.watcherDisclosureBody(latin, 3)),
+          contains('都会发送给 Google Gemini，'));
+    });
+  });
+
+  group('autoScanPausedLine', () {
+    setUpAll(() => initializeDateFormatting('zh'));
+
+    String? billing(String provider, String backend) => autoScanPausedLine(
+        AppLocalizationsZh(),
+        kind: 'billing',
+        until: DateTime(2026, 12, 13, 21),
+        provider: provider,
+        serverBackend: backend,
+        now: DateTime(2026, 12, 13, 20));
+
+    test('billing: no space between a server plan and 账户; kept beside a '
+        'Latin name', () {
+      expect(billing('server', 'doubao'), startsWith('监控相册已暂停：你服务器上的豆包账户的余额'));
+      expect(billing('server', 'claude'), startsWith('监控相册已暂停：你服务器上的 Claude 账户的余额'));
+      expect(billing('doubao', ''), startsWith('监控相册已暂停：Doubao 豆包账户的余额'));
+      expect(billing('gemini', ''), startsWith('监控相册已暂停：Gemini 账户的余额'));
     });
   });
 }

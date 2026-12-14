@@ -382,7 +382,8 @@ void main() {
           'Not confirmed on the source page',
           'via Claude (server) · 2026-10-24',
         ),
-        ('zh', '采用公布数值', '未在来源页面确认', '通过 你服务器上的 Claude · 2026-10-24'),
+        // No space between 通过 and the plan's name (joinCjkSpaces).
+        ('zh', '采用公布数值', '未在来源页面确认', '通过你服务器上的 Claude · 2026-10-24'),
       ]) {
         await tester.pumpWidget(
           _app(
