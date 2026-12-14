@@ -2928,6 +2928,10 @@ def format_recent_meals(chat_id: int, limit: int = 10, days: int = 3) -> str:
         analysis = meal.get("analysis", {})
         desc = analysis.get("meal_description", "Unknown")
         calories = analysis.get("total_calories") or 0
+        # A whole float total (a model's 550.0) prints bare, '~550 kcal',
+        # by the delete label's bounded rule; 612.4 and ints as before.
+        if isinstance(calories, float) and calories.is_integer() and abs(calories) < 1e15:
+            calories = int(calories)
         corrected = " ✏️" if meal.get("corrected") else ""
         lines.append(
             f"[{index}] <b>{escape(str(desc))}</b> "

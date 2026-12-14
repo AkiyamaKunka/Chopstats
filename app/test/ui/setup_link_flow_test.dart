@@ -121,6 +121,25 @@ void main() {
     await links.close();
   });
 
+  // zh puts an ASCII space beside {company}: wrong between two Chinese
+  // characters (core/cjk_spacing), kept inside 智谱 AI.
+  testWidgets('zh: no space between two Chinese characters by the company',
+      (tester) async {
+    final (services, _, links) = rig();
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: HomeShell(services: services),
+    ));
+    links.add(Uri.parse(
+        'bitewise://setup?server=https%3A%2F%2F10.0.0.7&key=$key&backend=doubao'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('转交给火山引擎（豆包）。确认即表示'), findsOneWidget);
+    expect(find.textContaining('火山引擎（豆包）在中国大陆'), findsOneWidget);
+    await links.close();
+  });
+
   testWidgets('cancel leaves settings untouched', (tester) async {
     final (services, settings, links) = rig();
     await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));

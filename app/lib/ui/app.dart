@@ -9,6 +9,7 @@ import 'dart:io' show File, Platform;
 import '../core/ai_consent.dart' show aiConsentRoute, aiRoutesInMainlandChina;
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/app_locales.dart' show systemAppLanguage;
+import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/contracts.dart' show Meal, noteCorrectorOf;
 import '../core/setup_link.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -876,14 +877,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 link.server,
                 providerDisplayLabel(ctx.l10n, 'server', link.backend),
                 link.keyTail),
-            ctx.l10n.setupLinkSharing(aiConsentCompanyName(ctx.l10n,
-                provider: 'server', serverBackend: link.backend)),
+            // joinCjkSpaces: zh puts an ASCII space beside {company}.
+            joinCjkSpaces(ctx.l10n.setupLinkSharing(aiConsentCompanyName(
+                ctx.l10n,
+                provider: 'server',
+                serverBackend: link.backend))),
             // The same mainland-China note the consent dialog adds: this
             // confirmation IS the consent for the plan (GLM, Doubao).
             if (aiRoutesInMainlandChina
                 .contains(aiConsentRoute('server', link.backend)))
-              ctx.l10n.aiConsentChinaNote(aiConsentCompanyName(ctx.l10n,
-                  provider: 'server', serverBackend: link.backend)),
+              joinCjkSpaces(ctx.l10n.aiConsentChinaNote(aiConsentCompanyName(
+                  ctx.l10n,
+                  provider: 'server',
+                  serverBackend: link.backend))),
           ].join('\n\n')),
         ),
         actions: [

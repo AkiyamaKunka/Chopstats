@@ -10,6 +10,7 @@ library;
 import 'dart:convert' show jsonEncode;
 import 'dart:math' as math;
 
+import '../../core/cjk_spacing.dart';
 import '../../core/coerce.dart';
 import '../../core/contracts.dart';
 import '../../core/meal_correction.dart'
@@ -212,7 +213,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.badModel => '❌ ${badModelText(_l, error)}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
       AnalysisErrorKind.regionBlocked =>
-        '❌ ${_l.errRegionBlocked(regionProvider(_l, error))}',
+        '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),

@@ -1163,6 +1163,38 @@ def test_format_recent_meals_escapes_html_and_keeps_indexes(monkeypatch):
     assert "Fish &lt;rice&gt;" in result
 
 
+def test_format_recent_meals_prints_a_whole_float_total_bare(monkeypatch):
+    # A model that answered 550.0 stored a float: /recent printed
+    # '~550.0 kcal'. A whole float prints bare, by the delete label's
+    # bounded rule; a fractional total and an int print as before, and
+    # a float too large to be a whole kcal count is left alone.
+    totals = [550.0, 612.4, 500, 1e20, -0.0]
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", lambda chat_id, days: [
+        {
+            "date": "2026-06-27",
+            "time": "12:00",
+            "corrected": False,
+            "analysis": {
+                "is_food": True,
+                "meal_description": f"Meal {i}",
+                "total_calories": total,
+            },
+        }
+        for i, total in enumerate(totals)
+    ])
+
+    lines = telegram_bot.format_recent_meals(12345).splitlines()
+
+    kcal_lines = [line.strip() for line in lines if line.strip().startswith("~")]
+    assert kcal_lines == [
+        "~550 kcal",
+        "~612.4 kcal",
+        "~500 kcal",
+        "~1e+20 kcal",
+        "~0 kcal",
+    ]
+
+
 def test_format_saved_reports(monkeypatch, tmp_path):
     reports_dir = tmp_path / "reports"
     reports_dir.mkdir()
