@@ -79,9 +79,16 @@ the file must stay writable by the service's user (`ubuntu`, mode
 `600`; step 0 of the VM script prints both). Otherwise the new token
 works only until the next restart, and the journal says so.
 
-Waiting for the next deploy: nothing yet. The server code merged into
-`main` after a2dea15a will be listed here. A server commit in an open
-pull request is not waiting yet.
+Waiting for the next deploy: the server code merged into `main` after
+a2dea15a. A server commit in an open pull request is not waiting yet.
+
+| Commit | What changes |
+|---|---|
+| #203 | An uploaded image is checked against a decoded-size budget from its header before any decode: a small PNG that claims 9000 × 9000 pixels no longer makes the server decode hundreds of MB (about 1.4 GB at PIL's own limit). The app API answers `413` `{"error": "image_too_large"}`, a Telegram image gets a short reply. A photo inside the budget is made small before its EXIF turn. One new optional knob, `IMAGE_DECODE_BUDGET_MB` (default 200, clamp 16..2048); nothing to set. |
+
+It needs no new pip package, no new required env var and no database
+migration. Its one new knob, `IMAGE_DECODE_BUDGET_MB`, has a default
+(200), so the VM can leave it unset.
 
 ## Before you start
 
