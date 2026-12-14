@@ -2013,10 +2013,15 @@ class PhotoPipeline {
       if (status != IngestionStatus.failed) {
         return status == IngestionStatus.skipped ? _notFood : _inFlight;
       }
+      // A verdict with no error carried an analysis: it is the row another
+      // run burned that failed, not this run's analysis. Said as the fixed
+      // sentence of a photo this phone could not save (intakeFailedReason),
+      // never the bare English 'Analysis failed.' in either language.
       final failed = PhotoOutcome(
           PhotoOutcomeKind.failed, outcome.error ?? 'Analysis failed.',
           errorKind: classifyAnalysisError(outcome.error),
-          detail: outcome.error ?? 'Analysis failed.');
+          detail: outcome.error ?? 'Analysis failed.',
+          reason: outcome.error == null ? intakeFailedReason : null);
       // A permanent failure, which process() announces itself like every
       // other (unannouncedOutcome leaves those to it): unsaid, a share, or
       // a pick whose add flow was closed meanwhile, was never told.

@@ -62,21 +62,32 @@ class _ReserveFailsDao extends FakeDao {
 }
 
 /// Another run takes the row and burns it to 'failed' each time this run
-/// settles under its reservation, so a deliberate photo loses it twice
-/// ([lost] counts the losses).
+/// settles under its reservation (a mark, or a meal's save), so a
+/// deliberate photo loses it twice ([lost] counts the losses).
 class _BurnedElsewhereDao extends FakeDao {
   int lost = 0;
+
+  void _burn(String imageHash, String? ownerStamp) {
+    if (ownerStamp == null) return;
+    ledger[imageHash] = IngestionStatus.failed;
+    stamps.remove(imageHash);
+    lost++;
+  }
 
   @override
   Future<void> markPhotoHash(String imageHash, IngestionStatus status,
       {int? mealId, String? ownerStamp}) {
-    if (ownerStamp != null) {
-      ledger[imageHash] = IngestionStatus.failed;
-      stamps.remove(imageHash);
-      lost++;
-    }
+    _burn(imageHash, ownerStamp);
     return super.markPhotoHash(imageHash, status,
         mealId: mealId, ownerStamp: ownerStamp);
+  }
+
+  @override
+  Future<MealSaveResult> saveMealWithOutcome(Meal meal,
+      {IngestionStatus? markStatus, String? ownerStamp}) {
+    _burn(meal.imageHash, ownerStamp);
+    return super.saveMealWithOutcome(meal,
+        markStatus: markStatus, ownerStamp: ownerStamp);
   }
 }
 
@@ -282,6 +293,46 @@ void main() {
       expect(unannouncedOutcome(out, shared: true), isNull);
       expect(unannouncedOutcome(out, picked: true), isNull);
     });
+
+    // h5-photo review: a verdict that carried an analysis did not fail
+    // here, another run burned the row. Its outcome has no error, so the
+    // line fell back to the bare English 'Analysis failed.' in both
+    // languages ('照片分析失败，已保留以便重试。Analysis failed.'). It says
+    // the fixed sentence of a photo this phone could not save instead.
+    for (final (what, verdict) in [
+      ("a food verdict lost at its meal's save", _ramen),
+      (
+        'a not-food verdict lost at its mark',
+        () => FakeAnalyzer()
+          ..nextPhotoOutcome = const AnalysisOutcome(
+              analysis: {'is_food': false}, isFood: false, wall: Duration.zero)
+      ),
+    ]) {
+      test('$what: said once, in the app language', () async {
+        final notes = <PhotoOutcome>[];
+        final dao = _BurnedElsewhereDao();
+        final out = await PhotoPipeline(
+                dao: dao, analyzer: verdict(), notify: notes.add)
+            .process(_photo());
+        expect(dao.lost, 2, reason: 'lost twice');
+        expect(dao.meals, isEmpty);
+        expect(dao.ledger.values, [IngestionStatus.failed]);
+        expect(out.kind, PhotoOutcomeKind.failed);
+        expect(out.retryable, isFalse);
+        expect(notes, hasLength(1), reason: 'said once, by process()');
+        for (final l in [en as AppLocalizations, zh]) {
+          for (final line in [
+            outcomeSnackbar(l, notes.single),
+            outcomeBody(l, out, deliberate: true),
+          ]) {
+            expect(line, isNot(contains('Analysis failed')), reason: line);
+            expect(line, contains(l.errPhotoNotSaved), reason: line);
+          }
+        }
+        expect(unannouncedOutcome(out, shared: true), isNull);
+        expect(unannouncedOutcome(out, picked: true), isNull);
+      });
+    }
 
     test('a share: one snackbar', () async {
       final notes = <PhotoOutcome>[];
