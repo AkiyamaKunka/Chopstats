@@ -1,5 +1,6 @@
 /// History: 30-day per-day calorie totals (spec §5.3 — inclusive window
-/// [today−29, today], days sorted descending, average over days WITH data).
+/// [today−29, today], days sorted descending, average over days WITH data),
+/// and tomorrow too when it has meals.
 library;
 
 import 'dart:async' show Timer;
@@ -123,9 +124,13 @@ class HistoryScreenState extends State<HistoryScreen> {
       // [today - (days - 1), today] by CALENDAR days. A Duration here
       // started the window a day late at 23:xx for four weeks from the day
       // DST ends, and a day early at 00:xx for four weeks after it starts.
+      // It reads tomorrow too: a meal dated tomorrow (a capture time from
+      // another zone, an import, the edge of midnight) was on no tab, as
+      // Today shows today only. Tomorrow has a row only when it has meals
+      // (build's span), as History's first day.
       final meals = await widget.dao.mealsBetween(
         isoDate(addCalendarDays(now, -(widget.days - 1))),
-        isoDate(now),
+        isoDate(addCalendarDays(now, 1)),
       );
       if (!mounted) return;
       setState(() {
@@ -388,9 +393,10 @@ class HistoryScreenState extends State<HistoryScreen> {
     var end = DateTime(today.year, today.month, today.day);
     final span = <String>[];
     if (logged.isNotEmpty) {
-      // The §5.3 query window ends at today, so logged.last can exceed
-      // `end` only through clock skew between reload and this build — the
-      // guard keeps the span covering the data even then.
+      // The query window ends at tomorrow, so logged.last exceeds `end`
+      // when tomorrow has meals (its row comes first; an empty tomorrow
+      // has none), or through clock skew between reload and this build —
+      // the guard keeps the span covering the data either way.
       final newest = DateTime.parse(logged.last);
       if (newest.isAfter(end)) end = newest;
       final start = DateTime.parse(logged.first);
