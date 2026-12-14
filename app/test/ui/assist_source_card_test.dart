@@ -10,7 +10,13 @@ import 'package:calorie_tracker/core/shared_generated.dart' show sharedUsChains;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/main.dart'
+    show messengerKey, showAppSnackbarWithAction;
+import 'package:calorie_tracker/services/assist/meal_assist.dart'
+    show AssistAppliedNotice;
 import 'package:calorie_tracker/ui/assist_view.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart'
+    show assistAppliedSnackbar;
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:calorie_tracker/ui/widgets/assist_source_card.dart';
 import 'package:calorie_tracker/ui/widgets/chain_picker_sheet.dart';
@@ -99,7 +105,7 @@ void main() {
       );
       expect(
         AssistView.of(appliedBigMac()).chipText(_zh),
-        '已采用 麦当劳 公布的数值（1 项）',
+        '已采用麦当劳公布的数值（1 项）',
       );
       expect(
         AssistView.of(suggestedBigMac()).chipText(_en),
@@ -107,7 +113,7 @@ void main() {
       );
       expect(
         AssistView.of(suggestedBigMac()).chipText(_zh),
-        '麦当劳 公布为 590 千卡 — 点按查看',
+        '麦当劳公布为 590 千卡 — 点按查看',
       );
       for (final a in [
         bigMacAnalysis(),
@@ -555,6 +561,61 @@ void main() {
       expect(opened, isEmpty);
     });
 
+    // Run 4 decision 2 (owner, 2026-12-13): the source link sat on its own
+    // line 28 pt tall (4-pt padding around one line), under both
+    // platforms' minimum tap size. Its hit area is now 44 pt on iOS and 48
+    // on Android; the text, its look and where it starts stay the same.
+    testWidgets('the source link is 44 pt tall on iOS and 48 on Android, '
+        'its text as it was', (tester) async {
+      for (final (platform, height) in const [
+        (TargetPlatform.iOS, 44.0),
+        (TargetPlatform.android, 48.0),
+      ]) {
+        final opened = <String>[];
+        await tester.pumpWidget(MaterialApp(
+          theme: ThemeData(platform: platform),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AssistSourceCard(
+                view: AssistView.of(appliedBigMac()),
+                onUseEstimate: () {},
+                onOpenSource: opened.add,
+              ),
+            ),
+          ),
+        ));
+        // The theme animates from the last platform's.
+        await tester.pumpAndSettle();
+        final link = find.byKey(const Key('assistSourceLink'));
+        final box = tester.getRect(link);
+        expect(box.height, height, reason: '$platform');
+        expect(box.width, greaterThanOrEqualTo(48), reason: '$platform');
+        final text = find.descendant(
+          of: link,
+          matching: find.text('Source: mcdonalds.com'),
+        );
+        final textBox = tester.getRect(text);
+        // One line of text where it was: at the link's start, 4 pt below
+        // the link's top (the padding it always had). The extra height
+        // goes below the text, so the text does not move.
+        expect(textBox.height, 20, reason: '$platform');
+        expect(textBox.left, box.left, reason: '$platform');
+        expect(textBox.top, box.top + 4, reason: '$platform');
+        final style = tester.widget<Text>(text).style!;
+        expect(style.decoration, TextDecoration.underline);
+        // A tap anywhere in the hit area opens the source, even at its
+        // top and bottom edges, outside the text.
+        await tester.tapAt(Offset(textBox.left + 4, box.top + 1));
+        await tester.tapAt(Offset(textBox.left + 4, box.bottom - 1));
+        expect(opened, [
+          'https://mcdonalds.com/us/en-us/product/big-mac.html',
+          'https://mcdonalds.com/us/en-us/product/big-mac.html',
+        ], reason: '$platform');
+      }
+    });
+
     // RC 1.6.0: VoiceOver read the source link as plain text inside the
     // card's text, with no link trait — nothing said it could be opened.
     testWidgets('the source link is announced as a link, with its own '
@@ -868,6 +929,51 @@ void main() {
   });
 
   group('MealCard', () {
+    // Run 5 decision 1 (owner, 2026-12-13): in zh the chain's Chinese
+    // name joins the template's own spaces, on the card's chip and in the
+    // "used the chain's numbers" bar; a Latin name keeps them.
+    testWidgets('zh: the chip and the applied snackbar join a Chinese '
+        'chain name', (tester) async {
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(appliedBigMac())), lang: 'zh'),
+      );
+      expect(find.text('已采用麦当劳公布的数值（1 项）'), findsOneWidget);
+
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(suggestedBigMac())), lang: 'zh'),
+      );
+      expect(find.text('麦当劳公布为 590 千卡 — 点按查看'), findsOneWidget);
+
+      await tester.pumpWidget(MaterialApp(
+        scaffoldMessengerKey: messengerKey,
+        home: const Scaffold(body: Text('')),
+      ));
+      AssistAppliedNotice notice(String key, String name) =>
+          AssistAppliedNotice(
+            mealId: 1,
+            chainKey: key,
+            brandName: name,
+            oldKcal: 540,
+            newKcal: 590,
+            undo: () async => true,
+          );
+      showAppSnackbarWithAction(
+          assistAppliedSnackbar(_zh, notice('mcdonalds', "McDonald's")),
+          _zh.assistUndo,
+          () {});
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('已采用麦当劳公布的数值：540 → 590 千卡'), findsOneWidget);
+      expect(find.text('撤销'), findsOneWidget);
+      // No Chinese name in the table: the Latin name keeps its spaces.
+      expect(assistAppliedSnackbar(_zh, notice('chipotle', 'Chipotle')),
+          '已采用 Chipotle 公布的数值：540 → 590 千卡');
+      expect(
+        AssistView.of(appliedBigMac()).chipText(_en),
+        "McDonald's numbers used for 1 item(s)",
+      );
+    });
+
     testWidgets('the chip while the stamps hold, and the unseen dot', (
       tester,
     ) async {
@@ -896,7 +1002,7 @@ void main() {
       await tester.pumpWidget(
         _app(MealCard(meal: assistMeal(suggestedBigMac())), lang: 'zh'),
       );
-      expect(find.text('麦当劳 公布为 590 千卡 — 点按查看'), findsOneWidget);
+      expect(find.text('麦当劳公布为 590 千卡 — 点按查看'), findsOneWidget);
 
       for (final a in [
         editedFirstItem(appliedBigMac(), 600),
@@ -1111,7 +1217,7 @@ void main() {
       );
       expect(
         AssistView.of(suggestedBigMacRange()).chipText(_zh),
-        '麦当劳 公布为 540–620 千卡 — 点按查看',
+        '麦当劳公布为 540–620 千卡 — 点按查看',
       );
 
       final eaten = suggestedBigMacThenLeftover();

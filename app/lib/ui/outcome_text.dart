@@ -159,6 +159,10 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
             : l.errServerRejectedPlay(rejectionCode(o.message)),
         AnalysisErrorKind.leftoverUnsure => l.errLeftoverUnsure,
         AnalysisErrorKind.profileTooLong => l.errProfileTooLong,
+        // The own server's plan refused the model for good: the CLI's
+        // words and where to choose another.
+        AnalysisErrorKind.modelRefused =>
+          l.errServerModelRefused(serverReason(o.message) ?? _bare(o.message)),
         AnalysisErrorKind.none || AnalysisErrorKind.unknown => o.message,
       };
   }
@@ -285,17 +289,20 @@ String assistBrandLabel(AppLocalizations l, String? chainKey, String brandName) 
 
 /// The snackbar after the restaurant assist applied a chain's published
 /// numbers (design R6b): "Used McDonald's published numbers: 540 → 590
-/// kcal" / "已采用 麦当劳 公布的数值：540 → 590 千卡". Its action is
+/// kcal" / "已采用麦当劳公布的数值：540 → 590 千卡". Its action is
 /// [AppLocalizations.assistUndo]. English takes the name's possessive
-/// ([_possessive]); Chinese the name as it is. The totals are grouped as
-/// everywhere else ("1,250"), never "1250".
+/// ([_possessive]); Chinese the name as it is, with the template's spaces
+/// beside a Chinese name joined (joinCjkSpaces, owner 2026-12-13); a Latin
+/// name keeps them ("已采用 Chipotle 公布的数值"). No chain name has a space
+/// of its own between two Chinese characters (cjk_spacing_test). The
+/// totals are grouped as everywhere else ("1,250"), never "1250".
 String assistAppliedSnackbar(AppLocalizations l, AssistAppliedNotice n) {
   final name = assistBrandLabel(l, n.chainKey, n.brandName);
-  return l.assistAppliedSnack(
+  return joinCjkSpaces(l.assistAppliedSnack(
     l.localeName.startsWith('zh') ? name : _possessive(name),
     formatKcal(n.oldKcal),
     formatKcal(n.newKcal),
-  );
+  ));
 }
 
 /// That snackbar's Undo: reverts the application, and when nothing was
@@ -530,5 +537,8 @@ String? autoScanPausedLine(AppLocalizations l,
       // A dietary profile too long for the own server (r171 C22).
       'profileTooLong' =>
         l.autoScanPausedProfile(dayTimeLabel(l, until, now: now)),
+      // A model the own server's plan refuses for good (r4contract-1).
+      'modelRefused' =>
+        l.autoScanPausedModel(dayTimeLabel(l, until, now: now)),
       _ => null,
     };

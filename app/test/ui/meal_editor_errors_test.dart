@@ -724,5 +724,128 @@ void main() {
         semantics.dispose();
       });
     });
+
+    // A failure's snackbar waits behind one already up: a held Undo (with
+    // a screen reader on, a snackbar with an action stays until it is
+    // used or closed). A screen reader heard nothing of the failure until
+    // the Undo went, the same for a refused Save. It is announced at once
+    // now, and its snackbar, when it comes up, is not read out again.
+    group('[$lang] a failure behind a held Undo snackbar', () {
+      /// The editor open over Today, under a held Undo snackbar.
+      Future<(_FailingDao, ScaffoldMessengerState)> openUnderUndo(
+          WidgetTester tester) async {
+        useTallSurface(tester);
+        final dao = _FailingDao()..seed(meal());
+        await tester.pumpWidget(_today(
+            lang,
+            (_) => MealEditorScreen(
+                dao: dao, meal: dao.meals.first, now: _clock)));
+        final messenger = ScaffoldMessenger.of(
+            tester.element(find.byKey(const Key('openEditor'))));
+        messenger.showSnackBar(SnackBar(
+            duration: const Duration(hours: 1),
+            content: const Text('Used your usual numbers'),
+            action: SnackBarAction(label: 'Undo', onPressed: () {})));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('openEditor')));
+        await tester.pumpAndSettle();
+        tester.takeAnnouncements();
+        return (dao, messenger);
+      }
+
+      /// When [sentence]'s snackbar comes up after the Undo, it shows but
+      /// is not said again.
+      Future<void> expectNotSaidAgain(WidgetTester tester,
+          ScaffoldMessengerState messenger, String sentence) async {
+        expect(
+            find.descendant(
+                of: find.byType(SnackBar), matching: find.text(sentence)),
+            findsNothing,
+            reason: 'the Undo is still up');
+        messenger.hideCurrentSnackBar();
+        await tester.pumpAndSettle();
+        expect(
+            find.descendant(
+                of: find.byType(SnackBar), matching: find.text(sentence)),
+            findsOneWidget,
+            reason: 'its snackbar shows once the Undo goes');
+        expect(_liveText(tester), isNot(contains(contains(sentence))),
+            reason: 'and is not read out a second time');
+        expect(tester.takeAnnouncements(), isEmpty);
+      }
+
+      /// [sentence] was announced once, at once, and not again later.
+      Future<void> expectSaidOnce(WidgetTester tester,
+          ScaffoldMessengerState messenger, String sentence) async {
+        expect(tester.takeAnnouncements().map((a) => a.message), [sentence],
+            reason: 'announced at once, while its snackbar waits');
+        await expectNotSaidAgain(tester, messenger, sentence);
+      }
+
+      testWidgets('a Save that fails', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final (dao, messenger) = await openUnderUndo(tester);
+        dao.failWrites = true;
+        await tester.enterText(
+            find.byKey(const Key('editorDescription')), 'Chicken soup');
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        await expectSaidOnce(tester, messenger, save);
+        semantics.dispose();
+      });
+
+      testWidgets('a Delete that fails', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final (dao, messenger) = await openUnderUndo(tester);
+        dao.failWrites = true;
+        await tester.tap(find.byKey(const Key('deleteMealButton')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirmDeleteMeal')));
+        await tester.pumpAndSettle();
+        await expectSaidOnce(tester, messenger, delete);
+        semantics.dispose();
+      });
+
+      testWidgets('a refused Save', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final (dao, messenger) = await openUnderUndo(tester);
+        await tester.enterText(
+            find.byKey(const Key('editorCalories')), 'abc');
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('editorErrors')), findsOneWidget);
+        final said = tester.takeAnnouncements().map((a) => a.message).toList();
+        expect(said, hasLength(1),
+            reason: 'announced at once, while its snackbar waits');
+        expect(said.single, isNot(anyOf(save, delete)),
+            reason: 'the form\'s own error');
+        await expectNotSaidAgain(tester, messenger, said.single);
+        expect(dao.fieldUpdates, isEmpty);
+        semantics.dispose();
+      });
+
+      testWidgets('nothing ahead of it: its snackbar says it, and it is not '
+          'announced too', (tester) async {
+        useTallSurface(tester);
+        final semantics = tester.ensureSemantics();
+        final dao = _FailingDao()..seed(meal());
+        await tester.pumpWidget(_today(
+            lang,
+            (_) => MealEditorScreen(
+                dao: dao, meal: dao.meals.first, now: _clock)));
+        await tester.tap(find.byKey(const Key('openEditor')));
+        await tester.pumpAndSettle();
+        tester.takeAnnouncements();
+        dao.failWrites = true;
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        _expectSnack(tester, save);
+        expect(_liveText(tester), contains(contains(save)));
+        expect(tester.takeAnnouncements(), isEmpty);
+        semantics.dispose();
+      });
+    });
   }
 }

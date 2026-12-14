@@ -305,6 +305,7 @@ What happens when parts of the pipeline are down:
 | Photo taken just before starting the watcher | Uploaded by the first polls — startup seeding skips photos newer than `SEED_FRESH_MINUTES` (default 15). Older backlog is not mass-uploaded. |
 | Photo taken while the watcher was stopped | Recovered automatically: the watcher runs a catch-up `--sync` 30s after every start (with Termux:Boot, that means right after reboot), plus the nightly 23:00 sync. The window covers `SYNC_LOOKBACK_DAYS` (default 2, up to 30 for long outages). |
 | Server crashes mid-analysis | On restart, staged uploads move to the failed store (recover with `/retry_failed`) and orphaned in-flight reservations are released so retries aren't misreported as duplicates. |
+| An image that would decode over `IMAGE_DECODE_BUDGET_MB` (default 200, clamp 16..2048; a few hundred bytes of PNG can claim 9000 × 9000 pixels, about 324 MB decoded) | Refused from its header, before any pixel is decoded: the app API answers `413` `{"error": "image_too_large"}`, a Telegram image gets a short "too large" reply, and an `/upload` photo goes to the analyzer as its original bytes, with no resize, Gemini try or chat echo. A JPEG counts at the size its draft decode makes (up to 8 × smaller per side), so a phone photo is not refused; an RGBA or LA image counts twice, for the full-size premultiplied copy its resize makes. An image inside the budget is made small before its EXIF turn. |
 | Phone stops reaching the server | The bot warns you in Telegram once the heartbeat is older than `HEARTBEAT_STALE_WARNING_HOURS` (default 2h). |
 | Gemini daily quota exhausted | 12h circuit breaker; failed uploads are kept with keep/discard buttons instead of being dropped. |
 | Machine asleep at report time | The next `daily_report.py` run catches up on the missed day (deduped via the health ledger). |
@@ -438,6 +439,21 @@ Response contract worth knowing:
   or ended with no result. The phone keeps that photo and offers it
   again at its next scan, and `reason` says what happened (for a
   refused Claude sign-in, to connect Claude again).
+- On the GLM plan, a photo or leftover run whose vision tool did not
+  start (a blind run: the model answered without seeing the photo, and
+  that answer is never used) answers `retry: "later"` with the reason
+  "the GLM vision tool did not start; the photo is kept and tried again
+  later". It then starts a 10-minute cool-down: every GLM photo request
+  from the app gets that same answer at once, with no CLI run, and the
+  first photo after the cool-down is one real attempt. So an outage of
+  the vision tool costs one plan prompt every 10 minutes, not one for
+  each photo in the phone's backlog. A leftover estimate is never held
+  back: the user starts it and waits for it, so it always makes its run,
+  and a leftover whose vision tool ran ends the cool-down. Until
+  2026-12-13 a blind run answered `retry: false`, and the phone marked
+  every automatic photo taken during such an outage failed. Only the
+  app's GLM requests are affected; Telegram photos run on the Claude
+  plan and are never held back.
 - Before it answers "busy", the server makes the request wait for the
   CLI: up to `CLAUDE_API_BUSY_WAIT_SECONDS` (the default wait is 20 s),
   and at most 2 requests wait at a time, one more is answered at once.

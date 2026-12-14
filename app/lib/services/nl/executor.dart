@@ -214,6 +214,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
       AnalysisErrorKind.regionBlocked =>
         '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',
+      AnalysisErrorKind.modelRefused when reason != null =>
+        _l.nlServerModelRefused(reason),
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),

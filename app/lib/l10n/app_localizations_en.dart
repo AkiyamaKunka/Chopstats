@@ -4376,6 +4376,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String autoScanPausedModel(String time) {
+    return 'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: $time).';
+  }
+
+  @override
   String get serverAddressInvalidField =>
       'Enter just the server\'s address, like https://your.server, with nothing after it such as /api';
 

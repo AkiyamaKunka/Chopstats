@@ -3775,12 +3775,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String mealNoteItemAdded(String name, String kcal) {
-    return '新增 $name，$kcal 千卡';
+    return '新增$name，$kcal 千卡';
   }
 
   @override
   String mealNoteItemRemoved(String name, String kcal) {
-    return '去掉 $name，$kcal 千卡';
+    return '去掉$name，$kcal 千卡';
   }
 
   @override
@@ -3876,6 +3876,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String autoScanPausedProfile(String time) {
     return '监控相册已暂停：你的饮食偏好太长，你的服务器不接受。照片都会保留 —— 在「设置 › 饮食偏好」里缩短后，在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanPausedModel(String time) {
+    return '监控相册已暂停：你的服务器无法使用所选模型。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
   }
 
   @override

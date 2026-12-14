@@ -1416,15 +1416,23 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _dropErrorSnack();
     final messenger = ScaffoldMessenger.of(context);
     final snack = _ErrorSnack(messenger);
-    snack.controller = messenger.showSnackBar(SnackBar(
-        content: _ErrorSnackText(
-            snack,
-            errors.length == 1
-                ? errors.single
-                : context.l10n.editorErrsNeedFixing(errors.length))));
+    final text = errors.length == 1
+        ? errors.single
+        : context.l10n.editorErrsNeedFixing(errors.length);
+    snack.controller =
+        messenger.showSnackBar(SnackBar(content: _ErrorSnackText(snack, text)));
     _errorSnack = snack;
     snack.controller.closed.whenComplete(() {
       if (identical(_errorSnack, snack)) _errorSnack = null;
+    });
+    // Behind another snackbar (a held Undo stays until it is used or
+    // closed), it shows only when that one goes, and a screen reader heard
+    // nothing until then. Not up after this frame, it is announced at
+    // once, and not read out again when it comes up ([_ErrorSnack.said]).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || snack.onScreen || snack.stale) return;
+      snack.said = true;
+      _announce(text);
     });
     if (_scroll.hasClients) {
       await _scroll.animateTo(0,
@@ -3695,6 +3703,10 @@ class _ErrorSnack {
 
   /// It came on screen stale: it shows nothing and goes at once.
   bool blank = false;
+
+  /// Announced while it waited behind another snackbar: on screen, it is
+  /// not read out again.
+  bool said = false;
 }
 
 /// An error snackbar's [text], which marks [snack] on screen as the
@@ -3726,8 +3738,11 @@ class _ErrorSnackTextState extends State<_ErrorSnackText> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      widget.snack.blank ? const SizedBox.shrink() : Text(widget.text);
+  Widget build(BuildContext context) {
+    if (widget.snack.blank) return const SizedBox.shrink();
+    final text = Text(widget.text);
+    return widget.snack.said ? ExcludeSemantics(child: text) : text;
+  }
 }
 
 /// One number field of the form: a total, or a number of an item's row.

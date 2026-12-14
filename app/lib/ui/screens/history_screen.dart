@@ -1,5 +1,6 @@
 /// History: 30-day per-day calorie totals (spec §5.3 — inclusive window
-/// [today−29, today], days sorted descending, average over days WITH data).
+/// [today−29, today], days sorted descending, average over days WITH data),
+/// and tomorrow too when it has meals.
 library;
 
 import 'dart:async' show Timer;
@@ -123,9 +124,13 @@ class HistoryScreenState extends State<HistoryScreen> {
       // [today - (days - 1), today] by CALENDAR days. A Duration here
       // started the window a day late at 23:xx for four weeks from the day
       // DST ends, and a day early at 00:xx for four weeks after it starts.
+      // It reads tomorrow too: a meal dated tomorrow (a capture time from
+      // another zone, an import, the edge of midnight) was on no tab, as
+      // Today shows today only. Tomorrow has a row only when it has meals
+      // (build's span), as History's first day.
       final meals = await widget.dao.mealsBetween(
         isoDate(addCalendarDays(now, -(widget.days - 1))),
-        isoDate(now),
+        isoDate(addCalendarDays(now, 1)),
       );
       if (!mounted) return;
       setState(() {
@@ -388,9 +393,10 @@ class HistoryScreenState extends State<HistoryScreen> {
     var end = DateTime(today.year, today.month, today.day);
     final span = <String>[];
     if (logged.isNotEmpty) {
-      // The §5.3 query window ends at today, so logged.last can exceed
-      // `end` only through clock skew between reload and this build — the
-      // guard keeps the span covering the data even then.
+      // The query window ends at tomorrow, so logged.last exceeds `end`
+      // when tomorrow has meals (its row comes first; an empty tomorrow
+      // has none), or through clock skew between reload and this build —
+      // the guard keeps the span covering the data either way.
       final newest = DateTime.parse(logged.last);
       if (newest.isAfter(end)) end = newest;
       final start = DateTime.parse(logged.first);
@@ -408,9 +414,20 @@ class HistoryScreenState extends State<HistoryScreen> {
       for (final d in _perDay.keys)
         if (!onCalendar(d)) d,
     ]..sort((a, b) => b.compareTo(a));
-    // Average over days that have data, int truncation (spec §5.3).
-    final sum = _perDay.values.fold<num>(0, (a, b) => a + b);
-    final avg = (sum / _perDay.length).truncate();
+    // Average over days that have data, int truncation (spec §5.3). The
+    // spec's window ends TODAY: tomorrow's row and bar are shown (a meal
+    // dated ahead has to be findable), but its calories are not averaged.
+    // A date that is not on the calendar is averaged, as before. When no
+    // day up to today has meals (only tomorrow does), the card averages
+    // what it shows rather than divide by zero.
+    final todayIso = isoDate(today);
+    final upToToday = [
+      for (final e in _perDay.entries)
+        if (!onCalendar(e.key) || e.key.compareTo(todayIso) <= 0) e.value,
+    ];
+    final averaged = upToToday.isEmpty ? _perDay.values.toList() : upToToday;
+    final sum = averaged.fold<num>(0, (a, b) => a + b);
+    final avg = (sum / averaged.length).truncate();
     _maxDayKcal = _perDay.values
         .fold<num>(0, (a, b) => a > b ? a : b); // row magnitude track scale
     return RefreshIndicator(
@@ -437,7 +454,7 @@ class HistoryScreenState extends State<HistoryScreen> {
                 // (spec §5.3) instead of diluting it over the gaps.
                 CalorieTrendChart(
                   dayTotals: {for (final d in span) d: _perDay[d] ?? 0},
-                  average: sum / _perDay.length,
+                  average: sum / averaged.length,
                   onDayTap: (date) => openDay(date),
                 ),
               ],
