@@ -870,9 +870,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             // photo (non-food too) goes to this server. Said first, as the
             // recipient-change dialog does (confirmAiRecipientChange).
             if (settings.watcherEnabled)
-              ctx.l10n.watcherDisclosureBody(
+              joinCjkSpaces(ctx.l10n.watcherDisclosureBody(
                   providerDisplayLabel(ctx.l10n, 'server', link.backend),
-                  settings.lookbackDays.clamp(1, 30)),
+                  settings.lookbackDays.clamp(1, 30))),
             ctx.l10n.setupLinkBody(
                 link.server,
                 providerDisplayLabel(ctx.l10n, 'server', link.backend),

@@ -20,6 +20,7 @@ import 'dart:async' show Timer, unawaited;
 import 'package:flutter/material.dart';
 
 import '../../../core/ai_consent.dart' show aiConsentRoute;
+import '../../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../../../core/server_transport.dart'
     show serverAddressRefused, serverAddressUnusable;
 import '../../../services/assist/clients/lookup_client.dart'
@@ -332,16 +333,32 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
   }
 
   /// Clears what the lookups learned; [announce] is the snackbar, or null.
+  /// A clear that failed says so, from the row and from Off's box alike:
+  /// never "cleared", and never nothing over a delete the user confirmed.
+  /// The line names the delete: after Off, which has already taken effect,
+  /// a generic "That did not work" would read as if Off had failed.
+  /// The clear reads nothing from the screen before it runs: Settings
+  /// closed while Off was saving still deletes what the user ticked. Only
+  /// the line is skipped then: nothing is said over the screen the user
+  /// went back to (#179's rule), also while Settings is still sliding away
+  /// (mounted, but its route already popped).
   Future<void> _clearPlaces({required String? announce}) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
     var ok = false;
     try {
       ok = await _c.clearLearnedPlaces();
     } catch (_) {}
-    if (ok && announce != null) {
-      messenger?.showSnackBar(SnackBar(content: Text(announce)));
+    if (!mounted || _popped) return;
+    final say = ok ? announce : context.l10n.bodyDeleteFailed;
+    if (say != null) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(say)));
     }
   }
+
+  /// Settings' route was popped: it may still be sliding away (mounted),
+  /// but a line shown now lands over the screen below. Read only while
+  /// [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
 
   AssistWhereNow? _whereNow() {
     try {
@@ -370,8 +387,8 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
               : serverAddressUnusable(_s.serverBaseUrl)
                   ? l.errBadServerAddress
                   : l.restaurantNeedsServerAddress
-          : l.restaurantUnsupported(
-              providerDisplayLabel(l, _s.provider, _s.serverBackend)));
+          : joinCjkSpaces(l.restaurantUnsupported(
+              providerDisplayLabel(l, _s.provider, _s.serverBackend))));
       return lines;
     }
     if (!_c.locationSupported) {

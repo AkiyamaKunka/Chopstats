@@ -524,9 +524,9 @@ String? autoScanPausedLine(AppLocalizations l,
       'regionBlocked' => joinCjkSpaces(l.autoScanPausedRegion(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),
-      'billing' => l.autoScanPausedBilling(
+      'billing' => joinCjkSpaces(l.autoScanPausedBilling(
           providerDisplayLabel(l, provider, serverBackend),
-          dayTimeLabel(l, until, now: now)),
+          dayTimeLabel(l, until, now: now))),
       // A dietary profile too long for the own server (r171 C22).
       'profileTooLong' =>
         l.autoScanPausedProfile(dayTimeLabel(l, until, now: now)),

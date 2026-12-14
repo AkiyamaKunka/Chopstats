@@ -145,7 +145,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (settings.provider == AiProvider.server) {
       return _l.nlMissingServer;
     }
-    return _l.nlMissingKey(settings.providerDisplayName);
+    return joinCjkSpaces(_l.nlMissingKey(settings.providerDisplayName));
   }
 
   Future<List<NlReply>> _handleTextInner(String userText) async {

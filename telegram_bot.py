@@ -2812,6 +2812,25 @@ def format_saved_reports(limit: int = 8) -> str:
     return "\n".join(lines)
 
 
+def _escaped_tail(text: str, budget: int = 3500) -> str:
+    """The newest end of ``text``, HTML-escaped, within ``budget`` UTF-16 units.
+
+    Slicing BEFORE escaping let /logs grow past send_long_message's chunk
+    size: every quote, '<' or '&' escapes to 4-6 characters, and a split
+    inside the <pre> block leaves two messages Telegram refuses to parse.
+    Escaping one character at a time never cuts an entity.
+    """
+    pieces = []
+    units = 0
+    for ch in reversed(text):
+        piece = escape(ch)
+        units += utf16_len(piece)
+        if units > budget:
+            break
+        pieces.append(piece)
+    return "".join(reversed(pieces))
+
+
 def format_recent_logs(line_count: int = 30) -> str:
     line_count = _parse_positive_int(str(line_count), 30, 1, 80)
     cmd = [
@@ -2835,14 +2854,14 @@ def format_recent_logs(line_count: int = 30) -> str:
         return (
             "🧾 <b>Recent Logs</b>\n\n"
             f"journalctl exited with {result.returncode}:\n"
-            f"<pre>{escape(error_text[-3500:])}</pre>"
+            f"<pre>{_escaped_tail(error_text)}</pre>"
         )
 
     if not output:
         output = "(no recent logs)"
     return (
         f"🧾 <b>Recent Logs</b> ({line_count}, {escape(BOT_SERVICE_NAME)})\n"
-        f"<pre>{escape(output[-3500:])}</pre>"
+        f"<pre>{_escaped_tail(output)}</pre>"
     )
 
 

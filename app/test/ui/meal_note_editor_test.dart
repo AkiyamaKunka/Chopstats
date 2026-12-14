@@ -1629,4 +1629,34 @@ void main() {
         findsOneWidget);
     expect(find.text('说明还没有发送'), findsNothing);
   });
+
+  // h6-zh: a server plan's name is Chinese (你服务器上的豆包), so the footer
+  // and the asking line show no space between it and 给 / 询问.
+  testWidgets('Chinese, a server plan: the footer and the asking line put no '
+      'space beside its Chinese name', (tester) async {
+    final settings = FakeSettings()
+      ..provider = 'server'
+      ..serverBackend = 'doubao'
+      ..serverBaseUrl = 'https://bitewise.example.test'
+      ..apiKey = 'k';
+    final rig =
+        await _open(tester, settings: settings, locale: const Locale('zh'));
+    final footer = tester.widget<Text>(_key('mealNoteFooter')).data!;
+    expect(footer, contains('会发送给你服务器上的豆包。'));
+    expect(footer, isNot(contains('给 你')));
+    final gate = Completer<void>();
+    rig.executor
+      ..onCorrect = (() => gate.future)
+      ..nextNoteOutcome = _halfRice;
+    await _type(tester, '米饭只吃了一半');
+    await tester.tap(_key('mealNoteSend'));
+    await tester.pump();
+    expect(
+        find.descendant(
+            of: _key('mealNoteAsking'),
+            matching: find.text('正在询问你服务器上的豆包…')),
+        findsOneWidget);
+    gate.complete();
+    await tester.pumpAndSettle();
+  });
 }

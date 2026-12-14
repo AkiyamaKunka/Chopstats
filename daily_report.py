@@ -386,7 +386,10 @@ def generate_report(target_date: str) -> str:
 
     for i, meal in enumerate(food_meals, 1):
         a = meal["analysis"]
-        desc = escape(str(a.get("meal_description", "Unknown")))
+        # One line: the description sits inside <b>…</b>, and the chunker
+        # splits a long report at splitlines() breaks, so a stored line break
+        # could leave <b> and </b> in two messages Telegram refuses.
+        desc = escape(" ".join(str(a.get("meal_description", "Unknown")).splitlines()))
         # safe_number: stored analyses can carry hostile shapes ("640", [],
         # 1e400) that would crash the += accumulation below.
         cal = safe_number(a.get("total_calories"))

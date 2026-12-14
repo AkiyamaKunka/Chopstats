@@ -182,6 +182,23 @@ void main() {
           'Your own server › Model.');
     });
 
+    test('a region-blocked CJK provider reads without a space before 在 '
+        '(joinCjkSpaces, #193); a Latin one keeps it', () async {
+      analyzer
+        ..next = null
+        ..nextError = '豆包 is not available from your current network region '
+            '(check the VPN).';
+      final chat = (await zh().handleText('午饭改成 600')).single.text;
+      final describe = (await zh().describeMeal('一碗米饭')).error;
+      for (final line in [chat, describe]) {
+        expect(line, '❌ 豆包在当前网络地区不可用 —— 请检查 VPN 节点（香港等地区不支持）。');
+      }
+      analyzer.nextError = 'Gemini is not available from your current '
+          'network region (check the VPN).';
+      expect((await zh().handleText('x')).single.text,
+          '❌ Gemini 在当前网络地区不可用 —— 请检查 VPN 节点（香港等地区不支持）。');
+    });
+
     test('retryable and unknown failures keep the spec §4 step 4 wording',
         () async {
       for (final error in [

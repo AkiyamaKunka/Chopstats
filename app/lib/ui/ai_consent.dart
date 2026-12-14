@@ -227,9 +227,9 @@ Future<bool> confirmAiRecipientChange(BuildContext context,
       serverBackend: serverBackend,
       serverBaseUrl: settings.serverBaseUrl,
       // The camera-roll notice first: it is why this is asked now.
-      appendix: l.watcherDisclosureBody(
+      appendix: joinCjkSpaces(l.watcherDisclosureBody(
           providerDisplayLabel(l, provider, serverBackend),
-          settings.lookbackDays.clamp(1, 30)),
+          settings.lookbackDays.clamp(1, 30))),
       leadWithAppendix: true);
   if (!ok) return false;
   await settings.setAiConsent(route, granted: true);
@@ -271,9 +271,9 @@ String _updateAppendix(
     [
       ...aiConsentUpdateLeads(l, version),
       if (settings.watcherEnabled)
-        l.watcherDisclosureBody(
+        joinCjkSpaces(l.watcherDisclosureBody(
             providerDisplayLabel(l, settings.provider, settings.serverBackend),
-            settings.lookbackDays.clamp(1, 30)),
+            settings.lookbackDays.clamp(1, 30))),
     ].join('\n\n');
 
 /// The one-time question for [aiConsentUpdateNeeded], under a title saying
