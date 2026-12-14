@@ -1305,13 +1305,17 @@ def _zai_mcp_config(key: str) -> str:
 # automatic photo of the backlog failed (r4contract-2). It now raises
 # AnalyzerUnavailable to API callers: the endpoints' 503 "retry": "later",
 # and the app keeps the photo for a later scan. A blind run also starts a
-# cool-down: for GLM_BLIND_COOLDOWN_SECONDS every GLM photo or leftover
-# request from the app is answered "later" at once, with no CLI run and no
-# tool started, so an outage costs one plan prompt per cool-down, not one
-# per photo. The first request after it is one real attempt (requests are
-# one at a time under _CLI_LOCK, and the check is made again with the lock
-# held). The Telegram path (no_answer_raises False) keeps "None → use
-# Gemini" and is never refused by the cool-down.
+# cool-down: for GLM_BLIND_COOLDOWN_SECONDS every GLM photo request from
+# the app is answered "later" at once, with no CLI run and no tool
+# started, so an outage costs one plan prompt per cool-down, not one per
+# photo. The first photo after it is one real attempt (requests are one at
+# a time under _CLI_LOCK, and the check is made again with the lock held).
+# A leftover estimate is never held back: the user starts it on the
+# leftover screen and waits for it, so it always makes its run (a blind
+# one answers "later" and starts the cool-down; one whose tool ran ends
+# it). The no-raise path (no_answer_raises False) keeps "None → use
+# Gemini" and is never refused; no production caller sends GLM there
+# (Telegram photos run on the Claude plan).
 GLM_BLIND_COOLDOWN_SECONDS = 600
 GLM_BLIND_REASON = ("the GLM vision tool did not start; the photo is kept "
                     "and tried again later")
@@ -1348,12 +1352,17 @@ def _attempt_glm_vision(
     prompt: Optional[str] = None,
     require_is_food: bool = True,
     no_answer_raises: bool = False,
+    honor_cooldown: bool = False,
 ) -> Optional[Dict]:
     """GLM-backend photo dispatch: temp file + the official zai vision MCP.
 
     [no_answer_raises] as for _attempt_stream: an API caller is told why
     no model answered (the plan's PlanRefused, or AnalyzerUnavailable),
     never None for it.
+
+    [honor_cooldown] the app's photo requests only (_food_photo_run): with
+    no_answer_raises, the blind-run cool-down answers "later" without a
+    run. A leftover passes False and always makes its run.
 
     The GLM coding-plan Anthropic endpoint is TEXT-ONLY — an image content
     block never reaches a vision model there. Zhipu's sanctioned photo path
@@ -1371,8 +1380,8 @@ def _attempt_glm_vision(
         log.warning("GLM vision needs npx (node) for @z_ai/mcp-server — "
                     "not installed on this machine.")
         return None
-    if no_answer_raises:
-        # With _CLI_LOCK held: a request that waited behind the one
+    if no_answer_raises and honor_cooldown:
+        # With _CLI_LOCK held: a photo that waited behind the one
         # attempt after a cool-down does not make a second one.
         _refuse_glm_during_blind_cooldown()
     cfg_path = None
@@ -1963,8 +1972,8 @@ def analyze_leftover_photo(
     remembered = _remembered_answer(memo_key, "leftover")
     if remembered is not None:
         return remembered  # no lock taken, no waiter counted
-    if backend == "glm" and raise_on_busy:
-        _refuse_glm_during_blind_cooldown()  # at once, no wait for the CLI
+    # No blind-run cool-down here: the user started this estimate and waits
+    # for it, so it always makes its run (_attempt_glm_vision).
     if not _cli_for_request(raise_on_busy, "leftover",
                             "leftover estimation declined."):
         return None
@@ -2023,7 +2032,8 @@ def _food_photo_run(
         # Text-only Anthropic endpoint: the stream dispatch cannot
         # carry the image; the vision MCP path is the ONLY photo path.
         return _attempt_glm_vision(cli, image_bytes, env, start, prompt,
-                                   no_answer_raises=raise_on_busy)
+                                   no_answer_raises=raise_on_busy,
+                                   honor_cooldown=True)
     if backend == "doubao":
         try:
             analysis, _ = _attempt_stream(
