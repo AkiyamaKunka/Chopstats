@@ -10,8 +10,10 @@ or the OAuth token into a terminal transcript or a chat.
 f800801 on a Google Cloud e2-micro VM (Ubuntu 22.04, Python 3.10.12,
 1 GB of memory, no swap). "The second rollout" is the deploy of
 2026-11-28 on the same VM: commit 136d8f7e, `main` with #114 merged,
-which replaced f800801. The numbers quoted from either are what that
-one run showed, not promises.
+which replaced f800801. "The third rollout" is the deploy of 2026-12-13
+(US Central time; 2026-12-14 by the VM's clock) on the same VM: commit
+a2dea15a, `main`, which replaced 9ca541d8. The numbers quoted from any
+of them are what that one run showed, not promises.
 
 ## HTTPS is the deploy path
 
@@ -35,63 +37,51 @@ The smoke tests on this page call Flask as `http://127.0.0.1:5000` on
 the VM itself: that is the VM talking to itself, never the address a
 phone uses.
 
-## What is on the VM, and what is waiting (as of 2026-11-28)
+## What is on the VM, and what is waiting (as of 2026-12-13)
 
-On the VM since the second rollout (2026-11-28): 136d8f7e, `main` with
-#114 merged. `DEPLOYED_SHA` on the VM names it. It replaced f800801,
-which had run since the first rollout, and keeps everything that one
-brought: the meal-context fields in photo replies, the two lookup
-endpoints, and `features` in `/api/auth_check`.
+On the VM since the third rollout (2026-12-13; 13:31 on 2026-12-14 by
+the VM's clock, which keeps China time): a2dea15a, `main`.
+`DEPLOYED_SHA` on the VM names it. It replaced 9ca541d8 (#122), which
+was deployed on 2026-11-29 by the VM's clock and brought #119, #121 and
+#122 to the second rollout's code: the
+[answer memo](#the-same-photo-again-the-answer-memo),
+[no session files](#no-session-files-of-analysis-runs), and the private
+run folders under `~/CalorieTracker/logs/cli_runs/`
+([Before you start](#before-you-start)). Everything the earlier
+rollouts brought stays: the busy wait, the meal-context fields in photo
+replies, the two lookup endpoints and `features` in `/api/auth_check`.
 
 The lookups are on. The VM's `.env` sets `TELEGRAM_POLLING=0`,
 `CLAUDE_LOOKUP_ENABLED=1`, `CLAUDE_LOOKUP_MODEL=sonnet` and
 `CLAUDE_LOOKUP_TIMEOUT_SECONDS=180`, and none of
 `CLAUDE_ANALYZER_TIMEOUT_SECONDS`, `CLAUDE_ANALYZER_DISPATCH` or
 `CLAUDE_API_BUSY_WAIT_SECONDS`. So smoke C shows
-`'restaurant_lookup': True` and smoke E answers `400` there. New for
-the phone:
+`'restaurant_lookup': True` and smoke E answers `400` there.
 
-| Commit | What changes for the phone |
-|---|---|
-| #114 | A photo, leftover photo or text request that arrives while another analysis runs waits up to 20 s for the CLI and is analyzed when it comes free, instead of getting `503` at once. See [Two app requests at once](#two-app-requests-at-once-the-busy-wait). The busy `503` keeps its body and also carries `Retry-After: 5`. |
-| f8d0960 | A text request during a closed usage window gets the plan's own sentence, which says when it opens again, and `retry: "later"`. It used to get "the analysis ran but produced no usable result" and `retry: false`, which hid the reset time. A model that needs credits gets the CLI's words and `retry: false`. |
-| 752cc03, e60a08e, 4bb40fd | Connect Claude works to the end: the sign-in link arrives whole (it was cut after 80 characters), the pasted code is submitted, and the newest tap wins. An older start that is still running answers `502 start_failed`. |
-| 7011916 | A lookup whose CLI is slow to start ends as `failed` with `timeout`, which the app tries again. It used to end as `guard_fail`, and the app stopped looking up that meal. |
-| 3060b31, 571bcd7 | A JSON body that is not an object gets a logged `400 bad_request_shape`, never a `500`. `/ping` takes a time zone that is a string or nothing, and `/reconcile` a list of strings: what the Termux watcher sends (the app calls neither). |
-
-New on the server only:
+What the third rollout brought:
 
 | Commit | What changes |
 |---|---|
-| #114 | One new knob, `CLAUDE_API_BUSY_WAIT_SECONDS` (unset: 20 s; the VM leaves it unset). The journal has a `Claude CLI busy` line for each request that found another analysis on the CLI. |
-| 3758ff7 | The default lookup limit is 180 s instead of 75 s. The `CLAUDE_LOOKUP_TIMEOUT_SECONDS=180` that the first rollout put in `.env` now says the same as the default; it can stay. |
-| c66b60b, c571116 | With `TELEGRAM_POLLING=0`, as on the VM, a stop or restart is recorded as a clean shutdown, so deploys no longer count toward the crash-loop alert, and an abandoned Connect Claude session is ended after its 10 minutes. |
-| 277d333, 4968afb | When `logs/service_health.json` cannot be written, no lookup starts: the daily cap fails closed. A finished lookup's request and answer leave memory after 24 hours, also when no later lookup comes. |
-| de00f3d | `CLAUDE_ANALYZER_DISPATCH=file` applies only to Telegram and `/upload` photos. App requests always run the no-tools stream dispatch. |
-| 0c70a46, 0d14e04, b6571cb, 3d9ea2e | The server's copy of the US chain table is the one the current apps carry. No chain key or name changed, so the server accepts the same lookups as before. |
+| #178 | The phone API has connection limits, fixed in the code (no knob). A socket read or write waits at most 30 s, and a connection's request line and headers must arrive within 30 s. A request without the upload key must be done within those 30 s, answer and all. At most 256 connections are served at once: one more is closed at once, and the journal says so at most once a minute. Every app request carries the key, so it has no limit in all: a reply after 140 s still arrives, and a slow upload goes through as long as some of it arrives every 30 s (Caddy passes a body on as it comes). An upload that stops for 30 s gets `503 {"error":"upload_incomplete"}`, which the installed apps try again; before, it held its thread for as long as the connection stayed open. The server refuses to start while `ANDROID_API_KEY` is an example value from the docs (step 0 stops first), and accepts no `ANDROID_API_KEY_RETIRING` or `MEAL_RELAY_API_KEY` that is one. |
+| #148, #198 | A run that no model answered gets `503` with `retry: "later"`, and the app keeps the photo for its next scan; it used to get `retry: false`, and the app gave the photo up. Such a run is one whose sign-in or plan key the API refused (401, 403), whose API failed or was overloaded (5xx, 529), whose CLI was killed (for memory, say), ended without a result or could not start, or a GLM run whose vision tool did not start. That GLM run also starts a 10-minute cool-down, in which every GLM photo from the app is answered "later" without a run (a leftover still runs). The journal says `No model answered the run: …`. A model's `NaN` or `Infinity` goes out as `null`, and a JSON body nested too deeply gets a `400`, not a `500`. |
+| #176, #198 | Every start of the bot removes the stored Gemini daily-quota pause (`quota_pause_until`, `quota_pause_set_at` and `quota_pause_reason` under `gemini` in `logs/service_health.json`), so a new `GEMINI_API_KEY` is used after a restart. The daily report never clears it. A stored end further out than the pause itself and 5 minutes is not obeyed: it was written while the clock read ahead. |
+| #187, #194 | The daily report prints its sums without float noise (`0.3g`, not `0.30000000000000004g`) and keeps each meal's description on one line, so a long report is never split inside an HTML tag. |
+
+No new pip packages, no new env vars, no database migration and no new
+files. The server now reads only the `.env` beside `config.py`, never
+one in a folder above it or in the working directory; on this VM that
+is the file it read before. For app builds that are already installed
+nothing is taken away: the new replies are `503`s that they already
+keep and try again.
 
 A Connect Claude that completes writes the new token into `.env`, so
 the file must stay writable by the service's user (`ubuntu`, mode
 `600`; step 0 of the VM script prints both). Otherwise the new token
 works only until the next restart, and the journal says so.
 
-No new pip packages, no new required env vars, no database migration.
-For app builds that are already installed nothing is taken away: the
-busy reply keeps its body, and the other changes fix replies that were
-wrong (a `500`, a cut sign-in link, a text request that hid the reset
-time).
-
-Waiting for the next deploy: the server code merged into `main` after
-#114. A server commit in an open pull request is not waiting yet.
-
-| Commit | What changes |
-|---|---|
-| #119 | An app photo or leftover photo sent again within 10 minutes, the same in everything that goes into the analysis, gets the answer already worked out: the same `200` reply, and no second run of the plan. One new knob, `CLAUDE_API_ANSWER_MEMO_SECONDS` (unset: 600 s). See [The same photo again](#the-same-photo-again-the-answer-memo). |
-| #121 | Every analysis run passes `--no-session-persistence` itself, so the CLI saves no session file of it. Nothing changes on this page's VM: its `.env` passes the flag in `CLAUDE_ANALYZER_EXTRA_FLAGS` already, and the server drops that copy and passes the flag once. See [No session files of analysis runs](#no-session-files-of-analysis-runs). |
-| #122 | Every CLI run works in a private folder under `~/CalorieTracker/logs/cli_runs/` (mode 700), which the service makes at its first run. Photo, leftover and text runs all work in one folder there, `run/`, made anew for each run, so the CLI's prompt cache still serves a run soon after another; a lookup and a sign-in get a new folder of their own. The stream, text and sign-in runs no longer start in the app folder, and the Read-file path no longer works in `/tmp`. The CLI's auto memory is off for these runs, which takes about 13 KB of memory instructions out of what each run sends the model. Nothing in `.env` changes; check the folders above the new one first ([Before you start](#before-you-start)). |
-
-None of them needs a new pip package, a new required env var or a
-database migration.
+Waiting for the next deploy: nothing yet. The server code merged into
+`main` after a2dea15a will be listed here. A server commit in an open
+pull request is not waiting yet.
 
 ## Before you start
 
@@ -103,7 +93,8 @@ database migration.
 - Memory is the tight resource on a 1 GB VM without swap. In the first
   rollout the VM had about 380–540 MB available, and the service
   together with one CLI run peaked at about 555 MB; in the second, about
-  345 MB was available before the restart (step 0 prints it). So never
+  345 MB was available before the restart, and 379 MB in the third
+  (step 0 prints it). So never
   start a second CLI run next to the service's; the one exception is the
   one-second init check in step 2 of the lookup order below.
 - Importing `telegram_bot` opens `~/CalorieTracker/meals.db`. Every
@@ -190,7 +181,7 @@ SHA=$(git rev-parse --short "$REF")
 git grep -q API_BIND_HOST "$REF" -- telegram_bot.py && echo "routes ok" || echo "STOP: $SHA has no lookup routes"
 git grep -q CLAUDE_API_BUSY_WAIT_SECONDS "$REF" -- claude_analyzer.py && echo "busy-wait ok" || echo "STOP: $SHA has no busy wait"
 # and its server code must be the code the deploy review read: this prints server code = reviewed, or STOP
-REVIEWED=b3681a7c   # the commit the deploy review read; set it for each deploy
+REVIEWED=a2dea15a   # the commit the deploy review read; set it for each deploy
 git diff --quiet "$REVIEWED" "$REF" -- '*.py' shared requirements.txt .env.example ':!tests' ':!scripts' ':!app' \
   && echo "server code = reviewed $REVIEWED" || echo "STOP: $SHA has server code the review did not read"
 # the gate: the jobs CI ran on exactly this commit
@@ -245,9 +236,12 @@ when `main` has server code that the review did not read, such as a
 server pull request merged after it: such a commit passes `routes ok`,
 `busy-wait ok` and CI as well. The same `git diff` with `--stat` in
 place of `--quiet` lists the files that differ; have them reviewed and
-set `REVIEWED` to the commit that review read. The second rollout
-compared b3681a7c, the reviewed head of #114, with 136d8f7e, its squash
-merge on `main`: the server code was the same.
+set `REVIEWED` to the commit that review read. The third rollout
+deployed `main` itself: the review read a2dea15a, the commit that
+`origin/main` named, so the reviewed commit was the deployed one and
+the line compared a2dea15a with itself. The second rollout compared
+b3681a7c, the reviewed head of #114, with 136d8f7e, its squash merge on
+`main`: the server code was the same.
 
 **The gate is CI on Python 3.10.** The VM runs Python 3.10 and the Mac
 runs the tests on 3.12, so the result that counts is the `test (3.10)`
@@ -319,6 +313,24 @@ free -m | awk 'NR==2 {print "available MB:", $7}'
 echo "Gemini key errors in 7 days: $(sudo journalctl -u caloriebot --since '-7d' --no-pager | grep -c -E 'API_KEY_INVALID|API key not valid' || true)"
 #    the commit that runs now, which a code rollback goes back to
 echo "DEPLOYED_SHA before: $(sudo cat $APP/DEPLOYED_SHA 2>/dev/null || echo none)"
+#    the upload key: the new code does not start while ANDROID_API_KEY is an example value
+#    from the docs (#178). Prints ok, unset or PLACEHOLDER for each key, never a key
+KEYSTATE=$(sudo -u ubuntu $PY -I - "$APP/.env" <<'PYEOF'
+import sys
+from dotenv import dotenv_values
+v = dotenv_values(sys.argv[1])
+for k in ("ANDROID_API_KEY", "ANDROID_API_KEY_RETIRING", "MEAL_RELAY_API_KEY"):
+    x = str(v.get(k) or "").strip().strip('"').strip("'")
+    print(k, "unset" if not x else ("PLACEHOLDER" if x.strip().lower().startswith("replace-with") else "ok"))
+PYEOF
+)
+printf '%s\n' "$KEYSTATE"
+printf '%s\n' "$KEYSTATE" | grep -qx 'ANDROID_API_KEY ok' || { echo "STOP: ANDROID_API_KEY is unset or an example value from the docs: the new code would not start"; exit 6; }
+#    a key set in the unit itself would win over .env: expect 0
+echo "unit Environment= lines naming ANDROID_API_KEY: $(systemctl cat caloriebot | grep -c '^Environment=.*ANDROID_API_KEY' || true)"
+#    the stored Gemini daily-quota pause, which the restart clears (#198)
+sudo -u ubuntu $PY -c 'import json; g=json.load(open("/home/ubuntu/CalorieTracker/logs/service_health.json")).get("gemini") or {}; print("stored Gemini quota pause until:", g.get("quota_pause_until") or "none")' 2>/dev/null \
+  || echo "stored Gemini quota pause: the ledger could not be read"
 # 1. stage the new tree outside the live directory
 sudo -u ubuntu rm -rf /tmp/ct_new /tmp/ct_preflight_home
 sudo -u ubuntu mkdir -p /tmp/ct_new /tmp/ct_preflight_home
@@ -326,6 +338,8 @@ sudo -u ubuntu tar -xzf /tmp/ct_deploy.tgz -C /tmp/ct_new
 # 2. dependency gate: must print versions, not an ImportError, and
 #    requirements.txt must be the one already installed
 sudo -u ubuntu $PY -c 'import sys,PIL,pillow_heif; print(sys.version.split()[0], "Pillow", PIL.__version__, "pillow_heif", pillow_heif.__version__)'
+#    the phone API runs on werkzeug's server classes (#178): the versions the venv has
+sudo -u ubuntu $PY -c 'import importlib.metadata as m; print("Flask", m.version("flask"), "Werkzeug", m.version("werkzeug"), "python-dotenv", m.version("python-dotenv"))'
 sudo diff -q /tmp/ct_new/requirements.txt $APP/requirements.txt \
   || { echo "requirements.txt changed: stop and review"; exit 3; }
 # 3. import gate for the NEW code, throwaway HOME: telegram_bot, and daily_report,
@@ -375,8 +389,8 @@ Do not run `pip install -r requirements.txt` unless step 2 fails: nothing
 in requirements changed, and an unpinned install could upgrade Pillow.
 
 About the tarball check and the pre-checks (step 0): the tarball, disk,
-owner and ledger checks stop the script; the other lines are only
-printed, to read once it has run.
+owner, ledger and upload-key checks stop the script; the other lines
+are only printed, to read once it has run.
 
 - **Tarball.** `test -s` only proves that a file is there. When the
   upload fails (the network drops, or another ssh user cannot replace
@@ -412,6 +426,17 @@ printed, to read once it has run.
   `logs/service_health.json` (since 277d333). When `ubuntu` cannot write
   that file or its `.lock`, every lookup is refused as if the day's cap
   were reached.
+- **Upload key.** Since #178 the server refuses to start while
+  `ANDROID_API_KEY`, without spaces and quotes, begins with
+  `replace-with` in any case, as the example values in
+  [SERVER.md](SERVER.md) and `.env.example` do: everyone who has read
+  them knows that key. It exits before it tells systemd that it is
+  ready, and `Restart=always` starts it again and again, so the script
+  stops before the restart instead; the line prints only `ok`, `unset`
+  or `PLACEHOLDER` for each key, and a key on an `Environment=` line of
+  the unit would win over `.env` (expect `0`).
+- **Gemini pause.** The last line prints the stored Gemini daily-quota
+  pause, which the restart clears (#198), or `none`.
 - **Knobs.** Only the lines of these knobs are printed, never the file.
   Look for a `CLAUDE_ANALYZER_TIMEOUT_SECONDS` above 280 (an analysis
   that first waited 20 s could then outlast the app's 5 minutes), a
@@ -445,6 +470,17 @@ and pillow_heif 1.4.0; step 3 listed `calorie_tracker.py` and
 tarball and `.env` lines, and step 3's question to the venv, are newer
 than that run.
 
+In the third rollout, step 0 printed 20 GB free, the same two
+`telegram_bot.py.bak-…` files as left alone, `.env` as `ubuntu 600`,
+`ledger writable`, the same four knob lines, no Caddy timeout
+directive, 379 MB available, no Gemini key errors in 7 days,
+`ANDROID_API_KEY ok` with the other two keys unset, no `Environment=`
+line in the unit and no stored Gemini pause. Step 2 printed Python
+3.10.12, Pillow 11.3.0, pillow_heif 1.4.0, Flask 3.1.3, Werkzeug 3.1.8
+and python-dotenv 1.2.2; step 3 listed the same two old files. After
+the restart: `active`, `NRestarts=0`, `Type=notify` and
+`WatchdogUSec=2min`.
+
 About the root `.py` files in step 3: the service runs from the live
 folder, and Python looks there first for a module, so a leftover can
 be imported in the place of a module of the same name, by the server
@@ -470,7 +506,7 @@ main process (`MainPID` is 0) and runs nothing, so it passes:
 very deploy that is meant to bring the service back. If you just took
 a photo yourself, wait for it to finish first.
 
-## Smoke test (on the VM; A–E spend no Claude usage, F spends one run; the key is never printed)
+## Smoke test (on the VM; A–E and G–I spend no Claude usage, F spends one run; the key is never printed)
 
 ```bash
 B=http://127.0.0.1:5000
@@ -502,6 +538,22 @@ printf 'X-API-Key: %s\n' "$K" | curl -s -m 200 -o /tmp/photo_reply.json -w 'F ht
   -H 'Content-Type: application/json' -H 'X-Client-Platform: smoke' --data-binary @/tmp/photo_body.json $B/api/analyze_photo
 python3 -c 'import json; d=json.load(open("/tmp/photo_reply.json")); a=d.get("analysis") or {}; i=(a.get("food_items") or [{}])[0]; print("F analyzed_by=",d.get("analyzed_by"),"is_food=",a.get("is_food"),"estimate_confidence=",a.get("estimate_confidence"),"restaurant_context=",a.get("restaurant_context"),"portion_state=",a.get("portion_state"),"item keys=",sorted(i))'
 rm -f /tmp/photo_body.json /tmp/photo_reply.json
+# G. the API's connection limits are live (#178): a connection that sends nothing is
+#    closed after about 30 s ("STILL OPEN" means the old server code still runs)
+python3 -c 'import socket,time
+s = socket.create_connection(("127.0.0.1", 5000)); s.settimeout(45); t = time.monotonic()
+try:
+    s.recv(1); print("G idle keyless connection closed after", round(time.monotonic() - t, 1), "s (expect about 30)")
+except socket.timeout:
+    print("G STILL OPEN after 45 s: the old server code is running")'
+# H. the API through Caddy, the certificate checked: expect "H https auth_check 200"
+#    (skip without https). The host comes from the Caddyfile and is never printed
+HOST=$(sudo grep -E "^[^#[:space:]][^{]*\{" /etc/caddy/Caddyfile | head -1 | awk '{print $1}' | sed -E 's#^https?://##; s#:443$##; s#,$##')
+printf 'X-API-Key: %s\n' "$K" | curl -s -o /dev/null -w 'H https auth_check %{http_code}\n' -X POST -H @- \
+  -H 'X-Client-Platform: smoke' --connect-to "$HOST:443:127.0.0.1:443" "https://$HOST/api/auth_check"
+unset HOST
+# I. the restart cleared the stored Gemini daily-quota pause (#198): expect "I quota_pause fields: none"
+sudo -u ubuntu /home/ubuntu/CalorieTracker/venv/bin/python -c 'import json; g=json.load(open("/home/ubuntu/CalorieTracker/logs/service_health.json")).get("gemini") or {}; print("I quota_pause fields:", sorted(k for k in g if k.startswith("quota_pause")) or "none")'
 unset K IMG
 ```
 
@@ -511,7 +563,8 @@ prompt had grown; in the second, the busy wait changed how an app
 request gets the CLI. F sends a test picture that ships with the code
 (a drawing of a plate). Expect `F http 200`, the three context fields
 filled in, and `brand`, `qty` and `unit` among the item keys; the answer
-came after 12 seconds in the first rollout and 12.2 s in the second.
+came after 12 seconds in the first rollout, 12.2 s in the second and
+16.1 s in the third.
 The model may also decide that a drawing is not food, which the prompt
 allows: then F prints `F http 200` with `is_food= False`, the three
 fields `None` and `item keys= []`. That is a pass too, for the
@@ -521,6 +574,16 @@ photo. A repeat within 10 minutes proves nothing new, because the
 server gives the same request the answer it already worked out (see
 [The same photo again](#the-same-photo-again-the-answer-memo)), and
 a later one is one more plan run.
+
+G, H and I came with the third rollout. G shows that the server code
+of #178 serves the API: a connection that sends nothing is closed 30 s
+after it was accepted, where the code before kept it open for good (the
+third rollout printed 30.0 s). H asks for the same `auth_check` as C,
+the way the phone does: through Caddy, with the certificate checked. It
+reads the host from the Caddyfile and never prints it; where Caddy is
+not set up, skip it. I shows that the restart removed the stored Gemini
+daily-quota pause (#198); when there was one, the journal also says
+`Gemini quota pause cleared at start`.
 
 Then take one food photo with the phone. That is not optional for this
 deploy either: it is the only end-to-end proof for the app build that is
@@ -537,7 +600,7 @@ sudo systemctl show caloriebot -p NRestarts      # still NRestarts=0
 sudo journalctl -u caloriebot --since '-24h' --no-pager | grep -c -E 'Traceback|Unhandled error' || true    # 0
 # the busy lines, and the warnings this deploy can add, counted
 sudo journalctl -u caloriebot --since '-24h' --no-pager \
-  | grep -oE 'app [a-z]+ request (waited|refused)|falling back to Gemini for this photo|is not a whole number|daily-cap ledger could not be updated|init_timeout' \
+  | grep -oE 'app [a-z]+ request (waited|refused)|falling back to Gemini for this photo|is not a whole number|daily-cap ledger could not be updated|init_timeout|No model answered the run|body stopped part way|Connection limit \(|GLM vision cool-down|Could not clear the Gemini quota pause' \
   | sort | uniq -c
 # the daily report's last run: the day it covered, ok= True, and when it ran
 sudo -u ubuntu $APP/venv/bin/python -c 'import json; d=json.load(open("/home/ubuntu/CalorieTracker/logs/service_health.json")).get("daily_report", {}); print("report", d.get("last_target_date"), "ok=", d.get("last_ok"), "at", d.get("last_attempt_at"))'
@@ -550,6 +613,16 @@ counts the lookups whose CLI was slow to start, which the app now tries
 again. `is not a whole number` (a `CLAUDE_API_BUSY_WAIT_SECONDS` that is
 not a number) and `daily-cap ledger could not be updated` (a ledger the
 service cannot write) must not appear at all.
+
+`No model answered the run` counts the app requests that got
+`retry: "later"` because no model answered them (#148, #198); each line
+says why, a refused sign-in for one. `body stopped part way` counts the
+uploads that stopped for 30 s and got `503 upload_incomplete`,
+`GLM vision cool-down` the GLM photos answered "later" during a
+cool-down, and `Connection limit (` the minutes in which connections
+were closed at the cap of 256 (a flood, or many clients that never
+finish). `Could not clear the Gemini quota pause` must not appear
+either: the start could not update the ledger.
 
 ## Two app requests at once (the busy wait)
 
@@ -1013,7 +1086,7 @@ sudo systemctl is-active caloriebot
 
 The code backup holds the `DEPLOYED_SHA` of the code it saved, so the
 label is deleted before the backup is unpacked, not after: the file
-then names the restored code (f800801, with the backup that the second
+then names the restored code (9ca541d8, with the backup that the third
 rollout made), and the next deploy's `DEPLOYED_SHA before` names the
 code that runs. A backup without the file leaves none, rather than a
 wrong one.
@@ -1024,10 +1097,12 @@ the deploy — last resort only.
 
 What a rollback leaves behind: the files the deploy added stay on disk,
 and so do the new `.env` knobs. The old code ignores both. Since the
-second rollout, the newest code backup on this page's VM holds
-f800801. That code has the lookup routes and `API_BIND_HOST`, so the
-rollback takes away the busy wait (a busy CLI is answered `503` at once
-again) and the other changes listed under "What is on the VM". A
+third rollout, the newest code backup on this page's VM holds 9ca541d8.
+That code has the lookup routes, `API_BIND_HOST`, the busy wait and the
+answer memo, so the rollback takes away what the third rollout brought,
+listed under "What is on the VM": the API's connection limits and the
+refusal to start on an example upload key, `retry: "later"` for a run
+that no model answered, and the Gemini pause cleared at start. A
 rollback to code from before the lookup routes takes two more things
 with it. The lookup routes are gone, so they answer `404` and an app
 with the restaurant assist says that the server needs an update. And
