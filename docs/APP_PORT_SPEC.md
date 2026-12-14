@@ -852,6 +852,9 @@ through `report_number`, §5.1) where friendly is
 `Today` for today, else `strftime("%A, %b %d")` (e.g. `Tuesday, Jul 15`). Footer:
 `📊 Average: ~{int(sum/len)} kcal / day` — averaged over **days that have data**, not the whole
 window.
+The app also lists tomorrow, first, when it has meals (a meal dated ahead by a capture time from
+another zone, an import or the edge of midnight would otherwise show on no tab), with its bar on
+the chart. Tomorrow is not averaged: the headline and the chart's dashed line keep this window.
 
 ### 5.4 Single-meal result card (`format_food_result`, `telegram_bot.py:2875-2919`)
 
