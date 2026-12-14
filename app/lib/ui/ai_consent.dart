@@ -92,14 +92,14 @@ String aiConsentText(AppLocalizations l,
   }
   final body = l.aiConsentBody(recipient);
   final route = aiConsentRoute(provider, serverBackend);
-  final china = aiRoutesInMainlandChina.contains(route)
-      ? l.aiConsentChinaNote(company)
-      : aiRoutesMaybeInMainlandChina.contains(route)
-          ? l.aiConsentRelayChinaNote
-          : null;
   // zh puts an ASCII space beside {recipient} and {company}; drop it where
-  // both neighbours are CJK (core/cjk_spacing.dart). Display only.
-  final text = joinCjkSpaces(china == null ? body : '$body\n\n$china');
+  // both neighbours are CJK (core/cjk_spacing.dart). Display only. The
+  // China note's call stays inside the wrap (cjk_spacing_guard_test).
+  final text = joinCjkSpaces(aiRoutesInMainlandChina.contains(route)
+      ? '$body\n\n${l.aiConsentChinaNote(company)}'
+      : aiRoutesMaybeInMainlandChina.contains(route)
+          ? '$body\n\n${l.aiConsentRelayChinaNote}'
+          : body);
   final transport = provider != 'server'
       ? null
       : serverAddressRefused(serverBaseUrl)
