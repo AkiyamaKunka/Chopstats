@@ -12,6 +12,8 @@
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/screens/history_screen.dart';
+import 'package:calorie_tracker/ui/widgets/macro_chart.dart'
+    show CalorieTrendChart;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -66,6 +68,23 @@ void main() {
         findsOneWidget);
   });
 
+  // The average keeps the spec's window (§5.3, the server's /history 30):
+  // [today-29, today], over the days with meals. Tomorrow's row and bar are
+  // shown, but its calories do not move the headline or the dashed line.
+  testWidgets('tomorrow is listed and charted, not averaged', (tester) async {
+    final dao = FakeDao()
+      ..put(_meal('2026-12-12', 1800))
+      ..put(_meal('2026-12-13', 900))
+      ..put(_meal('2026-12-14', 400));
+    await pumpHistory(tester, dao, () => DateTime(2026, 12, 13, 23, 30));
+    expect(find.text('Average: ~1,350 kcal / day'), findsOneWidget,
+        reason: '(1800 + 900) / 2; with tomorrow it would read ~1,033');
+    final chart =
+        tester.widget<CalorieTrendChart>(find.byType(CalorieTrendChart));
+    expect(chart.average, 1350);
+    expect(chart.dayTotals['2026-12-14'], 400, reason: 'its bar stays');
+  });
+
   testWidgets('no row for tomorrow when it has no meals', (tester) async {
     final dao = FakeDao()
       ..put(_meal('2026-12-12', 1800))
@@ -81,6 +100,9 @@ void main() {
     await pumpHistory(tester, dao, () => DateTime(2026, 12, 13, 9, 0));
     expect(find.byKey(const Key('historyEmpty')), findsNothing);
     expect(_rows(tester), ['2026-12-14']);
+    expect(find.text('Average: ~400 kcal / day'), findsOneWidget,
+        reason: 'no day up to today has meals: the card averages what it '
+            'shows instead of dividing by zero');
   });
 
   // The 25-hour day (US zones: 1 Nov 2026) at 00:30, and the evening

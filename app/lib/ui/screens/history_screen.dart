@@ -414,9 +414,20 @@ class HistoryScreenState extends State<HistoryScreen> {
       for (final d in _perDay.keys)
         if (!onCalendar(d)) d,
     ]..sort((a, b) => b.compareTo(a));
-    // Average over days that have data, int truncation (spec §5.3).
-    final sum = _perDay.values.fold<num>(0, (a, b) => a + b);
-    final avg = (sum / _perDay.length).truncate();
+    // Average over days that have data, int truncation (spec §5.3). The
+    // spec's window ends TODAY: tomorrow's row and bar are shown (a meal
+    // dated ahead has to be findable), but its calories are not averaged.
+    // A date that is not on the calendar is averaged, as before. When no
+    // day up to today has meals (only tomorrow does), the card averages
+    // what it shows rather than divide by zero.
+    final todayIso = isoDate(today);
+    final upToToday = [
+      for (final e in _perDay.entries)
+        if (!onCalendar(e.key) || e.key.compareTo(todayIso) <= 0) e.value,
+    ];
+    final averaged = upToToday.isEmpty ? _perDay.values.toList() : upToToday;
+    final sum = averaged.fold<num>(0, (a, b) => a + b);
+    final avg = (sum / averaged.length).truncate();
     _maxDayKcal = _perDay.values
         .fold<num>(0, (a, b) => a > b ? a : b); // row magnitude track scale
     return RefreshIndicator(
@@ -443,7 +454,7 @@ class HistoryScreenState extends State<HistoryScreen> {
                 // (spec §5.3) instead of diluting it over the gaps.
                 CalorieTrendChart(
                   dayTotals: {for (final d in span) d: _perDay[d] ?? 0},
-                  average: sum / _perDay.length,
+                  average: sum / averaged.length,
                   onDayTap: (date) => openDay(date),
                 ),
               ],
