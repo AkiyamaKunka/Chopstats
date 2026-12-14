@@ -1057,6 +1057,78 @@ def test_format_recent_logs_escapes_journal_output(monkeypatch):
     assert " &amp; " in result
 
 
+def _telegram_html_problems(text):
+    """What Telegram's HTML parser would refuse: a '<' that is not an
+    allowed tag, an unbalanced tag, or an '&' that is not an entity."""
+    import re
+    tag = re.compile(r'<(/?)(b|i|u|s|code|pre|a)((?:\s+href="[^"<>]*")?)>')
+    entity = re.compile(r'&(lt|gt|amp|quot|#\d+|#x[0-9a-fA-F]+);')
+    problems, stack, i = [], [], 0
+    while i < len(text):
+        if text[i] == "<":
+            m = tag.match(text, i)
+            if not m:
+                problems.append(f"bare '<' at {i}")
+                i += 1
+                continue
+            if m.group(1):
+                if stack and stack[-1] == m.group(2):
+                    stack.pop()
+                else:
+                    problems.append(f"unmatched </{m.group(2)}> at {i}")
+            else:
+                stack.append(m.group(2))
+            i = m.end()
+            continue
+        if text[i] == "&":
+            m = entity.match(text, i)
+            if not m:
+                problems.append(f"bare '&' at {i}")
+                i += 1
+                continue
+            i = m.end()
+            continue
+        i += 1
+    if stack:
+        problems.append(f"unclosed {stack}")
+    return problems
+
+
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_recent_logs_with_many_quotes_fit_one_valid_message(monkeypatch, returncode):
+    """/logs sliced the journal to 3500 characters BEFORE escaping, and every
+    quote, '<' or '&' escapes to 4-6 characters, so an ordinary 80-line
+    journal full of Python reprs ('claude', "x") grew past the 3900-unit
+    chunk size. send_long_message then split the <pre> block across two
+    messages — one with an unclosed <pre>, one with a stray </pre> — that
+    Telegram refuses to parse, so both fell back to plain text full of
+    &#x27; and &quot;."""
+    journal = "\n".join(
+        f"2026-12-13T20:{n % 60:02d}:00-0600 bot[1]: refused: backend 'claude' "
+        f"unavailable ({{'reason': \"x<{n}>&y\"}})"
+        for n in range(80)
+    )
+
+    def fake_run(*args, **kwargs):
+        if returncode:
+            return SimpleNamespace(returncode=returncode, stdout="", stderr=journal)
+        return SimpleNamespace(returncode=0, stdout=journal, stderr="")
+
+    monkeypatch.setattr(telegram_bot.subprocess, "run", fake_run)
+    sent = []
+
+    class CaptureBot:
+        def send_message(self, chat_id, text, parse_mode="HTML", reply_markup=None):
+            sent.append(text)
+
+    telegram_bot.send_long_message(CaptureBot(), 1, telegram_bot.format_recent_logs(80))
+
+    assert len(sent) == 1
+    assert _telegram_html_problems(sent[0]) == []
+    # The newest journal line is the one kept.
+    assert "x&lt;79&gt;&amp;y" in sent[0]
+
+
 def test_format_safe_config_does_not_expose_secret_values(monkeypatch, tmp_path):
     monkeypatch.setattr(telegram_bot, "BOT_TOKEN", "dummy-telegram-token")
     monkeypatch.setattr(telegram_bot, "GEMINI_API_KEY", "dummy-gemini-key")
