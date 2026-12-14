@@ -2030,7 +2030,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// Opens the source page: only a normalized https address, in the
-  /// browser.
+  /// browser. A launch that was refused or threw says so: the tap is
+  /// never answered with nothing.
   Future<void> _openSource(String url) async {
     if (normalizeSourceUrl(url) != url) return;
     final uri = Uri.tryParse(url);
@@ -2038,9 +2039,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     final open = widget.openUrl ??
         (u) => launcher.launchUrl(u,
             mode: launcher.LaunchMode.externalApplication);
+    var opened = false;
     try {
-      await open(uri);
+      opened = await open(uri);
     } catch (_) {}
+    if (!opened && mounted) _say(context.l10n.connectBrowserFailed);
   }
 
   /// The source card for the stored meal, or null when there is nothing to

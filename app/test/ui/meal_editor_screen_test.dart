@@ -1848,6 +1848,29 @@ void main() {
       expect(opened, [
         Uri.parse('https://mcdonalds.com/us/en-us/product/big-mac.html'),
       ]);
+      expect(find.text('Could not open the browser.'), findsNothing);
+    });
+
+    testWidgets('a source that did not open says so, refused or thrown', (
+      tester,
+    ) async {
+      for (final throws in [false, true]) {
+        var calls = 0;
+        await open(
+          tester,
+          appliedBigMac(),
+          openUrl: (u) async {
+            calls++;
+            if (throws) throw StateError('no browser');
+            return false;
+          },
+        );
+        await tester.tap(find.byKey(const Key('assistSourceLink')));
+        await tester.pumpAndSettle();
+        expect(calls, 1);
+        expect(find.text('Could not open the browser.'), findsOneWidget,
+            reason: 'throws: $throws — the tap is answered');
+      }
     });
 
     testWidgets('Off: no lookup offered; applied numbers can still be undone', (
