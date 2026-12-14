@@ -30,6 +30,12 @@ case "$BACKEND" in
   claude|glm|doubao) ;;
   *) echo "BACKEND in $ENV_FILE must be claude, glm or doubao (leave it out for claude)" >&2; exit 1 ;;
 esac
+# The app trims the server value before it reads it (setup_link.dart; Dart's
+# String.trim(): Unicode White_Space and U+FEFF), so an invisible space at
+# either end (a no-break space from a web copy, a full-width one from a
+# Chinese IME, a Windows line end) sets the phone up. Trimmed the same way
+# here, before the checks below, and the link carries the trimmed address.
+SERVER_URL="$(python3 -c 'import os, sys; sys.stdout.buffer.write(os.fsencode(sys.argv[1].strip("\t\n\v\f\r \x85\xa0                　﻿")))' "$SERVER_URL")"
 [[ -n "$SERVER_URL" && -n "$UPLOAD_KEY" ]] || { echo "SERVER_URL and UPLOAD_KEY are required in $ENV_FILE" >&2; exit 1; }
 # From 1.7.0 the app refuses a setup link whose server is not https://
 # (app/lib/core/server_transport.dart): such a link would set up nothing.
@@ -39,8 +45,8 @@ esac
 # (app/lib/core/setup_link.dart), and the phone can only say "not valid".
 # Refused here instead, where the line can be named; the key is never echoed.
 HOSTPORT="${SERVER_URL#https://}"; HOSTPORT="${HOSTPORT%%/*}"
-# The app refuses a host holding a space or anything but printable ASCII
-# (a zero-width space, a full-width ：．１ from a copy): Dart's Uri escapes
+# After that trim, the app refuses a host holding a space or anything but
+# printable ASCII (a zero-width space, a full-width ：．１ from a copy): Dart's Uri escapes
 # it and no request can reach the result (serverAddressUnusable in
 # app/lib/core/server_transport.dart). Bytewise, as the key's check is.
 HOST_REST="$(printf '%s' "$HOSTPORT" | LC_ALL=C tr -d '!-~'; echo x)"

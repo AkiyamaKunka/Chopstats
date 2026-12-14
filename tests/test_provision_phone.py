@@ -179,22 +179,58 @@ def test_a_usable_port_or_none_still_gives_the_link(tmp_path, server, encoded):
         "https://h\uff0eexample",  # a full-width stop
         "https://h\uff11.example",  # a full-width digit in the host
         "https://h.example:\uff18\uff14\uff14\uff13",  # and in the port
-        "https://h.example\u00a0",  # a no-break space
+        "https://h.ex\u00a0ample",  # a no-break space
         "https://b\u00fccher.example",  # an accented letter
         "https://h.ex\tample",  # a tab
     ],
 )
 def test_a_host_the_app_refuses_is_refused_on_the_mac(tmp_path, server):
-    """The app refuses a link whose host holds a space or anything but
-    printable ASCII (app/lib/core/server_transport.dart's
-    serverAddressUnusable, #184): Dart's Uri escapes it and no request can
-    reach the result, so the phone said only "not valid"."""
+    """After it trims the address (see the next test), the app refuses a
+    link whose host holds a space or anything but printable ASCII
+    (app/lib/core/server_transport.dart's serverAddressUnusable, #184):
+    Dart's Uri escapes it and no request can reach the result, so the phone
+    said only "not valid"."""
     run = _run(tmp_path, None, server_line=f'SERVER_URL="{server}"')
     assert run.returncode != 0
     assert run.stdout == "", "no link is printed"
     assert "SERVER_URL" in run.stderr
     assert "plain ASCII" in run.stderr
     assert FAKE_KEY not in run.stderr, "the key is never echoed"
+
+
+@requires_bash
+@pytest.mark.parametrize(
+    "server_line, encoded",
+    [
+        # a no-break space from a web copy, unquoted
+        ("SERVER_URL=https://h.example\u00a0", "https%3A%2F%2Fh.example"),
+        # a full-width space from a Chinese IME
+        ('SERVER_URL="https://h.example\u3000"', "https%3A%2F%2Fh.example"),
+        ('SERVER_URL="https://h.example "', "https%3A%2F%2Fh.example"),
+        ('SERVER_URL="https://h.example\u2009"', "https%3A%2F%2Fh.example"),
+        # a Windows line end
+        ("SERVER_URL=https://h.example\r", "https%3A%2F%2Fh.example"),
+        ('SERVER_URL="\u3000https://h.example"', "https%3A%2F%2Fh.example"),
+        (
+            'SERVER_URL="https://h.example:8443\u00a0"',
+            "https%3A%2F%2Fh.example%3A8443",
+        ),
+        ('SERVER_URL="https://h.example/\ufeff"', "https%3A%2F%2Fh.example%2F"),
+    ],
+)
+def test_an_invisible_space_at_either_end_is_trimmed_as_the_app_does(
+    tmp_path, server_line, encoded
+):
+    """The app trims the server value before it reads it
+    (app/lib/core/setup_link.dart; Dart's String.trim(): Unicode White_Space
+    and U+FEFF), so these set the phone up. The host check refused the
+    trailing ones (review of the non-ASCII host check); the script trims the
+    same way first, and the link carries the trimmed address."""
+    run = _run(tmp_path, None, server_line=server_line)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == (
+        f"bitewise://setup?server={encoded}&key={FAKE_KEY}&backend=claude"
+    )
 
 
 BAD_KEYS = [
