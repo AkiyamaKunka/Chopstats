@@ -14,8 +14,16 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Placeholders that can hold a provider, plan, company or recipient name,
-/// plus {name} (a food name the user typed), which is never wrapped (below).
-const _namePlaceholders = {'provider', 'company', 'recipient', 'plan', 'name'};
+/// plus {name} (a food name the user typed) and {brand} (a chain's name,
+/// Chinese in zh: 麦当劳), which are not wrapped yet (below).
+const _namePlaceholders = {
+  'provider',
+  'company',
+  'recipient',
+  'plan',
+  'name',
+  'brand',
+};
 
 /// Key → the lib files that show it, each call wrapped in joinCjkSpaces.
 const _wrapped = <String, List<String>>{
@@ -70,9 +78,19 @@ const _downstream = {
 /// template's own space ('新增 {name}，'), e.g. a zh template without it.
 /// outcomeSavedSummary ('{name} —— 约') is not flagged: its space sits
 /// beside a dash, which joinCjkSpaces keeps anyway.
+///
+/// {brand} is the chain's zh name (assistBrandLabel: 麦当劳), so these show
+/// '已采用 麦当劳 公布的数值' and '麦当劳 公布为 590 千卡'. The spaced form is
+/// design R6b (outcome_text.dart assistAppliedSnackbar), so joining it is
+/// an owner decision (h6-zh review handoff, 2026-12-13): to join, wrap
+/// assist_view.dart chipText and assistAppliedSnackbar, move these three
+/// to _wrapped and update the zh expectations that pin the spaced text.
 const _knownUnwrapped = {
   'mealNoteItemAdded',
   'mealNoteItemRemoved',
+  'assistAppliedSnack',
+  'assistChipApplied',
+  'assistChipSuggested',
 };
 
 const _cjk = r'[　-〿㐀-䶿一-鿿＀-￯]';
