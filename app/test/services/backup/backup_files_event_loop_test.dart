@@ -539,6 +539,53 @@ void main() {
     });
   });
 
+  group('a month of pictures that cannot be cleaned is read a turn\'s share '
+      'at a time, not in one', () {
+    // 300 pictures the strip refuses (not a JPEG): Settings › Export
+    // skipped each before counting it, so the whole month was read and
+    // stripped in one turn of the UI isolate (#189's notes). The month
+    // file's pre-open loop already counted them.
+    const month = '2026-11';
+    BackupFileWriter writer() => BackupFileWriter(
+        dao: _Dao(_history(0),
+            months: const {month: ThumbMonthPrint(300, 300 * 4, 300)},
+            pictures: {
+              month: [
+                for (var i = 0; i < 300; i++)
+                  _CountingThumb(
+                      i + 1, 'hash-$i', Uint8List.fromList([0, 1, 2, 3])),
+              ],
+            }),
+        platform: 'ios',
+        clock: () => DateTime.utc(2026, 12, 13, 9));
+
+    for (final (name, write) in <(
+      String,
+      Future<WrittenBackupFile> Function(String)
+    )>[
+      (
+        'an iCloud month file',
+        (p) => writer().writePictures(p, installId: _me, seq: 2, month: month)
+      ),
+      ('Settings › Export', (p) => writer().writeFull(p, installId: _me)),
+    ]) {
+      test(name, () async {
+        late WrittenBackupFile f;
+        final (most, all) = await _rowsPerTurn(
+            () async => f = await write('${tmp.path}/out.json'));
+        expect(all, 300);
+        expect(most, lessThanOrEqualTo(200),
+            reason: '$most of $all pictures were read in one turn of the '
+                'UI isolate');
+        // The yields change no byte: no picture is in the file.
+        final bytes = await File(f.path).readAsBytes();
+        expect(f.bytes, bytes.length);
+        expect(f.sha256, sha256.convert(bytes).toString());
+        expect(utf8.decode(bytes), contains('"meal_thumbs":[]'));
+      }, timeout: const Timeout(Duration(minutes: 2)));
+    }
+  });
+
   group('a month of pictures is encoded about 128 KB per turn, not in one',
       () {
     // 300 pictures of about 30 KB (40 KB of base64 each): stripped,
