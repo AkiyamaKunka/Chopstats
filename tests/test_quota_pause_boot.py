@@ -123,18 +123,40 @@ def test_bot_start_without_a_pause_leaves_the_file_alone(monkeypatch, tmp_path, 
     b'{"gemini": "not an object"}',
     b'{"gemini": null}',
 ], ids=["missing", "bad-json", "bad-utf8", "list", "gemini-string", "gemini-null"])
-def test_bot_start_survives_a_missing_or_broken_health_file(monkeypatch, tmp_path, content):
+def test_the_start_clear_survives_a_missing_or_broken_health_file(monkeypatch, tmp_path, content):
+    """The start-time clear alone: _boot() stubs the boot record, which
+    has its own pin below (test_the_real_boot_record_survives_...)."""
     health_path = tmp_path / "service_health.json"
     if content is not None:
         health_path.write_bytes(content)
 
     order = _boot(monkeypatch, health_path)
 
-    assert order[-1] == "clean-shutdown", "a broken ledger must not stop the start"
+    assert order[-1] == "clean-shutdown", "the start-time clear must not stop the start"
     if content is None:
         assert not health_path.exists(), "no pause, nothing to write"
     else:
         assert health_path.read_bytes() == content, "a file we cannot read is left as it was"
+
+
+@pytest.mark.parametrize("content", [
+    b"{not json",
+    b"\xff\xfe\x00 not utf-8 \x80",
+], ids=["bad-json", "bad-utf8"])
+def test_the_real_boot_record_survives_a_broken_health_file(monkeypatch, tmp_path, content):
+    """main() records the boot (the crash-loop tripwire) before the clear,
+    through service_health.update. A non-UTF-8 file raised
+    UnicodeDecodeError out of service_health.load and stopped the start,
+    and systemd's Restart=always then looped. It now gets the same
+    fail-open treatment as invalid JSON: read as empty, the boot recorded."""
+    health_path = tmp_path / "service_health.json"
+    health_path.write_bytes(content)
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", health_path)
+
+    telegram_bot._record_boot_and_maybe_alert(None)   # one boot: no alert
+
+    data = json.loads(health_path.read_text())
+    assert len(data["recent_crash_boots"]) == 1
 
 
 def test_daily_report_never_clears_the_gemini_quota_pause(monkeypatch, tmp_path):
