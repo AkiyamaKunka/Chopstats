@@ -59,8 +59,14 @@ void main() {
       );
     });
 
-    test('the eight provider strings #193 left out: joined beside a server '
-        'plan, spaced beside a Latin name', () {
+    // A template check only: it calls joinCjkSpaces itself. The display
+    // sites are pinned by cjk_spacing_guard_test.dart, by zh widget tests
+    // with a server plan (ui/meal_note_editor, ui/restaurant_assist_settings,
+    // ui/watcher_disclosure, ui/assist_source_card, ui/setup_link_flow) and
+    // by the autoScanPausedLine group below. nlMissingKey always gets a
+    // Latin name today (providerDisplayName), so no site shows it joined.
+    test('templates: the eight provider strings #193 left out read joined '
+        'beside a server plan, spaced beside a Latin name', () {
       final zh = AppLocalizationsZh();
       final plan = zh.planShortDoubao; // 你服务器上的豆包
       // The card's dates are ISO (assist_view.dart _isoDateRe).

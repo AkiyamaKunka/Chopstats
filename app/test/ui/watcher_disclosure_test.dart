@@ -119,6 +119,27 @@ void main() {
     });
   }
 
+  // h6-zh: a server plan's name is Chinese (你服务器上的豆包), so the notice
+  // (settings_screen.dart's appendix) shows no space between it and 给.
+  testWidgets('[zh] a server plan: the notice puts no space beside its '
+      'Chinese name', (tester) async {
+    final settings = FakeSettings(watcherEnabled: false)
+      ..provider = 'server'
+      ..serverBackend = 'doubao'
+      ..serverBaseUrl = 'https://bitewise.example.test'
+      ..apiKey = 'k';
+    await pump(tester, const Locale('zh'), settings, FakeIntake());
+    await tapToggle(tester);
+    final dialog = find.byKey(const Key('watcherDisclosureDialog'));
+    expect(dialog, findsOneWidget);
+    expect(
+        find.descendant(
+            of: dialog, matching: find.textContaining('都会发送给你服务器上的豆包，')),
+        findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.textContaining('给 你')),
+        findsNothing);
+  });
+
   testWidgets('a watcher that is already on is never prompted, and turning '
       'it off asks nothing', (tester) async {
     final settings = FakeSettings(apiKey: 'k', watcherEnabled: true);
