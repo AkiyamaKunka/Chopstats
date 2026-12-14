@@ -337,15 +337,21 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
   /// never "cleared", and never nothing over a delete the user confirmed.
   /// The line names the delete: after Off, which has already taken effect,
   /// a generic "That did not work" would read as if Off had failed.
+  /// The clear reads nothing from the screen before it runs: Settings
+  /// closed while Off was saving still deletes what the user ticked. Only
+  /// the line is skipped then: nothing is said over the screen the user
+  /// went back to (#179's rule).
   Future<void> _clearPlaces({required String? announce}) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final failed = context.l10n.bodyDeleteFailed;
     var ok = false;
     try {
       ok = await _c.clearLearnedPlaces();
     } catch (_) {}
-    final say = ok ? announce : failed;
-    if (say != null) messenger?.showSnackBar(SnackBar(content: Text(say)));
+    if (!mounted) return;
+    final say = ok ? announce : context.l10n.bodyDeleteFailed;
+    if (say != null) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(say)));
+    }
   }
 
   AssistWhereNow? _whereNow() {

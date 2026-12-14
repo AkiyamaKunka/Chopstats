@@ -15,7 +15,7 @@
 /// withdrawn, and the dialog says so. A different recipient is left alone.
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,6 +82,9 @@ class _Controls {
   bool clearOk = true;
   bool clearThrows = false;
 
+  /// When set, a clear waits for it (Settings can be closed meanwhile).
+  Completer<void>? clearHold;
+
   /// How many times the own server was asked about lookups.
   int serverAsks = 0;
   final ValueNotifier<LookupSupport?> consentNeeded =
@@ -91,6 +94,7 @@ class _Controls {
         lookupSupport: () => support,
         clearLearnedPlaces: () async {
           clears++;
+          await clearHold?.future;
           if (clearThrows) throw StateError('places store');
           return clearOk;
         },
@@ -103,6 +107,28 @@ class _Controls {
         whereNow: () => where,
         now: () => _now,
       );
+}
+
+/// Restaurant writes wait for [hold]: Settings can be closed while one saves.
+class _HeldSettings extends FakeSettings {
+  Completer<void>? hold;
+
+  @override
+  Future<void> updateRestaurantAssist({
+    String? mode,
+    bool? location,
+    DateTime? consentAt,
+    String? consentRecipient,
+    bool clearConsent = false,
+  }) async {
+    await hold?.future;
+    await super.updateRestaurantAssist(
+        mode: mode,
+        location: location,
+        consentAt: consentAt,
+        consentRecipient: consentRecipient,
+        clearConsent: clearConsent);
+  }
 }
 
 FakeSettings _planSettings({String url = 'https://bitewise.example.test'}) =>
@@ -407,6 +433,110 @@ void main() {
       // "That did not work" would read as if Off had failed.
       expect(find.text("Couldn't delete. Try again."), findsOneWidget);
       expect(find.text('That did not work. Try again later.'), findsNothing);
+    });
+
+    // The clear read the screen before it ran: closed while Off was saving,
+    // the delete the user ticked never happened.
+    testWidgets('Off with the box ticked, Settings closed while Off saves: '
+        'the clear still runs, and nothing is said over the screen below',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      for (final ok in [true, false]) {
+        final settings = _HeldSettings()
+          ..provider = 'server'
+          ..serverBackend = 'claude'
+          ..serverBaseUrl = 'https://bitewise.example.test'
+          ..apiKey = 'k'
+          ..restaurantAssist = 'auto'
+          ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
+          ..restaurantAssistConsentRecipient = 'claude_plan:0a1b2c3d';
+        final c = _Controls(_plan)..clearOk = ok;
+        await tester.pumpWidget(MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: Text('below')),
+        ));
+        final navigator =
+            tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(navigator.push(MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: SettingsScreen(
+              settings: settings,
+              analyzer: FakeAnalyzer(),
+              dao: FakeDao(),
+              requestPhotoPermission: () async => true,
+              changes: settings,
+              restaurantAssist: c.controls,
+            ),
+          ),
+        )));
+        await tester.pumpAndSettle();
+        await pickMode(tester, 'off');
+        await tester.tap(find.byKey(const Key('restaurantOffClearPlaces')));
+        await tester.pumpAndSettle();
+        final hold = settings.hold = Completer<void>();
+        await tester.tap(find.byKey(const Key('restaurantOffConfirm')));
+        await tester.pumpAndSettle();
+        // Off is still saving; the user goes back.
+        navigator.pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsScreen), findsNothing);
+        hold.complete();
+        await tester.pumpAndSettle();
+        expect(settings.restaurantAssist, 'off');
+        expect(c.clears, 1, reason: 'ok: $ok — the ticked clear runs');
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'ok: $ok — nothing over the screen below (#179)');
+        expect(find.text('below'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('Clear learned places, Settings closed while it clears: '
+        'nothing is said over the screen below', (tester) async {
+      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final settings = _planSettings();
+      final c = _Controls(_plan);
+      final hold = c.clearHold = Completer<void>();
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: Text('below')),
+      ));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(navigator.push(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          body: SettingsScreen(
+            settings: settings,
+            analyzer: FakeAnalyzer(),
+            dao: FakeDao(),
+            requestPhotoPermission: () async => true,
+            changes: settings,
+            restaurantAssist: c.controls,
+          ),
+        ),
+      )));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('clearLearnedPlacesRow'));
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('clearPlacesConfirm')));
+      await tester.pumpAndSettle();
+      // The clear is still running; the user goes back.
+      navigator.pop();
+      await tester.pumpAndSettle();
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(c.clears, 1);
+      expect(find.byType(SnackBar), findsNothing,
+          reason: 'nothing over the screen below (#179)');
+      expect(find.text('below'), findsOneWidget);
     });
 
     testWidgets('Off without the box keeps what was learned', (tester) async {
