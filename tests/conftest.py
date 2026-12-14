@@ -125,6 +125,17 @@ def _empty_answer_memo():
     claude_analyzer.clear_answer_memo()
 
 
+@pytest.fixture(autouse=True)
+def _no_glm_blind_cooldown():
+    """A blind GLM run starts a module-level cool-down (2026-12-13): a
+    test that made one must not have the next test's GLM requests
+    answered "later" without a run. Off on both sides."""
+    import claude_analyzer
+    claude_analyzer.clear_glm_blind_cooldown()
+    yield
+    claude_analyzer.clear_glm_blind_cooldown()
+
+
 # ─── Shared app-API test harness (moved from test_api_analyze_endpoints.py:
 # fixtures in conftest need no imports, which keeps ruff F811 quiet in every
 # suite that uses them) ───

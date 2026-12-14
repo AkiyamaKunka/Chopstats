@@ -1044,7 +1044,8 @@ class _MealPickRow extends StatelessWidget {
           onTap();
         },
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints:
+              BoxConstraints(minHeight: AppSpace.tapHeightOf(context)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             child: Column(

@@ -589,8 +589,8 @@ void main() {
   });
 
   group('GroupedRow', () {
-    testWidgets('44-pt text row; rounded chevron in tertiaryLabel; '
-        'subtitle under the title', (tester) async {
+    testWidgets('a text row is 48 dp on Android; rounded chevron in '
+        'tertiaryLabel; subtitle under the title', (tester) async {
       await pumpApp(
           tester,
           _page([
@@ -607,7 +607,9 @@ void main() {
                   onTap: () {}),
             ]),
           ]));
-      expect(tester.getSize(find.byKey(const Key('row'))).height, 44);
+      // Material's 48 dp on flutter_test's default platform, Android; 44 pt
+      // on iOS (the badge row below; AppSpace.tapHeightOf).
+      expect(tester.getSize(find.byKey(const Key('row'))).height, 48);
       final chevron = tester.widget<Icon>(find
           .descendant(
               of: find.byKey(const Key('row')), matching: find.byType(Icon))
@@ -722,6 +724,9 @@ void main() {
 
   testWidgets('appLargeTitleBar: the collapsed title clears a 59-pt status '
       'bar, page colour at rest, chrome when scrolled under', (tester) async {
+    // The toolbar: 48 dp on Android, 44 pt on iOS (AppSpace.tapHeightOf).
+    final toolbar =
+        defaultTargetPlatform == TargetPlatform.android ? 48.0 : 44.0;
     await pumpApp(
         tester,
         Builder(
@@ -739,8 +744,8 @@ void main() {
         ),
         padding: const EdgeInsets.only(top: 59));
     final bar = find.byType(AppBar);
-    expect(tester.getSize(bar).height, 59 + 113.0,
-        reason: '44 toolbar + 28 + 41 title, under the inset');
+    expect(tester.getSize(bar).height, 59 + toolbar + 28 + 41,
+        reason: 'toolbar + 28 + 41 title, under the inset');
     Color background() => tester
         .widget<Material>(find
             .descendant(of: bar, matching: find.byType(Material))
@@ -750,13 +755,15 @@ void main() {
 
     await tester.drag(find.text('row 3'), const Offset(0, -400));
     await tester.pumpAndSettle();
-    expect(tester.getSize(bar).height, 59 + 44.0);
+    expect(tester.getSize(bar).height, 59 + toolbar);
     final collapsed = find.descendant(
         of: find.byType(NavigationToolbar), matching: find.text('Settings'));
     expect(tester.getRect(collapsed).top, greaterThanOrEqualTo(59),
         reason: 'a bare collapsedHeight of 44 put it under the status bar');
     expect(background(), AppColors.light.chrome);
-  });
+  },
+      variant: TargetPlatformVariant(
+          const {TargetPlatform.android, TargetPlatform.iOS}));
 
   // At rest the bar shows the large copy of the title; the toolbar's copy,
   // the one Flutter makes a heading (and, on Android, the route's name),

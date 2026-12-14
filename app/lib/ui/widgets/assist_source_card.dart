@@ -30,14 +30,13 @@
 /// button; [busy] disables them all.
 library;
 
-import 'package:flutter/cupertino.dart'
-    show kMinInteractiveDimensionCupertino;
 import 'package:flutter/material.dart';
 
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
 import '../l10n.dart';
+import '../theme/tokens.dart' show AppSpace;
 import '../unit_text.dart';
 import 'small_spinner.dart';
 
@@ -341,12 +340,7 @@ class AssistSourceCard extends StatelessWidget {
                     // at the top start; the extra height goes below it.
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        minHeight: switch (theme.platform) {
-                          TargetPlatform.iOS ||
-                          TargetPlatform.macOS =>
-                            kMinInteractiveDimensionCupertino,
-                          _ => kMinInteractiveDimension,
-                        },
+                        minHeight: AppSpace.tapHeightOf(context),
                       ),
                       child: Align(
                         alignment: AlignmentDirectional.topStart,
