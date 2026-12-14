@@ -10,7 +10,13 @@ import 'package:calorie_tracker/core/shared_generated.dart' show sharedUsChains;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/main.dart'
+    show messengerKey, showAppSnackbarWithAction;
+import 'package:calorie_tracker/services/assist/meal_assist.dart'
+    show AssistAppliedNotice;
 import 'package:calorie_tracker/ui/assist_view.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart'
+    show assistAppliedSnackbar;
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:calorie_tracker/ui/widgets/assist_source_card.dart';
 import 'package:calorie_tracker/ui/widgets/chain_picker_sheet.dart';
@@ -99,7 +105,7 @@ void main() {
       );
       expect(
         AssistView.of(appliedBigMac()).chipText(_zh),
-        '已采用 麦当劳 公布的数值（1 项）',
+        '已采用麦当劳公布的数值（1 项）',
       );
       expect(
         AssistView.of(suggestedBigMac()).chipText(_en),
@@ -107,7 +113,7 @@ void main() {
       );
       expect(
         AssistView.of(suggestedBigMac()).chipText(_zh),
-        '麦当劳 公布为 590 千卡 — 点按查看',
+        '麦当劳公布为 590 千卡 — 点按查看',
       );
       for (final a in [
         bigMacAnalysis(),
@@ -868,6 +874,51 @@ void main() {
   });
 
   group('MealCard', () {
+    // Run 5 decision 1 (owner, 2026-12-13): in zh the chain's Chinese
+    // name joins the template's own spaces, on the card's chip and in the
+    // "used the chain's numbers" bar; a Latin name keeps them.
+    testWidgets('zh: the chip and the applied snackbar join a Chinese '
+        'chain name', (tester) async {
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(appliedBigMac())), lang: 'zh'),
+      );
+      expect(find.text('已采用麦当劳公布的数值（1 项）'), findsOneWidget);
+
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(suggestedBigMac())), lang: 'zh'),
+      );
+      expect(find.text('麦当劳公布为 590 千卡 — 点按查看'), findsOneWidget);
+
+      await tester.pumpWidget(MaterialApp(
+        scaffoldMessengerKey: messengerKey,
+        home: const Scaffold(body: Text('')),
+      ));
+      AssistAppliedNotice notice(String key, String name) =>
+          AssistAppliedNotice(
+            mealId: 1,
+            chainKey: key,
+            brandName: name,
+            oldKcal: 540,
+            newKcal: 590,
+            undo: () async => true,
+          );
+      showAppSnackbarWithAction(
+          assistAppliedSnackbar(_zh, notice('mcdonalds', "McDonald's")),
+          _zh.assistUndo,
+          () {});
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('已采用麦当劳公布的数值：540 → 590 千卡'), findsOneWidget);
+      expect(find.text('撤销'), findsOneWidget);
+      // No Chinese name in the table: the Latin name keeps its spaces.
+      expect(assistAppliedSnackbar(_zh, notice('chipotle', 'Chipotle')),
+          '已采用 Chipotle 公布的数值：540 → 590 千卡');
+      expect(
+        AssistView.of(appliedBigMac()).chipText(_en),
+        "McDonald's numbers used for 1 item(s)",
+      );
+    });
+
     testWidgets('the chip while the stamps hold, and the unseen dot', (
       tester,
     ) async {
@@ -896,7 +947,7 @@ void main() {
       await tester.pumpWidget(
         _app(MealCard(meal: assistMeal(suggestedBigMac())), lang: 'zh'),
       );
-      expect(find.text('麦当劳 公布为 590 千卡 — 点按查看'), findsOneWidget);
+      expect(find.text('麦当劳公布为 590 千卡 — 点按查看'), findsOneWidget);
 
       for (final a in [
         editedFirstItem(appliedBigMac(), 600),
@@ -1111,7 +1162,7 @@ void main() {
       );
       expect(
         AssistView.of(suggestedBigMacRange()).chipText(_zh),
-        '麦当劳 公布为 540–620 千卡 — 点按查看',
+        '麦当劳公布为 540–620 千卡 — 点按查看',
       );
 
       final eaten = suggestedBigMacThenLeftover();

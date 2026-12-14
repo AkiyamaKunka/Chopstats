@@ -14,8 +14,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Placeholders that can hold a provider, plan, company or recipient name,
-/// plus {name} (a food name the user typed) and {brand} (a chain's name,
-/// Chinese in zh: 麦当劳), which are not wrapped yet (below).
+/// plus {name} (a food name the user typed, never wrapped: below) and
+/// {brand} (a chain's name, Chinese in zh: 麦当劳).
 const _namePlaceholders = {
   'provider',
   'company',
@@ -37,6 +37,12 @@ const _wrapped = <String, List<String>>{
   'aiStopSharingTitle': ['lib/ui/screens/settings_screen.dart'],
   'assistVia': ['lib/ui/widgets/assist_source_card.dart'],
   'assistViaSaved': ['lib/ui/widgets/assist_source_card.dart'],
+  // {brand} is the chain's zh name (assistBrandLabel: 麦当劳); no chain name
+  // has a space of its own between two Chinese characters
+  // (cjk_spacing_test), so only the template's spaces are joined.
+  'assistAppliedSnack': ['lib/ui/outcome_text.dart'],
+  'assistChipApplied': ['lib/ui/assist_view.dart'],
+  'assistChipSuggested': ['lib/ui/assist_view.dart'],
   'autoScanPausedBilling': ['lib/ui/outcome_text.dart'],
   'autoScanPausedRegion': ['lib/ui/outcome_text.dart'],
   'diagFixVpnRegion': ['lib/ui/diagnostics.dart'],
@@ -72,24 +78,13 @@ const _downstream = {
   'aiConsentServerRecipientNoHost',
 };
 
-/// Known and NOT wrapped. {name} is a food name the user typed, and
+/// Known and NOT wrapped: none. {name} is a food name the user typed, and
 /// joinCjkSpaces would also drop a space inside it ('红烧 牛肉'), so the
 /// Edit meal note lines are never wrapped: their zh templates carry no
 /// space of their own ('新增{name}，', '去掉{name}，'), so the guard does not
 /// flag them. outcomeSavedSummary ('{name} —— 约') is not flagged either:
 /// its space sits beside a dash, which joinCjkSpaces keeps anyway.
-///
-/// {brand} is the chain's zh name (assistBrandLabel: 麦当劳), so these show
-/// '已采用 麦当劳 公布的数值' and '麦当劳 公布为 590 千卡'. The spaced form is
-/// design R6b (outcome_text.dart assistAppliedSnackbar), so joining it is
-/// an owner decision (h6-zh review handoff, 2026-12-13): to join, wrap
-/// assist_view.dart chipText and assistAppliedSnackbar, move these three
-/// to _wrapped and update the zh expectations that pin the spaced text.
-const _knownUnwrapped = {
-  'assistAppliedSnack',
-  'assistChipApplied',
-  'assistChipSuggested',
-};
+const _knownUnwrapped = <String>{};
 
 const _cjk = r'[　-〿㐀-䶿一-鿿＀-￯]';
 

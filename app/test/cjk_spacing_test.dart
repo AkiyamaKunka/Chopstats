@@ -1,4 +1,5 @@
 import 'package:calorie_tracker/core/cjk_spacing.dart';
+import 'package:calorie_tracker/core/shared_generated.dart' show sharedUsChains;
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/ui/outcome_text.dart' show autoScanPausedLine;
@@ -114,6 +115,18 @@ void main() {
       expect(billing('doubao', ''), startsWith('监控相册已暂停：Doubao 豆包账户的余额'));
       expect(billing('gemini', ''), startsWith('监控相册已暂停：Gemini 账户的余额'));
     });
+  });
+
+  // assistAppliedSnack and the chip (assistChipApplied, assistChipSuggested)
+  // are wrapped whole in joinCjkSpaces, which would also drop a space
+  // between two Chinese characters inside the chain's own name. None has
+  // one: the brand's own text never changes.
+  test('no chain name the assist shows has a space joinCjkSpaces drops', () {
+    for (final c in sharedUsChains) {
+      for (final v in [c.name, if (c.zhName != null) c.zhName!]) {
+        expect(joinCjkSpaces(v), v, reason: c.key);
+      }
+    }
   });
 
   // Edit meal note, the food lines: the zh template has no space of its

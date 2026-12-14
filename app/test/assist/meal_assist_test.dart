@@ -3508,7 +3508,7 @@ void main() {
       );
       expect(
         assistAppliedSnackbar(zh, notice('mcdonalds', "McDonald's")),
-        '已采用 麦当劳 公布的数值：540 → 590 千卡',
+        '已采用麦当劳公布的数值：540 → 590 千卡',
       );
       // No Chinese name in the table: the table's own name.
       expect(
@@ -3549,7 +3549,7 @@ void main() {
       );
       expect(
         assistAppliedSnackbar(AppLocalizationsZh(), big(980, 1040)),
-        '已采用 麦当劳 公布的数值：980 → 1,040 千卡',
+        '已采用麦当劳公布的数值：980 → 1,040 千卡',
       );
     });
 
