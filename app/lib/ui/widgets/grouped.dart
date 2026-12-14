@@ -766,7 +766,7 @@ class GroupedPage extends StatelessWidget {
 /// collapsedHeight is null, so the inset is added here by hand — a bare 44
 /// put the collapsed bar under the status bar. The expanded height follows
 /// the title's own (clamped, 1.34x) text scale: 113 pt at the default size
-/// (Material's default was 152). That height holds ONE title line, so the
+/// on iOS, 117 on Android, whose toolbar is 48 (Material's default was 152). That height holds ONE title line, so the
 /// title never wraps: a title too wide for the screen shrinks to fit, as a
 /// wrapped second line pushed the first up under the clip ("Your own
 /// server" on a 375-402 pt iPhone at large text lost half its first line).
