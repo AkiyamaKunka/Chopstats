@@ -131,6 +131,22 @@ class _HeldSettings extends FakeSettings {
   }
 }
 
+/// Back from Settings. [midSlide]: stops while Settings is still sliding
+/// away (still mounted, its route already popped).
+Future<void> _back(WidgetTester tester, NavigatorState navigator,
+    {required bool midSlide}) async {
+  navigator.pop();
+  if (midSlide) {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(SettingsScreen), findsOneWidget,
+        reason: 'Settings is still sliding away');
+  } else {
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsNothing);
+  }
+}
+
 FakeSettings _planSettings({String url = 'https://bitewise.example.test'}) =>
     FakeSettings()
       ..provider = 'server'
@@ -443,7 +459,12 @@ void main() {
       tester.view.physicalSize = const Size(800, 3200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      for (final ok in [true, false]) {
+      for (final (ok, midSlide) in [
+        (true, false),
+        (false, false),
+        (true, true),
+        (false, true),
+      ]) {
         final settings = _HeldSettings()
           ..provider = 'server'
           ..serverBackend = 'claude'
@@ -480,15 +501,15 @@ void main() {
         await tester.tap(find.byKey(const Key('restaurantOffConfirm')));
         await tester.pumpAndSettle();
         // Off is still saving; the user goes back.
-        navigator.pop();
-        await tester.pumpAndSettle();
-        expect(find.byType(SettingsScreen), findsNothing);
+        await _back(tester, navigator, midSlide: midSlide);
         hold.complete();
         await tester.pumpAndSettle();
         expect(settings.restaurantAssist, 'off');
-        expect(c.clears, 1, reason: 'ok: $ok — the ticked clear runs');
+        expect(c.clears, 1,
+            reason: 'ok: $ok, midSlide: $midSlide — the ticked clear runs');
         expect(find.byType(SnackBar), findsNothing,
-            reason: 'ok: $ok — nothing over the screen below (#179)');
+            reason: 'ok: $ok, midSlide: $midSlide — nothing over the screen '
+                'below (#179)');
         expect(find.text('below'), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
@@ -500,43 +521,48 @@ void main() {
       tester.view.physicalSize = const Size(800, 3200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      final settings = _planSettings();
-      final c = _Controls(_plan);
-      final hold = c.clearHold = Completer<void>();
-      await tester.pumpWidget(MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: const Scaffold(body: Text('below')),
-      ));
-      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
-      unawaited(navigator.push(MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          body: SettingsScreen(
-            settings: settings,
-            analyzer: FakeAnalyzer(),
-            dao: FakeDao(),
-            requestPhotoPermission: () async => true,
-            changes: settings,
-            restaurantAssist: c.controls,
+      for (final midSlide in [false, true]) {
+        final settings = _planSettings();
+        final c = _Controls(_plan);
+        final hold = c.clearHold = Completer<void>();
+        await tester.pumpWidget(MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: Text('below')),
+        ));
+        final navigator =
+            tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(navigator.push(MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: SettingsScreen(
+              settings: settings,
+              analyzer: FakeAnalyzer(),
+              dao: FakeDao(),
+              requestPhotoPermission: () async => true,
+              changes: settings,
+              restaurantAssist: c.controls,
+            ),
           ),
-        ),
-      )));
-      await tester.pumpAndSettle();
-      final row = find.byKey(const Key('clearLearnedPlacesRow'));
-      await tester.ensureVisible(row);
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('clearPlacesConfirm')));
-      await tester.pumpAndSettle();
-      // The clear is still running; the user goes back.
-      navigator.pop();
-      await tester.pumpAndSettle();
-      hold.complete();
-      await tester.pumpAndSettle();
-      expect(c.clears, 1);
-      expect(find.byType(SnackBar), findsNothing,
-          reason: 'nothing over the screen below (#179)');
-      expect(find.text('below'), findsOneWidget);
+        )));
+        await tester.pumpAndSettle();
+        final row = find.byKey(const Key('clearLearnedPlacesRow'));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('clearPlacesConfirm')));
+        await tester.pumpAndSettle();
+        // The clear is still running; the user goes back.
+        await _back(tester, navigator, midSlide: midSlide);
+        hold.complete();
+        await tester.pumpAndSettle();
+        expect(c.clears, 1);
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'midSlide: $midSlide — nothing over the screen below '
+                '(#179)');
+        expect(find.text('below'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('Off without the box keeps what was learned', (tester) async {

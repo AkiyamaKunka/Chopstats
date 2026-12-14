@@ -340,19 +340,25 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
   /// The clear reads nothing from the screen before it runs: Settings
   /// closed while Off was saving still deletes what the user ticked. Only
   /// the line is skipped then: nothing is said over the screen the user
-  /// went back to (#179's rule).
+  /// went back to (#179's rule), also while Settings is still sliding away
+  /// (mounted, but its route already popped).
   Future<void> _clearPlaces({required String? announce}) async {
     var ok = false;
     try {
       ok = await _c.clearLearnedPlaces();
     } catch (_) {}
-    if (!mounted) return;
+    if (!mounted || _popped) return;
     final say = ok ? announce : context.l10n.bodyDeleteFailed;
     if (say != null) {
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(say)));
     }
   }
+
+  /// Settings' route was popped: it may still be sliding away (mounted),
+  /// but a line shown now lands over the screen below. Read only while
+  /// [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
 
   AssistWhereNow? _whereNow() {
     try {
