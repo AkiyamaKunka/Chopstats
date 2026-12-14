@@ -2126,6 +2126,16 @@ class AppSettings extends ChangeNotifier {
   /// refusal parked the new key for 24 h.
   int get credentialRevision => _credentialRevision;
 
+  /// Whether credentials newer than [revision] were saved: by this engine,
+  /// or on disk by the other one (as this engine's preferences cache last
+  /// read it). The same test that drops a stale arm
+  /// ([blockAutomaticAnalysis]). The background run keeps the setup it
+  /// loaded, so after a key, model, plan or provider was saved in the open
+  /// app during the run, its next upload would use the old one (review of
+  /// r4contract-1).
+  bool credentialsChangedSince(int revision) =>
+      _newestCredentialRevision != revision;
+
   /// The newest revision this engine knows of: the one on disk (an edit in
   /// the other engine) or its own last edit, whichever is later. A reload
   /// whose reply was already on its way when an edit wrote puts the older

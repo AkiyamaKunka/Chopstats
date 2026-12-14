@@ -284,7 +284,11 @@ void main() {
                 ..onAnalyze = () async => sentWith = bg.activeApiKey,
               latch: autoScanLatchFor(bg, rereadProfile: true))
           .process(_auto(2));
-      expect(sentWith, 'old', reason: 'the run sends with the key it loaded');
+      // Review of r4contract-1: the run sent this photo with the key it
+      // loaded ('old'); now it sends nothing more once a newer setup is
+      // on disk, and the next run loads the new key.
+      expect(sentWith, isNull,
+          reason: 'nothing goes out on the key the run loaded');
       expect(out.retryable, isTrue, reason: 'released for a later run');
       expect(bg.isAnalysisBlocked, isFalse);
       await fg.reloadAnalysisBlock(); // the open app's next resume

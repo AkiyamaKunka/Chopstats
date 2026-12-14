@@ -398,7 +398,18 @@ class AutoScanLatch {
       required this.block,
       required this.clear,
       this.refresh,
-      this.said});
+      this.said,
+      this.changedSince});
+
+  /// Whether credentials newer than the [revision] given were saved, read
+  /// after [refresh]: the background run's, whose settings are the ones
+  /// it loaded. Once the open app saved another key, model, plan or
+  /// provider during the run, the run's uploads used the old setup and
+  /// every arm of their refusal was dropped as stale, so each photo got
+  /// the permanent verdict (review of r4contract-1). Its photos are now
+  /// let go unsent, and the next run loads the new setup. Null (the app's
+  /// own engine, whose edits move [revision] itself; tests): never.
+  final bool Function(int revision)? changedSince;
 
   /// Re-read the latch from disk before an automatic photo is checked: the
   /// other engine (the background run is another isolate with its own
@@ -1356,6 +1367,13 @@ class PhotoPipeline {
         return PhotoOutcome(PhotoOutcomeKind.failed, _latchedMessage,
             retryable: true, errorKind: latched, detail: _latchedMessage);
       }
+      // The background run's settings are older than the ones the open
+      // app saved since ([AutoScanLatch.changedSince]): an upload now
+      // would use the old key, model, plan or provider. Let go unsent;
+      // the next run loads the new setup.
+      if (gate != null && _credentialsChangedSince(gate.revision())) {
+        return _setupChanged;
+      }
       // Design G2b, AUTOMATIC Meta glasses photos only — a deliberate add
       // is the user's call. Another file of the same shutter press (a
       // preview and its full-size copy) already being a meal is decided
@@ -1675,6 +1693,21 @@ class PhotoPipeline {
     }
   }
 
+  /// Whether the key, model, plan or provider was saved since [revision]
+  /// was read: in this engine ([AutoScanLatch.revision] moved), or in the
+  /// other one ([AutoScanLatch.changedSince]). Never throws: no latch or
+  /// no revision (tests, the add flow's own instance) is no change.
+  bool _credentialsChangedSince(int? revision) {
+    final gate = latch;
+    if (gate == null || revision == null) return false;
+    try {
+      return gate.revision() != revision ||
+          (gate.changedSince?.call(revision) ?? false);
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Arms the latch for [kind] with the credentials [revision] read before
   /// the analysis: whether it now [holds] [kind], and whether this arm
   /// began that pause ([began]: the latch held no [kind] before it; a
@@ -1727,6 +1760,18 @@ class PhotoPipeline {
     final firstArm = latchFirst && !photo.deliberate
         ? await _armLatch(errorKind, revision)
         : null;
+    // The arm did not hold because the setup was changed while this photo
+    // was at the server (another model, plan or provider): the refusal
+    // was of the old one. Let go, unannounced, for the new setup to try;
+    // the permanent verdict below lost it (review of r4contract-1). A
+    // refusal of the new setup arms with its own revision.
+    if (firstArm != null &&
+        !firstArm.holds &&
+        _credentialsChangedSince(revision)) {
+      await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      return PhotoOutcome(PhotoOutcomeKind.failed, why,
+          retryable: true, errorKind: errorKind, detail: why);
+    }
     if (!photo.deliberate &&
         _refusesEveryPhoto(errorKind) &&
         (!latchFirst || firstArm!.holds)) {
@@ -2146,6 +2191,16 @@ class PhotoPipeline {
       errorKind: AnalysisErrorKind.unknown,
       detail: 'leftover conflict',
       reason: leftoverConflictReason);
+
+  /// An automatic photo of a background run whose settings are older than
+  /// the ones the open app saved since ([AutoScanLatch.changedSince]): let
+  /// go unsent and untouched, retryable, for the next run.
+  static const _setupChanged = PhotoOutcome(PhotoOutcomeKind.failed,
+      'Nothing was sent: the AI settings changed during this run. The '
+      'next run uses the new ones.',
+      retryable: true,
+      errorKind: AnalysisErrorKind.unknown,
+      detail: 'settings changed');
 
   /// A photo whose AI recipient was not allowed when its turn came
   /// ([AiSendGate]): let go unsent and untouched, retryable. A shared or

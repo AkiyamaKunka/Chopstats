@@ -54,12 +54,16 @@ class _PlanServer {
   /// The model each photo upload asked for ('' = the server's default).
   final List<String> uploads = [];
 
+  /// Runs while an upload is at the server, before it answers.
+  Future<void> Function()? onUpload;
+
   late final http.Client client = MockClient((req) async {
     if (req.method == 'GET') return http.Response('ok', 200);
     if (req.url.path == '/api/auth_check') return http.Response('{}', 200);
     if (req.url.path == '/api/analyze_photo') {
       final model = '${(jsonDecode(req.body) as Map)['model'] ?? ''}';
       uploads.add(model);
+      await onUpload?.call();
       if (model == refused) {
         return http.Response(
             jsonEncode({
@@ -269,6 +273,79 @@ void main() {
     await s.setServerModel('sonnet');
     expect(await run(), BackgroundStop.done);
     expect(dao.meals, hasLength(3));
+  });
+
+  // Review of r4contract-1: the background run keeps the AppSettings it
+  // loaded. Another model chosen in the open app during the run is the
+  // fix; the run kept uploading the refused one, every arm was dropped as
+  // stale, and each photo got the permanent 'failed' verdict in silence.
+  test('closed app: a model chosen in the open app during a run is not '
+      'uploaded past; the photos wait for the next run', () async {
+    final server = _PlanServer();
+    final prefs = await SharedPreferences.getInstance();
+    final keys = _MemKeys();
+    final bg = await _onPlan('fable', keys: keys); // the run's snapshot
+    final app = await AppSettings.load(prefs: prefs, keyStore: keys);
+    await app.setServerModel('sonnet'); // the open app, during the run
+    final intake = EmittingIntake()..batch = [photo(1), photo(2), photo(3)];
+    final dao = FakeDao();
+    final cards = <(String, String)>[];
+    Future<void> run(AppSettings s) => headlessBackfillWith(
+          settings: s,
+          prefs: prefs,
+          intake: intake,
+          pipeline: () async => PhotoPipeline(
+              dao: dao,
+              analyzer: server.analyzer(s),
+              latch: autoScanLatchFor(s, rereadProfile: true)),
+          showMealCard: (t, b, {payload}) async => cards.add((t, b)),
+        );
+
+    await run(bg);
+    expect(server.uploads, isEmpty,
+        reason: 'was [fable, fable, fable] on the old snapshot');
+    expect(dao.ledger, isEmpty, reason: 'was three permanent failures');
+    expect(cards, isEmpty, reason: 'nothing is paused');
+    expect(app.analysisBlockedKind, isNull);
+
+    // The next run loads the new model: the kept photos go through.
+    await run(await AppSettings.load(prefs: prefs, keyStore: keys));
+    expect(server.uploads, ['sonnet', 'sonnet', 'sonnet']);
+    expect(dao.meals, hasLength(3));
+  });
+
+  test('a photo at the server when another model is chosen is kept, not '
+      'failed for good (open app and background run)', () async {
+    for (final background in [false, true]) {
+      SharedPreferences.setMockInitialValues({
+        'settings.watcher_enabled': true,
+        'settings.lookback_days': 2,
+      });
+      final keys = _MemKeys();
+      final s = await _onPlan('fable', keys: keys);
+      // The open app itself, or another copy on the same store.
+      final editor = background
+          ? await AppSettings.load(
+              prefs: await SharedPreferences.getInstance(), keyStore: keys)
+          : s;
+      final server = _PlanServer()
+        ..onUpload = () => editor.setServerModel('sonnet');
+      final notes = <PhotoOutcome>[];
+      final dao = FakeDao();
+      final pipeline = PhotoPipeline(
+          dao: dao,
+          analyzer: server.analyzer(s),
+          notify: notes.add,
+          latch: autoScanLatchFor(s, rereadProfile: background));
+      final out = await pipeline.process(_auto(1));
+      expect(out.kind, PhotoOutcomeKind.failed, reason: 'bg $background');
+      expect(out.retryable, isTrue,
+          reason: 'bg $background: was the permanent verdict');
+      expect(dao.ledger, isEmpty, reason: 'bg $background');
+      expect(notes, isEmpty, reason: 'bg $background: nothing is paused');
+      expect(editor.analysisBlockedKind, isNull, reason: 'bg $background');
+      expect(server.uploads, ['fable'], reason: 'bg $background');
+    }
   });
 
   test('zh: the pause line follows its siblings', () {
