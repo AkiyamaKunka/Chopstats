@@ -384,6 +384,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.restaurantAssist, 'off');
       expect(c.clears, 1);
+      expect(find.text('That did not work. Try again later.'), findsNothing);
+    });
+
+    testWidgets('Off with the box ticked whose clear failed is Off, and says '
+        'the clear did not work', (tester) async {
+      final settings = _planSettings()
+        ..restaurantAssist = 'auto'
+        ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
+        ..restaurantAssistConsentRecipient = 'claude_plan:0a1b2c3d';
+      final c = _Controls(_plan)..clearOk = false;
+      await pump(tester, settings, c);
+      await pickMode(tester, 'off');
+      await tester.tap(find.byKey(const Key('restaurantOffClearPlaces')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('restaurantOffConfirm')));
+      await tester.pumpAndSettle();
+      expect(settings.restaurantAssist, 'off');
+      expect(c.clears, 1);
+      expect(find.text('That did not work. Try again later.'), findsOneWidget);
     });
 
     testWidgets('Off without the box keeps what was learned', (tester) async {

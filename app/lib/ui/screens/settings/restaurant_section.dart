@@ -332,8 +332,8 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
   }
 
   /// Clears what the lookups learned; [announce] is the snackbar, or null.
-  /// A clear the user confirmed here that failed says so: never "cleared",
-  /// and never nothing over a confirmed delete.
+  /// A clear that failed says so, from the row and from Off's box alike:
+  /// never "cleared", and never nothing over a delete the user confirmed.
   Future<void> _clearPlaces({required String? announce}) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final failed = context.l10n.backupActionFailed;
@@ -341,9 +341,8 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
     try {
       ok = await _c.clearLearnedPlaces();
     } catch (_) {}
-    if (announce != null) {
-      messenger?.showSnackBar(SnackBar(content: Text(ok ? announce : failed)));
-    }
+    final say = ok ? announce : failed;
+    if (say != null) messenger?.showSnackBar(SnackBar(content: Text(say)));
   }
 
   AssistWhereNow? _whereNow() {
