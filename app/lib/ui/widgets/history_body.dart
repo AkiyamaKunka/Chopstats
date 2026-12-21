@@ -75,6 +75,7 @@ class SliverHistoryBody extends StatelessWidget {
         .bodySmall
         ?.copyWith(color: context.colors.secondaryLabel);
     final average = summary.average;
+    final macros = average?.macros;
     return GroupedCard(
       padding: const EdgeInsets.all(AppSpace.cardPadding),
       child: average == null
@@ -87,6 +88,14 @@ class SliverHistoryBody extends StatelessWidget {
                 // Spec-pinned string + key, as the card's headline.
                 _average(context, average.shown),
                 const SizedBox(height: AppSpace.s12),
+                if (macros != null) ...[
+                  MacroBreakdownBar(
+                    proteinG: macros.protein,
+                    carbsG: macros.carbs,
+                    fatG: macros.fat,
+                  ),
+                  const SizedBox(height: AppSpace.s12),
+                ],
                 ..._chart(context, average.kcal, quiet),
               ],
             ),

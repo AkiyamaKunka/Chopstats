@@ -633,6 +633,50 @@ void main() {
     });
   });
 
+  group('the average day\'s protein, carbs and fat', () {
+    testWidgets('stand between the average and the chart, in every range and '
+        'on a month\'s page', (tester) async {
+      final dao = _Dao([
+        for (var i = 0; i < 100; i++)
+          _meal(isoDate(DateTime(2026, 12, 21 - i)), 1600,
+              protein: i < 30 ? 92 : 60, carbs: 190, fat: 52),
+      ]);
+      await _pumpHistory(tester, dao);
+      // 368, 760 and 468 kcal of 1,596.
+      expect(find.text('Protein 92 g · 23%'), findsOneWidget);
+      expect(find.text('Carbs 190 g · 48%'), findsOneWidget);
+      expect(find.text('Fat 52 g · 29%'), findsOneWidget);
+      final bar = tester.getRect(find.byKey(const Key('macroBar')));
+      expect(bar.top,
+          greaterThan(tester.getRect(find.byKey(const Key('historyAverage'))).bottom));
+      expect(
+          tester.getRect(find.byKey(const Key('macroLegend'))).bottom,
+          lessThan(tester
+              .getRect(find.byKey(const Key('calorieTrendChart')))
+              .top));
+
+      await _pick(tester, 'All');
+      expect(find.textContaining('Protein 70 g'), findsOneWidget,
+          reason: '(30 x 92 + 70 x 60) / 100, rounded');
+      await tester.tap(find.byKey(const Key('historyMonth2026-10')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Protein 60 g'), findsOneWidget,
+          reason: 'October\'s own');
+    });
+
+    testWidgets('are left out when too many calories have none',
+        (tester) async {
+      final dao = _Dao([
+        _meal('2026-12-20', 790, protein: 40, carbs: 90, fat: 30),
+        _meal('2026-12-21', 210),
+      ]);
+      await _pumpHistory(tester, dao);
+      expect(_average(tester), 'Average: ~500 kcal / day');
+      expect(find.byType(MacroBreakdownBar), findsNothing);
+      expect(find.byKey(const Key('macroBarEmpty')), findsNothing);
+    });
+  });
+
   group('the control', () {
     testWidgets('four buttons of one choice, 44 pt tall on iPhone and 48 on '
         'Android', (tester) async {
