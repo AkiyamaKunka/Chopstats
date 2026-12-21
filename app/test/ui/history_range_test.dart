@@ -15,6 +15,7 @@ import 'package:calorie_tracker/ui/widgets/macro_chart.dart';
 import 'package:calorie_tracker/ui/widgets/states.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart';
@@ -97,6 +98,15 @@ double _filled(WidgetTester tester, Finder row) => tester
     .widget<FractionallySizedBox>(
         find.descendant(of: row, matching: find.byType(FractionallySizedBox)))
     .widthFactor!;
+
+/// The place the list gives [row] among its rows, for a screen reader.
+int? _place(WidgetTester tester, Finder row) {
+  SemanticsNode? node = tester.getSemantics(row);
+  while (node != null && node.indexInParent == null) {
+    node = node.parent;
+  }
+  return node?.indexInParent;
+}
 
 /// The range the control shows as chosen.
 Object? _chosen(WidgetTester tester) {
@@ -336,6 +346,32 @@ void main() {
     });
   });
 
+  group('a read that a newer one overtakes', () {
+    testWidgets('is over once the newer numbers are shown, not before',
+        (tester) async {
+      final dao = _Dao([_meal('2026-12-20', 1000), _meal('2026-12-01', 3000)]);
+      final key = GlobalKey<HistoryScreenState>();
+      await _pumpHistory(tester, dao, key: key);
+      final month = dao.held['2026-11-22'] = Completer();
+      final week = dao.held['2026-12-15'] = Completer();
+      // What a pull waits for, its spinner turning.
+      var over = false;
+      unawaited(key.currentState!.reload().then((_) => over = true));
+      await tester.tap(_segment(7));
+      await tester.pump();
+
+      month.complete();
+      await tester.pumpAndSettle();
+      expect(over, isFalse, reason: 'the 7 days are still read');
+      expect(_average(tester), 'Average: ~2,000 kcal / day');
+
+      week.complete();
+      await tester.pumpAndSettle();
+      expect(over, isTrue);
+      expect(_average(tester), 'Average: ~1,000 kcal / day');
+    });
+  });
+
   group('a read that fails', () {
     testWidgets('keeps the control; no old number stays; Retry reads again',
         (tester) async {
@@ -459,6 +495,21 @@ void main() {
       expect(_chart(tester).dayTotals, hasLength(6));
     });
 
+    testWidgets('a screen reader counts its rows through, across the months',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pumpHistory(tester, _Dao(_daily(40)));
+      await _pick(tester, 90);
+      expect(find.text('November 2026'), findsOneWidget);
+      expect([
+        for (var i = 0; i < 40; i++)
+          _place(tester, _day(isoDate(DateTime(2026, 12, 21 - i)))),
+      ], [
+        for (var i = 0; i < 40; i++) i,
+      ]);
+      handle.dispose();
+    });
+
     testWidgets('its rows are built as they near the screen', (tester) async {
       await _pumpHistory(tester, _Dao(_daily(90)),
           size: const Size(390, 844));
@@ -544,6 +595,25 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('a day of another year has the year on its page; its row '
+        'stands under the month that says it', (tester) async {
+      await _pumpHistory(tester, longLog());
+      await _pick(tester, 'All');
+      await tester.tap(find.byKey(const Key('historyMonth2025-12')));
+      await tester.pumpAndSettle();
+      expect(_title('December 2025'), findsWidgets);
+      final day = _day('2025-12-05');
+      expect(find.descendant(of: day, matching: find.text('Friday, Dec 5')),
+          findsOneWidget);
+      await tester.tap(day);
+      await tester.pumpAndSettle();
+      expect(
+          find.descendant(
+              of: find.byType(AppBar),
+              matching: find.text('Fri, Dec 5, 2025')),
+          findsOneWidget);
+    });
+
     testWidgets('a month\'s page follows its days: an edit, then the last '
         'meal deleted', (tester) async {
       final dao = longLog();
@@ -599,6 +669,25 @@ void main() {
       expect(find.byType(CalorieTrendChart), findsNothing);
       expect(find.byType(GroupedRow), findsOneWidget);
       expect(_day('2062-05-05'), findsOneWidget);
+    });
+
+    testWidgets('a month\'s page pulled down reads again', (tester) async {
+      final dao = longLog();
+      await _pumpHistory(tester, dao, size: const Size(390, 844));
+      await _pick(tester, 'All');
+      await tester.tap(find.byKey(const Key('historyMonth2026-12')));
+      await tester.pumpAndSettle();
+      expect(_title('December 2026'), findsWidgets);
+      expect(_average(tester), 'Average: ~1,000 kcal / day');
+
+      // Saved by a background run, which only Today looks out for.
+      dao.put(_meal('2026-12-06', 2000));
+      dao.reads.clear();
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(dao.reads, ['..']);
+      expect(_title('December 2026'), findsWidgets);
+      expect(_average(tester), 'Average: ~1,500 kcal / day');
     });
 
     testWidgets('a month\'s page says when a read failed, and Retry brings it '
@@ -735,6 +824,22 @@ void main() {
         expect(tops, hasLength(1), reason: 'one line on a wide screen');
       }
       handle.dispose();
+    });
+
+    testWidgets('a tap that chooses another range is felt', (tester) async {
+      final felt = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') felt.add(call.arguments);
+        return null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await _pumpHistory(tester, _Dao(_daily(3)));
+      await _pick(tester, 30);
+      expect(felt, isEmpty, reason: 'it is chosen already');
+      await _pick(tester, 7);
+      expect(felt, ['HapticFeedbackType.selectionClick']);
     });
 
     testWidgets('on one line on a small iPhone', (tester) async {
