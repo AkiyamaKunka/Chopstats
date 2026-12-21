@@ -2848,6 +2848,11 @@ Map<String, Object?>? supersedeAssist(dynamic assist) {
 /// what the user sent, and a correction sends them to the AI again as the
 /// user's own earlier notes — a reply carrying some is not evidence that
 /// the user wrote anything.
+/// So do the records of what was eaten: `leftover`, which a leftovers photo
+/// or the user's own share writes (core/leftover_logic.dart), and `check`,
+/// the user's Quick check choices (core/meal_check_logic.dart). Each holds
+/// the numbers "back to the whole meal" writes. A correction carries the
+/// stored meal's own over after this.
 /// Item maps are copied before a key is removed, never edited in place.
 void dropAssistClaims(
   Map<String, dynamic> analysis, {
@@ -2855,6 +2860,8 @@ void dropAssistClaims(
 }) {
   analysis.remove('assist');
   analysis.remove(kUserNotesKey);
+  analysis.remove('leftover');
+  analysis.remove(kMealCheckKey);
   final items = analysis['food_items'];
   bool claim(Object? k) =>
       k == 'published' || (!keepUserMarks && k == 'user');

@@ -1,7 +1,9 @@
 // The photo analysis's MEAL CONTEXT fields (restaurant assist, stage R1):
 // estimate_confidence, restaurant_context, portion_state and order_merchant
 // on the meal, brand / qty / unit on each item. They are additive and read
-// through core/coerce.dart only. What must hold:
+// through core/coerce.dart only. With them the prompt's two amounts of
+// Quick check, added_fat_g and added_sugar_g on each item, which
+// core/meal_check_logic.dart reads. What must hold:
 //   * a missing or invalid value is UNKNOWN (null / "" / 1), never a
 //     default that could trigger something;
 //   * free text is cleaned before it can reach a prompt or a screen;
@@ -15,6 +17,7 @@ import 'dart:convert';
 import 'package:calorie_tracker/core/coerce.dart';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/leftover_logic.dart';
+import 'package:calorie_tracker/core/meal_check_logic.dart';
 import 'package:calorie_tracker/core/meal_correction.dart'
     show composeMealCorrectionRequest;
 import 'package:calorie_tracker/core/prompts.dart';
@@ -249,6 +252,8 @@ void main() {
         'brand',
         'qty',
         'unit',
+        kAddedFatKey,
+        kAddedSugarKey,
       ]) {
         expect(foodDetectionPrompt, contains('"$key"'), reason: key);
       }
@@ -285,6 +290,11 @@ void main() {
       }
       expect(ex.containsKey('confidence'), isFalse,
           reason: "'confidence' stays leftover-only");
+      // Quick check reads the two amounts of such a reply, and believes
+      // them: 5 g on the chicken, 8 g on the salad.
+      final check = readMealCheck(ex, now: DateTime(2026, 10, 23));
+      expect((check.oil?.grams, check.oil?.kcal), (13, 117));
+      expect(check.sugar, isNull);
     });
 
     test('the zh directive keeps the enums English and copies printed names',
@@ -304,6 +314,8 @@ void main() {
       ]) {
         expect(p, isNot(contains('estimate_confidence')));
         expect(p, isNot(contains('order_merchant')));
+        expect(p, isNot(contains(kAddedFatKey)));
+        expect(p, isNot(contains(kAddedSugarKey)));
       }
     });
   });
@@ -330,6 +342,8 @@ void main() {
           'qty': 1,
           'unit': 'bowl',
           'published': true,
+          kAddedFatKey: 12,
+          kAddedSugarKey: 0,
         }
       ],
       // The notes kept on a meal corrected in Edit meal: only that meal's
@@ -349,6 +363,8 @@ void main() {
       'assist',
       'capture',
       'published',
+      kAddedFatKey,
+      kAddedSugarKey,
       'Chipotle',
       'chipotle',
       'meta_glasses',

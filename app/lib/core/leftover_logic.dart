@@ -80,7 +80,7 @@ const List<String> _rowNumberKeys = [
 /// A row's four numbers as the meal editor reads them, missing or
 /// unreadable as 0 (the editor's Save writes 0 for a blank field).
 List<double> _rowStamp(Map<String, dynamic> row) =>
-    [for (final k in _rowNumberKeys) _rowNumber(row[k]) ?? 0];
+    [for (final k in _rowNumberKeys) rowNumber(row[k]) ?? 0];
 
 /// Whether [analysis] still holds the numbers the application that wrote
 /// [leftover] stored: its total (`applied_total`), and, for a block that
@@ -105,7 +105,7 @@ bool _asApplied(Map<String, dynamic> analysis, Map leftover) {
     return true;
   }
   bool same(Object? a, Object? b) =>
-      ((_rowNumber(a) ?? 0) - (_rowNumber(b) ?? 0)).abs() <= 1e-6;
+      ((rowNumber(a) ?? 0) - (rowNumber(b) ?? 0)).abs() <= 1e-6;
   final now = safeFoodItems(analysis);
   if (now.length != rows.length) return false;
   for (var i = 0; i < rows.length; i++) {
@@ -164,7 +164,7 @@ const String kLeftoverItemMacrosScaled = 'item_macros_scaled';
 
 /// A row number as the meal editor reads it: a finite number, or a
 /// numeric string (model output is stored raw); null otherwise.
-double? _rowNumber(dynamic v) {
+double? rowNumber(dynamic v) {
   var n = safeNumberOr(v, null);
   if (n == null && v is String) n = safeNumberOr(num.tryParse(v.trim()), null);
   return n?.toDouble();
@@ -322,7 +322,7 @@ LeftoverResult? applyLeftover(
     // output is stored raw, and a row quoting "500" was written back as
     // 0 kcal (h1212 r2leftovers-6). This write only; how a string TOTAL
     // reads is the open P1, safeNumber's pinned '500' -> 0 unchanged.
-    final cal = _rowNumber(it['estimated_calories']) ?? 0;
+    final cal = rowNumber(it['estimated_calories']) ?? 0;
     final left = _leftFractionFor(name, modelItems, fallback);
     final eaten = cal * (1 - left);
     baseSum += cal;
@@ -340,7 +340,7 @@ LeftoverResult? applyLeftover(
     // number changes) put the uneaten part's macros back on the meal.
     // Only a macro the row has is scaled; a row never gains one.
     for (final k in _itemMacroKeys) {
-      final v = _rowNumber(it[k]);
+      final v = rowNumber(it[k]);
       if (v == null) {
         macroOnEveryRow[k] = false;
         continue;
@@ -350,6 +350,13 @@ LeftoverResult? applyLeftover(
       macroEaten[k] = macroEaten[k]! + scaled;
       if (v < 0) macroNonNegative[k] = false;
       eatenGrams[k]![adjustedItems.length] = scaled;
+    }
+    // The oil and the sugar inside those numbers are the eaten part too:
+    // Quick check moves a row by them (core/meal_check_logic.dart).
+    for (final k in const [kAddedFatKey, kAddedSugarKey]) {
+      final grams = safeNumberOr(it[k], null);
+      if (grams == null) continue;
+      row[k] = double.parse((grams * (1 - left)).toStringAsFixed(1));
     }
     adjustedItems.add(row);
   }
@@ -460,6 +467,51 @@ LeftoverResult? applyLeftover(
         conf is num && conf.toDouble().isFinite ? _clamp01(conf) : 0.5,
     note: modelOut['note'] is String ? modelOut['note'] as String : null,
   );
+}
+
+// ─── "I ate half" (Quick check, core/meal_check_logic.dart) ──────────
+// The user says the share; no photo and no model are asked. It is the
+// same cut, so the same rules hold: worked out from the whole meal, void
+// once a number was typed since, never learned by usual foods or copied
+// by Log again.
+
+/// [meal], a whole meal, with [share] of it (0 to 1) eaten. The whole meal
+/// is kept under the block ([leftoverBase]), so another share is worked
+/// out from it and never from the share before. The block names no photo:
+/// deleting the meal, Photo Coverage and the leftovers undo act only on
+/// one that does. All of it (1) is [meal] itself.
+Map<String, dynamic> withEatenShare(Map<String, dynamic> meal, double share,
+    {required String atIso}) {
+  if (share >= 1) return meal;
+  return applyLeftover(meal, {'leftover_fraction': 1 - share},
+              leftoverPhotoMd5: '', appliedAtIso: atIso)
+          ?.adjusted ??
+      meal;
+}
+
+/// The share of the meal the user said they ate ([withEatenShare]): 1 for
+/// a whole meal, also one whose numbers changed since the share was set
+/// (they are the whole meal's now). Null for a meal a leftovers photo cut,
+/// which the user gave no share of, and for a block that says none.
+double? eatenShareOf(Map<String, dynamic> analysis) {
+  if (cutByLeftoversPhoto(analysis)) return null;
+  final block = analysis['leftover'];
+  if (block is! Map ||
+      block['original'] is! Map ||
+      !_asApplied(analysis, block)) {
+    return 1;
+  }
+  final share = safeNumberOr(block['eaten_fraction'], null)?.toDouble();
+  return share == null || share < 0 || share > 1 ? null : share;
+}
+
+/// Whether a leftovers PHOTO cut [analysis]: its block names the photo,
+/// also once the meal was edited since. Photo Coverage and deleting the
+/// meal read that name, so no share is written over it.
+bool cutByLeftoversPhoto(Map analysis) {
+  final block = analysis['leftover'];
+  final md5 = block is Map ? block['leftover_photo_md5'] : null;
+  return md5 is String && md5.isNotEmpty;
 }
 
 /// UNDO of one AUTOMATIC deduction (2026-10-09): the analysis to write

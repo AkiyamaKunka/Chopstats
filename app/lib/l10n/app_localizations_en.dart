@@ -4643,4 +4643,75 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mealNoteReloadFailed =>
       'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.';
+
+  @override
+  String get mealCheckTitle => 'Quick check';
+
+  @override
+  String get mealCheckHint =>
+      'A photo can\'t show these. One tap fixes the numbers.';
+
+  @override
+  String get mealCheckAte => 'I ate';
+
+  @override
+  String get mealCheckAteAll => 'All';
+
+  @override
+  String mealCheckShareSpoken(String share) {
+    String _temp0 = intl.Intl.selectLogic(share, {
+      'quarter': 'a quarter',
+      'half': 'half',
+      'threeQuarters': 'three quarters',
+      'other': 'all',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get mealCheckOil => 'Oil & sauces';
+
+  @override
+  String get mealCheckOilNone => 'None';
+
+  @override
+  String get mealCheckOilLight => 'Light';
+
+  @override
+  String get mealCheckOilNormal => 'Normal';
+
+  @override
+  String get mealCheckOilHeavy => 'Heavy';
+
+  @override
+  String get mealCheckSugar => 'Sugar in the drink';
+
+  @override
+  String get mealCheckSugarNone => 'None';
+
+  @override
+  String get mealCheckSugarFull => 'Full';
+
+  @override
+  String mealCheckCounted(String grams, String kcal) {
+    return 'About $grams g counted, $kcal kcal';
+  }
+
+  @override
+  String mealCheckChipOil(String grams) {
+    return 'Check the oil & sauces (~$grams g)';
+  }
+
+  @override
+  String mealCheckChipSugar(String grams) {
+    return 'Check the sugar (~$grams g)';
+  }
+
+  @override
+  String get mealCheckChipShare => 'Shared dish? Set your share';
+
+  @override
+  String mealCardAte(String share) {
+    return 'Ate $share';
+  }
 }
