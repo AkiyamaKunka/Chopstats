@@ -9,9 +9,11 @@
 /// nothing. There is no Undo: the answer that was selected before is it.
 library;
 
+import 'dart:async' show Timer;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show AccessibilityFocusBlockType;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../core/coerce.dart' show safeNumber;
@@ -113,7 +115,22 @@ class _CardState extends State<_Card> {
   /// Counts the lines: the same words said again are a new line.
   int _lines = 0;
 
+  /// A screen reader is told [_line] now. For [_tellFor] only: a live region
+  /// is read out whenever it comes on screen, so one left standing would say
+  /// an old total again each time a page over the card closes.
+  bool _telling = false;
+  Timer? _told;
+
+  /// Long past a screen reader saying the line.
+  static const _tellFor = Duration(seconds: 10);
+
   DateTime get _now => (widget.panel.now ?? DateTime.now)();
+
+  @override
+  void dispose() {
+    _told?.cancel();
+    super.dispose();
+  }
 
   /// [analysis] with the answers in [_open]; null when they change nothing.
   Map<String, dynamic>? _answered(Map<String, dynamic> analysis) =>
@@ -162,12 +179,15 @@ class _CardState extends State<_Card> {
       if (!mounted) return;
       problem = context.l10n.editorSaveFailed;
     }
+    _told?.cancel();
+    _told = Timer(_tellFor, () => setState(() => _telling = false));
     setState(() {
       _saving = false;
       _open.clear();
       _line = problem;
       _lineTotal = null;
       _lines++;
+      _telling = true;
       if (problem == null && before != null && after != null) {
         final (was, now) = (formatKcal(before), formatKcal(after));
         if (was != now) {
@@ -195,7 +215,7 @@ class _CardState extends State<_Card> {
             _lineTotal == safeNumber(analysis['total_calories'])
         ? _line
         : null;
-    return GroupedCard(
+    final card = GroupedCard(
       key: const Key('mealCheckPanel'),
       margin: panel.margin,
       padding: const EdgeInsets.all(AppSpace.cardPadding),
@@ -256,19 +276,39 @@ class _CardState extends State<_Card> {
           ],
           if (line != null) ...[
             const SizedBox(height: AppSpace.s12),
-            // Read out as it appears, and drawn: the meal's own total may be
-            // scrolled off the screen.
-            Semantics(
-              key: ValueKey(_lines),
-              container: true,
-              liveRegion: true,
-              child: unitText(l, line,
-                  key: const Key('mealCheckLine'),
-                  style: text.bodyMedium?.copyWith(color: colors.label)),
-            ),
+            // Drawn here too: the meal's own total may be scrolled off the
+            // screen.
+            unitText(l, line,
+                key: const Key('mealCheckLine'),
+                style: text.bodyMedium?.copyWith(color: colors.label)),
           ],
         ],
       ),
+    );
+    // Always a Stack, so the card keeps its state as the told line comes and
+    // goes; passthrough, so it gets the constraints it would have without.
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        // As large as the card, not on the drawn line: that can be scrolled
+        // out of sight, and out of a screen reader's reach, when the first
+        // question is answered at a large text size. Told, never landed on.
+        if (_telling && line != null)
+          Positioned.fill(
+            key: ValueKey(_lines),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              accessibilityFocusBlockType:
+                  AccessibilityFocusBlockType.blockNode,
+              label: line,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        // The card's stops in a node of their own: beside one that covers
+        // them all, they would lose their order.
+        Semantics(container: true, explicitChildNodes: true, child: card),
+      ],
     );
   }
 }

@@ -206,11 +206,21 @@ void main() {
     bool editFirst = false,
     EdgeInsets margin = EdgeInsets.zero,
     TargetPlatform platform = TargetPlatform.android,
+    bool inList = false,
   }) async {
     tester.view.physicalSize = Size(width, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final key = GlobalKey<_OwnerState>();
+    final card = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.gutter),
+      child: _Owner(
+          key: key,
+          meal: meal,
+          enabled: enabled,
+          editFirst: editFirst,
+          margin: margin),
+    );
     await tester.pumpWidget(MaterialApp(
       locale: Locale(lang),
       theme: iphoneAppTheme(brightness, cjk: lang == 'zh')
@@ -223,17 +233,10 @@ void main() {
         child: child!,
       ),
       home: Scaffold(
-        body: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.gutter),
-            child: _Owner(
-                key: key,
-                meal: meal,
-                enabled: enabled,
-                editFirst: editFirst,
-                margin: margin),
-          ),
-        ),
+        // A sheet's scroll view, or a page's list.
+        body: inList
+            ? ListView(children: [card])
+            : SingleChildScrollView(child: card),
       ),
     ));
     return key.currentState!;
@@ -381,7 +384,10 @@ void main() {
 
     testWidgets('after another keeps the card as tall as it is: nothing under '
         'it jumps', (tester) async {
-      final owner = await pump(tester, _dinnerWithTea());
+      // In the test font, wider than the iPhone's, the amounts would wrap on
+      // a phone, and '0 g' on fewer lines than '24 g'.
+      final owner = await pump(tester, _dinnerWithTea(),
+          width: haveIphoneFonts ? 390 : 1000);
       await tester.tap(answer(MealCheckRow.share, '½'));
       await tester.pumpAndSettle();
       final height = tester.getSize(find.byKey(_card)).height;
@@ -592,10 +598,14 @@ void main() {
   group('the meal on screen changes', () {
     testWidgets('its own answers show, and an old total is not left standing',
         (tester) async {
+      final handle = tester.ensureSemantics();
       final owner = await pump(tester, _dinner());
       await tester.tap(answer(MealCheckRow.oil, _en.mealCheckOilLight));
       await tester.pumpAndSettle();
+      final line = _en.mealNoteTotalChange('700', '592');
       expect(find.byKey(_line), findsOneWidget);
+      expect(find.semantics.byLabel(line), findsExactly(2),
+          reason: 'the line, and the one a screen reader is told');
       // A number typed on the pork in the editor: 24 g of oil of the AI's no
       // longer say anything about it.
       final typed = _dinner()
@@ -613,6 +623,8 @@ void main() {
       owner.show(typed);
       await tester.pumpAndSettle();
       expect(find.byKey(_line), findsNothing);
+      expect(find.semantics.byLabel(line), findsNothing);
+      handle.dispose();
       expect(selected(tester, MealCheckRow.share), {1.0});
       expect(row(MealCheckRow.oil),
           asks(typed).oil == null ? findsNothing : findsOneWidget);
@@ -661,6 +673,20 @@ void main() {
   });
 
   group('a screen reader', () {
+    /// What it is told without being asked, now: the live regions on screen.
+    Iterable<SemanticsNode> told(WidgetTester tester) => spokenNodes(tester)
+        .where((n) => n.getSemanticsData().flagsCollection.isLiveRegion);
+
+    /// What it stops at, moving through the screen, in that order.
+    List<String> stops(WidgetTester tester) => [
+          for (final n in spokenNodes(tester))
+            if (n.getSemanticsData()
+                case final d
+                when d.label.isNotEmpty &&
+                    !d.flagsCollection.isAccessibilityFocusBlocked)
+              d.label,
+        ];
+
     for (final (l, comma, shares, light, thirty) in [
       (
         _en,
@@ -727,36 +753,96 @@ void main() {
       final owner = await pump(tester, _dinner());
       final gate = Completer<void>();
       owner.gates.add(gate);
-      Iterable<SemanticsNode> live() => spokenNodes(tester)
-          .where((n) => n.getSemanticsData().flagsCollection.isLiveRegion);
       await tester.tap(answer(MealCheckRow.share, '½'));
       await tester.pump();
       await tester.tap(answer(MealCheckRow.share, '¼'));
       await tester.pump();
-      expect(live(), isEmpty);
+      expect(told(tester), isEmpty);
       gate.complete();
       await tester.pumpAndSettle();
-      expect(live().single.label, _en.mealNoteTotalChange('700', '175'));
+      expect(told(tester).single.label, _en.mealNoteTotalChange('700', '175'));
       handle.dispose();
     });
+
+    for (final inList in [false, true]) {
+      testWidgets('hears it though its line is far out of sight, as at the '
+          'largest text (${inList ? 'a list' : 'a sheet'})', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pump(tester, _dinnerWithTea(),
+            width: 320, scale: 3.1, inList: inList);
+        await tester.ensureVisible(answer(MealCheckRow.share, '½'));
+        await tester.pumpAndSettle();
+        await tester.tap(answer(MealCheckRow.share, '½'));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byKey(_line)).top, greaterThan(844 + 250));
+        expect(
+            told(tester).single.label, _en.mealNoteTotalChange('1,060', '530'));
+        handle.dispose();
+      });
+    }
+
+    testWidgets('is not told an old total when a page over the card closes',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, _dinner());
+      await tester.tap(answer(MealCheckRow.share, '½'));
+      await tester.pumpAndSettle();
+      final line = _en.mealNoteTotalChange('700', '350');
+      expect(told(tester).single.label, line);
+      await tester.pump(const Duration(seconds: 10));
+      // A live region is read out whenever it comes on screen, so none may
+      // be left; the line itself stands, to be found.
+      expect(told(tester), isEmpty);
+      expect(stops(tester).last, line);
+      handle.dispose();
+    });
+
+    for (final (layout, width) in [('above', 390.0), ('beside', 700.0)]) {
+      testWidgets('moves through the card in the same order while it is told '
+          '(questions $layout their answers)', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pump(tester, _dinnerWithTea(), width: width);
+        List<String> card((String, String) oil, (String, String) sugar) => [
+              _en.mealCheckTitle,
+              _en.mealCheckHint,
+              'I ate',
+              for (final s in ['a quarter', 'half', 'three quarters', 'all'])
+                'I ate, $s',
+              'Oil & sauces\n${_en.mealCheckCounted(oil.$1, oil.$2)}',
+              for (final s in ['None', 'Light', 'Normal', 'Heavy'])
+                'Oil & sauces, $s',
+              'Sugar in the drink\n${_en.mealCheckCounted(sugar.$1, sugar.$2)}',
+              for (final s in ['None', '30%', '50%', '70%', 'Full'])
+                'Sugar in the drink, $s',
+            ];
+        expect(stops(tester), card(('24', '216'), ('40', '160')));
+        await tester.tap(answer(MealCheckRow.share, '½'));
+        await tester.pumpAndSettle();
+        expect(told(tester), hasLength(1));
+        // Told, never landed on: the drawn line is the one stop.
+        expect(stops(tester), [
+          ...card(('12', '108'), ('20', '80')),
+          _en.mealNoteTotalChange('1,060', '530'),
+        ]);
+        handle.dispose();
+      });
+    }
 
     testWidgets('hears the same failure again when the next tap fails too',
         (tester) async {
       final handle = tester.ensureSemantics();
       final owner = await pump(tester, _dinner());
       owner.broken = true;
-      SemanticsNode live() => spokenNodes(tester).singleWhere(
-          (n) => n.getSemanticsData().flagsCollection.isLiveRegion);
       await tester.tap(answer(MealCheckRow.share, '½'));
       await tester.pumpAndSettle();
-      final first = live();
+      final first = told(tester).single;
       expect(first.label, _en.editorSaveFailed);
       await tester.tap(answer(MealCheckRow.share, '½'));
       await tester.pumpAndSettle();
       // A live region is read out when it is new or its words changed, so
       // the same words must stand in a new one.
-      expect(live().label, _en.editorSaveFailed);
-      expect(live().id, isNot(first.id));
+      expect(told(tester).single.label, _en.editorSaveFailed);
+      expect(told(tester).single.id, isNot(first.id));
       handle.dispose();
     });
   });
