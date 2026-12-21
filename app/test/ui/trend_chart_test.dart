@@ -519,17 +519,17 @@ void main() {
     expect(find.byKey(const Key('macroBarEmpty')), findsOneWidget);
   });
 
-  testWidgets('the macro legend prints whole grams bare, else to 0.1 g',
-      (tester) async {
+  testWidgets('the macro legend prints whole grams from 10 g up, else to '
+      '0.1 g', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
-        body: MacroBreakdownBar(proteinG: 25, carbsG: 12.54, fatG: 10.0),
+        body: MacroBreakdownBar(proteinG: 25.0, carbsG: 12.54, fatG: 9.4),
       ),
     ));
-    // 100 + 50.16 + 90 kcal: 42%, 21%, 37%.
-    expect(find.text('Protein 25 g · 42%'), findsOneWidget);
-    expect(find.text('Carbs 12.5 g · 21%'), findsOneWidget);
-    expect(find.text('Fat 10 g · 37%'), findsOneWidget);
+    // 100 + 50.16 + 84.6 kcal: 42.6%, 21.4%, 36.0%.
+    expect(find.text('Protein 25 g · 43%'), findsOneWidget);
+    expect(find.text('Carbs 13 g · 21%'), findsOneWidget);
+    expect(find.text('Fat 9.4 g · 36%'), findsOneWidget);
   });
 
   // Each share rounded on its own printed 33 + 33 + 33 and 17 + 17 + 67.

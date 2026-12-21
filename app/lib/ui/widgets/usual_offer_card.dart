@@ -33,11 +33,13 @@ String _macros(AppLocalizations l, UsualNumbers n) =>
 /// [_macros] as a screen reader hears them, by their full names: "Protein
 /// 10 g · Carbs 54 g · Fat 6 g" (zh 蛋白质 10 g …), as Today's macro trio
 /// reads. Read aloud, 'P 10g' named nothing, and in Chinese 蛋 alone is
-/// 'egg' and 碳 'carbon' (C31). My usual foods' rows read the same.
-String usualMacrosSpoken(AppLocalizations l, UsualNumbers n) =>
-    '${l.macroProtein} ${formatOneDecimal(n.p)} g · '
-    '${l.macroCarbs} ${formatOneDecimal(n.c)} g · '
-    '${l.macroFat} ${formatOneDecimal(n.f)} g';
+/// 'egg' and 碳 'carbon' (C31). My usual foods' rows read the same, with
+/// their own [grams].
+String usualMacrosSpoken(AppLocalizations l, UsualNumbers n,
+        {String Function(num) grams = formatOneDecimal}) =>
+    '${l.macroProtein} ${grams(n.p)} g · '
+    '${l.macroCarbs} ${grams(n.c)} g · '
+    '${l.macroFat} ${grams(n.f)} g';
 
 /// The line that says what Use changes for [item], named [name]: the AI's
 /// kcal and yours, or, when the kcal hardly moves (an offer on the macros

@@ -21,7 +21,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/leftover_logic.dart' show largestRemainder;
 import '../app_formats.dart';
-import '../format.dart' show formatKcal, formatOneDecimal, isoDate;
+import '../format.dart' show formatGrams, formatKcal, isoDate;
 import '../l10n.dart';
 // Energy per gram (Atwater), shared with the editor's linked numbers: the
 // bar segments by CALORIE share, not gram share.
@@ -171,7 +171,7 @@ class MacroBreakdownBar extends StatelessWidget {
                 color: s.color,
                 text: [
                   s.label,
-                  if (gramsInLegend) '${formatOneDecimal(s.grams)} g ·',
+                  if (gramsInLegend) '${formatGrams(s.grams)} g ·',
                   '${percents[i]}%',
                 ].join(' '),
               ),

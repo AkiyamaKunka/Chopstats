@@ -607,6 +607,10 @@ consumers never trust shapes:
   (escaped) string when non-numeric; totals use `analysis.get(...) or "?"` for calories and
   `or 0` for macros. Negative clamps: daily running totals clamp each meal's contribution to
   `max(0, safe_number(...))` (`telegram_bot.py:2927-2932`, `2951-2952`).
+  The app's screens draw macro grams whole from 10 g up and to at most one decimal under 10 g
+  (`ui/format.dart` `formatGrams`: the meal cards, Today's macro row, a day's page, the shared
+  day image, My usual foods), since they are estimates. Only what is drawn is rounded: the
+  stored value, Edit meal's fields, the exports and the chat and report text keep the number.
 
 ---
 

@@ -344,7 +344,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(UsualFoodsScreen), findsOneWidget);
       // Logged on six days, always around this time; the numbers are the
-      // owner's latest (Saturday's Use), not any AI estimate.
+      // owner's latest (Saturday's Use: 11.8, 53.1 and 9.4 g), not any AI
+      // estimate.
       final row = find.byKey(ValueKey('usualRow:$key'));
       expect(row, findsOneWidget);
       expect(find.text(l.usualNowHeader), findsOneWidget);
@@ -354,8 +355,8 @@ void main() {
           find.descendant(
               of: row,
               matching: find.text('${l.kcalAmount('360')} · '
-                  '${l.nlMacroAmount(l.macroProteinShort, '11.8')} · '
-                  '${l.nlMacroAmount(l.macroCarbsShort, '53.1')} · '
+                  '${l.nlMacroAmount(l.macroProteinShort, '12')} · '
+                  '${l.nlMacroAmount(l.macroCarbsShort, '53')} · '
                   '${l.nlMacroAmount(l.macroFatShort, '9.4')}')),
           findsOneWidget);
       // (The Log sheet's screen labels days with the device clock; no
