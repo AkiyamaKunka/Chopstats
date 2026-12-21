@@ -36,15 +36,16 @@ const Map<String, String> apiKeySites = {
   'openrouter': 'openrouter.ai/keys',
 };
 
-/// The words [isApiKeyUnsendableMessage] knows the line by.
+/// The words [isApiKeyUnsendableMessage] and classifyAnalysisError
+/// (core/outcome_kind.dart) know the line by.
 const String _unsendableMarker = 'has a character no request can carry';
 
 /// What a send with a key no request can carry reports, in English like
 /// the analyzers' other lines; [provider] is the provider's label, [site]
-/// its [apiKeySites] entry. It never quotes the key. It says "rejected the
-/// API key", so classifyAnalysisError (core/outcome_kind.dart) reads it as
-/// a rejected key: the photo screens name the key in Settings as the fix,
-/// and the automatic scan stops at it instead of failing every photo.
+/// its [apiKeySites] entry. It never quotes the key. classifyAnalysisError
+/// gives it a kind of its own (AnalysisErrorKind.unsendableKey): photos and
+/// the chat say what is wrong with the key, in Test This Provider's words,
+/// and the automatic scan pauses at it instead of failing every photo.
 String apiKeyUnsendableMessage(String provider, String site) =>
     'The app rejected the API key before sending it to $provider: it '
     '$_unsendableMarker (an invisible space or a letter picked up by a '

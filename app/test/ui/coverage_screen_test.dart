@@ -6,6 +6,7 @@ import 'dart:ui' show Tristate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/screens/coverage_screen.dart';
@@ -274,6 +275,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(processed, hasLength(1));
     expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
+  });
+
+  // A key with a character no request can carry is refused on the phone
+  // for every photo alike, and for good for a deliberate one, as a key the
+  // provider rejects is.
+  testWidgets('a key that cannot be sent stops Retry all after ONE photo, '
+      'and says what is wrong with it', (tester) async {
+    final line =
+        apiKeyUnsendableMessage('OpenAI', 'platform.openai.com/api-keys');
+    library.assets = [
+      FakeAsset('u1', 'U1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('u2', 'U2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+    ];
+    dao.ledger['h1'] = IngestionStatus.failed;
+    dao.ledger['h2'] = IngestionStatus.failed;
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          processed.add(photo);
+          return PhotoOutcome(PhotoOutcomeKind.failed, line,
+              errorKind: classifyAnalysisError(line), detail: line);
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: _allowed,
+        library: library,
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('retryAllFailed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(processed, hasLength(1));
+    expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(find.textContaining(en.diagKeyUnsendable), findsOneWidget);
+    expect(find.textContaining('rejected'), findsNothing);
   });
 
   // r171 C22: a dietary profile too long for the own server is refused

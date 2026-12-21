@@ -484,6 +484,7 @@
   "errNoServerKey": "还没有设置服务器地址或上传密钥 —— 请在设置里添加。",
   "errBadServerAddress": "设置里的服务器地址不是有效的网址 —— 请检查有没有输错。",
   "errRejectedKey": "服务拒绝了 API Key，请在设置里检查。",
+  "errKeyUnsendable": "保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），所以没有用它发送任何内容。请重新复制 Key，粘贴到设置里。",
   "errRateLimited": "服务正在限流 —— 照片已保留，稍后会自动重试。",
   "errQuotaPaused": "分析已暂停：今天的额度已用完。照片已保留，稍后会自动重试。",
   "errNetwork": "连不上服务（网络或服务问题）。照片已保留，稍后会自动重试。",
@@ -728,6 +729,7 @@
       }
     }
   },
+  "autoScanPausedKeyUnsendable": "监控相册已暂停：保存的 Key 含有无法发送的字符，所以没有用它发送任何内容。照片都会保留 —— 重新复制 Key 并粘贴到 AI 服务里即可立即恢复（{time} 自动再试）。",
   "autoScanPausedRegion": "监控相册已暂停：{provider} 在当前网络地区不可用。照片都会保留 —— 换好 VPN 节点后「测试当前服务」或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
   "@autoScanPausedRegion": {
     "placeholders": {

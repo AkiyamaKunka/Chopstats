@@ -15,6 +15,7 @@ import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/core/shared_generated.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -165,6 +166,13 @@ void main() {
 
     expect(await errorFor('The provider rejected the API key. Check Settings.'),
         '❌ ${l.errRejectedKey}');
+    // A key no request can carry: nothing was sent, no provider refused it.
+    expect(
+        await errorFor(
+            apiKeyUnsendableMessage('OpenAI', apiKeySites['openai']!)),
+        startsWith('❌ ${l.diagKeyUnsendable}'));
+    expect(await errorFor(kServerKeyUnsendableMessage),
+        '❌ ${l.errServerKeyUnsendable}');
     expect(await errorFor(kServerNeedsHttpsMessage),
         '❌ ${l.errServerNeedsHttps}');
     expect(await errorFor(kServerKeyOtherHostMessage),

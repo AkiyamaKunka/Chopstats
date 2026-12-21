@@ -129,6 +129,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
                         ? l.errServerKeyUnsendable
                         : l.errNoServerKey,
         AnalysisErrorKind.rejectedKey => l.errRejectedKey,
+        AnalysisErrorKind.unsendableKey => l.errKeyUnsendable,
         AnalysisErrorKind.regionBlocked =>
           joinCjkSpaces(l.errRegionBlocked(regionProvider(l, o.message))),
         AnalysisErrorKind.contentBlocked => l.errContentBlocked,
@@ -528,6 +529,10 @@ String? autoScanPausedLine(AppLocalizations l,
         DateTime? now}) =>
     switch (kind) {
       'rejectedKey' => l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
+      // A saved key with a character no request can carry. Test This
+      // Provider is not offered: it cannot pass with such a key.
+      'unsendableKey' =>
+        l.autoScanPausedKeyUnsendable(dayTimeLabel(l, until, now: now)),
       'regionBlocked' => joinCjkSpaces(l.autoScanPausedRegion(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),

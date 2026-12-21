@@ -1778,6 +1778,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider rejected the API key. Check the key in Settings.';
 
   @override
+  String get errKeyUnsendable =>
+      'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it. Copy the key again and paste it in Settings.';
+
+  @override
   String get errRateLimited =>
       'The provider is rate-limiting right now — the photo is kept and retried later.';
 
@@ -2555,6 +2559,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String autoScanPausedKey(String time) {
     return 'Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanPausedKeyUnsendable(String time) {
+    return 'Watch Camera Roll is paused: the saved key has a character that can\'t be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: $time).';
   }
 
   @override

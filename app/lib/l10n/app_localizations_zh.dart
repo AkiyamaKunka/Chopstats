@@ -1661,6 +1661,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errRejectedKey => '服务拒绝了 API Key，请在设置里检查。';
 
   @override
+  String get errKeyUnsendable =>
+      '保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），所以没有用它发送任何内容。请重新复制 Key，粘贴到设置里。';
+
+  @override
   String get errRateLimited => '服务正在限流 —— 照片已保留，稍后会自动重试。';
 
   @override
@@ -2332,6 +2336,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String autoScanPausedKey(String time) {
     return '监控相册已暂停：服务拒绝了 API Key。照片都会保留 —— 在 AI 服务里更换 Key、或「测试当前服务」通过后立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanPausedKeyUnsendable(String time) {
+    return '监控相册已暂停：保存的 Key 含有无法发送的字符，所以没有用它发送任何内容。照片都会保留 —— 重新复制 Key 并粘贴到 AI 服务里即可立即恢复（$time 自动再试）。';
   }
 
   @override

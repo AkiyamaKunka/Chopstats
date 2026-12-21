@@ -14,6 +14,7 @@ import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
@@ -92,6 +93,55 @@ void main() {
       }
       expect((await en().handleText('x')).single.text,
           '❌ The provider rejected the API key. Check the key in Settings.');
+    });
+
+    // Nothing was sent with such a key (services/analyzer/
+    // api_key_chars.dart), so no provider rejected it, and the same text
+    // sent again fails the same way.
+    test('a key that cannot be sent is named in both text paths, in the '
+        "photo path's words: never \"rejected\", never \"try again\"",
+        () async {
+      analyzer
+        ..next = null
+        ..nextError = apiKeyUnsendableMessage('Qwen', apiKeySites['qwen']!);
+      for (final (executor, said, wrong) in [
+        (
+          en(),
+          "❌ The saved key has a character that can't be sent (an invisible "
+              'space or a letter picked up by a copy, perhaps), so nothing '
+              'was sent with it. Copy the key again and paste it in Settings.',
+          RegExp('rejected|try again'),
+        ),
+        (
+          zh(),
+          '❌ 保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），'
+              '所以没有用它发送任何内容。请重新复制 Key，粘贴到设置里。',
+          RegExp('拒绝|请重试'),
+        ),
+      ]) {
+        for (final line in [
+          (await executor.handleText('午饭改成 600')).single.text,
+          (await executor.describeMeal('一碗米饭')).error,
+        ]) {
+          expect(line, said);
+          expect(line, isNot(contains(wrong)));
+        }
+      }
+    });
+
+    test("the own server's upload key that cannot be sent is named too",
+        () async {
+      analyzer
+        ..next = null
+        ..nextError = kServerKeyUnsendableMessage;
+      final l = AppLocalizationsZh();
+      expect((await zh().handleText('午饭改成 600')).single.text,
+          '❌ ${l.errServerKeyUnsendable}');
+      expect((await zh().describeMeal('一碗米饭')).error,
+          '❌ ${l.errServerKeyUnsendable}');
+      expect((await en().handleText('x')).single.text,
+          "❌ The upload key in Settings has a character that can't be sent "
+          '— copy the key again.');
     });
 
     test('a rejected model is named in both text paths', () async {

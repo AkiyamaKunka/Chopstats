@@ -2886,6 +2886,12 @@ abstract class AppLocalizations {
   /// **'The provider rejected the API key. Check the key in Settings.'**
   String get errRejectedKey;
 
+  /// A photo was not analyzed, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). The first sentence is diagKeyUnsendable word for word, in both languages; the second says what to do. Also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast.
+  ///
+  /// In en, this message translates to:
+  /// **'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it. Copy the key again and paste it in Settings.'**
+  String get errKeyUnsendable;
+
   /// No description provided for @errRateLimited.
   ///
   /// In en, this message translates to:
@@ -3893,6 +3899,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).'**
   String autoScanPausedKey(String time);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the saved API key holds a character no request can carry (errKeyUnsendable says it for one photo). The app sent nothing, so it never says the AI service rejected the key (autoScanPausedKey). Saving the key again lifts the pause. Test This Provider is not offered: it cannot pass with such a key.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the saved key has a character that can\'t be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: {time}).'**
+  String autoScanPausedKeyUnsendable(String time);
 
   /// No description provided for @autoScanPausedRegion.
   ///
@@ -6628,7 +6640,7 @@ abstract class AppLocalizations {
   /// **'Update undone — the earlier meal is back as it was.'**
   String get outcomeUndoLeftoverUpdateDone;
 
-  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat get the rejected-key line (errRejectedKey). Followed by diagFixRecopyKeyFrom.
+  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat say it in the same words (errKeyUnsendable). Followed by diagFixRecopyKeyFrom.
   ///
   /// In en, this message translates to:
   /// **'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.'**
