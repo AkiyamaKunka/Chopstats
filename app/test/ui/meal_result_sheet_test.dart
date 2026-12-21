@@ -702,6 +702,21 @@ void main() {
     expect(find.byKey(const Key('mealResultItem0')), findsNothing);
   });
 
+  testWidgets("a food's calories are printed as the meal's are: whole, with "
+      'a separator', (tester) async {
+    Future<void> show(num kcal, String text) async {
+      await _pick(
+          tester, _World(meal: _meal(foods: [foodItem('Roast duck', kcal)])));
+      expect(find.text(text), findsNWidgets(2),
+          reason: 'on the chip and in the row under it');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+
+    await show(1200, '~1,200 kcal');
+    await show(187.5, '~188 kcal');
+  });
+
   group('the buttons stay in view, whatever is above them:', () {
     /// Both buttons whole on the screen, now, and the sheet under the top.
     void expectButtonsInView(WidgetTester tester, Size size) {

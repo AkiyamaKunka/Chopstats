@@ -603,8 +603,10 @@ consumers never trust shapes:
   replace it with `safe_food_items(analysis)` **before** saving so a hostile shape is never stored
   (`telegram_bot.py:4003-4004`, `4102-4103`).
 - **Display fallbacks** in the meal card (`format_food_result`, `telegram_bot.py:2875-2919`):
-  item `estimated_calories` is shown via `safe_number` when numeric but rendered as the raw
-  (escaped) string when non-numeric; totals use `analysis.get(...) or "?"` for calories and
+  item `estimated_calories` is shown via `safe_number` when numeric (on the app's screens whole
+  and with a thousands separator, as the meal's total: `ui/format.dart` `displayItemCalories`)
+  but rendered as the raw (escaped) string when non-numeric; totals use
+  `analysis.get(...) or "?"` for calories and
   `or 0` for macros. Negative clamps: daily running totals clamp each meal's contribution to
   `max(0, safe_number(...))` (`telegram_bot.py:2927-2932`, `2951-2952`).
 

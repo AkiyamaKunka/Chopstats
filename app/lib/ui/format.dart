@@ -142,11 +142,14 @@ num safeMacro(Map<String, dynamic> analysis, String key) {
   return v < 0 ? 0 : v;
 }
 
-/// Item calories: safeNumber when numeric, raw string otherwise
-/// (spec §3.5 / §5.4 item display fallback).
+/// A food's calories (spec §3.5 / §5.4 item display fallback), printed the
+/// way its meal's total is ([displayTotalCalories]): a number through
+/// [formatKcal] ('1,200', not '1200' or '1200.4'), '?' when there is none,
+/// other text as it is stored. A number no food can have is 0, as in every
+/// sum ([safeNumber]).
 String displayItemCalories(dynamic v) {
-  if (v is num && v is! bool) return '${safeNumber(v)}';
-  return v == null ? '?' : '$v';
+  if (v is num) return formatKcal(safeNumber(v));
+  return isFoodTruthy(v) ? '$v' : '?';
 }
 
 /// Today-header totals: Σ safeNumber over food meals, NO negative clamp on
