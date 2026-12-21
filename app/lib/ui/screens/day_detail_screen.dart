@@ -137,6 +137,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         noteCorrector: widget.noteCorrector,
         mealsChanged: mealsChangedSignal,
         similarPhotos: widget.similarPhotos,
+        thumbs: widget.thumbs,
       ),
     ));
     if (saved == true) {

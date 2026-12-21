@@ -1992,6 +1992,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorDescriptionLabel => 'What was it?';
 
   @override
+  String get mealPhotoLabel => 'Photo of this meal';
+
+  @override
+  String get mealPhotoSmallOnly =>
+      'Only the small copy saved with this meal is available.';
+
+  @override
   String get editorTotalsHeader => 'Totals';
 
   @override
@@ -2025,6 +2032,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorItemLabel => 'Item';
+
+  @override
+  String get editorPortionLabel => 'Portion';
 
   @override
   String editorItemShowMacros(String item) {
@@ -2103,6 +2113,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String editorItemFieldFat(int n) {
     return 'Item $n fat';
+  }
+
+  @override
+  String editorItemFieldPortion(int n) {
+    return 'Item $n portion';
   }
 
   @override
@@ -4425,6 +4440,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'other': 'fat',
     });
     return '$label, $_temp0 for $item';
+  }
+
+  @override
+  String editorPortionNamed(String item) {
+    return 'Portion for $item';
   }
 
   @override

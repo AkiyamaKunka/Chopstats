@@ -586,6 +586,42 @@ RowsLink linkItem({
       ),
     );
 
+/// [base], an item row's four numbers, for a portion of [to] where they
+/// are the numbers of [from]: each one scaled by [to] ÷ [from], the
+/// calories to a whole number and grams to 0.1, never over the form's
+/// bounds.
+///
+/// How much of a food was eaten says nothing about what is in it, so every
+/// number of the row moves, whoever wrote it: no flag holds one back. A
+/// blank stays blank, a text the form cannot read stays as typed, and an
+/// amount equal to [from] leaves every text as it is. So does an amount
+/// that is none ([from] not over 0, [to] below 0, either one not finite).
+///
+/// The Portion field calls it for each keystroke with the numbers the row
+/// held when the edit began, as [linkItem] is called.
+GroupTexts scaleGroup(GroupTexts base, {required num from, required num to}) =>
+    _orUnchanged(
+      () {
+        if (!(from > 0) || !(to >= 0)) return base;
+        final was = _Q.of(from);
+        final now = _Q.of(to);
+        if (was == null || now == null || was == now) return base;
+        var texts = base;
+        for (final f in LinkField.values) {
+          final read = _read(base[f], f);
+          final v = read.value;
+          if (v == null) continue;
+          final exact = v * now / was;
+          final units = f == LinkField.calories
+              ? _units(exact.round(), _kcalCap)
+              : _units((exact * _Q.ten).round(), _tenthsCap);
+          texts = texts._with(f, _written(base[f], read, f, units));
+        }
+        return texts;
+      },
+      () => base,
+    );
+
 /// Whether [totals] were typed by hand in this visit, so that the meal's
 /// first item takes them, typed into ([linkItem]) or named (the editor's
 /// name rule) before any of its numbers: one of [flags] is

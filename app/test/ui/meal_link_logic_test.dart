@@ -2735,6 +2735,70 @@ void main() {
     });
   });
 
+  group('a row whose portion changes (scaleGroup)', () {
+    test('its four numbers scale by the new amount over the old one', () {
+      final rice = g('200', '4', '44', '0.5');
+      expect(scaleGroup(rice, from: 150, to: 300), g('400', '8', '88', '1'));
+      expect(scaleGroup(rice, from: 150, to: 75), g('100', '2', '22', '0.3'));
+      expect(scaleGroup(rice, from: 1, to: 0.5), g('100', '2', '22', '0.3'));
+      // kcal whole, grams to 0.1: 200 x 100 / 150 is 133.33, 44 x that is
+      // 29.33 and 0.5 x that is 0.33.
+      expect(
+          scaleGroup(rice, from: 150, to: 100), g('133', '2.7', '29.3', '0.3'));
+    });
+
+    test('exact arithmetic: a half goes up, as in every link', () {
+      // 33.3 x 1.5 is 49.95, and 0.15 of a gram is 0.2.
+      expect(scaleGroup(g('333', '33.3', '0.1', '1'), from: 2, to: 3),
+          g('500', '50', '0.2', '1.5'));
+      // A third of a cup, as the reader hands it over.
+      expect(scaleGroup(g('100', '3', '20', '1'), from: 1 / 3, to: 2 / 3),
+          g('200', '6', '40', '2'));
+    });
+
+    test('the same amount leaves every text as it is', () {
+      final odd = g('250.4', '12.45', '007', '1,5');
+      expect(scaleGroup(odd, from: 140, to: 140), odd);
+      expect(scaleGroup(odd, from: 0.5, to: 0.5), odd);
+    });
+
+    test('a blank stays blank, a row of zeros stays zeros, and a text the '
+        'form cannot read stays as typed', () {
+      expect(scaleGroup(g('100', '', ' ', '0'), from: 1, to: 2),
+          g('200', '', ' ', '0'));
+      expect(scaleGroup(g('0', '0', '0.0', ''), from: 1, to: 2),
+          g('0', '0', '0.0', ''));
+      expect(scaleGroup(g('', '', '', ''), from: 1, to: 2), g('', '', '', ''));
+      expect(scaleGroup(g('100', '5..5', '-3', '2001'), from: 1, to: 2),
+          g('200', '5..5', '-3', '2001'));
+    });
+
+    test('never over the form\'s bounds, and typed back it is the row again',
+        () {
+      final big = g('15000', '1500', '1999.9', '10');
+      final up = scaleGroup(big, from: 1, to: 1000);
+      expect(up, g('20000', '2000', '2000', '2000'));
+      // Every keystroke is worked out from the row as it was.
+      expect(scaleGroup(big, from: 1, to: 1), big);
+    });
+
+    test('no amount to scale from, or to: the row as it is', () {
+      final rice = g('200', '4', '44', '0.5');
+      for (final (from, to) in <(num, num)>[
+        (0, 5),
+        (-1, 5),
+        (double.nan, 5),
+        (double.infinity, 5),
+        (1, -1),
+        (1, double.nan),
+        (1, double.infinity),
+      ]) {
+        expect(scaleGroup(rice, from: from, to: to), rice,
+            reason: '$from to $to');
+      }
+    });
+  });
+
   group('whatever the input', () {
     // Field texts of every kind the form can hold.
     const messy = [

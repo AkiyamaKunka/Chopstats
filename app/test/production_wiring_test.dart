@@ -958,6 +958,27 @@ void main() {
     });
   });
 
+  // Edit meal shows the meal's photo, from where the cards get theirs. In
+  // the Play build that has no library behind it, and the photo itself is
+  // read only where the library may be read, asked without a prompt.
+  test("Today, History and the day hand the meal's pictures on to Edit meal",
+      () {
+    final app = _source('lib/ui/app.dart');
+    expect(_call(app, 'TodayScreen('), _wired(r'thumbs: s\.thumbs,'));
+    expect(_call(app, 'HistoryScreen('), _wired(r'thumbs: s\.thumbs,'));
+    expect(
+        _call(_source('lib/ui/screens/history_screen.dart'),
+            'DayDetailScreen('),
+        _wired(r'thumbs: widget\.thumbs,'));
+    for (final screen in ['today_screen.dart', 'day_detail_screen.dart']) {
+      expect(_call(_source('lib/ui/screens/$screen'), 'MealEditorScreen('),
+          _wired(r'thumbs: widget\.thumbs,'),
+          reason: screen);
+    }
+    expect(_source('lib/ui/meal_thumbs.dart'),
+        _wired(r'Function\(\) access = photoLibraryAccess\}'));
+  });
+
   // h4 review: the switch's sweep stops at a photo that pauses the scan,
   // as every catch-up does.
   test('the Watch Camera Roll switch sweep stops at a photo that pauses '

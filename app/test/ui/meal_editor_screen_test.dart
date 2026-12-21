@@ -192,7 +192,6 @@ void main() {
         imageHash: md5.convert(bytes).toString(),
         analysis: const {'is_food': true, 'total_calories': 500},
       ));
-    var thumbs = 0;
     Object? popped;
     await tester.pumpWidget(host(Builder(
       builder: (context) => Scaffold(
@@ -204,10 +203,7 @@ void main() {
                         dao: dao,
                         fromPhoto: IntakePhoto(bytes, 'asset-7', 'IMG_7.JPG',
                             deliberate: true),
-                        makeThumb: (_) async {
-                          thumbs++;
-                          return Uint8List.fromList([9]);
-                        },
+                        makeThumb: (_) async => Uint8List.fromList([9]),
                         now: clock)));
           },
           child: const Text('open'),
@@ -232,7 +228,7 @@ void main() {
         reason: 'back to Today, where the logged meal is shown');
     expect(dao.saved, isEmpty);
     expect(dao.meals.single.analysis['total_calories'], 500);
-    expect(thumbs, 0, reason: 'nothing of this save is written');
+    expect(dao.thumbs, isEmpty, reason: 'nothing of this save is written');
   });
 
   testWidgets('delete asks first, and cancelling changes nothing',
