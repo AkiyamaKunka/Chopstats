@@ -732,11 +732,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// fallback (string numerics are deliberately NOT trusted). Logged for
   /// the day of [sentAt], when the request was sent. A bare number is read
   /// in the unit the Body tab shows (ui/units.dart useImperial: pounds only
-  /// in the English UI); the reply stays in kg.
+  /// in the English UI). Pounds are stored exactly ([storedWeightKg]); the
+  /// reply stays in kg, to one decimal.
   Future<NlReply> _logWeight(String text, Map action, DateTime sentAt) async {
-    var kg = parseWeightKg(text,
-        bareInPounds: settings.units == 'imperial' &&
-            !_l.localeName.startsWith('zh'));
+    final bareInPounds =
+        settings.units == 'imperial' && !_l.localeName.startsWith('zh');
+    var kg = parseWeightKg(text, bareInPounds: bareInPounds);
     if (kg == null) {
       final field = safeNumber(action['weight_kg']);
       if (field >= minWeightKg && field <= maxWeightKg) kg = _round1(field);
@@ -744,7 +745,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (kg == null) return NlReply(_l.nlWeightUnreadable);
     final date = isoDate(sentAt);
     // Upsert-by-day (spec §2.1 body_weight: re-log overwrites).
-    await dao.saveBodyWeight(date, kg);
+    await dao.saveBodyWeight(
+        date, storedWeightKg(text, kg, bareInPounds: bareInPounds));
     return NlReply(_l.nlWeightLogged(_g(kg), date), applied: true);
   }
 

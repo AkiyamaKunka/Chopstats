@@ -141,6 +141,35 @@ List<Map> normalizeActions(dynamic result) {
 /// 165 kg (hunt r4input2-1). The bounds are checked after converting. The
 /// default (kg) is nutrition.py's and the shared vectors'.
 double? parseWeightKg(dynamic input, {bool bareInPounds = false}) {
+  final typed = _typedWeights(input, bareInPounds);
+  return typed != null && typed.kg.length == 1 ? typed.kg.single : null;
+}
+
+/// What is stored for [kg], the weight [parseWeightKg] or the model read in
+/// [input]: when it was typed in pounds, those pounds exactly, as the Body
+/// tab's own form stores them (rounded to 0.1 kg, 165 lb would come back as
+/// 164.9); otherwise [kg] itself. The model may round a pound weight's kg
+/// either way, so the pounds meant are the nearest within 0.1 kg. App only:
+/// nutrition.py stores the rounded kg.
+double storedWeightKg(dynamic input, double kg, {bool bareInPounds = false}) {
+  var stored = kg;
+  var off = 0.1;
+  for (final lb
+      in _typedWeights(input, bareInPounds)?.pounds ?? const <double>[]) {
+    final d = (lb - kg).abs();
+    if (d > off) continue;
+    off = d;
+    stored = lb;
+  }
+  // 66.1 lb rounds to 30.0 kg, so it is read; stored, it stays in range.
+  return stored.clamp(minWeightKg, maxWeightKg).toDouble();
+}
+
+/// The weights typed in [input]: every one as [parseWeightKg] reads it
+/// ([kg], rounded), and those typed in pounds as exact kg ([pounds]). Null
+/// when a number there is the model's to read.
+({Set<double> kg, List<double> pounds})? _typedWeights(
+    dynamic input, bool bareInPounds) {
   if (input is! String) return null;
   // Chinese-IME normalization: fullwidth digits (７２．５) become ASCII
   // before the regexes run — Python's float() understood them natively,
@@ -152,6 +181,17 @@ double? parseWeightKg(dynamic input, {bool bareInPounds = false}) {
           ? '.'
           : String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0xff10 + 0x30));
   final weights = <double>{};
+  final pounds = <double>[];
+  // Takes [value] when it is in range as read.
+  bool take(double value, {required bool inPounds}) {
+    final exact = inPounds ? value * _lbToKg : value;
+    final kg = _round1(exact);
+    if (kg < minWeightKg || kg > maxWeightKg) return false;
+    weights.add(kg);
+    if (inPounds) pounds.add(exact);
+    return true;
+  }
+
   // Where each unit number starts, in range or not, so a number written
   // with a unit is never read again as bare kg ('weighs 45 lbs' is not
   // 45 kg): the unit regex's number opens its match (its look-behinds take
@@ -163,13 +203,9 @@ double? parseWeightKg(dynamic input, {bool bareInPounds = false}) {
     final value = double.tryParse(number.replaceFirst(',', '.'));
     if (value == null) continue;
     final unit = m.group(2)!.toLowerCase();
-    final raw =
-        (unit.startsWith('lb') || unit.startsWith('pound')) ? value * _lbToKg : value;
-    final kg = _round1(raw);
-    if (kg >= minWeightKg && kg <= maxWeightKg) {
-      if (number.contains(',')) return null;
-      weights.add(kg);
-    }
+    final read = take(value,
+        inPounds: unit.startsWith('lb') || unit.startsWith('pound'));
+    if (read && number.contains(',')) return null;
   }
   for (final m in _weightKeywordRe.allMatches(text)) {
     // The keyword regex's number closes its match.
@@ -178,10 +214,9 @@ double? parseWeightKg(dynamic input, {bool bareInPounds = false}) {
     // Only a plain number parses: '72,5' and '72.5.3' are the model's.
     final value = double.tryParse(number);
     if (value == null) return null;
-    final kg = _round1(bareInPounds ? value * _lbToKg : value);
-    if (kg >= minWeightKg && kg <= maxWeightKg) weights.add(kg);
+    take(value, inPounds: bareInPounds);
   }
-  return weights.length == 1 ? weights.single : null;
+  return (kg: weights, pounds: pounds);
 }
 
 /// Single-meal result card, meal-local portion of format_food_result
