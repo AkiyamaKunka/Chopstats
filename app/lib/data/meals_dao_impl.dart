@@ -1269,9 +1269,10 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           }
           try {
             // Only values this schema's readers and the export can take
-            // (importableRow); a row that does not fit is skipped.
+            // (importableRow), on a real day; a row that does not fit is
+            // skipped.
             final row = importableRow(copy, columns);
-            if (row == null) {
+            if (row == null || !await _padDate(txn, table, row)) {
               s++;
               continue;
             }
@@ -1395,6 +1396,29 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         for (final c in await txn.rawQuery('PRAGMA table_info($table)'))
           '${c['name']}'.toLowerCase(): '${c['type'] ?? ''}',
       };
+
+  /// Writes [row]'s date as a day is stored here ([importedDate]); false
+  /// when it names no calendar day. A row with no date is let through: its
+  /// table has none, or the insert refuses it.
+  ///
+  /// An import of 1.9.0 or before stored a date as the file writes it. The
+  /// rows still under that text are moved to their day first, so the
+  /// identity check finds them; else the same file would add them again.
+  /// OR IGNORE: a day with a weigh-in or measurements of its own keeps it.
+  static Future<bool> _padDate(
+      DatabaseExecutor txn, String table, Map<String, Object?> row) async {
+    final written = row['date'];
+    if (written == null) return true;
+    final date = importedDate(written);
+    if (date == null) return false;
+    if (date == written) return true;
+    row['date'] = date;
+    await txn.update(table, {'date': date},
+        where: 'chat_id = ? AND date = ?',
+        whereArgs: [row['chat_id'], written],
+        conflictAlgorithm: ConflictAlgorithm.ignore);
+    return true;
+  }
 
   /// Whether [row] is a photo meal this phone deleted: its ledger row for
   /// the photo says 'deleted' and no meal of that photo is left (a

@@ -1399,6 +1399,176 @@ void main() {
     });
   });
 
+  // Every read of a day compares its date as text, so '2026-7-3' was on no
+  // day: the meal had a row of its own in History, under the text as
+  // written, and was missing from Today, reports and the chart.
+  group('a date written without its zeros', () {
+    const dated = [
+      'meals',
+      'body_weight',
+      'body_measurements',
+      'workouts',
+      'activities',
+    ];
+
+    /// One row per dated table (a photo meal and a typed one), on [date].
+    Map<String, List<Map<String, Object?>>> rowsOn(Object? date) => {
+          'meals': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'time': '12:00 PM',
+              'timestamp': '2026-07-03T12:00:00.000',
+              'source': 'app_photo',
+              'image_hash': 'h1',
+              'analysis': '{"is_food":true,"total_calories":600}',
+            },
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'time': '12:30 PM',
+              'timestamp': '2026-07-03T12:30:00.000',
+              'source': 'app_manual',
+              'analysis': '{"is_food":true,"total_calories":90}',
+            },
+          ],
+          'body_weight': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'weight_kg': 72.4,
+              'logged_at': '2026-07-03T08:00:00.000',
+            }
+          ],
+          'body_measurements': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'waist_cm': 80,
+              'logged_at': '2026-07-03T08:00:00.000',
+            }
+          ],
+          'workouts': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'workout_type': 'strength',
+              'logged_at': '2026-07-03T18:00:00.000',
+            }
+          ],
+          'activities': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'source': 'manual',
+              'active_calories': 300,
+              'logged_at': '2026-07-03T19:00:00.000',
+            }
+          ],
+        };
+
+    String file(Map<String, List<Map<String, Object?>>> tables) => jsonEncode({
+          'format': kExportFormat,
+          'version': kExportVersion,
+          'exported_at': '2026-07-31T10:00:00.000',
+          'tables': tables,
+        });
+
+    Future<Map<String, List<Object?>>> storedDates() async => {
+          for (final table in dated)
+            table: [
+              for (final r in await dbB.query(table, orderBy: 'id')) r['date'],
+            ],
+        };
+
+    const onTheDay = {
+      'meals': ['2026-07-03', '2026-07-03'],
+      'body_weight': ['2026-07-03'],
+      'body_measurements': ['2026-07-03'],
+      'workouts': ['2026-07-03'],
+      'activities': ['2026-07-03'],
+    };
+
+    test('every dated row is stored on its day, and the same file again '
+        'adds nothing', () async {
+      for (final date in ['2026-7-3', '2026-07-3', '2026-7-03']) {
+        final summary = await daoB.importJson(file(rowsOn(date)));
+        expect(await storedDates(), onTheDay, reason: date);
+        // The first file adds them; the other two write the same day.
+        expect(summary.totalAdded, date == '2026-7-3' ? 6 : 0, reason: date);
+        expect(summary.totalSkipped, date == '2026-7-3' ? 0 : 6,
+            reason: date);
+      }
+      final day = await daoB.mealsBetween('2026-07-03', '2026-07-03');
+      expect([for (final m in day) m.analysis['total_calories']], [600, 90]);
+      expect((await daoB.listBodyWeights('2026-07-03', '2026-07-03')).single.kg,
+          72.4);
+    });
+
+    test('a date that is no calendar day skips its row, in every table',
+        () async {
+      for (final bad in <Object?>[
+        '2026-02-30',
+        '2026-7-32',
+        '2026-13-1',
+        '2026/7/3',
+        'yesterday',
+        '',
+        20260703,
+        null,
+      ]) {
+        final summary = await daoB.importJson(file(rowsOn(bad)));
+        expect(summary.totalAdded, 0, reason: '$bad');
+        expect(
+            summary.skipped,
+            {
+              'meals': 2,
+              for (final table in dated.skip(1)) table: 1,
+            },
+            reason: '$bad');
+      }
+      // A good row beside a bad one lands.
+      final summary = await daoB.importJson(file({
+        'body_weight': [
+          ...rowsOn('2026-7-32')['body_weight']!,
+          ...rowsOn('2026-7-3')['body_weight']!,
+        ],
+      }));
+      expect(summary.added['body_weight'], 1);
+      expect(summary.skipped['body_weight'], 1);
+    });
+
+    /// The rows of [rowsOn] stored under the date as written, as an import
+    /// of 1.9.0 or before stored them.
+    Future<void> storedAsWritten(String date) async {
+      for (final MapEntry(key: table, value: rows)
+          in rowsOn(date).entries) {
+        for (final row in rows) {
+          await dbB.insert(table, row);
+        }
+      }
+    }
+
+    test('rows an earlier version stored as written move to their day, and '
+        'the same file adds none a second time', () async {
+      await storedAsWritten('2026-7-3');
+      final summary = await daoB.importJson(file(rowsOn('2026-7-3')));
+      expect(await storedDates(), onTheDay);
+      expect(summary.totalAdded, 0);
+      expect(summary.totalSkipped, 6);
+    });
+
+    test('a weigh-in already on that day stays, whatever an earlier version '
+        'stored beside it', () async {
+      await daoB.saveBodyWeight('2026-07-03', 71.0);
+      await storedAsWritten('2026-7-3');
+      final summary = await daoB.importJson(file(rowsOn('2026-7-3')));
+      expect(summary.added['body_weight'], 0);
+      expect((await daoB.listBodyWeights('2026-07-03', '2026-07-03')).single.kg,
+          71.0);
+    });
+  });
+
   group('a large export (a year of meals)', () {
     test('decodes off the UI isolate and imports every row', () async {
       for (var d = 0; d < 365; d++) {

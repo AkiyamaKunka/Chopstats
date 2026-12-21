@@ -324,7 +324,9 @@ abstract class MealsDao {
   /// Merge a previously exported envelope into THIS database (§9 app-only).
   /// Never destructive: existing rows win, new rows are added, and the
   /// result reports what happened. Throws [FormatException] on a payload
-  /// that is not a CalorieTracker export.
+  /// that is not a CalorieTracker export. A row's date is stored as
+  /// YYYY-MM-DD ('2026-9-3' gets its zeros); a row whose date names no
+  /// calendar day is skipped.
   ///
   /// Since 1.7.0 a `meal_thumbs` table (iCloud Backup and full exports:
   /// `{chat_id, image_hash, jpeg_b64}` rows) is imported too, each picture
