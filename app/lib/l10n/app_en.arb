@@ -1402,6 +1402,10 @@
   "errNoServerKey": "No server address or upload key is set — add them in Settings.",
   "errBadServerAddress": "The server address in Settings is not a valid web address — check it for typos.",
   "errRejectedKey": "The provider rejected the API key. Check the key in Settings.",
+  "errKeyUnsendable": "The API key in Settings has a character that can't be sent — copy the key again.",
+  "@errKeyUnsendable": {
+    "description": "A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for four seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key."
+  },
   "errRateLimited": "The provider is rate-limiting right now — the photo is kept and retried later.",
   "errQuotaPaused": "Analysis is paused: the daily quota was hit. The photo is kept and retried later.",
   "errNetwork": "Could not reach the provider (network or service issue). The photo is kept and retried later.",
@@ -1852,6 +1856,42 @@
       }
     }
   },
+  "covStoppedNoRetry": "{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.",
+  "@covStoppedNoRetry": {
+    "description": "Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "attempted": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "covStoppedNoRetryHttps": "{label} stopped after {attempted} of {total}: {problem, select, certificate{the server's https certificate could not be verified (it may have expired or not be from an authority the phone trusts, or the phone's date may be wrong)} other{no https answer came from the server (the address may lead to its http port, or a Wi-Fi sign-in page may be answering)}}. Watch Camera Roll is off, so nothing is retried automatically — run this again once that is fixed.",
+  "@covStoppedNoRetryHttps": {
+    "description": "covStoppedNoRetry for the own server's failed https handshake, which fails the same way on every run until its cause is fixed. So the line gives the likely causes, those errServerCertificate and errServerNotHttps give a photo, and says to run it again once that is fixed, never later. {problem} is 'certificate' for a certificate that could not be verified, anything else for a server that does not answer in https.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "attempted": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
   "covSummaryFailed": "{scanned, plural, =1{1 photo checked} other{{scanned} photos checked}} — {failed, plural, =1{1 failed} other{{failed} failed}}: retry, or enter it yourself below.",
   "@covSummaryFailed": {
     "description": "Coverage summary when nothing is missing but some photos failed: not the all-accounted-for success state.",
@@ -2122,6 +2162,15 @@
   "watcherOnNoKey": "Watching is on, but photos won't be analyzed until a working API key is set above.",
   "autoScanPausedKey": "Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).",
   "@autoScanPausedKey": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanPausedKeyUnsendable": "Watch Camera Roll is paused: the saved key has a character that can't be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: {time}).",
+  "@autoScanPausedKeyUnsendable": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the saved API key holds a character no request can carry (errKeyUnsendable says it for one photo). The app sent nothing, so it never says the AI service rejected the key (autoScanPausedKey). Saving the key again lifts the pause. Test This Provider is not offered: it cannot pass with such a key.",
     "placeholders": {
       "time": {
         "type": "String"
@@ -4686,7 +4735,7 @@
   },
   "diagKeyUnsendable": "The saved key has a character that can't be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.",
   "@diagKeyUnsendable": {
-    "description": "Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat get the rejected-key line (errRejectedKey). Followed by diagFixRecopyKeyFrom."
+    "description": "Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat say it in short (errKeyUnsendable). Followed by diagFixRecopyKeyFrom."
   },
   "diagFixRecopyKeyFrom": "Copy the key again from {site}, paste it in Settings, then re-run.",
   "@diagFixRecopyKeyFrom": {

@@ -723,6 +723,10 @@ If `analysis` is a map with truthy `is_food`: sanitize `food_items`, save with
 meal card (§5.4) prefixed "Added new manual meal". Otherwise: "I couldn't detect food in that
 description."
 
+App addition: a `📅 {date} {time}` line under that headline, as in a correction's reply (§4.4):
+the day and locale clock the meal is logged at. A past day in the text ("yesterday I had…") does
+not move the meal, which is logged when the request was sent, so the reply shows where it went.
+
 ### 4.7 `log_weight` (`_nl_log_weight`, `telegram_bot.py:4112-4128`)
 
 1. First try the deterministic text parser `nutrition.parse_weight_kg` on the **user's raw text**

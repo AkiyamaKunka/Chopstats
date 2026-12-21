@@ -40,7 +40,9 @@ import '../../core/coerce.dart'
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart';
 import '../../core/near_copy.dart' show NearCopyStore;
-import '../../core/server_transport.dart' show serverAddressRefused;
+import '../../core/server_transport.dart'
+    show serverAddressRefused, serverKeySendable;
+import '../../services/analyzer/api_key_chars.dart' show apiKeySendable;
 import '../../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
@@ -259,6 +261,17 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     // Its upload key was saved for another address: sent nowhere else.
     if (serverKeyForOtherAddress(settings)) {
       _snack(context.l10n.errServerKeyOtherHost);
+      return;
+    }
+    // A key with a character no request can carry (a zero-width space from
+    // a copy, an accented letter): nothing is sent with it. The own
+    // server's upload key goes by its own rule.
+    final key = settings.apiKey.trim();
+    final ownServer = settings.provider == 'server';
+    if (ownServer ? !serverKeySendable(key) : !apiKeySendable(key)) {
+      _snack(ownServer
+          ? context.l10n.errServerKeyUnsendable
+          : context.l10n.errKeyUnsendable);
       return;
     }
     _busy = true;

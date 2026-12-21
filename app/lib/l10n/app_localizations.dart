@@ -2886,6 +2886,12 @@ abstract class AppLocalizations {
   /// **'The provider rejected the API key. Check the key in Settings.'**
   String get errRejectedKey;
 
+  /// A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for four seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key.
+  ///
+  /// In en, this message translates to:
+  /// **'The API key in Settings has a character that can\'t be sent — copy the key again.'**
+  String get errKeyUnsendable;
+
   /// No description provided for @errRateLimited.
   ///
   /// In en, this message translates to:
@@ -3546,6 +3552,28 @@ abstract class AppLocalizations {
   /// **'{label} stopped after {attempted} of {total}: {reason}'**
   String covStoppedLast(String label, int attempted, int total, String reason);
 
+  /// Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.'**
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  );
+
+  /// covStoppedNoRetry for the own server's failed https handshake, which fails the same way on every run until its cause is fixed. So the line gives the likely causes, those errServerCertificate and errServerNotHttps give a photo, and says to run it again once that is fixed, never later. {problem} is 'certificate' for a certificate that could not be verified, anything else for a server that does not answer in https.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} stopped after {attempted} of {total}: {problem, select, certificate{the server\'s https certificate could not be verified (it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong)} other{no https answer came from the server (the address may lead to its http port, or a Wi-Fi sign-in page may be answering)}}. Watch Camera Roll is off, so nothing is retried automatically — run this again once that is fixed.'**
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  );
+
   /// Coverage summary when nothing is missing but some photos failed: not the all-accounted-for success state.
   ///
   /// In en, this message translates to:
@@ -3893,6 +3921,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).'**
   String autoScanPausedKey(String time);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the saved API key holds a character no request can carry (errKeyUnsendable says it for one photo). The app sent nothing, so it never says the AI service rejected the key (autoScanPausedKey). Saving the key again lifts the pause. Test This Provider is not offered: it cannot pass with such a key.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the saved key has a character that can\'t be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: {time}).'**
+  String autoScanPausedKeyUnsendable(String time);
 
   /// No description provided for @autoScanPausedRegion.
   ///
@@ -6628,7 +6662,7 @@ abstract class AppLocalizations {
   /// **'Update undone — the earlier meal is back as it was.'**
   String get outcomeUndoLeftoverUpdateDone;
 
-  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat get the rejected-key line (errRejectedKey). Followed by diagFixRecopyKeyFrom.
+  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat say it in short (errKeyUnsendable). Followed by diagFixRecopyKeyFrom.
   ///
   /// In en, this message translates to:
   /// **'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.'**

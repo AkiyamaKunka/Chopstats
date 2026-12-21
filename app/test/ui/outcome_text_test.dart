@@ -6,7 +6,11 @@ import 'dart:io' show HandshakeException, OSError;
 
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart'
-    show kServerKeyOtherHostMessage, kServerNeedsHttpsMessage;
+    show
+        kServerKeyOtherHostMessage,
+        kServerNeedsHttpsMessage,
+        serverCertificateMessage,
+        serverNotHttpsMessage;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
@@ -519,6 +523,39 @@ void main() {
               shared: true),
           isNull);
     });
+  });
+
+  // Photo Coverage words a stop differently with Watch Camera Roll off,
+  // when nothing retries a photo (coverage_screen.dart), so promisesRetry
+  // has to know every line that says "retried later".
+  test('promisesRetry is true of exactly the lines that say so', () {
+    const host = 'my.server.example';
+    final outcomes = [
+      for (final kind in AnalysisErrorKind.values)
+        PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+            retryable: true, errorKind: kind),
+      // The own server's failed handshakes, each with words of its own.
+      for (final line in [
+        serverCertificateMessage(host),
+        serverNotHttpsMessage(host),
+      ])
+        PhotoOutcome(PhotoOutcomeKind.failed, line,
+            retryable: true, errorKind: classifyAnalysisError(line)),
+      // Its final refusal, which no scan offers again.
+      const PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.serverError),
+      const PhotoOutcome(PhotoOutcomeKind.saved, 'ok'),
+    ];
+    for (final o in outcomes) {
+      final promises = promisesRetry(o);
+      final why = '${o.errorKind} retryable ${o.retryable}: ${o.message}';
+      expect(outcomeBody(en, o).contains('retried later'), promises,
+          reason: why);
+      expect(outcomeBody(zh, o).contains('自动重试'), promises, reason: why);
+      // The short reason the other wording needs.
+      if (promises) expect(retryReason(en, o), isNotNull, reason: why);
+    }
+    expect(outcomes.where(promisesRetry), hasLength(7));
   });
 
   test('a server rejection shows the CODE in both languages', () {
