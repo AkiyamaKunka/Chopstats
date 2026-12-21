@@ -492,7 +492,9 @@ class _TrendPainter extends CustomPainter {
     final layout = trendChartLayout(size,
         labelHeight: labelHeight, axisLabelHeight: labelHeight);
     final plot = layout.plot;
-    final scaleMax = math.max(1.0, maxValue.toDouble());
+    // A caller's average can be above every bar (History's counts months
+    // that are too far back to have one): its line stays in the plot.
+    final scaleMax = math.max(1.0, math.max(maxValue.toDouble(), average));
     final slot = size.width / values.length;
     // 2-pt gap between bars, capped width for sparse spans.
     final barW = math.min(maxBarWidth, math.max(2.0, slot - 2));

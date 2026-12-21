@@ -73,9 +73,12 @@ class _FailingDao extends FakeDao {
 
 /// What the trend chart painted, read back from a recording canvas.
 class _Painted {
-  _Painted(this.size, this.bars, this.labels, this.backings);
+  _Painted(this.size, this.bars, this.labels, this.backings, this.average);
   final Size size;
   final List<Rect> bars;
+
+  /// How far down the dashed average line is; null without one.
+  final double? average;
 
   /// Every paragraph (value labels above the baseline, axis labels below).
   final List<Rect> labels;
@@ -109,8 +112,15 @@ _Painted _paintedChart(WidgetTester tester) {
   final bars = <Rect>[];
   final backings = <Rect>[];
   final labels = <Rect>[];
+  double? average;
   for (final call in canvas.invocations) {
     final inv = call.invocation;
+    if (inv.memberName == #drawLine) {
+      final paint = inv.positionalArguments[2] as Paint;
+      if (paint.color.toARGB32() == AppColors.light.tertiaryLabel.toARGB32()) {
+        average = (inv.positionalArguments[0] as Offset).dy;
+      }
+    }
     if (inv.memberName == #drawRRect) {
       final rect = (inv.positionalArguments[0] as RRect).outerRect;
       final paint = inv.positionalArguments[1] as Paint;
@@ -120,7 +130,7 @@ _Painted _paintedChart(WidgetTester tester) {
     }
   }
   labels.addAll(canvas.paragraphs);
-  return _Painted(size, bars, labels, backings);
+  return _Painted(size, bars, labels, backings, average);
 }
 
 Future<void> _pumpChart(WidgetTester tester, Map<String, num> totals,
@@ -264,6 +274,35 @@ void main() {
       // shows up as width.
       expect(p.valueLabels.single.width, widthOf('2,575'));
       expect(widthOf('2,575'), isNot(widthOf('2575')));
+    });
+  });
+
+  group('the average line', () {
+    testWidgets('crosses the bars at their own scale', (tester) async {
+      await _pumpChart(tester, const {'2026-10-01': 1000, '2026-10-02': 3000});
+      final p = _paintedChart(tester);
+      expect(p.baseline - p.average!, moreOrLessEquals(132 * 2 / 3));
+    });
+
+    testWidgets('stays in the chart when it is above every bar: months before '
+        'the last 36 count in it and have none', (tester) async {
+      final now = DateTime(2026, 12, 21, 15);
+      final dao = FakeDao();
+      for (var back = 0; back < 60; back++) {
+        dao.meals.add(_meal(isoDate(DateTime(2026, 12 - back, 5)),
+            cal: back < 36 ? 1800 : 2700, id: back + 1));
+      }
+      await pumpApp(tester, Scaffold(body: _history(dao, now)));
+      await tester.tap(find.byKey(const Key('historyRangeAll')));
+      await tester.pumpAndSettle();
+      expect(find.text('Average: ~2,160 kcal / day'), findsOneWidget);
+
+      final p = _paintedChart(tester);
+      expect(p.bars, hasLength(36));
+      expect(p.baseline - p.average!, moreOrLessEquals(132, epsilon: 0.01),
+          reason: 'at the top of the plot, not over the text above the chart');
+      expect(p.bars.first.height,
+          moreOrLessEquals(132 * 1800 / 2160, epsilon: 0.01));
     });
   });
 
