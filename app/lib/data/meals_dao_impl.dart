@@ -1252,11 +1252,16 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           ? await _photolessStamps(txn)
           : <(int, String), bool>{};
       for (final table in kExportTables) {
-        final rows = tables[table];
-        if (rows == null) continue;
+        final fileRows = tables[table];
+        if (fileRows == null) continue;
         final columns = await _columnTypes(txn, table);
         var a = 0, s = 0;
-        for (final raw in rows) {
+        // The file's rows as this schema stores them: those that write
+        // their date in full (or have none), and those whose date gets its
+        // zeros here.
+        final rows = <Map<String, Object?>>[];
+        final padded = <Map<String, Object?>>[];
+        for (final raw in fileRows) {
           final copy = Map<String, Object?>.from(raw);
           // The row's own id must NOT be reused: this DB has its own
           // autoincrement sequence, and a colliding id would either fail
@@ -1271,15 +1276,29 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
             copy.removeWhere((key, _) => key.toLowerCase() == 'meal_id');
             copy['meal_id'] = null;
           }
+          // Only values this schema's readers and the export can take
+          // (importableRow), on a real day (importedDate); a row that does
+          // not fit is skipped.
+          final row = importableRow(copy, columns);
+          final written = row?['date'];
+          final date = importedDate(written);
+          if (row == null || (written != null && date == null)) {
+            s++;
+          } else if (date == written) {
+            rows.add(row);
+          } else {
+            row['date'] = date;
+            padded.add(row);
+          }
+        }
+        if (columns.containsKey('date')) {
+          await _moveToTheirDays(txn, table, rows);
+        }
+        // A day has one weigh-in and one set of measurements, and the
+        // first row takes it: one that writes the day in full, as the app
+        // does, goes before one that does not.
+        for (final row in rows.followedBy(padded)) {
           try {
-            // Only values this schema's readers and the export can take
-            // (importableRow), on a real day; a row that does not fit is
-            // skipped.
-            final row = importableRow(copy, columns);
-            if (row == null || !await _padDate(txn, table, row)) {
-              s++;
-              continue;
-            }
             if (await _importRowExists(txn, table, row, photoless)) {
               s++;
               continue;
@@ -1322,8 +1341,8 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
             // skipped, never fatal: a partial import beats none. The
             // lookups above are inside too: a badly typed value (a number
             // for image_hash, a list for a date) threw from them and took
-            // the whole import down. They only read, and [_padDate]
-            // writes in one statement, so nothing is half written.
+            // the whole import down. They only read, so nothing is half
+            // written.
             s++;
           }
         }
@@ -1409,27 +1428,58 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           '${c['name']}'.toLowerCase(): '${c['type'] ?? ''}',
       };
 
-  /// Writes [row]'s date as a day is stored here ([importedDate]); false
-  /// when it names no calendar day. A row with no date is let through: its
-  /// table has none, or the insert refuses it.
+  /// SQL: the row's date is written in full, as the app writes every day.
+  static const String _dateInFull =
+      "date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
+
+  /// Moves [table]'s rows whose date is written without its zeros
+  /// ('2026-9-3': an import of 1.9.0 or before stored a date as the file
+  /// writes it) to the day it names, where every read looks for them. This
+  /// runs before the file's rows are looked up, so each finds its copy
+  /// here, however either one writes the day.
   ///
-  /// An import of 1.9.0 or before stored a date as the file writes it. The
-  /// rows still under that text are moved to their day first, so the
-  /// identity check finds them; else the same file would add them again.
-  /// OR IGNORE: a day with a weigh-in or measurements of its own keeps it.
-  static Future<bool> _padDate(
-      DatabaseExecutor txn, String table, Map<String, Object?> row) async {
-    final written = row['date'];
-    if (written == null) return true;
-    final date = importedDate(written);
-    if (date == null) return false;
-    if (date == written) return true;
-    row['date'] = date;
-    await txn.update(table, {'date': date},
-        where: 'chat_id = ? AND date = ?',
-        whereArgs: [row['chat_id'], written],
-        conflictAlgorithm: ConflictAlgorithm.ignore);
-    return true;
+  /// A row its day has already stays as it is, or it would count twice:
+  /// the same meal, workout or activity (as [_importRowExists] tells one),
+  /// and any weigh-in or measurements, of which a day has one. So does a
+  /// weigh-in or measurements when the file has other numbers for that day
+  /// in a row written [inFull]: that one is the user's own entry.
+  Future<void> _moveToTheirDays(DatabaseExecutor txn, String table,
+      List<Map<String, Object?>> inFull) async {
+    final rows = await txn.rawQuery('SELECT * FROM $table WHERE id IN '
+        '(SELECT id FROM $table WHERE NOT $_dateInFull) ORDER BY id');
+    if (rows.isEmpty) return;
+    // The typed meals that are on their day: what the edited-meal check of
+    // [_importRowExists] goes by, for a row that is not on its own.
+    final photoless = table == 'meals'
+        ? await _photolessStamps(txn, onTheirDay: true)
+        : <(int, String), bool>{};
+    final entries = {
+      if (table == 'body_weight' || table == 'body_measurements')
+        for (final r in inFull) (r['chat_id'], r['date']): r,
+    };
+    const numbers = ['weight_kg', 'waist_cm', 'chest_cm', 'hip_cm'];
+    for (final stored in rows) {
+      final day = importedDate(stored['date']);
+      if (day == null) continue;
+      final row = {...stored, 'date': day};
+      final entry = entries[(row['chat_id'], day)];
+      if (entry != null && numbers.any((c) => entry[c] != row[c])) continue;
+      try {
+        // A photo's meal is here once, so it always moves.
+        final photo = ((row['image_hash'] as String?) ?? '').isNotEmpty;
+        if (!photo && await _importRowExists(txn, table, row, photoless)) {
+          continue;
+        }
+        final id = row['id'] as int;
+        await txn.update(table, {'date': day},
+            where: 'id = ?', whereArgs: [id]);
+        if (table == 'meals' && !photo) {
+          await _notePhotoless(txn, id, row, photoless);
+        }
+      } catch (_) {
+        // A badly typed value an earlier import stored: the row stays.
+      }
+    }
   }
 
   /// Whether [row] is a photo meal this phone deleted: its ledger row for
@@ -1590,14 +1640,19 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
   /// transaction every other read waits for (h1213 r3db-2). Only keys that
   /// `chat_id = ? AND timestamp = ?` can match for an int and a text
   /// argument are kept: an integer chat_id and a text timestamp.
+  /// [onTheirDay]: only those whose date is written in full
+  /// ([_moveToTheirDays]).
   static Future<Map<(int, String), bool>> _photolessStamps(
-      DatabaseExecutor txn) async {
+      DatabaseExecutor txn,
+      {bool onTheirDay = false}) async {
     final stamps = <(int, String), bool>{};
     _addPhotoless(
         stamps,
         await txn.rawQuery(
             'SELECT chat_id, timestamp, MAX(corrected = 1) AS c FROM meals '
-            "WHERE IFNULL(image_hash, '') = '' GROUP BY chat_id, timestamp"));
+            "WHERE IFNULL(image_hash, '') = '' "
+            '${onTheirDay ? 'AND $_dateInFull ' : ''}'
+            'GROUP BY chat_id, timestamp'));
     return stamps;
   }
 

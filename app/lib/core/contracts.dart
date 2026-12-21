@@ -325,8 +325,9 @@ abstract class MealsDao {
   /// Never destructive: existing rows win, new rows are added, and the
   /// result reports what happened. Throws [FormatException] on a payload
   /// that is not a CalorieTracker export. A row's date is stored as
-  /// YYYY-MM-DD ('2026-9-3' gets its zeros); a row whose date names no
-  /// calendar day is skipped.
+  /// YYYY-MM-DD ('2026-9-3' gets its zeros, and so does a row that 1.9.0 or
+  /// before stored here without them); a row whose date names no calendar
+  /// day is skipped.
   ///
   /// Since 1.7.0 a `meal_thumbs` table (iCloud Backup and full exports:
   /// `{chat_id, image_hash, jpeg_b64}` rows) is imported too, each picture

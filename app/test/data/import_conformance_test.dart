@@ -10,6 +10,7 @@
 // different app and wipes its data).
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/data/db.dart';
@@ -1538,24 +1539,50 @@ void main() {
       expect(summary.skipped['body_weight'], 1);
     });
 
-    /// The rows of [rowsOn] stored under the date as written, as an import
-    /// of 1.9.0 or before stored them.
-    Future<void> storedAsWritten(String date) async {
+    /// The rows of [rowsOn] stored on [db] under the date as written, as an
+    /// import of 1.9.0 or before stored them.
+    Future<void> storedAsWritten(String date, {Database? db}) async {
       for (final MapEntry(key: table, value: rows)
           in rowsOn(date).entries) {
         for (final row in rows) {
-          await dbB.insert(table, row);
+          await (db ?? dbB).insert(table, row);
         }
       }
     }
 
-    test('rows an earlier version stored as written move to their day, and '
-        'the same file adds none a second time', () async {
+    /// What the new phone's (or [dao]'s) 3 July holds.
+    Future<List<Object?>> kcalOnTheDay([SqfliteMealsDao? dao]) async => [
+          for (final m in await (dao ?? daoB)
+              .mealsBetween('2026-07-03', '2026-07-03'))
+            m.analysis['total_calories'],
+        ];
+    Future<double> kgOnTheDay() async =>
+        (await daoB.listBodyWeights('2026-07-03', '2026-07-03')).single.kg;
+    Future<double?> waistOnTheDay() async =>
+        (await daoB.listBodyMeasurements('2026-07-03', '2026-07-03'))
+            .single
+            .waistCm;
+
+    for (final written in ['2026-7-3', '2026-07-3', '2026-07-03']) {
+      test('rows an earlier version stored as written move to their day, and '
+          'a file that writes it "$written" adds none a second time',
+          () async {
+        await storedAsWritten('2026-7-3');
+        final summary = await daoB.importJson(file(rowsOn(written)));
+        expect(await storedDates(), onTheDay);
+        expect(summary.totalAdded, 0);
+        expect(summary.totalSkipped, 6);
+      });
+    }
+
+    test('they move whatever the file holds of their day', () async {
       await storedAsWritten('2026-7-3');
-      final summary = await daoB.importJson(file(rowsOn('2026-7-3')));
-      expect(await storedDates(), onTheDay);
-      expect(summary.totalAdded, 0);
-      expect(summary.totalSkipped, 6);
+      await daoB.importJson(file({
+        for (final table in dated) table: rowsOn('2026-07-20')[table]!,
+      }));
+      expect(await kcalOnTheDay(), [600, 90]);
+      expect(await kgOnTheDay(), 72.4);
+      expect(await waistOnTheDay(), 80);
     });
 
     test('a weigh-in already on that day stays, whatever an earlier version '
@@ -1564,8 +1591,119 @@ void main() {
       await storedAsWritten('2026-7-3');
       final summary = await daoB.importJson(file(rowsOn('2026-7-3')));
       expect(summary.added['body_weight'], 0);
-      expect((await daoB.listBodyWeights('2026-07-03', '2026-07-03')).single.kg,
-          71.0);
+      expect(await kgOnTheDay(), 71.0);
+    });
+
+    // The app writes every day in full, so of two entries for one day the
+    // one written in full is the user's own. A file has its rows in the
+    // order they were stored, the older ones first, and the first took the
+    // day: on the new phone the user's own entry was gone.
+    test('a file with a day in both spellings: the entry written in full is '
+        'the day\'s (an old phone\'s export on a new one)', () async {
+      await storedAsWritten('2026-7-3', db: dbA);
+      await daoA.saveBodyWeight('2026-07-03', 71.0);
+      await daoA.saveBodyMeasurements('2026-07-03', waistCm: 85);
+      final summary = await daoB.importJson(await daoA.exportJson());
+      expect(await kgOnTheDay(), 71.0);
+      expect(await waistOnTheDay(), 85);
+      expect(await storedDates(), onTheDay);
+      expect(summary.skipped['body_weight'], 1);
+      expect(summary.skipped['body_measurements'], 1);
+    });
+
+    test('an entry the file has for that day in full goes before one an '
+        'earlier version stored here as written, which stays as it is',
+        () async {
+      await storedAsWritten('2026-7-3');
+      final theirs = rowsOn('2026-07-03');
+      await daoB.importJson(file({
+        'body_weight': [
+          {...theirs['body_weight']!.single, 'weight_kg': 71.0}
+        ],
+        'body_measurements': [
+          {...theirs['body_measurements']!.single, 'waist_cm': 85}
+        ],
+      }));
+      expect(await kgOnTheDay(), 71.0);
+      expect(await waistOnTheDay(), 85);
+      expect((await storedDates())['body_weight'], ['2026-7-3', '2026-07-03']);
+    });
+
+    // 1.9.0 imported a file with such dates and then its corrected copy:
+    // the typed meal, the workout and the activity are here twice, once on
+    // no day. Moved as well, they would count twice.
+    group('a row that is on its day already is not moved onto it', () {
+      setUp(() async {
+        await storedAsWritten('2026-7-3');
+        final corrected = rowsOn('2026-07-03');
+        await dbB.insert('meals', corrected['meals']!.last);
+        await dbB.insert('workouts', corrected['workouts']!.single);
+        await dbB.insert('activities', corrected['activities']!.single);
+        // One only the first file had.
+        await dbB.insert('meals', {
+          ...rowsOn('2026-7-3')['meals']!.last,
+          'timestamp': '2026-07-03T19:00:00.000',
+          'analysis': '{"is_food":true,"total_calories":700}',
+        });
+      });
+
+      Future<List<int>> onTheDayIn(List<String> tables) async => [
+            for (final table in tables)
+              (await dbB.query(table,
+                      where: 'date = ?', whereArgs: ['2026-07-03']))
+                  .length,
+          ];
+
+      test('by an import of this phone\'s own export, nor on a new phone',
+          () async {
+        final export = await daoB.exportJson();
+        final summary = await daoB.importJson(export);
+        expect(summary.totalAdded, 0);
+        expect(await kcalOnTheDay(), [600, 90, 700]);
+        expect(await onTheDayIn(['workouts', 'activities']), [1, 1]);
+        await daoA.importJson(export);
+        expect(await kcalOnTheDay(daoA), [600, 90, 700]);
+      });
+
+      test('by the first file, or the corrected one, again', () async {
+        for (final written in ['2026-7-3', '2026-07-03']) {
+          final summary = await daoB.importJson(file(rowsOn(written)));
+          expect(summary.totalAdded, 0, reason: written);
+          expect(await kcalOnTheDay(), [600, 90, 700], reason: written);
+          expect(await onTheDayIn(['workouts', 'activities']), [1, 1],
+              reason: written);
+        }
+      });
+
+      test('nor when the one on the day was edited, or moved to another day, '
+          'since', () async {
+        final typed = (await dbB.query('meals',
+                where: "date = '2026-07-03' AND image_hash IS NULL"))
+            .single['id'] as int;
+        await daoB.updateMealFields(typed,
+            analysis: {'is_food': true, 'total_calories': 120});
+        await daoB.importJson(await daoB.exportJson());
+        expect(await kcalOnTheDay(), [600, 120, 700]);
+        await daoB.updateMealFields(typed, date: '2026-07-04');
+        await daoB.importJson(await daoB.exportJson());
+        expect(await kcalOnTheDay(), [600, 700]);
+      });
+    });
+
+    test('a row stored here that names no day, or holds a badly typed '
+        'value, stays as it is and stops nothing', () async {
+      await storedAsWritten('2026/7/3');
+      // On the phone, an import before 2026-12-12 stored a list as bytes.
+      await dbB.insert('meals', {
+        ...rowsOn('2026-7-3')['meals']!.last,
+        'image_hash': Uint8List.fromList([1, 2]),
+      });
+      final summary = await daoB.importJson(file(rowsOn('2026-7-3')));
+      expect(await kcalOnTheDay(), [90]);
+      expect((await storedDates())['meals'],
+          ['2026/7/3', '2026/7/3', '2026-7-3', '2026-07-03']);
+      // The photo's meal is here already, on whatever day.
+      expect(summary.totalAdded, 5);
     });
   });
 
