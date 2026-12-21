@@ -11,9 +11,9 @@ menu names as "as of this writing".
 
 | Piece | What it does | Secrets |
 |---|---|---|
-| [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On every PR and push to `main`, `loop/**`, `feat/**`, `fix/**` (docs-only changes skipped): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
+| [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On every PR and every push to `main` (docs-only changes skipped): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
 | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | On a `v*` tag or **Actions → Release → Run workflow**: signed IPA → TestFlight, signed AAB → Play internal track (Run workflow can pick the closed test's `alpha` track), arm64 APK → GitHub Release (tags only). Lanes whose secrets are missing are skipped with a warning naming them. | listed in [§ 3](#3-github-secrets-and-variables) |
-| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every push and PR. Its actions and its Flutter version are pinned like the two above. | none |
+| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every PR and every push to `main`. A hotfix branch is tested only with a PR: open one (a draft is enough) before you tag it. Its actions and its Flutter version are pinned like the two above. | none |
 | [`app/ios/ExportOptions.plist`](../app/ios/ExportOptions.plist) | Manual-signing export options naming a profile for **both** bundle ids. CI overwrites the team id and profile names with what it reads from the secrets. | |
 | [`app/android/app/build.gradle.kts`](../app/android/app/build.gradle.kts) | Signs the release build with the upload key when `app/android/key.properties` exists, otherwise with the debug key plus a warning. | |
 | [`app/android/whatsnew/`](../app/android/whatsnew/) | Play "What's new" text per locale, sent with every upload. | |
@@ -1678,8 +1678,8 @@ Play account.
    release.yml triggers only on tags matching `v*`, and an `android-v*`
    tag such as `android-v1.7.0` does not match it (pinned by
    `release_decisions_test.dart`), so no run starts and no iOS build is
-   attempted. `python-tests.yml` runs on every push, tags included; that
-   is harmless.
+   attempted. `python-tests.yml` and `mobile-build.yml` start on no tag
+   at all: only on a PR and on a push to `main`.
 4. Notes: what changed for Android since the previous GitHub release (for
    1.7.0 that was 1.6.0, with PR #60's fix to shared photos; for 1.7.1 it
    was `android-v1.7.0`; for 1.7.2 it was `android-v1.7.1`, build 209;

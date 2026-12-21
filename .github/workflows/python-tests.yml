@@ -1,6 +1,13 @@
 name: Tests
 
-on: [push, pull_request]
+# On a pull request, and on main after the merge. Not on the push of a
+# working branch: with an open pull request that would run everything
+# twice for each commit. Nor on a tag: a v* tag starts release.yml alone.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
 
 jobs:
   test:

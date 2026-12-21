@@ -418,11 +418,12 @@ is not food is a photo checked and says nothing. The row is fed by
 
 ### Tests and CI
 
-Both suites run in CI on every push: more than 3,500 Dart tests and more than
-2,300 Python tests on 2026-11-10. CI runs the Python suite on 3.9 and 3.10
-with `ruff` and a coverage floor, the Flutter suite, the parity drift gate and
-the public-safety gate. The suites are reviewed for their capacity to fail.
-Several were rewritten after being caught passing while broken.
+Both suites run in CI on every pull request and on every push to `main`: more
+than 3,500 Dart tests and more than 2,300 Python tests on 2026-11-10. CI runs
+the Python suite on 3.9 and 3.10 with `ruff` and a coverage floor, the Flutter
+suite, the parity drift gate and the public-safety gate. The suites are
+reviewed for their capacity to fail. Several were rewritten after being caught
+passing while broken.
 
 ## 1. System overview
 
