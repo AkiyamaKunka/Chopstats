@@ -1322,8 +1322,8 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
             // skipped, never fatal: a partial import beats none. The
             // lookups above are inside too: a badly typed value (a number
             // for image_hash, a list for a date) threw from them and took
-            // the whole import down. They only read, so nothing is half
-            // written.
+            // the whole import down. They only read, and [_padDate]
+            // writes in one statement, so nothing is half written.
             s++;
           }
         }
