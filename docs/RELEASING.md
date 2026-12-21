@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1092 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1094 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -348,7 +348,7 @@ When merging #22 after this PR:
   lane, the h1212 restaurant lane, the h1212 setup lane, the Fix meals
   compare-and-set fix, the h1212 address lane, the h1212 leftovers
   lane, the h3 keysafe lane, the h3 l10n lane, the h4 flows-2 lane and
-  Edit meal's Portion field
+  Edit meal's Portion field and photo
   (`feat/icloud-backup`
   adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
   Test AI provider page's three `diagStatus*` check states 3, the Body
@@ -441,7 +441,9 @@ When merging #22 after this PR:
   not be read, said as a note not sent rather than a failed save), Edit
   meal's Portion field 3 (`editorPortionLabel`, `editorPortionNamed` and
   `editorItemFieldPortion`: its label, its name for a screen reader and
-  its name in Save's errors), none shared;
+  its name in Save's errors) and photo 2 (`mealPhotoLabel` and
+  `mealPhotoSmallOnly`: its name for a screen reader, and the line for a
+  photo of which only the small copy is left), none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
   a11y lane `editorRemoveItemTooltip`, which no row reads any more, and

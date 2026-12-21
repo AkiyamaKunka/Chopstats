@@ -123,6 +123,7 @@ import '../format.dart' show formatKcal, formatOneDecimal, isoDate;
 import '../item_portion.dart';
 import '../l10n.dart';
 import '../large_text.dart';
+import '../meal_thumbs.dart' show MealThumbResolver;
 import '../unit_text.dart';
 import '../meal_edit_logic.dart';
 import '../meal_in_use.dart';
@@ -141,6 +142,7 @@ import '../widgets/usual_offer_card.dart';
 import '../widgets/restaurant_consent_sheet.dart'
     show restaurantManualLookupChoice;
 import '../widgets/macro_chart.dart';
+import '../widgets/meal_photo_beside.dart';
 import '../widgets/small_spinner.dart';
 import '../theme/app_dialog.dart';
 import '../theme/app_theme.dart' show AppButtonStyles;
@@ -171,10 +173,15 @@ class MealEditorScreen extends StatefulWidget {
     this.mealsChanged,
     this.noteCorrector,
     this.similarPhotos,
+    this.thumbs,
     this.openItem,
   });
 
   final MealsDao dao;
+
+  /// Where a stored photo meal's picture comes from, shown beside the
+  /// description (Today and Day detail hand theirs on). Null shows none.
+  final MealThumbResolver? thumbs;
 
   /// Opens with the Portion field of one food ready to type in: its place
   /// among the meal's foods, from 0. Null, or a place with no food: opens
@@ -249,7 +256,8 @@ class MealEditorScreen extends StatefulWidget {
   final IntakePhoto? fromPhoto;
 
   /// Thumbnail generator seam (production: makeMealThumb in a compute
-  /// isolate); null skips the thumb.
+  /// isolate), for the picture beside the description and the one saved
+  /// with the meal; null skips both.
   final Future<Uint8List?> Function(Uint8List original)? makeThumb;
 
   bool get isNew => meal == null;
@@ -311,6 +319,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// focus of its Portion field.
   MealItemDraft? _openedFor;
   final FocusNode _openedPortion = FocusNode(debugLabel: 'editorPortion');
+
+  /// The small copy of the meal's photo, beside the description: the one
+  /// saved with it, or one made of the photo a new meal comes from. Null:
+  /// no photo, or a caller without [MealEditorScreen.thumbs].
+  late final Future<Uint8List?>? _smallPhoto;
   List<String> _errors = const [];
 
   /// The snackbar [_sayErrors] showed last, until it closes.
@@ -517,6 +530,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _openRows.add(_openedFor = _draft.items[openItem]);
       WidgetsBinding.instance.addPostFrameCallback((_) => _focusOpened());
     }
+    _smallPhoto = photo != null
+        ? widget.makeThumb?.call(photo.bytes)
+        : meal != null && meal.imageHash.isNotEmpty
+            ? widget.thumbs?.thumbFor(meal)
+            : null;
+    // One that fails is a photo with no picture (MealPhotoBeside).
+    _smallPhoto?.ignore();
     // Live macro chart: rebuild as the user types.
     for (final c in [_cal, _pro, _carb, _fat]) {
       c.addListener(_syncTotals);
@@ -560,6 +580,24 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (at.pixels >= at.maxScrollExtent) return;
     _scroll.jumpTo(min(at.pixels + at.viewportDimension, at.maxScrollExtent));
     WidgetsBinding.instance.addPostFrameCallback((_) => _focusOpened());
+  }
+
+  /// The meal's photo itself, to look at full screen: a new meal's is in
+  /// hand, a stored one's in the photo library.
+  Future<Uint8List?> _fullPhoto() async {
+    final photo = widget.fromPhoto;
+    final meal = widget.meal;
+    if (photo != null) return photo.bytes;
+    return meal == null ? null : widget.thumbs?.viewFor(meal);
+  }
+
+  /// The meal is gone: the editor closes, with the photo when it is open
+  /// over it.
+  void _leaveGone() {
+    final here = ModalRoute.of(context);
+    Navigator.of(context)
+      ..popUntil((route) => identical(route, here))
+      ..pop(true);
   }
 
   /// Reads this meal's near-copies again ([_similar]). Never throws.
@@ -1459,9 +1497,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           Navigator.of(context).pop(true);
           return;
         }
-        if (photo != null && widget.makeThumb != null) {
+        if (photo != null) {
           try {
-            final thumb = await widget.makeThumb!(photo.bytes);
+            final thumb = await _smallPhoto; // made when the form opened
             if (thumb != null) {
               await widget.dao.saveMealThumb(result.id, thumb);
             }
@@ -1622,7 +1660,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     if (!mounted || _popped) return;
     if (snap == null) {
-      Navigator.of(context).pop(true);
+      _leaveGone();
       return;
     }
     _load(snap);
@@ -1904,7 +1942,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     if (!mounted || _popped) return;
     if (snap == null) {
-      Navigator.of(context).pop(true);
+      _leaveGone();
       return;
     }
     _load(snap);
@@ -3446,30 +3484,37 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 padding: EdgeInsets.only(bottom: _gapAboveField(context, 16)),
                 child: usualCard,
               ),
-            TextField(
-              key: const Key('editorDescription'),
-              controller: _desc,
-              readOnly: locked,
-              scrollPadding: reveal,
-              textCapitalization: TextCapitalization.sentences,
-              // Wraps at every text size instead of cutting off ('Pan-fried
-              // du' at AX5; an AI description runs past one line at the
-              // default size too). Still one paragraph with a Next key: the
-              // text keyboard, no newline. A short one stays one line high.
-              maxLines: null,
-              // It grows with its text, so it never scrolls inside: a
-              // drag from it scrolls the form (OverflowScrollPhysics).
-              scrollPhysics: const NeverScrollableScrollPhysics(),
-              keyboardType: TextInputType.text,
-              // A blank new meal starts here, keyboard up; Next goes on to
-              // Calories.
-              autofocus: widget.isNew && widget.initialAnalysis == null,
-              textInputAction: TextInputAction.next,
-              onEditingComplete: _calFocus.requestFocus,
-              inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
-              decoration: InputDecoration(
-                labelText: context.l10n.editorDescriptionLabel,
-                border: const OutlineInputBorder(),
+            // A save closes the editor: the photo must not be over it then.
+            MealPhotoBeside(
+              small: _smallPhoto,
+              photo: _fullPhoto,
+              gapAbove: _gapAboveField(context, 8),
+              canOpen: !_saving,
+              child: TextField(
+                key: const Key('editorDescription'),
+                controller: _desc,
+                readOnly: locked,
+                scrollPadding: reveal,
+                textCapitalization: TextCapitalization.sentences,
+                // Wraps at every text size instead of cutting off ('Pan-fried
+                // du' at AX5; an AI description runs past one line at the
+                // default size too). Still one paragraph with a Next key: the
+                // text keyboard, no newline. A short one stays one line high.
+                maxLines: null,
+                // It grows with its text, so it never scrolls inside: a
+                // drag from it scrolls the form (OverflowScrollPhysics).
+                scrollPhysics: const NeverScrollableScrollPhysics(),
+                keyboardType: TextInputType.text,
+                // A blank new meal starts here, keyboard up; Next goes on to
+                // Calories.
+                autofocus: widget.isNew && widget.initialAnalysis == null,
+                textInputAction: TextInputAction.next,
+                onEditingComplete: _calFocus.requestFocus,
+                inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
+                decoration: InputDecoration(
+                  labelText: context.l10n.editorDescriptionLabel,
+                  border: const OutlineInputBorder(),
+                ),
               ),
             ),
             const SizedBox(height: 12),

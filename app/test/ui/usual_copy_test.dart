@@ -292,8 +292,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// needs usage credits (autoScanPausedModel); and the 3 of Edit meal's
 /// Portion field: its label, its name for a screen reader and its name in
 /// Save's errors (editorPortionLabel, editorPortionNamed,
-/// editorItemFieldPortion).
-const _keyCount = 1092;
+/// editorItemFieldPortion); and the 2 of the meal's photo in Edit meal:
+/// its name for a screen reader, and the line for a photo of which only
+/// the small copy is left (mealPhotoLabel, mealPhotoSmallOnly).
+const _keyCount = 1094;
 
 Directory _appRoot() {
   var dir = Directory.current;

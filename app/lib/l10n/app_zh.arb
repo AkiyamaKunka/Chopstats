@@ -534,6 +534,8 @@
   "editorTitleEdit": "编辑这一餐",
   "editorDeleteTooltip": "删除这一餐",
   "editorDescriptionLabel": "吃了什么？",
+  "mealPhotoLabel": "这一餐的照片",
+  "mealPhotoSmallOnly": "无法显示原照片，只有随这一餐保存的小图。",
   "editorTotalsHeader": "总计",
   "editorCaloriesLabel": "热量",
   "editorItemsHeader": "食物",

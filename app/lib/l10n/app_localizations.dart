@@ -3186,6 +3186,18 @@ abstract class AppLocalizations {
   /// **'What was it?'**
   String get editorDescriptionLabel;
 
+  /// Edit meal: what a screen reader calls the small picture beside the description, a button that opens the photo full screen, and the photo there. Never drawn.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo of this meal'**
+  String get mealPhotoLabel;
+
+  /// The full-screen photo of a meal, one line at the bottom, only when the photo itself cannot be shown (deleted from the library, no access to photos, not downloaded from iCloud in time). What shows is the small copy the app keeps with the meal, so it looks blurred.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the small copy saved with this meal is available.'**
+  String get mealPhotoSmallOnly;
+
   /// No description provided for @editorTotalsHeader.
   ///
   /// In en, this message translates to:

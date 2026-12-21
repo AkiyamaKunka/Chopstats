@@ -1826,6 +1826,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorDescriptionLabel => '吃了什么？';
 
   @override
+  String get mealPhotoLabel => '这一餐的照片';
+
+  @override
+  String get mealPhotoSmallOnly => '无法显示原照片，只有随这一餐保存的小图。';
+
+  @override
   String get editorTotalsHeader => '总计';
 
   @override

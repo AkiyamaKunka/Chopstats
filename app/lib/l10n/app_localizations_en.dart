@@ -1981,6 +1981,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorDescriptionLabel => 'What was it?';
 
   @override
+  String get mealPhotoLabel => 'Photo of this meal';
+
+  @override
+  String get mealPhotoSmallOnly =>
+      'Only the small copy saved with this meal is available.';
+
+  @override
   String get editorTotalsHeader => 'Totals';
 
   @override

@@ -416,6 +416,7 @@ class TodayScreenState extends State<TodayScreen>
           usual: widget.usual,
           mealsChanged: mealsChangedSignal,
           similarPhotos: widget.similarPhotos,
+          thumbs: widget.thumbs,
           now: widget.now),
     ));
     widget.thumbs?.evict(meal.id); // deleted/re-dated: cache must not lie
