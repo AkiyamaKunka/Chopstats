@@ -195,6 +195,7 @@ void main() {
             ),
           ),
         );
+        await _toEnd(tester, _scrollableIn(MealEditorScreen));
         await tester.enterText(_key('mealNoteField'), 'only half the rice');
         await tester.pump();
         // The send key, as on a phone: no keyboard is shown here.

@@ -146,10 +146,11 @@ import '../widgets/meal_photo_beside.dart';
 import '../widgets/small_spinner.dart';
 import '../theme/app_dialog.dart';
 import '../theme/app_theme.dart' show AppButtonStyles;
-import '../theme/tokens.dart' show AppMotion, AppSpace, AppThemeContext;
+import '../theme/tokens.dart' show AppMotion, AppThemeContext;
 import '../widgets/discard_guard.dart';
 import '../widgets/pickers.dart';
 import '../widgets/reply_note.dart';
+import '../widgets/save_room.dart';
 import 'package:flutter/services.dart'
     show FilteringTextInputFormatter, LengthLimitingTextInputFormatter;
 
@@ -331,16 +332,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   bool _saving = false;
   final ScrollController _scroll = ScrollController();
 
-  /// The form's list as laid out: its bottom edge is where the keyboard
-  /// (or the screen) ends ([_saveBand]).
-  final GlobalKey _listBox = GlobalKey();
-
-  /// How far the Save button reached up into the list when it was last
-  /// measured ([_measureSaveReach]): what a focused field's reveal keeps
-  /// clear ([_fieldReveal]). Until the first frame, a plain Save button
-  /// over its margin.
-  double _saveReach = kFloatingActionButtonMargin + 56;
-  bool _saveReachQueued = false;
+  /// The Save button's height when it was last measured ([_measureSave]):
+  /// the room the form leaves for it ([SaveRoom]), and what a focused
+  /// field's reveal keeps clear ([_fieldReveal]). Until the first frame, a
+  /// plain button's.
+  double _saveHeight = 56;
+  bool _saveMeasureQueued = false;
 
   /// The stored meal the form shows (design R6a): [MealEditorScreen.meal]
   /// at first, the row as re-read after a reload. Null for a new meal.
@@ -2447,14 +2444,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// How far the Save button reaches up into the list from the list's
-  /// bottom edge, measured where it floats: its height and the gap under
-  /// it; 0 while it is not laid out. Over the keyboard that gap is
-  /// [kFloatingActionButtonMargin]. With no keyboard up, an iPhone with a
-  /// home indicator lifts Save by that inset too (50 pt in all), and so
-  /// does a snack bar: a fixed margin left the 34 pt out, and an answer
-  /// ending there went to the top with its last line under Save (iPhone
-  /// check at AX1, 2026-11-24). Measured on the page itself, so the page
-  /// sliding or growing in as it opens reads the same.
+  /// bottom edge, measured where it floats: over the keyboard, its height
+  /// and the gap under it. 0 with no keyboard up, where the list ends above
+  /// it ([SaveRoom]), and while it is not laid out. Measured on the page
+  /// itself, so the page sliding or growing in as it opens reads the same.
   double _saveBand(RenderObject? list) {
     final save = _saveButtonBox.currentContext?.findRenderObject();
     final page = context.findRenderObject();
@@ -2478,36 +2471,33 @@ class _MealEditorScreenState extends State<MealEditorScreen>
 
   /// What a focused field's reveal keeps in view around its caret's line
   /// (TextField.scrollPadding), for every field of the form but the
-  /// note's: under it, the Save button where it floats and a little air.
-  /// The framework's own 20 pt brought the line just above the keyboard,
-  /// where Save floats: with the keyboard up, Save sat on an item's last
-  /// number field (iPhone simulator, 2026-12-04). Every reveal the
-  /// framework makes reads it: the focus arriving, the keyboard coming up,
-  /// each keystroke.
-  EdgeInsets get _fieldReveal =>
-      EdgeInsets.fromLTRB(20, 20, 20, _saveReach + _revealAir);
+  /// note's: under it, the Save button where it floats over the keyboard
+  /// and a little air. The framework's own 20 pt brought the line just
+  /// above the keyboard, under Save: with the keyboard up, Save sat on an
+  /// item's last number field (iPhone simulator, 2026-12-04). Every reveal
+  /// the framework makes reads it: the focus arriving, the keyboard coming
+  /// up, each keystroke. With no keyboard up the form ends above Save and
+  /// needs none of it; it is asked for all the same, so that a keyboard
+  /// that comes up at once finds it there.
+  EdgeInsets get _fieldReveal => EdgeInsets.fromLTRB(
+      20, 20, 20, kFloatingActionButtonMargin + _saveHeight + _revealAir);
 
   /// Under a revealed line: the field's own padding below its text (12 pt)
   /// and a gap between the field and Save.
   static const double _revealAir = 24;
 
-  /// Measures [_saveReach] once this frame is laid out, however many asked,
-  /// and builds again when it changed: the keyboard covering the home
-  /// indicator (Save then floats 16 pt over the keyboard, not 50 over the
-  /// screen's end), or a larger text size. Asked by every build and by
-  /// every change of the keyboard's height, so the measure is a frame old
-  /// at most when a reveal reads it; while the keyboard rises it only
-  /// shrinks, which leaves a field more room, never less.
-  void _measureSaveReach() {
-    if (_saveReachQueued) return;
-    _saveReachQueued = true;
+  /// Measures [_saveHeight] once this frame is laid out, however many
+  /// asked, and builds again when it changed: a larger text size.
+  void _measureSave() {
+    if (_saveMeasureQueued) return;
+    _saveMeasureQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _saveReachQueued = false;
-      if (!mounted) return;
-      final reach = _saveBand(_listBox.currentContext?.findRenderObject());
-      // 0: not laid out (yet); the last measure stays.
-      if (reach > 0 && (reach - _saveReach).abs() > 0.5) {
-        setState(() => _saveReach = reach);
+      _saveMeasureQueued = false;
+      final save = _saveButtonBox.currentContext?.findRenderObject();
+      if (!mounted || save is! RenderBox || !save.hasSize) return;
+      final height = save.size.height;
+      if ((height - _saveHeight).abs() > 0.5) {
+        setState(() => _saveHeight = height);
       }
     });
   }
@@ -2729,8 +2719,6 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // The keyboard coming up (frame by frame) on the note.
     if (inset > _lastBottomInset && _noteFocus.hasFocus) _scheduleNoteReveal();
     _lastBottomInset = inset;
-    // The keyboard moves Save with it.
-    _measureSaveReach();
   }
 
   /// [_revealNote] after the frame, once however many asked for it.
@@ -3408,13 +3396,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _shownNoteUndo = _noteUndoAvailable;
     final locked = _formLocked;
     final usualCard = _usualSection(_shownDirty);
-    // Where Save floats once this frame is laid out, for the next reveal.
-    _measureSaveReach();
+    _measureSave();
     final reveal = _fieldReveal;
     // Back asks first while something is unsaved, and waits while Save or
     // Delete runs; Save, Delete and the conflict paths pop with
     // Navigator.pop, which is never held.
-    return DiscardChangesGuard(
+    final page = DiscardChangesGuard(
       dirty: _shownUnsaved,
       busy: _saving,
       child: Scaffold(
@@ -3432,18 +3419,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               ),
           ],
         ),
-        body: _withLiveLine(ListView(
-          key: _listBox,
+        body: _withLiveLine(FormAboveSave(
           controller: _scroll,
-          // The decimal pad has no Return key: a drag of the form puts the
-          // keyboard away.
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           // Room for the first field's floated label at large text: it was
-          // clipped under the app bar at AX5. At the end, Save's clearance
-          // over the system's bottom inset: Save floats above the 3-button
-          // bar, and the note section's end lay under it.
-          padding: EdgeInsets.fromLTRB(16, _gapAboveField(context, 8), 16,
-              AppSpace.fabClearanceOf(context)),
+          // clipped under the app bar at AX5.
+          top: _gapAboveField(context, 8),
           children: [
             if (_errors.isNotEmpty)
               Card(
@@ -3677,12 +3657,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             // The photos recorded as near-copies of this meal's photo
             // (core/near_copy.dart), after the meal's own numbers.
             if (_similar.isNotEmpty) _similarSection(theme),
-            // Last, inside the Save button's clearance: the description stays
-            // the first field and the meal's own numbers first on screen.
+            // Last: the description stays the first field and the meal's own
+            // numbers first on screen.
             if (_noteOffered) ..._noteSection(theme),
           ],
         )),
-        floatingActionButton: KeyedSubtree(
+        floatingActionButton: WideSave(
           key: _saveButtonBox,
           child: FloatingActionButton.extended(
             key: const Key('saveMealButton'),
@@ -3704,6 +3684,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         ),
       ),
     );
+    return SaveRoom(saveHeight: _saveHeight, page: page);
   }
 
   static num _num(String raw) =>

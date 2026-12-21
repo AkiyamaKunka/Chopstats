@@ -9,7 +9,8 @@
 // fix hint), Coverage, Usual foods, the leftover and add-photo grids. Each
 // scroll now ends past the system's bottom inset (scrollEndInset), and its
 // viewport still reaches the screen's bottom, so the gesture bar stays
-// edge to edge.
+// edge to edge. Edit meal's form ends above its Save button instead, which
+// stands over the bar (widgets/save_room.dart).
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/meal_correction.dart' show kUserNotesKey;
@@ -324,14 +325,20 @@ void main() {
       ('gesture bar', _gesture),
     ]) {
       testWidgets('Android, $bar: ${c.name} scrolls its last content clear '
-          'of the bar, and still runs edge to edge', (tester) async {
+          'of the bar, and still runs down to it, or to Save', (tester) async {
         inset(tester, bottom);
         await c.open(tester);
         final scroll = _mainScroll(tester);
         final viewport = _rectOf(scroll.context as Element);
-        expect(viewport.bottom, closeTo(_height, 0.01),
-            reason: 'the scroll reaches the bottom of the screen, under '
-                'the bar: edge to edge, no SafeArea');
+        final save = find.byKey(const Key('saveMealButton'));
+        if (save.evaluate().isEmpty) {
+          expect(viewport.bottom, closeTo(_height, 0.01),
+              reason: 'the scroll reaches the bottom of the screen, under '
+                  'the bar: edge to edge, no SafeArea');
+        } else {
+          expect(viewport.bottom, closeTo(tester.getRect(save).top - 8, 0.01),
+              reason: 'the form ends right above Save');
+        }
         await _toEnd(tester, scroll);
         expect(scroll.position.maxScrollExtent, greaterThan(0),
             reason: 'the case must scroll for its end to be in question');
