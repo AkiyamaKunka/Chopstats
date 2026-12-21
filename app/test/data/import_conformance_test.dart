@@ -938,6 +938,11 @@ void main() {
     // ones on both sides. The counts are the user's only proof that a
     // transfer worked.
     String day(int i) => isoDate(DateTime.utc(2020).add(Duration(days: i)));
+    String file(String table, List<Map<String, Object?>> rows) => jsonEncode({
+          'format': kExportFormat,
+          'version': kExportVersion,
+          'tables': {table: rows},
+        });
     final makers = <String, Map<String, Object?> Function(int key, String mark)>{
       'photo_ingestions': (key, mark) => {
             'chat_id': localChatId,
@@ -1010,13 +1015,8 @@ void main() {
               ..add(row(i ~/ 2 * 4, 'again'))
               ..add(doesNotFit[i % doesNotFit.length](4 * i + 3));
           }
-          final file = jsonEncode({
-            'format': kExportFormat,
-            'version': kExportVersion,
-            'tables': {table: rows},
-          });
 
-          final first = await dao.importJson(file);
+          final first = await dao.importJson(file(table, rows));
           expect(first.added[table], keys.length);
           expect(first.skipped[table], rows.length - keys.length);
           final stored = await dbB.query(table, orderBy: 'rowid');
@@ -1025,12 +1025,43 @@ void main() {
           expect({for (final r in stored) r[mark]}, {'first'},
               reason: 'the first copy in the file is the one that stays');
 
-          final again = await dao.importJson(file);
+          final again = await dao.importJson(file(table, rows));
           expect(again.added[table], 0);
           expect(again.skipped[table], rows.length);
           expect(await dbB.query(table, orderBy: 'rowid'), stored);
         });
       }
+
+      if (keyColumn != 'date') continue;
+      // An old phone's export: the rows an import of 1.9.0 or before stored
+      // without their zeros come first, the user's own entries after them.
+      test('$table, days in both spellings: the entry written in full is the '
+          "day's, however far into the file it is", () async {
+        final days = [
+          for (var i = 0; i < 1000; i++)
+            if (day(i).contains('-0')) i,
+        ];
+        final own = [for (final i in days) if (i.isEven) i];
+        final rows = [
+          for (final i in days)
+            {...row(i, 'no zeros'), 'date': day(i).replaceAll('-0', '-')},
+          for (final i in own) row(i, 'in full'),
+        ];
+
+        final first = await daoB.importJson(file(table, rows));
+        expect(first.added[table], days.length);
+        expect(first.skipped[table], own.length);
+        final stored = {
+          for (final r in await dbB.query(table)) r['date']: r[mark],
+        };
+        expect(stored, {
+          for (final i in days) day(i): i.isEven ? 'in full' : 'no zeros',
+        });
+
+        final again = await daoB.importJson(file(table, rows));
+        expect(again.added[table], 0);
+        expect(again.skipped[table], rows.length);
+      });
     }
   });
 
@@ -1930,10 +1961,6 @@ class _AndroidBatch implements Batch {
   void insert(String table, Map<String, Object?> values,
           {String? nullColumnHack, ConflictAlgorithm? conflictAlgorithm}) =>
       _batch.insert(table, values, conflictAlgorithm: conflictAlgorithm);
-
-  @override
-  void rawUpdate(String sql, [List<Object?>? arguments]) =>
-      _batch.rawUpdate(sql, arguments);
 
   @override
   Future<List<Object?>> commit(
