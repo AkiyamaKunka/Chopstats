@@ -119,6 +119,37 @@ void main() {
     }
   });
 
+  testWidgets('the shares add up to 100, here and on a day\'s page',
+      (tester) async {
+    // 9 g, 9 g and 4 g: 36 kcal each, a third of the meal.
+    const thirds = Meal(
+      id: 1,
+      date: '2026-12-04',
+      time: '10:04 AM',
+      timestamp: '2026-12-04T10:04:00.000',
+      source: MealSource.appManual,
+      analysis: {
+        'is_food': true,
+        'meal_description': 'Trail mix',
+        'total_calories': 108,
+        'total_protein_g': 9,
+        'total_carbs_g': 9,
+        'total_fat_g': 4,
+      },
+    );
+    await _open(tester, thirds);
+    expect(_legend(tester), ['Protein 34%', 'Carbs 33%', 'Fat 33%']);
+
+    final dao = FakeDao()..seed(thirds);
+    await pumpApp(
+        tester, DayDetailScreen(dao: dao, date: '2026-12-04', now: _clock),
+        size: const Size(390, 2400));
+    // The day's total and the meal's own bar.
+    expect(find.text('Protein 9 g · 34%'), findsNWidgets(2));
+    expect(find.text('Carbs 9 g · 33%'), findsNWidgets(2));
+    expect(find.text('Fat 4 g · 33%'), findsNWidgets(2));
+  });
+
   testWidgets('a meal with no breakdown still says so', (tester) async {
     await _open(
         tester,

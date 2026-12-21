@@ -350,6 +350,7 @@ AutoScanLatch autoScanLatchFor(AppSettings settings,
     AutoScanLatch(
       blockedKind: () => switch (settings.analysisBlockedKind) {
         'rejectedKey' => AnalysisErrorKind.rejectedKey,
+        'unsendableKey' => AnalysisErrorKind.unsendableKey,
         'regionBlocked' => AnalysisErrorKind.regionBlocked,
         'billing' => AnalysisErrorKind.billing,
         'profileTooLong' => AnalysisErrorKind.profileTooLong,

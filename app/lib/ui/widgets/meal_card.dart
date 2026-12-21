@@ -3,7 +3,7 @@
 /// hostile stored shapes must render, not crash (spec §3.5).
 ///
 /// The restaurant assist's chip (design R7b) shows only while its stamps
-/// hold: '{brand} numbers used for {n} item(s)' for applied published
+/// hold: '{brand} numbers used for {n} items' for applied published
 /// numbers, '{brand} publishes {kcal} kcal — tap to review' for a
 /// suggestion; {brand} is the chain's name from the app's own table. A dot
 /// beside it marks an automatic change the user has not opened yet.

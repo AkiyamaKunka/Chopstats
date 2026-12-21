@@ -177,7 +177,7 @@ double? _rowNumber(dynamic v) {
 /// typed total (ui/meal_link_logic.dart). Binary noise is read a hair
 /// wide: 16.999999999999996 is 17, and remainders that agree to a
 /// millionth are equal.
-List<int> _largestRemainder(List<double> exact, {int? total}) {
+List<int> largestRemainder(List<double> exact, {int? total}) {
   const hair = 1e-9;
   final floors = [for (final x in exact) (x + hair).floor()];
   var extra = (total ?? exact.fold<double>(0, (a, x) => a + x).round()) -
@@ -393,7 +393,7 @@ LeftoverResult? applyLeftover(
   // first row edit in Edit meal then moved the meal by the hidden
   // difference (h1213 r4math-3). Rows under a total stored apart from
   // them share their own rounded sum.
-  final kcalShares = _largestRemainder(eatenKcal,
+  final kcalShares = largestRemainder(eatenKcal,
       total: baseItems.isNotEmpty &&
               rowsNonNegative &&
               _sameAmount(baseTotal, baseSum)
@@ -409,7 +409,7 @@ LeftoverResult? applyLeftover(
         macroOnEveryRow[itemKey]! &&
         macroNonNegative[itemKey]! &&
         _sameAmount(safeNumber(base[totalKey]).toDouble(), macroBase[itemKey]!);
-    final tenths = _largestRemainder([for (final g in rows.values) g * 10],
+    final tenths = largestRemainder([for (final g in rows.values) g * 10],
         total: madeTotal ? (macros[totalKey]! * 10).round() : null);
     var j = 0;
     for (final i in rows.keys) {

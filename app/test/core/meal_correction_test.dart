@@ -837,6 +837,49 @@ void main() {
       }
     });
 
+    test('a line says where its food was in the meal sent; an added food has '
+        'no place', () {
+      const unnamed = MealCorrectionInput(
+        description: 'Lunch',
+        items: [
+          rice,
+          MealCorrectionItem(
+              name: '', calories: 200, protein: 0, carbs: 0, fat: 0),
+          pork,
+          MealCorrectionItem(
+              name: '', calories: 50, protein: 0, carbs: 0, fat: 0),
+        ],
+        totals: MealCorrectionTotals(
+            calories: 910, protein: 32, carbs: 70, fat: 26),
+      );
+      final p = corrected(parseMealCorrectionReply({
+        'status': 'corrected',
+        'changed': [
+          {'id': 1, 'estimated_calories': 300},
+          {'id': 3, 'name': 'Orange', 'estimated_calories': 60},
+        ],
+        'added': [
+          {
+            'name': 'Fried egg',
+            'estimated_calories': 90,
+            'protein_g': 6.3,
+            'carbs_g': 0.4,
+            'fat_g': 7
+          }
+        ],
+        'removed': [2],
+      }, unnamed));
+      expect([
+        for (final l in mealCorrectionDiff(unnamed, p).lines)
+          (l.kind, l.name, l.newName, l.position)
+      ], [
+        (MealCorrectionLineKind.changed, '', null, 2),
+        (MealCorrectionLineKind.renamed, '', 'Orange', 4),
+        (MealCorrectionLineKind.added, 'Fried egg', null, null),
+        (MealCorrectionLineKind.removed, pork.name, null, 3),
+      ]);
+    });
+
     test('a removed food and a description change', () {
       final p = corrected(parseMealCorrectionReply({
         'status': 'corrected',

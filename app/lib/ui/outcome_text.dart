@@ -14,6 +14,8 @@
 /// [AppLocalizations.reasonPhotoNotSaved]) in both languages.
 library;
 
+import 'package:intl/intl.dart' show DateFormat;
+
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/chain_match.dart' show chainByKey;
 import '../core/cjk_spacing.dart';
@@ -48,8 +50,8 @@ String? _shownName(AppLocalizations l, PhotoOutcome o) {
 /// never past its lookback window) could re-offer it — so "照片已保留，稍后
 /// 会自动重试" would promise a retry that never comes. Those kinds say
 /// what happened and point at the dialog's Retry instead. Snackbars, the
-/// headless meal card and the coverage screen (whose rows really are kept)
-/// keep the default.
+/// headless meal card and the coverage screen keep the default, the last
+/// one only while Watch Camera Roll is on ([promisesRetry]).
 String outcomeBody(AppLocalizations l, PhotoOutcome o,
     {bool deliberate = false}) {
   final d = o.detail;
@@ -129,6 +131,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
                         ? l.errServerKeyUnsendable
                         : l.errNoServerKey,
         AnalysisErrorKind.rejectedKey => l.errRejectedKey,
+        AnalysisErrorKind.unsendableKey => l.errKeyUnsendable,
         AnalysisErrorKind.regionBlocked =>
           joinCjkSpaces(l.errRegionBlocked(regionProvider(l, o.message))),
         AnalysisErrorKind.contentBlocked => l.errContentBlocked,
@@ -167,6 +170,15 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
       };
   }
 }
+
+/// Whether [outcomeBody] says of the failed photo [o] that it "is kept and
+/// retried later". Watch Camera Roll's scans are what retries it, so Photo
+/// Coverage, which works with it off too, asks before it says so.
+bool promisesRetry(PhotoOutcome o) =>
+    o.kind == PhotoOutcomeKind.failed &&
+    o.retryable &&
+    (couldNotBeHad(o.errorKind) ||
+        o.errorKind == AnalysisErrorKind.quotaPaused);
 
 /// Whether a leftover verdict [o] cut its meal: its change is unknown
 /// (built without it) or positive. A second photo of a meal already cut
@@ -493,7 +505,7 @@ int calendarDayDiff(DateTime from, DateTime to) =>
     calendarDaysBetween(from, to);
 
 /// "Today 9:30 PM" / "Tomorrow 7:00 AM" / "Yesterday 2:02 PM" /
-/// "09-28 2:02 PM", or "Today 21:30" ... on a 24-hour phone: English
+/// "Sep 28 2:02 PM", or "Today 21:30" ... on a 24-hour phone: English
 /// follows the phone's 12/24-hour setting ([use24h] overrides it), as
 /// Report Time beside it does (it was always 24-hour: 'Report Time 9:30
 /// PM' above 'Next summary Today 21:30'); Chinese is 24-hour either way.
@@ -513,9 +525,17 @@ String dayTimeLabel(AppLocalizations l, DateTime when,
   if (diff == 0) return l.timeToday(hhmm);
   if (diff == 1) return l.timeTomorrow(hhmm);
   if (diff == -1) return l.timeYesterday(hhmm);
-  return '${when.month.toString().padLeft(2, '0')}-'
-      '${when.day.toString().padLeft(2, '0')} $hhmm';
+  return '${_monthDay(l, when)} $hhmm';
 }
+
+/// 'Sep 28' / '9月28日', as DateFormat.MMMd writes them. Chinese is spelled
+/// out here, and English asks for 'en_US': the background scan's isolate
+/// loads no date symbols, where intl knows that one locale and throws for
+/// any other.
+String _monthDay(AppLocalizations l, DateTime d) =>
+    l.localeName.startsWith('zh')
+        ? '${d.month}月${d.day}日'
+        : DateFormat.MMMd('en_US').format(d);
 
 /// Why the automatic scan is paused and when it is next tried — the
 /// Settings footer line and the background run's notice. Null for a kind
@@ -528,6 +548,10 @@ String? autoScanPausedLine(AppLocalizations l,
         DateTime? now}) =>
     switch (kind) {
       'rejectedKey' => l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
+      // A saved key with a character no request can carry. Test This
+      // Provider is not offered: it cannot pass with such a key.
+      'unsendableKey' =>
+        l.autoScanPausedKeyUnsendable(dayTimeLabel(l, until, now: now)),
       'regionBlocked' => joinCjkSpaces(l.autoScanPausedRegion(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),

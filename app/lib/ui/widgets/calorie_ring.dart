@@ -456,8 +456,8 @@ class MacroTrio extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$label ${g.round()}g',
-              semanticsLabel: '$name ${g.round()} g',
+          Text('$label ${formatGrams(g)}g',
+              semanticsLabel: '$name ${formatGrams(g)} g',
               style: theme.textTheme.labelSmall
                   ?.copyWith(color: colors.secondaryLabel)),
           const SizedBox(height: AppSpace.s4),

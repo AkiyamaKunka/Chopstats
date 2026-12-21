@@ -26,7 +26,10 @@ import '../../core/prompts.dart';
 import '../../core/restaurant_assist_logic.dart'
     show dropAssistClaims, supersedeAssist;
 import '../../core/server_transport.dart'
-    show isServerKeyOtherHostMessage, isServerNeedsHttpsMessage;
+    show
+        isServerKeyOtherHostMessage,
+        isServerKeyUnsendableMessage,
+        isServerNeedsHttpsMessage;
 import '../../core/shared_generated.dart';
 import '../../l10n/app_localizations.dart';
 import '../../ui/coach_strings.dart' show localizationsFor;
@@ -198,8 +201,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// selected model needs credits this plan lacks — the CLI's own words);
   /// busy, "later" and a reply that came back unusable can retry. A saved
   /// server address that is not https:// (nothing is sent to it) or not a
-  /// web address, or an upload key saved for another address, is named
-  /// too, as the photo path names it.
+  /// web address, an upload key saved for another address, or a key with a
+  /// character no request can carry, is named too, as the photo path names
+  /// it.
   String _textFailure(String? error) {
     final reason = error == null ? null : serverReason(error);
     return switch (classifyAnalysisError(error)) {
@@ -209,7 +213,10 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
         '❌ ${_l.errServerKeyOtherHost}',
       AnalysisErrorKind.noServerKey when isBadServerAddress(error!) =>
         '❌ ${_l.errBadServerAddress}',
+      AnalysisErrorKind.noServerKey when isServerKeyUnsendableMessage(error) =>
+        '❌ ${_l.errServerKeyUnsendable}',
       AnalysisErrorKind.rejectedKey => '❌ ${_l.errRejectedKey}',
+      AnalysisErrorKind.unsendableKey => '❌ ${_l.errKeyUnsendable}',
       AnalysisErrorKind.badModel => '❌ ${badModelText(_l, error)}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
       AnalysisErrorKind.regionBlocked =>
@@ -708,10 +715,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     sanitized.remove('capture');
     sanitized.remove('leftover');
     dropAssistClaims(sanitized);
+    final date = isoDate(sentAt);
+    final time = formatClock(sentAt);
     await dao.saveMeal(Meal(
       id: 0, // assigned by the DAO
-      date: isoDate(sentAt),
-      time: formatClock(sentAt),
+      date: date,
+      time: time,
       // The insert moment, as before: a photoless meal's import identity
       // keys on it (meals_dao_impl.dart _importRowExists), so two meals
       // from one reply must not share it.
@@ -721,8 +730,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       fileId: '',
       analysis: sanitized,
     ));
+    // The day it went to, as a correction's reply names its row's: a past
+    // day in the request ("yesterday I had…") does not move the meal, and
+    // the user has to see that.
     return NlReply(
-        '${_l.nlAddedManualMeal}\n\n'
+        '${_l.nlAddedManualMeal}\n'
+        '📅 $date ${_clock(time)}\n\n'
         '${formatFoodResult(sanitized, _l)}',
         applied: true);
   }

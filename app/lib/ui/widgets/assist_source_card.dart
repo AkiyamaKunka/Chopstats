@@ -33,6 +33,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
+import '../app_formats.dart';
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
 import '../l10n.dart';
@@ -44,6 +45,7 @@ class AssistSourceCard extends StatelessWidget {
   const AssistSourceCard({
     super.key,
     required this.view,
+    this.now,
     this.busy = false,
     this.lookingUp = false,
     this.editFirst = false,
@@ -59,6 +61,10 @@ class AssistSourceCard extends StatelessWidget {
 
   /// The meal's assist block as shown (AssistView.of).
   final AssistView view;
+
+  /// The editor's clock: a date of another year is shown with its year
+  /// ([AppFormats.shortDate]). Null reads the device's.
+  final DateTime? now;
 
   /// An answer or a lookup is being written: every button waits.
   final bool busy;
@@ -183,7 +189,8 @@ class AssistSourceCard extends StatelessWidget {
             ),
             if (view.fetchedOn.isNotEmpty)
               Text(
-                context.l10n.assistContextSaved(view.fetchedOn),
+                context.l10n.assistContextSaved(
+                    AppFormats.shortDate(context, view.fetchedOn, now: now)),
                 key: const Key('assistContextSaved'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -372,11 +379,14 @@ class AssistSourceCard extends StatelessWidget {
               joinCjkSpaces(view.fetchedOn.isNotEmpty
                   ? l.assistViaSaved(
                       provider.isEmpty ? '—' : provider,
-                      view.fetchedOn,
+                      AppFormats.shortDate(context, view.fetchedOn, now: now),
                     )
                   : l.assistVia(
                       provider.isEmpty ? '—' : provider,
-                      view.decidedOn.isEmpty ? '—' : view.decidedOn,
+                      view.decidedOn.isEmpty
+                          ? '—'
+                          : AppFormats.shortDate(context, view.decidedOn,
+                              now: now),
                     )),
               key: const Key('assistVia'),
               style: muted,

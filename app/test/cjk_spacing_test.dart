@@ -70,11 +70,17 @@ void main() {
         'beside a server plan, spaced beside a Latin name', () {
       final zh = AppLocalizationsZh();
       final plan = zh.planShortDoubao; // 你服务器上的豆包
-      // The card's dates are ISO (assist_view.dart _isoDateRe).
-      expect(joinCjkSpaces(zh.assistVia(plan, '2026-12-13')),
-          '通过你服务器上的豆包 · 2026-12-13');
-      expect(joinCjkSpaces(zh.assistViaSaved(zh.planShortClaude, '2026-12-13')),
-          '通过你服务器上的 Claude · 2026-12-13 保存的结果');
+      // The card's date is AppFormats.shortDate's: it ends in 日.
+      expect(joinCjkSpaces(zh.assistVia(plan, '12月13日')),
+          '通过你服务器上的豆包 · 12月13日');
+      expect(joinCjkSpaces(zh.assistViaSaved(zh.planShortClaude, '12月13日')),
+          '通过你服务器上的 Claude · 12月13日保存的结果');
+      // These two are drawn as they are, so their template has no space
+      // after the date (usualCardFrom holds a food name the user typed).
+      expect(zh.assistContextSaved('12月13日'), '12月13日保存的结果。');
+      expect(zh.assistFoundSaved('12月13日'), startsWith('找到了 12月13日保存的结果。'));
+      expect(zh.usualCardFrom('红烧 牛肉', '12月13日'),
+          '来自你 12月13日记录的「红烧 牛肉」。');
       expect(joinCjkSpaces(zh.mealNoteAsking(plan)), '正在询问你服务器上的豆包…');
       expect(joinCjkSpaces(zh.mealNoteFooter(plan)), contains('会发送给你服务器上的豆包。'));
       expect(joinCjkSpaces(zh.nlMissingKey('豆包')), startsWith('❌ 还没有豆包的 API Key'));
@@ -86,8 +92,8 @@ void main() {
       expect(watcher, contains('（例如 Gemini）'));
 
       const latin = 'Google Gemini';
-      expect(joinCjkSpaces(zh.assistVia(latin, '2026-12-13')),
-          '通过 Google Gemini · 2026-12-13');
+      expect(joinCjkSpaces(zh.assistVia(latin, '12月13日')),
+          '通过 Google Gemini · 12月13日');
       expect(joinCjkSpaces(zh.mealNoteAsking(latin)), '正在询问 Google Gemini…');
       expect(joinCjkSpaces(zh.mealNoteFooter(latin)), contains('会发送给 Google Gemini。'));
       expect(joinCjkSpaces(zh.nlMissingKey('Qwen')), startsWith('❌ 还没有 Qwen 的 API Key'));
