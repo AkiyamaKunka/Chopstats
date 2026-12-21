@@ -371,10 +371,10 @@ class UiServices {
   /// here so they share the global FIFO with the watcher and share sheet.
   final Future<PhotoOutcome> Function(IntakePhoto photo)? processPhoto;
 
-  /// The pipeline's own snackbar sink (di.dart words the outcome in the
-  /// app language): for a verdict whose screen is gone — the add flow
-  /// closed mid-analysis — so it is still said once (pickedOutcomeToSay).
-  /// Null in tests that never back out.
+  /// Says a verdict on the app's snackbar, in the app language, with View
+  /// for a meal (di.dart outcomeAnnouncer): for a photo whose screen is
+  /// gone — the add flow closed mid-analysis — so it is still said once
+  /// (pickedOutcomeToSay). Null in tests that never back out.
   final void Function(PhotoOutcome outcome)? announceOutcome;
 
   /// Holds a shared photo until the user allows AI sharing for the current
@@ -506,9 +506,10 @@ class UiServices {
   /// most tests.
   final Future<SaveFileStatus?> Function()? lateSaveResult;
 
-  /// "Show me that meal", from a tap on a Logged meals card (both phones),
-  /// from the result sheet of a picked photo as it closes and, on Android,
-  /// from the View on a shared photo's snackbar. The shell attaches and
+  /// "Show me that meal", from a tap on a Logged meals card, from the
+  /// result sheet of a picked photo as it closes, from the View on the
+  /// snackbar of one whose screen was closed (all on both phones) and, on
+  /// Android, from the View on a shared photo's. The shell attaches and
   /// goes to the meal, only over itself (meal_reveal.dart). Null in most
   /// tests.
   final MealReveals? mealReveals;

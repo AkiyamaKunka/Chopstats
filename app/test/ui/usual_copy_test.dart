@@ -289,9 +289,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// not be read, said as a note not sent rather than a failed save
 /// (mealNoteReloadFailed); and the h8-pause lane's 1 (2026-12-13): the
 /// scan's pause for a model the own server's plan refuses for good, as it
-/// needs usage credits (autoScanPausedModel); and the sheet that shows the
-/// meal a picked photo was logged as: its main button (resultDone).
-const _keyCount = 1090;
+/// needs usage credits (autoScanPausedModel); and a photo picked in the app:
+/// the main button of the sheet that shows its meal (resultDone) and the
+/// line that says the user can go back meanwhile (analyzingLeaveNote).
+const _keyCount = 1091;
 
 Directory _appRoot() {
   var dir = Directory.current;

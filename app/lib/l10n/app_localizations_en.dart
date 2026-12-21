@@ -842,6 +842,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get analyzing => 'Analyzing…';
 
   @override
+  String get analyzingLeaveNote =>
+      'You can go back. The result is shown when it is ready.';
+
+  @override
   String get reportTitle => 'Daily intake';
 
   @override

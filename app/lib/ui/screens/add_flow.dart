@@ -32,6 +32,7 @@ import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
 import '../widgets/meal_result_sheet.dart';
+import '../widgets/picked_photo_view.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/states.dart';
 import 'fix_meal_screen.dart';
@@ -196,6 +197,10 @@ class AddPhotoScreen extends StatefulWidget {
 class _AddPhotoScreenState extends State<AddPhotoScreen> {
   late Future<List<RecentAsset>> _assets;
   bool _analyzing = false;
+
+  /// The photo on the overlay while [_analyzing]: the library's, by its id,
+  /// or the bytes of one with no id (Android's system picker).
+  ({String assetId, Uint8List? bytes}) _shown = (assetId: '', bytes: null);
   bool _permissionDenied = false;
   // iOS "limited" / Android "selected photos": the grid holds only the
   // photos picked in that one system dialog, so a meal shot later never
@@ -352,15 +357,24 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     final allowed = await ensureAiConsent(context, widget.services.settings);
     _askingConsent = false;
     if (!allowed || !mounted || _analyzing) return;
-    setState(() => _analyzing = true);
-    // ORIGINAL bytes for THIS photo only — md5 identity (§6.2) needs the
-    // original, but only the chosen one.
-    final deliberate = await widget.services.picker.loadOriginal(asset);
-    if (!mounted) return;
+    setState(() {
+      _analyzing = true;
+      _shown = (assetId: asset.id, bytes: null);
+    });
+    // The overlay says that the user can go back, and an original still in
+    // iCloud takes seconds to arrive: the photo goes on when this screen is
+    // closed, so what the message below needs is taken now.
+    final messenger = ScaffoldMessenger.of(context);
+    final unreadable = context.l10n.addPhotoUnreadable;
+    IntakePhoto? deliberate;
+    try {
+      // ORIGINAL bytes for THIS photo only — md5 identity (§6.2) needs the
+      // original, but only the chosen one.
+      deliberate = await widget.services.picker.loadOriginal(asset);
+    } catch (_) {} // unreadable, and the overlay must not stay up
     if (deliberate == null) {
-      setState(() => _analyzing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.addPhotoUnreadable)));
+      if (mounted) setState(() => _analyzing = false);
+      messenger.showSnackBar(SnackBar(content: Text(unreadable)));
       return;
     }
     await _analyze(deliberate);
@@ -489,7 +503,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   }
 
   Future<void> _analyze(IntakePhoto picked) async {
-    if (!_analyzing) setState(() => _analyzing = true);
+    // Up already for a grid photo, whose screen may be gone by now ([_pick]).
+    if (!_analyzing) {
+      setState(() {
+        _analyzing = true;
+        _shown = (
+          assetId: picked.assetId,
+          bytes: picked.assetId.isEmpty ? picked.bytes : null
+        );
+      });
+    }
     // This screen answers for the photo, so the pipeline's snackbar does
     // not repeat it behind the answer. A Retry hands in the same object.
     final deliberate = picked.withCallerAnnouncing();
@@ -964,6 +987,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
               label: context.l10n.analyzing,
               labelKey: const Key('photoAnalyzingText'),
               spinnerKey: const Key('photoAnalyzing'),
+              picture: PickedPhotoView(
+                assetId: _shown.assetId,
+                bytes: _shown.bytes,
+                library: widget.services.photoLibrary,
+                small: _shown.assetId.isEmpty
+                    ? null
+                    : _thumbFor(_shown.assetId),
+                height: 200,
+              ),
+              note: context.l10n.analyzingLeaveNote,
             ),
         ],
       ),

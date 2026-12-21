@@ -354,6 +354,41 @@ void main() {
       ]);
     });
 
+    test('a photo picked in the app and left (revealForMeal): View for a '
+        'meal logged or cut, no View without one', () {
+      final plain = <String>[];
+      final views = <(String, void Function())>[];
+      final reveals = MealReveals();
+      final announce = outcomeAnnouncer(
+          l10n: AppLocalizationsEn.new,
+          notify: plain.add,
+          reveals: reveals,
+          revealFor: revealForMeal,
+          notifyView: (m, _, onAction, _, _) => views.add((m, onAction)));
+      announce(_notShared(_saved));
+      expect(plain, isEmpty);
+      expect(views.single.$1, 'Meal logged: Ramen — ~600 kcal');
+      views.single.$2();
+      expect(reveals.take(), const MealReveal(42));
+
+      views.clear();
+      announce(const PhotoOutcome(PhotoOutcomeKind.leftoverApplied, 'Cut.',
+          mealId: 41));
+      views.single.$2();
+      expect(reveals.take(), const MealReveal(41));
+
+      views.clear();
+      for (final o in const [
+        PhotoOutcome(PhotoOutcomeKind.skipped, 'No food'),
+        PhotoOutcome(PhotoOutcomeKind.failed, 'Offline', retryable: true),
+        PhotoOutcome(PhotoOutcomeKind.saved, 'No meal id'),
+      ]) {
+        announce(o);
+      }
+      expect(views, isEmpty);
+      expect(plain, hasLength(3));
+    });
+
     test('iPhone (no reveals): no View, a shared save included', () {
       final plain = <String>[];
       var views = 0;

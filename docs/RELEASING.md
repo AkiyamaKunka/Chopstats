@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1090 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1091 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -438,8 +438,9 @@ When merging #22 after this PR:
   exception's text), the h4 flows-2 lane's 1 (`mealNoteReloadFailed`:
   Correct with AI on a meal changed meanwhile whose newer copy could
   not be read, said as a note not sent rather than a failed save),
-  `resultDone` 1 (the main button of the sheet that shows the meal a
-  picked photo was logged as),
+  the picked photo's 2 (`resultDone`, the main button of the sheet that
+  shows the meal it was logged as, and `analyzingLeaveNote`, that the user
+  can go back while it is analyzed),
   none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
