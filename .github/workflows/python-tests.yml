@@ -65,10 +65,6 @@ jobs:
       working-directory: app
       run: flutter pub get
 
-    - name: Lockfile change (temporary)
-      working-directory: app
-      run: git diff -- pubspec.lock
-
     - name: Analyze
       working-directory: app
       run: flutter analyze
