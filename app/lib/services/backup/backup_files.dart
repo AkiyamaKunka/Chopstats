@@ -18,6 +18,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:crypto/crypto.dart';
 
@@ -31,6 +32,11 @@ import 'jpeg_strip.dart';
 /// bytes, whichever comes first, the encode lets the event loop run.
 const int _kTurnRows = 200;
 const int _kTurnBytes = 128 * 1024;
+
+/// What is written goes to the file and into the hash in pieces of about
+/// this many bytes. An IOSink makes a disk write of its own of each piece
+/// it is given, and the writers write a row or a comma at a time.
+const int _kPieceBytes = 64 * 1024;
 
 /// The app's version, written into every backup header. MUST equal the
 /// x.y.z of `version:` in pubspec.yaml (backup_files_test.dart pins it).
@@ -292,6 +298,11 @@ class _HashingFile {
   final IOSink _sink;
   final _DigestSink _digest = _DigestSink();
   late final ByteConversionSink _hash;
+
+  /// Written, and not yet handed to the file and the hash.
+  final BytesBuilder _piece = BytesBuilder(copy: false);
+
+  /// Everything written, [_piece] included.
   int _bytes = 0;
   (Object, StackTrace)? _failure;
   int _turnRows = 0;
@@ -300,9 +311,19 @@ class _HashingFile {
   void write(String s) {
     _throwFailure();
     final b = utf8.encode(s);
+    _piece.add(b);
+    _bytes += b.length;
+    // The first write goes out at once: until something is added to it, an
+    // IOSink reports a file that cannot be opened to no one (an uncaught
+    // error).
+    if (_bytes == b.length || _piece.length >= _kPieceBytes) _handOver();
+  }
+
+  void _handOver() {
+    if (_piece.isEmpty) return;
+    final b = _piece.takeBytes();
     _sink.add(b);
     _hash.add(b);
-    _bytes += b.length;
   }
 
   /// Counts a row written: true once this turn's share of rows or bytes
@@ -310,9 +331,10 @@ class _HashingFile {
   bool countRow() =>
       ++_turnRows >= _kTurnRows || _bytes - _turnStart >= _kTurnBytes;
 
-  /// Lets the event loop run (a frame is drawn, the sink writes) and
-  /// starts the next turn's share.
+  /// Lets the event loop run (a frame is drawn, the sink writes what this
+  /// turn wrote) and starts the next turn's share.
   Future<void> yieldTurn() {
+    _handOver();
     _turnRows = 0;
     _turnStart = _bytes;
     return Future<void>.delayed(Duration.zero);
@@ -326,6 +348,7 @@ class _HashingFile {
   Future<WrittenBackupFile> finish(BackupHeader header) async {
     // Before the flush: once the sink failed, a flush() never completes.
     _throwFailure();
+    _handOver();
     await _sink.flush();
     await _sink.close();
     _hash.close();

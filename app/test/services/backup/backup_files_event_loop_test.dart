@@ -282,14 +282,16 @@ final Map<int, int> _bytesInTurn = {};
 
 /// A disk with room to spare: the sink keeps what is added and notes how
 /// many bytes are added (encoded, hashed and handed to the file) in each
-/// ticker turn.
+/// ticker turn, and the size of each piece.
 class _CountingSink implements IOSink {
   final BytesBuilder kept = BytesBuilder(copy: true);
+  final List<int> pieces = [];
   final Completer<void> _done = Completer<void>();
 
   @override
   void add(List<int> data) {
     _bytesInTurn[_turn] = (_bytesInTurn[_turn] ?? 0) + data.length;
+    pieces.add(data.length);
     kept.add(data);
   }
 
@@ -467,6 +469,58 @@ void main() {
     expect(most, lessThanOrEqualTo(32),
         reason: '$most rows of about 8 KB were encoded in one turn of the UI '
             'isolate');
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('a file is handed over in pieces of about 64 KB, not a row at a time',
+      () async {
+    // A real IOSink makes a disk write of its own of each piece it is
+    // given, however small, and the hash takes each on its own: with a
+    // piece per row and per comma that was most of the time it took to
+    // write a long history.
+    const meals = 2000;
+    const rows = meals + meals ~/ 4 + meals ~/ 20;
+    final writer = BackupFileWriter(
+        dao: _Dao(_history(meals)),
+        platform: 'ios',
+        clock: () => DateTime.utc(2026, 12, 13, 9));
+    for (final (name, write) in <(
+      String,
+      Future<WrittenBackupFile> Function(String)
+    )>[
+      (
+        'the records file',
+        (path) =>
+            writer.writeRecords(path, installId: _me, seq: 1, months: const {})
+      ),
+      ('Settings › Export', (path) => writer.writeFull(path, installId: _me)),
+    ]) {
+      final sink = _CountingSink();
+      _bytesInTurn.clear();
+      late WrittenBackupFile f;
+      await IOOverrides.runZoned(
+          () => _rowsPerTurn(
+              () async => f = await write('${tmp.path}/out.json')),
+          createFile: (path) => _CountingFile(path, sink));
+      expect(sink.pieces.length, lessThan(rows ~/ 20),
+          reason: '$name: $rows rows went out in ${sink.pieces.length} '
+              'pieces');
+      // A piece ends with the row that fills it (about 1 KB here).
+      expect(sink.pieces, everyElement(lessThan(70 * 1024)), reason: name);
+      // Nothing is held back while the event loop runs: a turn's rows
+      // (over 100 bytes each) are with the file when the turn ends, so a
+      // disk that is full is noticed at the next one.
+      _rowsInTurn.forEach((turn, n) => expect(
+          _bytesInTurn[turn] ?? 0, greaterThan(n * 100),
+          reason: '$name: turn $turn encoded $n rows'));
+      // The same bytes: the whole log, and the size and hash of the file.
+      final written = sink.kept.takeBytes();
+      expect(f.bytes, written.length, reason: name);
+      expect(f.sha256, sha256.convert(written).toString(), reason: name);
+      final tables = parseExportEnvelope(utf8.decode(written)).tables;
+      expect(tables['meals'], hasLength(meals), reason: name);
+      expect(tables['photo_ingestions'], hasLength(meals ~/ 4), reason: name);
+      expect(tables['body_weight'], hasLength(meals ~/ 20), reason: name);
+    }
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   group('a file that cannot be written ends in an error, not a hang', () {
