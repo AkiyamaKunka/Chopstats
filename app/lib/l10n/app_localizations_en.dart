@@ -842,6 +842,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get analyzing => 'Analyzing…';
 
   @override
+  String get analyzingLeaveNote =>
+      'You can go back. The result is shown when it is ready.';
+
+  @override
   String get reportTitle => 'Daily intake';
 
   @override
@@ -1632,6 +1636,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get outcomeSaved => 'Meal logged';
 
   @override
+  String get resultDone => 'Done';
+
+  @override
   String get outcomeSkipped => 'No food detected';
 
   @override
@@ -1716,6 +1723,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String outcomeSavedMsg(String summary) {
     return 'Meal logged: $summary';
+  }
+
+  @override
+  String outcomeSavedOnDayMsg(String day, String summary) {
+    return 'Meal logged for $day: $summary';
   }
 
   @override

@@ -31,6 +31,8 @@ import 'package:calorie_tracker/services/photo/scan_status.dart'
 import 'package:calorie_tracker/services/usual/usual_foods.dart'
     show UsualChoices, UsualFoods;
 import 'package:calorie_tracker/ui/meal_in_use.dart';
+import 'package:calorie_tracker/ui/meal_reveal.dart' show MealReveals;
+import 'package:calorie_tracker/ui/meal_thumbs.dart' show MealThumbResolver;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart';
 import 'package:calorie_tracker/ui/services.dart';
@@ -616,6 +618,8 @@ UiServices makeServices({
   Future<SaveFileStatus?> Function()? lateSaveResult,
   PhotoScanStatus? photoScanStatus,
   Future<void> Function()? retryPhotoScan,
+  MealReveals? mealReveals,
+  MealThumbResolver? thumbs,
 }) {
   final s = settings ?? FakeSettings();
   return UiServices(
@@ -640,6 +644,8 @@ UiServices makeServices({
     lateSaveResult: lateSaveResult,
     photoScanStatus: photoScanStatus,
     retryPhotoScan: retryPhotoScan,
+    mealReveals: mealReveals,
+    thumbs: thumbs,
   );
 }
 

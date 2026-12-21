@@ -28,6 +28,7 @@ import 'package:calorie_tracker/services/photo/glasses.dart' show shutterKey;
 import 'package:calorie_tracker/services/photo/glasses_check.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart' show ScanVerdict;
 import 'package:calorie_tracker/ui/background_glue.dart' show autoScanLatchFor;
+import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 
@@ -2490,6 +2491,166 @@ void main() {
       expect(notes, hasLength(2));
     });
   });
+
+  // The add flow shows the verdict of the photo it handed in (the result
+  // sheet, or a dialog), so the snackbar behind it said the same thing a
+  // second time. Such a photo carries callerAnnounces; every other path
+  // (shares, the automatic scan, Photo Coverage, a separate meal) keeps
+  // its one snackbar from here.
+  group('a photo whose caller shows the verdict itself (callerAnnounces)',
+      () {
+    final now = DateTime.now();
+    final late = DateTime(now.year, now.month, now.day, 23, 59);
+
+    Meal earlierMeal() => Meal(
+          id: 1,
+          date: isoDate(now),
+          time: '01:34 PM',
+          timestamp: '${isoDate(now)}T13:34:00.000',
+          source: 'app_watch',
+          imageHash: 'earlier',
+          analysis: const {
+            'is_food': true,
+            'meal_description': 'Cafeteria tray',
+            'total_calories': 965,
+            'food_items': [
+              {'name': 'Rice (~200 g)', 'estimated_calories': 300},
+              {'name': 'Pork (~150 g)', 'estimated_calories': 665},
+            ],
+          },
+        );
+
+    const leftoverReply = {
+      'is_food': true,
+      'leftover_of': 0,
+      'confidence': 0.9,
+      'leftover_fraction': 0.4,
+      'items': [
+        {'name': 'Rice (~200 g)', 'left_fraction': 1.0},
+        {'name': 'Pork (~150 g)', 'left_fraction': 0.0},
+      ],
+    };
+
+    AnalysisOutcome food(Map<String, dynamic> analysis) => AnalysisOutcome(
+        analysis: analysis, isFood: true, wall: Duration.zero);
+
+    // Every verdict process() says itself: where it comes from, the store
+    // and the reply that lead there, its kind, and whether it changed the
+    // meals.
+    final verdicts = <
+        (
+          String,
+          FakeDao Function(),
+          AnalysisOutcome,
+          PhotoOutcomeKind,
+          bool
+        )>[
+      (
+        'a save',
+        FakeDao.new,
+        food(_foodAnalysis()),
+        PhotoOutcomeKind.saved,
+        true
+      ),
+      (
+        'a leftover deduction',
+        () => FakeDao()..seed(earlierMeal()),
+        food(leftoverReply),
+        PhotoOutcomeKind.leftoverApplied,
+        true
+      ),
+      (
+        'a permanent failure',
+        FakeDao.new,
+        const AnalysisOutcome(
+            error: 'The model returned no JSON.', wall: Duration.zero),
+        PhotoOutcomeKind.failed,
+        false
+      ),
+      (
+        'a leftover reply nothing can be deducted from',
+        FakeDao.new,
+        food(leftoverReply),
+        PhotoOutcomeKind.failed,
+        false
+      ),
+      (
+        'a meal that cannot be written',
+        _ThrowingSaveDao.new,
+        food(_foodAnalysis()),
+        PhotoOutcomeKind.failed,
+        false
+      ),
+      (
+        'a reservation lost twice to a failed row',
+        _BurnedElsewhereDao.new,
+        const AnalysisOutcome(
+            error: 'The model returned no JSON.', wall: Duration.zero),
+        PhotoOutcomeKind.failed,
+        false
+      ),
+    ];
+
+    for (final (what, dao, reply, kind, changesMeals) in verdicts) {
+      for (final callerAnnounces in [true, false]) {
+        test(
+            '$what: ${callerAnnounces ? 'nothing is said here' : 'said once '
+                'when the photo is not flagged'}', () async {
+          final said = <PhotoOutcome>[];
+          var refreshed = 0;
+          final pipeline = PhotoPipeline(
+              dao: dao(),
+              analyzer: FakeAnalyzer()..nextPhotoOutcome = reply,
+              notify: said.add,
+              onMealSaved: () => refreshed++);
+          final photo = IntakePhoto(
+              Uint8List.fromList([1, 2, 3]), 'asset1', 'IMG_1.jpg',
+              capturedAt: late, deliberate: true);
+          final out = await pipeline.process(
+              callerAnnounces ? photo.withCallerAnnouncing() : photo);
+          expect(out.kind, kind);
+          expect(out.retryable, isFalse);
+          expect(said, callerAnnounces ? isEmpty : hasLength(1));
+          expect(refreshed, changesMeals ? 1 : 0,
+              reason: 'the lists reload either way');
+        });
+      }
+    }
+
+    test('the copy keeps everything else, and a flagged photo is its own '
+        'copy', () {
+      const capture = CaptureMeta(device: CaptureDevice.metaGlasses);
+      final quota = GlassesQuota();
+      void settled() {}
+      final photo = IntakePhoto(
+          Uint8List.fromList([1, 2, 3]), 'asset1', 'IMG_1.jpg',
+          capturedAt: late,
+          deliberate: true,
+          capture: capture,
+          glassesQuota: quota,
+          shareDelivery: 7,
+          onSettled: settled,
+          screenshot: true,
+          separateMeal: true);
+      expect(photo.callerAnnounces, isFalse);
+      final flagged = photo.withCallerAnnouncing();
+      expect(flagged.callerAnnounces, isTrue);
+      expect(flagged.bytes, same(photo.bytes),
+          reason: 'one original in memory, not two');
+      expect(flagged.assetId, 'asset1');
+      expect(flagged.fileName, 'IMG_1.jpg');
+      expect(flagged.capturedAt, late);
+      expect(flagged.deliberate, isTrue);
+      expect(flagged.capture, same(capture));
+      expect(flagged.glassesQuota, same(quota));
+      expect(flagged.shareDelivery, 7);
+      expect(flagged.onSettled, same(photo.onSettled));
+      expect(flagged.screenshot, isTrue);
+      expect(flagged.separateMeal, isTrue);
+      expect(flagged.withCallerAnnouncing(), same(flagged),
+          reason: 'a Retry hands in the same photo');
+    });
+  });
 }
 
 /// Polls until [done] holds: bound-stream photos resolve on the pipeline's
@@ -2533,6 +2694,21 @@ class _ThrowingSaveDao extends FakeDao {
   Future<int> saveMeal(Meal meal,
       {IngestionStatus? markStatus, String? ownerStamp}) async {
     throw StateError('disk full');
+  }
+}
+
+/// Another run takes the row and burns it to 'failed' each time this run
+/// marks the photo, so a deliberate photo loses it twice.
+class _BurnedElsewhereDao extends FakeDao {
+  @override
+  Future<void> markPhotoHash(String imageHash, IngestionStatus status,
+      {int? mealId, String? ownerStamp}) {
+    if (ownerStamp != null) {
+      ledger[imageHash] = IngestionStatus.failed;
+      stamps.remove(imageHash);
+    }
+    return super.markPhotoHash(imageHash, status,
+        mealId: mealId, ownerStamp: ownerStamp);
   }
 }
 

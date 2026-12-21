@@ -19,6 +19,7 @@ import 'package:calorie_tracker/services/server_http_client.dart'
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart' show initializeDateFormatting;
 
 void main() {
   final en = AppLocalizationsEn();
@@ -101,6 +102,75 @@ void main() {
         errorKind: AnalysisErrorKind.noServerKey, detail: 'x');
     expect(outcomeBody(zh, o), contains('服务器'));
     expect(outcomeBody(en, o), contains('server'));
+  });
+
+  // A photo's meal goes to the day the photo was taken: last night's
+  // dinner, logged this morning, is not on Today, and "Meal logged" alone
+  // sent the user looking for it there.
+  group('a meal logged for another day', () {
+    final now = DateTime(2026, 12, 21, 8, 30);
+    PhotoOutcome logged(String? date,
+            {bool shared = false, bool named = true}) =>
+        PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: Ramen — ~600 kcal',
+            detail: 'Ramen — ~600 kcal',
+            mealName: named ? 'Ramen' : null,
+            kcal: named ? '600' : null,
+            mealId: 4,
+            mealDate: date,
+            shared: shared);
+    String said(AppLocalizations l, PhotoOutcome o) =>
+        outcomeSnackbar(l, o, now: now);
+
+    // First here: the day names are loaded with the app's first frame, for
+    // the rest of the process.
+    test('before the app has drawn a frame no day names are loaded: the line '
+        'is said without the day', () async {
+      expect(said(zh, logged('2026-12-20')), '已记录：Ramen —— 约 600 千卡');
+      expect(said(en, logged('2026-12-20')), 'Meal logged: Ramen — ~600 kcal');
+      await initializeDateFormatting('zh');
+      expect(said(zh, logged('2026-12-20')),
+          '已记到12月20日 星期日：Ramen —— 约 600 千卡');
+    });
+
+    test('names the day, as History writes it', () async {
+      await initializeDateFormatting('zh');
+      expect(said(en, logged('2026-12-20')),
+          'Meal logged for Sunday, Dec 20: Ramen — ~600 kcal');
+      expect(said(en, logged('2026-11-25', shared: true)),
+          'Meal logged for Wednesday, Nov 25: Ramen — ~600 kcal');
+      expect(said(zh, logged('2026-11-25')),
+          '已记到11月25日 星期三：Ramen —— 约 600 千卡');
+      // A reply with only the ready-made summary.
+      expect(said(en, logged('2026-12-20', named: false)),
+          'Meal logged for Sunday, Dec 20: Ramen — ~600 kcal');
+    });
+
+    test('one of today, or of a day nobody gave: the line it was', () {
+      for (final date in ['2026-12-21', null]) {
+        expect(said(en, logged(date)), 'Meal logged: Ramen — ~600 kcal');
+        expect(said(zh, logged(date)), '已记录：Ramen —— 约 600 千卡');
+      }
+      // Today is the phone's day, whatever the hour.
+      expect(
+          outcomeSnackbar(en, logged('2026-12-21'),
+              now: DateTime(2026, 12, 21, 23, 59)),
+          'Meal logged: Ramen — ~600 kcal');
+      expect(
+          outcomeSnackbar(en, logged('2026-12-21'),
+              now: DateTime(2026, 12, 22, 0, 1)),
+          'Meal logged for Monday, Dec 21: Ramen — ~600 kcal');
+    });
+
+    test('other verdicts, and the words of the notification card, name no '
+        'day', () async {
+      await initializeDateFormatting('zh');
+      expect(outcomeBody(en, logged('2026-12-20')),
+          'Meal logged: Ramen — ~600 kcal');
+      const cut = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+          'Leftovers deducted: Ramen — −180 kcal, now ~420 kcal',
+          detail: 'Ramen — −180 kcal, now ~420 kcal', mealDate: '2026-12-20');
+      expect(said(en, cut), cut.message);
+    });
   });
 
   group('outcomeSnackbar (the pipeline notify in di.dart)', () {
@@ -522,6 +592,20 @@ void main() {
           unannouncedOutcome(const PhotoOutcome(PhotoOutcomeKind.saved, 's'),
               shared: true),
           isNull);
+    });
+
+    // The add flow hands its photo in with callerAnnounces, so process()
+    // says none of its verdicts: once the screen is gone, each kind is the
+    // add flow's to say, the three the filter above drops included.
+    test('the add flow, once closed, says every kind of verdict', () {
+      for (final kind in PhotoOutcomeKind.values) {
+        final o = PhotoOutcome(kind, 'x');
+        expect(pickedOutcomeToSay(o), same(o), reason: kind.name);
+      }
+      final flagged = pickedOutcomeToSay(
+          const PhotoOutcome(PhotoOutcomeKind.failed, 'x', retryable: true));
+      expect((flagged.picked, flagged.shared), (true, false),
+          reason: 'released: it asks for a re-pick');
     });
   });
 

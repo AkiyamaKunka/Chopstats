@@ -645,6 +645,10 @@
   "addNoPhotos": "No recent photos found.",
   "addPhotosLimited": "Only the photos you allowed are shown — photos you take later won't appear here. Allow access to all photos in system settings.",
   "analyzing": "Analyzing…",
+  "analyzingLeaveNote": "You can go back. The result is shown when it is ready.",
+  "@analyzingLeaveNote": {
+    "description": "Log › From recent photos: under 'Analyzing…', on the card that covers the screen while a picked photo is analyzed (5 to 30 s), below the photo itself. Going back to the app's other screens does not stop it: the result then comes as a message at the bottom of the screen the user is on. It promises nothing about leaving the app."
+  },
   "reportTitle": "Daily intake",
   "reportMeals": "{count, plural, =1{1 meal} other{{count} meals}}",
   "@reportMeals": {
@@ -1293,6 +1297,10 @@
   "photoPermissionDenied": "Chopstats isn't allowed to see your photos.",
   "openSystemSettings": "Open system settings",
   "outcomeSaved": "Meal logged",
+  "resultDone": "Done",
+  "@resultDone": {
+    "description": "The main button of the sheet that shows the meal a picked photo was logged as (its photo, name, numbers and foods). The meal is saved already: Done closes the sheet and goes to the meal's card on Today."
+  },
   "outcomeSkipped": "No food detected",
   "outcomeDuplicate": "Duplicate photo",
   "outcomeAlreadyTracked": "Already logged",
@@ -1337,6 +1345,18 @@
   "outcomeSavedMsg": "Meal logged: {summary}",
   "@outcomeSavedMsg": {
     "placeholders": {
+      "summary": {
+        "type": "String"
+      }
+    }
+  },
+  "outcomeSavedOnDayMsg": "Meal logged for {day}: {summary}",
+  "@outcomeSavedOnDayMsg": {
+    "description": "Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary).",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
       "summary": {
         "type": "String"
       }
@@ -3826,7 +3846,7 @@
   },
   "addOldPhotoLoggedToday": "This photo was taken on {taken}, more than {days} days ago, so its meal was logged for today. To log it on its own day, open the meal and change its date.",
   "@addOldPhotoLoggedToday": {
-    "description": "Log › From recent photos: added under the Meal logged dialog when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.",
+    "description": "Log › From recent photos: a line under the meal's numbers on the sheet that shows the meal just logged, when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.",
     "placeholders": {
       "taken": {
         "type": "String"
@@ -4072,7 +4092,7 @@
   },
   "mealViewAction": "View",
   "@mealViewAction": {
-    "description": "Android: the action on the snackbar that says a shared photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg). Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops."
+    "description": "The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops."
   },
   "shareSkippedPhotoType": "{count, plural, =1{One shared file was skipped} other{{count} shared files were skipped}}: Chopstats can't read {type} photos yet.",
   "@shareSkippedPhotoType": {
