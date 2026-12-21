@@ -751,8 +751,13 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    double labelHeight(WidgetTester tester, Finder button) => tester
+        .getSize(find.descendant(of: button, matching: find.byType(RichText)))
+        .height;
+
     for (final locale in const [Locale('en'), Locale('zh')]) {
-      for (final scale in [1.0, 1.35, 53 / 17]) {
+      // 1.5: the largest at which the two still stand side by side.
+      for (final scale in [1.0, 1.35, 1.5, 53 / 17]) {
         testWidgets('320 x 568, ${locale.languageCode}, '
             '${scale.toStringAsFixed(2)}x', (tester) async {
           const size = Size(320, 568);
@@ -773,7 +778,16 @@ void main() {
             expect(edit.bottom, lessThan(done.top),
                 reason: 'one over the other: half a line is too narrow');
           } else {
-            expect(edit.top, done.top, reason: 'side by side');
+            expect(edit.right, lessThan(done.left), reason: 'side by side');
+            // As tall as each other, also where Edit meal takes two lines
+            // beside a one-line Done: in Chinese at 1.5x, and at any size
+            // in a wider font than the iPhone's.
+            expect(edit.top, done.top);
+            expect(edit.bottom, done.bottom);
+            if (haveIphoneFonts && scale < 1.5) {
+              expect(labelHeight(tester, _edit), labelHeight(tester, _done),
+                  reason: 'one line each');
+            }
           }
 
           // All of it can be reached above them, the last food too.
@@ -819,7 +833,9 @@ void main() {
         'as one stop, then the two buttons', (tester) async {
       final handle = tester.ensureSemantics();
       final w = _World();
-      await _pick(tester, w);
+      // Tall enough for all of it in any font: a food scrolled out of view
+      // is not among the stops.
+      await _pick(tester, w, size: const Size(390, 1600));
       expect(_spokenFrom(tester, 'Meal logged', to: 'Done'), [
         'Meal logged',
         'Today 12:42 PM',

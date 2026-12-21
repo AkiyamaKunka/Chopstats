@@ -464,12 +464,18 @@ class _SheetButtons extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [edit, const SizedBox(height: AppSpace.s8), done],
             )
-          : Row(
-              children: [
-                Expanded(child: edit),
-                const SizedBox(width: AppSpace.s12),
-                Expanded(child: done),
-              ],
+          // As tall as each other: where Edit meal takes two lines (编辑这一餐
+          // at 1.5x on the smallest phone, a wide system font), Done beside
+          // it would stand shorter.
+          : IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: edit),
+                  const SizedBox(width: AppSpace.s12),
+                  Expanded(child: done),
+                ],
+              ),
             ),
     );
   }
