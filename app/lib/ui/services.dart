@@ -507,11 +507,11 @@ class UiServices {
   final Future<SaveFileStatus?> Function()? lateSaveResult;
 
   /// "Show me that meal", from a tap on a Logged meals card, from the
-  /// result sheet of a picked photo as it closes, from the View on the
-  /// snackbar of one whose screen was closed (all on both phones) and, on
-  /// Android, from the View on a shared photo's. The shell attaches and
-  /// goes to the meal, only over itself (meal_reveal.dart). Null in most
-  /// tests.
+  /// answer to a picked photo as it closes (the result sheet, or the
+  /// dialog on its leftovers), from the View on the snackbar of one whose
+  /// screen was closed (all on both phones) and, on Android, from the View
+  /// on a shared photo's. The shell attaches and goes to the meal, only
+  /// over itself (meal_reveal.dart). Null in most tests.
   final MealReveals? mealReveals;
 
   /// What the automatic photo scan is doing now, for Today's "Checking

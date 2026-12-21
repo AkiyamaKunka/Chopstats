@@ -1075,8 +1075,9 @@ void main() {
   group('back in the app', () {
     /// Today with thirteen meals before the new one, on the tabs, with the
     /// photo picked through Log.
-    Future<_World> pickInApp(WidgetTester tester, Meal logged) async {
-      final w = _World(meal: logged);
+    Future<_World> pickInApp(WidgetTester tester, Meal logged,
+        {PhotoOutcome? outcome}) async {
+      final w = _World(meal: logged, outcome: outcome);
       for (var i = 1; i <= 13; i++) {
         w.dao.seed(foodMeal(
             id: 100 + i,
@@ -1092,7 +1093,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('recentPhoto0')));
       await tester.pumpAndSettle();
-      expect(_sheet, findsOneWidget);
       return w;
     }
 
@@ -1112,6 +1112,7 @@ void main() {
     testWidgets("Done shows the meal's card on Today, ringed, wherever the "
         'list was', (tester) async {
       await pickInApp(tester, _meal());
+      expect(_sheet, findsOneWidget);
       await tester.tap(_done);
       await frames(tester);
       expect(find.byType(AddPhotoScreen), findsNothing);
@@ -1130,6 +1131,21 @@ void main() {
       await frames(tester);
       final day = tester.widget<DayDetailScreen>(find.byType(DayDetailScreen));
       expect(day.date, _yesterday);
+      expect(ringed(tester, 7), isTrue);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('OK on "Leftovers deducted" shows the meal they were '
+        'deducted from the same way', (tester) async {
+      await pickInApp(tester, _meal(),
+          outcome: const PhotoOutcome(
+              PhotoOutcomeKind.leftoverApplied, 'Leftovers deducted',
+              mealId: 7));
+      expect(_sheet, findsNothing);
+      await tester.tap(find.text(_en.okButton));
+      await frames(tester);
+      expect(find.byType(AddPhotoScreen), findsNothing);
+      expect(card(7), findsOneWidget);
       expect(ringed(tester, 7), isTrue);
       await tester.pumpAndSettle();
     });

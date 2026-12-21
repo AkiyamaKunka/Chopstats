@@ -26,7 +26,7 @@ import '../photo_pipeline.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
-import '../meal_reveal.dart' show MealReveal;
+import '../meal_reveal.dart' show MealReveal, revealForMeal;
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
@@ -726,11 +726,17 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     if (outcome.kind == PhotoOutcomeKind.saved && mounted) {
       Navigator.of(context).pop();
     }
+    // Deducted, and not taken back: done here too. After "Not leftovers"
+    // the photo is not logged yet, and this screen stays.
+    if (outcome.kind == PhotoOutcomeKind.leftoverApplied &&
+        choice != 'undoLeftover') {
+      final cut = revealForMeal(outcome);
+      if (cut != null) _leaveFor(cut);
+    }
   }
 
   /// The meal the photo was logged as, on the result sheet. Once that has
-  /// closed, whichever way, this screen closes as well and the app goes to
-  /// the meal's card, as it does for a tap on a meal's notification.
+  /// closed, whichever way, this screen closes as well.
   Future<void> _showResult(
       MealSnapshot stored, IntakePhoto photo, PhotoOutcome outcome) async {
     setState(() => _analyzing = false);
@@ -739,14 +745,19 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         stored: stored,
         photo: photo,
         note: _oldPhotoNote(photo, outcome));
+    _leaveFor(MealReveal(stored.meal.id));
+  }
+
+  /// Closes this screen, and the app goes to [meal]'s card, as it does for
+  /// a tap on a meal's notification. A card the user tapped meanwhile wins.
+  ///
+  /// Nothing is awaited in here: the shell acts on the request after this
+  /// frame and closes what is still open over it, so a wait in between
+  /// could close one screen too many.
+  void _leaveFor(MealReveal meal) {
     if (!mounted || _popped) return;
-    // One synchronous block: the shell acts on the request after this frame
-    // and closes what is still open over it, so an await in between could
-    // close one screen too many. A card the user tapped meanwhile wins.
     final reveals = widget.services.mealReveals;
-    if (reveals != null && reveals.waiting == null) {
-      reveals.request(MealReveal(stored.meal.id));
-    }
+    if (reveals != null && reveals.waiting == null) reveals.request(meal);
     Navigator.of(context).pop();
   }
 

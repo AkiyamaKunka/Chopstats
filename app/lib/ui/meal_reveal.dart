@@ -1,5 +1,6 @@
 /// "Show me that meal": a tap on a Logged meals card (both phones), the end
-/// of the result sheet of a photo picked in the app (add_flow.dart), the
+/// of the result sheet of a photo picked in the app, or of the dialog that
+/// says its leftovers were deducted from a meal (add_flow.dart), the
 /// View on the snackbar that answers such a photo once its screen was
 /// closed (both phones) and, on Android, the View after a shared photo was
 /// logged ask the app shell to go to the meal (HomeShell): Today, scrolled
