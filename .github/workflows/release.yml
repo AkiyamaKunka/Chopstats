@@ -100,7 +100,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLUTTER_VERSION: "3.44.2"      # keep equal to mobile-build.yml
+  FLUTTER_VERSION: "3.47.9"      # keep equal to mobile-build.yml
   XCODE_VERSION: "26.2"          # "" = the macos-26 image default
   BUILD_NUMBER_OFFSET: 200       # see "VERSION AND BUILD NUMBER" above; never lower it
   IOS_UPLOAD_TRANSPORT: xcodebuild   # xcodebuild | altool

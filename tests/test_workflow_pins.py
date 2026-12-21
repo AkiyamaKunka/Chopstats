@@ -50,3 +50,14 @@ def test_the_three_workflows_name_one_flutter_version():
     assert len(versions) == 1, versions
     (named_by,) = versions.values()
     assert named_by == {"mobile-build.yml", "release.yml", "python-tests.yml"}
+
+
+def test_the_flutter_version_refuses_the_forged_https_certificates():
+    # Below 3.47.8 an Android build trusts certificates made with the
+    # compromised eMudhra keys (GHSA-frr6-h895-5pxp), so someone on the same
+    # network could read the AI key and the photos.
+    versions = {v for w in WORKFLOWS for v in FLUTTER.findall(w.read_text())}
+    assert versions
+    old = [v for v in versions
+           if tuple(int(n) for n in v.split(".")) < (3, 47, 8)]
+    assert old == []

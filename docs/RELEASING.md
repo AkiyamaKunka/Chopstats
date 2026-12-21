@@ -2,7 +2,7 @@
 
 How the app gets from a git tag to TestFlight / the App Store and to Google
 Play, and everything the owner has to do once by hand before that works.
-Written 2026-10-10 against Flutter 3.44.2, Xcode 26.2 and the GitHub
+Written 2026-10-10, now on Flutter 3.47.9, Xcode 26.2 and the GitHub
 `macos-26` / `ubuntu-24.04` runner images; § 1.4, § 1.7, § 4 and the owner
 steps below were brought up to date on 2026-10-25 after an App Review audit
 of the first store build, and on 2026-10-29 with the owner's decisions; § 6
@@ -2128,7 +2128,7 @@ different signatures"; make that definitive after the check.
   read 2026-11-13): new apps and updates must target Android 16 (API 36)
   since 2026-08-31; the extension window closed on 2026-11-01. Met:
   `app/android/app/build.gradle.kts` takes `flutter.targetSdkVersion`,
-  which is 36 in Flutter 3.44.2 (compileSdk is 37). Check a build with
+  which is 36 in Flutter 3.47.9 (compileSdk is 37). Check a build with
   `aapt2 dump badging app-release.apk | grep -o "targetSdkVersion:'[0-9]*'"`.
   Google raises the level every year: plan the next Flutter upgrade for
   it.
@@ -2446,7 +2446,9 @@ version: `flutter --version` on the Mac, `FLUTTER_VERSION` in
 in `python-tests.yml`. Keep all four equal (the pin moved on the Mac but not
 in the workflows, or vice versa). `python-tests.yml` no longer floats on
 `stable`: it has been pinned since 2026-11-11, after a new stable broke
-`flutter analyze` on every PR. So a failure in the Tests workflow alone means
+`flutter analyze` on every PR. The pin never goes below 3.47.8, the first
+version whose Android apps refuse https certificates forged with the
+compromised eMudhra keys (GHSA-frr6-h895-5pxp). So a failure in the Tests workflow alone means
 its pin differs from the other three, not "the newest stable".
 
 **Android: "app-release.aab is signed with the DEBUG key"** — the keystore

@@ -310,7 +310,7 @@ flutter pub get
 flutter run
 ```
 
-需要安装 Flutter，自带的 Dart SDK 须为 3.12.2 或更高版本。然后按[开始使用](#开始使用)里的步骤，在应用里添加 Key。
+需要安装 Flutter 3.47.8 或更高版本。用更早的版本构建的安卓应用会接受某些伪造的 https 证书（[安全公告](https://github.com/dart-lang/sdk/security/advisories/GHSA-frr6-h895-5pxp)）。然后按[开始使用](#开始使用)里的步骤，在应用里添加 Key。
 
 - **装到 iPhone 真机**：用 Xcode 打开 `app/ios/Runner.xcworkspace`，设置你的签名团队。把两个 Bundle Identifier、App Group 和 iCloud 容器改成你自己的，因为工程里现有的属于 App Store 上的那个应用。
 - **构建 Android APK**：在仓库根目录运行 `bash scripts/build_share_apk.sh`。脚本会在 `~/Desktop/Chopstats-share/` 里生成一个 arm64 的 APK。Android 构建需要 JDK 17。在 Linux 上，请先设置 `JAVA_HOME`。
