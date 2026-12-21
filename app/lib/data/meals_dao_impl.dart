@@ -1461,7 +1461,7 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
   /// records the status); [importJson] rebuilds the links from chat_id +
   /// image_hash. A key names its column whatever its case (importableRow),
   /// so 'ID' and 'MEAL_ID' go too: 'ID' chose the meal's id, and at the
-  /// int64 maximum no meal could be saved again (r3import-1).
+  /// int64 maximum no meal could be saved again.
   static Map<String, Object?> _withoutIds(
       String table, Map<String, Object?> raw) {
     final copy = Map<String, Object?>.from(raw)
