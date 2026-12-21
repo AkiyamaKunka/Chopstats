@@ -254,6 +254,23 @@ void main() {
       });
     }
 
+    testWidgets('a refused Save puts the error card above it: the same '
+        'photo and field, moved down', (tester) async {
+      await _open(tester, small: _small);
+      final photo = tester.element(_key('editorPhoto'));
+      final field = tester.element(_key('editorDescription'));
+      final before = tester.getRect(_key('editorPhoto'));
+      await tester.enterText(_key('editorCalories'), '99999');
+      await tester.tap(_key('saveMealButton'));
+      await tester.pumpAndSettle();
+      expect(_key('editorErrors'), findsOneWidget);
+      expect(tester.element(_key('editorPhoto')), same(photo),
+          reason: 'not made again, with a frame of the camera tile');
+      expect(tester.element(_key('editorDescription')), same(field),
+          reason: 'it keeps its focus and its undo history');
+      expect(tester.getRect(_key('editorPhoto')).top, greaterThan(before.top));
+    });
+
     testWidgets('a new meal made from a photo shows that photo',
         (tester) async {
       final made = <Uint8List>[];

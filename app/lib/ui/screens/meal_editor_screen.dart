@@ -3484,11 +3484,14 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 padding: EdgeInsets.only(bottom: _gapAboveField(context, 16)),
                 child: usualCard,
               ),
-            // A save closes the editor: the photo must not be over it then.
             MealPhotoBeside(
+              // Keyed, so the description's field stays the same one, with
+              // its focus, when the error card goes in above it.
+              key: const Key('editorPhotoAndDescription'),
               small: _smallPhoto,
               photo: _fullPhoto,
               gapAbove: _gapAboveField(context, 8),
+              // A save closes the editor: the photo must not be over it.
               canOpen: !_saving,
               child: TextField(
                 key: const Key('editorDescription'),
