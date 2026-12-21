@@ -351,6 +351,13 @@ LeftoverResult? applyLeftover(
       if (v < 0) macroNonNegative[k] = false;
       eatenGrams[k]![adjustedItems.length] = scaled;
     }
+    // The oil and the sugar inside those numbers are the eaten part too:
+    // Quick check moves a row by them (core/meal_check_logic.dart).
+    for (final k in const [kAddedFatKey, kAddedSugarKey]) {
+      final grams = safeNumberOr(it[k], null);
+      if (grams == null) continue;
+      row[k] = double.parse((grams * (1 - left)).toStringAsFixed(1));
+    }
     adjustedItems.add(row);
   }
 
@@ -460,6 +467,51 @@ LeftoverResult? applyLeftover(
         conf is num && conf.toDouble().isFinite ? _clamp01(conf) : 0.5,
     note: modelOut['note'] is String ? modelOut['note'] as String : null,
   );
+}
+
+// ─── "I ate half" (Quick check, core/meal_check_logic.dart) ──────────
+// The user says the share; no photo and no model are asked. It is the
+// same cut, so the same rules hold: worked out from the whole meal, void
+// once a number was typed since, never learned by usual foods or copied
+// by Log again.
+
+/// [meal], a whole meal, with [share] of it (0 to 1) eaten. The whole meal
+/// is kept under the block ([leftoverBase]), so another share is worked
+/// out from it and never from the share before. The block names no photo:
+/// deleting the meal, Photo Coverage and the leftovers undo act only on
+/// one that does. All of it (1) is [meal] itself.
+Map<String, dynamic> withEatenShare(Map<String, dynamic> meal, double share,
+    {required String atIso}) {
+  if (share >= 1) return meal;
+  return applyLeftover(meal, {'leftover_fraction': 1 - share},
+              leftoverPhotoMd5: '', appliedAtIso: atIso)
+          ?.adjusted ??
+      meal;
+}
+
+/// The share of the meal the user said they ate ([withEatenShare]): 1 for
+/// a whole meal, also one whose numbers changed since the share was set
+/// (they are the whole meal's now). Null for a meal a leftovers photo cut,
+/// which the user gave no share of, and for a block that says none.
+double? eatenShareOf(Map<String, dynamic> analysis) {
+  if (cutByLeftoversPhoto(analysis)) return null;
+  final block = analysis['leftover'];
+  if (block is! Map ||
+      block['original'] is! Map ||
+      !_asApplied(analysis, block)) {
+    return 1;
+  }
+  final share = safeNumberOr(block['eaten_fraction'], null)?.toDouble();
+  return share == null || share < 0 || share > 1 ? null : share;
+}
+
+/// Whether a leftovers PHOTO cut [analysis]: its block names the photo,
+/// also once the meal was edited since. Photo Coverage and deleting the
+/// meal read that name, so no share is written over it.
+bool cutByLeftoversPhoto(Map analysis) {
+  final block = analysis['leftover'];
+  final md5 = block is Map ? block['leftover_photo_md5'] : null;
+  return md5 is String && md5.isNotEmpty;
 }
 
 /// UNDO of one AUTOMATIC deduction (2026-10-09): the analysis to write
