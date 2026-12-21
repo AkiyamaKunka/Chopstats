@@ -1,10 +1,15 @@
 // Backing out of 记录 mid-analysis (2026-10-12). The AppBar back button
 // stays live under the analyzing overlay; once the screen is gone the
-// dialog that words the verdict is gone too, and process() announces only
-// saves, leftover deductions and permanent failures. Not food, duplicate,
+// dialog that words the verdict is gone too, and not food, duplicate,
 // already logged, still analyzing and a transient failure used to vanish
-// without a word. They now reach the app's root snackbar exactly once,
-// through the same filter the share sheet uses (unannouncedOutcome).
+// without a word.
+//
+// A photo picked here is the add flow's to answer
+// (IntakePhoto.callerAnnounces): on the screen while the user is there,
+// and on the app's root snackbar, once, when they have left
+// (pickedOutcomeToSay). process() says nothing about it on either path; it
+// used to announce saves, leftover deductions and permanent failures
+// itself, so a user who stayed read those twice.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -54,14 +59,20 @@ class _Case {
 
 /// The app shell in miniature: a root ScaffoldMessenger, the pipeline's
 /// notify and the services' announceOutcome both wording the outcome in
-/// zh (di.dart builds ONE such sink for both).
+/// zh, as di.dart's do. [byPipeline] is what process() said itself.
 class _Harness {
   _Harness(_Case c) {
     analyzer.nextPhotoOutcome = c.analysis;
     dao.duplicatePhoto = c.duplicate;
     if (c.ledger != null) dao.ledger['h1'] = c.ledger!;
     final pipeline = PhotoPipeline(
-        dao: dao, analyzer: analyzer, notify: sink, hasher: (_) async => 'h1');
+        dao: dao,
+        analyzer: analyzer,
+        notify: (o) {
+          byPipeline.add(o);
+          sink(o);
+        },
+        hasher: (_) async => 'h1');
     picker.photos = [
       IntakePhoto(Uint8List.fromList(List.filled(16, 3)), 'a0', 'a0.jpg',
           capturedAt: DateTime(2026, 10, 12, 12))
@@ -88,6 +99,7 @@ class _Harness {
   final navigator = GlobalKey<NavigatorState>();
   final AppLocalizations zh = AppLocalizationsZh();
   final said = <String>[];
+  final byPipeline = <PhotoOutcome>[];
   late final UiServices services;
 
   void sink(PhotoOutcome o) {
@@ -136,6 +148,8 @@ void main() {
       error: 'Provider rate/spend limit hit — will retry later.',
       retryable: true,
       wall: Duration.zero);
+  const rejected = AnalysisOutcome(
+      error: 'Gemini rejected the image.', wall: Duration.zero);
   final zh = AppLocalizationsZh();
 
   for (final (c, expected) in [
@@ -181,18 +195,20 @@ void main() {
           reason: 'exactly one root snackbar, in the app language');
       expect(find.text(expected), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
+      expect(h.byPipeline, isEmpty);
       expect(h.outcome!.kind, c.kind);
     });
   }
 
+  // The kinds process() announces for every other photo: for a picked one
+  // they are the add flow's too, so they are neither lost nor doubled.
   for (final c in [
     const _Case('saved', PhotoOutcomeKind.saved),
     const _Case('permanent failure', PhotoOutcomeKind.failed,
-        analysis: AnalysisOutcome(
-            error: 'Gemini rejected the image.', wall: Duration.zero)),
+        analysis: rejected),
   ]) {
-    testWidgets('backing out adds NOTHING for a kind process() already '
-        'announced: ${c.name}', (tester) async {
+    testWidgets('backing out mid-analysis says it once, by the add flow: '
+        '${c.name}', (tester) async {
       final h = _Harness(c);
       await h.open(tester);
       await tester.tap(find.byType(BackButton));
@@ -200,8 +216,9 @@ void main() {
       await h.finish(tester);
 
       expect(h.outcome!.kind, c.kind);
-      expect(h.said, hasLength(1),
-          reason: 'process() said it once; the add flow must not repeat it');
+      expect(h.said, [outcomeSnackbar(zh, h.outcome!)]);
+      expect(h.byPipeline, isEmpty,
+          reason: 'the add flow said it; process() must not repeat it');
       expect(find.byType(SnackBar), findsOneWidget);
     });
   }
@@ -245,8 +262,8 @@ void main() {
     });
   }
 
-  testWidgets('a save landing during the exit transition is said once, by '
-      'process() itself, with no dialog over Today', (tester) async {
+  testWidgets('a save landing during the exit transition is said once, on '
+      'the root snackbar, with nothing over Today', (tester) async {
     final h = _Harness(const _Case('saved', PhotoOutcomeKind.saved));
     await h.open(tester);
     await tester.tap(find.byType(BackButton));
@@ -257,17 +274,37 @@ void main() {
     expect(h.outcome!.kind, PhotoOutcomeKind.saved);
     expect(find.byType(AlertDialog), findsNothing);
     expect(h.said, hasLength(1));
+    expect(h.byPipeline, isEmpty);
   });
 
-  testWidgets('staying on the screen: the dialog says it, no snackbar',
+  // A permanent failure stood in the dialog and on the snackbar behind it.
+  for (final (name, analysis) in [
+    ('a transient failure', transient),
+    ('a permanent failure', rejected),
+  ]) {
+    testWidgets('staying on the screen: the dialog says $name, no snackbar',
+        (tester) async {
+      final h =
+          _Harness(_Case(name, PhotoOutcomeKind.failed, analysis: analysis));
+      await h.open(tester);
+      await h.finish(tester);
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('分析失败'), findsOneWidget);
+      expect(h.said, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+  }
+
+  testWidgets('staying on the screen: a save says nothing on the snackbar',
       (tester) async {
-    final h = _Harness(const _Case('transient', PhotoOutcomeKind.failed,
-        analysis: transient));
+    final h = _Harness(const _Case('saved', PhotoOutcomeKind.saved));
     await h.open(tester);
     await h.finish(tester);
 
-    expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.text('分析失败'), findsOneWidget);
+    expect(h.outcome!.kind, PhotoOutcomeKind.saved);
+    expect(find.text(zh.outcomeSaved), findsOneWidget,
+        reason: 'the screen says it');
     expect(h.said, isEmpty);
     expect(find.byType(SnackBar), findsNothing);
   });

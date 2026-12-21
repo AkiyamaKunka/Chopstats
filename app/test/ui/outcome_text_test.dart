@@ -519,6 +519,20 @@ void main() {
               shared: true),
           isNull);
     });
+
+    // The add flow hands its photo in with callerAnnounces, so process()
+    // says none of its verdicts: once the screen is gone, each kind is the
+    // add flow's to say, the three the filter above drops included.
+    test('the add flow, once closed, says every kind of verdict', () {
+      for (final kind in PhotoOutcomeKind.values) {
+        final o = PhotoOutcome(kind, 'x');
+        expect(pickedOutcomeToSay(o), same(o), reason: kind.name);
+      }
+      final flagged = pickedOutcomeToSay(
+          const PhotoOutcome(PhotoOutcomeKind.failed, 'x', retryable: true));
+      expect((flagged.picked, flagged.shared), (true, false),
+          reason: 'released: it asks for a re-pick');
+    });
   });
 
   test('a server rejection shows the CODE in both languages', () {

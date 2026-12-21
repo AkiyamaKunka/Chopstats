@@ -120,7 +120,7 @@ class PhotoOutcome {
   final bool shared;
 
   /// [shared]'s twin for a photo PICKED in the add flow whose screen was
-  /// closed before the verdict came back (unannouncedOutcome): the
+  /// closed before the verdict came back (pickedOutcomeToSay): the
   /// snackbar asks the user to pick it again.
   final bool picked;
 
@@ -356,12 +356,12 @@ PhotoTurnReports scanStatusReports(PhotoScanStatus status) => PhotoTurnReports(
     );
 
 /// What to announce for a verdict NOBODY is awaiting — a shared photo
-/// (bindStream), or a picked one whose add-flow screen was closed
-/// mid-analysis — or null when process() already announced it itself
-/// (saves, leftover deductions, permanent failures). One filter for both
-/// callers, so the kinds cannot drift apart. A transient failure comes back
-/// flagged [shared] / [picked] so the snackbar asks for the photo again:
-/// it was released, and nothing will re-offer it.
+/// (bindStream), or one Edit meal logs as a separate meal — or null when
+/// process() already announced it itself (saves, leftover deductions,
+/// permanent failures). One filter for every caller, so the kinds cannot
+/// drift apart. A transient failure comes back flagged [shared] / [picked]
+/// so the snackbar asks for the photo again: it was released, and nothing
+/// will re-offer it. A photo picked in the add flow: [pickedOutcomeToSay].
 PhotoOutcome? unannouncedOutcome(PhotoOutcome o,
         {bool shared = false, bool picked = false}) =>
     switch (o.kind) {
@@ -384,6 +384,13 @@ PhotoOutcome? unannouncedOutcome(PhotoOutcome o,
       PhotoOutcomeKind.failed =>
         null,
     };
+
+/// What the add flow announces for a photo it handed in itself
+/// ([IntakePhoto.callerAnnounces]) when its screen was closed before the
+/// verdict came back: every kind, since process() said none of them. A
+/// transient failure is flagged [PhotoOutcome.picked], as above.
+PhotoOutcome pickedOutcomeToSay(PhotoOutcome o) =>
+    unannouncedOutcome(o, picked: true) ?? o;
 
 /// The persisted automatic-analysis latch (AppSettings.isAnalysisBlocked),
 /// as the pipeline sees it. A rejected key or a blocked region refuses
@@ -494,9 +501,10 @@ class PhotoPipeline {
 
   /// Notification-style surface (snackbar) for verdicts nobody awaits:
   /// process() announces saves, leftover deductions and PERMANENT failures
-  /// on every path (plus, throttled, a rejected key or blocked region on
-  /// the automatic scan), and [bindStream] (the share sheet) and the add
-  /// flow closed mid-analysis add the rest (unannouncedOutcome). Handed
+  /// of every photo but those whose caller shows the verdict itself
+  /// ([IntakePhoto.callerAnnounces]: the add flow), plus, throttled, a
+  /// rejected key or blocked region on the automatic scan; [bindStream]
+  /// (the share sheet) adds the rest (unannouncedOutcome). Handed
   /// the OUTCOME, not a sentence: the caller words it in the app language
   /// (di.dart via outcomeSnackbar). Passing [PhotoOutcome.message] here put
   /// English snackbars ("Meal logged: …") in front of the Chinese UI every
@@ -816,8 +824,8 @@ class PhotoPipeline {
   /// them as a dialog; a share that ended the same way showed nothing at
   /// all, indistinguishable from a share that silently failed, and invited
   /// a re-share that re-analyzed the photo just as silently (2026-10-10).
-  /// process() keeps announcing saves, leftover deductions and permanent
-  /// failures itself (every path), so none of those is said twice, and the
+  /// process() announces a shared photo's save, leftover deduction or
+  /// permanent failure itself, so none of those is said twice, and the
   /// watcher's bind() stays quiet about them.
   ///
   /// BACKPRESSURE (review 171, C2): the subscription is paused from each
@@ -1608,8 +1616,9 @@ class PhotoPipeline {
       final autoIdx =
           autoLeftoverIndex(analysis, candidateCount: recent.length);
       if (autoIdx != null) {
-        final applied = await _applyAutoLeftover(recent[autoIdx], analysis,
-            hash: hash, stamp: stamp, shared: photo.shareDelivery != null);
+        final applied = await _applyAutoLeftover(
+            photo, recent[autoIdx], analysis,
+            hash: hash, stamp: stamp);
         if (applied != null) return applied;
       }
       // A leftover-shaped reply nothing was applied from (unsure, a meal
@@ -1624,9 +1633,7 @@ class PhotoPipeline {
         await dao.markPhotoHash(hash, IngestionStatus.failed,
             ownerStamp: stamp);
         _held = null;
-        try {
-          notify?.call(_leftoverUnsure);
-        } catch (_) {}
+        _say(photo, _leftoverUnsure);
         return _leftoverUnsure;
       }
 
@@ -1679,16 +1686,12 @@ class PhotoPipeline {
           retryable: !reserved, errorKind: AnalysisErrorKind.unknown,
           detail: '$e', reason: intakeFailedReason);
       // Burned to failed under our reservation: a permanent failure, which
-      // process() announces itself like every other (unannouncedOutcome
-      // leaves those to it). Unsaid, a meal the automatic scan could not
+      // process() announces like every other (unannouncedOutcome leaves
+      // those to it). Unsaid, a meal the automatic scan could not
       // write (a full disk after the analysis) failed in silence. Nothing
       // on this path announced before the throw, so it is said once; a
       // released photo is not (a later scan offers it again).
-      if (reserved) {
-        try {
-          notify?.call(failed);
-        } catch (_) {}
-      }
+      if (reserved) _say(photo, failed);
       return failed;
     }
   }
@@ -1843,27 +1846,36 @@ class PhotoPipeline {
         ownerStamp: stamp);
     final failed = PhotoOutcome(PhotoOutcomeKind.failed, why,
         errorKind: errorKind, detail: why);
-    // Shielded like the save paths below: the failed mark is already
-    // committed, and a throwing snackbar must not turn this verdict
-    // into the outer catch's "Photo intake failed".
-    try {
-      notify?.call(failed);
-    } catch (_) {}
+    _say(photo, failed);
     return failed;
+  }
+
+  /// Says [outcome], [photo]'s verdict, on the snackbar ([notify]), unless
+  /// whoever handed the photo in shows it itself
+  /// ([IntakePhoto.callerAnnounces]). Contained: what it says is already
+  /// written, and a throwing snackbar must not fall into the outer catch,
+  /// which flipped a committed ledger row saved→failed and told the user
+  /// the intake failed (pressure-test find, 2026-08-03).
+  void _say(IntakePhoto photo, PhotoOutcome outcome) {
+    if (photo.callerAnnounces) return;
+    try {
+      notify?.call(outcome);
+    } catch (_) {}
   }
 
   /// AUTOMATIC leftover application (2026-08-05): the model's leftover_of
   /// verdict for [candidate] applied in place, under the photo's
   /// reservation. The leftover outcome once it is applied, the released
   /// photo's outcome once the meal kept changing, or null when the verdict
-  /// is unusable (the caller saves the reply as a meal instead). [shared]:
-  /// the photo was shared (PhotoOutcome.shared).
+  /// is unusable (the caller saves the reply as a meal instead). [photo]:
+  /// whether it was shared (PhotoOutcome.shared), and who says the verdict
+  /// ([_say]).
   Future<PhotoOutcome?> _applyAutoLeftover(
+    IntakePhoto photo,
     Meal candidate,
     Map<String, dynamic> analysis, {
     required String hash,
     required String? stamp,
-    required bool shared,
   }) async {
     // Design R6a: [recent] is as old as the model call (10–60 s). The
     // deduction is re-based on the meal as stored NOW — same model
@@ -1939,11 +1951,9 @@ class PhotoPipeline {
           // photo's cut is undone to before that cut
           // (revertedLeftover).
           previousAnalysis: original.analysis,
-          shared: shared);
-      try {
-        notify?.call(leftover);
-        onMealSaved?.call();
-      } catch (_) {}
+          shared: photo.shareDelivery != null);
+      _say(photo, leftover);
+      _tellSaved();
       return leftover;
     }
     return null;
@@ -2017,15 +2027,16 @@ class PhotoPipeline {
         mealId: id,
         mealDate: isoDate(when),
         shared: photo.shareDelivery != null);
-    // Same shield as the thumbnail: these run AFTER the commit, so a
-    // throwing callback must not fall into the outer catch — that
-    // flipped the committed ledger row saved→failed and told the user
-    // the intake failed (pressure-test find, 2026-08-03).
+    _say(photo, saved);
+    _tellSaved();
+    return saved;
+  }
+
+  /// [onMealSaved], contained as [_say] is: it runs after the commit.
+  void _tellSaved() {
     try {
-      notify?.call(saved);
       onMealSaved?.call();
     } catch (_) {}
-    return saved;
   }
 
   /// What a run that lost its reservation says, read from the ledger NOW
@@ -2073,13 +2084,11 @@ class PhotoPipeline {
           errorKind: classifyAnalysisError(outcome.error),
           detail: outcome.error ?? 'Analysis failed.',
           reason: outcome.error == null ? intakeFailedReason : null);
-      // A permanent failure, which process() announces itself like every
-      // other (unannouncedOutcome leaves those to it): unsaid, a share, or
-      // a pick whose add flow was closed meanwhile, was never told.
-      // Neither settle got as far as its own notice, so it is said once.
-      try {
-        notify?.call(failed);
-      } catch (_) {}
+      // A permanent failure, which process() announces like every other
+      // (unannouncedOutcome leaves those to it): unsaid, a share was never
+      // told. Neither settle got as far as its own notice, so it is said
+      // once.
+      _say(photo, failed);
       return failed;
     }
     if (outcome.analysis == null && outcome.retryable) {
@@ -2204,8 +2213,9 @@ class PhotoPipeline {
 
   /// A photo whose AI recipient was not allowed when its turn came
   /// ([AiSendGate]): let go unsent and untouched, retryable. A shared or
-  /// picked one is announced by its caller (unannouncedOutcome), which
-  /// asks for it again — and adding it again asks for the consent first.
+  /// picked one is announced by its caller (unannouncedOutcome,
+  /// pickedOutcomeToSay), which asks for it again — and adding it again
+  /// asks for the consent first.
   static const _notAllowed = PhotoOutcome(PhotoOutcomeKind.failed,
       'Nothing was sent: this AI service is not allowed to receive your '
       'photos. Chopstats asks first the next time you add one.',

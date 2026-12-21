@@ -475,8 +475,22 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// below. Read only while [mounted].
   bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
 
-  Future<void> _analyze(IntakePhoto deliberate) async {
+  /// Says [outcome] on the app's root snackbar, for a user who left before
+  /// it came back (the AppBar back stays live under the overlay). Every
+  /// kind, once: what would have shown it is gone with the screen, and
+  /// process() says nothing about a photo picked here
+  /// ([IntakePhoto.callerAnnounces]).
+  void _sayWhenGone(PhotoOutcome outcome) {
+    try {
+      widget.services.announceOutcome?.call(pickedOutcomeToSay(outcome));
+    } catch (_) {}
+  }
+
+  Future<void> _analyze(IntakePhoto picked) async {
     if (!_analyzing) setState(() => _analyzing = true);
+    // This screen answers for the photo, so the pipeline's snackbar does
+    // not repeat it behind the answer. A Retry hands in the same object.
+    final deliberate = picked.withCallerAnnouncing();
     // Through the APP'S ONE pipeline (services.processPhoto → enqueue), not
     // a private instance: a second analyzer call concurrent with the
     // watcher self-inflicts rate limits and doubles resident photo bytes.
@@ -486,22 +500,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         : await PhotoPipeline(
                 dao: widget.services.dao, analyzer: widget.services.analyzer)
             .process(deliberate);
+    // Popped and still mounted for the exit transition counts as gone:
+    // the dialog came up over Today with buttons that did nothing once
+    // the screen was disposed (h1212 race-2).
     if (!mounted || _popped) {
-      // Backed out mid-analysis (the AppBar back stays live under the
-      // overlay): the dialog below is gone with the screen, and process()
-      // itself announces only saves, leftover deductions and permanent
-      // failures — not food, duplicate, already logged, still analyzing
-      // and a transient failure were dropped without a word (2026-10-12).
-      // Same filter as the share sheet's, so nothing is said twice.
-      // Popped and still mounted for the exit transition counts as gone:
-      // the dialog came up over Today with buttons that did nothing once
-      // the screen was disposed (h1212 race-2).
-      final say = unannouncedOutcome(outcome, picked: true);
-      if (say != null) {
-        try {
-          widget.services.announceOutcome?.call(say);
-        } catch (_) {}
-      }
+      _sayWhenGone(outcome);
       return;
     }
     setState(() => _analyzing = false);

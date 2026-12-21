@@ -373,7 +373,7 @@ class UiServices {
 
   /// The pipeline's own snackbar sink (di.dart words the outcome in the
   /// app language): for a verdict whose screen is gone — the add flow
-  /// closed mid-analysis — so it is still said once (unannouncedOutcome).
+  /// closed mid-analysis — so it is still said once (pickedOutcomeToSay).
   /// Null in tests that never back out.
   final void Function(PhotoOutcome outcome)? announceOutcome;
 

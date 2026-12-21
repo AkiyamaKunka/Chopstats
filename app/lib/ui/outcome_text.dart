@@ -187,7 +187,7 @@ String leftoverSummary(
             ? l.outcomeLeftoverRiseSummary(name, formatKcal(-change), total)
             : l.outcomeLeftoverSameSummary(name, total);
 
-/// The snackbar line for a pipeline `notify`: on every path a save, a
+/// The snackbar line for a pipeline `notify`: a save, a
 /// leftover deduction or a PERMANENT failure (kept in 之前失败 for a
 /// deliberate retry; transient failures are released silently), and for a
 /// share-sheet photo also the refusals — not food, duplicate, already
@@ -197,9 +197,10 @@ String leftoverSummary(
 ///
 /// A [PhotoOutcome.shared] transient failure says so and asks for a
 /// re-share: the share copy is gone and nothing re-offers it, so "kept for
-/// retry" would be untrue (2026-10-12). A [PhotoOutcome.picked] one (the
-/// add flow closed mid-analysis) asks for a re-pick, and the refusals
-/// above are said for it too.
+/// retry" would be untrue (2026-10-12). A photo picked in the add flow is
+/// answered on its own screen; once that is closed, every kind of its
+/// verdict is said here (pickedOutcomeToSay), and a transient failure
+/// ([PhotoOutcome.picked]) asks for a re-pick.
 ///
 /// A share refused because the saved server address cannot be used (not
 /// https://, or not a web address: [isUnusableServerAddress]) is not
@@ -218,7 +219,7 @@ String outcomeSnackbar(AppLocalizations l, PhotoOutcome o) {
     return l.outcomeShareRetryMsg(retryReason(l, o) ?? _bare(o.message));
   }
   // The same for a photo picked in the add flow and backed out of
-  // mid-analysis (unannouncedOutcome): released, so ask for a re-pick.
+  // mid-analysis (pickedOutcomeToSay): released, so ask for a re-pick.
   if (o.picked && o.kind == PhotoOutcomeKind.failed && o.retryable) {
     return l.outcomePickRetryMsg(retryReason(l, o) ?? _bare(o.message));
   }
