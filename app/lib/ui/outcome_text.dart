@@ -50,8 +50,8 @@ String? _shownName(AppLocalizations l, PhotoOutcome o) {
 /// never past its lookback window) could re-offer it — so "照片已保留，稍后
 /// 会自动重试" would promise a retry that never comes. Those kinds say
 /// what happened and point at the dialog's Retry instead. Snackbars, the
-/// headless meal card and the coverage screen (whose rows really are kept)
-/// keep the default.
+/// headless meal card and the coverage screen keep the default, the last
+/// one only while Watch Camera Roll is on ([promisesRetry]).
 String outcomeBody(AppLocalizations l, PhotoOutcome o,
     {bool deliberate = false}) {
   final d = o.detail;
@@ -131,6 +131,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
                         ? l.errServerKeyUnsendable
                         : l.errNoServerKey,
         AnalysisErrorKind.rejectedKey => l.errRejectedKey,
+        AnalysisErrorKind.unsendableKey => l.errKeyUnsendable,
         AnalysisErrorKind.regionBlocked =>
           joinCjkSpaces(l.errRegionBlocked(regionProvider(l, o.message))),
         AnalysisErrorKind.contentBlocked => l.errContentBlocked,
@@ -169,6 +170,15 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
       };
   }
 }
+
+/// Whether [outcomeBody] says of the failed photo [o] that it "is kept and
+/// retried later". Watch Camera Roll's scans are what retries it, so Photo
+/// Coverage, which works with it off too, asks before it says so.
+bool promisesRetry(PhotoOutcome o) =>
+    o.kind == PhotoOutcomeKind.failed &&
+    o.retryable &&
+    (couldNotBeHad(o.errorKind) ||
+        o.errorKind == AnalysisErrorKind.quotaPaused);
 
 /// Whether a leftover verdict [o] cut its meal: its change is unknown
 /// (built without it) or positive. A second photo of a meal already cut
@@ -538,6 +548,10 @@ String? autoScanPausedLine(AppLocalizations l,
         DateTime? now}) =>
     switch (kind) {
       'rejectedKey' => l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
+      // A saved key with a character no request can carry. Test This
+      // Provider is not offered: it cannot pass with such a key.
+      'unsendableKey' =>
+        l.autoScanPausedKeyUnsendable(dayTimeLabel(l, until, now: now)),
       'regionBlocked' => joinCjkSpaces(l.autoScanPausedRegion(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),

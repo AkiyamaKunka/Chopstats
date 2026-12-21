@@ -1665,6 +1665,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errRejectedKey => '服务拒绝了 API Key，请在设置里检查。';
 
   @override
+  String get errKeyUnsendable => '设置里的 API Key 含有无法发送的字符 —— 请重新复制 Key。';
+
+  @override
   String get errRateLimited => '服务正在限流 —— 照片已保留，稍后会自动重试。';
 
   @override
@@ -2107,6 +2110,30 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  ) {
+    return '$label在第 $attempted/$total 张后停止（$reason）。监控相册已关闭，不会自动重试 —— 稍后再运行一次。';
+  }
+
+  @override
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(problem, {
+      'certificate': '服务器的 https 证书无法验证（可能已过期，或不是手机信任的机构签发的，也可能是手机的日期不对）',
+      'other': '服务器没有用 https 回应（地址可能指向了它的 http 端口，也可能是 Wi-Fi 登录页面在回应）',
+    });
+    return '$label在第 $attempted/$total 张后停止：$_temp0。监控相册已关闭，不会自动重试 —— 解决后再运行一次。';
+  }
+
+  @override
   String covSummaryFailed(int scanned, int failed) {
     return '已检查 $scanned 张 —— $failed 张失败：可以重试，或在下方手动录入。';
   }
@@ -2336,6 +2363,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String autoScanPausedKey(String time) {
     return '监控相册已暂停：服务拒绝了 API Key。照片都会保留 —— 在 AI 服务里更换 Key、或「测试当前服务」通过后立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanPausedKeyUnsendable(String time) {
+    return '监控相册已暂停：保存的 Key 含有无法发送的字符，所以没有用它发送任何内容。照片都会保留 —— 重新复制 Key 并粘贴到 AI 服务里即可立即恢复（$time 自动再试）。';
   }
 
   @override

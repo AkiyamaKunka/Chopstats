@@ -5,10 +5,14 @@ import 'dart:ui' show Tristate;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/core/server_transport.dart'
+    show serverCertificateMessage, serverNotHttpsMessage;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/screens/coverage_screen.dart';
+import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
@@ -276,6 +280,46 @@ void main() {
     expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
   });
 
+  // A key with a character no request can carry is refused on the phone
+  // for every photo alike, and for good for a deliberate one, as a key the
+  // provider rejects is.
+  testWidgets('a key that cannot be sent stops Retry all after ONE photo, '
+      'and says what is wrong with it', (tester) async {
+    final line =
+        apiKeyUnsendableMessage('OpenAI', 'platform.openai.com/api-keys');
+    library.assets = [
+      FakeAsset('u1', 'U1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('u2', 'U2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+    ];
+    dao.ledger['h1'] = IngestionStatus.failed;
+    dao.ledger['h2'] = IngestionStatus.failed;
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          processed.add(photo);
+          return PhotoOutcome(PhotoOutcomeKind.failed, line,
+              errorKind: classifyAnalysisError(line), detail: line);
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: _allowed,
+        library: library,
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('retryAllFailed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(processed, hasLength(1));
+    expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(find.textContaining(en.errKeyUnsendable), findsOneWidget);
+    expect(find.textContaining('rejected'), findsNothing);
+  });
+
   // r171 C22: a dietary profile too long for the own server is refused
   // for every photo (413 profile_too_large) until it is shortened, and is
   // permanent for a deliberate photo, as a rejected key is: Retry all
@@ -368,6 +412,158 @@ void main() {
     expect(find.textContaining(zh.errNetwork), findsOneWidget);
     expect(find.textContaining('在第 1/2 张后停止'), findsOneWidget);
     expect(find.textContaining('缺少 Key'), findsNothing);
+  });
+
+  // "The photo is kept and retried later" is Watch Camera Roll's doing: its
+  // scans offer a released photo again. With it off nothing does, not the
+  // photo that stopped the run nor the ones after it.
+  group('a stop with Watch Camera Roll off', () {
+    /// Photo Coverage opened from Settings, as the user opens it: Log all
+    /// on [photos] photos, the first ending as [outcome]. The snackbar.
+    Future<String> stopFromSettings(WidgetTester tester,
+        {required bool watching,
+        PhotoOutcome outcome = const PhotoOutcome(
+            PhotoOutcomeKind.failed, 'offline',
+            retryable: true, errorKind: AnalysisErrorKind.network),
+        int photos = 3,
+        String lang = 'en'}) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      library.assets = [
+        for (var i = 1; i <= photos; i++)
+          FakeAsset('w$i', 'W$i.jpg', DateTime(2026, 7, 26, 7 + i), bytesOf(i)),
+      ];
+      await tester.pumpWidget(MaterialApp(
+        key: UniqueKey(),
+        locale: Locale(lang),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SettingsScreen(
+            settings: FakeSettings(
+                apiKey: 'k',
+                watcherEnabled: watching,
+                watcherDisclosureSeen: true),
+            analyzer: FakeAnalyzer(),
+            dao: dao,
+            photoIntake: FakeIntake(),
+            requestPhotoPermission: () async => true,
+            coverage: auditor,
+            photoLibrary: library,
+            processPhoto: (photo) async {
+              processed.add(photo);
+              return outcome;
+            },
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      for (final key in const [
+        Key('coverageCheckTile'),
+        Key('runCoverageCheck'),
+        Key('logAllMissing'),
+        Key('confirmBulkAction'),
+      ]) {
+        await tester.tap(find.byKey(key));
+        await tester.pumpAndSettle();
+      }
+      return tester
+          .widget<Text>(find.descendant(
+              of: find.byType(SnackBar), matching: find.byType(Text)))
+          .data!;
+    }
+
+    testWidgets('promises no retry and says to run it again', (tester) async {
+      expect(
+          await stopFromSettings(tester, watching: false),
+          'Logging stopped after 1 of 3 (network or service issue). Watch '
+          'Camera Roll is off, so nothing is retried automatically — run '
+          'this again later.');
+      expect(processed, hasLength(1));
+      // Its last photo too: it was let go, and is never scanned again.
+      expect(
+          await stopFromSettings(tester, watching: false, photos: 1),
+          'Logging stopped after 1 of 1 (network or service issue). Watch '
+          'Camera Roll is off, so nothing is retried automatically — run '
+          'this again later.');
+    });
+
+    testWidgets('says the same in Chinese', (tester) async {
+      expect(
+          await stopFromSettings(tester, watching: false, lang: 'zh'),
+          '记录在第 1/3 张后停止（网络或服务问题）。监控相册已关闭，不会自动重试 —— '
+          '稍后再运行一次。');
+    });
+
+    // The own server's failed https handshake fails the same way on every
+    // run until its cause is fixed. So the line keeps the likely causes it
+    // has with the switch on, and never says to run this again "later".
+    for (final (what, message, wordedOn, en, zh) in [
+      (
+        'a certificate that cannot be verified',
+        serverCertificateMessage('chopstats.example'),
+        (AppLocalizations l) => l.errServerCertificate,
+        "the server's https certificate could not be verified (it may have "
+            'expired or not be from an authority the phone trusts, or the '
+            "phone's date may be wrong)",
+        '服务器的 https 证书无法验证（可能已过期，或不是手机信任的机构签发的，'
+            '也可能是手机的日期不对）',
+      ),
+      (
+        'an answer that is not https',
+        serverNotHttpsMessage('chopstats.example'),
+        (AppLocalizations l) => l.errServerNotHttps,
+        'no https answer came from the server (the address may lead to its '
+            'http port, or a Wi-Fi sign-in page may be answering)',
+        '服务器没有用 https 回应（地址可能指向了它的 http 端口，'
+            '也可能是 Wi-Fi 登录页面在回应）',
+      ),
+    ]) {
+      testWidgets('$what: the likely causes stay, and it says to run this '
+          'again once that is fixed', (tester) async {
+        Future<String> stop(
+                {bool watching = false, int photos = 3, String lang = 'en'}) =>
+            stopFromSettings(tester,
+                watching: watching,
+                photos: photos,
+                lang: lang,
+                outcome: PhotoOutcome(PhotoOutcomeKind.failed, message,
+                    retryable: true,
+                    errorKind: classifyAnalysisError(message),
+                    detail: message));
+        for (final photos in [3, 1]) {
+          expect(
+              await stop(photos: photos),
+              'Logging stopped after 1 of $photos: $en. Watch Camera Roll is '
+              'off, so nothing is retried automatically — run this again '
+              'once that is fixed.');
+          expect(await stop(photos: photos, lang: 'zh'),
+              '记录在第 1/$photos 张后停止：$zh。监控相册已关闭，不会自动重试 —— 解决后再运行一次。');
+        }
+        final l = lookupAppLocalizations(const Locale('en'));
+        expect(await stop(watching: true),
+            l.covStoppedBecause(l.covProgLogging, 1, 3, wordedOn(l), 2));
+      });
+    }
+
+    testWidgets('while it is on, the promise stands', (tester) async {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(await stopFromSettings(tester, watching: true),
+          en.covStoppedBecause(en.covProgLogging, 1, 3, en.errNetwork, 2));
+      expect(en.errNetwork, contains('kept and retried later'));
+    });
+
+    testWidgets('a reason that promises nothing keeps its own words: they '
+        'name the fix', (tester) async {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(
+          await stopFromSettings(tester,
+              watching: false,
+              outcome: const PhotoOutcome(PhotoOutcomeKind.failed, 'no server',
+                  retryable: true, errorKind: AnalysisErrorKind.noServerKey)),
+          en.covStoppedBecause(en.covProgLogging, 1, 3, en.errNoServerKey, 2));
+    });
   });
 
   testWidgets('cancelling the bulk confirmation spends nothing', (tester) async {

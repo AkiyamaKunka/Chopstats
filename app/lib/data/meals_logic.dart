@@ -284,6 +284,23 @@ Map<String, Object?>? importableRow(
   return kept;
 }
 
+/// The calendar day [value] names, a row's `date` in an import file, as
+/// this schema stores a day (YYYY-MM-DD), or null when it names none and
+/// the row is skipped. A month or day written without its zero
+/// ('2026-9-3', a file edited by hand or made by another program) gets
+/// it: every read of a day compares this text, so without it the row is
+/// on no day.
+String? importedDate(Object? value) {
+  final m = value is String ? _yearMonthDay.firstMatch(value.trim()) : null;
+  if (m == null) return null;
+  final month = int.parse(m[2]!), day = int.parse(m[3]!);
+  // DateTime rolls 2026-02-30 over into March; a real day stays itself.
+  final date = DateTime.utc(int.parse(m[1]!), month, day);
+  return date.month == month && date.day == day ? isoDate(date) : null;
+}
+
+final RegExp _yearMonthDay = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$');
+
 /// Whether SQLite gives a column declared as [type] a number affinity
 /// (INTEGER, REAL or NUMERIC: sqlite.org/datatype3.html §3.1). This
 /// schema's BOOLEAN is NUMERIC.

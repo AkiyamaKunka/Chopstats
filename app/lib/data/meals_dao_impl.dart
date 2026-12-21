@@ -1330,11 +1330,16 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           ? await _photolessStamps(txn)
           : <(int, String), bool>{};
       for (final table in kExportTables) {
-        final rows = tables[table];
-        if (rows == null) continue;
+        final fileRows = tables[table];
+        if (fileRows == null) continue;
         final columns = await _columnTypes(txn, table);
         var a = 0, s = 0;
-        for (final raw in rows) {
+        // The file's rows as this schema stores them: those that write
+        // their date in full (or have none), and those whose date gets its
+        // zeros here.
+        final rows = <Map<String, Object?>>[];
+        final padded = <Map<String, Object?>>[];
+        for (final raw in fileRows) {
           final copy = Map<String, Object?>.from(raw);
           // The row's own id must NOT be reused: this DB has its own
           // autoincrement sequence, and a colliding id would either fail
@@ -1349,14 +1354,33 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
             copy.removeWhere((key, _) => key.toLowerCase() == 'meal_id');
             copy['meal_id'] = null;
           }
+          // Only values this schema's readers and the export can take
+          // (importableRow), on a real day (importedDate); a row that does
+          // not fit is skipped.
+          final row = importableRow(copy, columns);
+          final written = row?['date'];
+          final date = importedDate(written);
+          if (row == null || (written != null && date == null)) {
+            s++;
+          } else if (date == written) {
+            rows.add(row);
+          } else {
+            row['date'] = date;
+            padded.add(row);
+          }
+        }
+        if (columns.containsKey('date')) {
+          await _moveToTheirDays(txn, table, rows);
+        }
+        // A day has one weigh-in and one set of measurements, and the
+        // first row takes it: one that writes the day in full, as the app
+        // does, goes before one that does not.
+        rows.addAll(padded);
+        final loggedHere = table == 'meals'
+            ? await _loggedFromAnotherShot(txn, rows)
+            : const <Map<String, Object?>>{};
+        for (final row in rows) {
           try {
-            // Only values this schema's readers and the export can take
-            // (importableRow); a row that does not fit is skipped.
-            final row = importableRow(copy, columns);
-            if (row == null) {
-              s++;
-              continue;
-            }
             if (await _importRowExists(txn, table, row, photoless)) {
               s++;
               continue;
@@ -1368,6 +1392,12 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
             if (table == 'meals' && await _deletedHere(txn, row)) {
               s++;
               mealsSkippedDeleted++;
+              continue;
+            }
+            // A plate logged here from another shot of it, which this
+            // meal would count twice.
+            if (loggedHere.contains(row)) {
+              s++;
               continue;
             }
             // OR IGNORE swallows EVERY constraint violation (NOT NULL
@@ -1478,6 +1508,60 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           '${c['name']}'.toLowerCase(): '${c['type'] ?? ''}',
       };
 
+  /// SQL: the row's date is written in full, as the app writes every day.
+  static const String _dateInFull =
+      "date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
+
+  /// Moves [table]'s rows whose date is written without its zeros
+  /// ('2026-9-3': an import of 1.9.0 or before stored a date as the file
+  /// writes it) to the day it names, where every read looks for them. This
+  /// runs before the file's rows are looked up, so each finds its copy
+  /// here, however either one writes the day.
+  ///
+  /// A row its day has already stays as it is, or it would count twice:
+  /// the same meal, workout or activity (as [_importRowExists] tells one),
+  /// and any weigh-in or measurements, of which a day has one. So does a
+  /// weigh-in or measurements when the file has other numbers for that day
+  /// in a row written [inFull]: that one is the user's own entry.
+  Future<void> _moveToTheirDays(DatabaseExecutor txn, String table,
+      List<Map<String, Object?>> inFull) async {
+    final rows = await txn.rawQuery('SELECT * FROM $table WHERE id IN '
+        '(SELECT id FROM $table WHERE NOT $_dateInFull) ORDER BY id');
+    if (rows.isEmpty) return;
+    // The typed meals that are on their day: what the edited-meal check of
+    // [_importRowExists] goes by, for a row that is not on its own.
+    final photoless = table == 'meals'
+        ? await _photolessStamps(txn, onTheirDay: true)
+        : <(int, String), bool>{};
+    final entries = {
+      if (table == 'body_weight' || table == 'body_measurements')
+        for (final r in inFull) (r['chat_id'], r['date']): r,
+    };
+    const numbers = ['weight_kg', 'waist_cm', 'chest_cm', 'hip_cm'];
+    for (final stored in rows) {
+      final day = importedDate(stored['date']);
+      if (day == null) continue;
+      final row = {...stored, 'date': day};
+      final entry = entries[(row['chat_id'], day)];
+      if (entry != null && numbers.any((c) => entry[c] != row[c])) continue;
+      try {
+        // A photo's meal is here once, so it always moves.
+        final photo = ((row['image_hash'] as String?) ?? '').isNotEmpty;
+        if (!photo && await _importRowExists(txn, table, row, photoless)) {
+          continue;
+        }
+        final id = row['id'] as int;
+        await txn.update(table, {'date': day},
+            where: 'id = ?', whereArgs: [id]);
+        if (table == 'meals' && !photo) {
+          await _notePhotoless(txn, id, row, photoless);
+        }
+      } catch (_) {
+        // A badly typed value an earlier import stored: the row stays.
+      }
+    }
+  }
+
   /// Whether [row] is a photo meal this phone deleted: its ledger row for
   /// the photo says 'deleted' and no meal of that photo is left (a
   /// deliberate re-add makes a new meal and marks the row 'saved' again).
@@ -1492,6 +1576,65 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         limit: 1);
     return ledger.isNotEmpty &&
         ledger.first['status'] == IngestionStatus.deleted.name;
+  }
+
+  /// The meals among [rows], a file's, of a plate logged here from another
+  /// shot of it: this phone set their photo aside as a near-copy
+  /// ([_liveCopy]) of one that has a meal here. Two phones that share a
+  /// photo library can each log one shot of a plate and set the other
+  /// aside, and both meals would count the plate twice.
+  ///
+  /// One of the file's meals of a plate is the meal here. Another is a meal
+  /// of its own when the user logged it there (any source but the scan's,
+  /// [MealSource.appWatch]), as a second helping is with Log as a separate
+  /// meal: it is not among these, and comes in.
+  ///
+  /// What is logged here is read before a row is added, so the file's order
+  /// decides nothing, and a photo without a meal here (deleted, not food,
+  /// leftovers) keeps no meal out. No picture is compared: this phone's
+  /// recorded near-copies are all it goes by.
+  static Future<Set<Map<String, Object?>>> _loggedFromAnotherShot(
+      DatabaseExecutor txn, List<Map<String, Object?>> rows) async {
+    final originalOf = {
+      for (final r in await txn.rawQuery(
+          'SELECT p.image_hash, p.copy_of FROM near_copy_photos p '
+          'JOIN photo_ingestions i '
+          'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+          'WHERE p.chat_id = ? AND $_liveCopy AND EXISTS '
+          '(SELECT 1 FROM meals m '
+          'WHERE m.chat_id = p.chat_id AND m.image_hash = p.copy_of)',
+          [localChatId, IngestionStatus.skipped.name]))
+        r['image_hash'] as String: r['copy_of'] as String,
+    };
+    final out = Set<Map<String, Object?>>.identity();
+    if (originalOf.isEmpty) return out;
+    final originals = originalOf.values.toSet();
+    // The plates (by the photo logged here) that one of the file's meals
+    // is: the same photo's, or one the scan logged there.
+    final plates = <String>{};
+    final chosen = <(String, String, Map<String, Object?>)>[];
+    for (final row in rows) {
+      final photo = row['image_hash'];
+      if (photo is! String || row['chat_id'] != localChatId) continue;
+      final hash = normalizeImageHash(photo);
+      final original = originalOf[hash];
+      if (original == null) {
+        if (originals.contains(hash)) plates.add(hash);
+      } else if (row['source'] == MealSource.appWatch) {
+        plates.add(original);
+        out.add(row);
+      } else {
+        chosen.add((original, hash, row));
+      }
+    }
+    // Of a plate the user alone logged there, the first shot is the meal
+    // here.
+    final first = <String, String>{};
+    for (final (original, hash, row) in chosen) {
+      if (plates.contains(original)) continue;
+      if ((first[original] ??= hash) == hash) out.add(row);
+    }
+    return out;
   }
 
   /// One `meal_thumbs` row of a file: `{chat_id, image_hash, jpeg_b64}`.
@@ -1618,14 +1761,19 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
   /// transaction every other read waits for (h1213 r3db-2). Only keys that
   /// `chat_id = ? AND timestamp = ?` can match for an int and a text
   /// argument are kept: an integer chat_id and a text timestamp.
+  /// [onTheirDay]: only those whose date is written in full
+  /// ([_moveToTheirDays]).
   static Future<Map<(int, String), bool>> _photolessStamps(
-      DatabaseExecutor txn) async {
+      DatabaseExecutor txn,
+      {bool onTheirDay = false}) async {
     final stamps = <(int, String), bool>{};
     _addPhotoless(
         stamps,
         await txn.rawQuery(
             'SELECT chat_id, timestamp, MAX(corrected = 1) AS c FROM meals '
-            "WHERE IFNULL(image_hash, '') = '' GROUP BY chat_id, timestamp"));
+            "WHERE IFNULL(image_hash, '') = '' "
+            '${onTheirDay ? 'AND $_dateInFull ' : ''}'
+            'GROUP BY chat_id, timestamp'));
     return stamps;
   }
 

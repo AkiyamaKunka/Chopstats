@@ -1782,6 +1782,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider rejected the API key. Check the key in Settings.';
 
   @override
+  String get errKeyUnsendable =>
+      'The API key in Settings has a character that can\'t be sent — copy the key again.';
+
+  @override
   String get errRateLimited =>
       'The provider is rate-limiting right now — the photo is kept and retried later.';
 
@@ -2285,6 +2289,32 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  ) {
+    return '$label stopped after $attempted of $total ($reason). Watch Camera Roll is off, so nothing is retried automatically — run this again later.';
+  }
+
+  @override
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(problem, {
+      'certificate':
+          'the server\'s https certificate could not be verified (it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong)',
+      'other':
+          'no https answer came from the server (the address may lead to its http port, or a Wi-Fi sign-in page may be answering)',
+    });
+    return '$label stopped after $attempted of $total: $_temp0. Watch Camera Roll is off, so nothing is retried automatically — run this again once that is fixed.';
+  }
+
+  @override
   String covSummaryFailed(int scanned, int failed) {
     String _temp0 = intl.Intl.pluralLogic(
       scanned,
@@ -2559,6 +2589,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String autoScanPausedKey(String time) {
     return 'Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanPausedKeyUnsendable(String time) {
+    return 'Watch Camera Roll is paused: the saved key has a character that can\'t be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: $time).';
   }
 
   @override

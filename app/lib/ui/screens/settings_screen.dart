@@ -1065,6 +1065,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     // A closure, not a snapshot: the quota latch can arm
                     // while the coverage screen's bulk run is mid-batch.
                     canAnalyze: () => widget.settings.canAnalyze,
+                    watcherOn: () => widget.settings.watcherEnabled,
                     ensureConsent: (ctx) =>
                         ensureAiConsent(ctx, widget.settings),
                     library: widget.photoLibrary,

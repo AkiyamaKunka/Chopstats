@@ -266,6 +266,29 @@ already deducted. The Leftovers flow treats a near-copy as the photo it
 copies too: when the scan logged the first shot of the leftovers as a meal
 of its own, picking either shot removes that meal with the deduction.
 
+**Importing the other phone's shot.** Two phones that share a photo
+library can each log a different shot of one plate and set the other shot
+aside. The other phone's file (an export, an iCloud restore, or Combine the
+Two Copies) then holds a meal whose photo is a near-copy here. When the
+photo it copies has a meal on this phone, the import leaves the file's meal
+out and counts it with the rows already here; Edit meal still offers Log as
+a separate meal for the photo.
+
+A second helping logged on the other phone comes in. The file then has more
+than one meal of the plate, and one of them is the meal here. Another is a
+meal of its own when the user logged it there: picked by hand, with Log as
+a separate meal, or with Photo Coverage's Log all (any `source` but the
+scan's, `app_watch`). One that the other phone's own scan logged (the rule
+off there, or a version before it) is the plate again and is left out.
+
+The import goes by the meals that were here before it. When the photo a
+shot copies had none (its meal was deleted here, or it was not food), the
+plate is not logged here and this rule leaves nothing out, whatever the
+file's order. No picture is compared, only the `near_copy_photos` rows are
+read, so the other phone's shot still comes in as a second meal when this
+phone has not set it aside: the photo is not in its library, no scan has
+checked it yet, or it was taken more than 45 days ago and its row is gone.
+
 **Its limits.**
 
 - Two photos from the same spot that differ only a little can be called

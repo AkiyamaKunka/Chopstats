@@ -486,6 +486,7 @@
   "errNoServerKey": "还没有设置服务器地址或上传密钥 —— 请在设置里添加。",
   "errBadServerAddress": "设置里的服务器地址不是有效的网址 —— 请检查有没有输错。",
   "errRejectedKey": "服务拒绝了 API Key，请在设置里检查。",
+  "errKeyUnsendable": "设置里的 API Key 含有无法发送的字符 —— 请重新复制 Key。",
   "errRateLimited": "服务正在限流 —— 照片已保留，稍后会自动重试。",
   "errQuotaPaused": "分析已暂停：今天的额度已用完。照片已保留，稍后会自动重试。",
   "errNetwork": "连不上服务（网络或服务问题）。照片已保留，稍后会自动重试。",
@@ -595,6 +596,8 @@
   "covStopped": "{label}在第 {attempted}/{total} 张后停止：现在无法分析（额度暂停或缺少 Key）。剩下的 {remaining, plural, other{{remaining} 张}}没有处理 —— 稍后再运行一次。",
   "covStoppedBecause": "{label}在第 {attempted}/{total} 张后停止：{reason}剩下的 {remaining, plural, other{{remaining} 张}}没有处理 —— 稍后再运行一次。",
   "covStoppedLast": "{label}在第 {attempted}/{total} 张后停止：{reason}",
+  "covStoppedNoRetry": "{label}在第 {attempted}/{total} 张后停止（{reason}）。监控相册已关闭，不会自动重试 —— 稍后再运行一次。",
+  "covStoppedNoRetryHttps": "{label}在第 {attempted}/{total} 张后停止：{problem, select, certificate{服务器的 https 证书无法验证（可能已过期，或不是手机信任的机构签发的，也可能是手机的日期不对）} other{服务器没有用 https 回应（地址可能指向了它的 http 端口，也可能是 Wi-Fi 登录页面在回应）}}。监控相册已关闭，不会自动重试 —— 解决后再运行一次。",
   "covSummaryFailed": "已检查 {scanned} 张 —— {failed} 张失败：可以重试，或在下方手动录入。",
   "covMoreNotFood": "…还有 {count} 张。",
   "covUnnamedPhoto": "（未命名照片）",
@@ -730,6 +733,7 @@
       }
     }
   },
+  "autoScanPausedKeyUnsendable": "监控相册已暂停：保存的 Key 含有无法发送的字符，所以没有用它发送任何内容。照片都会保留 —— 重新复制 Key 并粘贴到 AI 服务里即可立即恢复（{time} 自动再试）。",
   "autoScanPausedRegion": "监控相册已暂停：{provider} 在当前网络地区不可用。照片都会保留 —— 换好 VPN 节点后「测试当前服务」或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
   "@autoScanPausedRegion": {
     "placeholders": {
