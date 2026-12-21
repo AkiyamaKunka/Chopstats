@@ -519,6 +519,21 @@ void main() {
       expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
     });
 
+    // A phone low on memory: the answer is in by then, and trying again
+    // would send the photo to the AI a second time.
+    testWidgets('no worker isolate can start: the estimate is kept, and the '
+        'photo ledgered as ever', (tester) async {
+      final hash = Completer<String>();
+      await toHash(tester, hash);
+      hash.completeError(StateError('Unable to spawn isolate'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.byId(1).analysis['total_calories'], 665);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+    });
+
     for (final sameMeal in [true, false]) {
       testWidgets(
           'Back meanwhile: no dialog opens over Today '

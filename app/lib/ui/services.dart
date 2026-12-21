@@ -526,8 +526,9 @@ class UiServices {
 
   /// md5 of a photo's ORIGINAL bytes (spec §6.2), its key in the photo
   /// ledger. An original is up to 25 MB, and hashing 12 MB takes several
-  /// frames, so it is done on a worker isolate; widget tests, which never
-  /// get that isolate's answer, pass their own.
+  /// frames, so it is done on a worker isolate, and fails when none can
+  /// start (a phone low on memory). Widget tests, which never get that
+  /// isolate's answer, pass their own.
   final Future<String> Function(Uint8List original) hashPhoto;
 
   /// Edit meal's "+1 similar photo, not counted" and Log as a separate

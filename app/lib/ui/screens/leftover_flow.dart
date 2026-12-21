@@ -43,6 +43,7 @@ import '../../core/near_copy.dart' show NearCopyStore;
 import '../../core/server_transport.dart'
     show serverAddressRefused, serverKeySendable;
 import '../../services/analyzer/api_key_chars.dart' show apiKeySendable;
+import '../../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
 import '../format.dart';
@@ -324,7 +325,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             : l.leftoverFailed);
         return;
       }
-      final hash = normalizeImageHash(await services.hashPhoto(photo.bytes));
+      final hash = await _hashOf(bytes);
       // The user may have gone back meanwhile, as during the estimate.
       if (!mounted || _popped) return;
       final appliedAt = DateTime.now().toIso8601String();
@@ -369,6 +370,18 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     } finally {
       _busy = false;
       if (mounted) setState(() => _analyzing = false);
+    }
+  }
+
+  /// The photo's md5, its key in the ledger ([UiServices.hashPhoto]). On a
+  /// phone too low on memory to start a worker isolate it is worked out
+  /// here: the estimate is in by then, and to try again would send the
+  /// photo to the AI a second time.
+  Future<String> _hashOf(Uint8List original) async {
+    try {
+      return normalizeImageHash(await widget.services.hashPhoto(original));
+    } catch (_) {
+      return originalBytesMd5(original);
     }
   }
 
