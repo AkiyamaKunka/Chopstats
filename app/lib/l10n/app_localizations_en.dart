@@ -2295,6 +2295,22 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(problem, {
+      'certificate':
+          'the server\'s https certificate could not be verified (it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong)',
+      'other':
+          'no https answer came from the server (the address may lead to its http port, or a Wi-Fi sign-in page may be answering)',
+    });
+    return '$label stopped after $attempted of $total: $_temp0. Watch Camera Roll is off, so nothing is retried automatically — run this again once that is fixed.';
+  }
+
+  @override
   String covSummaryFailed(int scanned, int failed) {
     String _temp0 = intl.Intl.pluralLogic(
       scanned,

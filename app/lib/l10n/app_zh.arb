@@ -595,6 +595,7 @@
   "covStoppedBecause": "{label}在第 {attempted}/{total} 张后停止：{reason}剩下的 {remaining, plural, other{{remaining} 张}}没有处理 —— 稍后再运行一次。",
   "covStoppedLast": "{label}在第 {attempted}/{total} 张后停止：{reason}",
   "covStoppedNoRetry": "{label}在第 {attempted}/{total} 张后停止（{reason}）。监控相册已关闭，不会自动重试 —— 稍后再运行一次。",
+  "covStoppedNoRetryHttps": "{label}在第 {attempted}/{total} 张后停止：{problem, select, certificate{服务器的 https 证书无法验证（可能已过期，或不是手机信任的机构签发的，也可能是手机的日期不对）} other{服务器没有用 https 回应（地址可能指向了它的 http 端口，也可能是 Wi-Fi 登录页面在回应）}}。监控相册已关闭，不会自动重试 —— 解决后再运行一次。",
   "covSummaryFailed": "已检查 {scanned} 张 —— {failed} 张失败：可以重试，或在下方手动录入。",
   "covMoreNotFood": "…还有 {count} 张。",
   "covUnnamedPhoto": "（未命名照片）",

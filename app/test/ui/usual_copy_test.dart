@@ -293,8 +293,9 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// carry, said for a photo and the chat, and as the scan's pause
 /// (errKeyUnsendable, autoScanPausedKeyUnsendable), and Photo Coverage's
 /// stop with Watch Camera Roll off, when nothing retries the photos
-/// (covStoppedNoRetry).
-const _keyCount = 1092;
+/// (covStoppedNoRetry), with the likely causes when the own server's https
+/// handshake failed (covStoppedNoRetryHttps).
+const _keyCount = 1093;
 
 Directory _appRoot() {
   var dir = Directory.current;

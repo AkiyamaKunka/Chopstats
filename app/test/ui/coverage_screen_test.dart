@@ -5,6 +5,8 @@ import 'dart:ui' show Tristate;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/core/server_transport.dart'
+    show serverCertificateMessage, serverNotHttpsMessage;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/photo/coverage.dart';
@@ -493,6 +495,57 @@ void main() {
           '记录在第 1/3 张后停止（网络或服务问题）。监控相册已关闭，不会自动重试 —— '
           '稍后再运行一次。');
     });
+
+    // The own server's failed https handshake fails the same way on every
+    // run until its cause is fixed. So the line keeps the likely causes it
+    // has with the switch on, and never says to run this again "later".
+    for (final (what, message, wordedOn, en, zh) in [
+      (
+        'a certificate that cannot be verified',
+        serverCertificateMessage('chopstats.example'),
+        (AppLocalizations l) => l.errServerCertificate,
+        "the server's https certificate could not be verified (it may have "
+            'expired or not be from an authority the phone trusts, or the '
+            "phone's date may be wrong)",
+        '服务器的 https 证书无法验证（可能已过期，或不是手机信任的机构签发的，'
+            '也可能是手机的日期不对）',
+      ),
+      (
+        'an answer that is not https',
+        serverNotHttpsMessage('chopstats.example'),
+        (AppLocalizations l) => l.errServerNotHttps,
+        'no https answer came from the server (the address may lead to its '
+            'http port, or a Wi-Fi sign-in page may be answering)',
+        '服务器没有用 https 回应（地址可能指向了它的 http 端口，'
+            '也可能是 Wi-Fi 登录页面在回应）',
+      ),
+    ]) {
+      testWidgets('$what: the likely causes stay, and it says to run this '
+          'again once that is fixed', (tester) async {
+        Future<String> stop(
+                {bool watching = false, int photos = 3, String lang = 'en'}) =>
+            stopFromSettings(tester,
+                watching: watching,
+                photos: photos,
+                lang: lang,
+                outcome: PhotoOutcome(PhotoOutcomeKind.failed, message,
+                    retryable: true,
+                    errorKind: classifyAnalysisError(message),
+                    detail: message));
+        for (final photos in [3, 1]) {
+          expect(
+              await stop(photos: photos),
+              'Logging stopped after 1 of $photos: $en. Watch Camera Roll is '
+              'off, so nothing is retried automatically — run this again '
+              'once that is fixed.');
+          expect(await stop(photos: photos, lang: 'zh'),
+              '记录在第 1/$photos 张后停止：$zh。监控相册已关闭，不会自动重试 —— 解决后再运行一次。');
+        }
+        final l = lookupAppLocalizations(const Locale('en'));
+        expect(await stop(watching: true),
+            l.covStoppedBecause(l.covProgLogging, 1, 3, wordedOn(l), 2));
+      });
+    }
 
     testWidgets('while it is on, the promise stands', (tester) async {
       final en = lookupAppLocalizations(const Locale('en'));
