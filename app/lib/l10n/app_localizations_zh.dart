@@ -4054,4 +4054,74 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mealNoteReloadFailed => '没能读取更新后的这一餐，备注没有发送，请再试一次。';
+
+  @override
+  String get mealCheckTitle => '快速核对';
+
+  @override
+  String get mealCheckHint => '照片看不出这些，点一下就能修正数字。';
+
+  @override
+  String get mealCheckAte => '我吃了';
+
+  @override
+  String get mealCheckAteAll => '全部';
+
+  @override
+  String mealCheckShareSpoken(String share) {
+    String _temp0 = intl.Intl.selectLogic(share, {
+      'quarter': '四分之一',
+      'half': '一半',
+      'threeQuarters': '四分之三',
+      'other': '全部',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get mealCheckOil => '油和酱料';
+
+  @override
+  String get mealCheckOilNone => '没放';
+
+  @override
+  String get mealCheckOilLight => '少放';
+
+  @override
+  String get mealCheckOilNormal => '正常';
+
+  @override
+  String get mealCheckOilHeavy => '多放';
+
+  @override
+  String get mealCheckSugar => '饮料糖度';
+
+  @override
+  String get mealCheckSugarNone => '无糖';
+
+  @override
+  String get mealCheckSugarFull => '全糖';
+
+  @override
+  String mealCheckCounted(String grams, String kcal) {
+    return '已算入约 $grams 克，$kcal 千卡';
+  }
+
+  @override
+  String mealCheckChipOil(String grams) {
+    return '核对油和酱料（约 $grams 克）';
+  }
+
+  @override
+  String mealCheckChipSugar(String grams) {
+    return '核对糖量（约 $grams 克）';
+  }
+
+  @override
+  String get mealCheckChipShare => '合吃的？选你吃了多少';
+
+  @override
+  String mealCardAte(String share) {
+    return '吃了 $share';
+  }
 }

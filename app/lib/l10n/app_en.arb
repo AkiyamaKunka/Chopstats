@@ -4709,5 +4709,111 @@
   "mealNoteReloadFailed": "Couldn't load the updated meal, so your note wasn't sent. Try again.",
   "@mealNoteReloadFailed": {
     "description": "Edit meal's error card and snackbar when Correct with AI (mealNoteSend) found that the meal changed since the form was loaded (editorSaveConflict, typed over a newer meal) and reading the newer meal then failed (a database error): nothing was sent, the note stays in its field and the form still shows the older meal. Sending again shows the newer meal. Used there instead of editorSaveFailed, as Save was never tapped (the raw error goes to the debug log only, its type)."
+  },
+  "mealCheckTitle": "Quick check",
+  "@mealCheckTitle": {
+    "description": "Title of the card that asks what a photo cannot show: how much of the meal was eaten, how much oil and sauce went in, how sweet the drink was (ui/widgets/meal_check_panel.dart). Each answer changes the meal's numbers at once, on the phone; no AI is asked."
+  },
+  "mealCheckHint": "A photo can't show these. One tap fixes the numbers.",
+  "@mealCheckHint": {
+    "description": "The one line under mealCheckTitle: why it asks, and what a tap does. It promises no accuracy."
+  },
+  "mealCheckAte": "I ate",
+  "@mealCheckAte": {
+    "description": "Quick check: the label of the first row. Its segments are ¼, ½, ¾ (drawn as they are in both languages) and mealCheckAteAll. Read aloud before the answer: 'I ate, half' (mealCheckShareSpoken)."
+  },
+  "mealCheckAteAll": "All",
+  "@mealCheckAteAll": {
+    "description": "Quick check: the last segment of the mealCheckAte row, the whole meal. It stands in a quarter of a phone's width: one short word."
+  },
+  "mealCheckShareSpoken": "{share, select, quarter{a quarter} half{half} threeQuarters{three quarters} other{all}}",
+  "@mealCheckShareSpoken": {
+    "description": "A share of the meal in words, where a screen reader would meet the sign: ¼, ½, ¾ or mealCheckAteAll. It follows mealCheckAte ('I ate, half').",
+    "placeholders": {
+      "share": {
+        "type": "String",
+        "example": "half"
+      }
+    }
+  },
+  "mealCheckOil": "Oil & sauces",
+  "@mealCheckOil": {
+    "description": "Quick check: the label of the second row, the oil, butter, dressing, dips and mayonnaise the AI counted in the foods. Its segments are mealCheckOilNone, mealCheckOilLight, mealCheckOilNormal and mealCheckOilHeavy; mealCheckCounted says the amount."
+  },
+  "mealCheckOilNone": "None",
+  "@mealCheckOilNone": {
+    "description": "Quick check, a segment of the mealCheckOil row: no oil or sauce went in. It stands in a quarter of a phone's width: one short word."
+  },
+  "mealCheckOilLight": "Light",
+  "@mealCheckOilLight": {
+    "description": "Quick check, a segment of the mealCheckOil row: half of what the AI counted. One short word."
+  },
+  "mealCheckOilNormal": "Normal",
+  "@mealCheckOilNormal": {
+    "description": "Quick check, a segment of the mealCheckOil row: the amount the AI counted, in use until another is tapped. One short word."
+  },
+  "mealCheckOilHeavy": "Heavy",
+  "@mealCheckOilHeavy": {
+    "description": "Quick check, a segment of the mealCheckOil row: half as much again as the AI counted. One short word."
+  },
+  "mealCheckSugar": "Sugar in the drink",
+  "@mealCheckSugar": {
+    "description": "Quick check: the label of the third row, the sugar stirred into a drink made to order. Its segments are mealCheckSugarNone, 30%, 50%, 70% (drawn as they are in both languages) and mealCheckSugarFull, as such drinks are ordered in China."
+  },
+  "mealCheckSugarNone": "None",
+  "@mealCheckSugarNone": {
+    "description": "Quick check, a segment of the mealCheckSugar row: no sugar was added. It stands in a fifth of a phone's width: one short word."
+  },
+  "mealCheckSugarFull": "Full",
+  "@mealCheckSugarFull": {
+    "description": "Quick check, a segment of the mealCheckSugar row: the shop's usual sweetness, as the AI counted it, in use until another is tapped. One short word."
+  },
+  "mealCheckCounted": "About {grams} g counted, {kcal} kcal",
+  "@mealCheckCounted": {
+    "description": "Quick check, under the label of the oil row or the sugar row: how much of it the meal's numbers hold for the answers in use. {grams} is a whole number, {kcal} the calories of that amount.",
+    "placeholders": {
+      "grams": {
+        "type": "String",
+        "example": "24"
+      },
+      "kcal": {
+        "type": "String",
+        "example": "216"
+      }
+    }
+  },
+  "mealCheckChipOil": "Check the oil & sauces (~{grams} g)",
+  "@mealCheckChipOil": {
+    "description": "Today: the chip on the one meal most worth a question, when that question is mealCheckOil. A tap opens Quick check. {grams} is what the AI counted.",
+    "placeholders": {
+      "grams": {
+        "type": "String",
+        "example": "24"
+      }
+    }
+  },
+  "mealCheckChipSugar": "Check the sugar (~{grams} g)",
+  "@mealCheckChipSugar": {
+    "description": "As mealCheckChipOil, when the question is mealCheckSugar.",
+    "placeholders": {
+      "grams": {
+        "type": "String",
+        "example": "40"
+      }
+    }
+  },
+  "mealCheckChipShare": "Shared dish? Set your share",
+  "@mealCheckChipShare": {
+    "description": "As mealCheckChipOil, when the photo shows food for several people and the question is mealCheckAte."
+  },
+  "mealCardAte": "Ate {share}",
+  "@mealCardAte": {
+    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's.",
+    "placeholders": {
+      "share": {
+        "type": "String",
+        "example": "½"
+      }
+    }
   }
 }

@@ -289,8 +289,16 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// not be read, said as a note not sent rather than a failed save
 /// (mealNoteReloadFailed); and the h8-pause lane's 1 (2026-12-13): the
 /// scan's pause for a model the own server's plan refuses for good, as it
-/// needs usage credits (autoScanPausedModel).
-const _keyCount = 1089;
+/// needs usage credits (autoScanPausedModel); and Quick check's 18: the card
+/// that asks what a photo cannot show (mealCheckTitle, mealCheckHint), its
+/// three rows and their answers (mealCheckAte, mealCheckAteAll,
+/// mealCheckShareSpoken, mealCheckOil, mealCheckOilNone, mealCheckOilLight,
+/// mealCheckOilNormal, mealCheckOilHeavy, mealCheckSugar,
+/// mealCheckSugarNone, mealCheckSugarFull), the amount counted
+/// (mealCheckCounted), Today's one chip (mealCheckChipOil,
+/// mealCheckChipSugar, mealCheckChipShare) and a meal card's share
+/// (mealCardAte).
+const _keyCount = 1107;
 
 Directory _appRoot() {
   var dir = Directory.current;

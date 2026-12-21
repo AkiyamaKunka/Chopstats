@@ -6,16 +6,18 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:calorie_tracker/core/coerce.dart';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/meal_check_logic.dart';
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
 import 'package:calorie_tracker/core/usual_foods_logic.dart';
+import 'package:calorie_tracker/data/db.dart';
+import 'package:calorie_tracker/data/meals_dao_impl.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../nl/fakes.dart' as nl;
 import '../support/assist_fixtures.dart';
@@ -258,8 +260,53 @@ void main() {
     });
   });
 
-  test('the DAO stores a choice as it was worked out', () {
-    final light = withMealCheck(_noodles(), oil: 0.3 + 0.2, now: _now)!;
-    expect(finiteAnalysis(light), light);
+  group('in the database', () {
+    late Database db;
+    late SqfliteMealsDao dao;
+    setUp(() async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      db = await openAppDatabase(path: inMemoryDatabasePath);
+      dao = SqfliteMealsDao(db);
+    });
+    tearDown(() => db.close());
+
+    test('each choice is read back as it was made, and the first one is the '
+        'meal as it was logged', () async {
+      final id = await dao.saveMeal(_meal(_noodles()));
+      final logged = (await dao.mealSnapshot(id))!;
+      for (final (share, oil, kcal) in <(double?, double?, int)>[
+        (null, 0.5, 528), // 8 g of 16 g of oil less
+        (0.5, null, 264),
+        (0.75, 1.5, 504), // 672, and three quarters of it
+        (null, 1, 450),
+        (1, null, 600),
+      ]) {
+        final shown = (await dao.mealSnapshot(id))!;
+        final next =
+            withMealCheck(shown.meal.analysis, share: share, oil: oil, now: _now)!;
+        expect(
+            await dao.updateMealAnalysisIfUnchanged(id,
+                expectedRaw: shown.rawAnalysis, analysis: next),
+            isTrue);
+        final read = (await dao.mealSnapshot(id))!.meal.analysis;
+        expect(read, next);
+        expect(read['total_calories'], kcal);
+      }
+      expect((await dao.mealSnapshot(id))!.meal.analysis, logged.meal.analysis);
+    });
+
+    test('a choice worked out from an older meal is not written', () async {
+      final id = await dao.saveMeal(_meal(_noodles()));
+      final shown = (await dao.mealSnapshot(id))!;
+      final renamed = {..._noodles(), 'meal_description': 'Lunch'};
+      await dao.updateMealAnalysis(id, renamed);
+      final next = withMealCheck(shown.meal.analysis, oil: 0, now: _now)!;
+      expect(
+          await dao.updateMealAnalysisIfUnchanged(id,
+              expectedRaw: shown.rawAnalysis, analysis: next),
+          isFalse);
+      expect((await dao.mealSnapshot(id))!.meal.analysis, _stored(renamed));
+    });
   });
 }
