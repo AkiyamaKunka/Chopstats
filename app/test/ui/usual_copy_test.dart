@@ -289,8 +289,9 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// not be read, said as a note not sent rather than a failed save
 /// (mealNoteReloadFailed); and the h8-pause lane's 1 (2026-12-13): the
 /// scan's pause for a model the own server's plan refuses for good, as it
-/// needs usage credits (autoScanPausedModel).
-const _keyCount = 1089;
+/// needs usage credits (autoScanPausedModel); and Connect Claude's 1: a
+/// sign-in address that is not Anthropic's (connectNotAnthropic).
+const _keyCount = 1090;
 
 Directory _appRoot() {
   var dir = Directory.current;

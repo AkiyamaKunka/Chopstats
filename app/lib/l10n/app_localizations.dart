@@ -6418,6 +6418,12 @@ abstract class AppLocalizations {
   /// **'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.'**
   String get connectCodeRejected;
 
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in address the server sent is not an https address of Anthropic (claude.ai, claude.com, anthropic.com). Nothing was opened, and no code is asked for.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server sent a sign-in address that is not Anthropic\'s, so it was not opened.'**
+  String get connectNotAnthropic;
+
   /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server's https certificate failed verification (expired, or not from an authority the phone trusts). Nothing was sent.
   ///
   /// In en, this message translates to:

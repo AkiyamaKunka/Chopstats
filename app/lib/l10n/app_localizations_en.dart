@@ -4410,6 +4410,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.';
 
   @override
+  String get connectNotAnthropic =>
+      'Your server sent a sign-in address that is not Anthropic\'s, so it was not opened.';
+
+  @override
   String get connectCertificateFailed =>
       'Your server\'s https certificate could not be verified. Check the server\'s https setup.';
 

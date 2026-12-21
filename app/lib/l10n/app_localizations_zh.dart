@@ -3908,6 +3908,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get connectCodeRejected => '代码未被接受。请点「连接 Claude」重新登录，并粘贴完整的代码。';
 
   @override
+  String get connectNotAnthropic => '你的服务器发来的登录地址不属于 Anthropic，因此没有打开。';
+
+  @override
   String get connectCertificateFailed =>
       '无法验证你的服务器的 https 证书。请检查服务器的 https 设置。';
 

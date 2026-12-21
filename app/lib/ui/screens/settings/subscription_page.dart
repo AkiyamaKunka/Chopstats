@@ -45,6 +45,7 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../../core/server_transport.dart'
     show
+        claudeSignInLink,
         connectAnsweredStatusOf,
         isCleartextServerUrl,
         isServerCertificateMessage,
@@ -436,10 +437,17 @@ class _SubscriptionProviderPageState
                 : connectClaudeErrorText(context.l10n, error))));
         return;
       }
+      // The dialog below calls the page Anthropic's, so it has to be.
+      final link = claudeSignInLink(started.url!);
+      if (link == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(context.l10n.connectNotAnthropic)));
+        return;
+      }
       final open = widget.openUrl ??
           (uri) => launcher.launchUrl(uri,
               mode: launcher.LaunchMode.externalApplication);
-      final opened = await open(Uri.parse(started.url!));
+      final opened = await open(link);
       if (!mounted) return;
       if (!opened) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(

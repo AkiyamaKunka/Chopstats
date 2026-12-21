@@ -4480,6 +4480,10 @@
   "@connectCodeRejected": {
     "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the pasted code was refused. Each sign-in takes one code, so the user starts again. 'Connect Claude' is the button's label (connectClaude)."
   },
+  "connectNotAnthropic": "Your server sent a sign-in address that is not Anthropic's, so it was not opened.",
+  "@connectNotAnthropic": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in address the server sent is not an https address of Anthropic (claude.ai, claude.com, anthropic.com). Nothing was opened, and no code is asked for."
+  },
   "connectCertificateFailed": "Your server's https certificate could not be verified. Check the server's https setup.",
   "@connectCertificateFailed": {
     "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server's https certificate failed verification (expired, or not from an authority the phone trusts). Nothing was sent."
