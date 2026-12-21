@@ -723,7 +723,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         return;
       }
     }
-    if (outcome.kind == PhotoOutcomeKind.saved && mounted) {
+    if (outcome.kind == PhotoOutcomeKind.saved && mounted && !_popped) {
       Navigator.of(context).pop();
     }
     // Deducted, and not taken back: done here too. After "Not leftovers"

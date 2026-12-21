@@ -97,15 +97,20 @@ PhotoOutcome _savedAs(Meal m, {int? mealId}) => PhotoOutcome(
 
 /// The DAO with the read-back of a saved meal in the test's hands.
 class _Dao extends FakeDao {
-  /// Awaited before [mealSnapshot] answers.
+  /// Awaited before [mealSnapshot] reads the row.
   Future<void> Function()? beforeRead;
+
+  /// Awaited after it has read the row, before it answers.
+  Future<void> Function()? beforeAnswer;
   bool failReads = false;
 
   @override
   Future<MealSnapshot?> mealSnapshot(int mealId) async {
     if (beforeRead != null) await beforeRead!();
     if (failReads) throw StateError('disk');
-    return super.mealSnapshot(mealId);
+    final read = await super.mealSnapshot(mealId);
+    if (beforeAnswer != null) await beforeAnswer!();
+    return read;
   }
 }
 
@@ -132,6 +137,7 @@ class _World {
     services = makeServices(
       dao: dao,
       picker: picker,
+      thumbs: thumbs,
       mealReveals: reveals,
       mealInUse: inUse,
       processPhoto: (p) async {
@@ -150,16 +156,25 @@ class _World {
   final picker = FakePicker();
   final reveals = _Reveals();
   final inUse = MealInUseRegistry();
+  late final thumbs = _Thumbs(dao, []);
   final processed = <IntakePhoto>[];
   final said = <PhotoOutcome>[];
   Completer<void>? holdAnalysis;
   late final UiServices services;
 }
 
-/// Notes the meals whose stored picture was asked for.
+/// Notes the meals whose stored picture was asked for, and those whose
+/// cached one was dropped.
 class _Thumbs extends MealThumbResolver {
   _Thumbs(FakeDao dao, this.asked) : super(dao: dao);
   final List<int> asked;
+  final List<int> dropped = [];
+
+  @override
+  void evict(int mealId) {
+    dropped.add(mealId);
+    super.evict(mealId);
+  }
 
   @override
   Future<Uint8List?> thumbFor(Meal meal) {
@@ -383,6 +398,8 @@ void main() {
       expect(_sheet, findsNothing);
       expect(find.text('home'), findsOneWidget);
       expect(w.reveals.asked, const [MealReveal(7)]);
+      expect(w.thumbs.dropped, [7],
+          reason: 'as Today does after its editor: the picture may have gone');
     });
 
     testWidgets('Delete closes both too', (tester) async {
@@ -474,6 +491,26 @@ void main() {
       expect(find.text('~590 kcal'), findsNWidgets(2));
     });
 
+    testWidgets('an older read that answers last does not bring the old '
+        'numbers back', (tester) async {
+      final w = _World(meal: _mcdonalds(bigMacAnalysis()));
+      await _pick(tester, w);
+      final slow = Completer<void>();
+      w.dao.beforeAnswer = () => slow.future;
+      signalMealsChanged();
+      await tester.pump(); // read, and not answered yet
+      w.dao.beforeAnswer = null;
+      await w.dao.applyAssist(7,
+          expectedRaw: w.dao.rawOf(w.dao.byId(7)), analysis: appliedBigMac());
+      signalMealsChanged();
+      await tester.pumpAndSettle();
+      expect(find.text('~590 kcal'), findsNWidgets(2));
+      slow.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('~590 kcal'), findsNWidgets(2));
+      expect(find.text('~540 kcal'), findsNothing);
+    });
+
     testWidgets('as a suggestion "to review" opens the editor when tapped',
         (tester) async {
       final w = _World(meal: _mcdonalds(suggestedBigMac()));
@@ -534,6 +571,21 @@ void main() {
       w.dao.failReads = true;
       await _pick(tester, w);
       await expectDialog(tester, w);
+    });
+
+    testWidgets('OK twice in one frame closes it and the photo screen, and '
+        'nothing under them', (tester) async {
+      final w = _World();
+      w.dao.failReads = true;
+      await _pick(tester, w);
+      final ok = tester
+          .widget<TextButton>(find.widgetWithText(TextButton, _en.okButton))
+          .onPressed!;
+      ok();
+      ok();
+      await tester.pumpAndSettle();
+      expect(find.byType(AddPhotoScreen), findsNothing);
+      expect(find.text('home'), findsOneWidget);
     });
   });
 
@@ -716,6 +768,13 @@ void main() {
           expect(tester.takeException(), isNull);
           expectButtonsInView(tester, size);
           expectLabelsWhole(tester);
+          final edit = tester.getRect(_edit), done = tester.getRect(_done);
+          if (scale > 1.5) {
+            expect(edit.bottom, lessThan(done.top),
+                reason: 'one over the other: half a line is too narrow');
+          } else {
+            expect(edit.top, done.top, reason: 'side by side');
+          }
 
           // All of it can be reached above them, the last food too.
           final last = find.byKey(Key(locale.languageCode == 'en'
@@ -938,6 +997,28 @@ void main() {
       expect(find.text('Fried egg'), findsNothing);
       expect(find.text('asks about 410'), findsOneWidget,
           reason: 'built again from the meal as it is now');
+    });
+
+    testWidgets('save answers once the sheet has read the meal again: what '
+        'is asked next is about the meal as it is', (tester) async {
+      late MealResultSlotArgs args;
+      final dao = await open(tester, (_, a) {
+        args = a;
+        return const Text('asks');
+      });
+      final read = Completer<void>();
+      dao.beforeAnswer = () => read.future;
+      bool? written;
+      unawaited(args
+          .save({..._meal().analysis, 'total_calories': 700})
+          .then((ok) => written = ok));
+      await tester.pumpAndSettle();
+      expect(dao.byId(7).analysis['total_calories'], 700);
+      expect(written, isNull, reason: 'the sheet still shows the old meal');
+      read.complete();
+      await tester.pumpAndSettle();
+      expect(written, isTrue);
+      expect(args.shown.meal.analysis['total_calories'], 700);
     });
 
     testWidgets('the meal changed meanwhile: nothing is written, and it is '

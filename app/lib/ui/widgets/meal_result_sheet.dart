@@ -437,13 +437,12 @@ class _SheetButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final stacked = isLargeText(context);
-    // One over the other they take half of the smallest phone at the
-    // largest text; the narrower sides keep 编辑这一餐 on one line there.
-    final style = stacked
-        ? FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.s8, vertical: AppSpace.s12))
-        : null;
+    // Narrower sides than a button's own, so that Edit meal and 编辑这一餐
+    // stay on one line on the smallest phone: beside Done at 1.35x, and
+    // over it at the largest text, where the two take half of the screen.
+    final style = FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.s8, vertical: AppSpace.s12));
     final edit = FilledButton.tonal(
       key: const Key('mealResultEdit'),
       style: style,

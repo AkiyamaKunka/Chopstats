@@ -319,6 +319,21 @@ void main() {
         });
       }
 
+      testWidgets('OK twice in one frame closes the dialog and the photo '
+          'screen, and nothing under them', (tester) async {
+        await cut(tester);
+        // A screen reader's activation is no touch: the navigator lets no
+        // second touch through before the next frame.
+        final ok = tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'OK'))
+            .onPressed!;
+        ok();
+        ok();
+        await tester.pumpAndSettle();
+        expect(find.byType(AddPhotoScreen), findsNothing);
+        expect(find.text('home'), findsOneWidget);
+      });
+
       testWidgets('a card tapped meanwhile wins over it', (tester) async {
         final reveals = await cut(tester);
         reveals.request(const MealReveal(3));
