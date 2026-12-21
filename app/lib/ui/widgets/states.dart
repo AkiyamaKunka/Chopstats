@@ -181,7 +181,7 @@ class LoadingState extends StatelessWidget {
 
 /// The scrim + capsule shown over a screen while a photo is analysed.
 /// The label is a live region: a slow round trip is otherwise silent to a
-/// screen reader until the outcome dialog. While it is up, Android 15's
+/// screen reader until the result. While it is up, Android 15's
 /// 3-button bar dims with it (NavBarDimming): the bar's scrim is drawn
 /// above the app, out of this scrim's reach.
 class AnalyzingOverlay extends StatefulWidget {

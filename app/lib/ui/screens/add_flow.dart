@@ -26,10 +26,12 @@ import '../photo_pipeline.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
+import '../meal_reveal.dart' show MealReveal;
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
+import '../widgets/meal_result_sheet.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/states.dart';
 import 'fix_meal_screen.dart';
@@ -507,6 +509,25 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       _sayWhenGone(outcome);
       return;
     }
+    // Logged: the meal itself is the answer. The dialog below says so only
+    // when the meal cannot be read back.
+    final savedId =
+        outcome.kind == PhotoOutcomeKind.saved ? outcome.mealId : null;
+    if (savedId != null) {
+      MealSnapshot? stored;
+      try {
+        // Under the overlay, so nothing else can start meanwhile.
+        stored = await widget.services.dao.mealSnapshot(savedId);
+      } catch (_) {}
+      if (!mounted || _popped) {
+        _sayWhenGone(outcome);
+        return;
+      }
+      if (stored != null) {
+        await _showResult(stored, deliberate, outcome);
+        return;
+      }
+    }
     setState(() => _analyzing = false);
     // A refused photo must not be a dead end: the model saying "not food"
     // (routine for drinks) or failing permanently would otherwise leave the
@@ -680,6 +701,28 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     if (outcome.kind == PhotoOutcomeKind.saved && mounted) {
       Navigator.of(context).pop();
     }
+  }
+
+  /// The meal the photo was logged as, on the result sheet. Once that has
+  /// closed, whichever way, this screen closes as well and the app goes to
+  /// the meal's card, as it does for a tap on a meal's notification.
+  Future<void> _showResult(
+      MealSnapshot stored, IntakePhoto photo, PhotoOutcome outcome) async {
+    setState(() => _analyzing = false);
+    await showMealResultSheet(context,
+        services: widget.services,
+        stored: stored,
+        photo: photo,
+        note: _oldPhotoNote(photo, outcome));
+    if (!mounted || _popped) return;
+    // One synchronous block: the shell acts on the request after this frame
+    // and closes what is still open over it, so an await in between could
+    // close one screen too many. A card the user tapped meanwhile wins.
+    final reveals = widget.services.mealReveals;
+    if (reveals != null && reveals.waiting == null) {
+      reveals.request(MealReveal(stored.meal.id));
+    }
+    Navigator.of(context).pop();
   }
 
   /// A photo taken before the dating window (spec §8, 45 days) is logged
@@ -916,7 +959,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
           ),
           if (_analyzing)
             // Live region inside: a slow round-trip is otherwise silent
-            // to a screen reader until the outcome dialog.
+            // to a screen reader until the result.
             AnalyzingOverlay(
               label: context.l10n.analyzing,
               labelKey: const Key('photoAnalyzingText'),

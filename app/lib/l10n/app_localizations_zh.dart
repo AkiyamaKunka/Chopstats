@@ -1533,6 +1533,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get outcomeSaved => '已记录一餐';
 
   @override
+  String get resultDone => '完成';
+
+  @override
   String get outcomeSkipped => '没有识别到食物';
 
   @override

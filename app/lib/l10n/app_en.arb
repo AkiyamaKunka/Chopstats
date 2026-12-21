@@ -1301,6 +1301,10 @@
   "photoPermissionDenied": "Chopstats isn't allowed to see your photos.",
   "openSystemSettings": "Open system settings",
   "outcomeSaved": "Meal logged",
+  "resultDone": "Done",
+  "@resultDone": {
+    "description": "The main button of the sheet that shows the meal a picked photo was logged as (its photo, name, numbers and foods). The meal is saved already: Done closes the sheet and goes to the meal's card on Today."
+  },
   "outcomeSkipped": "No food detected",
   "outcomeDuplicate": "Duplicate photo",
   "outcomeAlreadyTracked": "Already logged",
@@ -3782,7 +3786,7 @@
   },
   "addOldPhotoLoggedToday": "This photo was taken on {taken}, more than {days} days ago, so its meal was logged for today. To log it on its own day, open the meal and change its date.",
   "@addOldPhotoLoggedToday": {
-    "description": "Log › From recent photos: added under the Meal logged dialog when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.",
+    "description": "Log › From recent photos: a line under the foods on the sheet that shows the meal just logged, when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.",
     "placeholders": {
       "taken": {
         "type": "String"

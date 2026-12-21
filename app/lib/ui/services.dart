@@ -506,10 +506,11 @@ class UiServices {
   /// most tests.
   final Future<SaveFileStatus?> Function()? lateSaveResult;
 
-  /// "Show me that meal", from a tap on a Logged meals card (both phones)
-  /// and, on Android, the View on a shared photo's snackbar. The shell
-  /// attaches and goes to the meal, only over itself (meal_reveal.dart).
-  /// Null in most tests.
+  /// "Show me that meal", from a tap on a Logged meals card (both phones),
+  /// from the result sheet of a picked photo as it closes and, on Android,
+  /// from the View on a shared photo's snackbar. The shell attaches and
+  /// goes to the meal, only over itself (meal_reveal.dart). Null in most
+  /// tests.
   final MealReveals? mealReveals;
 
   /// What the automatic photo scan is doing now, for Today's "Checking

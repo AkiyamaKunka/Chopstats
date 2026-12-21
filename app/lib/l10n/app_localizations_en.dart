@@ -1637,6 +1637,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get outcomeSaved => 'Meal logged';
 
   @override
+  String get resultDone => 'Done';
+
+  @override
   String get outcomeSkipped => 'No food detected';
 
   @override

@@ -446,6 +446,7 @@
   "photoPermissionDenied": "筷拍没有获得访问照片的权限。",
   "openSystemSettings": "打开系统设置",
   "outcomeSaved": "已记录一餐",
+  "resultDone": "完成",
   "outcomeSkipped": "没有识别到食物",
   "outcomeDuplicate": "重复的照片",
   "outcomeAlreadyTracked": "已经记录过",

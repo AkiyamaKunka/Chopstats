@@ -2658,6 +2658,12 @@ abstract class AppLocalizations {
   /// **'Meal logged'**
   String get outcomeSaved;
 
+  /// The main button of the sheet that shows the meal a picked photo was logged as (its photo, name, numbers and foods). The meal is saved already: Done closes the sheet and goes to the meal's card on Today.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get resultDone;
+
   /// No description provided for @outcomeSkipped.
   ///
   /// In en, this message translates to:
@@ -5795,7 +5801,7 @@ abstract class AppLocalizations {
   /// **'The photo picker can\'t open on this phone. You can still share a photo to Chopstats from your gallery app.'**
   String get addPickerUnavailable;
 
-  /// Log › From recent photos: added under the Meal logged dialog when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.
+  /// Log › From recent photos: a line under the foods on the sheet that shows the meal just logged, when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.
   ///
   /// In en, this message translates to:
   /// **'This photo was taken on {taken}, more than {days} days ago, so its meal was logged for today. To log it on its own day, open the meal and change its date.'**
