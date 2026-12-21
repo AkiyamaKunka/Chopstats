@@ -2205,7 +2205,10 @@
       }
     }
   },
-  "importClipboardEmpty": "There is no text on the clipboard.",
+  "importClipboardEmpty": "No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.",
+  "@importClipboardEmpty": {
+    "description": "Import Data dialog, under Import from clipboard, when the clipboard gave no text. It can be empty, or the phone did not allow the paste (iOS asks, and the user tapped Don't Allow Paste): the app reads nothing either way, so the line names neither as the cause and says what to do in both. Android does not ask."
+  },
   "nlSomethingWrong": "❌ Something went wrong handling that message. Please try again.",
   "nlMissingServer": "❌ No server is configured — set your server address and upload key in Settings first.",
   "nlMissingKey": "❌ No {provider} API key yet — add one in Settings to use text logging.",

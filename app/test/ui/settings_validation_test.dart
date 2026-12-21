@@ -967,30 +967,69 @@ void importExportTests() {
     });
   }
 
-  testWidgets('import: an empty clipboard says so and keeps the field',
-      (tester) async {
-    tester.view.physicalSize = const Size(800, 3000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform, (call) async => null);
-    addTearDown(() => tester.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, null));
-    final dao = FakeDao();
-    await tester.pumpWidget(_wrap(SettingsScreen(
-      settings: FakeSettings(apiKey: 'k'),
-      analyzer: FakeAnalyzer(),
-      dao: dao,
-      requestPhotoPermission: () async => true,
-    )));
-    await tester.tap(find.byKey(const Key('importButton')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('importFromClipboard')));
-    await tester.pumpAndSettle();
-    expect(find.text('There is no text on the clipboard.'), findsOneWidget);
-    expect(find.byKey(const Key('importField')), findsOneWidget);
-    expect(dao.imported, isEmpty);
-  });
+  // iOS answers an empty clipboard and a paste the user did not allow the
+  // same way: with nothing. The line under the button is true of both, says
+  // what to do, and doing it works in the dialog that is still open.
+  for (final (locale, line, read) in [
+    (
+      const Locale('en'),
+      'No text came from the clipboard. Copy the export and try again. If '
+          'your phone asks, allow the paste.',
+      'Read 1 KB from the clipboard',
+    ),
+    (
+      const Locale('zh'),
+      '没有从剪贴板读到文本。请先复制导出内容，再试一次。如果手机询问，请允许粘贴。',
+      '已读取 1 KB',
+    ),
+  ]) {
+    testWidgets('import [${locale.languageCode}]: no text from the clipboard '
+        'says what to do and keeps the field', (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      Map<String, dynamic>? clipboard;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async =>
+              call.method == 'Clipboard.getData' ? clipboard : null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      final dao = FakeDao();
+      await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SettingsScreen(
+            settings: FakeSettings(apiKey: 'k'),
+            analyzer: FakeAnalyzer(),
+            dao: dao,
+            requestPhotoPermission: () async => true,
+          ),
+        ),
+      ));
+      await tester.tap(find.byKey(const Key('importButton')));
+      await tester.pumpAndSettle();
+      for (final nothing in [
+        null, // empty, or a paste that was not allowed
+        <String, dynamic>{'text': ' \n'},
+      ]) {
+        clipboard = nothing;
+        await tester.tap(find.byKey(const Key('importFromClipboard')));
+        await tester.pumpAndSettle();
+        expect(find.text(line), findsOneWidget, reason: '$nothing');
+        expect(find.byKey(const Key('importField')), findsOneWidget);
+      }
+
+      clipboard = <String, dynamic>{'text': '{"tables":{}}'};
+      await tester.tap(find.byKey(const Key('importFromClipboard')));
+      await tester.pumpAndSettle();
+      expect(find.text(line), findsNothing);
+      expect(find.text(read), findsOneWidget);
+      expect(dao.imported, isEmpty, reason: 'nothing before Import is tapped');
+    });
+  }
 }
 
 // ─── Claude-plan model & effort choice (2026-08-05) ──────────────────

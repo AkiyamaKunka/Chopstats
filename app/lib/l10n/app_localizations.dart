@@ -4026,10 +4026,10 @@ abstract class AppLocalizations {
   /// **'Read {size} from the clipboard'**
   String importClipboardRead(String size);
 
-  /// No description provided for @importClipboardEmpty.
+  /// Import Data dialog, under Import from clipboard, when the clipboard gave no text. It can be empty, or the phone did not allow the paste (iOS asks, and the user tapped Don't Allow Paste): the app reads nothing either way, so the line names neither as the cause and says what to do in both. Android does not ask.
   ///
   /// In en, this message translates to:
-  /// **'There is no text on the clipboard.'**
+  /// **'No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.'**
   String get importClipboardEmpty;
 
   /// No description provided for @nlSomethingWrong.

@@ -2410,7 +2410,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get importClipboardEmpty => '剪贴板里没有文本。';
+  String get importClipboardEmpty => '没有从剪贴板读到文本。请先复制导出内容，再试一次。如果手机询问，请允许粘贴。';
 
   @override
   String get nlSomethingWrong => '❌ 处理这条消息时出了点问题，请重试。';
