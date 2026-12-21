@@ -5,6 +5,7 @@
 // same meals (dailyCalorieTotals), whatever an import stored; a long log is
 // read in pages, and no meal may fall between two of them or be counted in
 // both; and the answer kept from the last read must never outlive a write.
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:math' show Random;
 
@@ -258,6 +259,67 @@ void main() {
     expect(watched.mealPages, isNotEmpty);
   });
 
+  test('asked twice at once, it reads each meal once, and both get the answer',
+      () async {
+    // Closing a day's page does that: the meals-changed signal reloads
+    // History, and so does the return to it.
+    await insertAll([for (var i = 0; i < 600; i++) row('2026-12-04', food(1))]);
+    final answers = await Future.wait([dao.dayIntakes(), dao.dayIntakes()]);
+    expect(watched.mealPages, [250, 250, 100]);
+    expect(answers.map(kcalOf), everyElement({'2026-12-04': 600}));
+  });
+
+  test('other dates asked for at the same time are a read of their own',
+      () async {
+    for (final d in ['2026-12-03', '2026-12-04', '2026-12-05']) {
+      await insert(d, food(100));
+    }
+    final answers = await Future.wait([
+      dao.dayIntakes(from: '2026-12-03', to: '2026-12-04'),
+      dao.dayIntakes(from: '2026-12-04', to: '2026-12-04'),
+      dao.dayIntakes(from: '2026-12-04'),
+      dao.dayIntakes(),
+    ]);
+    expect(answers.map((days) => days.map((d) => d.date)), [
+      ['2026-12-03', '2026-12-04'],
+      ['2026-12-04'],
+      ['2026-12-04', '2026-12-05'],
+      ['2026-12-03', '2026-12-04', '2026-12-05'],
+    ]);
+  });
+
+  test('asked again once a meal is written, it does not take the answer of the '
+      'read still under way', () async {
+    await insertAll([for (var i = 0; i < 300; i++) row('2026-12-04', food(1))]);
+    // Once the first read has its last page, a meal is logged and the log is
+    // asked for again.
+    late Future<List<DayIntake>> second;
+    var pages = 0;
+    watched.afterRead = () async {
+      if (++pages != 2) return;
+      await insert('2026-12-05', food(7));
+      second = dao.dayIntakes();
+    };
+    const both = {'2026-12-04': 300, '2026-12-05': 7};
+    expect(kcalOf(await dao.dayIntakes()), both);
+    expect(kcalOf(await second), both);
+  });
+
+  test('a read that fails fails for everyone who waits for it, and the next '
+      'one reads again', () async {
+    await insert('2026-12-04', food(500));
+    watched.afterRead = () async => throw StateError('disk I/O error');
+    final reads = [dao.dayIntakes(), dao.dayIntakes()];
+    for (final read in reads) {
+      unawaited(read.then((_) {}, onError: (Object _) {}));
+    }
+    for (final read in reads) {
+      await expectLater(read, throwsStateError);
+    }
+    watched.afterRead = null;
+    expect(kcalOf(await dao.dayIntakes()), {'2026-12-04': 500});
+  });
+
   test('any write drops the kept answer, whoever makes it', () async {
     final id = await insert('2026-12-04', food(500));
     expect(kcalOf(await dao.dayIntakes()), {'2026-12-04': 500});
@@ -274,6 +336,15 @@ void main() {
 
     await writer.deleteMeal(id);
     expect(kcalOf(await dao.dayIntakes()), {'2026-12-04': 100});
+  });
+
+  test('without its change counter it reads every time', () async {
+    await db.delete('data_changes');
+    await insert('2026-12-04', food(500));
+    expect(kcalOf(await dao.dayIntakes()), {'2026-12-04': 500});
+    await insert('2026-12-05', food(100));
+    expect(kcalOf(await dao.dayIntakes()),
+        {'2026-12-04': 500, '2026-12-05': 100});
   });
 
   test('a meal moved while the pages are read is counted once', () async {

@@ -309,32 +309,43 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   /// leave the event loop room to draw a frame between two pages.
   static const int _dayIntakesPage = 250;
 
-  /// The last [dayIntakes] answer, with what it was asked for and the change
-  /// counter it was read under. All years of a long log take a while to
-  /// decode, and History asks again at every tap on its tab.
-  ({String? from, String? to, int change, List<DayIntake> days})? _keptDays;
+  /// The last read [dayIntakes] started, still under way or done, with what
+  /// it was asked for and the change counter it started under. All years of a
+  /// long log take a while to decode, and History asks for them at every tap
+  /// on its tab, and twice at once when a day's page closes.
+  ({String? from, String? to, int change, Future<List<DayIntake>> days})?
+      _lastDays;
 
   @override
   Future<List<DayIntake>> dayIntakes({String? from, String? to}) async {
     for (var read = 1;; read++) {
       final change = await _recordsChange();
-      final kept = _keptDays;
-      if (kept != null &&
-          kept.change == change &&
-          kept.from == from &&
-          kept.to == to) {
-        return kept.days;
+      // No counter: nothing says how long an answer holds, so none is shared.
+      if (change == null) return _readDayIntakes(from, to);
+      var last = _lastDays;
+      if (last == null ||
+          last.change != change ||
+          last.from != from ||
+          last.to != to) {
+        last = _lastDays = (
+          from: from,
+          to: to,
+          change: change,
+          days: _readDayIntakes(from, to),
+        );
       }
-      final days = await _readDayIntakes(from, to);
-      if (change != null && change == await _recordsChange()) {
-        _keptDays = (from: from, to: to, change: change, days: days);
-        return days;
+      final List<DayIntake> days;
+      try {
+        days = await last.days;
+      } catch (_) {
+        _lastDays = null; // or Retry would get this answer again
+        rethrow;
       }
       // Something was written while the pages were read, and a meal moved to
       // another day meanwhile can be on both days or on neither: read again.
       // Three times at most, as a photo scan can keep writing; the write that
       // came last makes its own screen read again.
-      if (read == 3) return days;
+      if (read == 3 || change == await _recordsChange()) return days;
     }
   }
 
@@ -369,7 +380,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   }
 
   /// The counter every write to an exported table bumps (db.dart), from any
-  /// engine; null when its row is missing, and then nothing may be kept.
+  /// engine; null when its row is missing.
   Future<int?> _recordsChange() async {
     final rows =
         await _db.query('data_changes', columns: const ['records'], limit: 1);
