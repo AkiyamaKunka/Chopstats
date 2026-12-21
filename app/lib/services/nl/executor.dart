@@ -715,10 +715,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     sanitized.remove('capture');
     sanitized.remove('leftover');
     dropAssistClaims(sanitized);
+    final date = isoDate(sentAt);
+    final time = formatClock(sentAt);
     await dao.saveMeal(Meal(
       id: 0, // assigned by the DAO
-      date: isoDate(sentAt),
-      time: formatClock(sentAt),
+      date: date,
+      time: time,
       // The insert moment, as before: a photoless meal's import identity
       // keys on it (meals_dao_impl.dart _importRowExists), so two meals
       // from one reply must not share it.
@@ -728,8 +730,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       fileId: '',
       analysis: sanitized,
     ));
+    // The day it went to, as a correction's reply names its row's: a past
+    // day in the request ("yesterday I had…") does not move the meal, and
+    // the user has to see that.
     return NlReply(
-        '${_l.nlAddedManualMeal}\n\n'
+        '${_l.nlAddedManualMeal}\n'
+        '📅 $date ${_clock(time)}\n\n'
         '${formatFoodResult(sanitized, _l)}',
         applied: true);
   }
