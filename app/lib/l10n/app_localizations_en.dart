@@ -110,6 +110,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get historyRangeAll => 'All';
+
+  @override
+  String get historyBarsWeekly => 'Each bar is one week\'s daily average.';
+
+  @override
+  String get historyBarsMonthly => 'Each bar is one month\'s daily average.';
+
+  @override
   String get retry => 'Retry';
 
   @override

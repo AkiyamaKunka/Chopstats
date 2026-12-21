@@ -335,7 +335,7 @@ When merging #22 after this PR:
 - **Never hand-merge the generated `app_localizations*.dart`.** Take
   either side, then run `flutter gen-l10n` in `app/`.
 - `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1089 on the iCloud Backup branch
+  file: 809 on `main` since #22 merged, 1092 on the iCloud Backup branch
   merged with #33, the review-171 fixes, the Android photos, privacy,
   background and ui lanes, the Play channel, the Android
   look-and-defaults branch, the Android lows lane, the legacy upload
@@ -439,7 +439,9 @@ When merging #22 after this PR:
   Correct with AI on a meal changed meanwhile whose newer copy could
   not be read, said as a note not sent rather than a failed save),
   `mealNoteUnnamedFood` 1 (what Edit meal's changes card calls a food
-  saved with no name),
+  saved with no name), the History ranges lane's 3 (`historyRangeAll`,
+  the control's All; `historyBarsWeekly` and `historyBarsMonthly`, what
+  a bar of the chart stands for when it is not a day),
   none shared;
   review r171 deleted
   `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the

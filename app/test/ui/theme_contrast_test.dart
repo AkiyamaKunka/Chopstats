@@ -104,6 +104,7 @@ List<_Pair> _textPairs(AppColors c) => [
       ('label on page', c.label, c.page),
       ('label on elevated', c.label, c.elevated),
       ('label on sheetCell', c.label, c.sheetCell),
+      ('label on the range control', c.label, c.isDark ? c.fill : c.track),
       ('secondaryLabel on cell', c.secondaryLabel, c.cell),
       ('secondaryLabel on page', c.secondaryLabel, c.page),
       ('secondaryLabel on fill', c.secondaryLabel, c.fill),

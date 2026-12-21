@@ -302,7 +302,7 @@ void main() {
       expect(
           find.ancestor(
               of: find.byKey(Key('historyDay${_daysAgo(0, now)}')),
-              matching: find.byType(GroupedSection)),
+              matching: find.byType(SliverGroupedSection)),
           findsOneWidget);
       expect(find.byType(ListTile), findsNothing);
       for (final ago in const [0, 1, 2]) {
@@ -382,11 +382,12 @@ void main() {
       // and far from any real run: on the real clock the window would hold
       // none of these meals.
       final now = DateTime(2025, 11, 2, 23, 30);
+      // Rows are built as they near the screen: this one has room for 31.
       await pumpApp(
           tester,
           Scaffold(
               body: _history(_dao({0: 1900, 1: 1918, 30: 5000}, now), now)),
-          size: const Size(390, 1400));
+          size: const Size(390, 2800));
       final today = find.byKey(const Key('historyDay2025-11-02'));
       final todayTitle =
           find.descendant(of: today, matching: find.text('Today'));

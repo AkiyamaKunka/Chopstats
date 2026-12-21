@@ -292,8 +292,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// needs usage credits (autoScanPausedModel); and 1 for a food saved with
 /// no name, called by its place on Edit meal's changes card
 /// (mealNoteUnnamedFood), less the line that said Today's typical day a
-/// second time (typicalDayOnly).
-const _keyCount = 1089;
+/// second time (typicalDayOnly); and the History ranges lane's 3: the
+/// control's All (historyRangeAll), and what a bar of the chart stands for
+/// when it is not a day (historyBarsWeekly, historyBarsMonthly).
+const _keyCount = 1092;
 
 Directory _appRoot() {
   var dir = Directory.current;
