@@ -3784,6 +3784,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String mealNoteUnnamedFood(int n) {
+    return '第 $n 项食物';
+  }
+
+  @override
   String mealNoteMoreChanges(int count) {
     return '还有 $count 处修改';
   }

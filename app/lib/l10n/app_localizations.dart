@@ -6244,6 +6244,12 @@ abstract class AppLocalizations {
   /// **'Removed {name}, {kcal} kcal'**
   String mealNoteItemRemoved(String name, String kcal);
 
+  /// Edit meal, the changes card: what a food saved with no name is called in mealNoteItemChanged, mealNoteItemRenamed (before the arrow) and mealNoteItemRemoved. {n} is its place in the meal, from 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Food {n}'**
+  String mealNoteUnnamedFood(int n);
+
   /// Edit meal, the changes card: after six food lines, how many more foods changed (see the form).
   ///
   /// In en, this message translates to:

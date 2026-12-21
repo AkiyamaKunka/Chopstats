@@ -4265,6 +4265,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String mealNoteUnnamedFood(int n) {
+    return 'Food $n';
+  }
+
+  @override
   String mealNoteMoreChanges(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

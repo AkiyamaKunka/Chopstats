@@ -4296,6 +4296,15 @@
       }
     }
   },
+  "mealNoteUnnamedFood": "Food {n}",
+  "@mealNoteUnnamedFood": {
+    "description": "Edit meal, the changes card: what a food saved with no name is called in mealNoteItemChanged, mealNoteItemRenamed (before the arrow) and mealNoteItemRemoved. {n} is its place in the meal, from 1.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "mealNoteMoreChanges": "{count, plural, =1{and 1 more change} other{and {count} more changes}}",
   "@mealNoteMoreChanges": {
     "description": "Edit meal, the changes card: after six food lines, how many more foods changed (see the form).",

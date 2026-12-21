@@ -4361,18 +4361,23 @@ class _NoteChangesCard extends StatelessWidget {
     final l = context.l10n;
     final theme = Theme.of(context);
     final d = step.diff;
+    // A food saved with no name is called by its place in the meal.
+    String food(MealCorrectionLine x) => switch (x.position) {
+          final n? when x.name.trim().isEmpty => l.mealNoteUnnamedFood(n),
+          _ => x.name,
+        };
     String line(MealCorrectionLine x) => switch (x.kind) {
           MealCorrectionLineKind.changed => l.mealNoteItemChanged(
-              x.name, formatKcal(x.kcalBefore), formatKcal(x.kcalAfter)),
+              food(x), formatKcal(x.kcalBefore), formatKcal(x.kcalAfter)),
           MealCorrectionLineKind.renamed => l.mealNoteItemRenamed(
-              x.name,
+              food(x),
               x.newName ?? x.name,
               formatKcal(x.kcalBefore),
               formatKcal(x.kcalAfter)),
           MealCorrectionLineKind.added =>
             l.mealNoteItemAdded(x.name, formatKcal(x.kcalAfter)),
           MealCorrectionLineKind.removed =>
-            l.mealNoteItemRemoved(x.name, formatKcal(x.kcalBefore)),
+            l.mealNoteItemRemoved(food(x), formatKcal(x.kcalBefore)),
         };
     final shown = d.lines.take(_maxFoodLines).toList();
     final more = d.lines.length - shown.length;
