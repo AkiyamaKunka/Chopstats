@@ -2670,7 +2670,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get importClipboardEmpty => 'There is no text on the clipboard.';
+  String get importClipboardEmpty =>
+      'No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.';
 
   @override
   String get nlSomethingWrong =>

@@ -2,20 +2,27 @@
 // '12月4日'. Body did; History's rows, a day's title and My usual foods said
 // 'Friday, Dec 04', Settings said '12-04 8:05 AM', and Edit meal's cards
 // printed the stored '2026-12-04'. Storage keeps its ISO days.
+import 'package:calorie_tracker/core/contracts.dart' show MealSource;
+import 'package:calorie_tracker/core/restaurant_assist_logic.dart'
+    show AssistReason, recordAssistDecision;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/assist/meal_assist.dart'
+    show AssistRun;
 import 'package:calorie_tracker/services/usual/usual_foods.dart';
 import 'package:calorie_tracker/ui/app_formats.dart';
 import 'package:calorie_tracker/ui/l10n.dart' show L10nX;
 import 'package:calorie_tracker/ui/outcome_text.dart' show dayTimeLabel;
 import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/history_screen.dart';
+import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/widgets/usual_offer_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
+import '../support/assist_fixtures.dart';
 import 'fakes.dart';
 
 final _now = DateTime(2026, 12, 21, 9);
@@ -148,4 +155,71 @@ void main() {
               : '来自你 2026年12月4日记录的「红烧 牛肉」。');
     });
   }
+
+  // Which year is "this" one is the editor's clock's to say, as every other
+  // date in it. The days are from 2024: read by the device's clock, each
+  // would carry its year.
+  group("Edit meal's dates go by the editor's own clock", () {
+    DateTime clock() => DateTime(2024, 7, 24, 19, 5);
+
+    testWidgets('your usual numbers', (tester) async {
+      final dao = FakeDao()
+        ..seed(foodMeal(
+            id: 2,
+            date: '2024-07-22',
+            source: MealSource.appManual,
+            items: [foodItem('Oatmeal', 350, p: 12, c: 50, f: 14)]))
+        ..seed(foodMeal(
+            id: 1,
+            date: '2024-07-24',
+            items: [foodItem('Oatmeal', 300, p: 10, c: 45, f: 8)]));
+      await tester.pumpWidget(_app(
+          'en',
+          MealEditorScreen(
+              dao: dao,
+              meal: dao.byId(1),
+              now: clock,
+              usual: await makeUsualFoods(dao, clock: clock))));
+      await tester.pumpAndSettle();
+      expect(find.text('From your Oatmeal on Jul 22.'), findsOneWidget);
+    });
+
+    testWidgets("a restaurant's saved answer, and the line that says it was "
+        'found', (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final dao = FakeDao()..seed(assistMeal(bigMacAnalysis()));
+      final assist = FakeAssist(dao)
+        ..onLookup = (id, _, _) async {
+          final saved = decideFixture(bigMacAnalysis(), bigMacFound(),
+                  verbatim: false, provider: 'claude_plan')
+              .withFetchedOn('2024-03-02');
+          final meal = dao.byId(id);
+          await dao.updateMealAnalysisIfUnchanged(id,
+              expectedRaw: dao.rawOf(meal),
+              analysis: recordAssistDecision(meal.analysis, saved)!);
+          return AssistRun(AssistReason.notGrounded,
+              decision: saved, wrote: true, fromCache: true);
+        };
+      await tester.pumpWidget(_app(
+          'en',
+          MealEditorScreen(
+              dao: dao,
+              meal: dao.byId(1),
+              now: clock,
+              assist: assist.controls(),
+              settings: FakeSettings()
+                ..restaurantAssist = 'auto'
+                ..restaurantAssistConsentAt = DateTime(2024, 7, 1)
+                ..restaurantAssistConsentRecipient = 'anthropic')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('assistLookUp')));
+      await tester.pumpAndSettle();
+      expect(find.text('via Claude (server) · saved answer from Mar 2'),
+          findsOneWidget);
+      expect(find.textContaining('Found a saved answer from Mar 2. '),
+          findsOneWidget);
+    });
+  });
 }

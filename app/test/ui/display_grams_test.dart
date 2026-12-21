@@ -12,6 +12,7 @@ import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
+import 'package:calorie_tracker/ui/widgets/calorie_ring.dart' show MacroTrio;
 import 'package:calorie_tracker/ui/widgets/day_report.dart';
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 import 'package:flutter/material.dart';
@@ -96,8 +97,20 @@ void main() {
     for (final text in ['P 48g', 'C 59g', 'F 9.4g', 'P: 48g', 'F: 9.4g']) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
-    expect(spokenLabels(tester).join(' | '),
-        stringContainsInOrder(['Protein 48 g', 'Carbs 59 g', 'Fat 9.4 g']));
+    // Read from the row itself: the card under it says the same three.
+    for (final (text, spoken) in const [
+      ('P 48g', 'Protein 48 g'),
+      ('C 59g', 'Carbs 59 g'),
+      ('F 9.4g', 'Fat 9.4 g'),
+    ]) {
+      final label = tester
+          .getSemantics(find.descendant(
+              of: find.byType(MacroTrio), matching: find.text(text)))
+          .label;
+      expect(label, contains(spoken));
+      expect(label, isNot(contains('Salmon bowl')),
+          reason: "the card's words are not the row's");
+    }
     handle.dispose();
   });
 

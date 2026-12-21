@@ -773,7 +773,7 @@
   "importFromClipboard": "从剪贴板导入",
   "importFieldHint": "或在这里粘贴较小的导出内容",
   "importClipboardRead": "已读取 {size}",
-  "importClipboardEmpty": "剪贴板里没有文本。",
+  "importClipboardEmpty": "没有从剪贴板读到文本。请先复制导出内容，再试一次。如果手机询问，请允许粘贴。",
   "nlSomethingWrong": "❌ 处理这条消息时出了点问题，请重试。",
   "nlMissingServer": "❌ 还没有配置服务器——请先在「设置」里填写服务器地址和上传密钥。",
   "nlMissingKey": "❌ 还没有 {provider} 的 API Key——请先在「设置」里添加，才能用文字记录。",

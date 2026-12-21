@@ -320,7 +320,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           ? context.l10n.backgroundScanRestricted
           : context.l10n.backgroundScanDisabled;
 
-  /// "Today 21:30" / "Tomorrow 07:00" / "Yesterday 14:02" / "09-28 14:02",
+  /// "Today 21:30" / "Tomorrow 07:00" / "Yesterday 14:02" / "Sep 28 14:02",
   /// redrawn when the phone's 12/24-hour switch changes.
   String _dayTime(DateTime when) => dayTimeLabel(context.l10n, when,
       use24h: phoneUses24HourClockIn(context));
@@ -1043,6 +1043,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         : _lastBackgroundProbed
                             ? _lastBackgroundLabel(_lastBackgroundScan)
                             : '…',
+                valueWraps: true,
                 onTap: _backgroundRefreshOff && widget.openSystemSettings != null
                     ? () => widget.openSystemSettings!()
                     : null,
@@ -1218,6 +1219,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   title: context.l10n.settingsRowNextSummary,
                   value:
                       _nextSummaryProbed ? _nextSummaryLabel(_nextSummary) : '…',
+                  valueWraps: true,
                   showChevron: false,
                 ),
             ],
