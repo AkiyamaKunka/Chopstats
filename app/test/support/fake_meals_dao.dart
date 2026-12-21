@@ -1,9 +1,9 @@
 /// ONE in-memory MealsDao for the whole suite.
 ///
 /// Before this existed the 18-method contract was hand-faked three times
-/// (test/ui/fakes.dart, test/nl/fakes.dart, test/report/builders_test.dart —
-/// 368 lines), and two of the last four feature commits had to edit all
-/// three in lockstep. Adding a contract method is now a one-file change.
+/// (for the ui, the nl and the report tests, 368 lines), and two of the last
+/// four feature commits had to edit all three in lockstep. Adding a contract
+/// method is now a one-file change.
 ///
 /// Deliberate shape, from the design-review judging:
 ///   * NO `seed` here. The ui suite's `void seed(Meal)` and the nl suite's

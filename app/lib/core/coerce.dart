@@ -46,8 +46,8 @@ List<Map<String, dynamic>> safeFoodItems(dynamic analysis) {
 
 /// meal_calorie_mismatch (spec §3.5, utils.py:75-97): item sum when it
 /// contradicts the stored total by more than max(100, 20%), else null.
-/// Missing/non-numeric data is treated as consistent. The one copy for chat
-/// (services/nl/executor.dart) and daily reports (services/report/builders.dart).
+/// Missing/non-numeric data is treated as consistent. The chat's card for a
+/// meal it added warns of the difference (formatFoodResult, nl_logic.dart).
 int? mealCalorieMismatch(dynamic analysis) {
   num itemSum = 0;
   var counted = 0;

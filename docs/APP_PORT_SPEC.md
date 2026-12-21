@@ -815,8 +815,9 @@ From `tests/test_telegram_bot.py` (line numbers are test-def lines):
 
 ## 5. VIEWS / REPORTS
 
-All server views emit Telegram-HTML; the app renders native widgets with the **same content,
-formulas, and number formatting**. Formatting rules used throughout: totals accumulate through
+All server views emit Telegram-HTML; the app renders Today (§5.1, §5.2) and History (§5.3) as native
+widgets with the **same content, formulas, and number formatting**, and has no copy of the reports'
+text. Formatting rules used throughout: totals accumulate through
 `safe_number`; per-day totals clamp each meal to ≥ 0; estimates are prefixed `~`; thousands
 separators on calorie totals; averages/medians rendered as ints (truncation via `int()` for the
 history average, `round()` where noted).
@@ -829,7 +830,7 @@ Otherwise:
 - Totals: `total_cal/p/c/f = Σ safe_number(analysis.total_*)` (no negative clamp here).
 - Lines: `🔥 {total_cal:,} kcal`, `Protein: {p}g`, `Carbs: {c}g`, `Fat: {f}g`,
   `Meals: {count}`. Each printed sum, and the typical-day gap below, goes through
-  `report_number` / `reportNumber`: a float is rounded to 6 decimals, so a sum drops its binary
+  `report_number`: a float is rounded to 6 decimals, so a sum drops its binary
   noise (`0.3g`, never `0.30000000000000004g`) and keeps its own decimals (`12.25g`); a
   noise-sized negative prints `0.0`; an int is unchanged (h1213 review of r4math-1/2).
 - Activity: `(burned, steps, km) = _activity_totals(today's activities)`
@@ -887,8 +888,8 @@ sum printed through `report_number`, §5.1).
 
 ### 5.5 Daily report (`daily_report.py:347-494`)
 
-Generated per target date (app: a "Daily report" screen / scheduled local notification).
-Structure, in order:
+Generated per target date, by the server only (the app's daily reminder has a short text of its
+own, `services/report/coach_summary.dart`). Structure, in order:
 
 1. **Header**: `📊 Daily Calorie Report`, date as `strftime("%A, %B %d, %Y")`.
 2. No food meals → "No meals logged today." (+ fitness sections) and stop.
