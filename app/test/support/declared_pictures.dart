@@ -121,3 +121,19 @@ Uint8List declaredJpeg(
   out.add(const [0xff, 0xd9]);
   return out.toBytes();
 }
+
+/// A meal's picture as the app stores one: a JPEG whose header says it is
+/// 160 x 120, [size] bytes long, with [tag] for its pixels, so that two can
+/// be told apart.
+Uint8List smallJpeg(int tag, {int size = 64}) {
+  final header = [
+    0xff, 0xd8, //
+    ...jpegFrame(160, 120),
+    ...jpegSegment(0xda, [3, 1, 0, 2, 0, 3, 0, 0, 63, 0]),
+  ];
+  return Uint8List.fromList([
+    ...header,
+    ...List.filled(size - header.length - 2, tag),
+    0xff, 0xd9, //
+  ]);
+}

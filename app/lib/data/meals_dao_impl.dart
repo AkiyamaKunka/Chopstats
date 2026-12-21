@@ -14,6 +14,7 @@ import 'package:sqflite/sqflite.dart';
 import '../core/coerce.dart';
 import '../core/contracts.dart';
 import '../core/near_copy.dart';
+import '../core/picture_header.dart';
 import 'db.dart';
 import 'meals_logic.dart';
 
@@ -1209,8 +1210,9 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         columns: ['jpeg'], where: 'meal_id = ?', whereArgs: [mealId], limit: 1);
     if (rows.isEmpty) return null;
     final blob = rows.first['jpeg'];
-    if (blob is Uint8List && blob.isNotEmpty) return blob;
-    return null;
+    // An import by an earlier version stored any small file that began like
+    // a JPEG, however large the picture in it.
+    return blob is Uint8List && isThumbJpeg(blob) ? blob : null;
   }
 
   @override
@@ -1414,7 +1416,8 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
 
   /// One `meal_thumbs` row of a file: `{chat_id, image_hash, jpeg_b64}`.
   /// (inserted, matched a local meal). A row that is not base64 of a JPEG
-  /// under 64 KB, or whose hash is not text, is refused before any lookup.
+  /// under 64 KB and no larger than a thumbnail ([isThumbJpeg]), or whose
+  /// hash is not text, is refused before any lookup.
   Future<(bool, bool)> _importThumb(
       DatabaseExecutor txn, Map<String, Object?> raw) async {
     final rawHash = raw['image_hash'];
@@ -1429,10 +1432,7 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
     } on FormatException {
       return (false, false);
     }
-    if (jpeg.length < 4 ||
-        jpeg.length > _maxThumbBytes ||
-        jpeg[0] != 0xFF ||
-        jpeg[1] != 0xD8) {
+    if (jpeg.length > _maxThumbBytes || !isThumbJpeg(jpeg)) {
       return (false, false);
     }
     final meal = await txn.query('meals',

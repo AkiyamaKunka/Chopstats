@@ -25,6 +25,21 @@ import 'dart:typed_data';
   return null;
 }
 
+/// The longest side of a picture stored with a meal, in pixels. The app
+/// makes its own 160 (normalize.dart kThumbLongSidePx); a file someone
+/// imports can hold others.
+const int kMaxThumbSidePx = 1024;
+
+/// Whether [b] can be stored with a meal and drawn in a list: a JPEG of at
+/// most [kMaxThumbSidePx] a side. A small file is not enough: one of 2 KB
+/// can say it is 16,000 pixels wide and high, and drawing it takes 1 GB.
+bool isThumbJpeg(Uint8List b) {
+  final size = jpegSize(b);
+  return size != null &&
+      size.$1 <= kMaxThumbSidePx &&
+      size.$2 <= kMaxThumbSidePx;
+}
+
 /// Whether [b] stores its picture as cameras do: a baseline JPEG, row by
 /// row, with every colour in one scan. The engine's JPEG codec reads that a
 /// few rows at a time and can make it smaller as it goes. A progressive
