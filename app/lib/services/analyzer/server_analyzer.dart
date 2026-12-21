@@ -351,15 +351,12 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     try {
       http.Response resp;
       for (var attempt = 1;; attempt++) {
-        resp = await client
-            .post(_uri('/api/analyze_leftover'),
-                headers: {
-                  'content-type': 'application/json',
-                  'X-API-Key': key,
-                  'X-Client-Platform': 'app',
-                },
-                body: body)
-            .timeout(deadline);
+        final req = http.Request('POST', _uri('/api/analyze_leftover'))
+          ..headers['content-type'] = 'application/json'
+          ..headers['X-API-Key'] = key
+          ..headers['X-Client-Platform'] = 'app'
+          ..body = body;
+        resp = await client.send(req).then(readReply).timeout(deadline);
         // Same busy wait as textIntent: the server answers an instant 503
         // {reason, retry: true} while a photo run holds its CLI lock — the
         // auto-scan's run on every app open — and one attempt showed the
@@ -537,7 +534,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // after the headers left Connect Claude spinning (review 171, C27).
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(deadline);
       final body = _jsonObjectOf(resp.body);
       final link = body?['url'];
@@ -571,7 +568,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
         ..body = jsonEncode({'code': code.trim()});
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(deadline);
       if (resp.statusCode == 200) return null;
       return _connectFailure(resp.statusCode, _jsonObjectOf(resp.body));
@@ -694,7 +691,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // "checking…" for the whole deadline (seen on the simulator).
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(const Duration(seconds: 8));
       if (resp.statusCode == 401 || resp.statusCode == 403) {
         return isJsonObjectBody(resp.body) ? 'rejected' : 'unreachable';
@@ -735,7 +732,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // and the 5-minute analysis deadline would leave it spinning.
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(const Duration(seconds: 8));
       if (resp.statusCode != 200) return null;
       final Object? decoded;
@@ -798,7 +795,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // otherwise hang the Test-connection button forever.
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(deadline);
       final status = resp.statusCode;
       if (status >= 300 && status < 400) {
