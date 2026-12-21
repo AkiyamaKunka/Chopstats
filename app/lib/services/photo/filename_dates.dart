@@ -14,6 +14,7 @@ import 'package:image/image.dart'
         decodeJpgExif;
 
 import '../../core/contracts.dart' show ExifCapture;
+import '../../core/picture_header.dart';
 import '../../core/shared_generated.dart';
 
 /// Port of `_FILENAME_TS_RE` (upload_photo.py): 8 digits, '_', 6 digits,
@@ -269,7 +270,11 @@ ExifCapture? exifCapture(Uint8List bytes) {
     final exifIfd = sub('exif');
     final gps = sub('gps');
 
-    var size = isJpeg ? _jpegFrameSize(bytes) : _heifImageSize(bytes);
+    var size = isJpeg ? jpegSize(bytes) : heifSize(bytes);
+    if (size != null &&
+        (size.$1 > _maxPixelDimension || size.$2 > _maxPixelDimension)) {
+      size = null;
+    }
     size ??= _dimensions(exifIfd?[0xa002], exifIfd?[0xa003]); // PixelX/Y
     size ??= _dimensions(ifd0?[0x100], ifd0?[0x101]); // ImageWidth/Length
 
@@ -393,87 +398,6 @@ DateTime? _gpsFixUtc(IfdValue? date, IfdValue? time) {
   // DateTime normalizes overflow (month 13, Feb 31): that was junk.
   if (fix.year != year || fix.month != month || fix.day != day) return null;
   return fix;
-}
-
-/// The JPEG frame header's (width, height): the first SOFn segment, met
-/// by walking the segments from the start (an EXIF thumbnail's own frame
-/// sits inside APP1 and is skipped with it). Null at the first scan or
-/// anything malformed.
-(int, int)? _jpegFrameSize(Uint8List b) {
-  var i = 2;
-  while (i + 3 < b.length) {
-    if (b[i] != 0xff) return null;
-    final marker = b[i + 1];
-    if (marker == 0xff) {
-      i++; // fill byte
-      continue;
-    }
-    if (marker == 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
-      i += 2; // standalone markers carry no length
-      continue;
-    }
-    if (marker == 0xd9 || marker == 0xda) return null; // EOI / SOS first
-    final length = (b[i + 2] << 8) | b[i + 3];
-    if (length < 2) return null;
-    final frame = marker >= 0xc0 &&
-        marker <= 0xcf &&
-        marker != 0xc4 && // DHT
-        marker != 0xc8 && // JPG extension
-        marker != 0xcc; // DAC
-    if (frame) {
-      if (i + 8 >= b.length || length < 7) return null;
-      final h = (b[i + 5] << 8) | b[i + 6];
-      final w = (b[i + 7] << 8) | b[i + 8];
-      return (w >= 1 && h >= 1) ? (w, h) : null;
-    }
-    i += 2 + length;
-  }
-  return null;
-}
-
-int _u32(Uint8List b, int i) =>
-    (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3];
-
-bool _fourCc(Uint8List b, int i, String type) =>
-    i + 4 <= b.length &&
-    b[i] == type.codeUnitAt(0) &&
-    b[i + 1] == type.codeUnitAt(1) &&
-    b[i + 2] == type.codeUnitAt(2) &&
-    b[i + 3] == type.codeUnitAt(3);
-
-/// A HEIF's full image size: the largest 'ispe' (image spatial extents)
-/// property inside its top-level 'meta' box. Every image item has one —
-/// the 512-px grid tiles and the thumbnail too — and the full image is the
-/// largest. Null without a well-formed meta box.
-(int, int)? _heifImageSize(Uint8List b) {
-  var i = 0;
-  while (i + 8 <= b.length) {
-    var size = _u32(b, i);
-    var header = 8;
-    if (size == 1) {
-      if (i + 16 > b.length || _u32(b, i + 8) != 0) return null;
-      size = _u32(b, i + 12);
-      header = 16;
-    } else if (size == 0) {
-      size = b.length - i;
-    }
-    if (size < header) return null;
-    if (_fourCc(b, i + 4, 'meta')) {
-      final end = i + size < b.length ? i + size : b.length;
-      (int, int)? best;
-      for (var j = i + header + 4; j + 16 <= end; j++) {
-        // size 20 = header 8 + version/flags 4 + width 4 + height 4.
-        if (!_fourCc(b, j, 'ispe') || _u32(b, j - 4) != 20) continue;
-        final w = _u32(b, j + 8), h = _u32(b, j + 12);
-        if (w < 1 || h < 1) continue;
-        if (w > _maxPixelDimension || h > _maxPixelDimension) continue;
-        if (best == null || w * h > best.$1 * best.$2) best = (w, h);
-      }
-      return best;
-    }
-    i += size;
-  }
-  return null;
 }
 
 /// The EXIF block of a non-JPEG original (HEIC/HEIF): decodeJpgExif

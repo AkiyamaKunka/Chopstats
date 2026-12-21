@@ -66,6 +66,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:image/image.dart' as img;
 
+import '../../core/picture_header.dart';
 import 'normalize.dart';
 
 /// The native ImageIO downscaler (ios/Runner/ImageIOPlugin.swift),
@@ -100,6 +101,30 @@ const Duration kPlatformDecodeTimeout = Duration(seconds: 8);
 /// before), in 80-130 ms of desktop CPU against pure Dart's 2 s. The
 /// analysis copy (1568 px) is still asked for at its own size.
 const int kEngineMinDecodeLongSidePx = 4 * kThumbLongSidePx;
+
+/// The most pixels a HEIC may have for the engine codec, which is the only
+/// decoder that reads one on Android, and on iOS one over ImageIO's limit.
+/// The codec holds a HEIC whole, at 8 bytes a pixel in all, so it cannot go
+/// without a limit: this one has room for a 108 MP photo, while a 134 KB
+/// file of 256 MP took 2 GB on a Mac.
+const int kMaxHeifDecodePixels = 110 * 1000 * 1000;
+
+/// Whether the engine codec must leave [original] alone, a picture of
+/// [width] x [height] pixels: a file of a few KB can say it has any number
+/// of them, and the codec takes memory for what the file says. The limit
+/// is pure Dart's ([kMaxDecodePixels]) but for the two kinds of picture a
+/// phone camera makes larger than that: a HEIC ([kMaxHeifDecodePixels]),
+/// and a JPEG in one scan ([jpegIsOneScan]). The codec makes such a JPEG
+/// smaller while it reads it, up to eight times in each direction, so the
+/// limit counts a 64th of its pixels.
+bool tooLargeForCodec(Uint8List original, int width, int height) {
+  final limit = jpegIsOneScan(original)
+      ? 64 * kMaxDecodePixels
+      : heifSize(original) != null
+          ? kMaxHeifDecodePixels
+          : kMaxDecodePixels;
+  return width > limit || height > limit || width * height > limit;
+}
 
 /// The native call's deadline in the app's engine: generous (ImageIO is
 /// CPU-only and finishes), but a reply that never comes must not hang the
@@ -300,12 +325,13 @@ Future<Uint8List?> makeMealThumbAny(Uint8List original) =>
 /// unprocessed fallback uses.
 ///
 /// On Android the engine codec runs FIRST (library docs). Null from it (a
-/// format it cannot read, a failure, its deadline) hands the photo to pure
-/// Dart, and the engine is not asked again. Android never switches its
-/// engine's GPU off, so its background run keeps it — under the same
-/// deadline as every other caller. On iOS the engine codec stays the last
-/// resort, and never runs in the background engine, or in the app engine
-/// while it is in the background: there it cannot finish (library docs).
+/// format it cannot read, a picture too large for it, a failure, its
+/// deadline) hands the photo to pure Dart, and the engine is not asked
+/// again. Android never switches its engine's GPU off, so its background
+/// run keeps it — under the same deadline as every other caller. On iOS
+/// the engine codec stays the last resort, and never runs in the
+/// background engine, or in the app engine while it is in the background:
+/// there it cannot finish (library docs).
 Future<Uint8List?> decodeForUpload(
   Uint8List original, {
   required Uint8List? Function(Uint8List) pureDart,
@@ -430,6 +456,9 @@ Future<Uint8List?> downscaleViaImageIO(Uint8List original,
 /// a transparent pixel is laid over white once ([_encodeRgbaJpeg]), as
 /// pure Dart's encoder and ImageIO lay it.
 ///
+/// A picture too large for a phone's memory is refused from its header,
+/// before a pixel is decoded ([tooLargeForCodec]).
+///
 /// The codec is never asked for less than [kEngineMinDecodeLongSidePx]:
 /// below it (the history thumbnail) the pixels are box-averaged down to
 /// [longSidePx] in Dart, as pure Dart's thumbnail is, instead of being
@@ -445,10 +474,16 @@ Future<Uint8List?> decodeViaPlatform(Uint8List original,
   ui.Codec? codec;
   ui.Image? image;
   try {
+    // Before the codec has the file: on Android the system decodes a whole
+    // HEIC as soon as the codec opens it.
+    final heif = heifSize(original);
+    if (heif != null && tooLargeForCodec(original, heif.$1, heif.$2)) {
+      return null;
+    }
     buffer = await ui.ImmutableBuffer.fromUint8List(original);
     descriptor = await ui.ImageDescriptor.encoded(buffer);
     final w = descriptor.width, h = descriptor.height;
-    if (w <= 0 || h <= 0) return null;
+    if (w <= 0 || h <= 0 || tooLargeForCodec(original, w, h)) return null;
     final decodePx = longSidePx > kEngineMinDecodeLongSidePx
         ? longSidePx
         : kEngineMinDecodeLongSidePx;

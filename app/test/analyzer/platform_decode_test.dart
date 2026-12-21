@@ -11,6 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
+import '../support/declared_pictures.dart';
+
 /// A real JPEG carrying an APP1 (EXIF) segment, like ImageIO's encoder
 /// writes for some inputs.
 Uint8List _jpegWithApp1() {
@@ -163,6 +165,71 @@ void main() {
           longSidePx: 64,
           jpegQuality: 80));
       expect(out, isNull);
+    });
+
+    // The codec holds every pixel of a picture before it makes it small, and
+    // a file of a few KB can say it has any number of them. ImageIO and pure
+    // Dart refuse such a picture from its header.
+    group('a picture over the size limit', () {
+      Future<Uint8List?> decode(WidgetTester tester, Uint8List photo) =>
+          tester.runAsync<Uint8List?>(() => decodeViaPlatform(photo,
+              longSidePx: kAnalysisLongSidePx,
+              jpegQuality: kAnalysisJpegQuality));
+
+      testWidgets('a PNG gives nothing, and one under the limit still decodes',
+          (tester) async {
+        expect(await decode(tester, flatPng(12000, 12000)), isNull);
+        final under = await decode(tester, flatPng(7000, 7000));
+        final small = img.decodeJpg(under!)!;
+        expect((small.width, small.height),
+            (kAnalysisLongSidePx, kAnalysisLongSidePx));
+      });
+
+      testWidgets('no step of either phone takes it', (tester) async {
+        final photo = flatPng(12000, 12000);
+        for (final ios in [true, false]) {
+          final out = await tester.runAsync(() => decodeForUpload(photo,
+              pureDart: normalizeForAnalysis,
+              longSidePx: kAnalysisLongSidePx,
+              jpegQuality: kAnalysisJpegQuality,
+              native: _noDecoder, // ImageIO has a limit of its own
+              ios: ios,
+              headless: false,
+              backgrounded: false));
+          expect(out, isNull, reason: 'ios: $ios');
+        }
+      });
+
+      testWidgets("a camera's 108 MP JPEG still decodes: the codec makes it "
+          'small while it reads it', (tester) async {
+        final out = await decode(tester, declaredJpeg(12000, 9000));
+        final small = img.decodeJpg(out!)!;
+        expect((small.width, small.height), (kAnalysisLongSidePx, 1176));
+      });
+
+      testWidgets('a JPEG the codec has to hold whole gives nothing: a '
+          'progressive one, and one with a scan for each colour',
+          (tester) async {
+        for (final scans in [JpegScans.progressive, JpegScans.onePerColour]) {
+          expect(await decode(tester, declaredJpeg(12000, 9000, scans: scans)),
+              isNull,
+              reason: '$scans');
+          expect(await decode(tester, declaredJpeg(4000, 3000, scans: scans)),
+              isNotNull,
+              reason: '$scans, under the limit');
+        }
+      });
+
+      // A HEIC only the phone's own decoder reads, so this asks the rule.
+      test('a HEIC has a limit of its own, over what a camera writes', () {
+        bool refused(int w, int h) =>
+            tooLargeForCodec(declaredHeic(w, h), w, h);
+        expect(refused(4032, 3024), isFalse);
+        expect(refused(8160, 6144), isFalse, reason: '50.1 MP');
+        expect(refused(12000, 9000), isFalse, reason: '108 MP');
+        expect(refused(12000, 12000), isTrue);
+        expect(refused(0xffffffff, 0xffffffff), isTrue);
+      });
     });
   });
 
