@@ -206,7 +206,7 @@ The card covers the last 20 glasses photos from the last 14 days. It never shows
    - Tap **Use published numbers** (采用公布数值). The published numbers replace the AI's estimate.
 3. **Expected with a direct Anthropic or OpenRouter key (automatic apply):**
    - A snackbar: "Used McDonald's's published numbers: 540 → 590 kcal" with **Undo**. The numbers are examples.
-   - A chip on the meal card: "McDonald's numbers used for 1 item(s)", plus a small "updated" dot until you open the meal.
+   - A chip on the meal card: "McDonald's numbers used for 1 item", plus a small "updated" dot until you open the meal.
    - In the meal editor, the same source card, with "via {provider} · {date}" and "Number found on the source page".
 4. **Also fine with a direct key (suggestion instead of apply):** the chip reads "{chain} publishes {kcal} kcal — tap to review". This happens when the match is not airtight: a combo, a size range, numbers very different from the AI's estimate, or a meal older than 12 hours. Write down the decision code from Diagnostics. On Claude Plan, any code other than `not_grounded` is worth writing down too.
 

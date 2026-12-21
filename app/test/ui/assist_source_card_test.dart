@@ -101,7 +101,7 @@ void main() {
     test('the chip, en and zh, only while the stamps hold', () {
       expect(
         AssistView.of(appliedBigMac()).chipText(_en),
-        "McDonald's numbers used for 1 item(s)",
+        "McDonald's numbers used for 1 item",
       );
       expect(
         AssistView.of(appliedBigMac()).chipText(_zh),
@@ -970,7 +970,7 @@ void main() {
           '已采用 Chipotle 公布的数值：540 → 590 千卡');
       expect(
         AssistView.of(appliedBigMac()).chipText(_en),
-        "McDonald's numbers used for 1 item(s)",
+        "McDonald's numbers used for 1 item",
       );
     });
 
@@ -981,7 +981,7 @@ void main() {
         _app(MealCard(meal: assistMeal(appliedBigMac()), assistUnseen: true)),
       );
       expect(
-        find.text("McDonald's numbers used for 1 item(s)"),
+        find.text("McDonald's numbers used for 1 item"),
         findsOneWidget,
       );
       expect(find.byKey(const Key('assistUnseenDot')), findsOneWidget);

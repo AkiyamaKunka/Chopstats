@@ -4095,7 +4095,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlDeleteAsk.
   ///
   /// In en, this message translates to:
-  /// **'🗑️ Delete {count} meal(s)?'**
+  /// **'🗑️ Delete {count, plural, =1{1 meal} other{{count} meals}}?'**
   String nlDeleteAsk(int count);
 
   /// No description provided for @nlDeleteCancelled.
@@ -4107,7 +4107,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlDeletedMeals.
   ///
   /// In en, this message translates to:
-  /// **'🗑️ Deleted {count} meal(s):'**
+  /// **'🗑️ Deleted {count, plural, =1{1 meal} other{{count} meals}}:'**
   String nlDeletedMeals(int count);
 
   /// No description provided for @nlAddedManualMeal.
@@ -4190,7 +4190,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlSomeActionsFailed.
   ///
   /// In en, this message translates to:
-  /// **'⚠️ {failed} of {total} requested action(s) failed — the rest were applied.'**
+  /// **'⚠️ {failed} of {total, plural, =1{1 requested action} other{{total} requested actions}} failed — the rest were applied.'**
   String nlSomeActionsFailed(int failed, int total);
 
   /// No description provided for @nlCannotCorrectNoMeals.
@@ -4580,7 +4580,7 @@ abstract class AppLocalizations {
   /// Meal card chip while a chain's published numbers stand on the meal (design R7b). brand is the chain's name from the app's table; count is how many items use them.
   ///
   /// In en, this message translates to:
-  /// **'{brand} numbers used for {count} item(s)'**
+  /// **'{brand} numbers used for {count, plural, =1{1 item} other{{count} items}}'**
   String assistChipApplied(String brand, int count);
 
   /// Meal card chip for a one-tap suggestion: the chain's published calories for the covered items (a number or a range like 540–620).

@@ -764,7 +764,8 @@ clamp(safe_number, 0, ACTIVITY_KM_MAX=500) (constants `telegram_bot.py:2971-2973
     must never claim partial success
     (`test_nl_compound_all_failed_wording_never_claims_partial_success`).
   - some failed → "{k} of {N} requested action(s) failed — the rest were applied."
-    (`test_nl_compound_partial_failure_continues`).
+    (`test_nl_compound_partial_failure_continues`). The app's English writes real plurals, here
+    ("1 of 2 requested actions failed — …") and for the meals to delete and deleted (§4.5).
 - The whole executor is additionally wrapped so no exception can crash the app loop
   (`handle_text_message_safe`, `telegram_bot.py:4359-4376`,
   `test_handle_text_message_safe_contains_any_crash`).

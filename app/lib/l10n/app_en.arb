@@ -2262,7 +2262,7 @@
       }
     }
   },
-  "nlDeleteAsk": "🗑️ Delete {count} meal(s)?",
+  "nlDeleteAsk": "🗑️ Delete {count, plural, =1{1 meal} other{{count} meals}}?",
   "@nlDeleteAsk": {
     "placeholders": {
       "count": {
@@ -2271,7 +2271,7 @@
     }
   },
   "nlDeleteCancelled": "👍 Cancelled — nothing was deleted.",
-  "nlDeletedMeals": "🗑️ Deleted {count} meal(s):",
+  "nlDeletedMeals": "🗑️ Deleted {count, plural, =1{1 meal} other{{count} meals}}:",
   "@nlDeletedMeals": {
     "placeholders": {
       "count": {
@@ -2388,7 +2388,7 @@
       }
     }
   },
-  "nlSomeActionsFailed": "⚠️ {failed} of {total} requested action(s) failed — the rest were applied.",
+  "nlSomeActionsFailed": "⚠️ {failed} of {total, plural, =1{1 requested action} other{{total} requested actions}} failed — the rest were applied.",
   "@nlSomeActionsFailed": {
     "placeholders": {
       "failed": {
@@ -2689,7 +2689,7 @@
   "@restaurantConsentNotNow": {
     "description": "Consent button: nothing is turned on."
   },
-  "assistChipApplied": "{brand} numbers used for {count} item(s)",
+  "assistChipApplied": "{brand} numbers used for {count, plural, =1{1 item} other{{count} items}}",
   "@assistChipApplied": {
     "description": "Meal card chip while a chain's published numbers stand on the meal (design R7b). brand is the chain's name from the app's table; count is how many items use them.",
     "placeholders": {
