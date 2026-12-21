@@ -68,11 +68,9 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     // frame is done: a store notifying from here would rebuild its
     // listeners while the tree is locked (as the server page saves its
     // address).
-    final editFor = _modelEditFor;
-    _modelEditFor = null;
-    if (editFor != null && widget.settings.provider == editFor) {
+    final model = _takeModelEdit();
+    if (model != null) {
       final settings = widget.settings;
-      final model = _modelController.text.trim();
       scheduleMicrotask(() => settings.update(model: model));
     }
     _modelFocus.dispose();
@@ -82,22 +80,31 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   }
 
   /// Saves the model typed into the Custom field once the edit is over:
-  /// Done or a pointer going down outside the field (both save in the
-  /// field itself), focus leaving it (for the key field above it, or a
-  /// menu or dialog on top), another provider about to be chosen, or the
-  /// page closing ([dispose]). A system Back, a screen reader's Back or a
-  /// move into the key field sends neither Done nor a pointer outside, and
-  /// the typed id was dropped (hunt 2026-12-12). Never per keystroke:
-  /// each save bumps the credential revision and lifts the analysis pause,
-  /// and the analyzers read the model at each request. An edit typed for
-  /// a provider that is no longer the current one is dropped: the store
-  /// saves the current provider's model.
+  /// Done or a pointer going down outside the field, focus leaving it (for
+  /// the key field above it, or a menu or dialog on top), another provider
+  /// about to be chosen, or the page closing ([dispose]). A system Back, a
+  /// screen reader's Back or a move into the key field sends neither Done
+  /// nor a pointer outside, and the typed id was dropped (hunt
+  /// 2026-12-12). Never per keystroke: each save bumps the credential
+  /// revision and lifts the analysis pause, and the analyzers read the
+  /// model at each request.
   Future<void> _saveModelEdit() async {
+    final model = _takeModelEdit();
+    if (model != null) await widget.settings.update(model: model);
+  }
+
+  /// The model typed and not saved yet, once; null when there is nothing
+  /// to save. The field shows the model in use, so a visit that changed
+  /// nothing (or changed it back) is no choice: saved, the default shown
+  /// would be stored as one, and a later version's default would not reach
+  /// this phone. An edit typed for a provider that is no longer the
+  /// current one is dropped: the store saves the current provider's model.
+  String? _takeModelEdit() {
     final editFor = _modelEditFor;
-    if (editFor == null) return;
     _modelEditFor = null;
-    if (widget.settings.provider != editFor) return;
-    await widget.settings.update(model: _modelController.text.trim());
+    if (editFor == null || widget.settings.provider != editFor) return null;
+    final model = _modelController.text.trim();
+    return model == widget.settings.model ? null : model;
   }
 
   Future<void> _selectProvider(String id) async {
@@ -306,14 +313,8 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                   // Saved when the edit is over ([_saveModelEdit]), not as
                   // typed.
                   onChanged: (_) => _modelEditFor = settings.provider,
-                  onSubmitted: (v) {
-                    _modelEditFor = null;
-                    settings.update(model: v.trim());
-                  },
-                  onTapOutside: (_) {
-                    _modelEditFor = null;
-                    settings.update(model: _modelController.text.trim());
-                  },
+                  onSubmitted: (_) => _saveModelEdit(),
+                  onTapOutside: (_) => _saveModelEdit(),
                   decoration: cellFieldDecoration(
                     context,
                     labelText: context.l10n.modelCustomLabel,
