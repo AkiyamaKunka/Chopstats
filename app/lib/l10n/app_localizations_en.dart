@@ -1002,11 +1002,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planModelFable => 'Fable — frontier';
 
   @override
-  String typicalDayOnly(String typical) {
-    return 'Typical day: ~$typical kcal';
-  }
-
-  @override
   String get garminIdleLine =>
       'Garmin connected · no activity recorded yet today';
 

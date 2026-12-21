@@ -1668,12 +1668,6 @@ abstract class AppLocalizations {
   /// **'Fable — frontier'**
   String get planModelFable;
 
-  /// No description provided for @typicalDayOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'Typical day: ~{typical} kcal'**
-  String typicalDayOnly(String typical);
-
   /// No description provided for @garminIdleLine.
   ///
   /// In en, this message translates to:

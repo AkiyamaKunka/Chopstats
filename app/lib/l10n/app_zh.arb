@@ -282,7 +282,6 @@
   "planEffortLowShort": "低",
   "planEffortHighShort": "高",
   "planModelFable": "Fable — 旗舰",
-  "typicalDayOnly": "日常：~{typical} 千卡",
   "garminIdleLine": "Garmin 已连接 · 今天还没有活动数据",
   "coachTitle": "今天：{kcal} 千卡",
   "coachTitleYesterday": "昨天：{kcal} 千卡",

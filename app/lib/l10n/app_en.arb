@@ -745,14 +745,6 @@
   "planEffortLowShort": "Low",
   "planEffortHighShort": "High",
   "planModelFable": "Fable — frontier",
-  "typicalDayOnly": "Typical day: ~{typical} kcal",
-  "@typicalDayOnly": {
-    "placeholders": {
-      "typical": {
-        "type": "String"
-      }
-    }
-  },
   "garminIdleLine": "Garmin connected · no activity recorded yet today",
   "coachTitle": "Today: {kcal} kcal",
   "@coachTitle": {

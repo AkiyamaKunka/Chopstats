@@ -939,11 +939,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get planModelFable => 'Fable — 旗舰';
 
   @override
-  String typicalDayOnly(String typical) {
-    return '日常：~$typical 千卡';
-  }
-
-  @override
   String get garminIdleLine => 'Garmin 已连接 · 今天还没有活动数据';
 
   @override

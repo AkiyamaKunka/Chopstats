@@ -291,8 +291,9 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// scan's pause for a model the own server's plan refuses for good, as it
 /// needs usage credits (autoScanPausedModel); and 1 for a food saved with
 /// no name, called by its place on Edit meal's changes card
-/// (mealNoteUnnamedFood).
-const _keyCount = 1090;
+/// (mealNoteUnnamedFood), less the line that said Today's typical day a
+/// second time (typicalDayOnly).
+const _keyCount = 1089;
 
 Directory _appRoot() {
   var dir = Directory.current;

@@ -840,7 +840,8 @@ Otherwise:
   show `📊 Typical day: ~{typical:,} kcal` plus either
   `⏳ ~{typical − total:,} kcal headroom vs typical` (when total ≤ typical) or
   `📈 ~{total − typical:,} kcal above typical`. Median, not mean — under-logged days would bias a
-  mean low (`telegram_bot.py:3877-3892`).
+  mean low (`telegram_bot.py:3877-3892`). The app says it once, in the Typical row beside the
+  ring, with neither headroom nor above-typical: Today reports intake.
 
 ### 5.2 Today's meal list — `/meals` (`format_meals_list`, `telegram_bot.py:3897-3923`)
 
