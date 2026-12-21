@@ -37,10 +37,12 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 import '../support/app_theme_harness.dart';
 import '../support/assist_fixtures.dart';
 import '../support/back_gesture.dart';
+import '../support/drawn_picture.dart';
 import '../support/spoken_order.dart';
 import 'fakes.dart';
 
@@ -127,7 +129,11 @@ class _Reveals extends MealReveals {
 
 /// A photo library picture of one photo, picked and logged as [meal].
 class _World {
-  _World({Meal? meal, PhotoOutcome? outcome, IntakePhoto? photo})
+  _World(
+      {Meal? meal,
+      PhotoOutcome? outcome,
+      IntakePhoto? photo,
+      PhotoLibrary? library})
       : meal = meal ?? _meal() {
     picker.photos = [
       photo ??
@@ -138,6 +144,7 @@ class _World {
       dao: dao,
       picker: picker,
       thumbs: thumbs,
+      photoLibrary: library,
       mealReveals: reveals,
       mealInUse: inUse,
       processPhoto: (p) async {
@@ -183,6 +190,30 @@ class _Thumbs extends MealThumbResolver {
   }
 }
 
+/// A photo library that has [copy] of every photo, and notes what it was
+/// asked for.
+class _Library implements PhotoLibrary {
+  _Library(this.copy);
+  final Uint8List copy;
+  final List<(String, int)> asked = [];
+
+  @override
+  Future<Uint8List?> thumbnailByAssetId(String assetId,
+      {int size = 160}) async {
+    asked.add((assetId, size));
+    return copy;
+  }
+
+  @override
+  Future<bool> hasFullAccess() async => true;
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+Uint8List _jpeg(int width, int height) =>
+    img.encodeJpg(img.Image(width: width, height: height));
+
 /// Android's system picker, answering with [photo].
 class _SystemPicker implements SystemPhotoPicker {
   _SystemPicker(this.photo);
@@ -211,9 +242,14 @@ Future<void> _open(
   Locale locale = const Locale('en'),
   double scale = 1,
   Brightness brightness = Brightness.light,
+  EdgeInsets padding = EdgeInsets.zero,
 }) async {
   await pumpApp(tester, const Scaffold(body: Center(child: Text('home'))),
-      size: size, locale: locale, scale: scale, brightness: brightness);
+      size: size,
+      locale: locale,
+      scale: scale,
+      brightness: brightness,
+      padding: padding);
   unawaited(_nav(tester).push(MaterialPageRoute<void>(
       builder: (_) => AddPhotoScreen(services: w.services))));
   await tester.pumpAndSettle();
@@ -227,9 +263,14 @@ Future<void> _pick(
   Locale locale = const Locale('en'),
   double scale = 1,
   Brightness brightness = Brightness.light,
+  EdgeInsets padding = EdgeInsets.zero,
 }) async {
   await _open(tester, w,
-      size: size, locale: locale, scale: scale, brightness: brightness);
+      size: size,
+      locale: locale,
+      scale: scale,
+      brightness: brightness,
+      padding: padding);
   await tester.tap(find.byKey(const Key('recentPhoto0')));
   await tester.pumpAndSettle();
 }
@@ -702,6 +743,65 @@ void main() {
     expect(find.byKey(const Key('mealResultItem0')), findsNothing);
   });
 
+  group('the photo on the sheet', () {
+    final photo = find.byKey(const Key('mealResultPhoto'));
+    final large = find.descendant(
+        of: photo, matching: find.byKey(const Key('pickedPhotoLarge')));
+
+    testWidgets("one tapped in the grid: the library's copy of it, asked for "
+        'by its id', (tester) async {
+      final library = _Library(_jpeg(1200, 900));
+      await _pick(tester, _World(library: library));
+      expect(await waitForPicture(tester, large), const Size(1200, 900));
+      expect(library.asked.last, ('a0', kPickedPhotoPx));
+    });
+
+    testWidgets("one from Android's system picker, which has no id: its own "
+        'bytes, never at full size', (tester) async {
+      final w = _World();
+      await pumpApp(tester, const Scaffold(body: Text('home')));
+      unawaited(_nav(tester).push(MaterialPageRoute<void>(
+          builder: (_) => AddPhotoScreen(
+              services: w.services,
+              systemPicker: _SystemPicker(
+                  IntakePhoto(_jpeg(2400, 1800), '', 'lunch.jpg',
+                      deliberate: true))))));
+      await tester.pumpAndSettle();
+      expect(_sheet, findsOneWidget);
+      expect(await waitForPicture(tester, large), const Size(1200, 900));
+    });
+
+    testWidgets('under a third of the screen, between 120 and 260, and 120 '
+        'where the text needs the room', (tester) async {
+      for (final (size, scale, height) in const [
+        (Size(390, 844), 1.0, 844 * 0.3),
+        (Size(820, 1180), 1.0, 260.0),
+        (Size(844, 390), 1.0, 120.0),
+        (Size(390, 844), 2.0, 120.0),
+      ]) {
+        await _pick(tester, _World(), size: size, scale: scale);
+        expect(tester.getSize(photo).height, moreOrLessEquals(height),
+            reason: '$size at ${scale}x');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
+    });
+  });
+
+  testWidgets("the sheet stays clear of the clock and of the home bar",
+      (tester) async {
+    await _pick(
+        tester,
+        _World(
+            meal: _meal(foods: [
+          for (var i = 0; i < 20; i++) foodItem('Food number $i', 100)
+        ])),
+        padding: const EdgeInsets.only(top: 59, bottom: 34));
+    expect(tester.getRect(find.byType(BottomSheet)).top, 59,
+        reason: 'as tall as it may be, with this many foods');
+    expect(tester.getRect(_done).bottom, lessThanOrEqualTo(844 - 34));
+  });
+
   testWidgets("a food's calories are printed as the meal's are: whole, with "
       'a separator', (tester) async {
     Future<void> show(num kcal, String text) async {
@@ -843,6 +943,28 @@ void main() {
     });
   });
 
+  testWidgets("a food's calories stand beside its name, and under it at the "
+      'large text sizes', (tester) async {
+    for (final (scale, below) in [(1.0, false), (2.0, true)]) {
+      await _pick(tester, _World(meal: _meal(foods: [_bowlFoods.first])),
+          scale: scale);
+      final row = find.byKey(const Key('mealResultItem0'));
+      Rect of(String text) => tester.getRect(
+          find.descendant(of: row, matching: find.text(text)));
+      final name = of('Grilled chicken breast (~140 g)');
+      final kcal = of('~230 kcal');
+      if (below) {
+        expect(kcal.top, greaterThanOrEqualTo(name.bottom));
+        expect(kcal.left, name.left);
+      } else {
+        expect(kcal.top, name.top);
+        expect(kcal.left, greaterThanOrEqualTo(name.right));
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+  });
+
   group('for a screen reader', () {
     testWidgets('it reads in order: what happened, when, the meal, each food '
         'as one stop, then the two buttons', (tester) async {
@@ -895,6 +1017,17 @@ void main() {
         '编辑这一餐',
         '完成',
       ]);
+      handle.dispose();
+    });
+
+    testWidgets('a restaurant\'s chip is a button, as its "tap to review" '
+        'says', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pick(tester, _World(meal: _mcdonalds(suggestedBigMac())));
+      final chip =
+          tester.getSemantics(find.byKey(const Key('mealResultReview')));
+      expect(chip, isSemantics(isButton: true, hasTapAction: true));
+      expect(chip.label, contains('tap to review'));
       handle.dispose();
     });
 
