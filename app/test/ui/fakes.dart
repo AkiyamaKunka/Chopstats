@@ -615,6 +615,7 @@ UiServices makeServices({
   void Function(PhotoOutcome outcome)? announceOutcome,
   Future<void> Function()? openSystemSettings,
   PhotoLibrary? photoLibrary,
+  Future<String> Function(Uint8List original) hashPhoto = hashPhotoHere,
   MealInUseRegistry? mealInUse,
   RestaurantAssistControls? restaurantAssist,
   UsualFoods? usualFoods,
@@ -622,7 +623,6 @@ UiServices makeServices({
   Future<SaveFileStatus?> Function()? lateSaveResult,
   PhotoScanStatus? photoScanStatus,
   Future<void> Function()? retryPhotoScan,
-  Future<String> Function(Uint8List original) hashPhoto = hashPhotoHere,
 }) {
   final s = settings ?? FakeSettings();
   return UiServices(
@@ -640,6 +640,7 @@ UiServices makeServices({
     announceOutcome: announceOutcome,
     openSystemSettings: openSystemSettings,
     photoLibrary: photoLibrary,
+    hashPhoto: hashPhoto,
     mealInUse: mealInUse,
     restaurantAssist: restaurantAssist,
     usualFoods: usualFoods,
@@ -647,7 +648,6 @@ UiServices makeServices({
     lateSaveResult: lateSaveResult,
     photoScanStatus: photoScanStatus,
     retryPhotoScan: retryPhotoScan,
-    hashPhoto: hashPhoto,
   );
 }
 
