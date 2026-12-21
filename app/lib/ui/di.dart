@@ -1165,13 +1165,12 @@ class _ShareIntakePicker implements RecentPhotoPicker {
         : RecentAsset(picked.id, await _nameOf(picked.id), picked.createdAt);
     final bytes = await _library.originBytesByAssetId(asset.id);
     if (bytes == null || bytes.isEmpty) return null;
-    // §8 25 MB cap, as every other intake path enforces: the eager
-    // pickFromRecent skipped oversize photos, and the lazy rewrite lost
-    // that guard — a 40 MP original would hit the analyzer's normalizer
-    // and the base64 upload on a phone that cannot afford either.
+    // §8 25 MB cap, as every other intake path enforces: a 40 MP original
+    // would hit the analyzer's normalizer and the base64 upload on a phone
+    // that cannot afford either.
     if (bytes.length > maxPhotoBytes) return null;
-    // §6.3 dating from the asset's own metadata, same rule the eager path
-    // applied; deliberate=true (user-picked, spec §2.3).
+    // §6.3 dating from the asset's own metadata; deliberate=true
+    // (user-picked, spec §2.3).
     return IntakePhoto(bytes, asset.id, asset.fileName,
         capturedAt: deriveCapturedAt(
             fileName: asset.fileName, assetCreateDate: asset.createdAt),

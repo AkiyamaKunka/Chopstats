@@ -259,10 +259,9 @@ bool serverKeyForOtherAddress(SettingsStore s) =>
     s.apiKey.trim().isNotEmpty &&
     serverKeyForOtherHost(s.serverKeyHost, s.serverBaseUrl);
 
-/// Recent-photo picking for the Add flow grid. The photo module exposes
-/// pickFromRecent; di.dart adapts it here. Returned photos MUST carry
-/// deliberate=true (user-picked → reclaims failed/skipped/deleted ledger
-/// rows, spec §2.3 caller policies).
+/// Recent-photo picking for the Add flow grid (di.dart reads the library).
+/// Returned photos MUST carry deliberate=true (user-picked → reclaims
+/// failed/skipped/deleted ledger rows, spec §2.3 caller policies).
 abstract class RecentPhotoPicker {
   /// LIST the recent assets without reading their bytes, plus a per-asset
   /// thumbnail fetch and an on-demand original. The eager recentPhotos()
