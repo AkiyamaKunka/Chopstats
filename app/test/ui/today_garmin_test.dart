@@ -1,6 +1,7 @@
 // Today's Garmin energy-balance line (2026-08-02, spec §9): the active
 // burn arrives via the user's OWN server and is strictly cosmetic — it
 // must never block, error, or mislead the screen.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -310,6 +311,271 @@ void main() {
       await tester.pumpAndSettle();
       expect(requests, hasLength(1), reason: 'no date, no upload key');
       expect(find.byKey(const Key('garminBurnLine')), findsNothing);
+    });
+
+    // Today asks at every reload: a meal opened and closed, a tab, a meal
+    // saved, a return to the app. The server repeats its answer for ten
+    // minutes, so nearly every one of those requests woke the network for
+    // numbers the app had just shown.
+    group('and remembers the answer:', () {
+      const day = '2026-11-13';
+      late DateTime at;
+      late FutureOr<http.Response> Function() reply;
+      late GarminDailyFetch fetch;
+
+      http.Response burned(num kcal) => http.Response(
+          jsonEncode({
+            'available': true,
+            'active_calories': kcal,
+            'steps': 8000,
+            'distance_m': 6200,
+            'activity_count': 1,
+          }),
+          200);
+
+      GarminDailyFetch newFetch() => makeGarminDailyFetch(s,
+          clock: () => at,
+          client: MockClient((req) async {
+            requests.add(req);
+            return reply();
+          }));
+
+      Future<double?> kcal([String date = day]) async =>
+          (await fetch(date))?.activeCalories;
+
+      setUp(() {
+        at = DateTime(2026, 11, 13, 12);
+        reply = () => burned(512);
+        fetch = newFetch();
+      });
+
+      test('for ten minutes nothing more is sent, then it asks again',
+          () async {
+        expect(await kcal(), 512);
+        reply = () => burned(640);
+        for (final passed in const [
+          Duration.zero,
+          Duration(minutes: 1),
+          Duration(minutes: 8, seconds: 59),
+        ]) {
+          at = at.add(passed);
+          expect(await kcal(), 512);
+        }
+        expect(requests, hasLength(1));
+
+        at = at.add(const Duration(seconds: 1));
+        expect(await kcal(), 640);
+        expect(requests, hasLength(2));
+      });
+
+      test('a server that has no numbers for the day is asked as rarely',
+          () async {
+        for (final reason in ['not_configured', 'no_data']) {
+          requests.clear();
+          fetch = newFetch();
+          reply = () => http.Response(
+              jsonEncode({'available': false, 'reason': reason}), 200);
+          expect(await kcal(), isNull);
+          at = at.add(const Duration(minutes: 9, seconds: 59));
+          expect(await kcal(), isNull);
+          expect(requests, hasLength(1), reason: reason);
+          at = at.add(const Duration(seconds: 1));
+          reply = () => burned(512);
+          expect(await kcal(), 512, reason: reason);
+        }
+      });
+
+      test('a request that failed is tried again after a minute', () async {
+        final failures = <String, http.Response Function()>{
+          'no connection': () => throw http.ClientException('offline'),
+          'a server error': () => http.Response('oops', 500),
+          'a wrong key': () => http.Response('{"error":"Unauthorized"}', 401),
+          'a proxy that says so in JSON': () =>
+              http.Response('{"available":false}', 503),
+          'a Wi-Fi sign-in page': () => http.Response('<html></html>', 200),
+          'another JSON answer': () => http.Response('{"ok":true}', 200),
+          'a list': () => http.Response('[]', 200),
+        };
+        for (final MapEntry(key: what, value: failure) in failures.entries) {
+          requests.clear();
+          fetch = newFetch();
+          reply = failure;
+          expect(await kcal(), isNull, reason: what);
+          reply = () => burned(512);
+          at = at.add(const Duration(seconds: 59));
+          expect(await kcal(), isNull, reason: what);
+          expect(requests, hasLength(1), reason: what);
+          at = at.add(const Duration(seconds: 1));
+          expect(await kcal(), 512, reason: what);
+          expect(requests, hasLength(2), reason: what);
+        }
+      });
+
+      test('a call while the first one waits gets its answer', () async {
+        final server = Completer<http.Response>();
+        reply = () => server.future;
+        final first = kcal();
+        await pumpEventQueue();
+        at = at.add(const Duration(seconds: 7));
+        final second = kcal();
+        await pumpEventQueue();
+        server.complete(burned(512));
+        expect(await first, 512);
+        expect(await second, 512);
+        expect(requests, hasLength(1));
+
+        // And its failure, when that is what comes of it.
+        fetch = newFetch();
+        final offline = Completer<http.Response>();
+        reply = () => offline.future;
+        final both = [kcal(), kcal()];
+        await pumpEventQueue();
+        offline.completeError(http.ClientException('offline'));
+        expect(await Future.wait(both), [null, null]);
+        expect(requests, hasLength(2));
+      });
+
+      // The phone stopped the app with the request still out: its
+      // connection is gone by the time the user is back.
+      test('one still out from an earlier visit is not waited for', () async {
+        final cutOff = Completer<http.Response>();
+        reply = () => cutOff.future;
+        final before = kcal();
+        await pumpEventQueue();
+        at = at.add(const Duration(hours: 1));
+        reply = () => burned(512);
+        final back = kcal();
+        await pumpEventQueue();
+        cutOff.completeError(http.ClientException('Connection closed'));
+        expect(await back, 512);
+        expect(await before, isNull);
+        expect(requests, hasLength(2));
+
+        // Its late failure does not take the answer's place.
+        at = at.add(const Duration(minutes: 9));
+        expect(await kcal(), 512);
+        expect(requests, hasLength(2));
+      });
+
+      test('another day is asked for at once', () async {
+        expect(await kcal(), 512);
+        reply = () => burned(3);
+        expect(await kcal('2026-11-14'), 3);
+        expect([for (final r in requests) jsonDecode(r.body)['date']],
+            [day, '2026-11-14']);
+      });
+
+      test('and so is everything after the clock was set back', () async {
+        expect(await kcal(), 512);
+        reply = () => burned(640);
+        at = at.subtract(const Duration(minutes: 1));
+        expect(await kcal(), 640);
+      });
+
+      test('where nothing may be asked, nothing is shown and nothing is '
+          'kept', () async {
+        for (final (why, refuse, allow) in [
+          (
+            'Stop Sharing',
+            () => s.setAiConsent('server:claude', granted: false),
+            () => s.setAiConsent('server:claude', granted: true),
+          ),
+          (
+            'a plan not allowed',
+            () => s.setServerBackend('glm'),
+            () => s.setServerBackend('claude'),
+          ),
+          (
+            'no address',
+            () => s.setServerBaseUrl(''),
+            () => s.setServerBaseUrl('https://10.0.0.7'),
+          ),
+          (
+            'an address no request can be built on',
+            () => s.setServerBaseUrl('https://10.0.0.7/?'),
+            () => s.setServerBaseUrl('https://10.0.0.7'),
+          ),
+          (
+            'no key',
+            () => s.setServerApiKey(''),
+            () => s.setServerApiKey('upload-key'),
+          ),
+        ]) {
+          reply = () => burned(512);
+          expect(await kcal(), 512, reason: why);
+          requests.clear();
+          await refuse();
+          expect(await kcal(), isNull, reason: why);
+          expect(requests, isEmpty, reason: why);
+          await allow();
+          reply = () => burned(640);
+          expect(await kcal(), 640, reason: why);
+          fetch = newFetch();
+        }
+      });
+
+      test('another server is asked at once, and only with its own key',
+          () async {
+        expect(await kcal(), 512);
+        reply = () => burned(200);
+        await s.setServerBaseUrl('https://10.0.0.8');
+        expect(await kcal(), isNull,
+            reason: 'the key was saved for the first server');
+        expect(requests, hasLength(1));
+        // Settings › Your own server › Use this key.
+        await s.bindServerKeyToAddress();
+        expect(await kcal(), 200);
+        expect(requests.last.url.host, '10.0.0.8');
+        expect(requests, hasLength(2));
+      });
+
+      test('and so is another one at the same host, which has the same key',
+          () async {
+        expect(await kcal(), 512);
+        reply = () => burned(200);
+        await s.setServerBaseUrl('https://10.0.0.7:8443');
+        expect(await kcal(), 200);
+        expect(requests.last.url.port, 8443);
+      });
+
+      test('nor are the first server\'s numbers shown while its key is '
+          'another\'s', () async {
+        expect(await kcal(), 512);
+        await s.setServerBaseUrl('https://10.0.0.8');
+        await s.bindServerKeyToAddress();
+        await s.setServerBaseUrl('https://10.0.0.7');
+        expect(await kcal(), isNull);
+        expect(requests, hasLength(1));
+      });
+
+      test('a corrected key is tried at once', () async {
+        reply = () => http.Response('{"error":"Unauthorized"}', 401);
+        expect(await kcal(), isNull);
+        reply = () => burned(512);
+        await s.setServerApiKey('the right key');
+        expect(await kcal(), 512);
+        expect(requests.last.headers['X-API-Key'], 'the right key');
+      });
+
+      testWidgets('Today: reloads keep the line and send nothing more',
+          (tester) async {
+        tester.view.physicalSize = const Size(800, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(MaterialApp(
+            supportedLocales: const [Locale('en', 'US')],
+            home: Scaffold(
+                body: TodayScreen(dao: FakeDao(), garminDaily: fetch))));
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 5; i++) {
+          await tester
+              .state<TodayScreenState>(find.byType(TodayScreen))
+              .reload();
+          await tester.pump();
+          expect(burnLine(tester), contains('512'));
+        }
+        expect(requests, hasLength(1));
+      });
     });
   });
 
