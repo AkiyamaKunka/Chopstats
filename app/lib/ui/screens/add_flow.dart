@@ -607,6 +607,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       body = until == null
           ? l.outcomeQuotaPausedPickMsgNoTime
           : l.outcomeQuotaPausedPickMsg(dayTimeLabel(l, until.toLocal()));
+    } else if (outcome.kind == PhotoOutcomeKind.saved) {
+      body = outcomeSavedLine(l, outcome);
     } else {
       body = outcomeBody(l, outcome, deliberate: true);
     }

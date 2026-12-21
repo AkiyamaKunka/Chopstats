@@ -1731,6 +1731,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String outcomeSavedOnDayMsg(String day, String summary) {
+    return 'Meal logged for $day: $summary';
+  }
+
+  @override
   String outcomeLeftoverMsg(String summary) {
     return 'Leftovers deducted: $summary';
   }

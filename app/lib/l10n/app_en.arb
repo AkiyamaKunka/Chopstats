@@ -1358,6 +1358,18 @@
       }
     }
   },
+  "outcomeSavedOnDayMsg": "Meal logged for {day}: {summary}",
+  "@outcomeSavedOnDayMsg": {
+    "description": "Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary).",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "summary": {
+        "type": "String"
+      }
+    }
+  },
   "outcomeLeftoverMsg": "Leftovers deducted: {summary}",
   "@outcomeLeftoverMsg": {
     "placeholders": {

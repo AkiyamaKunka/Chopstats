@@ -512,6 +512,23 @@ void main() {
       await expectDialog(tester, w);
     });
 
+    testWidgets('it cannot be read, and is not of today: the dialog names '
+        'its day', (tester) async {
+      final w = _World(meal: _meal(date: _yesterday));
+      w.dao.failReads = true;
+      await _pick(tester, w);
+      final day = friendlyHistoryDay(_yesterday,
+          localeName: 'en',
+          pattern: _en.historyDayPattern,
+          todayLabel: _en.tabToday);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Meal logged for $day: $_bowlName — ~552 kcal'),
+          findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddPhotoScreen), findsNothing);
+    });
+
     testWidgets('it cannot be read', (tester) async {
       final w = _World();
       w.dao.failReads = true;

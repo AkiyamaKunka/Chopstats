@@ -29,7 +29,13 @@ import '../core/server_transport.dart'
 import '../l10n/app_localizations.dart';
 import '../services/assist/meal_assist.dart' show AssistAppliedNotice;
 import 'format.dart'
-    show englishClock, formatKcal, mealDescription, phoneUses24HourClock;
+    show
+        englishClock,
+        formatKcal,
+        friendlyHistoryDay,
+        isoDate,
+        mealDescription,
+        phoneUses24HourClock;
 import 'photo_pipeline.dart';
 import 'provider_names.dart';
 
@@ -85,11 +91,8 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
   }
   switch (o.kind) {
     case PhotoOutcomeKind.saved:
-      final name = _shownName(l, o), kcal = o.kcal;
-      if (name != null && kcal != null) {
-        return l.outcomeSavedMsg(l.outcomeSavedSummary(name, kcal));
-      }
-      return d == null ? o.message : l.outcomeSavedMsg(d);
+      final summary = _savedSummary(l, o);
+      return summary == null ? o.message : l.outcomeSavedMsg(summary);
     case PhotoOutcomeKind.leftoverApplied:
       final name = _shownName(l, o), kcal = o.kcal, change = o.deductedKcal;
       final String summary;
@@ -187,13 +190,47 @@ String leftoverSummary(
             ? l.outcomeLeftoverRiseSummary(name, formatKcal(-change), total)
             : l.outcomeLeftoverSameSummary(name, total);
 
-/// The snackbar line for a pipeline `notify`: a save, a
-/// leftover deduction or a PERMANENT failure (kept in 之前失败 for a
+/// A saved meal's name and calories; null when the outcome has neither
+/// them nor a ready-made summary.
+String? _savedSummary(AppLocalizations l, PhotoOutcome o) {
+  final name = _shownName(l, o), kcal = o.kcal;
+  return name != null && kcal != null
+      ? l.outcomeSavedSummary(name, kcal)
+      : o.detail;
+}
+
+/// The line for a photo that was logged: [outcomeBody]'s, with the meal's
+/// day when that is not [now]'s. A photo's meal goes to the day the photo
+/// was taken, so last night's dinner, logged this morning, is not on Today,
+/// where the user would look for it.
+String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
+  final date = o.mealDate, summary = _savedSummary(l, o);
+  final at = now ?? DateTime.now();
+  if (date != null && summary != null && date != isoDate(at)) {
+    try {
+      return l.outcomeSavedOnDayMsg(
+          friendlyHistoryDay(date,
+              now: at,
+              localeName: l.localeName,
+              pattern: l.historyDayPattern,
+              todayLabel: l.tabToday),
+          summary);
+    } catch (_) {
+      // The names of the days are loaded with the app's first frame. Before
+      // it the meal is said without its day, rather than not at all.
+    }
+  }
+  return outcomeBody(l, o);
+}
+
+/// The snackbar line for a pipeline `notify`: a save ([outcomeSavedLine]),
+/// a leftover deduction or a PERMANENT failure (kept in 之前失败 for a
 /// deliberate retry; transient failures are released silently), and for a
 /// share-sheet photo also the refusals — not food, duplicate, already
 /// logged, still analyzing (bindStream, 2026-10-10) — and its transient
-/// failures, worded below. English is
-/// byte-identical to the strings the pipeline used to hand the snackbar.
+/// failures, worded below. English is byte-identical to the strings the
+/// pipeline used to hand the snackbar, except that a save of another day
+/// names it.
 ///
 /// A [PhotoOutcome.shared] transient failure says so and asks for a
 /// re-share: the share copy is gone and nothing re-offers it, so "kept for
@@ -210,7 +247,7 @@ String leftoverSummary(
 ///
 /// A share's files that gave no photo get one line after its photos'
 /// ([refusedFilesLine]).
-String outcomeSnackbar(AppLocalizations l, PhotoOutcome o) {
+String outcomeSnackbar(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
   if (o.shared && o.kind == PhotoOutcomeKind.failed && o.retryable) {
     if (o.errorKind == AnalysisErrorKind.noServerKey &&
         isUnusableServerAddress(o.message)) {
@@ -222,6 +259,9 @@ String outcomeSnackbar(AppLocalizations l, PhotoOutcome o) {
   // mid-analysis (pickedOutcomeToSay): released, so ask for a re-pick.
   if (o.picked && o.kind == PhotoOutcomeKind.failed && o.retryable) {
     return l.outcomePickRetryMsg(retryReason(l, o) ?? _bare(o.message));
+  }
+  if (o.kind == PhotoOutcomeKind.saved) {
+    return outcomeSavedLine(l, o, now: now);
   }
   final body = outcomeBody(l, o);
   // Unsent for want of the AI consent: its own sentence, never "kept for

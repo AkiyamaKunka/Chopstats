@@ -1620,6 +1620,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String outcomeSavedOnDayMsg(String day, String summary) {
+    return '已记到$day：$summary';
+  }
+
+  @override
   String outcomeLeftoverMsg(String summary) {
     return '已扣除剩菜：$summary';
   }

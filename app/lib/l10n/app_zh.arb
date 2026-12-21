@@ -473,6 +473,7 @@
   "describeEstimate": "估算这一餐",
   "notificationsOffHint": "通知已关闭 —— 每日总结无法送达。",
   "outcomeSavedMsg": "已记录：{summary}",
+  "outcomeSavedOnDayMsg": "已记到{day}：{summary}",
   "outcomeLeftoverMsg": "已扣除剩菜：{summary}",
   "outcomeSavedSummary": "{name} —— 约 {kcal} 千卡",
   "outcomeLeftoverSummary": "{name} —— 减 {delta} 千卡，现约 {total} 千卡",

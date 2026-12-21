@@ -14,19 +14,25 @@ import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/report/notifications.dart'
     show ReportNotifier;
 import 'package:calorie_tracker/ui/di.dart' show outcomeAnnouncer;
+import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter/foundation.dart' show Listenable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart' show initializeDateFormatting;
 
-const _saved = PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: Ramen — ~600 kcal',
-    detail: 'Ramen — ~600 kcal',
-    mealName: 'Ramen',
-    kcal: '600',
-    mealId: 42,
-    mealDate: '2026-11-21',
-    analysis: {'is_food': true, 'meal_description': 'Ramen'},
-    shared: true);
+/// A shared photo logged as ramen on [date], or today.
+PhotoOutcome _savedOn([String? date]) =>
+    PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: Ramen — ~600 kcal',
+        detail: 'Ramen — ~600 kcal',
+        mealName: 'Ramen',
+        kcal: '600',
+        mealId: 42,
+        mealDate: date ?? isoDate(DateTime.now()),
+        analysis: const {'is_food': true, 'meal_description': 'Ramen'},
+        shared: true);
+
+final _saved = _savedOn();
 
 const _leftover = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
     'Leftovers deducted: Noodles — −300 kcal, now ~300 kcal',
@@ -297,6 +303,9 @@ void main() {
   });
 
   group("di.dart's snackbar sink (outcomeAnnouncer)", () {
+    // As the app's first frame does, for the day a line names.
+    setUpAll(() => initializeDateFormatting('en'));
+
     test("Android: a shared photo's save gets View, in the app language",
         () {
       for (final (l, label, line) in [
@@ -330,6 +339,22 @@ void main() {
         expect(reveals.waiting, const MealReveal(42),
             reason: 'View asks the shell for the meal');
       }
+    });
+
+    test('a meal of another day: the line names the day, and View goes to '
+        'the meal there', () {
+      final views = <(String, void Function())>[];
+      final reveals = MealReveals();
+      outcomeAnnouncer(
+          l10n: AppLocalizationsEn.new,
+          notify: (_) => fail('it has View'),
+          reveals: reveals,
+          notifyView: (m, _, onAction, _, _) =>
+              views.add((m, onAction)))(_savedOn('2026-11-21'));
+      expect(views.single.$1,
+          'Meal logged for Saturday, Nov 21: Ramen — ~600 kcal');
+      views.single.$2();
+      expect(reveals.waiting, const MealReveal(42));
     });
 
     test('everything else is the plain line it was', () {

@@ -2820,6 +2820,12 @@ abstract class AppLocalizations {
   /// **'Meal logged: {summary}'**
   String outcomeSavedMsg(String summary);
 
+  /// Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary).
+  ///
+  /// In en, this message translates to:
+  /// **'Meal logged for {day}: {summary}'**
+  String outcomeSavedOnDayMsg(String day, String summary);
+
   /// No description provided for @outcomeLeftoverMsg.
   ///
   /// In en, this message translates to:
