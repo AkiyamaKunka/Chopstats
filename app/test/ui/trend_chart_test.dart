@@ -14,6 +14,7 @@
 // - The rows are grouped cells (buttons to VoiceOver), the empty and error
 //   states are the shared ones, and the average reads as the card's
 //   headline with its pinned plain text unchanged.
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:calorie_tracker/core/coerce.dart' show addCalendarDays, isoDate;
@@ -529,5 +530,60 @@ void main() {
     expect(find.text('Protein 25 g · 42%'), findsOneWidget);
     expect(find.text('Carbs 12.5 g · 21%'), findsOneWidget);
     expect(find.text('Fat 10 g · 37%'), findsOneWidget);
+  });
+
+  // Each share rounded on its own printed 33 + 33 + 33 and 17 + 17 + 67.
+  group('the macro legend adds up to 100%', () {
+    test('macroPercents: any meal adds up to 100, each share within a point '
+        'of its exact value, no kcal 0%', () {
+      final random = math.Random(7);
+      // 0 to 200 g to a tenth, with a zero now and then.
+      num grams() =>
+          random.nextInt(5) == 0 ? 0 : random.nextInt(2001) / 10;
+      for (var i = 0; i < 5000; i++) {
+        final kcal = [grams() * 4, grams() * 4, grams() * 9];
+        final total = kcal[0] + kcal[1] + kcal[2];
+        final percents = macroPercents(kcal);
+        if (total == 0) {
+          expect(percents, [0, 0, 0]);
+          continue;
+        }
+        expect(percents[0] + percents[1] + percents[2], 100, reason: '$kcal');
+        for (var j = 0; j < 3; j++) {
+          expect((percents[j] - kcal[j] / total * 100).abs(), lessThan(1),
+              reason: '$kcal');
+          if (kcal[j] == 0) expect(percents[j], 0, reason: '$kcal');
+        }
+      }
+    });
+
+    for (final (name, protein, carbs, fat, shares) in const [
+      ('three equal shares', 9, 9, 4, [34, 33, 33]),
+      ('shares that each round up', 9, 9, 16, [17, 17, 66]),
+      ('no protein', 0, 25.25, 11, [0, 51, 49]),
+      ('fat only', 0, 0, 14, [0, 0, 100]),
+    ]) {
+      testWidgets(name, (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: MacroBreakdownBar(
+                proteinG: protein,
+                carbsG: carbs,
+                fatG: fat,
+                gramsInLegend: false),
+          ),
+        ));
+        expect([
+          for (final t in tester.widgetList<Text>(find.descendant(
+              of: find.byKey(const Key('macroLegend')),
+              matching: find.byType(Text))))
+            t.data,
+        ], [
+          'Protein ${shares[0]}%',
+          'Carbs ${shares[1]}%',
+          'Fat ${shares[2]}%',
+        ]);
+      });
+    }
   });
 }

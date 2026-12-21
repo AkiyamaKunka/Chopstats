@@ -19,6 +19,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
+import '../../core/leftover_logic.dart' show largestRemainder;
 import '../app_formats.dart';
 import '../format.dart' show formatKcal, formatOneDecimal, isoDate;
 import '../l10n.dart';
@@ -83,6 +84,17 @@ List<MacroSlice> macroSlices({
       MacroSlice(labels.$3, fatG, fatG * kcalPerGramFat, palette.fat),
     ];
 
+/// [kcal] as whole percents of their sum, in the order given. They add up
+/// to 100 (largest remainder: each rounded down, then a point more to those
+/// that lost the most, the earlier one first when equal); rounded each on
+/// its own, a meal's three shares could print 99 or 101. No kcal is 0%, and
+/// so is every share when there are none at all.
+List<int> macroPercents(List<num> kcal) {
+  final total = kcal.fold<num>(0, (a, k) => a + k);
+  if (total <= 0) return List.filled(kcal.length, 0);
+  return largestRemainder([for (final k in kcal) k / total * 100], total: 100);
+}
+
 /// Horizontal stacked bar: what this meal's energy is made of.
 ///
 /// Falls back to an explanatory line when every macro is zero/unknown — an
@@ -129,6 +141,7 @@ class MacroBreakdownBar extends StatelessWidget {
           style: theme.textTheme.bodySmall
               ?.copyWith(color: colors.secondaryLabel));
     }
+    final percents = macroPercents([for (final s in slices) s.kcal]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -153,13 +166,13 @@ class MacroBreakdownBar extends StatelessWidget {
           spacing: 14,
           runSpacing: 4,
           children: [
-            for (final s in slices)
+            for (final (i, s) in slices.indexed)
               _LegendEntry(
                 color: s.color,
                 text: [
                   s.label,
                   if (gramsInLegend) '${formatOneDecimal(s.grams)} g ·',
-                  '${(s.kcal / totalKcal * 100).round()}%',
+                  '${percents[i]}%',
                 ].join(' '),
               ),
           ],
