@@ -1,0 +1,603 @@
+/// Quick check: what a photo cannot show, corrected with one tap. The user
+/// says how much of the meal they ate, how much oil and sauce went in, how
+/// sweet the drink was, and the numbers are worked out here. No AI is
+/// asked and nothing leaves the phone.
+///
+/// The photo prompt asks the model for two numbers on each food: the grams
+/// of fat and of sugar that cooking or serving added to it (core/coerce.dart
+/// kAddedFatKey, kAddedSugarKey), already inside the food's own numbers.
+/// They are only ever scaled here, never shown as a finding.
+///
+/// Every choice is worked out from the whole meal as the AI counted it,
+/// never from the choice before it, so choices do not add up and the first
+/// one brings the stored values back exactly. Two blocks keep that meal:
+///   * `check`, for the oil and the sugar: the numbers as they were
+///     (`base`) and as they were written (`applied`);
+///   * `leftover`, for the share (core/leftover_logic.dart withEatenShare),
+///     around it: the oil is changed on the whole meal, then the share is
+///     taken.
+/// A block speaks for the meal only while the meal holds the numbers it
+/// wrote. After any other change (a number typed, a chain's or the user's
+/// usual numbers used) the numbers as they stand are the new start. A
+/// block comes back from an import as well, so everything in it is
+/// checked, and one with anything wrong in it is no block.
+library;
+
+import 'dart:math' as math;
+
+import 'coerce.dart';
+import 'leftover_logic.dart';
+import 'restaurant_assist_logic.dart' show AssistStatus, assistStampValid;
+import 'usual_foods_logic.dart'
+    show
+        kFoodNumberKeys,
+        kMealTotalKeys,
+        moveTotals,
+        roundTenth,
+        usualMarkValid,
+        usualStamp;
+
+/// How much of the meal was eaten. 1: all of it.
+const List<double> kMealCheckShares = [0.25, 0.5, 0.75, 1];
+
+/// How much of the oil the AI counted went in. 1: as it counted.
+const List<double> kMealCheckOils = [0, 0.5, 1, 1.5];
+
+/// How much of the sugar the AI counted went in, as a drink is ordered. 1:
+/// as it counted, the shop's full sugar.
+const List<double> kMealCheckSugars = [0, 0.3, 0.5, 0.7, 1];
+
+/// The three questions, in the order they are asked.
+enum MealCheckRow { share, oil, sugar }
+
+/// The oil, or the sugar, in a meal.
+final class MealCheckAmount {
+  const MealCheckAmount({required this.grams, required this.kcal, this.choice});
+
+  /// What the meal's numbers hold of it now: for the choice and the share
+  /// in use.
+  final double grams;
+  final double kcal;
+
+  /// The choice in use ([kMealCheckOils], [kMealCheckSugars]); null while
+  /// the AI's own amount stands, which is 1.
+  final double? choice;
+}
+
+/// What can be asked about a meal, and the answers in use.
+final class MealCheck {
+  const MealCheck({
+    this.canShare = false,
+    this.share,
+    this.oil,
+    this.sugar,
+    this.kcal = 0,
+    this.forSeveral = false,
+  });
+
+  /// Nothing to ask.
+  static const MealCheck none = MealCheck();
+
+  /// Whether the user can say how much of the meal they ate.
+  final bool canShare;
+
+  /// The share in use: one of [kMealCheckShares], or null for another one.
+  final double? share;
+
+  /// Null when it is not asked about.
+  final MealCheckAmount? oil;
+  final MealCheckAmount? sugar;
+
+  /// The meal's calories as they stand.
+  final num kcal;
+
+  /// The photo shows food for several people, or a buffet plate.
+  final bool forSeveral;
+
+  bool get offered => canShare || oil != null || sugar != null;
+}
+
+/// What can be asked about [analysis]. Never throws, whatever is stored.
+MealCheck readMealCheck(Map analysis, {required DateTime now}) =>
+    _open(analysis, now)?.check(safeNumber(analysis['total_calories'])) ??
+    MealCheck.none;
+
+/// [analysis] with the choices given, and the ones in use for the rest;
+/// null (write nothing) when that changes nothing, when a choice is not
+/// one the app offers, or when its row is not offered for this meal.
+Map<String, dynamic>? withMealCheck(Map analysis,
+    {double? share, double? oil, double? sugar, required DateTime now}) {
+  if (!_isChoice(share, kMealCheckShares) ||
+      !_isChoice(oil, _oil.choices) ||
+      !_isChoice(sugar, _sugar.choices)) {
+    return null;
+  }
+  final plate = _open(analysis, now);
+  if (plate == null) return null;
+  final offered = plate.check(0);
+  if ((share != null && !offered.canShare) ||
+      (oil != null && offered.oil == null) ||
+      (sugar != null && offered.sugar == null)) {
+    return null;
+  }
+  final newShare = share ?? plate.share;
+  final newOil = oil ?? plate.oil, newSugar = sugar ?? plate.sugar;
+  final sameAmounts = newOil == plate.oil && newSugar == plate.sugar;
+  if (sameAmounts && newShare == plate.share) return null;
+  return withEatenShare(
+    sameAmounts
+        ? plate.whole
+        : _withAmounts(plate.counted, plate.foods, newOil, newSugar, now),
+    newShare,
+    atIso: usualStamp(now),
+  );
+}
+
+/// The question with the most calories in one step of its answer, of those
+/// nobody answered yet: half of the oil, half of the sugar, or half of a
+/// meal for several people. Null when there is none.
+({MealCheckRow row, double kcal})? mealCheckAtStake(MealCheck check) {
+  ({MealCheckRow row, double kcal})? most;
+  void ask(MealCheckRow row, double kcal) {
+    if (kcal > (most?.kcal ?? 0)) most = (row: row, kcal: kcal);
+  }
+
+  if (check.canShare && check.share == 1 && check.forSeveral) {
+    ask(MealCheckRow.share, check.kcal / 2);
+  }
+  for (final (row, amount) in [
+    (MealCheckRow.oil, check.oil),
+    (MealCheckRow.sugar, check.sugar),
+  ]) {
+    if (amount != null && amount.choice == null) ask(row, amount.kcal / 2);
+  }
+  return most;
+}
+
+/// The calories of [mealCheckAtStake], 0 when there is nothing to ask.
+double mealCheckStake(MealCheck check) => mealCheckAtStake(check)?.kcal ?? 0;
+
+bool _isChoice(double? v, List<double> choices) =>
+    v == null || choices.contains(v);
+
+// ─── The two amounts ─────────────────────────────────────────────────
+
+/// One of the two amounts the prompt asks for: which numbers it moves, and
+/// from where to where it is believed.
+final class _Added {
+  const _Added({
+    required this.key,
+    required this.macro,
+    required this.kcalPerGram,
+    required this.least,
+    required this.most,
+    required this.askFrom,
+    required this.choices,
+  });
+
+  final String key;
+
+  /// The macro it is part of, as a place in [kFoodNumberKeys].
+  final int macro;
+  final int kcalPerGram;
+
+  /// Grams in one food: less is not counted, more is not believed.
+  final num least;
+  final num most;
+
+  /// Grams in the meal from which it is asked about: with less, one tap
+  /// moves under about 35 kcal.
+  final num askFrom;
+  final List<double> choices;
+}
+
+const _oil = _Added(
+  key: kAddedFatKey,
+  macro: 3,
+  kcalPerGram: 9,
+  least: 2,
+  most: 80,
+  askFrom: 8,
+  choices: kMealCheckOils,
+);
+
+const _sugar = _Added(
+  key: kAddedSugarKey,
+  macro: 2,
+  kcalPerGram: 4,
+  least: 3,
+  most: 150,
+  askFrom: 10,
+  choices: kMealCheckSugars,
+);
+
+/// Grams of oil and of sugar.
+typedef _Grams = ({double oil, double sugar});
+
+double _kcalOf(_Grams g) =>
+    g.oil * _oil.kcalPerGram + g.sugar * _sugar.kcalPerGram;
+
+double _sum(Map<int, _Grams> foods, double Function(_Grams) of) =>
+    foods.values.fold(0, (a, g) => a + of(g));
+
+/// Whether [g] fits inside [n], calories and macros in the order of
+/// [kFoodNumberKeys] and [kMealTotalKeys] (null: not known). A gram and
+/// 15 % are left for the model's own rounding.
+bool _fits(_Grams g, List<double?> n) {
+  final kcal = n[0], carbs = n[_sugar.macro], fat = n[_oil.macro];
+  return (kcal == null || _kcalOf(g) <= kcal * 1.15) &&
+      (carbs == null || g.sugar <= carbs + 1) &&
+      (fat == null || g.oil <= fat + 1);
+}
+
+/// The oil and the sugar in each food of [meal], by its place in
+/// [safeFoodItems]: of the foods whose numbers are the AI's own, and only
+/// where the reply does not contradict itself. Empty when the meal's
+/// numbers do not agree with each other, and while a chain's published
+/// numbers stand in it: "Use AI estimate" takes those back only as long as
+/// the total is the one they made.
+Map<int, _Grams> _count(Map<String, dynamic> meal, DateTime now) {
+  final assist = meal['assist'];
+  if (assist is Map &&
+      assist['status'] == AssistStatus.applied &&
+      assistStampValid(meal)) {
+    return const {};
+  }
+  final foods = safeFoodItems(meal);
+  // Read as the foods are below: a quoted "350" is 350.
+  final mismatch = mealCalorieMismatch({
+    'total_calories': rowNumber(meal['total_calories']),
+    'food_items': [
+      for (final food in foods)
+        {'estimated_calories': rowNumber(food['estimated_calories'])},
+    ],
+  });
+  if (mismatch != null) return const {};
+  final out = <int, _Grams>{};
+  var oil = 0.0, sugar = 0.0;
+  for (final (i, food) in foods.indexed) {
+    if (!_aiNumbers(food, now)) continue;
+    final numbers = _foodNumbers(food);
+    final o = _grams(food, _oil), s = _grams(food, _sugar);
+    if (numbers == null || o == null || s == null || o + s == 0) continue;
+    final g = (oil: o, sugar: s);
+    if (!_fits(g, numbers)) continue;
+    out[i] = g;
+    oil += o;
+    sugar += s;
+  }
+  final totals = [for (final k in kMealTotalKeys) rowNumber(meal[k])];
+  return _fits((oil: oil, sugar: sugar), totals) ? out : const {};
+}
+
+/// Whether [food]'s numbers are the AI's: not typed by the user, and not a
+/// chain's.
+bool _aiNumbers(Map<String, dynamic> food, DateTime now) =>
+    food['published'] != true && !usualMarkValid(food, now);
+
+/// [food]'s four numbers, a missing one as 0; null when one of them is
+/// negative or no number.
+List<double>? _foodNumbers(Map<String, dynamic> food) {
+  final out = <double>[];
+  for (final k in kFoodNumberKeys) {
+    final n = food[k] == null ? 0.0 : rowNumber(food[k]);
+    if (n == null || n < 0) return null;
+    out.add(n);
+  }
+  return out;
+}
+
+/// The grams of [added] in [food]: 0 for none or too few to count, null
+/// for what cannot be believed.
+double? _grams(Map<String, dynamic> food, _Added added) {
+  final raw = food[added.key];
+  if (raw == null) return 0;
+  final g = safeNumberOr(raw, null)?.toDouble();
+  if (g == null || g < 0 || g > added.most) return null;
+  return g < added.least ? 0 : g;
+}
+
+// ─── The meal behind the choices ─────────────────────────────────────
+
+/// A meal with its choices taken apart.
+final class _Plate {
+  const _Plate({
+    required this.whole,
+    required this.share,
+    required this.counted,
+    required this.foods,
+    required this.oil,
+    required this.sugar,
+  });
+
+  /// The whole meal, with its oil and sugar as chosen.
+  final Map<String, dynamic> whole;
+  final double share;
+
+  /// The whole meal as the AI counted it, or as it stood after the last
+  /// other change.
+  final Map<String, dynamic> counted;
+  final Map<int, _Grams> foods;
+
+  /// The choices in use; 1 when there is none.
+  final double oil;
+  final double sugar;
+
+  MealCheck check(num kcal) {
+    MealCheckAmount? amount(
+        _Added added, double Function(_Grams) of, double choice) {
+      final sum = _sum(foods, of);
+      // A row that was answered stays, so its first answer stays in reach.
+      if (roundTenth(sum) < added.askFrom && choice == 1) return null;
+      final grams = sum * choice * share;
+      return MealCheckAmount(
+          grams: grams,
+          kcal: grams * added.kcalPerGram,
+          choice: choice == 1 ? null : choice);
+    }
+
+    return MealCheck(
+      canShare: safeNumber(counted['total_calories']) > 0,
+      share: kMealCheckShares.contains(share) ? share : null,
+      oil: amount(_oil, (g) => g.oil, oil),
+      sugar: amount(_sugar, (g) => g.sugar, sugar),
+      kcal: kcal,
+      forSeveral: switch (mealContextFields(counted).portionState) {
+        PortionState.shared || PortionState.buffet => true,
+        _ => false,
+      },
+    );
+  }
+}
+
+/// [analysis] taken apart; null when nothing can be asked about it: no
+/// food, or a meal a leftovers photo cut. What was eaten of that one is
+/// already known, and its block names the photo, which has to stay.
+_Plate? _open(Map analysis, DateTime now) {
+  final meal = _copy(analysis);
+  if (!isFoodTruthy(meal['is_food']) || cutByLeftoversPhoto(meal)) return null;
+  final (whole, share) = _uncut(meal);
+  final block = _standing(whole, now);
+  if (block != null) {
+    return _Plate(
+        whole: whole,
+        share: share,
+        counted: block.counted,
+        foods: block.foods,
+        oil: block.oil,
+        sugar: block.sugar);
+  }
+  final counted = {...whole}..remove(kMealCheckKey);
+  return _Plate(
+      whole: whole,
+      share: share,
+      counted: counted,
+      foods: _count(counted, now),
+      oil: 1,
+      sugar: 1);
+}
+
+/// The whole meal behind a share of it, and that share: the numbers, the
+/// foods and the `check` block the cut kept, and all else as the meal has
+/// it now (its notes, what the user said about its restaurant since). A
+/// block that does not speak for the meal, or whose whole meal is not what
+/// this share was taken of, is dropped: the meal is whole as it stands.
+(Map<String, dynamic>, double) _uncut(Map<String, dynamic> meal) {
+  final kept = leftoverBase(meal);
+  final share = eatenShareOf(meal);
+  final out = {...meal}..remove('leftover');
+  if (identical(kept, meal) || share == null) return (out, 1);
+  final total = safeNumberOr(kept['total_calories'], null);
+  if (total == null ||
+      total < 0 ||
+      safeFoodItems(kept).length != safeFoodItems(meal).length ||
+      // The block keeps the share to 0.01.
+      (total * share - safeNumber(meal['total_calories'])).abs() >
+          1 + total * 0.005) {
+    return (out, 1);
+  }
+  for (final k in const [...kMealTotalKeys, 'food_items', kMealCheckKey]) {
+    if (kept.containsKey(k)) {
+      out[k] = kept[k];
+    } else {
+      out.remove(k);
+    }
+  }
+  // A chain's numbers in the whole meal go with the block that says whose
+  // they are, whatever a lookup recorded on the part.
+  final assist = kept['assist'];
+  if (assist is Map && assist['status'] == AssistStatus.applied) {
+    out['assist'] = assist;
+  }
+  return (out, share);
+}
+
+// ─── The block ───────────────────────────────────────────────────────
+
+const int _blockVersion = 1;
+
+/// The keys of a food the block keeps: its numbers and the two amounts.
+const List<String> _foodKeys = [
+  ...kFoodNumberKeys,
+  kAddedFatKey,
+  kAddedSugarKey,
+];
+
+/// [counted] with its oil and sugar as chosen, and the block that keeps the
+/// way back. As the AI counted it (1 and 1) is [counted] itself.
+Map<String, dynamic> _withAmounts(Map<String, dynamic> counted,
+    Map<int, _Grams> foods, double oil, double sugar, DateTime now) {
+  if (oil == 1 && sugar == 1) return counted;
+  final out = _moved(counted, foods, oil, sugar);
+  final before = safeFoodItems(counted), after = safeFoodItems(out);
+  out[kMealCheckKey] = {
+    'v': _blockVersion,
+    if (oil != 1) 'oil': oil,
+    if (sugar != 1) 'sugar': sugar,
+    'at': usualStamp(now),
+    'base': {
+      // Null for a food that did not move.
+      'rows': [
+        for (var i = 0; i < before.length; i++)
+          _moves(foods[i], oil, sugar) ? _pick(before[i], _foodKeys) : null,
+      ],
+      'totals': _pick(counted, kMealTotalKeys),
+    },
+    'applied': {
+      'rows': [for (final food in after) _stamp(food, kFoodNumberKeys)],
+      'totals': _pick(out, kMealTotalKeys),
+    },
+  };
+  return out;
+}
+
+bool _moves(_Grams? g, double oil, double sugar) =>
+    g != null && (g.oil * (oil - 1) != 0 || g.sugar * (sugar - 1) != 0);
+
+/// [counted] with the oil in its [foods] times [oil] and the sugar times
+/// [sugar]. A food's calories and its fat or carbs move by the grams that
+/// come or go, never below 0; the totals by what the foods moved. A number
+/// that does not move stays as it is stored.
+Map<String, dynamic> _moved(Map<String, dynamic> counted,
+    Map<int, _Grams> foods, double oil, double sugar) {
+  final out = {...counted};
+  final delta = <num>[0, 0, 0, 0];
+  out['food_items'] = _mapFoods(counted['food_items'], (i, food) {
+    final g = foods[i];
+    if (!_moves(g, oil, sugar)) return null;
+    final grams = (oil: g!.oil * (oil - 1), sugar: g.sugar * (sugar - 1));
+    final row = _copy(food);
+    void move(int k, double by) {
+      final was = rowNumber(row[kFoodNumberKeys[k]]) ?? 0;
+      final v = math.max(0.0, was + by);
+      final num to = k == 0 ? v.round() : roundTenth(v);
+      row[kFoodNumberKeys[k]] = to;
+      delta[k] += to - was;
+    }
+
+    move(0, _kcalOf(grams));
+    if (grams.oil != 0) {
+      move(_oil.macro, grams.oil);
+      row[_oil.key] = roundTenth(g.oil * oil);
+    }
+    if (grams.sugar != 0) {
+      move(_sugar.macro, grams.sugar);
+      row[_sugar.key] = roundTenth(g.sugar * sugar);
+    }
+    return row;
+  });
+  moveTotals(out, counted, delta);
+  for (var k = 0; k < delta.length; k++) {
+    final key = kMealTotalKeys[k];
+    if (delta[k] == 0 && counted.containsKey(key)) out[key] = counted[key];
+  }
+  return out;
+}
+
+/// The choices [whole]'s block stands for, with the meal they started from
+/// and its foods; null without a block, and for one that does not hold.
+({
+  double oil,
+  double sugar,
+  Map<String, dynamic> counted,
+  Map<int, _Grams> foods
+})? _standing(Map<String, dynamic> whole, DateTime now) {
+  final block = whole[kMealCheckKey];
+  if (block is! Map || block['v'] != _blockVersion) return null;
+  double? choice(String key, _Added added) {
+    if (block[key] == null) return 1;
+    final v = safeNumberOr(block[key], null)?.toDouble();
+    return added.choices.contains(v) ? v : null;
+  }
+
+  final oil = choice('oil', _oil), sugar = choice('sugar', _sugar);
+  if (oil == null || sugar == null || (oil == 1 && sugar == 1)) return null;
+  final base = block['base'], applied = block['applied'];
+  if (base is! Map || applied is! Map) return null;
+  final starts = base['rows'], startTotals = base['totals'];
+  final written = applied['rows'], writtenTotals = applied['totals'];
+  final held = safeFoodItems(whole);
+  if (starts is! List ||
+      startTotals is! Map ||
+      written is! List ||
+      writtenTotals is! Map ||
+      starts.length != held.length ||
+      written.length != held.length) {
+    return null;
+  }
+  // The meal still holds what the block wrote, and nobody typed over it.
+  final totals = _stamp(whole, kMealTotalKeys);
+  if (!_near(_stamp(writtenTotals, kMealTotalKeys), totals, 1e-6)) return null;
+  for (var i = 0; i < held.length; i++) {
+    if (!_near(written[i], _stamp(held[i], kFoodNumberKeys), 1e-6) ||
+        (starts[i] != null && !_aiNumbers(held[i], now))) {
+      return null;
+    }
+  }
+  // The start: the numbers alone, whatever else the block holds.
+  final counted = _putBack(whole, kMealTotalKeys, startTotals)
+    ..remove(kMealCheckKey);
+  counted['food_items'] = _mapFoods(whole['food_items'], (i, food) {
+    final start = starts[i];
+    return start is Map ? _putBack(food, _foodKeys, start) : null;
+  });
+  // And the start is one: there is something to choose about, and the same
+  // choices on it give the numbers the meal has.
+  final foods = _count(counted, now);
+  if ((oil != 1 && _sum(foods, (g) => g.oil) == 0) ||
+      (sugar != 1 && _sum(foods, (g) => g.sugar) == 0)) {
+    return null;
+  }
+  final again = _moved(counted, foods, oil, sugar);
+  if (!_near(_stamp(again, kMealTotalKeys), totals, 1)) return null;
+  for (final (i, food) in safeFoodItems(again).indexed) {
+    if (!_near(_stamp(food, kFoodNumberKeys), _stamp(held[i], kFoodNumberKeys),
+        1)) {
+      return null;
+    }
+  }
+  return (oil: oil, sugar: sugar, counted: counted, foods: foods);
+}
+
+// ─── Small things ────────────────────────────────────────────────────
+
+Map<String, dynamic> _copy(Map m) => {
+      for (final e in m.entries) '${e.key}': e.value,
+    };
+
+/// [raw], the food list as stored, with each food replaced by what
+/// [change] makes of it, or kept where that is null. Entries that are no
+/// foods stay where they are; the place counts foods only, as
+/// [safeFoodItems] does.
+Object? _mapFoods(Object? raw, Map<String, dynamic>? Function(int, Map) change) {
+  if (raw is! List) return raw;
+  var i = 0;
+  return [for (final e in raw) e is Map ? change(i++, e) ?? e : e];
+}
+
+/// The [keys] [m] has, as stored.
+Map<String, dynamic> _pick(Map m, List<String> keys) => {
+      for (final k in keys)
+        if (m.containsKey(k)) k: m[k],
+    };
+
+/// [m] with [keys] exactly as [from] has them: also gone where it has none.
+Map<String, dynamic> _putBack(Map m, List<String> keys, Map from) => {
+      for (final e in m.entries)
+        if (!keys.contains(e.key)) '${e.key}': e.value,
+      ..._pick(from, keys),
+    };
+
+/// The numbers under [keys] as Edit meal reads them, so its Save of an
+/// unchanged meal changes none of them.
+List<double> _stamp(Map m, List<String> keys) =>
+    [for (final k in keys) rowNumber(m[k]) ?? 0];
+
+bool _near(Object? stamp, List<double> now, double within) {
+  if (stamp is! List || stamp.length != now.length) return false;
+  for (var i = 0; i < now.length; i++) {
+    final n = rowNumber(stamp[i]);
+    if (n == null || (n - now[i]).abs() > within) return false;
+  }
+  return true;
+}

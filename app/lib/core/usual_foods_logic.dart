@@ -1147,7 +1147,9 @@ void moveTotals(
 /// stored ([_storedNum]: the reply's totals count a quoted "12" as 12,
 /// so writing 12 over it moves nothing); a missing total moves from its
 /// items' sum, and none goes below 0 ([moveTotals]). Names, the
-/// description and every other key stay. Null — write nothing — on a
+/// description and every other key stay, but for the item's added oil and
+/// sugar (kAddedFatKey, kAddedSugarKey): they are part of the AI's numbers,
+/// and Quick check would move the user's by them. Null — write nothing — on a
 /// meal with a leftover block, or unless every offered item still holds
 /// the AI numbers shown.
 Map<String, dynamic>? applyUsualOffer(
@@ -1172,6 +1174,9 @@ Map<String, dynamic>? applyUsualOffer(
         ? (kcal: it.mine.kcal, p: cur.p, c: cur.c, f: cur.f)
         : it.mine;
     item['estimated_calories'] = written.kcal;
+    item
+      ..remove(kAddedFatKey)
+      ..remove(kAddedSugarKey);
     if (!it.kcalOnly) {
       item['protein_g'] = written.p;
       item['carbs_g'] = written.c;
@@ -1242,8 +1247,8 @@ bool _deepEq(Object? a, Object? b) {
 
 /// [current] with one Use undone (spec §3.5 step 6), or null — write
 /// nothing — unless every changed item still holds exactly the numbers
-/// and the mark Use wrote. The items get their previous numbers and
-/// previous `user` (or none) back; the totals get their previous values
+/// and the mark Use wrote. The items get their previous numbers, added oil
+/// and sugar, and `user` (or none) back; the totals get their previous values
 /// back while they still read what Use wrote, else they move back by the
 /// delta, read as Use read it ([_storedNum]).
 ///
@@ -1283,7 +1288,12 @@ Map<String, dynamic>? revertUsualOffer(
     delta[1] += b.p - a.p;
     delta[2] += b.c - a.c;
     delta[3] += b.f - a.f;
-    for (final k in [...kFoodNumberKeys, 'user']) {
+    for (final k in const [
+      ...kFoodNumberKeys,
+      'user',
+      kAddedFatKey,
+      kAddedSugarKey,
+    ]) {
       if (prev.containsKey(k)) {
         item[k] = prev[k];
       } else {
