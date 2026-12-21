@@ -314,7 +314,7 @@ void main() {
     expect(processed, hasLength(1));
     expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
     final en = lookupAppLocalizations(const Locale('en'));
-    expect(find.textContaining(en.diagKeyUnsendable), findsOneWidget);
+    expect(find.textContaining(en.errKeyUnsendable), findsOneWidget);
     expect(find.textContaining('rejected'), findsNothing);
   });
 

@@ -2886,10 +2886,10 @@ abstract class AppLocalizations {
   /// **'The provider rejected the API key. Check the key in Settings.'**
   String get errRejectedKey;
 
-  /// A photo was not analyzed, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). The first sentence is diagKeyUnsendable word for word, in both languages; the second says what to do. Also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast.
+  /// A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for four seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key.
   ///
   /// In en, this message translates to:
-  /// **'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it. Copy the key again and paste it in Settings.'**
+  /// **'The API key in Settings has a character that can\'t be sent — copy the key again.'**
   String get errKeyUnsendable;
 
   /// No description provided for @errRateLimited.
@@ -6651,7 +6651,7 @@ abstract class AppLocalizations {
   /// **'Update undone — the earlier meal is back as it was.'**
   String get outcomeUndoLeftoverUpdateDone;
 
-  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat say it in the same words (errKeyUnsendable). Followed by diagFixRecopyKeyFrom.
+  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat say it in short (errKeyUnsendable). Followed by diagFixRecopyKeyFrom.
   ///
   /// In en, this message translates to:
   /// **'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.'**

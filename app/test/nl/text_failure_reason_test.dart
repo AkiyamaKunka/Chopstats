@@ -107,15 +107,13 @@ void main() {
       for (final (executor, said, wrong) in [
         (
           en(),
-          "❌ The saved key has a character that can't be sent (an invisible "
-              'space or a letter picked up by a copy, perhaps), so nothing '
-              'was sent with it. Copy the key again and paste it in Settings.',
+          "❌ The API key in Settings has a character that can't be sent — "
+              'copy the key again.',
           RegExp('rejected|try again'),
         ),
         (
           zh(),
-          '❌ 保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），'
-              '所以没有用它发送任何内容。请重新复制 Key，粘贴到设置里。',
+          '❌ 设置里的 API Key 含有无法发送的字符 —— 请重新复制 Key。',
           RegExp('拒绝|请重试'),
         ),
       ]) {

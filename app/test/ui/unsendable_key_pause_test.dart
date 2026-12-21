@@ -3,15 +3,15 @@
 // on the phone, and nothing is sent (api_key_chars_test.dart). Photos and
 // the Watch Camera Roll pause said "the provider rejected the API key" all
 // the same: a provider that was never asked. They now say what is wrong
-// with the key, in the words Test This Provider uses, and the automatic
-// scan's pause is one of its own kind: one notice, the photos kept, lifted
-// by the key copied again. Real settings, analyzer, pipeline and pause;
-// only the network is a fake.
+// with the key, and the automatic scan's pause is one of its own kind: one
+// notice, the photos kept, lifted by the key copied again. Real settings,
+// analyzer, pipeline and pause; only the network is a fake.
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
@@ -22,11 +22,13 @@ import 'package:calorie_tracker/ui/background_glue.dart';
 import 'package:calorie_tracker/ui/coach_strings.dart' show localizationsFor;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/app_theme_harness.dart';
 import 'background_glue_test.dart' show EmittingIntake, photo;
 import 'fakes.dart' show FakeDao;
 
@@ -111,6 +113,8 @@ void main() {
   final en = AppLocalizationsEn();
   final zh = AppLocalizationsZh();
 
+  setUpAll(loadIphoneFonts);
+
   setUp(() => SharedPreferences.setMockInitialValues({
         'settings.watcher_enabled': true,
         'settings.lookback_days': 2,
@@ -128,8 +132,8 @@ void main() {
         AnalysisErrorKind.rejectedKey);
   });
 
-  test('a photo says what is wrong with the key, in the words Test This '
-      'Provider uses, never "rejected"', () async {
+  test('a photo says what is wrong with the key and what to do, never '
+      '"rejected"', () async {
     for (final MapEntry(key: what, value: key) in _spoiltKeys.entries) {
       final provider = _Provider();
       final s = await _onOpenAi(key);
@@ -139,18 +143,15 @@ void main() {
       expect(provider.asked, isEmpty, reason: what);
       expect(out.kind, PhotoOutcomeKind.failed, reason: what);
       expect(outcomeBody(en, out),
-          "The saved key has a character that can't be sent (an invisible "
-          'space or a letter picked up by a copy, perhaps), so nothing was '
-          'sent with it. Copy the key again and paste it in Settings.',
+          "The API key in Settings has a character that can't be sent — copy "
+          'the key again.',
           reason: what);
       expect(outcomeBody(zh, out),
-          '保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），'
-          '所以没有用它发送任何内容。请重新复制 Key，粘贴到设置里。',
+          '设置里的 API Key 含有无法发送的字符 —— 请重新复制 Key。',
           reason: what);
       // The dialog of a photo picked by hand, and the snackbar.
       for (final (l, rejected) in [(en, 'rejected'), (zh, '拒绝')]) {
         final body = outcomeBody(l, out);
-        expect(body, startsWith(l.diagKeyUnsendable), reason: what);
         expect(outcomeBody(l, out, deliberate: true), body, reason: what);
         expect(outcomeSnackbar(l, out), contains(body), reason: what);
         expect(outcomeSnackbar(l, out), isNot(contains(rejected)),
@@ -158,6 +159,34 @@ void main() {
       }
     }
   });
+
+  // A shared photo's failure is said in a snackbar and nowhere else, and
+  // the line ends with what to do. The whole explanation, which Test This
+  // Provider gives, is taller than the screen at the largest text size.
+  for (final AppLocalizations l in [en, zh]) {
+    testWidgets('${l.localeName}: the snackbar fits a phone at the largest '
+        'text size', (tester) async {
+      const phone = Size(390, 844);
+      final line = l.outcomeFailedKeptMsg(l.errKeyUnsendable);
+      await pumpApp(
+          tester,
+          Scaffold(
+              body: Builder(
+                  builder: (context) => TextButton(
+                      onPressed: () => ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(line))),
+                      child: const Text('show')))),
+          size: phone,
+          locale: Locale(l.localeName),
+          scale: 53 / 17);
+      await tester.tap(find.text('show'));
+      await tester.pumpAndSettle();
+      final shown = tester.getRect(find.text(line));
+      expect(shown.top, greaterThanOrEqualTo(0));
+      expect(shown.bottom, lessThanOrEqualTo(phone.height),
+          reason: 'what to do is the end of the line');
+    }, skip: !haveIphoneFonts);
+  }
 
   test('open app: nothing is sent, one notice across scans, the photos are '
       'kept; the key copied again lifts the pause', () async {

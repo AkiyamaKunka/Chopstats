@@ -170,7 +170,7 @@ void main() {
     expect(
         await errorFor(
             apiKeyUnsendableMessage('OpenAI', apiKeySites['openai']!)),
-        startsWith('❌ ${l.diagKeyUnsendable}'));
+        '❌ ${l.errKeyUnsendable}');
     expect(await errorFor(kServerKeyUnsendableMessage),
         '❌ ${l.errServerKeyUnsendable}');
     expect(await errorFor(kServerNeedsHttpsMessage),

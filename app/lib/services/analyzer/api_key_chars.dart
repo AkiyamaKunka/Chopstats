@@ -44,8 +44,8 @@ const String _unsendableMarker = 'has a character no request can carry';
 /// the analyzers' other lines; [provider] is the provider's label, [site]
 /// its [apiKeySites] entry. It never quotes the key. classifyAnalysisError
 /// gives it a kind of its own (AnalysisErrorKind.unsendableKey): photos and
-/// the chat say what is wrong with the key, in Test This Provider's words,
-/// and the automatic scan pauses at it instead of failing every photo.
+/// the chat say what is wrong with the key, and the automatic scan pauses
+/// at it instead of failing every photo.
 String apiKeyUnsendableMessage(String provider, String site) =>
     'The app rejected the API key before sending it to $provider: it '
     '$_unsendableMarker (an invisible space or a letter picked up by a '

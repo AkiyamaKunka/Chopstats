@@ -1661,8 +1661,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errRejectedKey => '服务拒绝了 API Key，请在设置里检查。';
 
   @override
-  String get errKeyUnsendable =>
-      '保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），所以没有用它发送任何内容。请重新复制 Key，粘贴到设置里。';
+  String get errKeyUnsendable => '设置里的 API Key 含有无法发送的字符 —— 请重新复制 Key。';
 
   @override
   String get errRateLimited => '服务正在限流 —— 照片已保留，稍后会自动重试。';

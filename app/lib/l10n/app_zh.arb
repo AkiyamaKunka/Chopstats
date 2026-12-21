@@ -484,7 +484,7 @@
   "errNoServerKey": "还没有设置服务器地址或上传密钥 —— 请在设置里添加。",
   "errBadServerAddress": "设置里的服务器地址不是有效的网址 —— 请检查有没有输错。",
   "errRejectedKey": "服务拒绝了 API Key，请在设置里检查。",
-  "errKeyUnsendable": "保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格或字母），所以没有用它发送任何内容。请重新复制 Key，粘贴到设置里。",
+  "errKeyUnsendable": "设置里的 API Key 含有无法发送的字符 —— 请重新复制 Key。",
   "errRateLimited": "服务正在限流 —— 照片已保留，稍后会自动重试。",
   "errQuotaPaused": "分析已暂停：今天的额度已用完。照片已保留，稍后会自动重试。",
   "errNetwork": "连不上服务（网络或服务问题）。照片已保留，稍后会自动重试。",

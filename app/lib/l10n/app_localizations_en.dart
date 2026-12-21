@@ -1779,7 +1779,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errKeyUnsendable =>
-      'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it. Copy the key again and paste it in Settings.';
+      'The API key in Settings has a character that can\'t be sent — copy the key again.';
 
   @override
   String get errRateLimited =>
