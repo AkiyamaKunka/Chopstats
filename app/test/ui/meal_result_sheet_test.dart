@@ -133,7 +133,8 @@ class _World {
       {Meal? meal,
       PhotoOutcome? outcome,
       IntakePhoto? photo,
-      PhotoLibrary? library})
+      PhotoLibrary? library,
+      Stream<Uri>? setupLinks})
       : meal = meal ?? _meal() {
     picker.photos = [
       photo ??
@@ -147,6 +148,7 @@ class _World {
       photoLibrary: library,
       mealReveals: reveals,
       mealInUse: inUse,
+      setupLinks: setupLinks,
       processPhoto: (p) async {
         processed.add(p);
         await holdAnalysis?.future;
@@ -628,6 +630,76 @@ void main() {
       expect(find.byType(AddPhotoScreen), findsNothing);
       expect(find.text('home'), findsOneWidget);
     });
+
+    testWidgets('OK when the photo screen has just gone from under it closes '
+        'the dialog alone', (tester) async {
+      final w = _World();
+      w.dao.failReads = true;
+      await _pick(tester, w);
+      final ok = tester
+          .widget<TextButton>(find.widgetWithText(TextButton, _en.okButton))
+          .onPressed!;
+      _nav(tester).removeRoute(
+          ModalRoute.of(tester.element(find.byType(AddPhotoScreen)))!);
+      ok();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('home').hitTestable(), findsOneWidget);
+    });
+  });
+
+  group('a question that came up over the photo screen meanwhile stays for '
+      'its answer:', () {
+    final exits = <String, (PhotoOutcome?, Future<void> Function(WidgetTester))>{
+      'Done': (null, (tester) => tester.tap(_done)),
+      'OK on the old dialog': (
+        const PhotoOutcome(PhotoOutcomeKind.saved, 'ok'),
+        (tester) => tester.tap(find.text(_en.okButton)),
+      ),
+      'OK on "Leftovers deducted"': (
+        const PhotoOutcome(PhotoOutcomeKind.leftoverApplied, 'cut',
+            detail: 'cut', mealId: 7),
+        (tester) => tester.tap(find.text(_en.okButton)),
+      ),
+      'the meal logged by hand': (
+        const PhotoOutcome(PhotoOutcomeKind.skipped, 'not food'),
+        (tester) async {
+          await tester.tap(find.byKey(const Key('logManuallyButton')));
+          await tester.pumpAndSettle();
+          expect(find.byType(MealEditorScreen), findsOneWidget);
+          // As its Save does.
+          _nav(tester).pop(true);
+        },
+      ),
+    };
+    for (final MapEntry(key: name, value: (outcome, leave)) in exits.entries) {
+      testWidgets(name, (tester) async {
+        final w = _World(outcome: outcome)..holdAnalysis = Completer();
+        await _open(tester, w);
+        await tester.tap(find.byKey(const Key('recentPhoto0')));
+        await tester.pump();
+        final answers = <bool?>[];
+        unawaited(showDialog<bool>(
+                context: tester.element(find.byType(AddPhotoScreen)),
+                builder: (_) =>
+                    const AlertDialog(title: Text('Use this server?')))
+            .then(answers.add));
+        await tester.pump();
+        w.holdAnalysis!.complete();
+        await tester.pumpAndSettle();
+        await leave(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AddPhotoScreen, skipOffstage: false), findsNothing);
+        expect(find.text('Use this server?').hitTestable(), findsOneWidget);
+        expect(answers, isEmpty);
+        _nav(tester).pop(true);
+        await tester.pumpAndSettle();
+        expect(answers, [true]);
+        expect(find.text('home').hitTestable(), findsOneWidget);
+      });
+    }
   });
 
   testWidgets('leaving while the meal is read back: one line on the snackbar, '
@@ -1391,6 +1463,42 @@ void main() {
       await frames(tester);
       expect(find.byType(AddPhotoScreen), findsNothing);
       expect(card(7), findsOneWidget);
+      expect(ringed(tester, 7), isTrue);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a question that came up over the photo screen meanwhile (a '
+        'setup link) is not closed by Done: it stays for its answer, and '
+        "then the meal's card shows", (tester) async {
+      final links = StreamController<Uri>.broadcast();
+      addTearDown(links.close);
+      final w = _World(setupLinks: links.stream)..holdAnalysis = Completer();
+      await tester.pumpWidget(CalorieTrackerApp(services: w.services));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('addFromPhotos')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pump();
+      links.add(Uri.parse('bitewise://setup?server=https%3A%2F%2F10.0.0.7'
+          '&key=k1234567890abcdef&backend=claude'));
+      await frames(tester);
+      final question = find.byKey(const Key('setupLinkConfirm'));
+      expect(question, findsOneWidget);
+
+      w.holdAnalysis!.complete();
+      await tester.pumpAndSettle();
+      expect(_sheet, findsOneWidget);
+      await tester.tap(_done);
+      await tester.pumpAndSettle();
+      expect(_sheet, findsNothing);
+      expect(question.hitTestable(), findsOneWidget);
+      expect(find.byType(AddPhotoScreen, skipOffstage: false), findsNothing);
+
+      await tester.tap(find.text(_en.cancel));
+      await frames(tester);
+      expect(question, findsNothing);
       expect(ringed(tester, 7), isTrue);
       await tester.pumpAndSettle();
     });

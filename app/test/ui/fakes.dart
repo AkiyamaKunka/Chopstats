@@ -620,6 +620,7 @@ UiServices makeServices({
   Future<void> Function()? retryPhotoScan,
   MealReveals? mealReveals,
   MealThumbResolver? thumbs,
+  Stream<Uri>? setupLinks,
 }) {
   final s = settings ?? FakeSettings();
   return UiServices(
@@ -646,6 +647,7 @@ UiServices makeServices({
     retryPhotoScan: retryPhotoScan,
     mealReveals: mealReveals,
     thumbs: thumbs,
+    setupLinks: setupLinks,
   );
 }
 

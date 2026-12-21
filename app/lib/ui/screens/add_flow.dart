@@ -719,13 +719,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         ),
       ));
       if (saved == true && mounted) {
-        Navigator.of(context).pop();
+        _closeThis();
         return;
       }
     }
-    if (outcome.kind == PhotoOutcomeKind.saved && mounted && !_popped) {
-      Navigator.of(context).pop();
-    }
+    if (outcome.kind == PhotoOutcomeKind.saved) _closeThis();
     // Deducted, and not taken back: done here too. After "Not leftovers"
     // the photo is not logged yet, and this screen stays.
     if (outcome.kind == PhotoOutcomeKind.leftoverApplied &&
@@ -758,7 +756,22 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     if (!mounted || _popped) return;
     final reveals = widget.services.mealReveals;
     if (reveals != null && reveals.waiting == null) reveals.request(meal);
-    Navigator.of(context).pop();
+    _closeThis();
+  }
+
+  /// Closes this screen, unless it has closed already, and nothing over it.
+  /// A question can come up here while the photo is analyzed (a setup link
+  /// opened in another app), and the photo's answer then covers it: a pop
+  /// would close that question, unanswered, in this screen's place.
+  void _closeThis() {
+    if (!mounted || _popped) return;
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    if (route == null || route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
   }
 
   /// A photo taken before the dating window (spec §8, 45 days) is logged
