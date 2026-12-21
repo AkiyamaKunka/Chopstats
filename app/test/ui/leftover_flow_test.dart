@@ -1460,6 +1460,44 @@ void main() {
       });
     }
 
+    // Nothing is sent with a key that has a character no request can carry,
+    // whichever photo is picked. The screen asked for the consent, read the
+    // photo and then blamed it.
+    for (final (locale, l) in [
+      (const Locale('en'), AppLocalizationsEn() as AppLocalizations),
+      (const Locale('zh'), AppLocalizationsZh() as AppLocalizations),
+    ]) {
+      for (final (provider, key, said) in [
+        ('openai', 'sk-test-\u200Babc', l.errKeyUnsendable),
+        ('server', 'up\u200Bload', l.errServerKeyUnsendable),
+      ]) {
+        testWidgets('a key that cannot be sent ($provider, '
+            '${locale.languageCode}): names it, asks nothing, reads nothing',
+            (tester) async {
+          final settings = FakeSettings(keys: {provider: key})
+            ..provider = provider
+            ..serverBaseUrl = 'https://chopstats.example'
+            ..aiConsent = {};
+          await tapPhoto(tester, settings, locale: locale);
+          expect(find.text(said), findsOneWidget);
+          expect(find.text(l.leftoverFailed), findsNothing);
+          expect(find.byKey(const Key('aiConsentDialog')), findsNothing);
+          expectNothingSent();
+        });
+      }
+    }
+
+    testWidgets("an own server's key with a space in it goes through: its "
+        'header can carry one', (tester) async {
+      await tapPhoto(
+          tester,
+          FakeSettings(keys: {'server': 'up load'})
+            ..provider = 'server'
+            ..serverBaseUrl = 'https://chopstats.example');
+      expect(picker.loadedOriginals, ['lp1']);
+      expect(find.byKey(const Key('leftoverResultLine')), findsOneWidget);
+    });
+
     testWidgets('the quota pause: its own line, no "kept and retried"',
         (tester) async {
       final en = AppLocalizationsEn();
