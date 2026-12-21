@@ -291,8 +291,10 @@ final _placeholderRe = RegExp(r'\{(\w+)\}');
 /// scan's pause for a model the own server's plan refuses for good, as it
 /// needs usage credits (autoScanPausedModel); and an API key no request can
 /// carry, said for a photo and the chat, and as the scan's pause
-/// (errKeyUnsendable, autoScanPausedKeyUnsendable).
-const _keyCount = 1091;
+/// (errKeyUnsendable, autoScanPausedKeyUnsendable), and Photo Coverage's
+/// stop with Watch Camera Roll off, when nothing retries the photos
+/// (covStoppedNoRetry).
+const _keyCount = 1092;
 
 Directory _appRoot() {
   var dir = Directory.current;

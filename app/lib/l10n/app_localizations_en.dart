@@ -2285,6 +2285,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  ) {
+    return '$label stopped after $attempted of $total ($reason). Watch Camera Roll is off, so nothing is retried automatically — run this again later.';
+  }
+
+  @override
   String covSummaryFailed(int scanned, int failed) {
     String _temp0 = intl.Intl.pluralLogic(
       scanned,

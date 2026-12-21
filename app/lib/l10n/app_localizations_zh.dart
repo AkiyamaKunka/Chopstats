@@ -2107,6 +2107,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  ) {
+    return '$label在第 $attempted/$total 张后停止（$reason）。监控相册已关闭，不会自动重试 —— 稍后再运行一次。';
+  }
+
+  @override
   String covSummaryFailed(int scanned, int failed) {
     return '已检查 $scanned 张 —— $failed 张失败：可以重试，或在下方手动录入。';
   }

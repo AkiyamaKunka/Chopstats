@@ -1856,6 +1856,24 @@
       }
     }
   },
+  "covStoppedNoRetry": "{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.",
+  "@covStoppedNoRetry": {
+    "description": "Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed, reasonServerCertificate, reasonServerNotHttps). Also said when the run stopped on its last photo: that one was let go and can be run again.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "attempted": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "covSummaryFailed": "{scanned, plural, =1{1 photo checked} other{{scanned} photos checked}} — {failed, plural, =1{1 failed} other{{failed} failed}}: retry, or enter it yourself below.",
   "@covSummaryFailed": {
     "description": "Coverage summary when nothing is missing but some photos failed: not the all-accounted-for success state.",

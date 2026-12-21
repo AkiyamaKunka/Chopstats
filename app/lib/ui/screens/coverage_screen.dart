@@ -26,7 +26,7 @@ import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
 
-bool _alwaysCan() => true;
+bool _always() => true;
 
 class CoverageScreen extends StatefulWidget {
   const CoverageScreen({
@@ -35,7 +35,8 @@ class CoverageScreen extends StatefulWidget {
     required this.processPhoto,
     required this.requestPhotoPermission,
     required this.initialLookbackDays,
-    this.canAnalyze = _alwaysCan,
+    this.canAnalyze = _always,
+    this.watcherOn = _always,
     required this.ensureConsent,
     this.library,
     this.logManually,
@@ -56,6 +57,11 @@ class CoverageScreen extends StatefulWidget {
   /// construction would wave photos 2..N into the reserve-then-release
   /// shredder that [_processAll] exists to avoid.
   final bool Function() canAnalyze;
+
+  /// Live read of Watch Camera Roll's switch. Its scans are what retries a
+  /// photo that a busy or unreachable service let go, so with it off the
+  /// stop message promises no retry (covStoppedNoRetry).
+  final bool Function() watcherOn;
 
   /// Asks for the AI consent (ui/ai_consent.dart ensureAiConsent) before a
   /// bulk Log/Retry sends anything; false = the user said Not now.
@@ -278,20 +284,28 @@ class _CoverageScreenState extends State<CoverageScreen> {
     if (!mounted) return;
     final remaining = items.length - attempted;
     final stop = stopOutcome;
+    // Set when the reason would promise a retry that nothing makes.
+    final noRetry = stop != null && promisesRetry(stop) && !widget.watcherOn()
+        ? retryReason(l, stop)
+        : null;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: unitText(l, stop != null
-            // Stopped on the LAST photo: nothing remains, so no "the
-            // remaining 0 photos … run this again later" (U13).
-            ? remaining == 0
-                ? l.covStoppedLast(label, attempted, items.length,
-                    outcomeBody(l, stop))
-                : l.covStoppedBecause(label, attempted, items.length,
-                    outcomeBody(l, stop), remaining)
-            : stopped
-                ? l.covStopped(label, attempted, items.length, remaining)
-                : failures == 0
-                ? l.covDone(label, items.length)
-                : l.covDoneFailures(label, failures, items.length))));
+        content: unitText(l, noRetry != null
+            // Said of the last photo too: it was let go, so there is one
+            // to run again.
+            ? l.covStoppedNoRetry(label, attempted, items.length, noRetry)
+            : stop != null
+                // Stopped on the LAST photo: nothing remains, so no "the
+                // remaining 0 photos … run this again later" (U13).
+                ? remaining == 0
+                    ? l.covStoppedLast(label, attempted, items.length,
+                        outcomeBody(l, stop))
+                    : l.covStoppedBecause(label, attempted, items.length,
+                        outcomeBody(l, stop), remaining)
+                : stopped
+                    ? l.covStopped(label, attempted, items.length, remaining)
+                    : failures == 0
+                        ? l.covDone(label, items.length)
+                        : l.covDoneFailures(label, failures, items.length))));
     await _runAudit();
   }
 

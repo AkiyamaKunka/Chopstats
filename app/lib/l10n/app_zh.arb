@@ -594,6 +594,7 @@
   "covStopped": "{label}在第 {attempted}/{total} 张后停止：现在无法分析（额度暂停或缺少 Key）。剩下的 {remaining, plural, other{{remaining} 张}}没有处理 —— 稍后再运行一次。",
   "covStoppedBecause": "{label}在第 {attempted}/{total} 张后停止：{reason}剩下的 {remaining, plural, other{{remaining} 张}}没有处理 —— 稍后再运行一次。",
   "covStoppedLast": "{label}在第 {attempted}/{total} 张后停止：{reason}",
+  "covStoppedNoRetry": "{label}在第 {attempted}/{total} 张后停止（{reason}）。监控相册已关闭，不会自动重试 —— 稍后再运行一次。",
   "covSummaryFailed": "已检查 {scanned} 张 —— {failed} 张失败：可以重试，或在下方手动录入。",
   "covMoreNotFood": "…还有 {count} 张。",
   "covUnnamedPhoto": "（未命名照片）",

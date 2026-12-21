@@ -10,6 +10,7 @@ import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/screens/coverage_screen.dart';
+import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
@@ -409,6 +410,107 @@ void main() {
     expect(find.textContaining(zh.errNetwork), findsOneWidget);
     expect(find.textContaining('在第 1/2 张后停止'), findsOneWidget);
     expect(find.textContaining('缺少 Key'), findsNothing);
+  });
+
+  // "The photo is kept and retried later" is Watch Camera Roll's doing: its
+  // scans offer a released photo again. With it off nothing does, not the
+  // photo that stopped the run nor the ones after it.
+  group('a stop with Watch Camera Roll off', () {
+    /// Photo Coverage opened from Settings, as the user opens it: Log all
+    /// on [photos] photos, the first ending as [outcome]. The snackbar.
+    Future<String> stopFromSettings(WidgetTester tester,
+        {required bool watching,
+        PhotoOutcome outcome = const PhotoOutcome(
+            PhotoOutcomeKind.failed, 'offline',
+            retryable: true, errorKind: AnalysisErrorKind.network),
+        int photos = 3,
+        String lang = 'en'}) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      library.assets = [
+        for (var i = 1; i <= photos; i++)
+          FakeAsset('w$i', 'W$i.jpg', DateTime(2026, 7, 26, 7 + i), bytesOf(i)),
+      ];
+      await tester.pumpWidget(MaterialApp(
+        key: UniqueKey(),
+        locale: Locale(lang),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SettingsScreen(
+            settings: FakeSettings(
+                apiKey: 'k',
+                watcherEnabled: watching,
+                watcherDisclosureSeen: true),
+            analyzer: FakeAnalyzer(),
+            dao: dao,
+            photoIntake: FakeIntake(),
+            requestPhotoPermission: () async => true,
+            coverage: auditor,
+            photoLibrary: library,
+            processPhoto: (photo) async {
+              processed.add(photo);
+              return outcome;
+            },
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      for (final key in const [
+        Key('coverageCheckTile'),
+        Key('runCoverageCheck'),
+        Key('logAllMissing'),
+        Key('confirmBulkAction'),
+      ]) {
+        await tester.tap(find.byKey(key));
+        await tester.pumpAndSettle();
+      }
+      return tester
+          .widget<Text>(find.descendant(
+              of: find.byType(SnackBar), matching: find.byType(Text)))
+          .data!;
+    }
+
+    testWidgets('promises no retry and says to run it again', (tester) async {
+      expect(
+          await stopFromSettings(tester, watching: false),
+          'Logging stopped after 1 of 3 (network or service issue). Watch '
+          'Camera Roll is off, so nothing is retried automatically — run '
+          'this again later.');
+      expect(processed, hasLength(1));
+      // Its last photo too: it was let go, and is never scanned again.
+      expect(
+          await stopFromSettings(tester, watching: false, photos: 1),
+          'Logging stopped after 1 of 1 (network or service issue). Watch '
+          'Camera Roll is off, so nothing is retried automatically — run '
+          'this again later.');
+    });
+
+    testWidgets('says the same in Chinese', (tester) async {
+      expect(
+          await stopFromSettings(tester, watching: false, lang: 'zh'),
+          '记录在第 1/3 张后停止（网络或服务问题）。监控相册已关闭，不会自动重试 —— '
+          '稍后再运行一次。');
+    });
+
+    testWidgets('while it is on, the promise stands', (tester) async {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(await stopFromSettings(tester, watching: true),
+          en.covStoppedBecause(en.covProgLogging, 1, 3, en.errNetwork, 2));
+      expect(en.errNetwork, contains('kept and retried later'));
+    });
+
+    testWidgets('a reason that promises nothing keeps its own words: they '
+        'name the fix', (tester) async {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(
+          await stopFromSettings(tester,
+              watching: false,
+              outcome: const PhotoOutcome(PhotoOutcomeKind.failed, 'no server',
+                  retryable: true, errorKind: AnalysisErrorKind.noServerKey)),
+          en.covStoppedBecause(en.covProgLogging, 1, 3, en.errNoServerKey, 2));
+    });
   });
 
   testWidgets('cancelling the bulk confirmation spends nothing', (tester) async {

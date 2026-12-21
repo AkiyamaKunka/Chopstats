@@ -3552,6 +3552,17 @@ abstract class AppLocalizations {
   /// **'{label} stopped after {attempted} of {total}: {reason}'**
   String covStoppedLast(String label, int attempted, int total, String reason);
 
+  /// Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed, reasonServerCertificate, reasonServerNotHttps). Also said when the run stopped on its last photo: that one was let go and can be run again.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.'**
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  );
+
   /// Coverage summary when nothing is missing but some photos failed: not the all-accounted-for success state.
   ///
   /// In en, this message translates to:
