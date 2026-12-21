@@ -246,6 +246,24 @@ abstract class AppLocalizations {
   /// **'No meals logged in the past {days} days.'**
   String historyEmpty(int days);
 
+  /// History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get historyRangeAll;
+
+  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals.
+  ///
+  /// In en, this message translates to:
+  /// **'Each bar is one week\'s daily average.'**
+  String get historyBarsWeekly;
+
+  /// historyBarsWeekly for a bar that stands for a month.
+  ///
+  /// In en, this message translates to:
+  /// **'Each bar is one month\'s daily average.'**
+  String get historyBarsMonthly;
+
   /// No description provided for @retry.
   ///
   /// In en, this message translates to:

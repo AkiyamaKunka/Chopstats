@@ -104,6 +104,15 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get historyRangeAll => '全部';
+
+  @override
+  String get historyBarsWeekly => '每根柱子代表一周的日均值。';
+
+  @override
+  String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
+
+  @override
   String get retry => '重试';
 
   @override
