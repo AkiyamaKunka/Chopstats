@@ -575,7 +575,30 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('historyMonth2026-03')), findsNothing);
-      expect(_chart(tester).dayTotals['2026-03-01'], 0);
+      final bars = _chart(tester).dayTotals;
+      expect(bars['2026-03-01'], 0);
+
+      // Its empty place in the chart opens its days too.
+      await _tapBar(tester, bars.keys.toList().indexOf('2026-03-01'));
+      expect(_title('March 2026'), findsWidgets);
+      expect(find.text('No meals logged.'), findsOneWidget);
+      expect(find.byType(GroupedRow), findsNWidgets(31));
+    });
+
+    testWidgets('a month after today has a row and a page, and no bar',
+        (tester) async {
+      await _pumpHistory(tester, longLog()..put(_meal('2062-05-05', 800)));
+      await _pick(tester, 'All');
+      expect(_average(tester), 'Average: ~979 kcal / day',
+          reason: '(28 x 1,000 + 400) / 29: a day to come is not averaged');
+      expect(_chart(tester).dayTotals.keys.last, '2026-12-01');
+      await tester.tap(find.byKey(const Key('historyMonth2062-05')));
+      await tester.pumpAndSettle();
+      expect(_title('May 2062'), findsWidgets);
+      expect(_average(tester), 'Average: ~800 kcal / day');
+      expect(find.byType(CalorieTrendChart), findsNothing);
+      expect(find.byType(GroupedRow), findsOneWidget);
+      expect(_day('2062-05-05'), findsOneWidget);
     });
 
     testWidgets('a month\'s page says when a read failed, and Retry brings it '

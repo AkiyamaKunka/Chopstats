@@ -79,22 +79,22 @@ class SliverHistoryBody extends StatelessWidget {
     return GroupedCard(
       padding: const EdgeInsets.all(AppSpace.cardPadding),
       child: average == null
-          // Every meal of this week or month is gone (deleted, or dated
-          // another day) since its page was opened.
+          // A week or month without meals, opened from its empty place in
+          // the chart, or one whose last meal went (deleted, or dated
+          // another day) while its page is open.
           ? Text(l.reportNoMeals, style: quiet)
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Spec-pinned string + key, as the card's headline.
                 _average(context, average.shown),
-                const SizedBox(height: AppSpace.s12),
                 if (macros != null) ...[
+                  const SizedBox(height: AppSpace.s12),
                   MacroBreakdownBar(
                     proteinG: macros.protein,
                     carbsG: macros.carbs,
                     fatG: macros.fat,
                   ),
-                  const SizedBox(height: AppSpace.s12),
                 ],
                 ..._chart(context, average.kcal, quiet),
               ],
@@ -106,7 +106,8 @@ class SliverHistoryBody extends StatelessWidget {
   /// tapping one opens what it stands for. A day, week or month without
   /// meals is a 0: it paints nothing (an empty gap) and still opens. The
   /// dashed line keeps the headline's mean over the days with meals (spec
-  /// §5.3) instead of diluting it over the gaps.
+  /// §5.3) instead of diluting it over the gaps. Nothing when no bar has a
+  /// place: a month after today, or dates that are none.
   List<Widget> _chart(BuildContext context, num average, TextStyle? quiet) {
     final l = context.l10n;
     final bars = summary.bars;
@@ -126,6 +127,7 @@ class SliverHistoryBody extends StatelessWidget {
         ),
     };
     return [
+      const SizedBox(height: AppSpace.s12),
       CalorieTrendChart(
         dayTotals: {for (final bar in bars) bar.first: bar.kcal ?? 0},
         average: average,
