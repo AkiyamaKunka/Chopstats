@@ -291,8 +291,8 @@ class _CoverageScreenState extends State<CoverageScreen> {
             : stopped
                 ? l.covStopped(label, attempted, items.length, remaining)
                 : failures == 0
-                ? l.covDone(label, items.length)
-                : l.covDoneFailures(label, failures, items.length))));
+                    ? l.covDone(label, items.length)
+                    : l.covDoneFailures(label, failures, items.length))));
     await _runAudit();
   }
 
