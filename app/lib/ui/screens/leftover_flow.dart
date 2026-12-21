@@ -41,7 +41,6 @@ import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart';
 import '../../core/near_copy.dart' show NearCopyStore;
 import '../../core/server_transport.dart' show serverAddressRefused;
-import '../../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
 import '../format.dart';
@@ -312,11 +311,12 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             : l.leftoverFailed);
         return;
       }
-      final hash = normalizeImageHash(originalBytesMd5(photo.bytes));
+      final hash = normalizeImageHash(await services.hashPhoto(photo.bytes));
+      // The user may have gone back meanwhile, as during the estimate.
+      if (!mounted || _popped) return;
       final appliedAt = DateTime.now().toIso8601String();
       final result = applyLeftover(meal.analysis, reply,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
-      if (!mounted) return;
       if (result == null) {
         _snack(l.leftoverFailed);
         return;
