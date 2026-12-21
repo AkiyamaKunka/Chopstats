@@ -929,6 +929,110 @@ void main() {
     expect(await daoB.mealsBetween('2026-07-01', '2026-07-31'), hasLength(1));
   });
 
+  group('a long file is counted exactly: rows that repeat, rows that do not '
+      'fit, and the same file again', () {
+    // The photo ledger and the body tables are imported some hundred rows
+    // to a database call, so a repeat can fall in the same call as its
+    // first copy or in a later one, and a row that does not fit has good
+    // ones on both sides. The counts are the user's only proof that a
+    // transfer worked.
+    String day(int i) => isoDate(DateTime.utc(2020).add(Duration(days: i)));
+    final makers = <String, Map<String, Object?> Function(int key, String mark)>{
+      'photo_ingestions': (key, mark) => {
+            'chat_id': localChatId,
+            'image_hash': 'photo$key',
+            'first_seen_at': '2026-07-30T12:00:00.000',
+            'last_seen_at': '2026-07-30T12:00:05.000',
+            'source': mark,
+            'status': 'skipped',
+            'meal_id': key,
+          },
+      'body_weight': (key, mark) => {
+            'id': key,
+            'chat_id': localChatId,
+            'date': day(key),
+            'weight_kg': 72.4,
+            'source': 'manual',
+            'note': mark,
+            'logged_at': '${day(key)}T07:00:00.000',
+          },
+      'body_measurements': (key, mark) => {
+            'id': key,
+            'chat_id': localChatId,
+            'date': day(key),
+            'waist_cm': 80.5,
+            'note': mark,
+            'logged_at': '${day(key)}T07:00:00.000',
+          },
+    };
+
+    for (final MapEntry(key: table, value: row) in makers.entries) {
+      final (keyColumn, stamp, mark) = table == 'photo_ingestions'
+          ? ('image_hash', 'first_seen_at', 'source')
+          : ('date', 'logged_at', 'note');
+      // Rows that are skipped, each on a photo or a day of its own.
+      final doesNotFit = <Map<String, Object?> Function(int key)>[
+        (_) => {},
+        (key) => {...row(key, 'bad'), keyColumn: null},
+        (key) => {...row(key, 'bad'), stamp: null},
+        (key) => row(key, 'bad')..remove(stamp),
+        (key) => {...row(key, 'bad'), keyColumn: ['a list']},
+        (key) => {...row(key, 'bad'), 'chat_id': 'me'},
+        (key) => {...row(key, 'bad'), 'a_later_column': 1},
+        // SQLite fails on this one (the trigger below), as it might on a
+        // row nobody thought of.
+        (key) => row(key, 'an error'),
+        if (keyColumn == 'date')
+          (key) => {...row(key, 'bad'), 'date': '2026-02-30'},
+      ];
+
+      for (final android in [false, true]) {
+        test('$table${android ? ', with the ids Android gives' : ''}',
+            () async {
+          final dao = android
+              ? SqfliteMealsDao(_AndroidDatabase(dbB), clock: () => now)
+              : daoB;
+          await dbB.execute('CREATE TRIGGER refuse BEFORE INSERT ON $table '
+              "WHEN NEW.$mark = 'an error' "
+              "BEGIN SELECT RAISE(ABORT, 'refused'); END");
+          final rows = <Map<String, Object?>>[];
+          final keys = <int>{};
+          for (var i = 0; rows.length < 1000; i++) {
+            for (final key in [4 * i, 4 * i + 1, 4 * i + 2]) {
+              rows.add(row(key, 'first'));
+              keys.add(key);
+            }
+            // One of these three again, one from half as far into the file,
+            // and one that does not fit.
+            rows
+              ..add(row(4 * i + 1, 'again'))
+              ..add(row(i ~/ 2 * 4, 'again'))
+              ..add(doesNotFit[i % doesNotFit.length](4 * i + 3));
+          }
+          final file = jsonEncode({
+            'format': kExportFormat,
+            'version': kExportVersion,
+            'tables': {table: rows},
+          });
+
+          final first = await dao.importJson(file);
+          expect(first.added[table], keys.length);
+          expect(first.skipped[table], rows.length - keys.length);
+          final stored = await dbB.query(table, orderBy: 'rowid');
+          expect([for (final r in stored) r[keyColumn]],
+              [for (final key in keys) row(key, 'first')[keyColumn]]);
+          expect({for (final r in stored) r[mark]}, {'first'},
+              reason: 'the first copy in the file is the one that stays');
+
+          final again = await dao.importJson(file);
+          expect(again.added[table], 0);
+          expect(again.skipped[table], rows.length);
+          expect(await dbB.query(table, orderBy: 'rowid'), stored);
+        });
+      }
+    }
+  });
+
   group('one badly typed value skips its row, never the whole import', () {
     // importJson's own rule: a row that does not fit is skipped, never
     // fatal. The lookups BEFORE the insert (is it here already, was it
@@ -1625,4 +1729,68 @@ void main() {
               (e) => e.refusal, 'refusal', ExportRefusal.notJson)));
     });
   });
+}
+
+/// [_db] with the id Android gives an insert that OR IGNORE dropped: -1,
+/// where iOS and the engine of these tests give none. Only what the import
+/// of the photo ledger and the body tables calls.
+class _AndroidDatabase implements Database {
+  _AndroidDatabase(this._db);
+  final Database _db;
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(Transaction txn) action,
+          {bool? exclusive}) =>
+      _db.transaction((txn) => action(_AndroidTransaction(txn)));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AndroidTransaction implements Transaction {
+  _AndroidTransaction(this._txn);
+  final Transaction _txn;
+
+  @override
+  Batch batch() => _AndroidBatch(_txn.batch());
+
+  @override
+  Future<List<Map<String, Object?>>> rawQuery(String sql,
+          [List<Object?>? arguments]) =>
+      _txn.rawQuery(sql, arguments);
+
+  @override
+  Future<int> rawUpdate(String sql, [List<Object?>? arguments]) =>
+      _txn.rawUpdate(sql, arguments);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AndroidBatch implements Batch {
+  _AndroidBatch(this._batch);
+  final Batch _batch;
+
+  @override
+  int get length => _batch.length;
+
+  @override
+  void insert(String table, Map<String, Object?> values,
+          {String? nullColumnHack, ConflictAlgorithm? conflictAlgorithm}) =>
+      _batch.insert(table, values, conflictAlgorithm: conflictAlgorithm);
+
+  @override
+  void rawUpdate(String sql, [List<Object?>? arguments]) =>
+      _batch.rawUpdate(sql, arguments);
+
+  @override
+  Future<List<Object?>> commit(
+          {bool? exclusive, bool? noResult, bool? continueOnError}) async =>
+      [
+        for (final id in await _batch.commit(continueOnError: continueOnError))
+          id ?? -1,
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

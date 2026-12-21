@@ -5,6 +5,7 @@
 /// this file only does SQL plumbing and transaction boundaries.
 library;
 
+import 'dart:async' show FutureOr;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -1255,28 +1256,21 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         final rows = tables[table];
         if (rows == null) continue;
         final columns = await _columnTypes(txn, table);
+        if (_importedInBatches.contains(table)) {
+          final a = await _importBatches(txn, table, rows, columns);
+          added[table] = a;
+          skipped[table] = rows.length - a;
+          continue;
+        }
         var a = 0, s = 0;
         for (final raw in rows) {
-          final copy = Map<String, Object?>.from(raw);
-          // The row's own id must NOT be reused: this DB has its own
-          // autoincrement sequence, and a colliding id would either fail
-          // or overwrite a real meal. meal_id references are dropped for
-          // the same reason (the ledger row still records the status);
-          // the links are rebuilt from chat_id + image_hash below. A key
-          // names its column whatever its case (importableRow), so 'ID'
-          // and 'MEAL_ID' go too: 'ID' chose the meal's id, and at the
-          // int64 maximum no meal could be saved again (r3import-1).
-          copy.removeWhere((key, _) => key.toLowerCase() == 'id');
-          if (table == 'photo_ingestions') {
-            copy.removeWhere((key, _) => key.toLowerCase() == 'meal_id');
-            copy['meal_id'] = null;
-          }
+          final copy = _withoutIds(table, raw);
           try {
             // Only values this schema's readers and the export can take
             // (importableRow), on a real day; a row that does not fit is
             // skipped.
             final row = importableRow(copy, columns);
-            if (row == null || !await _padDate(txn, table, row)) {
+            if (row == null || !await _padDate(txn.rawUpdate, table, row)) {
               s++;
               continue;
             }
@@ -1399,6 +1393,75 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         noMatchingMeals: onlyPictures && thumbsMatched == 0);
   }
 
+  /// The tables whose own key is the import's identity: a ledger row is
+  /// its photo's and a weigh-in or a set of measurements its day's
+  /// (data/db.dart), so the insert itself finds that a row is already
+  /// here. The other tables tell rows apart by more than a key
+  /// ([_importIdentity]) and are looked up row by row.
+  static const Set<String> _importedInBatches = {
+    'photo_ingestions',
+    'body_weight',
+    'body_measurements',
+  };
+
+  /// How many rows of [_importedInBatches] go in one database call. The
+  /// ledger has a row for every photo ever looked at, and each call is a
+  /// round trip to the database's thread.
+  static const int _importBatchRows = 200;
+
+  /// Imports [rows] into a table of [_importedInBatches]; returns how many
+  /// landed. The rest are here already, repeat a row of the file, or do not
+  /// fit.
+  static Future<int> _importBatches(DatabaseExecutor txn, String table,
+      List<Map<String, Object?>> rows, Map<String, String> columns) async {
+    var added = 0;
+    for (var i = 0; i < rows.length; i += _importBatchRows) {
+      final batch = txn.batch();
+      final inserts = <int>[];
+      for (final raw in rows.skip(i).take(_importBatchRows)) {
+        try {
+          final row = importableRow(_withoutIds(table, raw), columns);
+          if (row == null || !await _padDate(batch.rawUpdate, table, row)) {
+            continue;
+          }
+          batch.insert(table, row, conflictAlgorithm: ConflictAlgorithm.ignore);
+          inserts.add(batch.length - 1);
+        } catch (_) {
+          // Skipped, never fatal, as in [importJson]: a row without a
+          // single column, for which sqflite makes no insert.
+        }
+      }
+      // A row SQLite refuses is skipped alone: the error is its result, and
+      // the batch goes on. OR IGNORE gives a row it drops no id (null, -1
+      // on Android), so what is counted is what landed.
+      final results = await batch.commit(continueOnError: true);
+      for (final at in inserts) {
+        final id = results[at];
+        if (id is int && id > 0) added++;
+      }
+    }
+    return added;
+  }
+
+  /// A copy of [raw] without the ids its phone gave it. The row's own id
+  /// must NOT be reused: this DB has its own autoincrement sequence, and a
+  /// colliding id would either fail or overwrite a real meal. meal_id
+  /// references are dropped for the same reason (the ledger row still
+  /// records the status); [importJson] rebuilds the links from chat_id +
+  /// image_hash. A key names its column whatever its case (importableRow),
+  /// so 'ID' and 'MEAL_ID' go too: 'ID' chose the meal's id, and at the
+  /// int64 maximum no meal could be saved again (r3import-1).
+  static Map<String, Object?> _withoutIds(
+      String table, Map<String, Object?> raw) {
+    final copy = Map<String, Object?>.from(raw)
+      ..removeWhere((key, _) => key.toLowerCase() == 'id');
+    if (table == 'photo_ingestions') {
+      copy.removeWhere((key, _) => key.toLowerCase() == 'meal_id');
+      copy['meal_id'] = null;
+    }
+    return copy;
+  }
+
   /// [table]'s columns in this schema (PRAGMA table_info): each name in
   /// lower case → its declared type. [table] is one of kExportTables,
   /// never file text.
@@ -1417,18 +1480,21 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
   /// rows still under that text are moved to their day first, so the
   /// identity check finds them; else the same file would add them again.
   /// OR IGNORE: a day with a weigh-in or measurements of its own keeps it.
+  /// [update] is the transaction's rawUpdate, or that of the batch
+  /// [row]'s insert goes into next.
   static Future<bool> _padDate(
-      DatabaseExecutor txn, String table, Map<String, Object?> row) async {
+      FutureOr<void> Function(String sql, [List<Object?>? arguments]) update,
+      String table,
+      Map<String, Object?> row) async {
     final written = row['date'];
     if (written == null) return true;
     final date = importedDate(written);
     if (date == null) return false;
     if (date == written) return true;
     row['date'] = date;
-    await txn.update(table, {'date': date},
-        where: 'chat_id = ? AND date = ?',
-        whereArgs: [row['chat_id'], written],
-        conflictAlgorithm: ConflictAlgorithm.ignore);
+    await update(
+        'UPDATE OR IGNORE $table SET date = ? WHERE chat_id = ? AND date = ?',
+        [date, row['chat_id'], written]);
     return true;
   }
 
@@ -1694,7 +1760,7 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
   /// Identity per table — the dedup rule that makes re-importing the same
   /// file a no-op instead of doubling the user's calories: the WHERE clause
   /// and its arguments that find [row]'s copy here. A table without a rule
-  /// matches nothing.
+  /// matches nothing ([_importedInBatches] have theirs in the schema).
   static (String, List<Object?>) _importIdentity(
       String table, Map<String, Object?> row) {
     // A column the file leaves out is stored as its schema DEFAULT
@@ -1731,19 +1797,6 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
                 row['timestamp'] ?? '',
               ]
             ),
-      'photo_ingestions' => (
-          'chat_id = ? AND image_hash = ?',
-          [row['chat_id'], row['image_hash']]
-        ),
-      'body_weight' => (
-          'chat_id = ? AND date = ?',
-          [row['chat_id'], row['date']]
-        ),
-      // Same one-row-per-day identity as body_weight.
-      'body_measurements' => (
-          'chat_id = ? AND date = ?',
-          [row['chat_id'], row['date']]
-        ),
       // NOT date alone: activities allows many rows per day (UNIQUE is
       // chat_id+source+external_id, and manual rows carry a NULL
       // external_id so each save inserts). Keying on the day would have
