@@ -177,6 +177,34 @@ Meal mealFromRow(Map<String, Object?> row) => Meal(
       },
     );
 
+/// Adds a meal's stored [analysis] to its [date]'s sums in [days]
+/// ([MealsDao.dayIntakes]). Food only, and each number coerced and never
+/// below zero: the calories are those `dailyCalorieTotals` (ui/format.dart)
+/// gives for the same meals, the grams those `safeMacro` charts.
+void addToDayIntakes(
+    Map<String, DayIntake> days, String date, Map<String, dynamic> analysis) {
+  if (!isFoodTruthy(analysis['is_food'])) return;
+  num counted(String key) {
+    final v = safeNumber(analysis[key]);
+    return v > 0 ? v : 0;
+  }
+
+  final kcal = counted('total_calories');
+  final protein = counted('total_protein_g');
+  final carbs = counted('total_carbs_g');
+  final fat = counted('total_fat_g');
+  final day = days[date] ?? DayIntake(date: date);
+  days[date] = DayIntake(
+    date: date,
+    kcal: day.kcal + kcal,
+    proteinG: day.proteinG + protein,
+    carbsG: day.carbsG + carbs,
+    fatG: day.fatG + fat,
+    kcalWithMacros:
+        day.kcalWithMacros + (protein + carbs + fat > 0 ? kcal : 0),
+  );
+}
+
 /// Versioned full-export envelope (MealsDao.exportJson, spec §8): every
 /// table's raw rows under a stable version so a future importer can migrate.
 Map<String, dynamic> buildExportEnvelope(
