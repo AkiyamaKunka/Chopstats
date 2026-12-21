@@ -168,6 +168,110 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 
+  // The field shows the model in use. Saving it unedited would store the
+  // app's default as a choice, and a later version's better default would
+  // no longer reach this phone.
+  group('a field left as it was saves nothing', () {
+    const modelPref = 'settings.qwen_model';
+    late AppSettings app;
+    late SharedPreferences prefs;
+
+    /// The field open on Qwen's default model, which nobody chose.
+    Future<void> openOnDefault(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        SharedPreferences.setMockInitialValues({});
+        prefs = await SharedPreferences.getInstance();
+        app = await AppSettings.load(prefs: prefs, keyStore: MemoryKeyStore());
+        await app.setProvider(AiProvider.qwen);
+        await app.setQwenApiKey('test-key');
+      });
+      await _open(tester, createSettingsStore(app));
+      await tester.tap(find.byKey(const Key('modelPicker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Custom — type a model name…').last);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(_field).controller!.text, app.qwenModel);
+      expect(prefs.getString(modelPref), isNull);
+    }
+
+    void expectNothingSaved(int revisionBefore) {
+      expect(prefs.getString(modelPref), isNull,
+          reason: 'the default is not stored as a choice');
+      expect(app.credentialRevision, revisionBefore,
+          reason: 'nothing was edited');
+    }
+
+    /// The page's bottom edge, below every row. The field hears of a tap
+    /// outside only once it has been drawn with the focus.
+    Future<void> tapOutside(WidgetTester tester) async {
+      await tester.pump();
+      await tester.tapAt(const Offset(400, 2390));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a tap outside', (tester) async {
+      await openOnDefault(tester);
+      final revision = app.credentialRevision;
+      await tester.showKeyboard(_field);
+      await tapOutside(tester);
+      expectNothingSaved(revision);
+    });
+
+    testWidgets("the keyboard's Done", (tester) async {
+      await openOnDefault(tester);
+      final revision = app.credentialRevision;
+      await tester.showKeyboard(_field);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expectNothingSaved(revision);
+    });
+
+    testWidgets('a character typed and taken back, then a tap outside, Done '
+        'or the page closing', (tester) async {
+      for (final leave in <Future<void> Function()>[
+        () => tapOutside(tester),
+        () => tester.testTextInput.receiveAction(TextInputAction.done),
+        () => _systemBack(tester),
+        () => tester.pumpWidget(const SizedBox()),
+      ]) {
+        await openOnDefault(tester);
+        final revision = app.credentialRevision;
+        final shown = app.qwenModel;
+        await tester.enterText(_field, '${shown}x');
+        await tester.enterText(_field, shown);
+        await tester.pump();
+        await leave();
+        await tester.pump();
+        expectNothingSaved(revision);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('an edit is still saved by a tap outside, once',
+        (tester) async {
+      await openOnDefault(tester);
+      final revision = app.credentialRevision;
+      await tester.enterText(_field, 'qwen3.5-vl-plus-1201');
+      await tapOutside(tester);
+      expect(prefs.getString(modelPref), 'qwen3.5-vl-plus-1201');
+      expect(app.credentialRevision, revision + 1);
+      await _systemBack(tester);
+      _expectClosed(tester);
+      expect(app.credentialRevision, revision + 1);
+    });
+
+    testWidgets('a field emptied goes back to the default', (tester) async {
+      await openOnDefault(tester);
+      final fallback = app.qwenModel;
+      await tester.enterText(_field, 'qwen3.5-vl-plus-1201');
+      await tapOutside(tester);
+      expect(app.qwenModel, 'qwen3.5-vl-plus-1201');
+      await tester.enterText(_field, '');
+      await tapOutside(tester);
+      expect(app.qwenModel, fallback);
+    });
+  });
+
   group('one save when the edit ends', () {
     const stored = 'gemini-exp-1101'; // not on the list: the field shows
     const typed = 'gemini-exp-1212';
