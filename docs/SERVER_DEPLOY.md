@@ -85,10 +85,12 @@ a2dea15a. A server commit in an open pull request is not waiting yet.
 | Commit | What changes |
 |---|---|
 | #203 | An uploaded image is checked against a decoded-size budget from its header before any decode: a small PNG that claims 9000 × 9000 pixels no longer makes the server decode hundreds of MB (about 1.4 GB at PIL's own limit). The app API answers `413` `{"error": "image_too_large"}`, a Telegram image gets a short reply. A photo inside the budget is made small before its EXIF turn. One new optional knob, `IMAGE_DECODE_BUDGET_MB` (default 200, clamp 16..2048); nothing to set. |
+| #210 | The server reads the Claude CLI's program file every 30 s, so that a photo after a quiet while does not wait 6 to 10 s for the disk: [The first photo after a quiet while](#the-first-photo-after-a-quiet-while-the-cli-is-kept-in-memory). The journal's line of each photo and text run also says where the time and the tokens went. One new optional knob, `CLAUDE_CLI_KEEP_WARM_SECONDS` (default 30, clamp 10..3600, `0` = off); nothing to set. |
 
-It needs no new pip package, no new required env var and no database
-migration. Its one new knob, `IMAGE_DECODE_BUDGET_MB`, has a default
-(200), so the VM can leave it unset.
+These need no new pip package, no new required env var and no database
+migration. The two new knobs, `IMAGE_DECODE_BUDGET_MB` and
+`CLAUDE_CLI_KEEP_WARM_SECONDS`, have defaults, so the VM can leave them
+unset.
 
 ## Before you start
 
