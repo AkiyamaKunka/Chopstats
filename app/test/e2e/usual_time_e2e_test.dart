@@ -145,7 +145,8 @@ void main() {
         find.descendant(of: _card(third), matching: find.text('Ramen')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('usualOfferCard')), findsOneWidget);
-    expect(find.text(l.usualCardFrom('Ramen', '2026-10-21')), findsOneWidget,
+    expect(find.text(l.usualCardFrom('Ramen', shownDate(l, '2026-10-21'))),
+        findsOneWidget,
         reason: 'the numbers come from the bowl used after midnight');
     final thirdRaw = await phone.raw(third);
     phone.now = DateTime(2026, 10, 22, 0, 5);

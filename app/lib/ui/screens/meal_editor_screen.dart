@@ -1784,6 +1784,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (offer == null || widget.usual == null || _meal == null) return null;
     return UsualOfferCard(
       offer: offer,
+      now: widget.now?.call(),
       busy: _usualBusy || _assistBusy || _saving || _lookingUp || _correcting,
       editFirst: dirty,
       onUse: _useUsual,
@@ -2017,7 +2018,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         // Never "used": on Claude Plan a saved answer is a suggestion.
         final on = run.decision?.fetchedOn ??
             AssistView.of((_meal ?? meal).analysis).fetchedOn;
-        _say(l.assistFoundSaved(on), key: const Key('assistFoundSavedSnack'));
+        _say(
+            l.assistFoundSaved(AppFormats.shortDate(context, on,
+                now: widget.now?.call())),
+            key: const Key('assistFoundSavedSnack'));
       } else if (_lookupWroteLine(before, (_meal ?? meal).analysis, meal.id)
           case final line?) {
         // The card and the numbers change in place, which a screen reader
@@ -2096,6 +2100,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     return AssistSourceCard(
       key: const Key('editorAssistCard'),
       view: view,
+      now: widget.now?.call(),
       busy: _assistBusy || _saving || _correcting,
       lookingUp: _lookingUp,
       editFirst: _dirty,

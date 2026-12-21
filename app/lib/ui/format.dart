@@ -197,18 +197,20 @@ int? typicalDayKcal(Map<String, num> perDay) {
 }
 
 /// History day label: [todayLabel] for today, else [pattern] via intl —
-/// defaults reproduce the original English `%A, %b %d` e.g.
-/// 'Tuesday, Jul 15' (spec §5.3). UI callers go through
-/// `context.friendlyDay`, which feeds the locale's pattern and 今天/Today.
+/// the default is the English one, 'Friday, Dec 4': the weekday, then the
+/// month and day as AppFormats.shortDate writes them, with no zero before
+/// a one-digit day (the server's `%b %d` has one: spec §5.3). UI callers go
+/// through `context.friendlyDay`, which feeds the locale's pattern and
+/// 今天/Today.
 String friendlyHistoryDay(String date,
     {DateTime? now,
     String? localeName,
-    String pattern = 'EEEE, MMM dd',
+    String pattern = 'EEEE, MMM d',
     String todayLabel = 'Today'}) {
   final today = isoDate(now ?? DateTime.now());
   if (date == today) return todayLabel;
   // isRealIsoDate: DateTime.tryParse ROLLS OVER impossible components
-  // ('2026-02-30' → Mar 02), which would label the day with a confident
+  // ('2026-02-30' → Mar 2), which would label the day with a confident
   // WRONG date. Degrading to the raw string matches the Python reference
   // (strict fromisoformat + fallback) and the module contract.
   if (!isRealIsoDate(date)) return date;

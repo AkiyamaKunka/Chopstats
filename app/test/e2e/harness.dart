@@ -80,6 +80,7 @@ import 'package:calorie_tracker/ui/services.dart';
 import 'package:crypto/crypto.dart' show md5;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -736,6 +737,17 @@ AppLocalizations copyFor(Locale locale) => lookupAppLocalizations(locale);
 /// A stored clock ('07:40 AM') as the screens show it in [l]'s language.
 String shownClock(AppLocalizations l, String stored) =>
     displayClock(stored, localeName: l.localeName);
+
+/// A stored day as Edit meal's cards print it ('Oct 19', '10月19日'), with
+/// its year once that is over: opened from a tab, the editor reads the
+/// device's clock, not the story's.
+String shownDate(AppLocalizations l, String date) {
+  final d = DateTime.parse(date);
+  final old = d.year != DateTime.now().year;
+  return l.localeName == 'zh'
+      ? '${old ? '${d.year}年' : ''}${d.month}月${d.day}日'
+      : DateFormat(old ? 'MMM d, y' : 'MMM d', 'en_US').format(d);
+}
 
 /// A day as the screens label it in [l]'s language, read at [now].
 String shownDay(AppLocalizations l, String date, DateTime now) =>

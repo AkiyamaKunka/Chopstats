@@ -656,9 +656,9 @@
   },
   "reportNoMeals": "No meals logged.",
   "reportFooter": "Logged with Chopstats",
-  "historyDayPattern": "EEEE, MMM dd",
+  "historyDayPattern": "EEEE, MMM d",
   "@historyDayPattern": {
-    "description": "intl DateFormat PATTERN for dated history-day labels, not display text. en: \"Tuesday, Jul 15\"; zh: \"7月15日 星期二\"."
+    "description": "intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: \"Friday, Dec 4\"; zh: \"12月4日 星期五\"."
   },
   "garminBurnLine": "Active burn: ~{burn} kcal (Garmin) · net ~{net} kcal",
   "@garminBurnLine": {
@@ -2741,7 +2741,7 @@
   },
   "assistVia": "via {provider} · {date}",
   "@assistVia": {
-    "description": "Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is YYYY-MM-DD.",
+    "description": "Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is a short localized date such as 'Oct 28'.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -2969,7 +2969,7 @@
   },
   "assistViaSaved": "via {provider} · saved answer from {date}",
   "@assistViaSaved": {
-    "description": "Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the YYYY-MM-DD the answer was fetched.",
+    "description": "Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the day the answer was fetched, a short localized date such as 'Oct 28'.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -2981,7 +2981,7 @@
   },
   "assistContextSaved": "Saved answer from {date}.",
   "@assistContextSaved": {
-    "description": "Source card, under 'No published nutrition found', when that answer was a saved one: date is the YYYY-MM-DD it was fetched.",
+    "description": "Source card, under 'No published nutrition found', when that answer was a saved one: date is the day it was fetched, a short localized date such as 'Oct 28'.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -2994,7 +2994,7 @@
   },
   "assistFoundSaved": "Found a saved answer from {date}. Tap Search again for a new search.",
   "@assistFoundSaved": {
-    "description": "Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the YYYY-MM-DD it was fetched. Do not say 'Used': on Claude Plan it is only a suggestion.",
+    "description": "Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the day it was fetched, a short localized date such as 'Oct 28'. Do not say 'Used': on Claude Plan it is only a suggestion.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -3089,7 +3089,7 @@
   },
   "usualCardFrom": "From your {name} on {date}.",
   "@usualCardFrom": {
-    "description": "Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is YYYY-MM-DD.",
+    "description": "Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is a short localized date such as 'Oct 28'.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -3137,7 +3137,7 @@
   },
   "usualRowStats": "{days} of the last 90 days · last logged {day}",
   "@usualRowStats": {
-    "description": "My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 04').",
+    "description": "My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 4').",
     "placeholders": {
       "days": {
         "type": "int"

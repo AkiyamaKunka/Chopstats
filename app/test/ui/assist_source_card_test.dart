@@ -38,6 +38,9 @@ Widget _app(Widget child, {String lang = 'en'}) => MaterialApp(
 final AppLocalizations _en = AppLocalizationsEn();
 final AppLocalizations _zh = AppLocalizationsZh();
 
+/// The day the cards below are read: the year of every date they show.
+final _now = DateTime(2026, 10, 26, 12);
+
 /// [analysis] with its block's source and notes replaced.
 Map<String, dynamic> _withSource(
   Map<String, dynamic> analysis, {
@@ -293,6 +296,7 @@ void main() {
         _app(
           AssistSourceCard(
             view: AssistView.of(appliedBigMac(notes: 'Regular size.')),
+            now: _now,
             onUseEstimate: () => used++,
             onWrongRestaurant: () {},
             onNotRestaurant: () {},
@@ -308,7 +312,7 @@ void main() {
       expect(find.text('590 kcal · P 25 g · C 46 g · F 34 g'), findsOneWidget);
       expect(find.text('Source: mcdonalds.com'), findsOneWidget);
       expect(find.byKey(const Key('assistSourceNotOfficial')), findsNothing);
-      expect(find.text('via Claude · 2026-10-24'), findsOneWidget);
+      expect(find.text('via Claude · Oct 24'), findsOneWidget);
       expect(find.text('Number found on the source page'), findsOneWidget);
       expect(find.text('Regular size.'), findsOneWidget);
       for (final k in [
@@ -359,6 +363,7 @@ void main() {
         _app(
           AssistSourceCard(
             view: AssistView.of(appliedBigMac()),
+            now: _now,
             onUseEstimate: () {},
             onWrongRestaurant: () {},
             onNotRestaurant: () {},
@@ -371,7 +376,7 @@ void main() {
       expect(find.text('已采用公布的数值'), findsOneWidget);
       expect(find.text('590 千卡 · 蛋 25 g · 碳 46 g · 脂 34 g'), findsOneWidget);
       expect(find.text('来源：mcdonalds.com'), findsOneWidget);
-      expect(find.text('通过 Claude · 2026-10-24'), findsOneWidget);
+      expect(find.text('通过 Claude · 10月24日'), findsOneWidget);
       expect(find.text('数值见于来源页面'), findsOneWidget);
       expect(find.text('改用 AI 估算'), findsOneWidget);
       expect(find.text('不是这家'), findsOneWidget);
@@ -386,15 +391,16 @@ void main() {
           'en',
           'Use published numbers',
           'Not confirmed on the source page',
-          'via Claude (server) · 2026-10-24',
+          'via Claude (server) · Oct 24',
         ),
         // No space between 通过 and the plan's name (joinCjkSpaces).
-        ('zh', '采用公布数值', '未在来源页面确认', '通过你服务器上的 Claude · 2026-10-24'),
+        ('zh', '采用公布数值', '未在来源页面确认', '通过你服务器上的 Claude · 10月24日'),
       ]) {
         await tester.pumpWidget(
           _app(
             AssistSourceCard(
               view: AssistView.of(suggestedBigMac()),
+              now: _now,
               onUseEstimate: () {},
               onAccept: () {},
               onWrongRestaurant: () {},
@@ -680,14 +686,15 @@ void main() {
       tester,
     ) async {
       for (final (lang, via) in [
-        ('en', 'via Claude · saved answer from 2026-03-02'),
-        ('zh', '通过 Claude · 2026-03-02 保存的结果'),
+        ('en', 'via Claude · saved answer from Mar 2'),
+        ('zh', '通过 Claude · 3月2日保存的结果'),
       ]) {
         var again = 0;
         await tester.pumpWidget(
           _app(
             AssistSourceCard(
               view: AssistView.of(_saved(appliedBigMac(), '2026-03-02')),
+              now: _now,
               onUseEstimate: () {},
               onWrongRestaurant: () {},
               onNotRestaurant: () {},
@@ -697,7 +704,8 @@ void main() {
           ),
         );
         expect(find.text(via), findsOneWidget, reason: lang);
-        expect(find.textContaining('2026-10-24'), findsNothing, reason: lang);
+        expect(find.textContaining(lang == 'en' ? 'Oct 24' : '10月24日'),
+            findsNothing, reason: lang);
         final button = find.byKey(const Key('assistSearchAgain'));
         expect(button, findsOneWidget, reason: lang);
         expect(
@@ -720,13 +728,14 @@ void main() {
         _app(
           AssistSourceCard(
             view: AssistView.of(_saved(suggestedBigMac(), '2026-03-02')),
+            now: _now,
             onAccept: () {},
             onSearchAgain: () {},
           ),
         ),
       );
       expect(
-        find.text('via Claude (server) · saved answer from 2026-03-02'),
+        find.text('via Claude (server) · saved answer from Mar 2'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
@@ -864,14 +873,15 @@ void main() {
         (
           'en',
           'No published nutrition found — AI estimate kept',
-          'Saved answer from 2026-03-02.',
+          'Saved answer from Mar 2.',
         ),
-        ('zh', '未找到公布的营养信息 — 保留 AI 估算', '2026-03-02 保存的结果。'),
+        ('zh', '未找到公布的营养信息 — 保留 AI 估算', '3月2日保存的结果。'),
       ]) {
         await tester.pumpWidget(
           _app(
             AssistSourceCard(
               view: AssistView.of(_saved(contextOnlyBigMac(), '2026-03-02')),
+              now: _now,
               onSearchAgain: () {},
             ),
             lang: lang,
@@ -889,18 +899,39 @@ void main() {
       expect(find.byKey(const Key('assistContextSaved')), findsNothing);
     });
 
+    testWidgets("last year's answer carries its year (en, zh)",
+        (tester) async {
+      for (final (lang, via) in [
+        ('en', 'via Claude · saved answer from Mar 2, 2026'),
+        ('zh', '通过 Claude · 2026年3月2日保存的结果'),
+      ]) {
+        await tester.pumpWidget(
+          _app(
+            AssistSourceCard(
+              view: AssistView.of(_saved(appliedBigMac(), '2026-03-02')),
+              now: DateTime(2027, 1, 5),
+              onSearchAgain: () {},
+            ),
+            lang: lang,
+          ),
+        );
+        expect(find.text(via), findsOneWidget, reason: lang);
+      }
+    });
+
     testWidgets('without fetched_on nothing changes: the decision day, and no '
         'Search again even with the callback', (tester) async {
       await tester.pumpWidget(
         _app(
           AssistSourceCard(
             view: AssistView.of(appliedBigMac()),
+            now: _now,
             onUseEstimate: () {},
             onSearchAgain: () {},
           ),
         ),
       );
-      expect(find.text('via Claude · 2026-10-24'), findsOneWidget);
+      expect(find.text('via Claude · Oct 24'), findsOneWidget);
       expect(find.byKey(const Key('assistSearchAgain')), findsNothing);
     });
 

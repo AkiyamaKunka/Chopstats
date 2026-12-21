@@ -1422,10 +1422,10 @@ abstract class AppLocalizations {
   /// **'Logged with Chopstats'**
   String get reportFooter;
 
-  /// intl DateFormat PATTERN for dated history-day labels, not display text. en: "Tuesday, Jul 15"; zh: "7月15日 星期二".
+  /// intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: "Friday, Dec 4"; zh: "12月4日 星期五".
   ///
   /// In en, this message translates to:
-  /// **'EEEE, MMM dd'**
+  /// **'EEEE, MMM d'**
   String get historyDayPattern;
 
   /// No description provided for @garminBurnLine.
@@ -4619,7 +4619,7 @@ abstract class AppLocalizations {
   /// **'Not the chain\'s own website'**
   String get assistSourceNotOfficial;
 
-  /// Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is YYYY-MM-DD.
+  /// Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'via {provider} · {date}'**
@@ -4877,13 +4877,13 @@ abstract class AppLocalizations {
   /// **'Low {low} · Medium {medium} · High {high} · Not given {unknown}'**
   String diagConfidenceLine(int low, int medium, int high, int unknown);
 
-  /// Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the YYYY-MM-DD the answer was fetched.
+  /// Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the day the answer was fetched, a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'via {provider} · saved answer from {date}'**
   String assistViaSaved(String provider, String date);
 
-  /// Source card, under 'No published nutrition found', when that answer was a saved one: date is the YYYY-MM-DD it was fetched.
+  /// Source card, under 'No published nutrition found', when that answer was a saved one: date is the day it was fetched, a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'Saved answer from {date}.'**
@@ -4895,7 +4895,7 @@ abstract class AppLocalizations {
   /// **'Search again'**
   String get assistSearchAgain;
 
-  /// Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the YYYY-MM-DD it was fetched. Do not say 'Used': on Claude Plan it is only a suggestion.
+  /// Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the day it was fetched, a short localized date such as 'Oct 28'. Do not say 'Used': on Claude Plan it is only a suggestion.
   ///
   /// In en, this message translates to:
   /// **'Found a saved answer from {date}. Tap Search again for a new search.'**
@@ -4991,7 +4991,7 @@ abstract class AppLocalizations {
   /// **'Your usual numbers'**
   String get usualCardTitle;
 
-  /// Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is YYYY-MM-DD.
+  /// Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'From your {name} on {date}.'**
@@ -5039,7 +5039,7 @@ abstract class AppLocalizations {
   /// **'More'**
   String get usualMoreHeader;
 
-  /// My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 04').
+  /// My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 4').
   ///
   /// In en, this message translates to:
   /// **'{days} of the last 90 days · last logged {day}'**

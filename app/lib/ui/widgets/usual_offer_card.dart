@@ -18,6 +18,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../services/usual/usual_foods.dart';
+import '../app_formats.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
 import '../l10n.dart';
 import '../unit_text.dart';
@@ -68,6 +69,7 @@ class UsualOfferCard extends StatelessWidget {
   const UsualOfferCard({
     super.key,
     required this.offer,
+    this.now,
     this.busy = false,
     this.editFirst = false,
     this.onUse,
@@ -75,6 +77,10 @@ class UsualOfferCard extends StatelessWidget {
   });
 
   final UsualOffer offer;
+
+  /// The editor's clock: a date of another year is shown with its year
+  /// ([AppFormats.shortDate]). Null reads the device's.
+  final DateTime? now;
 
   /// A write is running: both buttons wait.
   final bool busy;
@@ -130,7 +136,9 @@ class UsualOfferCard extends StatelessWidget {
                     theme.textTheme.bodyMedium?.copyWith(color: colors.label),
               ),
             ),
-            Text(l.usualCardFrom(item.learnedName, item.fromDate),
+            Text(
+                l.usualCardFrom(item.learnedName,
+                    AppFormats.shortDate(context, item.fromDate, now: now)),
                 style: muted),
           ],
           if (editFirst) ...[

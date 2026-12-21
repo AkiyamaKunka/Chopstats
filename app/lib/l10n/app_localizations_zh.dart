@@ -2931,12 +2931,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String assistViaSaved(String provider, String date) {
-    return '通过 $provider · $date 保存的结果';
+    return '通过 $provider · $date保存的结果';
   }
 
   @override
   String assistContextSaved(String date) {
-    return '$date 保存的结果。';
+    return '$date保存的结果。';
   }
 
   @override
@@ -2944,7 +2944,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String assistFoundSaved(String date) {
-    return '找到了 $date 保存的结果。要重新查找，请点按「重新查找」。';
+    return '找到了 $date保存的结果。要重新查找，请点按「重新查找」。';
   }
 
   @override
@@ -3004,7 +3004,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String usualCardFrom(String name, String date) {
-    return '来自你 $date 记录的「$name」。';
+    return '来自你 $date记录的「$name」。';
   }
 
   @override

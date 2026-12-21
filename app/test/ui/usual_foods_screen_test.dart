@@ -164,7 +164,7 @@ void main() {
           '${friendly(tester, '2026-11-05')}'),
       findsOneWidget,
     );
-    expect(friendly(tester, '2026-11-05'), 'Thursday, Nov 05');
+    expect(friendly(tester, '2026-11-05'), 'Thursday, Nov 5');
     expect(
       find.text('Tap a food to log it now with these numbers. No photo, no '
           'AI.'),

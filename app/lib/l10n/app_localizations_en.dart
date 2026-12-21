@@ -862,7 +862,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reportFooter => 'Logged with Chopstats';
 
   @override
-  String get historyDayPattern => 'EEEE, MMM dd';
+  String get historyDayPattern => 'EEEE, MMM d';
 
   @override
   String garminBurnLine(String burn, String net) {

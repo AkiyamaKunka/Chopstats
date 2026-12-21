@@ -790,7 +790,7 @@ void main() {
       expect(label24(en, DateTime(2027, 3, 14, 14, 2), now: DateTime(2027, 3, 15, 10)),
           en.timeYesterday('14:02'));
       expect(label24(en, DateTime(2027, 3, 15, 1), now: DateTime(2027, 3, 13, 23)),
-          '03-15 01:00');
+          'Mar 15 01:00');
       expect(label24(en, DateTime(2027, 3, 14, 9, 5), now: DateTime(2027, 3, 14, 23)),
           en.timeToday('09:05'));
     });
@@ -810,8 +810,8 @@ void main() {
     expect(label24(en, DateTime(2026, 7, 16, 14, 2), now: now),
         'Yesterday 14:02');
     expect(label24(en, DateTime(2026, 7, 15, 14, 2), now: now),
-        '07-15 14:02');
-    expect(label24(en, DateTime(2026, 7, 19, 7), now: now), '07-19 07:00');
+        'Jul 15 14:02');
+    expect(label24(en, DateTime(2026, 7, 19, 7), now: now), 'Jul 19 07:00');
     expect(label24(zh, DateTime(2026, 7, 18, 7), now: now), '明天 07:00');
     // 23:59 to 00:01 is tomorrow, two minutes away.
     expect(
