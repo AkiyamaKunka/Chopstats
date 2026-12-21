@@ -738,12 +738,13 @@ AppLocalizations copyFor(Locale locale) => lookupAppLocalizations(locale);
 String shownClock(AppLocalizations l, String stored) =>
     displayClock(stored, localeName: l.localeName);
 
-/// A stored day as Edit meal's cards print it ('Oct 19', '10月19日'), with
-/// its year once that is over: opened from a tab, the editor reads the
-/// device's clock, not the story's.
-String shownDate(AppLocalizations l, String date) {
+/// A stored day as Edit meal's cards print it at [now] ('Oct 19', '10月19日'),
+/// with its year when [now] is in another one. [now] is the story's clock,
+/// which Today hands to the editor it opens, never the device's: its year
+/// goes on and the story's does not.
+String shownDate(AppLocalizations l, String date, DateTime now) {
   final d = DateTime.parse(date);
-  final old = d.year != DateTime.now().year;
+  final old = d.year != now.year;
   return l.localeName == 'zh'
       ? '${old ? '${d.year}年' : ''}${d.month}月${d.day}日'
       : DateFormat(old ? 'MMM d, y' : 'MMM d', 'en_US').format(d);

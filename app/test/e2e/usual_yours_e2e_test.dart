@@ -471,12 +471,14 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const Key('usualOfferItem0'))).data,
         l.usualItemLine('Latte', '150', '190'));
     expect(
-        find.text(l.usualCardFrom('Oat milk latte', shownDate(l, '2026-10-06'))),
+        find.text(l.usualCardFrom(
+            'Oat milk latte', shownDate(l, '2026-10-06', phone.now))),
         findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('usualOfferItem1'))).data,
         l.usualItemLine('Greek yogurt', '140', '180'));
     expect(
-        find.text(l.usualCardFrom('Greek yogurt', shownDate(l, '2026-10-05'))),
+        find.text(l.usualCardFrom(
+            'Greek yogurt', shownDate(l, '2026-10-05', phone.now))),
         findsOneWidget);
     await tester.tap(find.byKey(const Key('usualUseMine')));
     await tester.pumpAndSettle();
@@ -584,7 +586,8 @@ void main() {
     expect(chipLine(yogurt4), l.usualItemLine('Greek yogurt', '140', '180'));
     await openEditor(yogurt4, 'Yogurt');
     expect(
-        find.text(l.usualCardFrom('Greek yogurt', shownDate(l, '2026-10-07'))),
+        find.text(l.usualCardFrom(
+            'Greek yogurt', shownDate(l, '2026-10-07', phone.now))),
         findsOneWidget);
     await goBack(tester);
 

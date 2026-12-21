@@ -251,7 +251,9 @@ void main() {
           tester.widget<Text>(find.byKey(const Key('usualOfferItem0')));
       expect(item0.data ?? item0.textSpan!.toPlainText(),
           l.usualItemLine(w.shown, '305', '350'));
-      expect(find.text(l.usualCardFrom(w.shown, shownDate(l, '2026-10-19'))),
+      expect(
+          find.text(l.usualCardFrom(
+              w.shown, shownDate(l, '2026-10-19', phone.now))),
           findsOneWidget);
       expect(find.text(l.usualUseMine), findsOneWidget);
       final day3Raw = await phone.raw(day3);
@@ -483,7 +485,9 @@ void main() {
       await openEditor(day14);
       // The numbers came from the last time they were set: Saturday's Use
       // (Sunday's re-logs carry that same mark).
-      expect(find.text(l.usualCardFrom(w.shown, shownDate(l, '2026-10-25'))),
+      expect(
+          find.text(l.usualCardFrom(
+              w.shown, shownDate(l, '2026-10-25', phone.now))),
           findsOneWidget);
       String fieldText(String key) =>
           tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
