@@ -1585,6 +1585,20 @@ void main() {
       expect(await waistOnTheDay(), 80);
     });
 
+    test('a typed meal edited here since moves with its numbers, and of its '
+        'copies under two such spellings one moves', () async {
+      await storedAsWritten('2026-7-3');
+      final typed = (await dbB.query('meals', where: 'image_hash IS NULL'))
+          .single['id'] as int;
+      await daoB.updateMealFields(typed,
+          analysis: {'is_food': true, 'total_calories': 120});
+      await dbB.insert('meals', rowsOn('2026-07-3')['meals']!.last);
+      await daoB.importJson(await daoB.exportJson());
+      expect(await kcalOnTheDay(), [600, 120]);
+      expect((await storedDates())['meals'],
+          ['2026-07-03', '2026-07-03', '2026-07-3']);
+    });
+
     test('a weigh-in already on that day stays, whatever an earlier version '
         'stored beside it', () async {
       await daoB.saveBodyWeight('2026-07-03', 71.0);
