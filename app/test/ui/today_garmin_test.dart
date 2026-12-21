@@ -160,6 +160,37 @@ void main() {
     expect(find.byKey(const Key('garminBurnLine')), findsNothing);
   });
 
+  // A request cut off when the app was left can fail after the one sent on
+  // return has answered, and an answer can land after Stop Sharing.
+  testWidgets('what comes of an earlier reload changes nothing: the line is '
+      'the last one\'s', (tester) async {
+    final asked = <Completer<GarminDaily?>>[];
+    await pump(tester, garmin: (_) {
+      asked.add(Completer<GarminDaily?>());
+      return asked.last.future;
+    });
+    Future<void> reload() =>
+        tester.state<TodayScreenState>(find.byType(TodayScreen)).reload();
+    Future<void> reply(int to, GarminDaily? daily) async {
+      asked[to].complete(daily);
+      await tester.pumpAndSettle();
+    }
+
+    final burned = await _burn(512)('');
+    await reload();
+    await reply(1, burned);
+    expect(burnLine(tester), contains('512'));
+    await reply(0, null);
+    expect(burnLine(tester), contains('512'));
+
+    await reload();
+    await reload();
+    await reply(3, null);
+    expect(find.byKey(const Key('garminBurnLine')), findsNothing);
+    await reply(2, burned);
+    expect(find.byKey(const Key('garminBurnLine')), findsNothing);
+  });
+
   // Settings › Stop Sharing with your own server withdraws its consent and
   // says nothing more is sent there — and every Today reload still POSTed
   // the date with the upload key to the server (review 171, C13). The fetch
