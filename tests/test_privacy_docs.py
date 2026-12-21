@@ -649,22 +649,21 @@ def test_the_policys_own_server_retention_is_the_servers_cache_ttl():
 
 
 def test_the_server_doc_says_a_photo_before_4am_carries_the_day_befores_meals():
-    """Run 7 (#22) sends the day before's meals with a photo taken before
-    4 a.m., to every backend, your own server included. docs/SERVER.md's
-    list of what the phone supplies came from main's README commit after
-    run 7 branched, so it named that day only. The README describes the App
-    Store build, so it changes when run 7's build ships, and the #22 merge
-    list in RELEASING.md says so."""
+    """A photo taken before 4 a.m. takes the day before's meals along, to
+    every backend, your own server included. docs/SERVER.md and both
+    READMEs say so."""
     server = _flat(_read("docs", "SERVER.md"))
     assert ("The phone supplies only data for it: a bounded dietary-profile "
             "appendix, that day's meal summaries, plus the day before's for "
             "a photo taken before 4 a.m., and the choice of plan, model, "
             "effort and reply language.") in server
-    releasing = _flat(_read("docs", "RELEASING.md"))
-    merging = releasing[releasing.index("When merging #22 after this PR:"):
-                        releasing.index("**After #22, one restyle commit:**")]
-    assert ("When run 7's build reaches the App Store, say the day before's "
-            "meals in `README.md` and `README.zh-CN.md` too") in merging
+    en = _flat(_read("README.md"))
+    assert ("up to five other meals from that day (for a photo taken before "
+            "4 a.m., the day before's too)") in en
+    assert ("that day's meal summaries, plus the day before's for a photo "
+            "taken before 4 a.m.") in en
+    zh = _flat(_read("README.zh-CN.md"))
+    assert zh.count("凌晨 4 点前拍的照片") >= 3, zh.count("凌晨 4 点前拍的照片")
 
 
 def test_icloud_backup_never_carries_the_lookup_files_or_the_keys():
