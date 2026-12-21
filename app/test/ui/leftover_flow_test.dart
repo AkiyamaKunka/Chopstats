@@ -1467,13 +1467,15 @@ void main() {
       (const Locale('en'), AppLocalizationsEn() as AppLocalizations),
       (const Locale('zh'), AppLocalizationsZh() as AppLocalizations),
     ]) {
-      for (final (provider, key, said) in [
-        ('openai', 'sk-test-\u200Babc', l.errKeyUnsendable),
-        ('server', 'up\u200Bload', l.errServerKeyUnsendable),
+      for (final (what, provider, key, said) in [
+        ('a zero-width space', 'openai', 'sk-test-\u200Babc',
+            l.errKeyUnsendable),
+        ('a space', 'openai', 'sk-test abc', l.errKeyUnsendable),
+        ('a zero-width space', 'server', 'up\u200Bload',
+            l.errServerKeyUnsendable),
       ]) {
-        testWidgets('a key that cannot be sent ($provider, '
-            '${locale.languageCode}): names it, asks nothing, reads nothing',
-            (tester) async {
+        testWidgets('$provider key with $what in it (${locale.languageCode}): '
+            'names it, asks nothing, reads nothing', (tester) async {
           final settings = FakeSettings(keys: {provider: key})
             ..provider = provider
             ..serverBaseUrl = 'https://chopstats.example'
@@ -1487,7 +1489,7 @@ void main() {
       }
     }
 
-    testWidgets("an own server's key with a space in it goes through: its "
+    testWidgets("the own server's key with a space in it goes through: a "
         'header can carry one', (tester) async {
       await tapPhoto(
           tester,
