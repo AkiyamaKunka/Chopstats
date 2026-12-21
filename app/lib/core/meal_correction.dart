@@ -542,16 +542,22 @@ class MealCorrectionLine {
   const MealCorrectionLine(this.kind,
       {required this.name,
       this.newName,
+      this.position,
       required this.kcalBefore,
       required this.kcalAfter});
 
   final MealCorrectionLineKind kind;
 
-  /// The food's name before (its only name for added and removed).
+  /// The food's name before (its only name for added and removed). Empty
+  /// for a food saved with none, which the card calls by its [position].
   final String name;
 
   /// The new name of a [MealCorrectionLineKind.renamed] food.
   final String? newName;
+
+  /// The food's place, from 1, in the meal the note was sent with; null for
+  /// an added food, which always has a name.
+  final int? position;
 
   /// 0 for an added food's before and a removed food's after.
   final num kcalBefore;
@@ -630,11 +636,13 @@ MealCorrectionDiff mealCorrectionDiff(
       p.changed[id]!.name.trim() == sent.items[id].name.trim()
           ? MealCorrectionLine(MealCorrectionLineKind.changed,
               name: p.changed[id]!.name,
+              position: id + 1,
               kcalBefore: sent.items[id].calories,
               kcalAfter: p.changed[id]!.calories)
           : MealCorrectionLine(MealCorrectionLineKind.renamed,
               name: sent.items[id].name,
               newName: p.changed[id]!.name,
+              position: id + 1,
               kcalBefore: sent.items[id].calories,
               kcalAfter: p.changed[id]!.calories),
     for (final a in p.added)
@@ -643,6 +651,7 @@ MealCorrectionDiff mealCorrectionDiff(
     for (final id in (p.removed.toList()..sort()))
       MealCorrectionLine(MealCorrectionLineKind.removed,
           name: sent.items[id].name,
+          position: id + 1,
           kcalBefore: sent.items[id].calories,
           kcalAfter: 0),
   ];

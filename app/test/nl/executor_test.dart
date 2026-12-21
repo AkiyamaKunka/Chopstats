@@ -300,7 +300,7 @@ void main() {
       final texts = replies.map((r) => r.text).toList();
       expect(texts, contains('still here'));
       expect(texts.last,
-          '⚠️ 1 of 2 requested action(s) failed — the rest were applied.');
+          '⚠️ 1 of 2 requested actions failed — the rest were applied.');
     });
 
     test('all-failed wording never claims partial success', () async {
@@ -1186,14 +1186,14 @@ void main() {
       expect(r.needsDeleteConfirmation, isTrue);
       expect(r.pendingDeleteIds, [breakfastId]);
       expect(r.pendingDeleteLabels.single, '白粥 (2026-07-17 8:00 AM, ~150 kcal)');
-      expect(r.text, contains('Delete 1 meal(s)?'));
+      expect(r.text, contains('Delete 1 meal?'));
       expect(r.text, contains('This cannot be undone.'));
       expect(dao.meals, hasLength(3)); // NOTHING deleted yet
 
       final confirmText = await exec.confirmPendingDelete(r.pendingDeleteIds);
       expect(dao.deletedIds, [breakfastId]);
       expect(dao.meals, hasLength(2));
-      expect(confirmText, contains('Deleted 1 meal(s)'));
+      expect(confirmText, contains('Deleted 1 meal:'));
       expect(confirmText, contains('白粥'));
     });
 

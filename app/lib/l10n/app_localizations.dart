@@ -486,7 +486,7 @@ abstract class AppLocalizations {
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPaused;
 
-  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.
+  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or further out the month and day before the clock ('Dec 4 4:00 PM').
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
@@ -1422,10 +1422,10 @@ abstract class AppLocalizations {
   /// **'Logged with Chopstats'**
   String get reportFooter;
 
-  /// intl DateFormat PATTERN for dated history-day labels, not display text. en: "Tuesday, Jul 15"; zh: "7月15日 星期二".
+  /// intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: "Friday, Dec 4"; zh: "12月4日 星期五".
   ///
   /// In en, this message translates to:
-  /// **'EEEE, MMM dd'**
+  /// **'EEEE, MMM d'**
   String get historyDayPattern;
 
   /// No description provided for @garminBurnLine.
@@ -1667,12 +1667,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Fable — frontier'**
   String get planModelFable;
-
-  /// No description provided for @typicalDayOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'Typical day: ~{typical} kcal'**
-  String typicalDayOnly(String typical);
 
   /// No description provided for @garminIdleLine.
   ///
@@ -4066,10 +4060,10 @@ abstract class AppLocalizations {
   /// **'Read {size} from the clipboard'**
   String importClipboardRead(String size);
 
-  /// No description provided for @importClipboardEmpty.
+  /// Import Data dialog, under Import from clipboard, when the clipboard gave no text. It can be empty, or the phone did not allow the paste (iOS asks, and the user tapped Don't Allow Paste): the app reads nothing either way, so the line names neither as the cause and says what to do in both. Android does not ask.
   ///
   /// In en, this message translates to:
-  /// **'There is no text on the clipboard.'**
+  /// **'No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.'**
   String get importClipboardEmpty;
 
   /// No description provided for @nlSomethingWrong.
@@ -4129,7 +4123,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlDeleteAsk.
   ///
   /// In en, this message translates to:
-  /// **'🗑️ Delete {count} meal(s)?'**
+  /// **'🗑️ Delete {count, plural, =1{1 meal} other{{count} meals}}?'**
   String nlDeleteAsk(int count);
 
   /// No description provided for @nlDeleteCancelled.
@@ -4141,7 +4135,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlDeletedMeals.
   ///
   /// In en, this message translates to:
-  /// **'🗑️ Deleted {count} meal(s):'**
+  /// **'🗑️ Deleted {count, plural, =1{1 meal} other{{count} meals}}:'**
   String nlDeletedMeals(int count);
 
   /// No description provided for @nlAddedManualMeal.
@@ -4224,7 +4218,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlSomeActionsFailed.
   ///
   /// In en, this message translates to:
-  /// **'⚠️ {failed} of {total} requested action(s) failed — the rest were applied.'**
+  /// **'⚠️ {failed} of {total, plural, =1{1 requested action} other{{total} requested actions}} failed — the rest were applied.'**
   String nlSomeActionsFailed(int failed, int total);
 
   /// No description provided for @nlCannotCorrectNoMeals.
@@ -4614,7 +4608,7 @@ abstract class AppLocalizations {
   /// Meal card chip while a chain's published numbers stand on the meal (design R7b). brand is the chain's name from the app's table; count is how many items use them.
   ///
   /// In en, this message translates to:
-  /// **'{brand} numbers used for {count} item(s)'**
+  /// **'{brand} numbers used for {count, plural, =1{1 item} other{{count} items}}'**
   String assistChipApplied(String brand, int count);
 
   /// Meal card chip for a one-tap suggestion: the chain's published calories for the covered items (a number or a range like 540–620).
@@ -4659,7 +4653,7 @@ abstract class AppLocalizations {
   /// **'Not the chain\'s own website'**
   String get assistSourceNotOfficial;
 
-  /// Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is YYYY-MM-DD.
+  /// Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'via {provider} · {date}'**
@@ -4917,13 +4911,13 @@ abstract class AppLocalizations {
   /// **'Low {low} · Medium {medium} · High {high} · Not given {unknown}'**
   String diagConfidenceLine(int low, int medium, int high, int unknown);
 
-  /// Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the YYYY-MM-DD the answer was fetched.
+  /// Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the day the answer was fetched, a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'via {provider} · saved answer from {date}'**
   String assistViaSaved(String provider, String date);
 
-  /// Source card, under 'No published nutrition found', when that answer was a saved one: date is the YYYY-MM-DD it was fetched.
+  /// Source card, under 'No published nutrition found', when that answer was a saved one: date is the day it was fetched, a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'Saved answer from {date}.'**
@@ -4935,7 +4929,7 @@ abstract class AppLocalizations {
   /// **'Search again'**
   String get assistSearchAgain;
 
-  /// Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the YYYY-MM-DD it was fetched. Do not say 'Used': on Claude Plan it is only a suggestion.
+  /// Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the day it was fetched, a short localized date such as 'Oct 28'. Do not say 'Used': on Claude Plan it is only a suggestion.
   ///
   /// In en, this message translates to:
   /// **'Found a saved answer from {date}. Tap Search again for a new search.'**
@@ -5031,7 +5025,7 @@ abstract class AppLocalizations {
   /// **'Your usual numbers'**
   String get usualCardTitle;
 
-  /// Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is YYYY-MM-DD.
+  /// Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'From your {name} on {date}.'**
@@ -5079,7 +5073,7 @@ abstract class AppLocalizations {
   /// **'More'**
   String get usualMoreHeader;
 
-  /// My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 04').
+  /// My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 4').
   ///
   /// In en, this message translates to:
   /// **'{days} of the last 90 days · last logged {day}'**
@@ -6277,6 +6271,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Removed {name}, {kcal} kcal'**
   String mealNoteItemRemoved(String name, String kcal);
+
+  /// Edit meal, the changes card: what a food saved with no name is called in mealNoteItemChanged, mealNoteItemRenamed (before the arrow) and mealNoteItemRemoved. {n} is its place in the meal, from 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Food {n}'**
+  String mealNoteUnnamedFood(int n);
 
   /// Edit meal, the changes card: after six food lines, how many more foods changed (see the form).
   ///

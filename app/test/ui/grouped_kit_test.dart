@@ -626,6 +626,55 @@ void main() {
           ?.color, AppColors.light.secondaryLabel);
     });
 
+    testWidgets('valueWraps: the plain row while one line holds both, else '
+        'the value under the title, and it reads the same', (tester) async {
+      final handle = tester.ensureSemantics();
+      Future<void> pump(String title, String value, {double width = 390}) =>
+          pumpApp(
+              tester,
+              _page([
+                GroupedSection(separatorInset: 16, children: [
+                  GroupedRow(
+                      key: const Key('plain'), title: title, value: value),
+                  GroupedRow(
+                      key: const Key('wraps'),
+                      title: title,
+                      value: value,
+                      valueWraps: true),
+                ]),
+              ]),
+              size: Size(width, 844));
+      Rect of(String row, String text) => tester.getRect(find.descendant(
+          of: find.byKey(Key(row)), matching: find.text(text)));
+
+      await pump('Scan', 'Today');
+      final plain = tester.getRect(find.byKey(const Key('plain')));
+      final wraps = tester.getRect(find.byKey(const Key('wraps')));
+      expect(wraps.size, plain.size);
+      final down = wraps.top - plain.top;
+      expect(of('wraps', 'Scan').topLeft,
+          of('plain', 'Scan').topLeft + Offset(0, down));
+      expect(of('wraps', 'Today').topRight,
+          of('plain', 'Today').topRight + Offset(0, down));
+
+      // The title keeps its line; the value has the next one.
+      const title = 'Background scan', value = 'Yesterday 10:45 PM';
+      await pump(title, value, width: 320);
+      final t = of('wraps', title), v = of('wraps', value);
+      expect(t.width, greaterThan(of('plain', title).width),
+          reason: 'the plain row cuts it here');
+      expect(v.top, closeTo(t.bottom + 2, 0.01));
+      expect(v.left, t.left);
+      expect(tester.getSize(find.byKey(const Key('wraps'))).height,
+          greaterThan(wraps.height));
+      for (final row in ['plain', 'wraps']) {
+        expect(tester.getSemantics(find.byKey(Key(row))).label,
+            '$title\n$value',
+            reason: row);
+      }
+      handle.dispose();
+    });
+
     group('row heights: the margins belong to the text (UIKit cells)', () {
     tearDown(() => debugDefaultTargetPlatformOverride = null);
 

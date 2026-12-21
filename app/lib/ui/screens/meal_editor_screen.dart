@@ -1806,6 +1806,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (offer == null || widget.usual == null || _meal == null) return null;
     return UsualOfferCard(
       offer: offer,
+      now: widget.now?.call(),
       busy: _usualBusy || _assistBusy || _saving || _lookingUp || _correcting,
       editFirst: dirty,
       onUse: _useUsual,
@@ -2039,7 +2040,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         // Never "used": on Claude Plan a saved answer is a suggestion.
         final on = run.decision?.fetchedOn ??
             AssistView.of((_meal ?? meal).analysis).fetchedOn;
-        _say(l.assistFoundSaved(on), key: const Key('assistFoundSavedSnack'));
+        _say(
+            l.assistFoundSaved(AppFormats.shortDate(context, on,
+                now: widget.now?.call())),
+            key: const Key('assistFoundSavedSnack'));
       } else if (_lookupWroteLine(before, (_meal ?? meal).analysis, meal.id)
           case final line?) {
         // The card and the numbers change in place, which a screen reader
@@ -2118,6 +2122,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     return AssistSourceCard(
       key: const Key('editorAssistCard'),
       view: view,
+      now: widget.now?.call(),
       busy: _assistBusy || _saving || _correcting,
       lookingUp: _lookingUp,
       editFirst: _dirty,
@@ -4406,18 +4411,23 @@ class _NoteChangesCard extends StatelessWidget {
     final l = context.l10n;
     final theme = Theme.of(context);
     final d = step.diff;
+    // A food saved with no name is called by its place in the meal.
+    String food(MealCorrectionLine x) => switch (x.position) {
+          final n? when x.name.trim().isEmpty => l.mealNoteUnnamedFood(n),
+          _ => x.name,
+        };
     String line(MealCorrectionLine x) => switch (x.kind) {
           MealCorrectionLineKind.changed => l.mealNoteItemChanged(
-              x.name, formatKcal(x.kcalBefore), formatKcal(x.kcalAfter)),
+              food(x), formatKcal(x.kcalBefore), formatKcal(x.kcalAfter)),
           MealCorrectionLineKind.renamed => l.mealNoteItemRenamed(
-              x.name,
+              food(x),
               x.newName ?? x.name,
               formatKcal(x.kcalBefore),
               formatKcal(x.kcalAfter)),
           MealCorrectionLineKind.added =>
             l.mealNoteItemAdded(x.name, formatKcal(x.kcalAfter)),
           MealCorrectionLineKind.removed =>
-            l.mealNoteItemRemoved(x.name, formatKcal(x.kcalBefore)),
+            l.mealNoteItemRemoved(food(x), formatKcal(x.kcalBefore)),
         };
     final shown = d.lines.take(_maxFoodLines).toList();
     final more = d.lines.length - shown.length;

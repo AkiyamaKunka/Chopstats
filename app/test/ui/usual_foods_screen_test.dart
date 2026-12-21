@@ -131,7 +131,8 @@ void main() {
   List<Meal> relogs(FakeDao dao) =>
       [for (final m in dao.meals) if (m.source == MealSource.appRepeat) m];
 
-  testWidgets('a row prints whole grams bare, else to 0.1 g', (tester) async {
+  testWidgets('a row prints whole grams from 10 g up, else to 0.1 g',
+      (tester) async {
     final dao = FakeDao();
     for (final (id, date) in [(10, '2026-11-03'), (11, '2026-11-05')]) {
       dao.seed(foodMeal(
@@ -141,7 +142,7 @@ void main() {
           items: [foodItem('Greek yogurt', 150, p: 8.5, c: 12.34, f: 4.0)]));
     }
     await pump(tester, await makeUsualFoods(dao, clock: clock));
-    expect(find.text('150 kcal · P: 8.5g · C: 12.3g · F: 4g'), findsOneWidget);
+    expect(find.text('150 kcal · P: 8.5g · C: 12g · F: 4g'), findsOneWidget);
   });
 
   testWidgets('rows: the title, the numbers a log writes, how often and '
@@ -163,7 +164,7 @@ void main() {
           '${friendly(tester, '2026-11-05')}'),
       findsOneWidget,
     );
-    expect(friendly(tester, '2026-11-05'), 'Thursday, Nov 05');
+    expect(friendly(tester, '2026-11-05'), 'Thursday, Nov 5');
     expect(
       find.text('Tap a food to log it now with these numbers. No photo, no '
           'AI.'),

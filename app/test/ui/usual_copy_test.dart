@@ -334,8 +334,8 @@ void main() {
   test('the placeholders render as the screens fill them', () {
     final e = AppLocalizationsEn(), z = AppLocalizationsZh();
     expect(
-      e.assistViaSaved('Claude (server)', '2026-03-02'),
-      'via Claude (server) · saved answer from 2026-03-02',
+      e.assistViaSaved('Claude (server)', 'Mar 2'),
+      'via Claude (server) · saved answer from Mar 2',
     );
     expect(
       e.usualItemLine('Oatmeal', '300', '350'),
@@ -357,8 +357,8 @@ void main() {
     expect(e.usualHiddenRow(1), 'Hidden foods (1)');
     expect(z.usualHiddenRow(1), '已隐藏的食物（1）');
     expect(
-      e.usualRowStats(9, 'Tuesday, Nov 04'),
-      '9 of the last 90 days · last logged Tuesday, Nov 04',
+      e.usualRowStats(9, 'Tuesday, Nov 4'),
+      '9 of the last 90 days · last logged Tuesday, Nov 4',
     );
     expect(z.usualRowStats(9, '11月4日 星期二'), '最近 90 天里有 9 天 · 上次 11月4日 星期二');
   });

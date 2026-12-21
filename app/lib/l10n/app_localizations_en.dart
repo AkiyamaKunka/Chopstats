@@ -862,7 +862,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reportFooter => 'Logged with Chopstats';
 
   @override
-  String get historyDayPattern => 'EEEE, MMM dd';
+  String get historyDayPattern => 'EEEE, MMM d';
 
   @override
   String garminBurnLine(String burn, String net) {
@@ -1000,11 +1000,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planModelFable => 'Fable — frontier';
-
-  @override
-  String typicalDayOnly(String typical) {
-    return 'Typical day: ~$typical kcal';
-  }
 
   @override
   String get garminIdleLine =>
@@ -2701,7 +2696,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get importClipboardEmpty => 'There is no text on the clipboard.';
+  String get importClipboardEmpty =>
+      'No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.';
 
   @override
   String get nlSomethingWrong =>
@@ -2749,7 +2745,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlDeleteAsk(int count) {
-    return '🗑️ Delete $count meal(s)?';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count meals',
+      one: '1 meal',
+    );
+    return '🗑️ Delete $_temp0?';
   }
 
   @override
@@ -2757,7 +2759,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlDeletedMeals(int count) {
-    return '🗑️ Deleted $count meal(s):';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count meals',
+      one: '1 meal',
+    );
+    return '🗑️ Deleted $_temp0:';
   }
 
   @override
@@ -2825,7 +2833,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlSomeActionsFailed(int failed, int total) {
-    return '⚠️ $failed of $total requested action(s) failed — the rest were applied.';
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$total requested actions',
+      one: '1 requested action',
+    );
+    return '⚠️ $failed of $_temp0 failed — the rest were applied.';
   }
 
   @override
@@ -3074,7 +3088,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String assistChipApplied(String brand, int count) {
-    return '$brand numbers used for $count item(s)';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return '$brand numbers used for $_temp0';
   }
 
   @override
@@ -4297,6 +4317,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String mealNoteItemRemoved(String name, String kcal) {
     return 'Removed $name, $kcal kcal';
+  }
+
+  @override
+  String mealNoteUnnamedFood(int n) {
+    return 'Food $n';
   }
 
   @override

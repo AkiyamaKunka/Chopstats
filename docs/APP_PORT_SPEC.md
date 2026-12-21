@@ -607,6 +607,10 @@ consumers never trust shapes:
   (escaped) string when non-numeric; totals use `analysis.get(...) or "?"` for calories and
   `or 0` for macros. Negative clamps: daily running totals clamp each meal's contribution to
   `max(0, safe_number(...))` (`telegram_bot.py:2927-2932`, `2951-2952`).
+  The app's screens draw macro grams whole from 10 g up and to at most one decimal under 10 g
+  (`ui/format.dart` `formatGrams`: the meal cards, Today's macro row, a day's page, the shared
+  day image, My usual foods), since they are estimates. Only what is drawn is rounded: the
+  stored value, Edit meal's fields, the exports and the chat and report text keep the number.
 
 ---
 
@@ -773,7 +777,8 @@ clamp(safe_number, 0, ACTIVITY_KM_MAX=500) (constants `telegram_bot.py:2971-2973
     must never claim partial success
     (`test_nl_compound_all_failed_wording_never_claims_partial_success`).
   - some failed → "{k} of {N} requested action(s) failed — the rest were applied."
-    (`test_nl_compound_partial_failure_continues`).
+    (`test_nl_compound_partial_failure_continues`). The app's English writes real plurals, here
+    ("1 of 2 requested actions failed — …") and for the meals to delete and deleted (§4.5).
 - The whole executor is additionally wrapped so no exception can crash the app loop
   (`handle_text_message_safe`, `telegram_bot.py:4359-4376`,
   `test_handle_text_message_safe_contains_any_crash`).
@@ -844,7 +849,8 @@ Otherwise:
   show `📊 Typical day: ~{typical:,} kcal` plus either
   `⏳ ~{typical − total:,} kcal headroom vs typical` (when total ≤ typical) or
   `📈 ~{total − typical:,} kcal above typical`. Median, not mean — under-logged days would bias a
-  mean low (`telegram_bot.py:3877-3892`).
+  mean low (`telegram_bot.py:3877-3892`). The app says it once, in the Typical row beside the
+  ring, with neither headroom nor above-typical: Today reports intake.
 
 ### 5.2 Today's meal list — `/meals` (`format_meals_list`, `telegram_bot.py:3897-3923`)
 
@@ -860,7 +866,9 @@ the past {days} days." Per day (sorted descending): `• {friendly}: ~{kcal} kca
 through `report_number`, §5.1) where friendly is
 `Today` for today, else `strftime("%A, %b %d")` (e.g. `Tuesday, Jul 15`). Footer:
 `📊 Average: ~{int(sum/len)} kcal / day` — averaged over **days that have data**, not the whole
-window.
+window. The app writes a one-digit day without the zero (`Friday, Dec 4`; zh `12月4日 星期五`), the
+month-day form of its other screens (`ui/app_formats.dart` `shortDate`). Stored days, and the days
+in chat replies, exports and Diagnostics, stay `YYYY-MM-DD`.
 The app also lists tomorrow, first, when it has meals (a meal dated ahead by a capture time from
 another zone, an import or the edge of midnight would otherwise show on no tab), with its bar on
 the chart. Tomorrow is not averaged: the headline and the chart's dashed line keep this window.

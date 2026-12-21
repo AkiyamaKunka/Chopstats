@@ -116,11 +116,38 @@ void main() {
         '❌ Invalid meal index (3). You have 1 recent meal.');
     expect(en.nlInvalidMealIndex('9', 4),
         '❌ Invalid meal index (9). You have 4 recent meals.');
+    // These four printed 'meal(s)', 'action(s)' and 'item(s)'.
+    expect(en.nlDeleteAsk(1), '🗑️ Delete 1 meal?');
+    expect(en.nlDeleteAsk(2), '🗑️ Delete 2 meals?');
+    expect(en.nlDeletedMeals(1), '🗑️ Deleted 1 meal:');
+    expect(en.nlDeletedMeals(2), '🗑️ Deleted 2 meals:');
+    expect(en.nlSomeActionsFailed(1, 2),
+        '⚠️ 1 of 2 requested actions failed — the rest were applied.');
+    expect(en.assistChipApplied('Chipotle', 1),
+        'Chipotle numbers used for 1 item');
+    expect(en.assistChipApplied('Chipotle', 5),
+        'Chipotle numbers used for 5 items');
     // Chinese has no plural forms: unchanged.
     expect(zh.covDone('记录', 1), '记录完成（1 张照片）。');
     expect(zh.covLoggedAsMeals(1), '已记录 1 餐');
     expect(zh.covLeftoverCount(1), '1 张剩菜照片（已从原餐扣除）');
     expect(zh.nlInvalidMealIndex('3', 1), '❌ 餐次编号无效（3）。你最近有 1 顿餐。');
+    expect(zh.nlDeleteAsk(1), '🗑️ 删除 1 顿餐？');
+    expect(zh.nlDeletedMeals(1), '🗑️ 已删除 1 顿餐：');
+    expect(zh.nlSomeActionsFailed(1, 2), '⚠️ 请求的 2 项操作中有 1 项失败——其余已生效。');
+    expect(zh.assistChipApplied('Chipotle', 5),
+        '已采用 Chipotle 公布的数值（5 项）');
+  });
+
+  // A count is a plural in the ARB ('{count, plural, …}'), never '(s)'.
+  test('no English string prints "(s)"', () {
+    final arb = (jsonDecode(File('lib/l10n/app_en.arb').readAsStringSync())
+            as Map)
+        .cast<String, Object?>();
+    for (final MapEntry(:key, :value) in arb.entries) {
+      if (key.startsWith('@') || value is! String) continue;
+      expect(value, isNot(contains('(s)')), reason: key);
+    }
   });
 
   // Review r171: the footer shown while iCloud Backup copies nothing said

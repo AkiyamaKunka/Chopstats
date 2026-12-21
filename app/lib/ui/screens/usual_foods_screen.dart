@@ -21,7 +21,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/contracts.dart';
 import '../../services/usual/usual_foods.dart';
-import '../format.dart' show formatKcal, formatOneDecimal;
+import '../format.dart' show formatGrams, formatKcal;
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
@@ -438,15 +438,15 @@ class _UsualRow extends StatelessWidget {
     // Each macro as the chat and the meal cards print it (nlMacroAmount):
     // 'P: 10g', '蛋 10g' (no ASCII colon after a Chinese label).
     final numbers = '${l.kcalAmount(formatKcal(n.kcal))} · '
-        '${l.nlMacroAmount(l.macroProteinShort, formatOneDecimal(n.p))} · '
-        '${l.nlMacroAmount(l.macroCarbsShort, formatOneDecimal(n.c))} · '
-        '${l.nlMacroAmount(l.macroFatShort, formatOneDecimal(n.f))}';
+        '${l.nlMacroAmount(l.macroProteinShort, formatGrams(n.p))} · '
+        '${l.nlMacroAmount(l.macroCarbsShort, formatGrams(n.c))} · '
+        '${l.nlMacroAmount(l.macroFatShort, formatGrams(n.f))}';
     // The one-letter labels are for the eye: a screen reader hears each
     // macro's full name ('Protein 10 g'), as Today's macro trio reads.
     // Read aloud, 'P: 10g' named nothing, and in Chinese 蛋 alone is 'egg'
     // and 碳 'carbon' (C31).
     final spoken = '${l.kcalAmount(formatKcal(n.kcal))} · '
-        '${usualMacrosSpoken(l, n)}';
+        '${usualMacrosSpoken(l, n, grams: formatGrams)}';
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [

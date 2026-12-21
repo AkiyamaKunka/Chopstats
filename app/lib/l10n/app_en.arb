@@ -232,7 +232,7 @@
   "providerQuotaPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "providerQuotaPausedUntil": "Analyses are paused until {time} — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedUntil": {
-    "description": "Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.",
+    "description": "Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or further out the month and day before the clock ('Dec 4 4:00 PM').",
     "placeholders": {
       "time": {
         "type": "String"
@@ -656,9 +656,9 @@
   },
   "reportNoMeals": "No meals logged.",
   "reportFooter": "Logged with Chopstats",
-  "historyDayPattern": "EEEE, MMM dd",
+  "historyDayPattern": "EEEE, MMM d",
   "@historyDayPattern": {
-    "description": "intl DateFormat PATTERN for dated history-day labels, not display text. en: \"Tuesday, Jul 15\"; zh: \"7月15日 星期二\"."
+    "description": "intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: \"Friday, Dec 4\"; zh: \"12月4日 星期五\"."
   },
   "garminBurnLine": "Active burn: ~{burn} kcal (Garmin) · net ~{net} kcal",
   "@garminBurnLine": {
@@ -745,14 +745,6 @@
   "planEffortLowShort": "Low",
   "planEffortHighShort": "High",
   "planModelFable": "Fable — frontier",
-  "typicalDayOnly": "Typical day: ~{typical} kcal",
-  "@typicalDayOnly": {
-    "placeholders": {
-      "typical": {
-        "type": "String"
-      }
-    }
-  },
   "garminIdleLine": "Garmin connected · no activity recorded yet today",
   "coachTitle": "Today: {kcal} kcal",
   "@coachTitle": {
@@ -2262,7 +2254,10 @@
       }
     }
   },
-  "importClipboardEmpty": "There is no text on the clipboard.",
+  "importClipboardEmpty": "No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.",
+  "@importClipboardEmpty": {
+    "description": "Import Data dialog, under Import from clipboard, when the clipboard gave no text. It can be empty, or the phone did not allow the paste (iOS asks, and the user tapped Don't Allow Paste): the app reads nothing either way, so the line names neither as the cause and says what to do in both. Android does not ask."
+  },
   "nlSomethingWrong": "❌ Something went wrong handling that message. Please try again.",
   "nlMissingServer": "❌ No server is configured — set your server address and upload key in Settings first.",
   "nlMissingKey": "❌ No {provider} API key yet — add one in Settings to use text logging.",
@@ -2311,7 +2306,7 @@
       }
     }
   },
-  "nlDeleteAsk": "🗑️ Delete {count} meal(s)?",
+  "nlDeleteAsk": "🗑️ Delete {count, plural, =1{1 meal} other{{count} meals}}?",
   "@nlDeleteAsk": {
     "placeholders": {
       "count": {
@@ -2320,7 +2315,7 @@
     }
   },
   "nlDeleteCancelled": "👍 Cancelled — nothing was deleted.",
-  "nlDeletedMeals": "🗑️ Deleted {count} meal(s):",
+  "nlDeletedMeals": "🗑️ Deleted {count, plural, =1{1 meal} other{{count} meals}}:",
   "@nlDeletedMeals": {
     "placeholders": {
       "count": {
@@ -2437,7 +2432,7 @@
       }
     }
   },
-  "nlSomeActionsFailed": "⚠️ {failed} of {total} requested action(s) failed — the rest were applied.",
+  "nlSomeActionsFailed": "⚠️ {failed} of {total, plural, =1{1 requested action} other{{total} requested actions}} failed — the rest were applied.",
   "@nlSomeActionsFailed": {
     "placeholders": {
       "failed": {
@@ -2738,7 +2733,7 @@
   "@restaurantConsentNotNow": {
     "description": "Consent button: nothing is turned on."
   },
-  "assistChipApplied": "{brand} numbers used for {count} item(s)",
+  "assistChipApplied": "{brand} numbers used for {count, plural, =1{1 item} other{{count} items}}",
   "@assistChipApplied": {
     "description": "Meal card chip while a chain's published numbers stand on the meal (design R7b). brand is the chain's name from the app's table; count is how many items use them.",
     "placeholders": {
@@ -2798,7 +2793,7 @@
   },
   "assistVia": "via {provider} · {date}",
   "@assistVia": {
-    "description": "Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is YYYY-MM-DD.",
+    "description": "Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is a short localized date such as 'Oct 28'.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -3026,7 +3021,7 @@
   },
   "assistViaSaved": "via {provider} · saved answer from {date}",
   "@assistViaSaved": {
-    "description": "Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the YYYY-MM-DD the answer was fetched.",
+    "description": "Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the day the answer was fetched, a short localized date such as 'Oct 28'.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -3038,7 +3033,7 @@
   },
   "assistContextSaved": "Saved answer from {date}.",
   "@assistContextSaved": {
-    "description": "Source card, under 'No published nutrition found', when that answer was a saved one: date is the YYYY-MM-DD it was fetched.",
+    "description": "Source card, under 'No published nutrition found', when that answer was a saved one: date is the day it was fetched, a short localized date such as 'Oct 28'.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -3051,7 +3046,7 @@
   },
   "assistFoundSaved": "Found a saved answer from {date}. Tap Search again for a new search.",
   "@assistFoundSaved": {
-    "description": "Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the YYYY-MM-DD it was fetched. Do not say 'Used': on Claude Plan it is only a suggestion.",
+    "description": "Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the day it was fetched, a short localized date such as 'Oct 28'. Do not say 'Used': on Claude Plan it is only a suggestion.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -3146,7 +3141,7 @@
   },
   "usualCardFrom": "From your {name} on {date}.",
   "@usualCardFrom": {
-    "description": "Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is YYYY-MM-DD.",
+    "description": "Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is a short localized date such as 'Oct 28'.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -3194,7 +3189,7 @@
   },
   "usualRowStats": "{days} of the last 90 days · last logged {day}",
   "@usualRowStats": {
-    "description": "My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 04').",
+    "description": "My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 4').",
     "placeholders": {
       "days": {
         "type": "int"
@@ -4342,6 +4337,15 @@
       },
       "kcal": {
         "type": "String"
+      }
+    }
+  },
+  "mealNoteUnnamedFood": "Food {n}",
+  "@mealNoteUnnamedFood": {
+    "description": "Edit meal, the changes card: what a food saved with no name is called in mealNoteItemChanged, mealNoteItemRenamed (before the arrow) and mealNoteItemRemoved. {n} is its place in the meal, from 1.",
+    "placeholders": {
+      "n": {
+        "type": "int"
       }
     }
   },

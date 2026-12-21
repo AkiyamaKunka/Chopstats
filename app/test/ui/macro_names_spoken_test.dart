@@ -89,7 +89,7 @@ void main() {
         expect(
             spoken,
             stringContainsInOrder(
-                ['$protein 25 g', '$carbs 40.5 g', '$fat 12 g']));
+                ['$protein 25 g', '$carbs 41 g', '$fat 12 g']));
         expect(spoken, isNot(contains('$shortP${sep}25g')));
         handle.dispose();
       });
@@ -116,7 +116,7 @@ void main() {
         expect(
             spoken,
             stringContainsInOrder(
-                ['$protein 8.5 g', '$carbs 12.3 g', '$fat 4 g']));
+                ['$protein 8.5 g', '$carbs 12 g', '$fat 4 g']));
         expect(spoken, isNot(contains('$shortP${sep}8.5g')));
         handle.dispose();
       });

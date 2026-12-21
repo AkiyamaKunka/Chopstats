@@ -939,11 +939,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get planModelFable => 'Fable — 旗舰';
 
   @override
-  String typicalDayOnly(String typical) {
-    return '日常：~$typical 千卡';
-  }
-
-  @override
   String get garminIdleLine => 'Garmin 已连接 · 今天还没有活动数据';
 
   @override
@@ -2447,7 +2442,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get importClipboardEmpty => '剪贴板里没有文本。';
+  String get importClipboardEmpty => '没有从剪贴板读到文本。请先复制导出内容，再试一次。如果手机询问，请允许粘贴。';
 
   @override
   String get nlSomethingWrong => '❌ 处理这条消息时出了点问题，请重试。';
@@ -2968,12 +2963,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String assistViaSaved(String provider, String date) {
-    return '通过 $provider · $date 保存的结果';
+    return '通过 $provider · $date保存的结果';
   }
 
   @override
   String assistContextSaved(String date) {
-    return '$date 保存的结果。';
+    return '$date保存的结果。';
   }
 
   @override
@@ -2981,7 +2976,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String assistFoundSaved(String date) {
-    return '找到了 $date 保存的结果。要重新查找，请点按「重新查找」。';
+    return '找到了 $date保存的结果。要重新查找，请点按「重新查找」。';
   }
 
   @override
@@ -3041,7 +3036,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String usualCardFrom(String name, String date) {
-    return '来自你 $date 记录的「$name」。';
+    return '来自你 $date记录的「$name」。';
   }
 
   @override
@@ -3813,6 +3808,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String mealNoteItemRemoved(String name, String kcal) {
     return '去掉$name，$kcal 千卡';
+  }
+
+  @override
+  String mealNoteUnnamedFood(int n) {
+    return '第 $n 项食物';
   }
 
   @override
