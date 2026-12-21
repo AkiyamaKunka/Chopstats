@@ -421,6 +421,165 @@ void main() {
     expect(await dao.nearCopyOriginalOf('copy'), isNull);
   });
 
+  // One plate shot twice, on two phones that share a photo library: this
+  // phone logged the first shot and set the second aside as its near-copy,
+  // and the other phone logged the second. Its file (an export, an iCloud
+  // restore or a Combine) must not add the plate again.
+  group('an import and the other shot of a plate logged here', () {
+    late int meal;
+
+    /// The other phone's file: the meals it logged, one per photo.
+    String fileOf(List<String> hashes) => jsonEncode({
+          'format': kExportFormat,
+          'version': 1,
+          'tables': {
+            'meals': [
+              for (final hash in hashes)
+                {
+                  'chat_id': localChatId,
+                  'date': '2026-11-30',
+                  'time': '11:59 AM',
+                  'timestamp': '2026-11-30T11:59:30.000',
+                  'source': MealSource.appWatch,
+                  'image_hash': hash,
+                  'file_id': 'their-$hash',
+                  'analysis': '{"is_food":true,"total_calories":580}',
+                  'corrected': 0,
+                },
+            ],
+            'photo_ingestions': [
+              for (final hash in hashes)
+                {
+                  'chat_id': localChatId,
+                  'image_hash': hash,
+                  'first_seen_at': '2026-11-30T11:59:20.000',
+                  'last_seen_at': '2026-11-30T11:59:30.000',
+                  'source': MealSource.appWatch,
+                  'status': 'saved',
+                },
+            ],
+          },
+        });
+
+    Future<List<Object?>> photosOfMeals() async => [
+          for (final r in await db.query('meals', orderBy: 'id'))
+            r['image_hash'],
+        ];
+
+    Future<void> setAside(String hash, {required String as}) async {
+      final stamp = await reserve(hash);
+      final d = await dao.claimNearCopy(NearCopyClaim(
+          imageHash: hash,
+          assetId: 'asset-$hash',
+          takenAt: taken.add(const Duration(seconds: 9)),
+          ownerStamp: stamp,
+          looksNear: {as: true}));
+      expect(d.action, NearCopyAction.copy);
+    }
+
+    setUp(() async {
+      meal = await logged('orig', taken);
+      await setAside('copy', as: 'orig');
+    });
+
+    test('its meal is left out, and counted with the rows already here',
+        () async {
+      for (var time = 1; time <= 2; time++) {
+        final s = await dao.importJson(fileOf(['copy', 'elsewhere']));
+        expect(await photosOfMeals(), ['orig', 'elsewhere']);
+        expect(s.added['meals'], time == 1 ? 1 : 0);
+        expect(s.skipped['meals'], time == 1 ? 1 : 2);
+        // Not a meal the user deleted, which has a line of its own.
+        expect(s.mealsSkippedDeleted, 0);
+      }
+      // Still the near-copy it was: Edit meal lists it.
+      expect((await dao.photoStatus('copy'))?.status, IngestionStatus.skipped);
+      expect([for (final p in await dao.nearCopiesOfMeal(meal)) p.imageHash],
+          ['copy']);
+      expect((await dao.photoStatus('elsewhere'))?.status,
+          IngestionStatus.saved);
+    });
+
+    test('its picture has no meal to go on', () async {
+      await dao.importJson(fileOf(['copy']));
+      final s = await dao.importJson(jsonEncode({
+        'format': kExportFormat,
+        'version': 2,
+        'tables': {
+          'meal_thumbs': [
+            {
+              'chat_id': localChatId,
+              'image_hash': 'copy',
+              'jpeg_b64': base64Encode([0xFF, 0xD8, 0xFF, 0xE0, 1, 2]),
+            },
+          ],
+        },
+      }));
+      expect(s.thumbsAdded, 0);
+      expect(await db.query('meal_thumbs'), isEmpty);
+    });
+
+    test('with the meal here deleted, the plate is not logged here: the '
+        'file\'s meal comes in', () async {
+      await dao.deleteMeal(meal);
+      final s = await dao.importJson(fileOf(['copy']));
+      expect(s.added['meals'], 1);
+      expect(await photosOfMeals(), ['copy']);
+      expect((await dao.photoStatus('copy'))?.status, IngestionStatus.saved);
+      // The deleted photo itself stays deleted, with the other shot in.
+      final again = await dao.importJson(fileOf(['orig']));
+      expect(again.mealsSkippedDeleted, 1);
+      expect(await photosOfMeals(), ['copy']);
+    });
+
+    test('of a photo that is no meal here (found not food), the file\'s '
+        'meal comes in', () async {
+      final stamp = await reserve('notfood');
+      await claimUnlike('notfood', taken.add(const Duration(hours: 1)), stamp);
+      await dao.markPhotoHash('notfood', IngestionStatus.skipped,
+          ownerStamp: stamp);
+      final s2 = await reserve('notfood2');
+      expect(
+          (await dao.claimNearCopy(NearCopyClaim(
+                  imageHash: 'notfood2',
+                  assetId: 'asset-notfood2',
+                  takenAt: taken.add(const Duration(hours: 1, seconds: 5)),
+                  ownerStamp: s2,
+                  looksNear: const {'notfood': true})))
+              .action,
+          NearCopyAction.copy);
+      final s = await dao.importJson(fileOf(['notfood2']));
+      expect(s.added['meals'], 1);
+      expect(await photosOfMeals(), ['orig', 'notfood2']);
+    });
+
+    test('one logged here as a separate meal is a meal like any other',
+        () async {
+      final r = await dao.reservePhotoHash('copy',
+          source: MealSource.appPhoto, reclaimDeliberate: true);
+      final own = await dao.saveMeal(
+          Meal(
+              id: 0,
+              date: '2026-11-30',
+              time: '11:58 AM',
+              timestamp: now.toIso8601String(),
+              source: MealSource.appPhoto,
+              imageHash: 'copy',
+              fileId: 'asset-copy',
+              analysis: const {'is_food': true}),
+          markStatus: IngestionStatus.saved,
+          ownerStamp: r.stamp);
+      final here = await dao.importJson(fileOf(['copy']));
+      expect(here.skipped['meals'], 1);
+      expect(await photosOfMeals(), ['orig', 'copy']);
+      // Deleted here, it is refused as deleted, and said so.
+      await dao.deleteMeal(own);
+      final gone = await dao.importJson(fileOf(['copy']));
+      expect(gone.mealsSkippedDeleted, 1);
+      expect(await photosOfMeals(), ['orig']);
+    });
+  });
+
   test('a near-copy follows its original\'s meal: deleted and logged again, '
       'the meal has a new id, and Edit meal lists the copy under it', () async {
     // Review, 2026-11-30: the meal id was kept at the decision, so Edit

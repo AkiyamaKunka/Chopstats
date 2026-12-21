@@ -332,7 +332,9 @@ abstract class MealsDao {
   /// `{chat_id, image_hash, jpeg_b64}` rows) is imported too, each picture
   /// onto the local meal of the same photo, never replacing one; and a
   /// photo meal deleted on this phone (its ledger row says deleted, no meal
-  /// is left) is not brought back.
+  /// is left) is not brought back. Nor is one whose photo this phone set
+  /// aside as a near-copy of a photo that has a meal here: the other phone
+  /// logged another shot of a plate already logged.
   Future<ImportSummary> importJson(String json);
 
   // ------------------------------------------------- iCloud Backup (1.7.0)
@@ -438,6 +440,10 @@ class ImportSummary {
       this.mealsSkippedDeleted = 0,
       this.noMatchingMeals = false});
   final Map<String, int> added;
+
+  /// The rows not added, for whatever reason: already here, left out (a
+  /// meal deleted here, or another shot of a plate logged here), or not a
+  /// row this schema can store.
   final Map<String, int> skipped;
   final String? exportedAt;
 
@@ -447,7 +453,7 @@ class ImportSummary {
   final int thumbsSkipped;
 
   /// Photo meals in the file that were deleted on this phone and so not
-  /// brought back.
+  /// brought back; counted in [skipped] too.
   final int mealsSkippedDeleted;
 
   /// A file that held pictures only, none of which belongs to a meal on

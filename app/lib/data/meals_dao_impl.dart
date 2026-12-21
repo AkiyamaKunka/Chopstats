@@ -972,14 +972,18 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   }
 
   @override
-  Future<String?> nearCopyOriginalOf(String imageHash) async {
-    final hash = normalizeImageHash(imageHash);
+  Future<String?> nearCopyOriginalOf(String imageHash) =>
+      _originalOf(_db, localChatId, normalizeImageHash(imageHash));
+
+  /// The photo that [hash] is a live near-copy of ([_liveCopy]), or null.
+  static Future<String?> _originalOf(
+      DatabaseExecutor db, Object? chatId, String hash) async {
     if (hash.isEmpty) return null;
-    final rows = await _db.rawQuery(
+    final rows = await db.rawQuery(
         'SELECT p.copy_of FROM near_copy_photos p JOIN photo_ingestions i '
         'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
         'WHERE p.chat_id = ? AND p.image_hash = ? AND $_liveCopy LIMIT 1',
-        [localChatId, hash, IngestionStatus.skipped.name]);
+        [chatId, hash, IngestionStatus.skipped.name]);
     return rows.isEmpty ? null : rows.first['copy_of'] as String?;
   }
 
@@ -1289,6 +1293,14 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
               mealsSkippedDeleted++;
               continue;
             }
+            // Two phones that share a photo library can each log a
+            // different shot of one plate and set the other aside as its
+            // near-copy. The file's meal is then a plate logged here, and
+            // would count it twice.
+            if (table == 'meals' && await _plateLoggedHere(txn, row)) {
+              s++;
+              continue;
+            }
             // OR IGNORE swallows EVERY constraint violation (NOT NULL
             // included) and returns 0 instead of throwing — counting
             // unconditionally would report rows that never landed, and
@@ -1434,6 +1446,24 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         limit: 1);
     return ledger.isNotEmpty &&
         ledger.first['status'] == IngestionStatus.deleted.name;
+  }
+
+  /// Whether [row] is a photo meal of a plate logged here from another
+  /// shot: this phone holds its photo as a live near-copy of a photo that
+  /// has a meal. The near-copies this phone recorded are all it goes by; no
+  /// picture is compared. A photo it copies that has no meal (deleted, not
+  /// food, leftovers) refuses nothing: the plate is not logged here.
+  Future<bool> _plateLoggedHere(
+      DatabaseExecutor txn, Map<String, Object?> row) async {
+    final original = await _originalOf(txn, row['chat_id'],
+        normalizeImageHash(row['image_hash'] as String?));
+    if (original == null) return false;
+    final meal = await txn.query('meals',
+        columns: const ['id'],
+        where: 'chat_id = ? AND image_hash = ?',
+        whereArgs: [row['chat_id'], original],
+        limit: 1);
+    return meal.isNotEmpty;
   }
 
   /// One `meal_thumbs` row of a file: `{chat_id, image_hash, jpeg_b64}`.
