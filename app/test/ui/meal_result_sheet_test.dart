@@ -558,10 +558,14 @@ void main() {
   });
 
   testWidgets('a photo too old for its own day: the sheet says when it was '
-      'taken', (tester) async {
+      'taken, in view without a scroll, however many foods it lists',
+      (tester) async {
     final bytes = Uint8List.fromList(List.filled(16, 3));
     final taken = DateTime.now().subtract(const Duration(days: 60));
-    final w = _World();
+    final w = _World(
+        meal: _meal(foods: [
+      for (var i = 0; i < 8; i++) foodItem('Food number $i (~100 g)', 100)
+    ]));
     await pumpApp(tester, const Scaffold(body: Text('home')));
     unawaited(_nav(tester).push(MaterialPageRoute<void>(
         builder: (_) => AddPhotoScreen(
@@ -580,6 +584,10 @@ void main() {
         findsOneWidget);
     expect(find.textContaining(', ${taken.year}'), findsOneWidget,
         reason: 'the day it was taken, with its year');
+    final note = tester.getRect(find.byKey(const Key('mealResultNote')));
+    final numbers = tester.getRect(find.byKey(const Key('mealResultCard')));
+    expect(note.top, greaterThan(numbers.bottom));
+    expect(note.bottom, lessThan(tester.getRect(_edit).top));
   });
 
   group('the meal deleted elsewhere', () {

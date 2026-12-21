@@ -58,7 +58,8 @@ class MealResultSlotArgs {
 ///
 /// [photo] is the picked photo; without it the picture is the meal's own.
 /// [title] is 'Meal logged' unless given. [note] is one more line about the
-/// meal, under its foods.
+/// meal, under its numbers: with a few foods, the end of the list is out of
+/// view when the sheet opens.
 Future<void> showMealResultSheet(
   BuildContext context, {
   required UiServices services,
@@ -278,6 +279,22 @@ class _MealResultSheetState extends State<MealResultSheet> {
           key: const Key('mealResultCard'),
           child: _MealNumbers(meal.analysis, onReview: _edit),
         ),
+        if (note != null)
+          Padding(
+            // Where a section's footer stands under its cells.
+            padding: const EdgeInsets.fromLTRB(
+                kGroupInset + AppSpace.footerSide,
+                AppSpace.cellsToFooter,
+                kGroupInset + AppSpace.footerSide,
+                0),
+            child: unitText(
+              l,
+              note,
+              key: const Key('mealResultNote'),
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: colors.secondaryLabel),
+            ),
+          ),
         if (foods.isNotEmpty)
           GroupedSection(
             header: l.editorItemsHeader,
@@ -289,18 +306,6 @@ class _MealResultSheetState extends State<MealResultSheet> {
           ),
         if (slot != null)
           KeyedSubtree(key: const Key('mealResultAccuracySlot'), child: slot),
-        if (note != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                AppSpace.footerSide, AppSpace.s16, AppSpace.footerSide, 0),
-            child: unitText(
-              l,
-              note,
-              key: const Key('mealResultNote'),
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: colors.secondaryLabel),
-            ),
-          ),
       ],
     );
   }
