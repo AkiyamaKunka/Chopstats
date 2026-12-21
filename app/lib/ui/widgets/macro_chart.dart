@@ -324,11 +324,14 @@ class CalorieTrendChart extends StatelessWidget {
     this.height = 132,
     this.onDayTap,
     this.average,
+    this.startLabel,
+    this.endLabel,
   });
 
   /// date (YYYY-MM-DD) → kcal. Rendered in ascending date order, one
   /// equal slot per entry — a caller that wants calendar gaps visible
-  /// passes them as 0 (an empty slot, no bar, no label).
+  /// passes them as 0 (an empty slot, no bar, no label). A bar that stands
+  /// for a week or a month goes by its first day.
   final Map<String, num> dayTotals;
 
   /// The PLOT's height, where the bars are. The value labels get a band
@@ -341,6 +344,11 @@ class CalorieTrendChart extends StatelessWidget {
   /// caller that pads gap days with 0 passes its own mean so the line
   /// still matches the days-with-data average it prints.
   final num? average;
+
+  /// What the date axis says at the left (when there is more than one bar)
+  /// and at the right. Null: the first and the last bar's day.
+  final String? startLabel;
+  final String? endLabel;
 
   /// Chart labels follow Dynamic Type up to 2x; past that they would eat
   /// the plot (design spec: text never shrinks except in the ring and
@@ -373,11 +381,13 @@ class CalorieTrendChart extends StatelessWidget {
     // The date axis: where the span starts, and where it ends — 'Today'
     // when it ends today. History ends at tomorrow only when tomorrow has
     // meals; that end is labelled by its date.
-    final endLabel = dates.last == isoDate(DateTime.now())
-        ? l.tabToday
-        : AppFormats.shortDate(context, dates.last);
-    final startLabel =
-        dates.length > 1 ? AppFormats.shortDate(context, dates.first) : null;
+    final end = endLabel ??
+        (dates.last == isoDate(DateTime.now())
+            ? l.tabToday
+            : AppFormats.shortDate(context, dates.last));
+    final start = dates.length > 1
+        ? startLabel ?? AppFormats.shortDate(context, dates.first)
+        : null;
     final totalHeight = trendChartHeight(height,
         labelHeight: labelHeight, axisLabelHeight: labelHeight);
     return LayoutBuilder(
@@ -415,8 +425,8 @@ class CalorieTrendChart extends StatelessWidget {
                 labelStyle: labelStyle,
                 labelBacking: colors.cell,
                 labelHeight: labelHeight,
-                startLabel: startLabel,
-                endLabel: endLabel,
+                startLabel: start,
+                endLabel: end,
                 textDirection: textDirection,
                 textScaler: textScaler,
               ),

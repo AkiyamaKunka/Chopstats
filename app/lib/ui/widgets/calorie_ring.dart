@@ -311,36 +311,9 @@ class ArithmeticRow extends StatelessWidget {
   double oneLineWidth(BuildContext context) =>
       _dotSize +
       AppSpace.s8 +
-      _textWidth(context, label, _labelStyle(context)) +
+      textWidth(context, label, _labelStyle(context)) +
       AppSpace.s8 +
-      _textWidth(context, value, _valueStyle(context));
-
-  /// [text]'s width on one line, styled as a [Text] with [style] resolves
-  /// it in [context].
-  static double _textWidth(
-      BuildContext context, String text, TextStyle? style) {
-    var resolved = DefaultTextStyle.of(context).style.merge(style);
-    if (MediaQuery.boldTextOf(context)) {
-      resolved = resolved.merge(const TextStyle(fontWeight: FontWeight.bold));
-    }
-    resolved = resolved.merge(TextStyle(
-      height: MediaQuery.maybeLineHeightScaleFactorOverrideOf(context),
-      letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(context),
-      wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
-    ));
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: resolved),
-      textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-      locale: Localizations.maybeLocaleOf(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    try {
-      return painter.maxIntrinsicWidth;
-    } finally {
-      painter.dispose();
-    }
-  }
+      textWidth(context, value, _valueStyle(context));
 
   @override
   Widget build(BuildContext context) {
