@@ -9,6 +9,7 @@
 /// nothing meanwhile.
 library;
 
+import 'dart:async' show TimeoutException;
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -35,6 +36,9 @@ class GarminDaily {
 
 typedef GarminDailyFetch = Future<GarminDaily?> Function(String date);
 
+/// How long a reply is waited for.
+const Duration _replyLimit = Duration(seconds: 8);
+
 /// The last request, kept so that the calls after it get its reply instead
 /// of sending the same one again.
 class _LastRequest {
@@ -45,9 +49,11 @@ class _LastRequest {
   final DateTime sentAt;
   final Future<http.Response> reply;
 
-  /// How long after [sentAt] the reply is still used: a minute while it is
-  /// out and when it failed, 10 once the server answered.
-  Duration holds = const Duration(minutes: 1);
+  /// How long after [sentAt] the next calls take this reply: 10 minutes once
+  /// the server answered, a minute when the request failed, and while it is
+  /// out only as long as it is waited for. A server that needs longer than
+  /// that finishes all the same, and has its answer ready for a later call.
+  Duration holds = _replyLimit;
 
   bool holdsAt(DateTime now) {
     final age = now.difference(sentAt);
@@ -92,13 +98,14 @@ GarminDailyFetch makeGarminDailyFetch(AppSettings settings,
       last = null; // nothing may be asked, so nothing is kept
       return null;
     }
+    _LastRequest? request;
     try {
       final url = Uri.parse('$base/api/garmin_daily');
       // The key as the client above lets it go to that host: none when it
       // was saved for another.
       final what = (url, settings.serverKeyFor(url.host), date);
       final at = now();
-      var request = last;
+      request = last;
       if (request == null || request.what != what || !request.holdsAt(at)) {
         request = last = _LastRequest(
             what,
@@ -110,14 +117,21 @@ GarminDailyFetch makeGarminDailyFetch(AppSettings settings,
                       'X-API-Key': key,
                     },
                     body: jsonEncode({'date': date}))
-                .timeout(const Duration(seconds: 8)));
+                .timeout(_replyLimit));
       }
       final resp = await request.reply;
-      if (_serverAnswer(resp.statusCode, resp.body) != null) {
-        request.holds = const Duration(minutes: 10);
-      }
+      final answered = _serverAnswer(resp.statusCode, resp.body) != null;
+      request.holds = Duration(minutes: answered ? 10 : 1);
       return parseGarminDailyBody(resp.statusCode, resp.body);
+    } on TimeoutException {
+      return null; // not held: the next call asks again
     } catch (_) {
+      // Held for a minute, but not one that failed later than a reply is
+      // waited for: the app was away then and its connection was cut, which
+      // says nothing of the server.
+      if (request != null && request.holdsAt(now())) {
+        request.holds = const Duration(minutes: 1);
+      }
       return null; // cosmetic feature: any failure means "no line today"
     }
   };

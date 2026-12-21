@@ -435,27 +435,53 @@ void main() {
         expect(requests, hasLength(2));
       });
 
-      // The phone stopped the app with the request still out: its
-      // connection is gone by the time the user is back.
-      test('one still out from an earlier visit is not waited for', () async {
-        final cutOff = Completer<http.Response>();
-        reply = () => cutOff.future;
-        final before = kcal();
-        await pumpEventQueue();
-        at = at.add(const Duration(hours: 1));
-        reply = () => burned(512);
-        final back = kcal();
-        await pumpEventQueue();
-        cutOff.completeError(http.ClientException('Connection closed'));
-        expect(await back, 512);
-        expect(await before, isNull);
-        expect(requests, hasLength(2));
+      // A first answer can take longer than the 8 seconds it is waited for:
+      // the server signs in to Garmin for it. It finishes all the same, and
+      // has the answer ready from then on.
+      testWidgets('a server too slow for the first request is asked again at '
+          'the next reload', (tester) async {
+        reply = () => Completer<http.Response>().future;
+        final slow = kcal();
+        // A timer counts whole milliseconds and can fire one early.
+        at = at.add(const Duration(milliseconds: 7999));
+        await tester.pump(const Duration(seconds: 8));
+        expect(await slow, isNull);
 
-        // Its late failure does not take the answer's place.
-        at = at.add(const Duration(minutes: 9));
+        at = at.add(const Duration(seconds: 1));
+        reply = () => burned(512);
         expect(await kcal(), 512);
         expect(requests, hasLength(2));
       });
+
+      // The phone stopped the app a moment after Today had asked, and the
+      // connection is gone by the time the user is back. The app hears of
+      // that before Today reloads, or after.
+      for (final reloadFirst in [true, false]) {
+        test('one cut off when the app was left is sent again on return '
+            '(${reloadFirst ? 'still out' : 'failed'} by then)', () async {
+          final cutOff = Completer<http.Response>();
+          void cut() => cutOff
+              .completeError(http.ClientException('Connection closed'));
+          reply = () => cutOff.future;
+          final before = kcal();
+          await pumpEventQueue();
+          at = at.add(const Duration(seconds: 30));
+          if (!reloadFirst) cut();
+          await pumpEventQueue();
+          reply = () => burned(512);
+          final back = kcal();
+          await pumpEventQueue();
+          if (reloadFirst) cut();
+          expect(await back, 512);
+          expect(await before, isNull);
+          expect(requests, hasLength(2));
+
+          // Its failure does not take the answer's place.
+          at = at.add(const Duration(minutes: 9));
+          expect(await kcal(), 512);
+          expect(requests, hasLength(2));
+        });
+      }
 
       test('another day is asked for at once', () async {
         expect(await kcal(), 512);
