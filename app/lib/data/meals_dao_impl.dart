@@ -972,18 +972,14 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   }
 
   @override
-  Future<String?> nearCopyOriginalOf(String imageHash) =>
-      _originalOf(_db, localChatId, normalizeImageHash(imageHash));
-
-  /// The photo that [hash] is a live near-copy of ([_liveCopy]), or null.
-  static Future<String?> _originalOf(
-      DatabaseExecutor db, Object? chatId, String hash) async {
+  Future<String?> nearCopyOriginalOf(String imageHash) async {
+    final hash = normalizeImageHash(imageHash);
     if (hash.isEmpty) return null;
-    final rows = await db.rawQuery(
+    final rows = await _db.rawQuery(
         'SELECT p.copy_of FROM near_copy_photos p JOIN photo_ingestions i '
         'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
         'WHERE p.chat_id = ? AND p.image_hash = ? AND $_liveCopy LIMIT 1',
-        [chatId, hash, IngestionStatus.skipped.name]);
+        [localChatId, hash, IngestionStatus.skipped.name]);
     return rows.isEmpty ? null : rows.first['copy_of'] as String?;
   }
 
@@ -1297,7 +1293,11 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         // A day has one weigh-in and one set of measurements, and the
         // first row takes it: one that writes the day in full, as the app
         // does, goes before one that does not.
-        for (final row in rows.followedBy(padded)) {
+        rows.addAll(padded);
+        final loggedHere = table == 'meals'
+            ? await _loggedFromAnotherShot(txn, rows)
+            : const <Map<String, Object?>>{};
+        for (final row in rows) {
           try {
             if (await _importRowExists(txn, table, row, photoless)) {
               s++;
@@ -1312,11 +1312,9 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
               mealsSkippedDeleted++;
               continue;
             }
-            // Two phones that share a photo library can each log a
-            // different shot of one plate and set the other aside as its
-            // near-copy. The file's meal is then a plate logged here, and
-            // would count it twice.
-            if (table == 'meals' && await _plateLoggedHere(txn, row)) {
+            // A plate logged here from another shot of it, which this
+            // meal would count twice.
+            if (loggedHere.contains(row)) {
               s++;
               continue;
             }
@@ -1498,22 +1496,60 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         ledger.first['status'] == IngestionStatus.deleted.name;
   }
 
-  /// Whether [row] is a photo meal of a plate logged here from another
-  /// shot: this phone holds its photo as a live near-copy of a photo that
-  /// has a meal. The near-copies this phone recorded are all it goes by; no
-  /// picture is compared. A photo it copies that has no meal (deleted, not
-  /// food, leftovers) refuses nothing: the plate is not logged here.
-  Future<bool> _plateLoggedHere(
-      DatabaseExecutor txn, Map<String, Object?> row) async {
-    final original = await _originalOf(txn, row['chat_id'],
-        normalizeImageHash(row['image_hash'] as String?));
-    if (original == null) return false;
-    final meal = await txn.query('meals',
-        columns: const ['id'],
-        where: 'chat_id = ? AND image_hash = ?',
-        whereArgs: [row['chat_id'], original],
-        limit: 1);
-    return meal.isNotEmpty;
+  /// The meals among [rows], a file's, of a plate logged here from another
+  /// shot of it: this phone set their photo aside as a near-copy
+  /// ([_liveCopy]) of one that has a meal here. Two phones that share a
+  /// photo library can each log one shot of a plate and set the other
+  /// aside, and both meals would count the plate twice.
+  ///
+  /// One of the file's meals of a plate is the meal here. Another is a meal
+  /// of its own when the user logged it there (any source but the scan's,
+  /// [MealSource.appWatch]), as a second helping is with Log as a separate
+  /// meal: it is not among these, and comes in.
+  ///
+  /// What is logged here is read before a row is added, so the file's order
+  /// decides nothing, and a photo without a meal here (deleted, not food,
+  /// leftovers) keeps no meal out. No picture is compared: this phone's
+  /// recorded near-copies are all it goes by.
+  static Future<Set<Map<String, Object?>>> _loggedFromAnotherShot(
+      DatabaseExecutor txn, List<Map<String, Object?>> rows) async {
+    final originalOf = {
+      for (final r in await txn.rawQuery(
+          'SELECT p.image_hash, p.copy_of FROM near_copy_photos p '
+          'JOIN photo_ingestions i '
+          'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+          'WHERE p.chat_id = ? AND $_liveCopy AND EXISTS '
+          '(SELECT 1 FROM meals m '
+          'WHERE m.chat_id = p.chat_id AND m.image_hash = p.copy_of)',
+          [localChatId, IngestionStatus.skipped.name]))
+        r['image_hash'] as String: r['copy_of'] as String,
+    };
+    final out = Set<Map<String, Object?>>.identity();
+    if (originalOf.isEmpty) return out;
+    final originals = originalOf.values.toSet();
+    // The plates (by the photo logged here) that one of the file's meals
+    // is: the same photo's, or one the scan logged there.
+    final plates = <String>{};
+    final chosen = <(String, Map<String, Object?>)>[];
+    for (final row in rows) {
+      final photo = row['image_hash'];
+      if (photo is! String || row['chat_id'] != localChatId) continue;
+      final hash = normalizeImageHash(photo);
+      final original = originalOf[hash];
+      if (original == null) {
+        if (originals.contains(hash)) plates.add(hash);
+      } else if (row['source'] == MealSource.appWatch) {
+        plates.add(original);
+        out.add(row);
+      } else {
+        chosen.add((original, row));
+      }
+    }
+    // Of a plate the user alone logged there, the first is the meal here.
+    for (final (original, row) in chosen) {
+      if (plates.add(original)) out.add(row);
+    }
+    return out;
   }
 
   /// One `meal_thumbs` row of a file: `{chat_id, image_hash, jpeg_b64}`.

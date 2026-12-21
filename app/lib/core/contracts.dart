@@ -335,7 +335,9 @@ abstract class MealsDao {
   /// photo meal deleted on this phone (its ledger row says deleted, no meal
   /// is left) is not brought back. Nor is one whose photo this phone set
   /// aside as a near-copy of a photo that has a meal here: the other phone
-  /// logged another shot of a plate already logged.
+  /// logged another shot of a plate already logged. One the user logged
+  /// there beside another meal of the plate (Log as a separate meal, a
+  /// second helping) comes in.
   Future<ImportSummary> importJson(String json);
 
   // ------------------------------------------------- iCloud Backup (1.7.0)
