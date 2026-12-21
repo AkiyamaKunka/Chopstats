@@ -125,6 +125,7 @@ import '../l10n.dart';
 import '../large_text.dart';
 import '../meal_thumbs.dart' show MealThumbResolver;
 import '../unit_text.dart';
+import '../unit_text_controller.dart';
 import '../meal_edit_logic.dart';
 import '../meal_in_use.dart';
 import '../meal_link_logic.dart';
@@ -4018,7 +4019,7 @@ class _NumberFieldState extends State<_NumberField> {
 /// row made again (a newer meal, a note's answer, Undo) starts over.
 class _ItemFields {
   _ItemFields(this.item, {LinkFlags? flags})
-      : name = TextEditingController(text: item.name),
+      : name = UnitTextController(text: item.name),
         cal = TextEditingController(text: item.calories),
         pro = TextEditingController(text: item.protein),
         carb = TextEditingController(text: item.carbs),
