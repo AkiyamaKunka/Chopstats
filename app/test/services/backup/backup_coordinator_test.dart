@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../support/fake_cloud_transport.dart';
+import '../../support/meal_writes.dart';
 import '../../ui/fakes.dart' show FakeAnalyzer;
 
 const _other = 'fedcba9876543210fedcba9876543210';

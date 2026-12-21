@@ -14,6 +14,8 @@ import 'package:calorie_tracker/data/meals_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../support/meal_writes.dart';
+
 /// The smallest byte run the importer accepts as a JPEG.
 Uint8List _jpeg(int tag, {int size = 64}) =>
     Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, ...List.filled(size - 6, tag), 0xFF, 0xD9]);

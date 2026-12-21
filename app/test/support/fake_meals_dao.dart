@@ -23,6 +23,8 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/near_copy.dart';
 import 'package:calorie_tracker/data/meals_logic.dart';
 
+export 'meal_writes.dart';
+
 class BaseFakeDao implements MealsDao, NearCopyStore {
   final List<Meal> meals = [];
   final Map<String, IngestionStatus> ledger = {};
@@ -130,23 +132,6 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     return (id: id, inserted: true);
   }
 
-  @override
-  Future<void> updateMealAnalysis(
-      int mealId, Map<String, dynamic> analysis) async {
-    if (throwOnUpdate) throw StateError('boom');
-    updates.add((mealId, analysis));
-    _patch(mealId, analysis: analysis);
-  }
-
-  @override
-  Future<void> updateMealFields(int mealId,
-      {Map<String, dynamic>? analysis, String? date, String? time}) async {
-    if (throwOnUpdate) throw StateError('boom');
-    fieldUpdates.add((mealId, analysis, date, time));
-    if (analysis != null) updates.add((mealId, analysis));
-    _patch(mealId, analysis: analysis, date: date, time: time);
-  }
-
   void _patch(int mealId,
       {Map<String, dynamic>? analysis,
       String? date,
@@ -251,7 +236,7 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
       String? time}) async {
     if (throwOnUpdate) throw StateError('boom');
     if (!await _unchanged(mealId, expectedRaw)) return false;
-    // Recorded like updateMealFields: the editor suites read fieldUpdates.
+    // The editor suites read fieldUpdates.
     fieldUpdates.add((mealId, analysis, date, time));
     if (analysis != null) updates.add((mealId, analysis));
     _patch(mealId, analysis: analysis, date: date, time: time);
@@ -342,7 +327,9 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     if (expectedRaw != null && !await _unchanged(mealId, expectedRaw)) {
       return false;
     }
-    await updateMealAnalysis(mealId, analysis);
+    if (throwOnUpdate) throw StateError('boom');
+    updates.add((mealId, analysis));
+    _patch(mealId, analysis: analysis);
     if (imageHash.isNotEmpty) {
       ledger[imageHash] = IngestionStatus.skipped;
       stamps.remove(imageHash);

@@ -26,6 +26,7 @@ import 'package:calorie_tracker/ui/similar_photos.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../support/meal_writes.dart';
 import '../support/near_copy_corpus.dart';
 
 /// The library's thumbnails, by asset id (the corpus's photos), as each
