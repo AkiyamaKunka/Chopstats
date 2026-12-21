@@ -142,7 +142,9 @@ List<Map> normalizeActions(dynamic result) {
 /// default (kg) is nutrition.py's and the shared vectors'.
 double? parseWeightKg(dynamic input, {bool bareInPounds = false}) {
   final typed = _typedWeights(input, bareInPounds);
-  return typed != null && typed.kg.length == 1 ? typed.kg.single : null;
+  if (typed == null) return null;
+  final weights = {...typed.kilos, ...typed.pounds.map(_round1)};
+  return weights.length == 1 ? weights.single : null;
 }
 
 /// What is stored for [kg], the weight [parseWeightKg] or the model read in
@@ -151,11 +153,18 @@ double? parseWeightKg(dynamic input, {bool bareInPounds = false}) {
 /// 164.9); otherwise [kg] itself. The model may round a pound weight's kg
 /// either way, so the pounds meant are the nearest within 0.1 kg. App only:
 /// nutrition.py stores the rounded kg.
+///
+/// A [kg] typed in kilograms is stored as typed: pounds beside it are a
+/// loose conversion of it ("72.5 kg (160 lb)") or another weight ("goal is
+/// 160 lb"). Only where Body shows pounds ([bareInPounds]) are pounds that
+/// round to it stored, as the same weight ("180 lbs (81.6 kg)").
 double storedWeightKg(dynamic input, double kg, {bool bareInPounds = false}) {
+  final typed = _typedWeights(input, bareInPounds);
+  final typedInKg = typed?.kilos.contains(kg) ?? false;
   var stored = kg;
   var off = 0.1;
-  for (final lb
-      in _typedWeights(input, bareInPounds)?.pounds ?? const <double>[]) {
+  for (final lb in typed?.pounds ?? const <double>[]) {
+    if (typedInKg && !(bareInPounds && _round1(lb) == kg)) continue;
     final d = (lb - kg).abs();
     if (d > off) continue;
     off = d;
@@ -165,10 +174,11 @@ double storedWeightKg(dynamic input, double kg, {bool bareInPounds = false}) {
   return stored.clamp(minWeightKg, maxWeightKg).toDouble();
 }
 
-/// The weights typed in [input]: every one as [parseWeightKg] reads it
-/// ([kg], rounded), and those typed in pounds as exact kg ([pounds]). Null
-/// when a number there is the model's to read.
-({Set<double> kg, List<double> pounds})? _typedWeights(
+/// The weights typed in [input] that are in range as [parseWeightKg] reads
+/// them: those in kilograms, rounded as it reads them ([kilos]), and those
+/// in pounds as exact kg ([pounds]). Null when a number there is the
+/// model's to read.
+({Set<double> kilos, List<double> pounds})? _typedWeights(
     dynamic input, bool bareInPounds) {
   if (input is! String) return null;
   // Chinese-IME normalization: fullwidth digits (７２．５) become ASCII
@@ -180,15 +190,18 @@ double storedWeightKg(dynamic input, double kg, {bool bareInPounds = false}) {
       (m) => m.group(0)! == '．'
           ? '.'
           : String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0xff10 + 0x30));
-  final weights = <double>{};
+  final kilos = <double>{};
   final pounds = <double>[];
   // Takes [value] when it is in range as read.
   bool take(double value, {required bool inPounds}) {
     final exact = inPounds ? value * _lbToKg : value;
     final kg = _round1(exact);
     if (kg < minWeightKg || kg > maxWeightKg) return false;
-    weights.add(kg);
-    if (inPounds) pounds.add(exact);
+    if (inPounds) {
+      pounds.add(exact);
+    } else {
+      kilos.add(kg);
+    }
     return true;
   }
 
@@ -216,7 +229,7 @@ double storedWeightKg(dynamic input, double kg, {bool bareInPounds = false}) {
     if (value == null) return null;
     take(value, inPounds: bareInPounds);
   }
-  return (kg: weights, pounds: pounds);
+  return (kilos: kilos, pounds: pounds);
 }
 
 /// Single-meal result card, meal-local portion of format_food_result

@@ -734,8 +734,10 @@ description."
    read as pounds and the bounds are checked after converting ("weighed 165" is 74.8 kg, not
    165 kg; hunt r4input2-1); the server is metric-only and keeps kg. Also app only: a weight typed
    in pounds is stored as its exact kg, as the Body form stores one (`storedWeightKg`), so that the
-   Body tab shows the pounds typed (rounded to 74.8 kg, 165 lb would read 164.9 lb). The bounds and
-   the reply still go by one decimal, and the server stores the rounded kg.
+   Body tab shows the pounds typed (rounded to 74.8 kg, 165 lb would read 164.9 lb). One typed in
+   kilograms is stored as typed, whatever pounds are beside it ("72.5 kg (160 lb)"); only where Body
+   shows pounds are pounds that round to it stored. The bounds still go by one decimal, the reply
+   names the stored weight to one decimal, and the server stores the rounded kg.
 2. Fallback to the model's `weight_kg` field via `safe_number`, same 30–300 bound, rounded to 1
    decimal (`test_nl_log_weight_numeric_field_fallback_saves`,
    `test_nl_log_weight_hostile_field_saves_nothing`).

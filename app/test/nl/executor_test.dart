@@ -15,7 +15,7 @@ import 'package:calorie_tracker/services/photo/glasses.dart'
     show isMetaGlassesAnalysis, metaGlassesDevice;
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/units.dart'
-    show fmtBodyValue, lbToKg, weightForDisplay;
+    show fmtBodyValue, kgToLb, lbToKg, weightForDisplay;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
@@ -1383,7 +1383,11 @@ void main() {
 
     test('the pounds typed are the pounds the Body tab shows', () async {
       final wrong = <String>[];
-      for (var tenths = 700; tenths <= 6600; tenths += 7) {
+      // Every whole pound from 70 to 660, and one in seven of the tenths.
+      for (final tenths in {
+        for (var lb = 70; lb <= 660; lb++) lb * 10,
+        for (var t = 700; t <= 6600; t += 7) t,
+      }) {
         final lb = fmtBodyValue(tenths / 10);
         dao.savedWeights.clear();
         analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
@@ -1416,18 +1420,64 @@ void main() {
       expect(dao.savedWeights.single.$2, 72.2);
     });
 
-    test('one weight typed in both units is stored as its pounds', () async {
-      for (final text in const [
-        'I weigh 180 lbs (81.6 kg)',
-        'I weigh 81.6 kg, 180 lbs',
+    test('one weight typed in both units is stored in the one the Body tab '
+        'shows', () async {
+      for (final (units, stored) in [
+        ('metric', 81.6),
+        ('imperial', lbToKg(180)),
       ]) {
+        await settings.setUnits(units);
+        for (final text in const [
+          'I weigh 180 lbs (81.6 kg)',
+          'I weigh 81.6 kg, 180 lbs',
+        ]) {
+          dao.savedWeights.clear();
+          analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+          final replies = await exec.handleText(text);
+          expect(dao.savedWeights.single.$2, stored, reason: '$units: $text');
+          expect(replies.single.text, contains('Logged 81.6 kg for'),
+              reason: '$units: $text');
+        }
+      }
+    });
+
+    // The pounds beside it are a loose conversion of it, or another weight.
+    // Stored in its place, they made Body show 72.6 kg after a reply of
+    // 72.5 kg.
+    test('a weight typed in kilograms is stored as typed, whatever pounds '
+        'are beside it', () async {
+      for (final (text, kg) in const [
+        ('I weigh 72.5 kg (160 lb)', 72.5),
+        ('160 lb, so 72.5 kg this morning', 72.5),
+        ('I weigh 74.9 kg, 165 lb', 74.9),
+        ('goal is 160 lb, I weigh 72.5 kg now', 72.5),
+        ('weighed 72.5 today, my goal is 160 lb', 72.5), // bare: kilograms
+      ]) {
+        expect(parseWeightKg(text), isNull, reason: text);
         dao.savedWeights.clear();
-        analyzer.next = {'intent': 'log_weight', 'weight_kg': null};
+        analyzer.next = {'intent': 'log_weight', 'weight_kg': kg};
         final replies = await exec.handleText(text);
-        expect(dao.savedWeights.single.$2, lbToKg(180), reason: text);
-        expect(replies.single.text, contains('Logged 81.6 kg for'),
+        expect(dao.savedWeights.single.$2, kg, reason: text);
+        expect(replies.single.text, contains('Logged $kg kg for'),
             reason: text);
       }
+    });
+
+    test('the Body tab shows the kilograms the reply names, for every weight '
+        'typed beside its whole pounds', () async {
+      final wrong = <String>[];
+      for (var tenths = 450; tenths <= 1500; tenths++) {
+        final kg = fmtBodyValue(tenths / 10);
+        final text = 'I weigh $kg kg (${kgToLb(tenths / 10).round()} lb)';
+        dao.savedWeights.clear();
+        analyzer.next = {'intent': 'log_weight', 'weight_kg': tenths / 10};
+        final reply = (await exec.handleText(text)).single.text;
+        final shown = fmtBodyValue(dao.savedWeights.single.$2);
+        if (shown != kg || !reply.contains('Logged $kg kg for')) {
+          wrong.add('$text: $reply; Body $shown');
+        }
+      }
+      expect(wrong, isEmpty);
     });
 
     test('hostile weight_kg fields save nothing', () async {
@@ -1576,17 +1626,13 @@ void main() {
       const text = 'down from 200 lbs to 180 lbs!';
       expect(parseWeightKg(text), isNull);
       // 180 lb is 81.6466 kg: the model's own rounding can end on either
-      // side of it.
-      for (final (said, shown) in const [
-        (81.6, '81.6'),
-        (81.65, '81.7'),
-        (81.6466, '81.6'),
-      ]) {
+      // side of it. The reply names the weight stored, as Body shows it.
+      for (final said in const [81.6, 81.65, 81.6466]) {
         dao.savedWeights.clear();
         analyzer.next = {'intent': 'log_weight', 'weight_kg': said};
         final replies = await exec.handleText(text);
         expect(dao.savedWeights.single.$2, lbToKg(180), reason: '$said');
-        expect(replies.single.text, contains('Logged $shown kg for'),
+        expect(replies.single.text, contains('Logged 81.6 kg for'),
             reason: '$said');
       }
       // A weight that was not typed is the model's own number.
@@ -1672,6 +1718,22 @@ void main() {
       expect(replies.single.text,
           contains("couldn't read a valid body weight"));
       expect(dao.savedWeights, isEmpty);
+    });
+
+    test('a weight typed in kilograms is stored as typed, not as pounds that '
+        'do not round to it', () async {
+      for (final (text, kg) in const [
+        ('I weigh 72.5 kg (160 lb)', 72.5),
+        ('my weight goal is 160, I weigh 72.5 kg now', 72.5),
+        ('weighed 165 this morning, 74.9 kg', 74.9),
+      ]) {
+        dao.savedWeights.clear();
+        analyzer.next = {'intent': 'log_weight', 'weight_kg': kg};
+        final replies = await exec.handleText(text);
+        expect(dao.savedWeights.single.$2, kg, reason: text);
+        expect(replies.single.text, contains('Logged $kg kg for'),
+            reason: text);
+      }
     });
 
     test('of two different weights in pounds, the model says which', () async {

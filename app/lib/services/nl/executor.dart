@@ -733,7 +733,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// the day of [sentAt], when the request was sent. A bare number is read
   /// in the unit the Body tab shows (ui/units.dart useImperial: pounds only
   /// in the English UI). Pounds are stored exactly ([storedWeightKg]); the
-  /// reply stays in kg, to one decimal.
+  /// reply is the weight stored, in kg to one decimal, as Body shows it.
   Future<NlReply> _logWeight(String text, Map action, DateTime sentAt) async {
     final bareInPounds =
         settings.units == 'imperial' && !_l.localeName.startsWith('zh');
@@ -743,11 +743,11 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       if (field >= minWeightKg && field <= maxWeightKg) kg = _round1(field);
     }
     if (kg == null) return NlReply(_l.nlWeightUnreadable);
+    final stored = storedWeightKg(text, kg, bareInPounds: bareInPounds);
     final date = isoDate(sentAt);
     // Upsert-by-day (spec §2.1 body_weight: re-log overwrites).
-    await dao.saveBodyWeight(
-        date, storedWeightKg(text, kg, bareInPounds: bareInPounds));
-    return NlReply(_l.nlWeightLogged(_g(kg), date), applied: true);
+    await dao.saveBodyWeight(date, stored);
+    return NlReply(_l.nlWeightLogged(_g(_round1(stored)), date), applied: true);
   }
 
   /// _nl_log_activity (spec §4.8, telegram_bot.py:4131-4158), for the day
