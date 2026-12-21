@@ -276,10 +276,11 @@ a separate meal for the photo.
 
 A second helping logged on the other phone comes in. The file then has more
 than one meal of the plate: one of them is the meal here, and another is a
-meal of its own when the user logged it there, picked by hand or with Log
-as a separate meal (any `source` but the scan's, `app_watch`). A second one
-that the other phone's own scan logged (the rule off there, or a version
-before it) is the plate again and is left out.
+meal of its own when the user logged it there: picked by hand, with Log as
+a separate meal, or with Photo Coverage's Log all (any `source` but the
+scan's, `app_watch`). A second one that the other phone's own scan logged
+(the rule off there, or a version before it) is the plate again and is left
+out.
 
 The import goes by the meals that were here before it. When the photo a
 shot copies had none (its meal was deleted here, or it was not food), the

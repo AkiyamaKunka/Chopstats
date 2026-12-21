@@ -591,12 +591,19 @@ void main() {
       });
     }
 
-    test('the only shot of the plate the user picked there is the plate',
-        () async {
-      final s = await dao.importJson(fileOf(['copy'], picked: {'copy'}));
-      expect(await plates(), {'orig': 600});
-      expect(s.skipped['meals'], 1);
-    });
+    // The second file has its row twice, as two exports joined by hand do.
+    for (final shots in const [
+      ['copy'],
+      ['copy', 'copy'],
+    ]) {
+      test('the only shot of the plate the user picked there is the plate '
+          '(${shots.length} in the file)', () async {
+        final s = await dao.importJson(fileOf(shots, picked: {'copy'}));
+        expect(await plates(), {'orig': 600});
+        expect(s.added['meals'], 0);
+        expect(s.skipped['meals'], shots.length);
+      });
+    }
 
     test('of two picked there, neither the shot logged here, one is the '
         'plate', () async {

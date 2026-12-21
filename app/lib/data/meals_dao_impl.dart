@@ -1530,7 +1530,7 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
     // The plates (by the photo logged here) that one of the file's meals
     // is: the same photo's, or one the scan logged there.
     final plates = <String>{};
-    final chosen = <(String, Map<String, Object?>)>[];
+    final chosen = <(String, String, Map<String, Object?>)>[];
     for (final row in rows) {
       final photo = row['image_hash'];
       if (photo is! String || row['chat_id'] != localChatId) continue;
@@ -1542,12 +1542,15 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         plates.add(original);
         out.add(row);
       } else {
-        chosen.add((original, row));
+        chosen.add((original, hash, row));
       }
     }
-    // Of a plate the user alone logged there, the first is the meal here.
-    for (final (original, row) in chosen) {
-      if (plates.add(original)) out.add(row);
+    // Of a plate the user alone logged there, the first shot is the meal
+    // here.
+    final first = <String, String>{};
+    for (final (original, hash, row) in chosen) {
+      if (plates.contains(original)) continue;
+      if ((first[original] ??= hash) == hash) out.add(row);
     }
     return out;
   }
