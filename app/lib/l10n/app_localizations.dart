@@ -3240,6 +3240,12 @@ abstract class AppLocalizations {
   /// **'Item'**
   String get editorItemLabel;
 
+  /// Edit meal, an open item row: the label of the field above its protein, carbs and fat, which shows how much of the food the numbers are for, as its name says it (140, with the unit beside it), and scales them when another amount is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'Portion'**
+  String get editorPortionLabel;
+
   /// Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.
   ///
   /// In en, this message translates to:
@@ -3341,6 +3347,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Item {n} fat'**
   String editorItemFieldFat(int n);
+
+  /// Edit meal: the Portion field of item {n} (its position on screen, from 1), as the errors Save shows name it (editorErrNotNumber and the others), and what a screen reader calls it while the item has no name.
+  ///
+  /// In en, this message translates to:
+  /// **'Item {n} portion'**
+  String editorItemFieldPortion(int n);
 
   /// No description provided for @editorItemKcalLabel.
   ///
@@ -6351,6 +6363,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}'**
   String editorItemFieldNamed(String label, String field, String item);
+
+  /// Edit meal, an item row's Portion field: what a screen reader calls it (never drawn). It starts with the field's visible label (editorPortionLabel), because Voice Control users say what they see, then says for which item, by its name as the form shows it, as editorItemFieldNamed does. With no name yet, editorItemFieldPortion.
+  ///
+  /// In en, this message translates to:
+  /// **'Portion for {item}'**
+  String editorPortionNamed(String item);
 
   /// editorItemFieldNamed for a row with no name yet. {n} is the row's position on screen, from 1.
   ///

@@ -1560,6 +1560,10 @@
   },
   "editorAdd": "Add",
   "editorItemLabel": "Item",
+  "editorPortionLabel": "Portion",
+  "@editorPortionLabel": {
+    "description": "Edit meal, an open item row: the label of the field above its protein, carbs and fat, which shows how much of the food the numbers are for, as its name says it (140, with the unit beside it), and scales them when another amount is typed."
+  },
   "editorItemShowMacros": "Show protein, carbs and fat for {item}",
   "@editorItemShowMacros": {
     "description": "Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.",
@@ -1676,6 +1680,15 @@
   },
   "editorItemFieldFat": "Item {n} fat",
   "@editorItemFieldFat": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "editorItemFieldPortion": "Item {n} portion",
+  "@editorItemFieldPortion": {
+    "description": "Edit meal: the Portion field of item {n} (its position on screen, from 1), as the errors Save shows name it (editorErrNotNumber and the others), and what a screen reader calls it while the item has no name.",
     "placeholders": {
       "n": {
         "type": "int"
@@ -4404,6 +4417,15 @@
       "field": {
         "type": "String"
       },
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "editorPortionNamed": "Portion for {item}",
+  "@editorPortionNamed": {
+    "description": "Edit meal, an item row's Portion field: what a screen reader calls it (never drawn). It starts with the field's visible label (editorPortionLabel), because Voice Control users say what they see, then says for which item, by its name as the form shows it, as editorItemFieldNamed does. With no name yet, editorItemFieldPortion.",
+    "placeholders": {
       "item": {
         "type": "String"
       }

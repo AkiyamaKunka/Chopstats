@@ -1860,6 +1860,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorItemLabel => '食物';
 
   @override
+  String get editorPortionLabel => '份量';
+
+  @override
   String editorItemShowMacros(String item) {
     return '显示「$item」的蛋白质、碳水和脂肪';
   }
@@ -1936,6 +1939,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String editorItemFieldFat(int n) {
     return '第 $n 项食物的脂肪';
+  }
+
+  @override
+  String editorItemFieldPortion(int n) {
+    return '第 $n 项食物的份量';
   }
 
   @override
@@ -3856,6 +3864,11 @@ class AppLocalizationsZh extends AppLocalizations {
       'other': '脂肪',
     });
     return '$label，「$item」的$_temp0';
+  }
+
+  @override
+  String editorPortionNamed(String item) {
+    return '份量，「$item」';
   }
 
   @override
