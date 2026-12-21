@@ -80,7 +80,7 @@ const List<String> _rowNumberKeys = [
 /// A row's four numbers as the meal editor reads them, missing or
 /// unreadable as 0 (the editor's Save writes 0 for a blank field).
 List<double> _rowStamp(Map<String, dynamic> row) =>
-    [for (final k in _rowNumberKeys) _rowNumber(row[k]) ?? 0];
+    [for (final k in _rowNumberKeys) rowNumber(row[k]) ?? 0];
 
 /// Whether [analysis] still holds the numbers the application that wrote
 /// [leftover] stored: its total (`applied_total`), and, for a block that
@@ -105,7 +105,7 @@ bool _asApplied(Map<String, dynamic> analysis, Map leftover) {
     return true;
   }
   bool same(Object? a, Object? b) =>
-      ((_rowNumber(a) ?? 0) - (_rowNumber(b) ?? 0)).abs() <= 1e-6;
+      ((rowNumber(a) ?? 0) - (rowNumber(b) ?? 0)).abs() <= 1e-6;
   final now = safeFoodItems(analysis);
   if (now.length != rows.length) return false;
   for (var i = 0; i < rows.length; i++) {
@@ -164,7 +164,7 @@ const String kLeftoverItemMacrosScaled = 'item_macros_scaled';
 
 /// A row number as the meal editor reads it: a finite number, or a
 /// numeric string (model output is stored raw); null otherwise.
-double? _rowNumber(dynamic v) {
+double? rowNumber(dynamic v) {
   var n = safeNumberOr(v, null);
   if (n == null && v is String) n = safeNumberOr(num.tryParse(v.trim()), null);
   return n?.toDouble();
@@ -322,7 +322,7 @@ LeftoverResult? applyLeftover(
     // output is stored raw, and a row quoting "500" was written back as
     // 0 kcal (h1212 r2leftovers-6). This write only; how a string TOTAL
     // reads is the open P1, safeNumber's pinned '500' -> 0 unchanged.
-    final cal = _rowNumber(it['estimated_calories']) ?? 0;
+    final cal = rowNumber(it['estimated_calories']) ?? 0;
     final left = _leftFractionFor(name, modelItems, fallback);
     final eaten = cal * (1 - left);
     baseSum += cal;
@@ -340,7 +340,7 @@ LeftoverResult? applyLeftover(
     // number changes) put the uneaten part's macros back on the meal.
     // Only a macro the row has is scaled; a row never gains one.
     for (final k in _itemMacroKeys) {
-      final v = _rowNumber(it[k]);
+      final v = rowNumber(it[k]);
       if (v == null) {
         macroOnEveryRow[k] = false;
         continue;
