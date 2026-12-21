@@ -381,10 +381,10 @@ class HistoryScreenState extends State<HistoryScreen> {
     // import of 1.9.0 or before stored any date text, and DateTime.parse
     // threw here, in build, on a hand-edited '2026-11-1' at either end —
     // the whole tab was an error with no Retry — and rolled '2026-11-00'
-    // over to Oct 31.
-    // Any other date keeps a row of its own, labelled as stored (as every
-    // day had before gap rows): its calories are in the average, and the
-    // row opens its meals to be re-dated. The chart is calendar days only.
+    // over to Oct 31. Any other date keeps a row of its own, labelled as
+    // stored (as every day had before gap rows): its calories are in the
+    // average, and the row opens its meals to be re-dated. The chart is
+    // calendar days only.
     bool onCalendar(String date) {
       final d = DateTime.tryParse(date);
       return d != null && isoDate(d) == date;

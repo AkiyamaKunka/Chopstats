@@ -271,13 +271,13 @@ library can each log a different shot of one plate and set the other shot
 aside. The other phone's file (an export, an iCloud restore, or Combine the
 Two Copies) then holds a meal whose photo is a near-copy here. While the
 photo it copies has a meal on this phone, the import leaves the file's meal
-out and counts it with the rows already here; it is still offered as Log as
-a separate meal. When that meal was deleted here, or the photo was not
-food, the plate is not logged here and the file's meal comes in. Only the
-`near_copy_photos` rows decide it, and no picture is compared, so the other
-phone's shot still comes in as a second meal when this phone has not set it
-aside: the photo is not in its library, no scan has checked it yet, or it
-was taken more than 45 days ago and its row is gone.
+out and counts it with the rows already here; Edit meal still offers Log as
+a separate meal for the photo. When that meal was deleted here, or the
+photo was not food, the plate is not logged here and the file's meal comes
+in. Only the `near_copy_photos` rows decide it, and no picture is compared,
+so the other phone's shot still comes in as a second meal when this phone
+has not set it aside: the photo is not in its library, no scan has checked
+it yet, or it was taken more than 45 days ago and its row is gone.
 
 **Its limits.**
 
