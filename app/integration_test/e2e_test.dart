@@ -183,7 +183,7 @@ void main() {
               matching: find.byType(Text)))
           .map((t) => t.data ?? '')
           .join(' ');
-      expect(RegExp(r'~[\d.]+ kcal').hasMatch(numbers), isTrue,
+      expect(RegExp(r'~[\d,.]+ kcal').hasMatch(numbers), isTrue,
           reason: 'the result sheet should show a kcal estimate');
       await tester.pump(const Duration(milliseconds: 500)); // sheet settle
       await tester.tap(find.byKey(const Key('mealResultDone')));
