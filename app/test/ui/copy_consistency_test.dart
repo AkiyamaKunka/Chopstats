@@ -4,6 +4,8 @@
 ///   across the last 7 days, so "meal 2" can rewrite yesterday's lunch;
 /// - the API Key page's footer does not say every photo is billed right
 ///   under the free-tier rows;
+/// - no footer says that a key is only on this phone: an iPhone's own
+///   backups hold it too;
 /// - the Today empty state names Watch Camera Roll exactly as Settings
 ///   does, and offers the no-AI path too;
 /// - plain emphasis instead of ALL CAPS in the strings that shouted;
@@ -52,7 +54,7 @@ void main() {
     expect(en.apiProviderFooter, isNot(contains('every photo')));
     expect(en.apiProviderFooter, isNot(contains('billed')));
     expect(en.apiProviderFooter, contains('free tier'));
-    expect(en.apiProviderFooter, contains('stays on this phone'));
+    expect(en.apiProviderFooter, contains('stored on this phone'));
     expect(zh.apiProviderFooter, isNot(contains('每张照片都是')));
     expect(zh.apiProviderFooter, isNot(contains('按张计费')));
     expect(zh.apiProviderFooter, contains('免费额度'));
@@ -73,7 +75,7 @@ void main() {
       expect(text, isNot(contains('按张计费')), reason: text);
     }
     expect(en.connectionTypeFooter,
-        startsWith('An API key stays on this phone. Some providers have a '
+        startsWith('An API key is stored on this phone. Some providers have a '
             'free tier; others charge your account for each request.'));
     expect(zh.connectionTypeFooter,
         startsWith('API Key 保存在这台手机上。有的服务商提供免费额度，有的按次向你的账户计费。'));
@@ -87,6 +89,36 @@ void main() {
         'Your own server is currently active. Pick a provider above to '
         'switch to an API key.');
     expect(zh.apiInactiveFooter, '当前使用的是你自己的服务器。在上方选择一家服务商即可切换为 API Key。');
+  });
+
+  // The keys are in the Keychain class that an iPhone's own backups carry
+  // (keystore_migration_test: never a this-device class), as
+  // docs/PRIVACY.md says. Where a key is stored and who gets it is true on
+  // both phones; that it is nowhere else is not.
+  test('no footer says that a key is only on this phone', () {
+    final onlyHere = RegExp(r'\bonly on this\b|\b(?:phone|device) only\b|'
+        r'\bstays on this\b|\bnever leaves\b|'
+        '[仅只][^，。]{0,6}(?:本机|手机)|不会离开');
+    for (final MapEntry(key: tag, value: l) in locales.entries) {
+      for (final text in [
+        l.settingsAiFooter,
+        l.connectionTypeFooter,
+        l.apiProviderFooter,
+        l.apiKeyFooterDefault,
+        l.apiKeyFooterGemini,
+        l.apiKeyFooterOpenai,
+        l.apiKeyFooterAnthropic,
+        l.apiKeyFooterQwen,
+        l.apiKeyFooterDoubao,
+        l.apiKeyFooterGlm,
+        l.apiKeyFooterDeepseek,
+        l.apiKeyFooterXai,
+        l.apiKeyFooterOpenrouter,
+      ]) {
+        expect(text, isNot(matches(onlyHere)), reason: tag);
+        expect(text, matches(RegExp('on this phone|本机|这台手机')), reason: tag);
+      }
+    }
   });
 
   test('the Today empty state names Watch Camera Roll as Settings does', () {

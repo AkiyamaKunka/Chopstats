@@ -495,7 +495,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAiFooter.
   ///
   /// In en, this message translates to:
-  /// **'Photos are analyzed by the provider you pick. Its key is stored only on this phone and sent only to that provider.'**
+  /// **'Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.'**
   String get settingsAiFooter;
 
   /// No description provided for @settingsRowAiProvider.
@@ -909,7 +909,7 @@ abstract class AppLocalizations {
   /// No description provided for @connectionTypeFooter.
   ///
   /// In en, this message translates to:
-  /// **'An API key stays on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.'**
+  /// **'An API key is stored on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.'**
   String get connectionTypeFooter;
 
   /// No description provided for @typeApiKey.
@@ -951,7 +951,7 @@ abstract class AppLocalizations {
   /// No description provided for @apiProviderFooter.
   ///
   /// In en, this message translates to:
-  /// **'The key stays on this phone. Some providers have a free tier; others charge for each request.'**
+  /// **'The key is stored on this phone. Some providers have a free tier; others charge for each request.'**
   String get apiProviderFooter;
 
   /// No description provided for @noteVpn.
@@ -1005,61 +1005,61 @@ abstract class AppLocalizations {
   /// No description provided for @apiKeyFooterDefault.
   ///
   /// In en, this message translates to:
-  /// **'The key saves as you type. Stored securely on this device only.'**
+  /// **'The key saves as you type. Stored securely on this phone.'**
   String get apiKeyFooterDefault;
 
   /// No description provided for @apiKeyFooterGemini.
   ///
   /// In en, this message translates to:
-  /// **'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this device only.'**
+  /// **'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.'**
   String get apiKeyFooterGemini;
 
   /// No description provided for @apiKeyFooterOpenai.
   ///
   /// In en, this message translates to:
-  /// **'From platform.openai.com/api-keys. Pay as you go. Stored securely on this device only.'**
+  /// **'From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterOpenai;
 
   /// No description provided for @apiKeyFooterAnthropic.
   ///
   /// In en, this message translates to:
-  /// **'From console.anthropic.com (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterAnthropic;
 
   /// No description provided for @apiKeyFooterQwen.
   ///
   /// In en, this message translates to:
-  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this device only.'**
+  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterQwen;
 
   /// No description provided for @apiKeyFooterDoubao.
   ///
   /// In en, this message translates to:
-  /// **'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this device only.'**
+  /// **'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterDoubao;
 
   /// No description provided for @apiKeyFooterGlm.
   ///
   /// In en, this message translates to:
-  /// **'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this device only.'**
+  /// **'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.'**
   String get apiKeyFooterGlm;
 
   /// No description provided for @apiKeyFooterDeepseek.
   ///
   /// In en, this message translates to:
-  /// **'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterDeepseek;
 
   /// No description provided for @apiKeyFooterXai.
   ///
   /// In en, this message translates to:
-  /// **'From console.x.ai (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From console.x.ai (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterXai;
 
   /// No description provided for @apiKeyFooterOpenrouter.
   ///
   /// In en, this message translates to:
-  /// **'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this device only.'**
+  /// **'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.'**
   String get apiKeyFooterOpenrouter;
 
   /// No description provided for @modelHeader.
