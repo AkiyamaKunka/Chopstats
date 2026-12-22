@@ -26,10 +26,13 @@ import '../photo_pipeline.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
+import '../meal_reveal.dart' show MealReveal, revealForMeal;
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
+import '../widgets/meal_result_sheet.dart';
+import '../widgets/picked_photo_view.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/states.dart';
 import 'fix_meal_screen.dart';
@@ -194,6 +197,10 @@ class AddPhotoScreen extends StatefulWidget {
 class _AddPhotoScreenState extends State<AddPhotoScreen> {
   late Future<List<RecentAsset>> _assets;
   bool _analyzing = false;
+
+  /// The photo on the overlay while [_analyzing]: the library's, by its id,
+  /// or the bytes of one with no id (Android's system picker).
+  ({String assetId, Uint8List? bytes}) _shown = (assetId: '', bytes: null);
   bool _permissionDenied = false;
   // iOS "limited" / Android "selected photos": the grid holds only the
   // photos picked in that one system dialog, so a meal shot later never
@@ -350,15 +357,24 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     final allowed = await ensureAiConsent(context, widget.services.settings);
     _askingConsent = false;
     if (!allowed || !mounted || _analyzing) return;
-    setState(() => _analyzing = true);
-    // ORIGINAL bytes for THIS photo only — md5 identity (§6.2) needs the
-    // original, but only the chosen one.
-    final deliberate = await widget.services.picker.loadOriginal(asset);
-    if (!mounted) return;
+    setState(() {
+      _analyzing = true;
+      _shown = (assetId: asset.id, bytes: null);
+    });
+    // The overlay says that the user can go back, and an original still in
+    // iCloud takes seconds to arrive: the photo goes on when this screen is
+    // closed, so what the message below needs is taken now.
+    final messenger = ScaffoldMessenger.of(context);
+    final unreadable = context.l10n.addPhotoUnreadable;
+    IntakePhoto? deliberate;
+    try {
+      // ORIGINAL bytes for THIS photo only — md5 identity (§6.2) needs the
+      // original, but only the chosen one.
+      deliberate = await widget.services.picker.loadOriginal(asset);
+    } catch (_) {} // unreadable, and the overlay must not stay up
     if (deliberate == null) {
-      setState(() => _analyzing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.addPhotoUnreadable)));
+      if (mounted) setState(() => _analyzing = false);
+      messenger.showSnackBar(SnackBar(content: Text(unreadable)));
       return;
     }
     await _analyze(deliberate);
@@ -475,8 +491,31 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// below. Read only while [mounted].
   bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
 
-  Future<void> _analyze(IntakePhoto deliberate) async {
-    if (!_analyzing) setState(() => _analyzing = true);
+  /// Says [outcome] on the app's root snackbar, for a user who left before
+  /// it came back (the AppBar back stays live under the overlay). Every
+  /// kind, once: what would have shown it is gone with the screen, and
+  /// process() says nothing about a photo picked here
+  /// ([IntakePhoto.callerAnnounces]).
+  void _sayWhenGone(PhotoOutcome outcome) {
+    try {
+      widget.services.announceOutcome?.call(pickedOutcomeToSay(outcome));
+    } catch (_) {}
+  }
+
+  Future<void> _analyze(IntakePhoto picked) async {
+    // Up already for a grid photo, whose screen may be gone by now ([_pick]).
+    if (!_analyzing) {
+      setState(() {
+        _analyzing = true;
+        _shown = (
+          assetId: picked.assetId,
+          bytes: picked.assetId.isEmpty ? picked.bytes : null
+        );
+      });
+    }
+    // This screen answers for the photo, so the pipeline's snackbar does
+    // not repeat it behind the answer. A Retry hands in the same object.
+    final deliberate = picked.withCallerAnnouncing();
     // Through the APP'S ONE pipeline (services.processPhoto → enqueue), not
     // a private instance: a second analyzer call concurrent with the
     // watcher self-inflicts rate limits and doubles resident photo bytes.
@@ -486,23 +525,31 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         : await PhotoPipeline(
                 dao: widget.services.dao, analyzer: widget.services.analyzer)
             .process(deliberate);
+    // Popped and still mounted for the exit transition counts as gone:
+    // the dialog came up over Today with buttons that did nothing once
+    // the screen was disposed (h1212 race-2).
     if (!mounted || _popped) {
-      // Backed out mid-analysis (the AppBar back stays live under the
-      // overlay): the dialog below is gone with the screen, and process()
-      // itself announces only saves, leftover deductions and permanent
-      // failures — not food, duplicate, already logged, still analyzing
-      // and a transient failure were dropped without a word (2026-10-12).
-      // Same filter as the share sheet's, so nothing is said twice.
-      // Popped and still mounted for the exit transition counts as gone:
-      // the dialog came up over Today with buttons that did nothing once
-      // the screen was disposed (h1212 race-2).
-      final say = unannouncedOutcome(outcome, picked: true);
-      if (say != null) {
-        try {
-          widget.services.announceOutcome?.call(say);
-        } catch (_) {}
-      }
+      _sayWhenGone(outcome);
       return;
+    }
+    // Logged: the meal itself is the answer. The dialog below says so only
+    // when the meal cannot be read back.
+    final savedId =
+        outcome.kind == PhotoOutcomeKind.saved ? outcome.mealId : null;
+    if (savedId != null) {
+      MealSnapshot? stored;
+      try {
+        // Under the overlay, so nothing else can start meanwhile.
+        stored = await widget.services.dao.mealSnapshot(savedId);
+      } catch (_) {}
+      if (!mounted || _popped) {
+        _sayWhenGone(outcome);
+        return;
+      }
+      if (stored != null) {
+        await _showResult(stored, deliberate, outcome);
+        return;
+      }
     }
     setState(() => _analyzing = false);
     // A refused photo must not be a dead end: the model saying "not food"
@@ -560,6 +607,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       body = until == null
           ? l.outcomeQuotaPausedPickMsgNoTime
           : l.outcomeQuotaPausedPickMsg(dayTimeLabel(l, until.toLocal()));
+    } else if (outcome.kind == PhotoOutcomeKind.saved) {
+      body = outcomeSavedLine(l, outcome);
     } else {
       body = outcomeBody(l, outcome, deliberate: true);
     }
@@ -670,12 +719,58 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         ),
       ));
       if (saved == true && mounted) {
-        Navigator.of(context).pop();
+        _closeThis();
         return;
       }
     }
-    if (outcome.kind == PhotoOutcomeKind.saved && mounted) {
-      Navigator.of(context).pop();
+    if (outcome.kind == PhotoOutcomeKind.saved) _closeThis();
+    // Deducted, and not taken back: done here too. After "Not leftovers"
+    // the photo is not logged yet, and this screen stays.
+    if (outcome.kind == PhotoOutcomeKind.leftoverApplied &&
+        choice != 'undoLeftover') {
+      final cut = revealForMeal(outcome);
+      if (cut != null) _leaveFor(cut);
+    }
+  }
+
+  /// The meal the photo was logged as, on the result sheet. Once that has
+  /// closed, whichever way, this screen closes as well.
+  Future<void> _showResult(
+      MealSnapshot stored, IntakePhoto photo, PhotoOutcome outcome) async {
+    setState(() => _analyzing = false);
+    await showMealResultSheet(context,
+        services: widget.services,
+        stored: stored,
+        photo: photo,
+        note: _oldPhotoNote(photo, outcome));
+    _leaveFor(MealReveal(stored.meal.id));
+  }
+
+  /// Closes this screen, and the app goes to [meal]'s card, as it does for
+  /// a tap on a meal's notification. A card the user tapped meanwhile wins.
+  ///
+  /// Nothing is awaited in here: the shell acts on the request after this
+  /// frame and closes what is still open over it, so a wait in between
+  /// could close one screen too many.
+  void _leaveFor(MealReveal meal) {
+    if (!mounted || _popped) return;
+    final reveals = widget.services.mealReveals;
+    if (reveals != null && reveals.waiting == null) reveals.request(meal);
+    _closeThis();
+  }
+
+  /// Closes this screen, unless it has closed already, and nothing over it.
+  /// A question can come up here while the photo is analyzed (a setup link
+  /// opened in another app), and the photo's answer then covers it: a pop
+  /// would close that question, unanswered, in this screen's place.
+  void _closeThis() {
+    if (!mounted || _popped) return;
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    if (route == null || route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
     }
   }
 
@@ -913,11 +1008,21 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
           ),
           if (_analyzing)
             // Live region inside: a slow round-trip is otherwise silent
-            // to a screen reader until the outcome dialog.
+            // to a screen reader until the result.
             AnalyzingOverlay(
               label: context.l10n.analyzing,
               labelKey: const Key('photoAnalyzingText'),
               spinnerKey: const Key('photoAnalyzing'),
+              picture: PickedPhotoView(
+                assetId: _shown.assetId,
+                bytes: _shown.bytes,
+                library: widget.services.photoLibrary,
+                small: _shown.assetId.isEmpty
+                    ? null
+                    : _thumbFor(_shown.assetId),
+                height: 200,
+              ),
+              note: context.l10n.analyzingLeaveNote,
             ),
         ],
       ),

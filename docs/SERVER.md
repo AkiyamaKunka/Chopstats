@@ -233,13 +233,14 @@ Example config:
 
 ```json
 {
-  "ANDROID_API_KEY": "same-random-value-as-server",
+  "ANDROID_API_KEY": "replace-with-the-same-random-value-as-server",
   "SERVER_URLS": [
-    "https://your-domain.example",
-    "http://YOUR_SERVER_IP:5000"
+    "https://your-domain.example"
   ]
 }
 ```
+
+With several addresses, the first one that answers is used. The uploader sends nothing to an address without `https`: the upload key and the photos would travel unencrypted. It says so in `watcher.log`, and new photos wait in the offline queue until the address is changed. An address that is reachable only inside your own VPN can stay on `http` with `"allow_http": true` in this file. Redirects are not followed, because the upload key would go along: write the final address.
 
 Run:
 
@@ -283,7 +284,7 @@ Required request shape:
 
 | Field | Value |
 | --- | --- |
-| URL | `https://your-domain.example/upload` or `http://YOUR_SERVER_IP/upload` |
+| URL | `https://your-domain.example/upload` |
 | Method | `POST` |
 | Body | `Request Body: File` with the (converted-to-JPEG) photo — recommended; iOS silently breaks Form file fields. Multipart form field `photo` also works. |
 | `X-API-Key` | Same `ANDROID_API_KEY` |
@@ -305,7 +306,10 @@ What happens when parts of the pipeline are down:
 | Photo taken just before starting the watcher | Uploaded by the first polls — startup seeding skips photos newer than `SEED_FRESH_MINUTES` (default 15). Older backlog is not mass-uploaded. |
 | Photo taken while the watcher was stopped | Recovered automatically: the watcher runs a catch-up `--sync` 30s after every start (with Termux:Boot, that means right after reboot), plus the nightly 23:00 sync. The window covers `SYNC_LOOKBACK_DAYS` (default 2, up to 30 for long outages). |
 | Server crashes mid-analysis | On restart, staged uploads move to the failed store (recover with `/retry_failed`) and orphaned in-flight reservations are released so retries aren't misreported as duplicates. |
-| An image that would decode over `IMAGE_DECODE_BUDGET_MB` (default 200, clamp 16..2048; a few hundred bytes of PNG can claim 9000 × 9000 pixels, about 324 MB decoded) | Refused from its header, before any pixel is decoded: the app API answers `413` `{"error": "image_too_large"}`, a Telegram image gets a short "too large" reply, and an `/upload` photo goes to the analyzer as its original bytes, with no resize, Gemini try or chat echo. A JPEG counts at the size its draft decode makes (up to 8 × smaller per side), so a phone photo is not refused; an RGBA or LA image counts twice, for the full-size premultiplied copy its resize makes. An image inside the budget is made small before its EXIF turn. |
+| An image that would decode over `IMAGE_DECODE_BUDGET_MB` (default 200, clamp 16..2048; a few hundred bytes of PNG can claim 9000 × 9000 pixels, about 324 MB decoded) | Refused from its header, before any pixel is decoded: the app API answers `413` `{"error": "image_too_large"}`, a Telegram image gets a short "too large" reply, and an `/upload` photo goes to Claude as its original bytes, with no resize, Gemini try or chat echo. A HEIC, which Claude cannot read, is kept on the server instead, and the bot says so. A JPEG counts at the size its draft decode makes (up to 8 × smaller per side), so a phone photo is not refused; an RGBA or LA image counts twice, for the full-size premultiplied copy its resize makes. What the decoder keeps beside the picture counts too: at 200 the limit is about 26 megapixels for HEIC, 13 for WebP and 52 for PNG, and a 48-megapixel HEIC needs 400. An image inside the budget is made small before its EXIF turn. The number is an estimate from the header, not a hard limit: a HEIC made to mislead it can take more. |
+| A photo whose metadata is made to take memory (a JPEG of 0.3 MB could take over 1 GB) | The metadata of a JPEG or PNG is left out before the file is opened, and the orientation is the one thing read from the EXIF of any photo, so the photo is analyzed as usual. A JPEG with more than 2000 segments is not opened. |
+| A file that is not a JPEG, PNG, WebP, HEIC/HEIF or GIF | Never decoded. Pillow has more than 40 decoders and picks one by the first bytes of the file, whatever its name says; some of the others start a program (EPS runs Ghostscript) or can take far more memory than the header announces (TIFF, AVIF). Such a file is handled like one that is no image at all: the analyzer gets the original bytes, with no resize and no chat echo, and the analysis normally fails. Claude is not shown a TIFF or an AVIF: it cannot read them, and its answer ("not food") would delete an uploaded photo. |
+| Strangers find the bot and write to it | Each chat gets one "not authorized" reply and one log line a day, and at most 32 chats get one in a day. Every other message is dropped at once, so a flood does not hold up yours. Your own chat has no limit. |
 | Phone stops reaching the server | The bot warns you in Telegram once the heartbeat is older than `HEARTBEAT_STALE_WARNING_HOURS` (default 2h). |
 | Gemini daily quota exhausted | 12h circuit breaker; failed uploads are kept with keep/discard buttons instead of being dropped. |
 | Machine asleep at report time | The next `daily_report.py` run catches up on the missed day (deduped via the health ledger). |
@@ -396,10 +400,13 @@ The security shape is deliberate:
 
 - Plan credentials live only in the server's `.env`. The phone holds one upload key and nothing else. An app build is a shipping container, and nothing subscription-shaped is ever baked into it.
 - For a photo, the phone cannot supply the analysis prompt. The server composes its own. The phone supplies only data for it: a bounded dietary-profile appendix, that day's meal summaries, plus the day before's for a photo taken before 4 a.m., and the choice of plan, model, effort and reply language. A caller-authored prompt would be an instruction channel into a CLI.
-- A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) does carry its prompt from the phone. That endpoint runs the CLI with tools off.
+- A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) does carry its prompt from the phone. That endpoint runs the CLI with its tools off, and with its commands off too (`--disable-slash-commands`), so a text that begins with `/` is text and not a command of the CLI.
+- What a prompt says stays text. A prompt can hold words from outside (a text request, the name of a meal), and the CLI gives `@` and a path a meaning of its own. Every analysis run and every lookup turns that off (`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`).
 - Every CLI run works in a private folder under `~/CalorieTracker/logs/cli_runs/`, which only the server's user can open (mode 700), and that folder goes with everything in it when the run ends. Photo, leftover and text runs all work in one folder there, `~/CalorieTracker/logs/cli_runs/run/`, made anew for each run, and a photo copy that a run needs as a file is made in it. A restaurant lookup and the Connect Claude sign-in get a new folder of their own each time. One folder, because the CLI names its working folder in the instructions it keeps in the API's prompt cache for an hour: with a new name for each run, no run could read what the run before it had cached. A private folder, because the CLI reads files from where it starts and, run headless, asks no one first: the settings in `.claude/` of its working folder (their hooks run commands), and `CLAUDE.md`, `.claude/` skills, commands and agents and `.mcp.json` servers from that folder and from every folder above it. So every folder from `/` down to `~/CalorieTracker/logs` must be writable only by the server's user and root ([check](SERVER_DEPLOY.md#before-you-start)). Until 2026-11-28 a Telegram or `/upload` photo that took the Read-file path, the one run with the CLI's Read tool, ran in the system's temporary directory (`/tmp` on Linux), where any local user could plant such a file. A GLM photo or leftover ran in a new folder of its own inside `/tmp`: from there the CLI still read `/tmp/CLAUDE.md` and started the servers of `/tmp/.mcp.json`, and npx would have run a package planted in `/tmp/node_modules`, with the GLM plan key in its environment.
+- One run has a CLI tool while it looks at a photo: the Read-file run, the second try for a Telegram or `/upload` photo whose first run gave no usable answer, and the only try under `CLAUDE_ANALYZER_DISPATCH=file`. A photo can hold text that asks for another file. So this run has one tool, Read, and may use it in the run's own folder, where the photo is the only file. The CLI refuses `.env` and every other file of yours on the server. The CLI's own settings files are left out of this run, so an approval you once saved there does not widen it.
+- A GLM photo or leftover run has one tool too, Zhipu's vision tool; the CLI's own tools are off. The tool comes from an npm package that npx fetches, so the server runs one exact version of it (`ZAI_MCP_PACKAGE` in `claude_analyzer.py`), not whatever was published last, and gives the run the GLM key and no other key. The package still runs as the server's user and can read that user's files, so look at what changed before you raise the version, then try one GLM photo.
 - Replies carry an `analyzed_by` receipt and the app refuses a mismatch, so the wrong plan can never silently pay.
-- When the subscription token expires, the app drives the server's official OAuth re-connect from the phone. The secret never travels.
+- When the subscription token expires, the app drives the server's official OAuth re-connect from the phone. The secret never travels. The server writes a new `.env` beside the old one and then gives it the name, with the same owner and mode, so a full disk or a kill during the save leaves the old file, with every key in it. It needs write access to the file and to its folder; when it has none, the new token works until the next restart and the journal says so.
 - The CLI saves no transcript of an analysis: the server passes `--no-session-persistence` on every analysis run, so no photo or request stays in the CLI's session files ([Runtime Data](#runtime-data)).
 
 For the Claude route you can pick the analysis model (fable, opus, sonnet or haiku) and the thinking effort (low, medium or high) per request, from the phone.
@@ -554,7 +561,7 @@ request, chosen by the app's Claude / GLM / Doubao selector:
 | Backend | Server `.env` | Notes |
 | --- | --- | --- |
 | Claude | `CLAUDE_ANALYZER_ENABLED=1` + `CLAUDE_CODE_OAUTH_TOKEN` (minted via `claude setup-token`) | The original path. Token renewable from the phone via the OAuth re-connect flow. |
-| GLM Coding Plan | `GLM_PLAN_KEY` | Rides `ANTHROPIC_BASE_URL` → open.bigmodel.cn. The plan endpoint is text-only, so photos go through Zhipu's official vision MCP (`@z_ai/mcp-server`). |
+| GLM Coding Plan | `GLM_PLAN_KEY` | Rides `ANTHROPIC_BASE_URL` → open.bigmodel.cn. The plan endpoint is text-only, so photos go through Zhipu's official vision MCP (`@z_ai/mcp-server`, one fixed version of it). That needs Node.js 18 or newer on the server, for `npx`. |
 | Doubao Agent Plan | `DOUBAO_PLAN_KEY` | Rides the Volcengine Ark plan endpoint. |
 
 Both vendors officially support Claude Code on these plans. Vendor runs

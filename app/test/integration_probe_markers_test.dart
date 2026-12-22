@@ -93,4 +93,16 @@ void main() {
           reason: "no English string of the app contains '$s'");
     }
   });
+
+  test("the photo stage waits for the result sheet's own keys", () {
+    final keys = _literals(r'Key\(' '$_literal' r'\)',
+            _source('integration_test/e2e_test.dart'))
+        .where((k) => k.startsWith('mealResult'))
+        .toSet();
+    expect(keys, isNotEmpty);
+    final sheet = _source('lib/ui/widgets/meal_result_sheet.dart');
+    for (final key in keys) {
+      expect(sheet, contains("Key('$key')"));
+    }
+  });
 }

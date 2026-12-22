@@ -366,8 +366,8 @@ void main() {
     });
 
     for (final (lang, l) in [('en', en as AppLocalizations), ('zh', zh)]) {
-      testWidgets('[$lang] the add flow still open: the dialog, and the '
-          'snackbar once', (tester) async {
+      testWidgets('[$lang] the add flow still open: the dialog says it, and '
+          'no snackbar repeats it', (tester) async {
         final notes = <PhotoOutcome>[];
         final dao = _BurnedElsewhereDao();
         final pipeline = PhotoPipeline(
@@ -394,8 +394,7 @@ void main() {
 
         expect(dao.lost, 2);
         expect(find.text(l.outcomeFailed), findsOneWidget);
-        expect(notes, hasLength(1), reason: 'never twice');
-        expect(notes.single.retryable, isFalse);
+        expect(notes, isEmpty, reason: 'said once, by the dialog');
       });
     }
   });

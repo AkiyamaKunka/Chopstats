@@ -791,6 +791,17 @@ class IntakePhoto {
   /// seconds older, was one of them, and a confident leftover reply cut
   /// that meal instead of logging a second one (review, 2026-11-30).
   final bool separateMeal;
+
+  /// Whoever handed the photo in shows its verdict itself (the add flow:
+  /// the result sheet, or a dialog), so the photo pipeline says nothing
+  /// about it on the snackbar, where the same verdict stood a second time
+  /// behind the dialog. That caller owes every verdict one line when the
+  /// user has left its screen (photo_pipeline.dart pickedOutcomeToSay).
+  /// False: the pipeline says saves, leftover deductions and permanent
+  /// failures itself (shares, the automatic scan, Photo Coverage, Log as a
+  /// separate meal). Not read from [deliberate]: the last two are
+  /// deliberate as well.
+  final bool callerAnnounces;
   const IntakePhoto(this.bytes, this.assetId, this.fileName,
       {this.capturedAt,
       this.deliberate = false,
@@ -799,7 +810,8 @@ class IntakePhoto {
       this.shareDelivery,
       this.onSettled,
       this.screenshot = false,
-      this.separateMeal = false})
+      this.separateMeal = false,
+      this.callerAnnounces = false})
       : refused = null;
 
   /// The share intake's note on share [shareDelivery]'s files that gave no
@@ -820,7 +832,24 @@ class IntakePhoto {
         glassesQuota = null,
         onSettled = null,
         screenshot = false,
-        separateMeal = false;
+        separateMeal = false,
+        callerAnnounces = false;
+
+  /// This photo with [callerAnnounces] set, over the same bytes (never a
+  /// second original in memory). The photo itself when it is set already,
+  /// so a Retry hands in the very photo of the first try.
+  IntakePhoto withCallerAnnouncing() => callerAnnounces
+      ? this
+      : IntakePhoto(bytes, assetId, fileName,
+          capturedAt: capturedAt,
+          deliberate: deliberate,
+          capture: capture,
+          glassesQuota: glassesQuota,
+          shareDelivery: shareDelivery,
+          onSettled: onSettled,
+          screenshot: screenshot,
+          separateMeal: separateMeal,
+          callerAnnounces: true);
 }
 
 /// Why a shared file gave no photo: share intake's own checks (an

@@ -1416,6 +1416,12 @@ abstract class AppLocalizations {
   /// **'Analyzing…'**
   String get analyzing;
 
+  /// Log › From recent photos: under 'Analyzing…', on the card that covers the screen while a picked photo is analyzed (5 to 30 s), below the photo itself. Going back to the app's other screens does not stop it: the result then comes as a message at the bottom of the screen the user is on. It promises nothing about leaving the app.
+  ///
+  /// In en, this message translates to:
+  /// **'You can go back. The result is shown when it is ready.'**
+  String get analyzingLeaveNote;
+
   /// No description provided for @reportTitle.
   ///
   /// In en, this message translates to:
@@ -2670,6 +2676,12 @@ abstract class AppLocalizations {
   /// **'Meal logged'**
   String get outcomeSaved;
 
+  /// The main button of the sheet that shows the meal a picked photo was logged as (its photo, name, numbers and foods). The meal is saved already: Done closes the sheet and goes to the meal's card on Today.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get resultDone;
+
   /// No description provided for @outcomeSkipped.
   ///
   /// In en, this message translates to:
@@ -2819,6 +2831,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Meal logged: {summary}'**
   String outcomeSavedMsg(String summary);
+
+  /// Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary).
+  ///
+  /// In en, this message translates to:
+  /// **'Meal logged for {day}: {summary}'**
+  String outcomeSavedOnDayMsg(String day, String summary);
 
   /// No description provided for @outcomeLeftoverMsg.
   ///
@@ -5853,7 +5871,7 @@ abstract class AppLocalizations {
   /// **'The photo picker can\'t open on this phone. You can still share a photo to Chopstats from your gallery app.'**
   String get addPickerUnavailable;
 
-  /// Log › From recent photos: added under the Meal logged dialog when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.
+  /// Log › From recent photos: a line under the meal's numbers on the sheet that shows the meal just logged, when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.
   ///
   /// In en, this message translates to:
   /// **'This photo was taken on {taken}, more than {days} days ago, so its meal was logged for today. To log it on its own day, open the meal and change its date.'**
@@ -6123,7 +6141,7 @@ abstract class AppLocalizations {
   /// **'In Settings › AI Provider › Your own server, paste this server\'s upload key, or use the saved key for it.'**
   String get diagFixServerKeyOtherHost;
 
-  /// Android: the action on the snackbar that says a shared photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg). Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops.
+  /// The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops.
   ///
   /// In en, this message translates to:
   /// **'View'**

@@ -105,12 +105,8 @@ def _shape(argv):
         return "stream"
     if "--mcp-config" in argv:
         return "glm-vision"
-    if "--allowedTools" in argv \
-            and argv[argv.index("--allowedTools") + 1] == "Read":
-        return "read-file"
-    if "--tools" in argv and argv[argv.index("--tools") + 1] == "":
-        return "text"
-    return "unknown"
+    tools = argv[argv.index("--tools") + 1] if "--tools" in argv else None
+    return {"Read": "read-file", "": "text"}.get(tools, "unknown")
 
 
 def _assert_flag_once(argv):
