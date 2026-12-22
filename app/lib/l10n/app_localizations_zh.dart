@@ -82,6 +82,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '点击下方「记录」，用照片、文字或手动输入添加一餐；也可以在设置里打开「监控相册」，新的食物照片会自动记录。';
 
   @override
+  String get todayEmptyHintWatching => '点击下方「记录」，用照片、文字或手动输入添加一餐。';
+
+  @override
   String get fabLog => '记录';
 
   @override

@@ -210,6 +210,12 @@ abstract class AppLocalizations {
   /// **'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.'**
   String get todayEmptyHint;
 
+  /// todayEmptyHint while Watch Camera Roll is on: without the advice to turn it on. Uses fabLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap \"Log\" below to add one from a photo, a description or by hand.'**
+  String get todayEmptyHintWatching;
+
   /// No description provided for @fabLog.
   ///
   /// In en, this message translates to:

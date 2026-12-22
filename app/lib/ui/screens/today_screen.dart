@@ -620,19 +620,7 @@ class TodayScreenState extends State<TodayScreen>
                 status: widget.scanStatus!,
                 onRetry: widget.onRetryScan == null ? null : _retryScan),
           if (foodMeals.isEmpty)
-            // Empty copy per spec §5.1; the hint below is app-only (§9) —
-            // the bare sentence was a dead-ish end for a user who just
-            // finished setup.
-            EmptyState(
-              key: const Key('todayEmpty'),
-              icon: Icons.restaurant_rounded,
-              title: context.l10n.todayEmptyTitle,
-              // The Play build has no Watch Camera Roll to point to
-              // (core/app_channel.dart).
-              message: photoLibraryInBuild
-                  ? context.l10n.todayEmptyHint
-                  : context.l10n.todayEmptyHintPlay,
-            )
+            _empty(context)
           else
             for (final meal in foodMeals)
               // Under its reveal key (RevealsCards): the card's identity
@@ -656,6 +644,35 @@ class TodayScreenState extends State<TodayScreen>
           ]),
         ),
       ]),
+    );
+  }
+
+  /// What Today shows while the day has no meal. Empty copy per spec §5.1;
+  /// the hint below is app-only (§9): the bare sentence was a dead-ish end
+  /// for a user who just finished setup. It advises turning on Watch Camera
+  /// Roll only while that is off, and changes with the switch.
+  Widget _empty(BuildContext context) {
+    EmptyState hint({required bool watching}) {
+      final l = context.l10n;
+      return EmptyState(
+        key: const Key('todayEmpty'),
+        icon: Icons.restaurant_rounded,
+        title: l.todayEmptyTitle,
+        // The Play build has no Watch Camera Roll to point to
+        // (core/app_channel.dart).
+        message: !photoLibraryInBuild
+            ? l.todayEmptyHintPlay
+            : watching
+                ? l.todayEmptyHintWatching
+                : l.todayEmptyHint,
+      );
+    }
+
+    final settings = widget.settings;
+    if (settings == null) return hint(watching: false);
+    return ListenableBuilder(
+      listenable: settings.changes,
+      builder: (_, _) => hint(watching: settings.watcherEnabled),
     );
   }
 

@@ -88,6 +88,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.';
 
   @override
+  String get todayEmptyHintWatching =>
+      'Tap \"Log\" below to add one from a photo, a description or by hand.';
+
+  @override
   String get fabLog => 'Log';
 
   @override

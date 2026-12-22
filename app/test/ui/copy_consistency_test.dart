@@ -125,6 +125,12 @@ void main() {
     for (final MapEntry(key: tag, value: l) in locales.entries) {
       expect(l.todayEmptyHint, contains(l.settingsRowWatch), reason: tag);
       expect(l.todayEmptyHint, contains(l.fabLog), reason: tag);
+      // With the switch on, the same advice without the switch.
+      final watching = l.todayEmptyHintWatching;
+      expect(watching, isNot(contains(l.settingsRowWatch)), reason: tag);
+      expect(l.todayEmptyHint,
+          startsWith(watching.substring(0, watching.length - 1)),
+          reason: tag);
     }
     expect(en.todayEmptyHint, contains('by hand'));
     expect(zh.todayEmptyHint, contains('手动输入'));

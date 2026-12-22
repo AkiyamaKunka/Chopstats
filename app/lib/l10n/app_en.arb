@@ -90,6 +90,10 @@
   },
   "todayEmptyTitle": "No meals logged yet today.",
   "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.",
+  "todayEmptyHintWatching": "Tap \"Log\" below to add one from a photo, a description or by hand.",
+  "@todayEmptyHintWatching": {
+    "description": "todayEmptyHint while Watch Camera Roll is on: without the advice to turn it on. Uses fabLog."
+  },
   "fabLog": "Log",
   "shareDayTooltip": "Share today as an image",
   "shareDayFailed": "Couldn't share today as an image. Try again.",
