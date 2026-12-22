@@ -406,7 +406,9 @@ old is rejected, because EXIF is untrusted input until it passes.
 
 This is what puts a 23:50 dinner that was shared after midnight on yesterday's
 total. Meta glasses photos have an extra dating guard in
-`app/lib/services/photo/capture_dating.dart`.
+`app/lib/services/photo/capture_dating.dart`. A photo picked on the page of a
+past day in the app may be older than the window if it was taken on that very
+day, which the user has named; one with no date goes on that day as well.
 
 ### Leftover arithmetic stays in code
 

@@ -7,11 +7,15 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/services/photo/photo_hash.dart'
+    show originalBytesMd5;
+import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/ui/app.dart';
+import 'package:calorie_tracker/ui/di.dart' show recentPhotoPickerFor;
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart'
-    show PhotoOutcome, PhotoOutcomeKind;
+    show PhotoOutcome, PhotoOutcomeKind, PhotoPipeline;
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
@@ -66,6 +70,7 @@ List<Meal> _on(FakeDao dao, String date) =>
 /// to the screens, as di.dart wires them.
 Future<UiServices> _services(
   FakeDao dao, {
+  FakeAnalyzer? analyzer,
   FakeExecutor? executor,
   FakeSettings? settings,
   FakePicker? picker,
@@ -75,6 +80,7 @@ Future<UiServices> _services(
 }) async =>
     makeServices(
       dao: dao,
+      analyzer: analyzer,
       executor: executor,
       settings: settings,
       picker: picker,
@@ -370,15 +376,29 @@ void main() {
       });
     }
 
-    for (final (locale, said) in const [
-      (_en, 'Meal logged for Sunday, Dec 20: Oatmeal · 320 kcal'),
-      (_zh, '已记到12月20日 星期日：Oatmeal · 320 千卡'),
+    for (final (locale, name, said) in const [
+      (_en, 'Oatmeal', 'Meal logged for Sunday, Dec 20: Oatmeal · 320 kcal'),
+      (_zh, 'Oatmeal', '已记到12月20日 星期日：Oatmeal · 320 千卡'),
+      (
+        _en,
+        'Grilled salmon with quinoa and roasted vegetables',
+        'Meal logged for Sunday, Dec 20: Grilled salmon with quinoa and '
+            'roasted vegetables · 320 kcal',
+      ),
+      (
+        _zh,
+        '香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤',
+        '已记到12月20日 星期日：香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤 · 320 千卡',
+      ),
     ]) {
-      testWidgets('${locale.languageCode}: at 320 pt and the largest text the '
-          'message and its Undo are whole, there and back on the day',
-          (tester) async {
+      testWidgets('${locale.languageCode}: at 320 pt and the largest text '
+          'the message on "$name" and its Undo are on the screen, there and '
+          'back on the day', (tester) async {
         const phone = Size(320, 568);
-        final dao = _usualDao();
+        final dao = FakeDao()
+          ..seed(_meal(1, '2026-12-14', name, 320))
+          ..seed(_meal(2, '2026-12-17', name, 320))
+          ..nextId = 50;
         final services = await _services(dao);
         await pumpApp(
             tester,
@@ -395,16 +415,32 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(_key('addUsual'));
         await tester.pumpAndSettle();
-        await _tapUsual(tester, 'Oatmeal');
+        // Its first letters: the middle of a long name can be off the screen.
+        await tester.tapAt(tester.getTopLeft(find.text(name)) +
+            const Offset(8, 8));
+        await tester.pumpAndSettle();
 
         void whole({required double above}) {
           expect(tester.takeException(), isNull);
+          final words = find.text(said).hitTestable();
           final undo = find.byType(SnackBarAction).hitTestable();
           expect(undo, findsOneWidget);
-          for (final part in [find.text(said).hitTestable(), undo]) {
+          for (final part in [words, undo]) {
             final at = tester.getRect(part);
             expect(at.top, greaterThanOrEqualTo(0));
             expect(at.bottom, lessThanOrEqualTo(above));
+          }
+          expect(tester.getRect(undo).top,
+              greaterThanOrEqualTo(tester.getRect(words).bottom),
+              reason: 'Undo below the words');
+          if (haveIphoneFonts) {
+            expect(
+                tester
+                    .renderObject<RenderParagraph>(find.descendant(
+                        of: words, matching: find.byType(RichText)))
+                    .didExceedMaxLines,
+                name != 'Oatmeal',
+                reason: 'only a long name is cut');
           }
         }
 
@@ -415,7 +451,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(_on(dao, _sunday), isEmpty);
         expect(find.byType(SnackBarAction), findsNothing);
-      }, skip: !haveIphoneFonts);
+      });
     }
 
     testWidgets('no "Around this time": it is about now', (tester) async {
@@ -449,6 +485,42 @@ void main() {
         expect(find.textContaining('Dec 21'), findsNothing);
       }
     });
+
+    for (final (locale, now, other) in const [
+      (
+        _en,
+        'Logged today at 11:50 AM',
+        '3 of the last 90 days · last logged today',
+      ),
+      (_zh, '今天 11:50 已记录', '最近 90 天里有 3 天 · 上次 今天'),
+    ]) {
+      testWidgets('${locale.languageCode}: a food logged today says so in '
+          "today's list only: another day's could read as if it were on that "
+          'day', (tester) async {
+        final dao = _usualDao()..seed(_meal(5, _today, 'Oatmeal', 320));
+        final services = await _services(dao);
+        for (final (day, line) in [
+          (null, now),
+          (_today, now),
+          (_sunday, other),
+          (_tomorrow, other),
+        ]) {
+          await pumpApp(
+              tester,
+              UsualFoodsScreen(
+                  key: UniqueKey(),
+                  usual: services.usualFoods!,
+                  day: day,
+                  now: _clock),
+              locale: locale);
+          for (final said in [now, other]) {
+            expect(find.text(said),
+                said == line ? findsOneWidget : findsNothing,
+                reason: '$day: "$said"');
+          }
+        }
+      });
+    }
 
     testWidgets('on today\'s page in History a tap logs now', (tester) async {
       final dao = _usualDao();
@@ -664,6 +736,38 @@ void main() {
       expect(_on(dao, _sunday), isEmpty);
       expect(reveals.waiting, MealReveal(_on(dao, '2026-12-19').single.id));
       expect(_ringed(tester), isEmpty);
+    });
+
+    testWidgets("a photo's meal moved to another day over its answer: the "
+        'app goes to that day', (tester) async {
+      final dao = _usualDao();
+      final reveals = MealReveals();
+      await _openDay(
+          tester,
+          await _services(dao,
+              reveals: reveals,
+              picker: FakePicker()..photos = [_photo('a0')],
+              processPhoto: _ramenOn(dao, _sunday)));
+      await _tapPlus(tester);
+      await tester.tap(_key('addFromPhotos'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('recentPhoto0'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('mealResultEdit'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(_key('editorDateButton'));
+      await tester.tap(_key('editorDateButton'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+          of: find.byType(DatePickerDialog), matching: find.text('19')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('saveMealButton'));
+      await _frames(tester);
+      expect(_on(dao, _sunday), isEmpty);
+      expect(find.byType(AddPhotoScreen), findsNothing);
+      expect(reveals.waiting, MealReveal(_on(dao, '2026-12-19').single.id));
     });
 
     testWidgets('left while a photo is analyzed: its meal is on the page once '
@@ -911,15 +1015,18 @@ void main() {
 
     Future<void> pumpShell(
         WidgetTester tester, FakeDao dao, MealReveals reveals,
-        {Future<PhotoOutcome> Function(IntakePhoto photo)?
+        {FakePicker? picker,
+        FakeAnalyzer? analyzer,
+        Future<PhotoOutcome> Function(IntakePhoto photo)?
             processPhoto}) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(CalorieTrackerApp(
           services: await _services(dao,
+              analyzer: analyzer,
               settings: FakeSettings()..mealLogged = true,
-              picker: FakePicker()..photos = [_photo('a0')],
+              picker: picker ?? (FakePicker()..photos = [_photo('a0')]),
               processPhoto: processPhoto,
               reveals: reveals,
               clock: DateTime.now)));
@@ -1008,6 +1115,107 @@ void main() {
       expect(_ringed(tester), {_on(meals, daysAgo(2)).single.id});
     });
 
+    // The app's own picker, pipeline and dating rule. Days ago: the page's
+    // day, the photo's (null: it has no date), and where its meal goes when
+    // the AI logs it and when the user types it in.
+    for (final (what, page, taken, logged, typed) in const [
+      ('taken days before the page', 3, 5, 5, 5),
+      ('taken on the day of the page, long ago', 60, 60, 60, 60),
+      ('with no date', 3, null, 3, 3),
+      ('of another day, long ago', 60, 61, 0, 60),
+    ]) {
+      /// Picks the photo from the + of the page.
+      Future<FakeDao> pick(WidgetTester tester, AnalysisOutcome answer) async {
+        final meals = dao()..seed(_meal(9, daysAgo(page), 'Toast', 150));
+        final analyzer = FakeAnalyzer()..nextPhotoOutcome = answer;
+        final reveals = MealReveals();
+        final now = DateTime.now();
+        await pumpShell(tester, meals, reveals,
+            analyzer: analyzer,
+            picker: taken == null
+                ? (FakePicker()
+                  ..photos = [
+                    IntakePhoto(Uint8List.fromList(List.filled(16, 3)), 'a0',
+                        'mmexport.jpg')
+                  ])
+                : _AppPicker(_OnePhoto(
+                    DateTime(now.year, now.month, now.day - taken, 12, 30))),
+            processPhoto: PhotoPipeline(
+                    dao: meals,
+                    analyzer: analyzer,
+                    hasher: (bytes) async => originalBytesMd5(bytes),
+                    thumbnailer: (_) async => null)
+                .process);
+        reveals.request(const MealReveal(9));
+        await tester.pumpAndSettle();
+        await _tapPlus(tester);
+        await tester.tap(_key('addFromPhotos'));
+        await tester.pumpAndSettle();
+        await tester.tap(_key('recentPhoto0'));
+        await tester.pumpAndSettle();
+        return meals;
+      }
+
+      testWidgets('a photo $what: the day its meal goes on, and the page then '
+          'on the screen', (tester) async {
+        final meals = await pick(
+            tester,
+            const AnalysisOutcome(
+                isFood: true,
+                analysis: {
+                  'is_food': true,
+                  'meal_description': 'Ramen',
+                  'total_calories': 600,
+                  'food_items': [
+                    {'name': 'Ramen', 'estimated_calories': 600}
+                  ],
+                },
+                wall: Duration.zero));
+        final ramen = meals.meals.singleWhere((m) => m.title == 'Ramen');
+        expect(ramen.date, daysAgo(logged));
+        if (logged == taken) expect(ramen.time, '12:30 PM');
+        expect(_key('mealResultNote'),
+            logged == 0 ? findsOneWidget : findsNothing,
+            reason: 'only a meal logged for today says why');
+        await tester.tap(_key('mealResultDone'));
+        await _frames(tester, 1200);
+        final day = find.byType(DayDetailScreen);
+        if (logged == 0) {
+          expect(day, findsNothing);
+        } else {
+          expect(tester.widget<DayDetailScreen>(day).date, daysAgo(logged));
+        }
+        expect(_ringed(tester), {ramen.id});
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('a photo $what that the AI refuses: the day of the meal '
+          'typed in for it', (tester) async {
+        final meals = await pick(
+            tester,
+            const AnalysisOutcome(
+                isFood: false,
+                analysis: {'is_food': false, 'not_food_reason': 'a drink'},
+                wall: Duration.zero));
+        await tester.tap(_key('logManuallyButton'));
+        await tester.pumpAndSettle();
+        await tester.enterText(_key('editorDescription'), 'Ramen');
+        await tester.enterText(_key('editorCalories'), '600');
+        await tester.tap(_key('saveMealButton'));
+        // The save makes the meal's thumbnail from the photo: real decoding.
+        for (var i = 0;
+            i < 200 && find.byType(MealEditorScreen).evaluate().isNotEmpty;
+            i++) {
+          await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        await tester.pumpAndSettle();
+        expect(meals.meals.singleWhere((m) => m.title == 'Ramen').date,
+            daysAgo(typed));
+      });
+    }
+
     testWidgets("Today's Log button opens the whole sheet, and logs now",
         (tester) async {
       final meals = dao();
@@ -1025,6 +1233,48 @@ void main() {
       expect(_on(meals, isoDate(DateTime.now())), hasLength(1));
     });
   });
+}
+
+/// The app's own picker (di.dart) where the tests hand in a fake one.
+class _AppPicker extends FakePicker {
+  _AppPicker(PhotoLibrary library) : _picker = recentPhotoPickerFor(library);
+  final RecentPhotoPicker _picker;
+
+  @override
+  Future<List<RecentAsset>> recentAssets({int limit = 30}) =>
+      _picker.recentAssets(limit: limit);
+  @override
+  Future<Uint8List?> thumbnail(String assetId) => _picker.thumbnail(assetId);
+  @override
+  Future<IntakePhoto?> loadOriginal(RecentAsset asset) =>
+      _picker.loadOriginal(asset);
+}
+
+/// A phone's library that holds one photo, and that photo.
+class _OnePhoto implements PhotoLibrary, LibraryAsset {
+  _OnePhoto(this.createDateTime);
+
+  @override
+  final DateTime createDateTime;
+  @override
+  String get id => 'a0';
+  @override
+  Future<String> fileName() async => 'IMG_0001.HEIC';
+  @override
+  Future<bool> requestPermission() async => true;
+  @override
+  Future<bool> hasFullAccess() async => true;
+  @override
+  Future<List<LibraryAsset>> recentImages(int limit) async => [this];
+  @override
+  Future<Uint8List?> originBytesByAssetId(String assetId) async =>
+      Uint8List.fromList(List.filled(32, 9));
+  @override
+  Future<Uint8List?> thumbnailByAssetId(String assetId,
+          {int size = 160}) async =>
+      null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// A read of a day answers what the log held when it was asked, once the
