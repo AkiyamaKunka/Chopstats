@@ -1028,6 +1028,24 @@ void main() {
     });
   });
 
+  // Quick check's chip on Today shows only with both halves: which meals
+  // the user is done with, and what opens the sheet.
+  test('Quick check: Today gets the one record of the meals done with, and '
+      'the sheet its chip opens; the background run knows nothing of it', () {
+    final di = _source('lib/ui/di.dart');
+    expect('MealChecksDone('.allMatches(di), hasLength(1));
+    expect(_body(di, 'static Future<AppServices> init(', indent: '  '),
+        _wired(r'mealChecksDone: MealChecksDone\(prefs\),'));
+    final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
+    expect(today, _wired(r'mealChecksDone: s\.mealChecksDone,'));
+    expect(
+        today,
+        _wired(r'onMealCheck: \(context, stored\) => showMealCheckSheet\('
+            r'context, services: s, stored: stored\),'));
+    expect(_source('lib/ui/background_glue.dart').toLowerCase(),
+        isNot(contains('mealcheck')));
+  });
+
   // Edit meal's note (Correct with a note, owner 2026-11-24): the shell
   // hands the app engine's executor — the kept-alive one on Android
   // (di.dart) — to Today and to History, whose editors offer the note

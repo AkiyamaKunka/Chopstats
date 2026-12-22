@@ -4915,7 +4915,11 @@
   },
   "assistWhyLeftover": "Leftovers were deducted from this meal — the published number is one whole serving, so it can't be used here.",
   "@assistWhyLeftover": {
-    "description": "Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay."
+    "description": "Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay. Also the meal editor's snackbar when 'Look up restaurant nutrition' is tapped on such a meal, and nothing is looked up."
+  },
+  "assistWhyShare": "You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.",
+  "@assistWhyShare": {
+    "description": "In the two places of assistWhyLeftover, for a meal the user set their own share of ('I ate ½' under Quick check, mealCheckAte): no leftovers were deducted, and choosing All again (mealCheckAteAll) lets the published number be used."
   },
   "errServerKeyUnsendable": "The upload key in Settings has a character that can't be sent — copy the key again.",
   "@errServerKeyUnsendable": {

@@ -422,6 +422,10 @@ void main() {
       Future<void> expectSaid(String reply) async {
         await tester.scrollUntilVisible(_key('itemEstimate0'), -200,
             scrollable: find.byType(Scrollable).first);
+        // Clear of Save, which lies over the end of the form.
+        await Scrollable.ensureVisible(tester.element(_key('itemEstimate0')),
+            alignment: 0.5);
+        await tester.pump();
         await _tap(tester, 'itemEstimate0');
         expect(tester.widget<Text>(_key('mealNoteReply')).data, reply);
         expect(_key('mealNoteReply').hitTestable(), findsOneWidget);

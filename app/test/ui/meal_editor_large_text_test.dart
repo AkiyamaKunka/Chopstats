@@ -623,7 +623,7 @@ void main() {
       await pumpApp(
         tester,
         MealEditorScreen(dao: dao, meal: dao.meals.first),
-        size: const Size(375, 4000),
+        size: const Size(375, 6000),
         locale: locale,
         scale: scale,
       );
@@ -670,7 +670,19 @@ void main() {
   testWidgets('zh at AX5 on an SE: the first label clears the app bar', (
     tester,
   ) async {
-    final dao = FakeDao()..seed(_meal());
+    // Described in words, the meal has no Quick check card: the description
+    // is the form's first line.
+    final m = _meal();
+    final dao = FakeDao()
+      ..seed(Meal(
+        id: m.id,
+        date: m.date,
+        time: m.time,
+        timestamp: m.timestamp,
+        source: MealSource.manualText,
+        imageHash: '',
+        analysis: m.analysis,
+      ));
     await pumpApp(
       tester,
       MealEditorScreen(dao: dao, meal: dao.meals.first),

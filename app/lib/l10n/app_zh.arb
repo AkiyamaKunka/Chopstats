@@ -1248,6 +1248,7 @@
   "assistWhyRange": "公布的是热量范围，不是单个数值，无法直接采用。你可以自己输入热量。",
   "assistAcceptNothing": "这些公布的数值无法用于这一餐，所以没有改动。",
   "assistWhyLeftover": "这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。",
+  "assistWhyShare": "这餐你只吃了一部分 — 公布的数值是一整份，按整餐计算时才能采用。",
   "errServerKeyUnsendable": "设置里的上传密钥含有无法发送的字符 —— 请重新复制密钥。",
   "reasonServerKeyUnsendable": "上传密钥含有无法发送的字符",
   "nlCorrectionMealChanged": "❌ 处理修正期间那顿餐被改动了，所以没有应用这次修正。请再发一次。",
