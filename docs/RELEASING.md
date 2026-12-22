@@ -13,7 +13,7 @@ menu names as "as of this writing".
 |---|---|---|
 | [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On every PR and every push to `main` (docs-only changes skipped): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
 | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | On a `v*` tag or **Actions → Release → Run workflow**: signed IPA → TestFlight, signed AAB → Play internal track (Run workflow can pick the closed test's `alpha` track), arm64 APK → GitHub Release (tags only). Lanes whose secrets are missing are skipped with a warning naming them. | listed in [§ 3](#3-github-secrets-and-variables) |
-| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every PR and every push to `main`. A hotfix branch is tested only with a PR: open one (a draft is enough) before you tag it. Its actions and its Flutter version are pinned like the two above. | none |
+| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every PR and every push to `main`, `release/**` and `hotfix/**`. No tag starts it, and release.yml runs no tests, so tag only a commit whose push run is green. A PR's run does not count for a hotfix, which is tagged on its own branch: it tests that branch merged into its base. Its actions and its Flutter version are pinned like the two above. | none |
 | [`app/ios/ExportOptions.plist`](../app/ios/ExportOptions.plist) | Manual-signing export options naming a profile for **both** bundle ids. CI overwrites the team id and profile names with what it reads from the secrets. | |
 | [`app/android/app/build.gradle.kts`](../app/android/app/build.gradle.kts) | Signs the release build with the upload key when `app/android/key.properties` exists, otherwise with the debug key plus a warning. | |
 | [`app/android/whatsnew/`](../app/android/whatsnew/) | Play "What's new" text per locale, sent with every upload. | |
@@ -1329,7 +1329,8 @@ the environment `release`, which today has no protection rules, so
    `hotfix/*` and tags `v*`. The 1.6.x hotfixes branch from tag `v1.6.0`
    (today `release/1.6.1`, § 6.6); add whatever prefix a hotfix branch
    uses before running the workflow from it. A run from any other branch
-   then stops before it can read a secret.
+   then stops before it can read a secret. `python-tests.yml` tests every
+   push to the same branches, so add a new prefix there too.
 2. Add `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and
    `ANDROID_KEY_PASSWORD` (and later `PLAY_SERVICE_ACCOUNT_JSON`) as
    **environment** secrets with the same names (an environment secret
@@ -1679,7 +1680,7 @@ Play account.
    tag such as `android-v1.7.0` does not match it (pinned by
    `release_decisions_test.dart`), so no run starts and no iOS build is
    attempted. `python-tests.yml` and `mobile-build.yml` start on no tag
-   at all: only on a PR and on a push to `main`.
+   at all.
 4. Notes: what changed for Android since the previous GitHub release (for
    1.7.0 that was 1.6.0, with PR #60's fix to shared photos; for 1.7.1 it
    was `android-v1.7.0`; for 1.7.2 it was `android-v1.7.1`, build 209;

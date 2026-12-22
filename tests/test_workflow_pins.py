@@ -7,7 +7,8 @@ name one Flutter version, which RELEASING.md § 10 says to move together
 setup-python@v5).
 
 They also run once per change: on its pull request and again on main, not
-on every push of a working branch as well.
+on every push of a working branch as well. The tests run on the push of a
+release or hotfix branch too, because its own commit can be tagged.
 """
 import re
 from pathlib import Path
@@ -54,15 +55,41 @@ def _triggers(name):
     return events
 
 
-@pytest.mark.parametrize("name", ["python-tests.yml", "mobile-build.yml"])
-def test_a_change_is_checked_on_its_pull_request_and_on_main_only(name):
-    # A push run beside the pull request's did everything twice for each
-    # commit, and the second iPhone build waited for one of GitHub's Macs.
-    on = _triggers(name)
-    assert set(on) == {"pull_request", "push"}
-    assert "branches" not in on["pull_request"], "any base branch"
-    assert on["push"].get("branches") == ["main"]
-    assert "tags" not in on["push"], "a tag starts release.yml alone"
+# Files no app build depends on.
+NO_BUILD = ["docs/**", "**.md", "app/android/whatsnew/**"]
+
+# The whole `on:` block of the two workflows that check a change. A push run
+# beside the pull request's does everything twice for each commit, and the
+# second iPhone build waits for one of GitHub's Macs, so a working branch has
+# no push run. The tests keep one for the branches a release can be tagged
+# on: release.yml runs no tests, and a pull request's run tests the branch
+# merged into its base, not the commit that gets the tag. The mobile build
+# needs none there, because release.yml builds both apps from the tag.
+CHECKS = {
+    "python-tests.yml": {
+        "pull_request": {},
+        "push": {"branches": ["main", "release/**", "hotfix/**"]},
+    },
+    "mobile-build.yml": {
+        "pull_request": {"paths-ignore": NO_BUILD},
+        "push": {"branches": ["main"], "paths-ignore": NO_BUILD},
+    },
+}
+
+
+@pytest.mark.parametrize("name", sorted(CHECKS))
+def test_a_workflow_that_checks_a_change_starts_on_these_events_only(name):
+    assert _triggers(name) == CHECKS[name]
+
+
+def test_every_branch_a_release_may_run_from_is_tested_on_its_push():
+    # RELEASING.md § 6.3 lists those branches, for GitHub's settings page.
+    guide = (ROOT / "docs" / "RELEASING.md").read_text(encoding="utf-8")
+    listed = re.search(r"\*Deployment branches and tags\* = selected: "
+                       r"(.*?) and tags", " ".join(guide.split())).group(1)
+    pushed = _triggers("python-tests.yml")["push"]["branches"]
+    assert ({name.split("/")[0] for name in re.findall(r"`([^`]+)`", listed)}
+            == {name.split("/")[0] for name in pushed})
 
 
 def test_a_version_tag_still_starts_the_release():
