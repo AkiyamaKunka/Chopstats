@@ -134,6 +134,7 @@ import '../assist_lookup_text.dart';
 import '../app_formats.dart';
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal, isoDate;
+import '../in_view.dart';
 import '../item_portion.dart';
 import '../item_rename.dart';
 import '../l10n.dart';
@@ -197,6 +198,7 @@ class MealEditorScreen extends StatefulWidget {
     this.similarPhotos,
     this.thumbs,
     this.openItem,
+    this.focusOpenItem = true,
   });
 
   final MealsDao dao;
@@ -209,6 +211,10 @@ class MealEditorScreen extends StatefulWidget {
   /// among the meal's foods, from 0. Null, or a place with no food: opens
   /// at the top, every row closed.
   final int? openItem;
+
+  /// False: [openItem]'s row is only open and in view, with no field in
+  /// focus and no keyboard.
+  final bool focusOpenItem;
 
   /// The photos recorded as near-copies of this meal's photo, and Log as a
   /// separate meal (similar_photos.dart; a stored meal only). Null shows
@@ -345,6 +351,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// focus of its Portion field.
   MealItemDraft? _openedFor;
   final FocusNode _openedPortion = FocusNode(debugLabel: 'editorPortion');
+
+  /// The user has touched the page: it stays where they have it, and the
+  /// opened row is not brought back into view any more ([_refreshUsual]).
+  bool _touched = false;
 
   /// The small copy of the meal's photo, beside the description: the one
   /// saved with it, or one made of the photo a new meal comes from. Null:
@@ -595,19 +605,43 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// The focus goes to the Portion field the editor opened for, which then
-  /// brings itself into view as any field does. The list builds only what
-  /// is near the screen, so it is scrolled down, a screen a frame, until it
-  /// holds that field.
+  /// brings itself into view as any field does. Without
+  /// [MealEditorScreen.focusOpenItem] its row is brought into view instead.
+  /// The list builds only what is near the screen, so it is scrolled down,
+  /// a screen a frame, until it holds that field. There is nowhere to go once
+  /// the row is closed, or gone because the form shows a newer meal
+  /// ([_showDraft]).
   void _focusOpened() {
     if (!mounted || !_scroll.hasClients) return;
-    if (_openedPortion.context != null) {
-      _openedPortion.requestFocus();
+    if (!_openRows.contains(_openedFor)) return;
+    // The node still names its field after the list has let go of the row:
+    // only a field that is on the page says where the row is.
+    if (_openedPortion.context case final portion? when portion.mounted) {
+      if (widget.focusOpenItem) {
+        _openedPortion.requestFocus();
+      } else {
+        _showRow(portion);
+      }
       return;
     }
     final at = _scroll.position;
     if (at.pixels >= at.maxScrollExtent) return;
     _scroll.jumpTo(min(at.pixels + at.viewportDimension, at.maxScrollExtent));
     WidgetsBinding.instance.addPostFrameCallback((_) => _focusOpened());
+  }
+
+  /// Brings the item row that holds [field] into view, unless all of it is
+  /// there: to the middle, or from its name on where large text makes it
+  /// taller than the form's part of the screen.
+  void _showRow(BuildContext field) {
+    field.visitAncestorElements((row) {
+      if (row.widget is! _ItemRow) return true;
+      if (!wholeInView(row)) {
+        final fits = row.size!.height <= _scroll.position.viewportDimension;
+        Scrollable.ensureVisible(row, alignment: fits ? 0.5 : 0);
+      }
+      return false;
+    });
   }
 
   /// The meal's photo itself, to look at full screen: a new meal's is in
@@ -1959,6 +1993,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     offer.then((o) {
       if (!mounted || gen != _usualGen || !identical(meal, _meal)) return;
       setState(() => _usualOffer = o);
+      // The card goes in above the rows, and pushes the one the editor opened
+      // at under Save or off the screen. That row is brought back once the
+      // card is laid out, unless the user has touched the page.
+      if (o != null && !widget.focusOpenItem && !_touched) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _focusOpened());
+      }
     }, onError: (Object _) {
       if (!mounted || gen != _usualGen) return;
       setState(() => _usualOffer = null);
@@ -4052,7 +4092,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         ),
       ),
     );
-    return SaveRoom(saveHeight: _saveHeight, page: page);
+    return Listener(
+      onPointerDown: (_) => _touched = true,
+      child: SaveRoom(saveHeight: _saveHeight, page: page),
+    );
   }
 
   static num _num(String raw) =>
