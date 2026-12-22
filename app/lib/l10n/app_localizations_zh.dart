@@ -4170,6 +4170,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistWhyLeftover => '这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。';
 
   @override
+  String get assistWhyShare => '这餐你只吃了一部分 — 公布的数值是一整份，按整餐计算时才能采用。';
+
+  @override
   String get errServerKeyUnsendable => '设置里的上传密钥含有无法发送的字符 —— 请重新复制密钥。';
 
   @override

@@ -4722,6 +4722,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.';
 
   @override
+  String get assistWhyShare =>
+      'You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.';
+
+  @override
   String get errServerKeyUnsendable =>
       'The upload key in Settings has a character that can\'t be sent — copy the key again.';
 

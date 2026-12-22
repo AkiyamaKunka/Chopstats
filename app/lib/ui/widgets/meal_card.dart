@@ -9,7 +9,9 @@
 /// beside it marks an automatic change the user has not opened yet.
 ///
 /// In the same slot, only when the assist shows no chip: Today's "your
-/// usual numbers" chip (widgets/usual_chip.dart), handed in ready-made.
+/// usual numbers" chip (widgets/usual_chip.dart), and when there is none
+/// either, Quick check's (widgets/meal_check_chip.dart), both handed in
+/// ready-made.
 library;
 
 import 'package:flutter/material.dart';
@@ -46,6 +48,10 @@ class MealCard extends StatelessWidget {
   /// the assist chip's slot only when the assist has none: one chip per
   /// card, and the assist's always wins.
   final Widget? usualChip;
+
+  /// Quick check's chip for this meal, in the same slot when neither of the
+  /// two is there.
+  final Widget? checkChip;
   const MealCard(
       {super.key,
       required this.meal,
@@ -53,7 +59,8 @@ class MealCard extends StatelessWidget {
       this.onTap,
       this.thumb,
       this.assistUnseen = false,
-      this.usualChip});
+      this.usualChip,
+      this.checkChip});
 
   /// Around the card's cell (a reveal's ring follows the cell inside it:
   /// widgets/reveal_highlight.dart).
@@ -92,13 +99,19 @@ class MealCard extends StatelessWidget {
               showChevron: onTap != null,
             ),
             const SizedBox(height: 8),
-            MealNumberChips(a),
+            MealNumberChips(a, showEaten: true),
             if (assistChip != null) ...[
               const SizedBox(height: 6),
               AssistChip(text: assistChip, unseen: assistUnseen),
             ] else if (usualChip != null) ...[
               const SizedBox(height: 6),
               usualChip!,
+            ] else if (checkChip != null) ...[
+              // The room for a finger around it is its gap. Larger words can
+              // take a second line, and that fills the room.
+              if (MediaQuery.textScalerOf(context).scale(1) > 1)
+                const SizedBox(height: 6),
+              checkChip!,
             ],
             if (showItems && items.isNotEmpty) ...[
               const SizedBox(height: 8),

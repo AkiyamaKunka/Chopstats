@@ -5,6 +5,8 @@
 library;
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/meal_check_logic.dart'
+    show withMealCheck;
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
 import 'package:calorie_tracker/core/shared_generated.dart' show sharedUsChains;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
@@ -1670,6 +1672,115 @@ void main() {
         find.text("McDonald's publishes 540–620 kcal — tap to review"),
         findsOneWidget,
       );
+    });
+  });
+
+  // The user's own share of a meal (Quick check, "I ate ½") is a cut with no
+  // photo. It scales every food, so the suggestion's own ones too.
+  group('on a meal the user ate a part of', () {
+    const shareEn =
+        'You said you ate part of this meal — the published number is one '
+        'whole serving, so it can only be used on the whole meal.';
+    const shareZh = '这餐你只吃了一部分 — 公布的数值是一整份，按整餐计算时才能采用。';
+
+    Map<String, dynamic> ate(Map<String, dynamic> analysis, double share) =>
+        withMealCheck(analysis, share: share, now: assistFixtureNow)!;
+
+    test('a suggestion stays one, with nothing to accept and the reason; the '
+        'whole meal has it back', () {
+      for (final share in [0.25, 0.5, 0.75]) {
+        final v = AssistView.of(ate(suggestedBigMac(), share));
+        expect(v.kind, AssistViewKind.suggested, reason: '$share');
+        expect(v.canAccept, isFalse, reason: '$share');
+        expect(v.acceptNeedsConfirm, isFalse, reason: '$share');
+        expect(v.showsChip, isFalse, reason: '$share');
+        expect(v.chipText(_en), isNull, reason: '$share');
+        expect(v.whyLines(_en), [shareEn], reason: '$share');
+        expect(v.whyLines(_zh), [shareZh], reason: '$share');
+        expect(v.items.single.calories, 590, reason: '$share');
+      }
+      // The share comes first, whatever the reason or a range says.
+      for (final a in [suggestedSharedBigMac(), suggestedBigMacMealRange()]) {
+        expect(AssistView.of(ate(a, 0.5)).whyLines(_en), [shareEn]);
+      }
+      final whole = AssistView.of(ate(ate(suggestedBigMac(), 0.5), 1));
+      expect(whole.canAccept, isTrue);
+      expect(whole.whyLines(_en), isEmpty);
+    });
+
+    test('with a leftovers photo on its block too, All is not promised to '
+        'bring the number back', () {
+      final whole = suggestedBigMac();
+      final v = AssistView.of({
+        ...whole,
+        'leftover': {
+          'leftover_photo_md5': 'a' * 32,
+          'eaten_fraction': 1,
+          'user_share': 1,
+          'original': whole,
+        },
+      });
+      expect(v.kind, AssistViewKind.suggested);
+      expect(v.canAccept, isFalse);
+      expect(v.whyLines(_en), [_en.assistWhyLeftover]);
+    });
+
+    test('a suggestion that no longer fits the whole meal is stale', () {
+      for (final (what, a) in [
+        ('changed first', ate(editedFirstItem(suggestedBigMac(), 600), 0.5)),
+        ('changed since', editedFirstItem(ate(suggestedBigMac(), 0.5), 600)),
+      ]) {
+        final v = AssistView.of(a);
+        expect(v.kind, AssistViewKind.suggestedStale, reason: what);
+        expect(v.canAccept, isFalse, reason: what);
+      }
+    });
+
+    test('published numbers in use were changed since', () {
+      expect(AssistView.of(ate(appliedBigMac(), 0.5)).kind,
+          AssistViewKind.appliedStale);
+      expect(AssistView.of(ate(ate(appliedBigMac(), 0.5), 1)).kind,
+          AssistViewKind.applied);
+    });
+
+    test('a lookup refused for it did not find that nothing is published', () {
+      final half = ate(bigMacAnalysis(), 0.5);
+      final refused = recordAssistDecision(
+          half,
+          decideFixture(half, bigMacFound(),
+              verbatim: false, provider: 'claude_plan'))!;
+      expect((refused['assist'] as Map)['reason'], AssistReason.hasLeftover);
+      expect(AssistView.of(refused).kind, AssistViewKind.none);
+      expect(AssistView.of(ate(refused, 1)).kind, AssistViewKind.none);
+      // One that found nothing says so, on a part of a meal as on a whole.
+      expect(AssistView.of(ate(contextOnlyBigMac(), 0.5)).kind,
+          AssistViewKind.contextOnly);
+    });
+
+    testWidgets('the card: a line says why (en, zh), no Use published numbers '
+        'and no Look up; Wrong restaurant and Not from a restaurant still '
+        'answer it', (tester) async {
+      for (final (lang, why) in [('en', shareEn), ('zh', shareZh)]) {
+        await tester.pumpWidget(
+          _app(
+            AssistSourceCard(
+              view: AssistView.of(ate(suggestedBigMac(), 0.5)),
+              onAccept: () {},
+              onWrongRestaurant: () {},
+              onNotRestaurant: () {},
+              onLookUp: () {},
+            ),
+            lang: lang,
+          ),
+        );
+        expect(find.byKey(const Key('assistWhy')), findsOneWidget);
+        expect(find.text(why), findsOneWidget, reason: lang);
+        expect(find.byKey(const Key('assistStale')), findsNothing);
+        expect(find.byKey(const Key('assistUsePublished')), findsNothing);
+        expect(find.byKey(const Key('assistLookUp')), findsNothing);
+        expect(find.byKey(const Key('assistWrongRestaurant')), findsOneWidget);
+        expect(find.byKey(const Key('assistNotRestaurant')), findsOneWidget);
+      }
     });
   });
 }

@@ -41,6 +41,13 @@
 /// numbers the user changed as theirs (meal_edit_logic.dart), and a
 /// describe preview starts without any mark its model wrote.
 ///
+/// Quick check (widgets/meal_check_panel.dart), on a stored meal the AI
+/// read from a photo, right above the description: how much of it was
+/// eaten, how much oil and sugar went in. Each tap is stored at once,
+/// against the stored text the form was loaded from, and the form then
+/// shows the meal as stored. As with the cards above it, the answers wait
+/// while the form has unsaved changes.
+///
 /// Correct with a note (owner 2026-11-24; a stored meal opened from Today
 /// or History, any date): the user types what was different, and Correct
 /// with AI sends the note with the meal as the form shows it and its
@@ -78,7 +85,7 @@
 /// and answered as a note typed under Correct with a note is.
 library;
 
-import 'dart:async' show Timer;
+import 'dart:async' show Completer, Timer;
 import 'dart:convert' show jsonEncode;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
@@ -100,6 +107,7 @@ import '../../core/coerce.dart'
         safeNumber;
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../../core/contracts.dart';
+import '../../core/meal_check_logic.dart' show mealCheckFromPhoto;
 import '../../core/meal_correction.dart';
 import '../../core/name_portion.dart' show readNamePortion, splitNamePortion;
 import '../../core/near_copy.dart' show NearCopyPhoto;
@@ -141,12 +149,14 @@ import '../outcome_text.dart' show assistAppliedSnackbar;
 import '../overflow_scroll_physics.dart';
 import '../photo_pipeline.dart' show unannouncedOutcome;
 import '../provider_names.dart' show providerDisplayLabel;
+import '../refresh_signal.dart' show signalMealsChanged;
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore, serverKeyForOtherAddress;
 import '../similar_photos.dart';
 import '../widgets/assist_source_card.dart';
 import '../widgets/chain_picker_sheet.dart';
 import '../widgets/glasses_badge.dart';
+import '../widgets/meal_check_panel.dart' show MealCheckPanel;
 import '../widgets/usual_offer_card.dart';
 import '../widgets/restaurant_consent_sheet.dart'
     show restaurantManualLookupChoice;
@@ -710,7 +720,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   void _onMealsChanged() {
     if (!mounted || _meal == null) return;
     if (_saving || _usualBusy || _assistBusy || _lookingUp) return;
-    if (_correcting || _noteAsking) return;
+    if (_correcting || _noteAsking || _checkWrite != null) return;
     _refreshBasis();
   }
 
@@ -1452,6 +1462,19 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // A note typed and never sent: a save never sends it, so say so first.
     if (_noteUnsent && await _confirmUnsentNote() != true) return;
     if (!mounted || _saving || _correcting) return;
+    // An answer of the Quick check on its way to the log is all there is to
+    // save: it was tapped on a form with no changes, locked since. Not
+    // stored after all, the editor stays, and the card says why.
+    if (_checkWrite case final write?) {
+      setState(() => _saving = true);
+      final stored = await write;
+      if (!mounted) return;
+      setState(() => _saving = false);
+      if (!stored) return;
+      _dropErrorSnack();
+      if (!_popped) Navigator.of(context).pop(true);
+      return;
+    }
     // The open-time read decides what this save compares against: wait for
     // it (milliseconds). Landing now, a newer row no longer replaces the
     // form — the user pressed Save on what they saw — it is a conflict.
@@ -1763,7 +1786,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// A note's request in flight locks it the same way: its answer fills
   /// the form, so typing meanwhile would be thrown away.
   bool get _formLocked =>
-      _lookingUp || _assistBusy || _usualBusy || _correcting;
+      _lookingUp ||
+      _assistBusy ||
+      _usualBusy ||
+      _correcting ||
+      _checkWrite != null;
 
   bool get _assistOn =>
       widget.settings != null && widget.settings!.restaurantAssist != 'off';
@@ -1898,6 +1925,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (_usualBusy || _assistBusy || _saving || _lookingUp || _correcting) {
       return;
     }
+    if (_checkWrite != null) return;
     final l = context.l10n;
     if (_dirty) {
       _say(l.assistEditFirst, key: const Key('assistEditFirstSnack'));
@@ -1988,20 +2016,112 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// The meal changed under an answer: say so, show the meal as it is now.
   Future<void> _assistConflict({Key key = const Key('assistConflict')}) async {
     _say(context.l10n.editorSaveConflict, key: key);
+    await _showStored();
+  }
+
+  /// Shows the meal as it is stored now, in place of the form as it stands
+  /// (which stays when the read fails). False when the meal is gone: the
+  /// editor has closed.
+  Future<bool> _showStored() async {
     final MealSnapshot? snap;
     try {
       snap = await widget.dao.mealSnapshot(_meal!.id);
     } catch (_) {
-      return;
+      return true;
     }
-    if (!mounted || _popped) return;
+    if (!mounted || _popped) return true;
     if (snap == null) {
       _leaveGone();
-      return;
+      return false;
     }
     _load(snap);
     setState(() {});
+    return true;
   }
+
+  // ── Quick check (widgets/meal_check_panel.dart) ──
+
+  /// An answer being stored, until the form shows the meal with it: whether
+  /// it was. Null when none is.
+  Future<bool>? _checkWrite;
+
+  /// The Quick check card; null when there is nothing to ask, or when the
+  /// numbers are not what the AI read from a photo (a meal typed or
+  /// described in words).
+  Widget? _checkSection(bool dirty) {
+    final meal = _meal;
+    if (meal == null ||
+        !mealCheckFromPhoto(meal) ||
+        !MealCheckPanel.offers(
+            meal.analysis, (widget.now ?? DateTime.now)())) {
+      return null;
+    }
+    return MealCheckPanel(
+      shown: (
+        meal: meal,
+        rawAnalysis: _draft.expectedRaw ?? '',
+        corrected: meal.corrected,
+      ),
+      save: _saveCheck,
+      // Not while its own answer is stored: it takes the next one meanwhile.
+      enabled: !(_saving ||
+          _usualBusy ||
+          _assistBusy ||
+          _lookingUp ||
+          _correcting),
+      editFirst: dirty,
+      now: widget.now,
+    );
+  }
+
+  /// Stores [next], the meal with an answer of the Quick check in it, only
+  /// while the stored meal is still the one the form shows. False: it was
+  /// not, and nothing was stored. Either way the form then shows the meal as
+  /// stored, which the next answer is worked out from.
+  Future<bool> _saveCheck(Map<String, dynamic> next) async {
+    final meal = _meal;
+    if (meal == null ||
+        _usualBusy ||
+        _assistBusy ||
+        _lookingUp ||
+        _correcting) {
+      return false;
+    }
+    final write = Completer<bool>();
+    // Locked with the focus in it, a field would send the keyboard away and
+    // bring it back.
+    _dropFieldFocus();
+    setState(() {
+      _checkWrite = write.future;
+    });
+    var stored = false;
+    try {
+      // The open-time read still runs, or it failed.
+      if (_draft.expectedRaw == null) await (_basisRead ?? _readBasis());
+      final raw = _draft.expectedRaw;
+      if (raw != null && identical(meal, _meal)) {
+        stored = await widget.dao.updateMealAnalysisIfUnchanged(meal.id,
+            expectedRaw: raw, analysis: next);
+      }
+      return stored;
+    } catch (e) {
+      // The card says it; the log gets the type only, as in [_save].
+      debugPrint('Meal editor: an answer was not saved (${e.runtimeType})');
+      rethrow;
+    } finally {
+      // The user may have left with Back: the answer is stored all the same.
+      final read = mounted ? _showStored() : null;
+      if (stored) signalMealsChanged();
+      if (await read == false && mounted) {
+        _say(context.l10n.editorSaveConflict,
+            key: const Key('assistConflict'));
+      }
+      if (mounted) setState(() => _checkWrite = null);
+      write.complete(stored);
+    }
+  }
+
+  // ── The restaurant source card's answers ──
 
   /// One of the source card's answers, written at once against the stored
   /// text the form shows. 'Wrong restaurant' then asks which chain it was
@@ -2011,6 +2131,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     final act = widget.assist?.act;
     if (meal == null || act == null) return;
     if (_assistBusy || _saving || _lookingUp || _correcting) return;
+    if (_checkWrite != null) return;
     final l = context.l10n;
     if (_dirty) {
       _say(l.assistEditFirst, key: const Key('assistEditFirstSnack'));
@@ -2204,12 +2325,25 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         _lookingUp ||
         _assistBusy ||
         _saving ||
-        _correcting) {
+        _correcting ||
+        _checkWrite != null) {
       return;
     }
     final l = context.l10n;
     if (_dirty) {
       _say(l.assistEditFirst, key: const Key('assistEditFirstSnack'));
+      return;
+    }
+    // Published numbers are one whole serving: on a meal eaten in part a
+    // lookup can only be refused (decideAssist), and its answer would take
+    // the place of a suggestion the whole meal can still use. The tap says
+    // why, and nothing is sent.
+    if (meal.analysis['leftover'] is Map) {
+      _say(
+          AssistView.cutByShareAlone(meal.analysis)
+              ? l.assistWhyShare
+              : l.assistWhyLeftover,
+          key: const Key('assistLookupSnack'));
       return;
     }
     final choice = await restaurantManualLookupChoice(context,
@@ -2408,7 +2542,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _usualBusy ||
       _lookingUp ||
       _correcting ||
-      _noteAsking;
+      _noteAsking ||
+      _checkWrite != null;
 
   /// Undo is offered while the form shows exactly what the last note left
   /// (so it never throws away typing done since) and is not locked.
@@ -3348,6 +3483,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// scale from) go into the first row as they are, and the edit begins
   /// again over it.
   void _addItem() {
+    if (_formLocked) return;
     final edit = _linkEdit;
     final goesOn = edit != null && listEquals(edit.rows, _itemCtrls);
     _harvest(settle: !goesOn);
@@ -3553,7 +3689,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _shownNoteTyped = _noteTyped;
     _shownNoteUndo = _noteUndoAvailable;
     final locked = _formLocked;
+    // An answer of the Quick check is stored in milliseconds: the buttons
+    // near its card do not turn grey for them.
+    final greyed = locked && _checkWrite == null;
     final usualCard = _usualSection(_shownDirty);
+    final checkCard = _checkSection(_shownDirty);
     _measureSave();
     final reveal = _fieldReveal;
     // Back asks first while something is unsaved, and waits while Save or
@@ -3614,13 +3754,25 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             if (assistCard != null)
               Padding(
                 padding: EdgeInsets.only(
-                    bottom: usualCard == null ? _gapAboveField(context, 16) : 16),
+                    bottom: usualCard == null && checkCard == null
+                        ? _gapAboveField(context, 16)
+                        : 16),
                 child: assistCard,
               ),
             if (usualCard != null)
               Padding(
-                padding: EdgeInsets.only(bottom: _gapAboveField(context, 16)),
+                padding: EdgeInsets.only(
+                    bottom:
+                        checkCard == null ? _gapAboveField(context, 16) : 16),
                 child: usualCard,
+              ),
+            if (checkCard != null)
+              Padding(
+                // Keyed, so it stays the same card, with the answers it was
+                // given, when a card above it goes.
+                key: const Key('editorQuickCheck'),
+                padding: EdgeInsets.only(bottom: _gapAboveField(context, 16)),
+                child: checkCard,
               ),
             MealPhotoBeside(
               // Keyed, so the description's field stays the same one, with
@@ -3667,7 +3819,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               [
                 OutlinedButton.icon(
                   key: const Key('editorDateButton'),
-                  onPressed: locked ? null : _pickDate,
+                  onPressed: greyed ? null : _pickDate,
                   icon: const Icon(Icons.event_outlined, size: 18),
                   // 'Jul 24' / '7月24日', with the year when it is not
                   // this year's (the raw '2026-07-24' read as a code).
@@ -3676,7 +3828,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 ),
                 OutlinedButton.icon(
                   key: const Key('editorTimeButton'),
-                  onPressed: locked ? null : _pickTime,
+                  onPressed: greyed ? null : _pickTime,
                   icon: const Icon(Icons.schedule_outlined, size: 18),
                   // Locale clock (24h in zh), like every other time in the UI.
                   label: Text(context.clock(_draft.time)),
@@ -3820,7 +3972,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 key: const Key('addItemRow'),
-                onPressed: locked ? null : _addItem,
+                onPressed: greyed ? null : _addItem,
                 icon: const Icon(Icons.add, size: 18),
                 label: Text(context.l10n.editorAddItem),
               ),

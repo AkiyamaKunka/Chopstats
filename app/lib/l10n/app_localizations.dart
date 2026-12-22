@@ -6788,11 +6788,17 @@ abstract class AppLocalizations {
   /// **'These published numbers can\'t be used on this meal, so nothing was changed.'**
   String get assistAcceptNothing;
 
-  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay.
+  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay. Also the meal editor's snackbar when 'Look up restaurant nutrition' is tapped on such a meal, and nothing is looked up.
   ///
   /// In en, this message translates to:
   /// **'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.'**
   String get assistWhyLeftover;
+
+  /// In the two places of assistWhyLeftover, for a meal the user set their own share of ('I ate ½' under Quick check, mealCheckAte): no leftovers were deducted, and choosing All again (mealCheckAteAll) lets the published number be used.
+  ///
+  /// In en, this message translates to:
+  /// **'You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.'**
+  String get assistWhyShare;
 
   /// A photo was not analyzed (added, shared, retried in Photo Coverage or scanned automatically), or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server). Also the {reason} of outcomeShareFixAddressMsg for a shared photo.
   ///

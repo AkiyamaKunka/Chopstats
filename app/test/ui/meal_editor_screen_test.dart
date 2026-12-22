@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart' show applyLeftover;
+import 'package:calorie_tracker/core/meal_check_logic.dart'
+    show withMealCheck;
 import 'package:calorie_tracker/core/usual_foods_logic.dart'
     show usualStamp;
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart'
@@ -64,6 +67,11 @@ Meal meal({
     );
 
 Widget host(Widget child) => MaterialApp(home: child);
+
+/// Why published numbers wait on a meal with the user's own share of it.
+const _ateShareWhy =
+    'You said you ate part of this meal — the published number is one whole '
+    'serving, so it can only be used on the whole meal.';
 
 /// The editor is a long form; the default 800x600 test surface pushes the
 /// item controls below the fold, where taps silently miss.
@@ -2542,6 +2550,70 @@ void main() {
       expect(dao.meals.first.analysis['total_calories'], 700);
       expect(dao.meals.first.analysis['leftover'], isA<Map>());
       expect(assist.lookups, isEmpty);
+    });
+
+    testWidgets('I ate half: the suggestion stays and says why it cannot be '
+        'used; All has it back, and half of the published numbers is half of '
+        'them', (tester) async {
+      final (dao, assist) = await open(tester, suggestedBigMac());
+      Future<void> ate(String share) async {
+        await tester.tap(find.descendant(
+            of: find.byKey(const Key('mealCheck_share')),
+            matching: find.text(share)));
+        await tester.pumpAndSettle();
+      }
+
+      num total() => dao.meals.first.analysis['total_calories'] as num;
+      final use = find.byKey(const Key('assistUsePublished'));
+
+      await ate('½');
+      expect(total(), 270);
+      expect(find.text(_ateShareWhy), findsOneWidget);
+      expect(find.byKey(const Key('assistStale')), findsNothing);
+      expect(use, findsNothing);
+      expect(find.byKey(const Key('assistLookUp')), findsNothing);
+
+      await ate('All');
+      expect(total(), 540);
+      expect(find.text(_ateShareWhy), findsNothing);
+      await tester.tap(use);
+      await tester.pumpAndSettle();
+      expect(total(), 590);
+      await ate('½');
+      expect(total(), 295);
+      expect(assist.lookups, isEmpty);
+    });
+
+    testWidgets('Look up on a meal eaten in part: why, before any question, '
+        'and nothing is sent or written', (tester) async {
+      final half =
+          withMealCheck(bigMacAnalysis(), share: 0.5, now: assistFixtureNow)!;
+      final cut = applyLeftover(
+        bigMacAnalysis(),
+        {'leftover_fraction': 0.5},
+        leftoverPhotoMd5: '0123456789abcdef0123456789abcdef',
+        appliedAtIso: '2026-10-24T13:30:00.000',
+      )!
+          .adjusted;
+      for (final (a, why) in [
+        (half, _ateShareWhy),
+        (
+          cut,
+          'Leftovers were deducted from this meal — the published number is '
+              "one whole serving, so it can't be used here."
+        ),
+      ]) {
+        final (dao, assist) =
+            await open(tester, a, settings: assistSettings(consent: false));
+        final stored = dao.rawOf(dao.meals.first);
+        await tester.tap(find.byKey(const Key('assistLookUp')));
+        await tester.pumpAndSettle();
+        expect(find.text(why), findsOneWidget);
+        expect(assist.lookups, isEmpty);
+        expect(dao.rawOf(dao.meals.first), stored);
+        // The button stays: the whole meal can be looked up.
+        expect(find.byKey(const Key('assistLookUp')), findsOneWidget);
+      }
     });
 
     testWidgets('Use published numbers that writes nothing says so, and the '
