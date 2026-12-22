@@ -271,6 +271,46 @@ void main() {
         IngestionStatus.processing);
   });
 
+  // One scan after the other asks about the first shot and gets no answer.
+  test('a photo that is never answered holds its near-copy back for 30 '
+      'minutes from its first try, not from each', () async {
+    Future<void> firstTriedAgain() async {
+      final stamp = await reserve('first');
+      expect((await claimUnlike('first', taken, stamp)).action,
+          NearCopyAction.send);
+      await dao.releasePhotoHash('first', ownerStamp: stamp);
+    }
+
+    Future<NearCopyDecision> offered(String hash, String other) async {
+      final stamp = await reserve(hash);
+      final d = await dao.claimNearCopy(NearCopyClaim(
+          imageHash: hash,
+          assetId: 'asset-$hash',
+          takenAt: taken,
+          ownerStamp: stamp,
+          looksNear: {other: true}));
+      if (d.action == NearCopyAction.wait) {
+        await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      }
+      return d;
+    }
+
+    await firstTriedAgain();
+    now = now.add(const Duration(minutes: 20));
+    await firstTriedAgain();
+    expect((await offered('second', 'first')).action, NearCopyAction.wait);
+    now = now.add(const Duration(minutes: 11));
+    await firstTriedAgain();
+    expect((await offered('second', 'first')).action, NearCopyAction.send);
+
+    // While the second is being analyzed the first waits for it, and is its
+    // near-copy once it has a verdict: one meal.
+    expect((await offered('first', 'second')).action, NearCopyAction.wait);
+    await dao.markPhotoHash('second', IngestionStatus.saved);
+    expect(await offered('first', 'second'),
+        (action: NearCopyAction.copy, of: 'second', mealId: null));
+  });
+
   test('two engines that compared against an empty window: the second '
       'claim finds the first one\'s row and waits', () async {
     // Both read the window before either claimed (nothing to compare);

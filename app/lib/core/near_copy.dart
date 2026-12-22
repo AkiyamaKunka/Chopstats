@@ -30,10 +30,11 @@
 ///    checks it again, and the first photo it copies remembered, whose
 ///    meal Edit meal shows it under ("+1 similar photo, not counted");
 ///  * one still waiting for its answer (being analyzed by any engine, or
-///    let go for a retry less than [nearCopyWaitLimit] ago) holds this
-///    photo back: released, not marked, so a later scan decides it once
-///    that one has an answer. A wait never becomes a verdict: past the
-///    limit the other photo no longer holds it. So does one still waiting
+///    let go for a retry and first tried less than [nearCopyWaitLimit]
+///    ago) holds this photo back: released, not marked, so a later scan
+///    decides it once that one has an answer. A wait never becomes a
+///    verdict: past the limit the other photo no longer holds it, however
+///    often it is tried again. So does one still waiting
 ///    whose pictures could not be compared: unknown is not "different";
 ///  * a failure kept as failed holds nothing: this photo gets its own
 ///    chance.
@@ -62,8 +63,9 @@ const Duration nearCopyWindow = Duration(minutes: 3);
 /// near-copies (released, retried later). As long as the ledger's own
 /// in-flight age (data/meals_logic.dart appProcessingStaleAge): the
 /// longest legitimate analysis is about 15 minutes. Past it, a photo that
-/// was let go and never offered again (deleted from the library, say)
-/// no longer keeps its near-copy from being sent.
+/// was let go and never offered again (deleted from the library, say), or
+/// that is offered again and again and never answered, no longer keeps its
+/// near-copy from being sent.
 const Duration nearCopyWaitLimit = Duration(minutes: 30);
 
 /// At most this many of a photo's neighbours are compared with it, the
@@ -106,8 +108,8 @@ class NearCopyNeighbour {
   final String assetId;
   final DateTime takenAt;
 
-  /// When an engine last claimed it (was about to send it, or recorded it
-  /// a near-copy).
+  /// When an engine first claimed it (was about to send it, or recorded it
+  /// a near-copy); the user picking it again starts over.
   final DateTime claimedAt;
 
   /// Where it stands; a near-copy, where the photo it copies stands.
@@ -279,7 +281,9 @@ abstract interface class NearCopyStore {
   /// The rule's decision for [claim], in one transaction: the reservation
   /// checked (ReservationLost when it no longer holds), the neighbours read
   /// again and [decideNearCopy] asked. [NearCopyAction.send]: the photo's
-  /// row written (claimed now). [NearCopyAction.copy]: its row written as
+  /// row written (claimed now, but an automatic photo that was let go
+  /// before keeps the time of its first claim). [NearCopyAction.copy]: its
+  /// row written as
   /// a near-copy of [NearCopyDecision.of] and its ledger row 'skipped'.
   /// [NearCopyAction.wait]: nothing written (the caller releases the
   /// reservation). A deliberate claim is always [NearCopyAction.send].

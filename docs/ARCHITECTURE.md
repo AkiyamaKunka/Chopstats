@@ -163,10 +163,11 @@ look like the photo:
   deliberate pick, as a meal of its own: no meal of the day goes with it
   for the leftover check, its own original least of all;
 - one still waiting for its answer (being analyzed by any engine, or let
-  go for a retry less than 30 minutes ago) holds the photo back: released
-  unsent and unmarked, so a later scan decides it once that one has an
-  answer. Today's row counts it as not checked yet. Past 30 minutes the
-  other photo holds it no longer, so a photo deleted after a failed try
+  go for a retry and first tried less than 30 minutes ago) holds the photo
+  back: released unsent and unmarked, so a later scan decides it once that
+  one has an answer. Today's row counts it as not checked yet. Past 30
+  minutes the other photo holds it no longer, so a photo deleted after a
+  failed try, or one that every scan asks about again without an answer,
   never keeps its near-copy from being sent;
 - a failure kept as failed holds nothing: the photo is sent.
 

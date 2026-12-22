@@ -1027,6 +1027,15 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
               claim.looksNear);
       if (decision.action == NearCopyAction.wait) return decision;
       final copy = decision.action == NearCopyAction.copy;
+      // Tried before, without an answer: its near-copies wait from its first
+      // try (nearCopyWaitLimit), or a photo that is never answered would
+      // hold them back for good. One the user picks again starts over.
+      final tried = claim.deliberate || copy
+          ? const <Map<String, Object?>>[]
+          : await txn.query('near_copy_photos',
+              columns: ['claimed_ms'],
+              where: 'chat_id = ? AND image_hash = ? AND copy_of IS NULL',
+              whereArgs: [localChatId, hash]);
       await txn.insert(
           'near_copy_photos',
           {
@@ -1034,7 +1043,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
             'image_hash': hash,
             'asset_id': claim.assetId,
             'taken_ms': claim.takenAt.millisecondsSinceEpoch,
-            'claimed_ms': now.millisecondsSinceEpoch,
+            'claimed_ms': tried.firstOrNull?['claimed_ms'] ??
+                now.millisecondsSinceEpoch,
             'copy_of': copy ? decision.of : null,
           },
           conflictAlgorithm: ConflictAlgorithm.replace);

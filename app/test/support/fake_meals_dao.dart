@@ -459,10 +459,14 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
             hash, _neighbours(hash, claim.takenAt), claim.looksNear);
     if (decision.action == NearCopyAction.wait) return decision;
     final copy = decision.action == NearCopyAction.copy;
+    // As the store: an automatic photo tried before keeps its first time.
+    final tried = claim.deliberate || copy ? null : nearRows[hash];
     nearRows[hash] = (
       assetId: claim.assetId,
       takenAt: claim.takenAt,
-      claimedAt: nearClock(),
+      claimedAt: tried != null && tried.copyOf == null
+          ? tried.claimedAt
+          : nearClock(),
       copyOf: copy ? decision.of : null,
     );
     if (copy) {
