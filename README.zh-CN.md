@@ -245,10 +245,10 @@ Rules for this file:
 
 ## Android
 
-筷拍没有上架 Google Play。最新的 Android 版本 1.9.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.9.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.9.0-b218-arm64-v8a.apk`，约 23 MB。它由本仓库的发布流程从打上 `v1.9.0` 标签的提交构建并签名，和本页介绍的 App Store 上的 iPhone 版是同一个版本。
+筷拍没有上架 Google Play。最新的 Android 版本 1.10.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.10.0-b@@BUILD@@-arm64-v8a.apk`，约 11 MB。它由本仓库的发布流程从打上 `v1.10.0` 标签的提交构建并签名，比本页介绍的 App Store 上的 iPhone 版更新：选一张照片记录后，「快速核对」会问你吃了多少；在「编辑这一餐」里，每种食物都多了「份量」一栏；「历史」能看到从第一餐起的全部记录，可以搜索，还能给过去的某一天补记一餐。
 
 - **只适用于 arm64 手机**：32 位处理器的手机会拒绝安装。
-- **需要你自己安装**：Android 会要求你允许从浏览器或文件管理器安装应用。应用不会自动更新，新版本发布后，请从 Releases 页面安装新的 APK。
+- **需要你自己安装**：Android 会要求你允许从浏览器或文件管理器安装应用。应用不会自动更新：点「设置 › 版本」会打开 Releases 页面，有新版本时，从那里安装新的 APK。
 - **从 1.4.0 预览版升级**：那是 2026 年 8 月的版本，用的还是旧名字 Bitewise。它发送照片时会带上照片里嵌入的元数据（如果相机记录了拍摄地点，地点也在其中），也不会先征求同意。这个 APK 不能直接覆盖安装它：先在旧版里导出记录，卸载旧版，安装这个 APK，再打开「设置 › 你的数据 › 导入数据…」。
 - **和 iPhone 版有几处不同**：「餐厅营养」只按印出的品牌查询，绝不读取照片的拍摄位置。Meta 眼镜拍的照片不会先在手机上检查有没有食物，所以在你打开「设置 › 照片」里的「包括 Meta 眼镜拍的照片」之前，「监控相册」不会发送它们。没有「iCloud 备份」：Android 自身的备份照常适用，你也可以导出一个文件。本页的截图都来自 iPhone。
 
