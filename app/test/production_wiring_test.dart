@@ -516,6 +516,16 @@ void main() {
           r'retryPhotoScan: photoLibraryInBuild \? retryPhotoScan : null,',
         ),
       );
+      // A new Claude sign-in starts the same look (scan_rest_test), on every
+      // page that offers Connect Claude.
+      expect(
+        services,
+        _wired(
+          r'completeClaudeAuth: connectClaudeThenLook\( '
+          r'serverAnalyzer\.completeClaudeAuth, settings: settings, '
+          r'look: retryPhotoScan\),',
+        ),
+      );
       final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
       expect(today, _wired(r'scanStatus: s\.photoScanStatus,'));
       expect(today, _wired(r'onRetryScan: s\.retryPhotoScan,'));

@@ -21,8 +21,9 @@
 /// the service named holds them too: until then it refuses every photo.
 ///
 /// What ends a wait early: an answer about any photo, an edit of the AI
-/// service's settings, Retry on Today, and switching Watch Camera Roll on.
-/// Photos the user adds never ask for it.
+/// service's settings, a new Claude sign-in of the own server, Retry on
+/// Today, and switching Watch Camera Roll on. Photos the user adds never
+/// ask for it.
 ///
 /// Photos the service can never answer for must not hold up the ones behind
 /// them. The last try of a round goes to the oldest photo that was not

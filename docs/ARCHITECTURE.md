@@ -523,8 +523,9 @@ order.
   a time the service named holds them too, 30 minutes at most.
 - An answer about any photo, Retry on Today and switching Watch Camera Roll on
   end the wait. A change of the AI settings ends it too, and the look that was
-  planned comes a minute after the last edit. Photos added by hand, shared or
-  sent from Photo Coverage never ask for it.
+  planned comes a minute after the last edit. Connect Claude, once the server
+  has the new sign-in, counts as such a change, and the app looks at once.
+  Photos added by hand, shared or sent from Photo Coverage never ask for it.
 - Photos that the service can never answer for do not block the ones behind
   them. The last try of a round goes to the oldest photo not refused in two
   rounds yet, the tries before it to the oldest ones; once it is answered, the
