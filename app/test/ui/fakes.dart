@@ -591,6 +591,9 @@ class FakeIntake implements PhotoIntake {
   final List<bool> newestDayFirstArgs = [];
   final List<bool> checkpointed = [];
 
+  /// What the last scan asks before each photo; null: nothing.
+  bool Function()? scanShouldContinue;
+
   @override
   Future<DateTime?> backfillScan(
       {int lookbackDays = 2,
@@ -602,6 +605,7 @@ class FakeIntake implements PhotoIntake {
     backfillScans++;
     newestDayFirstArgs.add(newestDayFirst);
     checkpointed.add(onCovered != null);
+    scanShouldContinue = shouldContinue;
     return null;
   }
 

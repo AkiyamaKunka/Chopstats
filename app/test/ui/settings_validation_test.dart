@@ -1644,8 +1644,9 @@ void planTuningTests() {
 
     testWidgets('an unanswered Android probe keeps the plain row',
         (tester) async {
-      // No channel (an older native build) → null: no remedy, no chevron,
-      // the last-run time still shows.
+      // No channel (an older native build) → null: no remedy, the last-run
+      // time still shows, and a tap opens what the scans did, not App info.
+      SharedPreferences.setMockInitialValues({});
       var opened = 0;
       await tester.pumpWidget(_wrap(SettingsScreen(
         key: UniqueKey(),
@@ -1661,8 +1662,9 @@ void planTuningTests() {
       expect(find.text('Not run yet'), findsOneWidget);
       expect(find.text('Restricted'), findsNothing);
       await tester.tap(find.byKey(const Key('backgroundScanRow')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(opened, 0);
+      expect(find.byKey(const Key('diagBackgroundRuns')), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('nothing armed → "Not scheduled"; no probe → no row',

@@ -484,6 +484,15 @@ void main() {
                 await tester.ensureVisible(row);
                 await tester.pumpAndSettle();
                 expect(tester.widget<GroupedRow>(row).value, value);
+                // The scan's row opens a page, so a chevron takes 26 pt
+                // of its line too.
+                if (key == 'backgroundScanRow') {
+                  expect(
+                      find.descendant(
+                          of: row,
+                          matching: find.byIcon(Icons.chevron_right_rounded)),
+                      findsOneWidget);
+                }
                 expect(_ellipsised(tester, row), isEmpty,
                     reason: '"$value" and its title must read in full');
                 // One line each, with the 12 pt between them that
