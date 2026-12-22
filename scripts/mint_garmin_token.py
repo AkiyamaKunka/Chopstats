@@ -45,6 +45,12 @@ def main() -> None:
     # fails when that one no longer works, and would hide a failed save.
     os.environ.pop("GARMINTOKENS", None)
     client.login()
+    # login() also succeeds when Garmin did not give the token that lasts.
+    # dump() would then write a file that the server cannot use, over one
+    # that may still work.
+    if not getattr(client.client, "di_token", True):
+        sys.exit("\nGarmin took the sign-in but gave no token that lasts, so "
+                 "nothing was saved. Try again later.")
     client.client.dump(str(token_dir))
 
     print(f"\n✅ Token saved to {token_dir}")

@@ -1398,6 +1398,42 @@ def test_the_report_of_an_empty_day_names_no_bot(monkeypatch):
     assert "@" not in report
 
 
+def _garmin_day(**numbers):
+    """The day's row as _sync_garmin_activity stores it."""
+    import garmin
+    kwargs = garmin.to_activity_kwargs(garmin.DailyActivity(**numbers))
+    kwargs["external_id"] = "garmin-day-2026-12-20"
+    daily_report.database.save_activity(12345, "2026-12-20", **kwargs)
+
+
+@pytest.mark.parametrize("profile", [{}, {"diet_mode": "balanced"}],
+                         ids=["no diet", "a diet"])
+@pytest.mark.parametrize("polling", ["0", "1"])
+def test_a_garmin_day_without_the_chat_bot_says_nothing_of_food(
+        monkeypatch, polling, profile):
+    """A server that serves the app only does not know what was eaten. Its
+    report said "No meals logged today", asked for a photo that nobody
+    answers, and took the burn off 0 kcal eaten."""
+    monkeypatch.setenv("TELEGRAM_POLLING", polling)
+    monkeypatch.setattr(daily_report, "CHAT_ID", "12345")
+    if profile:
+        daily_report.database.save_fitness_profile(12345, **profile)
+    _garmin_day(active_calories=412, total_calories=2210, steps=8120)
+    report = daily_report.generate_report("2026-12-20")
+    assert "🔥 Active burn: ~412 kcal" in report
+    assert "👟 Steps: 8,120" in report
+    about_food = [words for words in (
+        "No meals logged today", "Telegram bot", "Net:", "Macro check")
+        if words in report]
+    if polling == "1":
+        assert about_food == ["No meals logged today", "Telegram bot", "Net:"
+                              ] + ["Macro check"] * bool(profile)
+        assert "are not on this server" not in report
+    else:
+        assert about_food == []
+        assert "Meals logged in the app are not on this server." in report
+
+
 @pytest.fixture
 def night(monkeypatch, tmp_path):
     """Run main() as cron does at 23:30 on 2026-12-20, or with arguments as
@@ -1432,8 +1468,11 @@ def _log_meal(is_food=True):
                  "total_calories": 600})
 
 
-@pytest.mark.parametrize("log", [lambda: None, lambda: _log_meal(is_food=False)],
-                         ids=["nothing stored", "only a photo of no food"])
+@pytest.mark.parametrize("log", [
+    lambda: None, lambda: _log_meal(is_food=False), _garmin_day,
+    lambda: _garmin_day(total_calories=1650),
+], ids=["nothing stored", "only a photo of no food", "a Garmin day of zeros",
+        "a Garmin day with a whole-day burn only"])
 def test_an_empty_day_sends_nothing_while_the_chat_bot_is_off(
         night, monkeypatch, capsys, log):
     """With TELEGRAM_POLLING=0 the server serves the app, which keeps its
@@ -1452,12 +1491,12 @@ def test_an_empty_day_sends_nothing_while_the_chat_bot_is_off(
     ("1", (), lambda: None),
     ("0", ("2026-12-20",), lambda: None),
     ("0", (), _log_meal),
-    ("0", (), lambda: daily_report.database.save_activity(
-        12345, "2026-12-20", source="garmin", active_calories=300)),
+    ("0", (), lambda: _garmin_day(active_calories=300)),
+    ("0", (), lambda: _garmin_day(steps=8120)),
     ("0", (), lambda: daily_report.database.save_workout(
         12345, "2026-12-20", muscle_groups="legs")),
 ], ids=["the chat bot is on", "asked for by hand", "a meal", "an activity",
-        "a workout"])
+        "only steps", "a workout"])
 def test_every_other_report_is_sent(night, monkeypatch, polling, arguments, log):
     monkeypatch.setenv("TELEGRAM_POLLING", polling)
     log()

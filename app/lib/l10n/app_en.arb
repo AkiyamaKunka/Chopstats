@@ -720,6 +720,15 @@
   "profileFooter": "Preferences and cultural context the AI reads alongside every photo — e.g. \"vegetarian\", \"Cantonese home cooking, light oil\", \"cutting, high protein\". Saves as you type.",
   "profileHint": "Nothing yet — the AI assumes no special preferences.",
   "addSheetTitle": "Log a meal",
+  "addSheetDayTitle": "Log a meal · {date}",
+  "@addSheetDayTitle": {
+    "description": "Title of the Log sheet opened by the + of a day in History that is not today (dayAddMealTooltip): what is logged from it goes on that day. {date} is the day as its page is titled: 'Sunday, Dec 20', with the year for another year's ('Sat, Dec 20, 2025').",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "addFromPhotos": "From recent photos",
   "addDescribe": "Describe a meal",
   "addDescribeNote": "any language",
@@ -1449,7 +1458,7 @@
   },
   "outcomeSavedOnDayMsg": "Meal logged for {day}: {summary}",
   "@outcomeSavedOnDayMsg": {
-    "description": "Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary).",
+    "description": "Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.",
     "placeholders": {
       "day": {
         "type": "String"
@@ -3426,6 +3435,15 @@
   "@usualScreenHint": {
     "description": "My usual foods screen footer."
   },
+  "usualScreenHintDay": "Tap a food to log it on {day} with these numbers, at the time you last had it. No photo, no AI.",
+  "@usualScreenHintDay": {
+    "description": "My usual foods screen footer in place of usualScreenHint, when the screen was opened from the + of a day in History that is not today: a tap logs on that day. {day} is the day as its page is titled ('Sunday, Dec 20').",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
   "usualLoggedSnack": "Logged {name} · {kcal} kcal",
   "@usualLoggedSnack": {
     "description": "Snackbar after a one-tap log on My usual foods, with Undo: name is the meal's title; kcal is already formatted.",
@@ -3477,11 +3495,11 @@
   },
   "usualAgainTitle": "Log it again?",
   "@usualAgainTitle": {
-    "description": "Title of the dialog before a one-tap log, when a similar meal was logged in the last 3 hours."
+    "description": "Title of the dialog before a one-tap log, when a similar meal was logged in the last 3 hours, or on the other day the food would be logged on."
   },
   "usualAgainBody": "You logged {name} at {time}.",
   "@usualAgainBody": {
-    "description": "Body of that dialog: name is the earlier meal's title; time is its clock time.",
+    "description": "Body of that dialog: name is the earlier meal's title; time is its clock time. For another day than today, that day stands on a line above it.",
     "placeholders": {
       "name": {
         "type": "String"

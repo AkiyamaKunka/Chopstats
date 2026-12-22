@@ -1274,6 +1274,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 restaurantAssist: s.restaurantAssist,
                 settings: s.settings,
                 similarPhotos: s.similarPhotos,
+                // The + of a day: the Log sheet as from the button below,
+                // for that day.
+                onAddMeal: (context, day) => openAddFlow(context, s,
+                    day: day, onChanged: () async => signalMealsChanged()),
                 noteCorrector: noteCorrectorOf(s.executor)),
             BodyScreen(key: _bodyKey, dao: s.dao, settings: s.settings),
             SettingsScreen(

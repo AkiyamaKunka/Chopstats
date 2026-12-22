@@ -71,7 +71,7 @@ class _ScriptedUsual extends UsualFoods {
   int listCalls = 0;
 
   @override
-  Future<UsualList> frequentMeals() {
+  Future<UsualList> frequentMeals({String? day}) {
     listCalls++;
     return list();
   }
@@ -95,10 +95,10 @@ class _GatedReadsUsual extends UsualFoods {
   Completer<void>? gate;
 
   @override
-  Future<Meal?> loggedRecently(UsualMeal m) async {
+  Future<Meal?> loggedRecently(UsualMeal m, {String? day}) async {
     final g = gate;
     if (g != null) await g.future;
-    return super.loggedRecently(m);
+    return super.loggedRecently(m, day: day);
   }
 
   @override
