@@ -3859,6 +3859,21 @@ void main() {
       ]);
     });
 
+    // Settings says when no scan has started for a day. After a week with
+    // the watcher off, its next switch-on must not find last week's time.
+    test('Android, watcher off → the time of the last run is forgotten; on, '
+        'it stays', () async {
+      final settings = await settingsWith(key: 'k', watcher: true);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+          backgroundLastRunPrefsKey, DateTime.utc(2026, 12, 12).toString());
+      await syncBackgroundScan(settings);
+      expect(await lastBackgroundRun(), isNotNull);
+      await settings.setWatcherEnabled(false);
+      await syncBackgroundScan(settings);
+      expect(await lastBackgroundRun(), isNull);
+    });
+
     // The Google Play build has no Watch Camera Roll (core/app_channel.dart):
     // the job a GitHub install registered is cancelled, and none is ever
     // registered, whatever the stored setting says.

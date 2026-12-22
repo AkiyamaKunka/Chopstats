@@ -19,6 +19,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../app_formats.dart';
 import '../phone_region.dart';
 
 /// The largest text scale inside a picker dialog: the time picker's
@@ -254,7 +255,10 @@ Future<DateTime?> showAppDatePicker({
     );
 
 /// [showTimePicker] with the dialog's text scale clamped at
-/// [kPickerMaxTextScale]. A caller's [builder] still runs, inside the clamp.
+/// [kPickerMaxTextScale], on the clock the app writes its times in
+/// ([AppFormats.use24Hour]). In Chinese a row that reads '21:30' opens a
+/// 24-hour dial on every phone; Material's own dial asks for 上午 or 下午 on
+/// a 12-hour one. A caller's [builder] still runs, inside both.
 Future<TimeOfDay?> showAppTimePicker({
   required BuildContext context,
   required TimeOfDay initialTime,
@@ -280,7 +284,10 @@ Future<TimeOfDay?> showAppTimePicker({
     showTimePicker(
       context: context,
       initialTime: initialTime,
-      builder: (context, child) => _clamped(context, child, builder),
+      builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(alwaysUse24HourFormat: AppFormats.use24Hour(context)),
+          child: _clamped(context, child, builder)),
       barrierDismissible: barrierDismissible,
       barrierColor: barrierColor,
       barrierLabel: barrierLabel,

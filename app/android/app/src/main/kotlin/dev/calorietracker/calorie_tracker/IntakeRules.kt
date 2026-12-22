@@ -6,7 +6,9 @@ import java.io.File
 import java.io.InputStream
 import java.text.DateFormat
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /// MainActivity's decisions, kept free of Android objects so the JVM unit
 /// tests (src/test, `./gradlew :app:testDebugUnitTest`, run by
@@ -412,6 +414,33 @@ internal object IntakeRules {
     /// ignores the picker's maximum.
     fun <T> firstPicks(picked: List<T>, max: Int): List<T> = picked.take(max.coerceAtLeast(1))
 
+    /// What becomes of a pick whose call is gone: Android closed the app
+    /// while the picker was up, and the call died with its engine
+    /// (MainActivity.onLatePhotos). [LatePick.LOG]: photos for the log are
+    /// logged. [LatePick.CHOOSE_AGAIN]: one for Leftovers is no meal, so
+    /// the app asks for it again; so is one whose use nothing tells.
+    enum class LatePick { NOTHING, LOG, CHOOSE_AGAIN }
+
+    fun latePick(picked: Int, forLog: Boolean): LatePick = when {
+        picked == 0 -> LatePick.NOTHING
+        forLog -> LatePick.LOG
+        else -> LatePick.CHOOSE_AGAIN
+    }
+
+    /// The date and time a camera puts in a file name, as share intake
+    /// reads it (lib/services/photo/filename_dates.dart).
+    private val DATE_IN_NAME = Regex("(?:^|[^0-9])[0-9]{8}_[0-9]{6}")
+
+    /// [name] with the time its photo was taken ([takenMs], in [zone]) in
+    /// front, when it tells none itself: share intake dates a photo by its
+    /// name, and the photo picker names one by a number alone. [name] as it
+    /// is when that time is not known.
+    fun datedName(name: String, takenMs: Long?, zone: TimeZone): String {
+        if (takenMs == null || DATE_IN_NAME.containsMatchIn(name)) return name
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).apply { timeZone = zone }
+        return "IMG_${stamp.format(Date(takenMs))}_$name"
+    }
+
     const val DAY_MS = 24L * 60 * 60 * 1000
 
     /// Removes what earlier picks left under [root]: empty folders (Dart
@@ -434,8 +463,8 @@ internal object IntakeRules {
     /// Removes everything under [root], whatever its age, never [root]
     /// itself: what picks of an earlier activity left. MainActivity.onCreate
     /// runs it before a pick of its own can open, and a pick's call dies
-    /// with the engine that made it (onPhotosPicked copies nothing without
-    /// an open call), so a copy still there has no reader: one an app
+    /// with the engine that made it (without an open call onPhotosPicked
+    /// copies nothing here), so a copy still there has no reader: one an app
     /// stopped mid-pick left, partial or whole, used to stay until a pick
     /// at least a day later (tidyPickFolders), or for good. It clears the
     /// share copies an app stopped mid-copy left in their staging folder

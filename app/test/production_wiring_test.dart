@@ -460,7 +460,8 @@ void main() {
         init(),
         _wired(
           r'final scanStatus = PhotoScanStatus\( ledgerStatus: \(hash\) '
-          r'async => \(await dao\.photoStatus\(hash\)\)\?\.status\);',
+          r'async => \(await dao\.photoStatus\(hash\)\)\?\.status, '
+          r'resting: \(\) => settings\.autoScanRestKind\);',
         ),
       );
       expect(
@@ -497,6 +498,7 @@ void main() {
       expect(
         retry,
         _wired(
+          r'await settings\.endScanWait\(\); '
           r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
           r'await catchUpAfterHold\(\);',
         ),
@@ -515,6 +517,44 @@ void main() {
       final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
       expect(today, _wired(r'scanStatus: s\.photoScanStatus,'));
       expect(today, _wired(r'onRetryScan: s\.retryPhotoScan,'));
+    });
+
+    // The rule and the timer are behaviour-tested (scan_wait_test,
+    // scan_rest_test); these lines hand them to the app.
+    test('a scan that rests while the AI service cannot answer: the open app '
+        'looks again when the rest is over, and a launch and a return are new '
+        'visits', () {
+      expect(
+        init(),
+        _wired(
+          r'final lookAgain = LookAgainTimer\( '
+          r'at: \(\) => settings\.autoScanLookAt, look: \(\) async \{ '
+          r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'await catchUpAfterHold\(\); \}\); '
+          r'settings\.addListener\(lookAgain\.sync\);',
+        ),
+      );
+      expect(
+        init(),
+        _wired(
+          r'await settings\.startScanVisit\(\); lookAgain\.sync\(\);',
+        ),
+      );
+      // After a launch Today still says that the refused photos wait.
+      expect(
+        init(),
+        _wired(
+          r'for \(final assetId in settings\.autoScanRefused\) \{ '
+          r'scanStatus\.finished\(assetId, ScanVerdict\.waiting, '
+          r'kind: settings\.autoScanRestKind\); \}',
+        ),
+      );
+      expect(
+        _source('lib/ui/di.dart'),
+        _wired(
+          r'await _s\.reloadAnalysisBlock\(\); await _s\.startScanVisit\(\);',
+        ),
+      );
     });
 
     // The catch-up holds one round over the window scan and the late-import
@@ -1623,9 +1663,10 @@ void main() {
       expect(
         drain,
         _wired(
-          r'scanCompleted = true;[^}]*if \(lateImports && roomLeft\(\)\) \{\s*'
+          r'scanCompleted = true;[^}]*if \(lateImports && roomLeft\(\) && '
+          r'!\(resting\?\.call\(\) \?\? false\)\) \{\s*'
           r'try \{\s*await intake\.lateImportScan\('
-          r'shouldContinue: timed \? budgetLeft : null\);',
+          r'shouldContinue: asks \? readsNext : null\);',
         ),
       );
       final catchUp = _body(glue(), 'Future<DateTime?> foregroundCatchUp(');
@@ -1787,8 +1828,17 @@ void main() {
         _body(glue(), 'Future<BackfillDrain> drainBackfill('),
         _wired(
           r'frontier = await intake\.backfillScan\( lookbackDays: lookbackDays, '
-          r'since: since, shouldContinue: timed \? budgetLeft : null, '
+          r'since: since, shouldContinue: asks \? readsNext : null, '
           r'recentFirst: recentFirst\);',
+        ),
+      );
+      // What is asked before each photo: the scan's rest, then the budget.
+      expect(
+        _body(glue(), 'Future<BackfillDrain> drainBackfill('),
+        _wired(
+          r'bool readsNext\(\) \{ if \(resting\?\.call\(\) \?\? false\) \{ '
+          r'restReleases\+\+; return false; \} return budgetLeft\(\); \} '
+          r'final asks = timed \|\| resting != null;',
         ),
       );
     });
@@ -1825,8 +1875,8 @@ void main() {
       expect(
         headless,
         _wired(
-          r'released: o\.retryable, '
-          r'left: o\.retryable \? backgroundLeftFor\(o\) : null\);',
+          r'final left = o\.retryable \? backgroundLeftFor\(o\) : null;'
+          r'[^}]*released: o\.retryable, left: left\);',
         ),
       );
       // Review, 2026-11-28: said only for a photo the record shows in

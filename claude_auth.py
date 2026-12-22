@@ -400,13 +400,14 @@ def apply_token_to_env(token: str, env_path: Optional[Path] = None) -> None:
     looks in the memo after this gets an answer worked out with the old
     token: the answers kept are dropped, and an analysis that began
     before this keeps none (claude_analyzer.clear_answer_memo) (review
-    2026-11-28)."""
+    2026-11-28). So is what it remembers of a closed usage window."""
     os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = token
     # After the token, never before it: a run reads the memo's epoch and
     # then the token, so a run that sees the epoch this moves on sees the
     # new token too. The other way round, a run could read the new epoch
     # and the old token, and its answer would be kept.
     claude_analyzer.clear_answer_memo()
+    claude_analyzer.forget_closed_windows()
     path = _env_file(env_path)
     try:
         try:

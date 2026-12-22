@@ -2124,6 +2124,9 @@ void main() {
       await chooseMeal(tester);
 
       expect(system.picks, [1], reason: 'one photo, at once');
+      expect(system.forLog, [false],
+          reason: 'a photo of leftovers is never logged as a meal, also '
+              'when it comes back after Android closed the app');
       expectNoLibraryAsked();
       expect(find.byKey(const Key('leftoverResultLine')), findsOneWidget);
       await tester.tap(find.byKey(const Key('leftoverConfirm')));

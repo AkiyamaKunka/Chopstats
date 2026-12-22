@@ -437,6 +437,32 @@ void main() {
       expect(plugin.shownPayloads, ['meal:42', null, null]);
     });
 
+    test('a daily summary names the day it describes, posted now or held by '
+        'the OS', () async {
+      final plugin = _RecordingPlugin();
+      final notifier = ReportNotifier(plugin: plugin);
+      await notifier.init();
+      final slot = DateTime(2026, 11, 14, 0, 30);
+      final friday = DateTime(2026, 11, 13);
+      await notifier.scheduleDailyAt(
+          when: slot, day: friday, title: 'Fri', body: '1800 kcal');
+      await notifier.showDailySummary('Fri', '1800 kcal',
+          payload: ReportNotifier.dailySlotPayload(slot, day: friday));
+      for (final payload in [
+        plugin.zoned.single.payload,
+        plugin.shownPayloads.single,
+      ]) {
+        expect(ReportNotifier.dayFromPayload(payload), friday);
+        expect(ReportNotifier.slotFromPayload(payload), slot);
+      }
+      // A card armed by a build that kept no day, and a meal's.
+      expect(
+          ReportNotifier.dayFromPayload(ReportNotifier.dailySlotPayload(slot)),
+          isNull);
+      expect(ReportNotifier.dayFromPayload('meal:42'), isNull);
+      expect(ReportNotifier.dayFromPayload(null), isNull);
+    });
+
     test('while the app runs: the card itself reaches onTap, an action '
         'button does not', () async {
       final plugin = _RecordingPlugin();
@@ -551,6 +577,44 @@ void main() {
           body: '200 under your goal');
       expect(plugin.zonedDetails, hasLength(1));
       expectShownWhileOpen(plugin.zonedDetails.single, 'scheduled summary');
+    });
+  });
+
+  // Android's plain card, opened in the shade, holds two lines of text and
+  // cuts the rest: a summary's meals and protein, and what a notice tells
+  // the user to do. The big-text style holds the whole text.
+  group('Android: an opened card holds its whole text', () {
+    const long = 'Logged and counted. A few more days and I can tell you how '
+        'this compares to your usual. Protein 96 g, carbs 210 g, fat 61 g.';
+
+    void expectWhole(NotificationDetails? d, String body) {
+      final style = d!.android!.styleInformation;
+      expect(style, isA<BigTextStyleInformation>());
+      style as BigTextStyleInformation;
+      expect(style.bigText, body);
+      expect(style.contentTitle, isNull, reason: "the card's own title");
+      expect(style.summaryText, isNull, reason: 'no line of its own');
+      // As plain text: a meal called 'Fish & <chips>' keeps its name.
+      expect(style.htmlFormatBigText, isFalse);
+      expect(style.htmlFormatContent, isFalse);
+      expect(style.htmlFormatTitle, isFalse);
+    }
+
+    test('the summary the OS delivers and the one posted now, a meal card '
+        'and a notice', () async {
+      final plugin = _RecordingPlugin(android: _FakeAndroid());
+      final notifier = ReportNotifier(plugin: plugin);
+      await notifier.init();
+      await notifier.scheduleDailyAt(
+          when: DateTime(2026, 11, 28, 21, 30), title: 'Sat', body: long);
+      expectWhole(plugin.zonedDetails.single, long);
+      await notifier.showDailySummary('Sat', long);
+      expectWhole(plugin.shown.last, long);
+      await notifier.showMealCard('Meal logged', 'Fish & <chips>',
+          payload: 'meal:42');
+      expectWhole(plugin.shown.last, 'Fish & <chips>');
+      await notifier.showMealCard('Paused', long);
+      expectWhole(plugin.shown.last, long);
     });
   });
 

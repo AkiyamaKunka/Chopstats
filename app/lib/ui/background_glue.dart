@@ -215,6 +215,9 @@ class BackfillDrain {
   /// How many photos the deadline released unprocessed.
   final int deadlineReleases;
 
+  /// How many photos were left unread because the scan rests.
+  final int restReleases;
+
   /// What aborted the scan when [scanCompleted] is false (its class is all
   /// the diagnostics record keeps).
   final Object? scanError;
@@ -223,6 +226,7 @@ class BackfillDrain {
       this.frontier,
       this.cutShort = false,
       this.deadlineReleases = 0,
+      this.restReleases = 0,
       this.scanError});
 }
 
@@ -251,6 +255,10 @@ class BackfillDrain {
 /// checkpoint stay the scan's alone.
 ///
 /// [recentFirst]: the scan's first pass ([PhotoIntake.backfillScan]).
+///
+/// [resting]: whether the scan rests because the AI service cannot answer
+/// (services/photo/scan_wait.dart). Asked before each photo is read; from
+/// then on they are left unread for a later run.
 Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     {int lookbackDays = 0,
     DateTime? since,
@@ -259,6 +267,7 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     DateTime Function() clock = DateTime.now,
     bool lateImports = false,
     RecentFirst? recentFirst,
+    bool Function()? resting,
     Future<void> Function(IntakePhoto photo)? onOffer,
     Future<void> Function(
             IntakePhoto photo, PhotoOutcome outcome, DateTime? safeFrontier)?
@@ -287,6 +296,16 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     return false;
   }
 
+  var restReleases = 0;
+  bool readsNext() {
+    if (resting?.call() ?? false) {
+      restReleases++;
+      return false;
+    }
+    return budgetLeft();
+  }
+
+  final asks = timed || resting != null;
   intake.attachSink((p, safeFrontier) async {
     if (!budgetLeft()) {
       return false; // released, not burned: the next run re-offers it
@@ -307,14 +326,14 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     frontier = await intake.backfillScan(
         lookbackDays: lookbackDays,
         since: since,
-        shouldContinue: timed ? budgetLeft : null,
+        shouldContinue: asks ? readsNext : null,
         recentFirst: recentFirst);
     scanCompleted = true;
     // Asked without counting: a pass that cannot start turns no photo
     // away (they wait in its carry, or in the library's history).
-    if (lateImports && roomLeft()) {
+    if (lateImports && roomLeft() && !(resting?.call() ?? false)) {
       try {
-        await intake.lateImportScan(shouldContinue: timed ? budgetLeft : null);
+        await intake.lateImportScan(shouldContinue: asks ? readsNext : null);
       } catch (_) {
         // Never the scan's failure: its frontier and photos stand.
       }
@@ -332,6 +351,7 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
       frontier: frontier,
       cutShort: cutShort,
       deadlineReleases: deadlineReleases,
+      restReleases: restReleases,
       scanError: scanError);
 }
 
@@ -361,12 +381,19 @@ AutoScanLatch autoScanLatchFor(AppSettings settings,
         'accountBlocked' => AnalysisErrorKind.accountBlocked,
         'profileTooLong' => AnalysisErrorKind.profileTooLong,
         'modelRefused' => AnalysisErrorKind.modelRefused,
-        _ => null,
+        'serverNotReady' => AnalysisErrorKind.serverNotReady,
+        _ => settings.autoScanRestKind,
       },
       revision: () => settings.credentialRevision,
       block: (kind, revision) =>
           settings.blockAutomaticAnalysis(kind.name, revision: revision),
-      clear: settings.clearAnalysisBlock,
+      clear: () async {
+        await settings.clearAnalysisBlock();
+        await settings.noteScanAnswered();
+      },
+      notNow: (assetId, kind, revision, retryAfter) => settings
+          .noteScanRefused(assetId, kind, revision: revision, named: retryAfter),
+      passesOver: settings.autoScanPassesOver,
       refresh: () =>
           settings.reloadAnalysisBlock(dietaryProfile: rereadProfile),
       // The background run only: its revision is the snapshot's, and an
@@ -643,8 +670,12 @@ Future<bool> headlessBackfillWith({
     await recorder?.finish(BackgroundStop.watcherOff);
     return true;
   }
-  // No key yet / quota latch armed / an earlier automatic photo came back
-  // 'key rejected' or 'region blocked' (the automatic-analysis latch):
+  // The AI service could not answer lately (scan_wait.dart): only a wait
+  // that the service named holds this run.
+  await settings.startScanVisit(background: true);
+  // No key yet / quota latch armed / the scan rests / an earlier automatic
+  // photo came back 'key rejected' or 'region blocked' (the
+  // automatic-analysis latch):
   // analyses cannot succeed, so don't even read photo bytes — every 30
   // minutes this used to re-upload the whole window. The watermark stays
   // put — those photos are scanned once the blocker clears
@@ -701,6 +732,9 @@ Future<bool> headlessBackfillWith({
   // most runs guard out or find nothing, and every needless cross-isolate
   // open is a shot at the shared-handle transaction races.
   final run = await pipeline();
+  // Why the last photo let go was left; the ones the scan's rest leaves
+  // unread after it are left for the same reason.
+  var lastLeft = BackgroundLeft.other;
   final drain = await drainBackfill(
     intake,
     run,
@@ -716,16 +750,19 @@ Future<bool> headlessBackfillWith({
         : RecentFirst(
             since: scanStart.subtract(recentFirstWindow),
             checkedThrough: since),
+    resting: () => settings.autoScanRests,
     onOffer: (_) async {
       photoOffered?.call();
       await recorder?.offered();
     },
     onOutcome: (photo, o, safeFrontier) async {
+      final left = o.retryable ? backgroundLeftFor(o) : null;
+      if (left != null) lastLeft = left;
       await recorder?.processed(
           saved: o.kind == PhotoOutcomeKind.saved ||
               o.kind == PhotoOutcomeKind.leftoverApplied,
           released: o.retryable,
-          left: o.retryable ? backgroundLeftFor(o) : null);
+          left: left);
       // A photo this engine could not decode (deferUndecodable) is counted;
       // twice, and later runs pass it over instead of halting on it again.
       if (o.retryable && o.errorKind == AnalysisErrorKind.badPhoto) {
@@ -780,6 +817,7 @@ Future<bool> headlessBackfillWith({
           drain.outcomes.any((o) => scanVerdictOf(o) == ScanVerdict.checked),
       now: clock());
   await recorder?.releasedUnprocessed(drain.deadlineReleases);
+  await recorder?.releasedUnprocessed(drain.restReleases, reason: lastLeft);
   // A pause armed while this run went on (it started unpaused — see the
   // guard above), by this run or by the app's own engine: the background
   // has no snackbar, and without a word the scan just stops for up to a
@@ -812,9 +850,11 @@ Future<bool> headlessBackfillWith({
         // Paused: the pause holds and touched this run, armed by it or
         // holding back one of its photos, or this run said it (the card
         // above). One the open app armed and said on screen after this
-        // run's photos were all handled left a finished run.
+        // run's photos were all handled left a finished run. The same for
+        // the rest that two refused photos began.
         await _stopReason(drain,
             pausedNow: pausedUntil != null ||
+                settings.autoScanRests ||
                 (blockedUntil != null &&
                     (run.armedPause || run.heldByPause)),
             listedNothing: recorder.current?.enumerated == 0,
@@ -1561,6 +1601,13 @@ Future<void> syncBackgroundScan(AppSettings settings) async {
         dispatcher: appBackgroundDispatcher);
   } finally {
     await keepBackgroundScanScheduled(settings, fresh: true);
+  }
+  // Android with the watcher off: no run is due, and the time of the last
+  // one is not held against the phone once the watcher is on again
+  // (Settings: no background scan for a day).
+  if (!backgroundJobWanted(watcherEnabled: settings.watcherEnabled)) {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(backgroundLastRunPrefsKey);
   }
 }
 

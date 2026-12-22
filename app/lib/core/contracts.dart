@@ -528,12 +528,17 @@ class AnalysisOutcome {
   /// EMUI-class OSes mid-analysis kills and quota pauses are routine, and
   /// burning on them silently drops the user's photos forever.
   final bool retryable;
+
+  /// How long the service asked to wait before the next request (its
+  /// Retry-After header), when it said so with a [retryable] failure.
+  final Duration? retryAfter;
   final Duration wall;
   const AnalysisOutcome(
       {this.analysis,
       this.isFood = false,
       this.error,
       this.retryable = false,
+      this.retryAfter,
       required this.wall});
 }
 
