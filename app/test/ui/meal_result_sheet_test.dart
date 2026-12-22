@@ -381,6 +381,18 @@ void main() {
     expect(w.reveals.waiting, const MealReveal(3));
   });
 
+  testWidgets('taken elsewhere while the sheet is open, the app is not '
+      'brought back to the meal', (tester) async {
+    final w = _World();
+    await _pick(tester, w);
+    expect(_sheet, findsOneWidget);
+    _nav(tester).popUntil((route) => route.isFirst);
+    await tester.pumpAndSettle();
+    expect(find.text('home').hitTestable(), findsOneWidget);
+    expect(find.byType(AddPhotoScreen), findsNothing);
+    expect(w.reveals.asked, isEmpty);
+  });
+
   testWidgets('without a shell to go to, Done still closes both',
       (tester) async {
     final w = _World();
