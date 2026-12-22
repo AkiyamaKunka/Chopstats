@@ -14,13 +14,14 @@ import 'package:sqflite/sqflite.dart';
 import '../core/coerce.dart';
 import '../core/contracts.dart';
 import '../core/near_copy.dart';
+import '../core/photo_marks.dart';
 import 'db.dart';
 import 'meals_logic.dart';
 
 /// Integration factory: opens the singleton database and returns the DAO.
 Future<MealsDao> createMealsDao() async => SqfliteMealsDao(await appDatabase());
 
-class SqfliteMealsDao implements MealsDao, NearCopyStore {
+class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
   SqfliteMealsDao(this._db, {DateTime Function()? clock})
       : _clock = clock ?? DateTime.now;
 
@@ -1063,6 +1064,141 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
         'WHERE p.chat_id = ? AND p.image_hash = ? AND $_liveCopy LIMIT 1',
         [localChatId, hash, IngestionStatus.skipped.name]);
     return rows.isEmpty ? null : rows.first['copy_of'] as String?;
+  }
+
+  // --------------------------------------------------------- photo marks
+
+  /// A meal that names the photo answers first (the lowest id, as
+  /// [_mealOfAsset]), then the photo's newest near_copy_photos row, read
+  /// with the ledger's rows for it and for the photo it copies. Chunked
+  /// under SQLite's bound-parameter limit, as [loggedAssetIds].
+  @override
+  Future<Map<String, PhotoMark>> photoMarks(
+      Map<String, DateTime> takenAtById) async {
+    final ids = [
+      for (final id in takenAtById.keys)
+        if (id.isNotEmpty) id,
+    ];
+    final now = _clock();
+    final marks = <String, PhotoMark>{};
+    // The photos with nothing to log on them, by the md5 of the photo that
+    // says so: a meal may still call it its leftovers.
+    final skipped = <String, String>{};
+    const chunk = 500;
+    for (var i = 0; i < ids.length; i += chunk) {
+      final part =
+          ids.sublist(i, i + chunk < ids.length ? i + chunk : ids.length);
+      final among = 'IN (${List.filled(part.length, '?').join(',')})';
+      final meals = await _db.query(
+        'meals',
+        columns: const ['id', 'file_id', 'date'],
+        where: 'chat_id = ? AND file_id $among',
+        whereArgs: [localChatId, ...part],
+        orderBy: 'id ASC',
+      );
+      for (final row in meals) {
+        final id = row['file_id'] as String;
+        if (!marks.containsKey(id) &&
+            _isThePhoto(id, '${row['date']}', takenAtById[id]!)) {
+          marks[id] = PhotoMark(PhotoMarkKind.logged,
+              mealId: (row['id'] as num).toInt());
+        }
+      }
+      // The meals are joined, not only their ids: a ledger row can name one
+      // that is gone.
+      final sent = await _db.rawQuery(
+          'SELECT p.asset_id, p.image_hash, p.taken_ms, p.copy_of, '
+          'i.status, i.last_seen_at, m.id AS meal_id, '
+          'o.status AS original_status, n.id AS original_meal_id '
+          'FROM near_copy_photos p LEFT JOIN photo_ingestions i '
+          'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+          'LEFT JOIN meals m ON m.id = i.meal_id '
+          'LEFT JOIN photo_ingestions o '
+          'ON o.chat_id = p.chat_id AND o.image_hash = p.copy_of '
+          'LEFT JOIN meals n ON n.id = o.meal_id '
+          'WHERE p.chat_id = ? AND p.asset_id $among '
+          'ORDER BY p.claimed_ms DESC',
+          [localChatId, ...part]);
+      final read = <String>{};
+      for (final row in sent) {
+        final id = row['asset_id'] as String;
+        if (!read.add(id) || marks.containsKey(id)) continue;
+        final day = isoDate(DateTime.fromMillisecondsSinceEpoch(
+            (row['taken_ms'] as num).toInt()));
+        if (!_isThePhoto(id, day, takenAtById[id]!)) continue;
+        final copyOf = row['copy_of'] as String?;
+        switch (_statusNamed(row['status'])) {
+          case IngestionStatus.saved:
+            if (row['meal_id'] case final num meal) {
+              marks[id] =
+                  PhotoMark(PhotoMarkKind.logged, mealId: meal.toInt());
+            }
+          case IngestionStatus.skipped when copyOf == null:
+            skipped[id] = row['image_hash'] as String;
+          case IngestionStatus.skipped:
+            switch (_statusNamed(row['original_status'])) {
+              case IngestionStatus.saved:
+                if (row['original_meal_id'] case final num meal) {
+                  marks[id] =
+                      PhotoMark(PhotoMarkKind.nearCopy, mealId: meal.toInt());
+                }
+              case IngestionStatus.skipped:
+                skipped[id] = copyOf!;
+              default: // the copy itself was never tried
+            }
+          case IngestionStatus.failed:
+            marks[id] = const PhotoMark(PhotoMarkKind.failed);
+          case IngestionStatus.processing:
+            final seen = DateTime.tryParse('${row['last_seen_at']}');
+            // As decideReservation reads it: an older row is a run that is
+            // gone.
+            if (seen != null &&
+                now.difference(seen).abs() <= appProcessingStaleAge) {
+              marks[id] = const PhotoMark(PhotoMarkKind.analyzing);
+            }
+          default: // deleted by the user, or let go
+        }
+      }
+    }
+    if (skipped.isEmpty) return marks;
+    final first = [for (final id in skipped.keys) takenAtById[id]!]
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final leftovers = await _leftoverPhotosFrom(
+        isoDate(DateTime(first.year, first.month, first.day - 1)));
+    return {
+      ...marks,
+      for (final MapEntry(key: id, value: hash) in skipped.entries)
+        id: PhotoMark(leftovers.contains(hash)
+            ? PhotoMarkKind.leftovers
+            : PhotoMarkKind.noFood),
+    };
+  }
+
+  /// Whether a row dated [day] about the library photo [assetId] is about
+  /// the one taken at [takenAt]. An iPhone's id names one photo for good.
+  /// Android's are small numbers that repeat on another phone, and a
+  /// restored backup brings the old phone's: there the row counts only
+  /// within a day of the photo, as in [_mealOfAsset].
+  static bool _isThePhoto(String assetId, String day, DateTime takenAt) {
+    if (int.tryParse(assetId) == null) return true;
+    final t = takenAt;
+    return day.compareTo(isoDate(DateTime(t.year, t.month, t.day - 1))) >= 0 &&
+        day.compareTo(isoDate(DateTime(t.year, t.month, t.day + 1))) <= 0;
+  }
+
+  static IngestionStatus? _statusNamed(Object? raw) =>
+      IngestionStatus.values.asNameMap()[raw];
+
+  /// The leftover photos the meals dated [from] or later record, by md5
+  /// ([_leftoverPhotoOf]). The LIKE only narrows the rows to decode.
+  Future<Set<String>> _leftoverPhotosFrom(String from) async {
+    final rows = await _db.query(
+      'meals',
+      columns: const ['analysis'],
+      where: "chat_id = ? AND date >= ? AND analysis LIKE '%leftover_photo%'",
+      whereArgs: [localChatId, from],
+    );
+    return {for (final row in rows) _leftoverPhotoOf(row['analysis'])};
   }
 
   // ------------------------------------------------------------- fitness

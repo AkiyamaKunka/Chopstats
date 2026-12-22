@@ -14,6 +14,8 @@
 // Whitespace and trailing commas are free; the wiring is not.
 import 'dart:io';
 
+import 'package:calorie_tracker/core/photo_marks.dart' show PhotoMarkStore;
+import 'package:calorie_tracker/data/meals_dao_impl.dart' show SqfliteMealsDao;
 import 'package:calorie_tracker/services/photo/photo_changes.dart'
     show recordLateImportPass;
 import 'package:calorie_tracker/services/photo/scan_status.dart'
@@ -160,6 +162,15 @@ void main() {
             reason: screen);
       }
     });
+  });
+
+  // The photo grid asks its store whether it knows the photos' marks
+  // (core/photo_marks.dart). One that is no PhotoMarkStore leaves the grid
+  // without them, and no error says so.
+  test("the app's store tells the photo grid its marks", () {
+    expect(<SqfliteMealsDao>[], isA<List<PhotoMarkStore>>());
+    expect(_source('lib/data/meals_dao_impl.dart'),
+        _wired(r'createMealsDao\(\) async => SqfliteMealsDao\('));
   });
 
   group('lib/ui/di.dart (the app engine)', () {

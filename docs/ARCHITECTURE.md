@@ -188,7 +188,9 @@ transaction that reads the neighbours again. A neighbour that another
 engine claimed after the thumbnails were compared makes the photo wait,
 so two engines that meet two near-copies at the same moment send one of
 them. The rows go 45 days after their photo was taken: at each claim, and
-at each launch whatever the switch says.
+at each launch whatever the switch says. The add screen's photo grid reads
+them too, for the marks of the photos that did not become a meal
+(`core/photo_marks.dart`).
 
 **How two photos are compared.** The photo's small library thumbnail
 (160 px) is read when it is checked, and each neighbour's. For a neighbour
