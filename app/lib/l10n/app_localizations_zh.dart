@@ -1781,7 +1781,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get describedRemoved => '已移除这条描述。';
 
   @override
-  String get describedNotEstimated => '你描述的那一餐没有估算成功。';
+  String get describedNotLogged => '你描述的那一餐没能记录。';
 
   @override
   String describedLoggedMany(int count, String kcal) {

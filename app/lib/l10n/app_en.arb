@@ -1525,11 +1525,11 @@
   "describeTitle": "Describe a meal",
   "describeLabel": "What did you eat?",
   "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"a bowl of beef noodle soup with an egg\"",
-  "describeHelp": "Any language works. The meal appears in today's list by itself once it is estimated. You can change it there, its day too.",
+  "describeHelp": "Any language works. The meal goes on today's list once it is estimated. You can change it there, its day too.",
   "@describeHelp": {
     "description": "On the Describe page, for a meal of today. The words may name another day ('last night: dumplings'), which the app does not read: the meal is logged on today."
   },
-  "describeHelpOtherDay": "Any language works. The meal appears in the list by itself once it is estimated. You can change it there.",
+  "describeHelpOtherDay": "Any language works. The meal goes on the list once it is estimated. You can change it there.",
   "@describeHelpOtherDay": {
     "description": "In place of describeHelp when the meal goes on another day than today; describeOnDay under it names the day."
   },
@@ -1564,9 +1564,9 @@
     "description": "Tooltip of the x on the row of a description that is not a meal yet."
   },
   "describedRemoved": "Description removed.",
-  "describedNotEstimated": "The meal you described wasn't estimated.",
-  "@describedNotEstimated": {
-    "description": "Snackbar, when the row that says why is not on screen."
+  "describedNotLogged": "The meal you described wasn't logged.",
+  "@describedNotLogged": {
+    "description": "Snackbar, when the row that says why is not on screen. True of every reason: no estimate, or one that could not be saved."
   },
   "describedLoggedMany": "{count} meals logged — ~{kcal} kcal",
   "@describedLoggedMany": {
@@ -1695,7 +1695,7 @@
   "errBillingText": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console.",
   "errQuotaPausedText": "Gemini's daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.",
   "@errQuotaPausedText": {
-    "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. {time} names the day and the clock, such as Tomorrow 2:05 AM.",
+    "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. Also the row of every described meal that waits for the limit to end, sent or not. {time} names the day and the clock, such as Tomorrow 2:05 AM.",
     "placeholders": {
       "time": {
         "type": "String"

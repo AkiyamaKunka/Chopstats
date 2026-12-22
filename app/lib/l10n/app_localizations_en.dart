@@ -1837,11 +1837,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get describeHelp =>
-      'Any language works. The meal appears in today\'s list by itself once it is estimated. You can change it there, its day too.';
+      'Any language works. The meal goes on today\'s list once it is estimated. You can change it there, its day too.';
 
   @override
   String get describeHelpOtherDay =>
-      'Any language works. The meal appears in the list by itself once it is estimated. You can change it there.';
+      'Any language works. The meal goes on the list once it is estimated. You can change it there.';
 
   @override
   String get describeEstimating => 'Estimating…';
@@ -1876,8 +1876,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get describedRemoved => 'Description removed.';
 
   @override
-  String get describedNotEstimated =>
-      'The meal you described wasn\'t estimated.';
+  String get describedNotLogged => 'The meal you described wasn\'t logged.';
 
   @override
   String describedLoggedMany(int count, String kcal) {

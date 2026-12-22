@@ -641,16 +641,23 @@ class TextIntentOutcome {
 /// default method on [AnalyzerService]: the test fakes `implements` it, and
 /// an outcome VALUE (not a "last error" field) keeps the shared analyzer
 /// free of per-call state.
+///
+/// [stillWanted] is asked before the text goes out again: the own server is
+/// asked for up to two minutes while it is busy. False ends the call with the
+/// failure it has.
 abstract interface class TextIntentExplainer {
-  Future<TextIntentOutcome> textIntentOutcome(String prompt);
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+      {bool Function()? stillWanted});
 }
 
 /// [AnalyzerService.textIntent] with its failure reason when [analyzer] can
-/// give one; otherwise the plain reply with no reason.
-Future<TextIntentOutcome> askTextIntent(
-    AnalyzerService analyzer, String prompt) async {
+/// give one; otherwise the plain reply with no reason. [stillWanted]: see
+/// [TextIntentExplainer].
+Future<TextIntentOutcome> askTextIntent(AnalyzerService analyzer, String prompt,
+    {bool Function()? stillWanted}) async {
   if (analyzer is TextIntentExplainer) {
-    return (analyzer as TextIntentExplainer).textIntentOutcome(prompt);
+    return (analyzer as TextIntentExplainer)
+        .textIntentOutcome(prompt, stillWanted: stillWanted);
   }
   return TextIntentOutcome(await analyzer.textIntent(prompt));
 }
@@ -795,7 +802,8 @@ class DescribeOutcome {
       {this.analysis,
       this.more = const [],
       this.error,
-      this.passing = false});
+      this.passing = false,
+      this.quotaPaused = false});
 
   /// The meal; the first one when the text described several.
   final Map<String, dynamic>? analysis;
@@ -812,6 +820,10 @@ class DescribeOutcome {
   /// the day's quota), and for every answer the AI did give: the same words
   /// would be paid for again and most likely answered the same.
   final bool passing;
+
+  /// Refused for Gemini's daily limit. [error] names the end of the pause as
+  /// of this moment ("tomorrow"): what shows it later words it again.
+  final bool quotaPaused;
 
   bool get ok => analysis != null;
   List<Map<String, dynamic>> get meals => [?analysis, ...more];
@@ -832,8 +844,9 @@ abstract class NlExecutor {
   /// handleText is intent-routed: "a latte and two eggs" against a
   /// non-empty recent-meals list can legitimately parse as a correction of
   /// an existing meal, which is not what someone typing into a "describe a
-  /// meal" box means.
-  Future<DescribeOutcome> describeMeal(String text);
+  /// meal" box means. [stillWanted]: see [TextIntentExplainer].
+  Future<DescribeOutcome> describeMeal(String text,
+      {bool Function()? stillWanted});
 }
 
 /// Photo intake events (spec §6). Implementations: Android background watch

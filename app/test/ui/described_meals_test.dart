@@ -3,16 +3,20 @@
 // none is logged twice, whatever the network, the phone or the user does in
 // between.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/local_store.dart';
 import 'package:calorie_tracker/ui/described_meals.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import '../support/full_phone.dart';
 import 'fakes.dart';
 
 final _en = AppLocalizationsEn();
@@ -34,9 +38,14 @@ class _Ai extends FakeExecutor {
   final Map<String, Completer<void>> held = {};
   final Set<String> breaks = {};
 
+  /// Of the last request: whether the line still wants an answer.
+  bool Function()? wanted;
+
   @override
-  Future<DescribeOutcome> describeMeal(String text) async {
+  Future<DescribeOutcome> describeMeal(String text,
+      {bool Function()? stillWanted}) async {
     describedTexts.add(text);
+    wanted = stillWanted;
     if (breaks.contains(text)) throw StateError('a bug');
     final outcomes = answers[text];
     final outcome = outcomes == null || outcomes.isEmpty
@@ -47,15 +56,23 @@ class _Ai extends FakeExecutor {
   }
 }
 
-/// A log that cannot be written while [full], nor read while [unreadable].
+/// A log that cannot be written while [fails], nor read while [unreadable].
 class _Dao extends FakeDao {
-  bool full = false;
+  /// Thrown in place of a write, or with [afterWriting] once it has landed.
+  Object? fails;
+  bool afterWriting = false;
   bool unreadable = false;
+
+  /// Holds a write until it completes.
+  Completer<void>? writing;
 
   @override
   Future<List<int>> saveMeals(List<Meal> meals) async {
-    if (full) throw StateError('database or disk is full');
-    return super.saveMeals(meals);
+    await writing?.future;
+    if (fails case final error? when !afterWriting) throw error;
+    final ids = await super.saveMeals(meals);
+    if (fails case final error?) throw error;
+    return ids;
   }
 
   @override
@@ -86,16 +103,23 @@ const _offline = DescribeOutcome(
     error: '❌ Error contacting AI. Please try again.', passing: true);
 const _noFood =
     DescribeOutcome(error: "🚫 I couldn't detect food in that description.");
+const _dayLimit = DescribeOutcome(
+    error: "❌ Gemini's daily limit was reached …", quotaPaused: true);
 
 void main() {
+  late Object phoneFull;
   late _Dao dao;
   late _Ai ai;
   late FakeSettings settings;
   late FakeLocalStore store;
   late List<(DescribedMeal, DescribedState)> told;
   late DateTime now;
+  late DescribedMeals last;
 
-  setUpAll(() => initializeDateFormatting());
+  setUpAll(() async {
+    await initializeDateFormatting();
+    phoneFull = await storageFullError();
+  });
 
   setUp(() {
     dao = _Dao();
@@ -116,8 +140,12 @@ void main() {
         announce: (_, entry) => told.add((entry, entry.state)),
         clock: () => now);
     addTearDown(line.dispose);
-    return line;
+    return last = line;
   }
+
+  /// What the row of [entry] says of it now.
+  String? reason(DescribedMeal entry, [AppLocalizations? l]) =>
+      last.reasonOf(entry, l ?? _en, now: now);
 
   /// The app started again, over what the last one left.
   Future<DescribedMeals> start(WidgetTester tester) async {
@@ -257,16 +285,32 @@ void main() {
       expect(ai.describedTexts, hasLength(3));
       expect(told, [(entry, DescribedState.failed)]);
       expect(line.entries.single.text, 'eggs');
-      expect(entry.reasonIn(_en), _offline.error);
-      expect(entry.reasonIn(AppLocalizationsZh()), isNull,
+      expect(reason(entry), _offline.error);
+      expect(reason(entry, _zh), isNull,
           reason: 'worded in the language of then');
       await tester.pump(const Duration(minutes: 5));
       expect(ai.describedTexts, hasLength(3));
 
+      // Retry gives it three tries again.
+      line.retry(entry);
+      await tester.pump();
+      expect(ai.describedTexts, hasLength(4));
+      expect(entry.state, DescribedState.estimating);
+      expect(store.line.single['sends'], 1);
+      await tester.pump(DescribedMeals.pauses[0]);
+      expect(ai.describedTexts, hasLength(5));
+      await tester.pump(DescribedMeals.pauses[1]);
+      await drawn(tester);
+      expect(ai.describedTexts, hasLength(6));
+      expect(told, [
+        (entry, DescribedState.failed),
+        (entry, DescribedState.failed),
+      ]);
+
       ai.nextDescribe = _meal('Eggs', 200);
       line.retry(entry);
       await drawn(tester);
-      expect(ai.describedTexts, hasLength(4));
+      expect(ai.describedTexts, hasLength(7));
       expect(dao.meals, hasLength(1));
       expect(line.entries, isEmpty);
     });
@@ -278,7 +322,41 @@ void main() {
       await tester.pump(const Duration(minutes: 5));
       expect(ai.describedTexts, hasLength(1));
       expect(entry.state, DescribedState.failed);
+      expect(last.waiting, 1, reason: 'its words are no meal yet');
       expect(dao.meals, isEmpty);
+    });
+
+    // The pause ends at 2:05 AM: in the evening that is tomorrow, after
+    // midnight it is today, and then it is over.
+    testWidgets('for the daily limit says when it ends, as of the moment it '
+        'is read', (tester) async {
+      now = DateTime(2026, 12, 22, 20, 30);
+      settings
+        ..isQuotaPaused = true
+        ..quotaPauseUntil = DateTime(2026, 12, 23, 2, 5);
+      ai.nextDescribe = _dayLimit;
+      open().add('eggs');
+      await tester.pump();
+      expect(ai.describedTexts, hasLength(1));
+      expect(reason(last.entries.single),
+          _en.errQuotaPausedText('Tomorrow 2:05 AM'));
+      expect(reason(last.entries.single, _zh),
+          _zh.errQuotaPausedText('明天 02:05'),
+          reason: 'in any language');
+
+      now = DateTime(2026, 12, 23, 0, 30);
+      final entry = (await start(tester)).entries.single;
+      expect(entry.state, DescribedState.failed);
+      expect(reason(entry), _en.errQuotaPausedText('Today 2:05 AM'));
+      settings.isQuotaPaused = false; // it is over, or there is a new key
+      expect(reason(entry), isNull, reason: 'nothing holds it any more');
+
+      ai.nextDescribe = _noFood;
+      last.retry(entry);
+      await tester.pump();
+      settings.isQuotaPaused = true;
+      expect(reason(entry), _noFood.error);
+      expect(store.line.single['paused'], isNull);
     });
 
     testWidgets('after a minute of nothing is not sent again by itself: the '
@@ -317,7 +395,7 @@ void main() {
       line.add('salad');
       await drawn(tester);
       expect(eggs.state, DescribedState.failed);
-      expect(eggs.reasonIn(_en), _en.nlSomethingWrong);
+      expect(reason(eggs), _en.nlSomethingWrong);
       expect(dao.meals, hasLength(1));
       expect(line.entries, [eggs]);
     });
@@ -349,6 +427,32 @@ void main() {
       await back(tester);
       expect(ai.describedTexts, hasLength(2));
       expect(dao.meals, hasLength(1));
+    });
+
+    testWidgets('while the app is away, where it began: it is sent again '
+        'however long it took', (tester) async {
+      ai.answers['salad'] = [_offline, _meal('Salad', 300)];
+      ai.held['eggs'] = Completer();
+      ai.held['salad'] = Completer();
+      final line = open();
+      line.add('eggs');
+      final salad = line.add('salad');
+      await tester.pump();
+      away(tester);
+      ai.held['eggs']!.complete();
+      await tester.pump();
+      expect(ai.describedTexts, ['eggs', 'salad'], reason: 'premise');
+      now = now.add(DescribedMeals.longSend);
+      ai.held.remove('salad')!.complete();
+      await tester.pump();
+      expect(salad.state, DescribedState.estimating);
+      await back(tester);
+      await tester.pump(DescribedMeals.pauses[0]);
+      await drawn(tester);
+      expect(ai.describedTexts, ['eggs', 'salad', 'salad']);
+      expect(dao.meals, hasLength(2));
+      expect([for (final (_, state) in told) state],
+          everyElement(DescribedState.logged));
     });
 
     testWidgets('other words, for the same day and time', (tester) async {
@@ -433,12 +537,11 @@ void main() {
     });
 
     test('numbers in quotes are numbers; a long name is cut, not refused', () {
+      // Each cook is five units long: the 300th is inside one.
       final meal = logged(
-          {'meal_description': '👩‍🍳' * 200, 'total_calories': '650'})!;
+          {'meal_description': 'a${'👩‍🍳' * 200}', 'total_calories': '650'})!;
       expect(meal['total_calories'], 650);
-      final name = meal['meal_description'] as String;
-      expect(name.length, lessThanOrEqualTo(300));
-      expect(name.characters.toSet(), {'👩‍🍳'}, reason: 'no torn character');
+      expect(meal['meal_description'], 'a${'👩‍🍳' * 59}');
     });
 
     test('nothing that only a photo, a lookup or the user can say', () {
@@ -476,7 +579,7 @@ void main() {
       final entry = line.add('eggs, then cake');
       await tester.pump();
       expect(dao.meals, isEmpty);
-      expect(entry.reasonIn(_en), _en.describedUnusable);
+      expect(reason(entry), _en.describedUnusable);
       line.retry(entry);
       await tester.pump();
       expect(dao.meals, hasLength(2));
@@ -486,29 +589,67 @@ void main() {
   group('a log that cannot be written', () {
     testWidgets('keeps the answer: Retry asks for no second one',
         (tester) async {
-      dao.full = true;
+      dao.fails = phoneFull;
       final line = open();
       final entry = line.add('eggs');
       await tester.pump();
       expect(entry.state, DescribedState.failed);
-      expect(entry.reasonIn(_en), isNot(contains('database')));
-      dao.full = false;
+      expect(reason(entry), _en.errStorageFull,
+          reason: 'what the user can do about it');
+      dao.fails = StateError('database is locked');
+      line.retry(entry);
+      await tester.pump();
+      expect(reason(entry), _en.editorSaveFailed);
+      dao.fails = null;
       line.retry(entry);
       await tester.pump();
       expect(ai.describedTexts, hasLength(1));
       expect(dao.meals, hasLength(1));
     });
 
+    testWidgets('can be left: the x takes it out, and Undo brings it back '
+        'with its answer', (tester) async {
+      dao.fails = phoneFull;
+      final line = open();
+      final entry = line.add('eggs');
+      await tester.pump();
+      dao.fails = null;
+      expect(line.remove(entry), isTrue);
+      line.putBack(entry);
+      expect(entry.state, DescribedState.failed);
+      line.retry(entry);
+      await tester.pump();
+      expect(ai.describedTexts, hasLength(1));
+      expect(dao.meals, hasLength(1));
+    });
+
+    testWidgets('and was all the same: the meal is not logged twice',
+        (tester) async {
+      dao
+        ..fails = StateError('the answer to the write was lost')
+        ..afterWriting = true;
+      final line = open();
+      final entry = line.add('eggs');
+      await tester.pump();
+      expect(entry.state, DescribedState.failed);
+      expect(dao.meals, hasLength(1), reason: 'premise');
+      dao.fails = null;
+      line.retry(entry);
+      await tester.pump();
+      expect(ai.describedTexts, hasLength(1));
+      expect(entry.meals.single.id, dao.meals.single.id);
+    });
+
     testWidgets('writes several meals together: none of them, then each once',
         (tester) async {
       ai.nextDescribe = _meal('Eggs', 200, [('Salad', 300), ('Pizza', 900)]);
-      dao.full = true;
+      dao.fails = phoneFull;
       final line = open();
       final entry = line.add('eggs, later a salad, then pizza');
       await tester.pump();
       expect(dao.meals, isEmpty);
       expect(entry.state, DescribedState.failed);
-      dao.full = false;
+      dao.fails = null;
       line.retry(entry);
       await tester.pump();
       expect([for (final m in dao.meals) m.analysis['meal_description']],
@@ -519,11 +660,11 @@ void main() {
     });
 
     testWidgets('its answer is not that of other words', (tester) async {
-      dao.full = true;
+      dao.fails = phoneFull;
       final line = open();
       final entry = line.add('eggs');
       await tester.pump();
-      dao.full = false;
+      dao.fails = null;
       ai.nextDescribe = _meal('Ham and eggs', 450);
       line.replace(entry, 'ham and eggs');
       await tester.pump();
@@ -543,7 +684,7 @@ void main() {
       await tester.pump();
       expect(ai.describedTexts, ['eggs']);
       expect(second.state, DescribedState.failed);
-      expect(second.reasonIn(_en), _en.aiConsentDeclined);
+      expect(reason(second), _en.aiConsentDeclined);
     });
 
     testWidgets('withdrawn before a failed one is sent again', (tester) async {
@@ -555,16 +696,16 @@ void main() {
       expect(ai.describedTexts, hasLength(1));
       expect(entry.state, DescribedState.failed);
       // "Nothing was sent." would not be true: the words went out before.
-      expect(entry.reasonIn(_en), isNull);
+      expect(reason(entry), isNull);
       expect(store.line.single['sent'], isTrue);
 
       final line = await start(tester);
       line.retry(line.entries.single);
       await tester.pump();
-      expect(line.entries.single.reasonIn(_en), isNull);
+      expect(reason(line.entries.single), isNull);
       line.replace(line.entries.single, 'ham and eggs');
       await tester.pump();
-      expect(line.entries.single.reasonIn(_en), _en.aiConsentDeclined,
+      expect(reason(line.entries.single), _en.aiConsentDeclined,
           reason: 'these words never did');
       expect(ai.describedTexts, hasLength(1));
     });
@@ -590,6 +731,57 @@ void main() {
       await tester.pump();
       expect(ai.describedTexts, hasLength(1));
       expect(dao.meals, hasLength(1));
+    });
+
+    testWidgets('while it is estimated, and it fails: nothing is said of it, '
+        'and Undo has the reason', (tester) async {
+      final line = open();
+      ai
+        ..answers['a rock'] = [_noFood]
+        ..held['a rock'] = Completer();
+      final entry = line.add('a rock');
+      await tester.pump();
+      expect(line.remove(entry), isTrue);
+      ai.held['a rock']!.complete();
+      await drawn(tester);
+      expect(told, isEmpty);
+      expect(store.documents, isEmpty);
+      line.putBack(entry);
+      await drawn(tester);
+      expect(entry.state, DescribedState.failed);
+      expect(reason(entry), _noFood.error);
+      expect(ai.describedTexts, hasLength(1));
+      expect(store.line.single['failed'], isTrue);
+    });
+
+    // The own server is asked again for as long as it is busy.
+    testWidgets('while it is estimated: the request is told that nobody waits '
+        'for it, until Undo', (tester) async {
+      final line = open();
+      ai.held['eggs'] = Completer();
+      final entry = line.add('eggs');
+      await tester.pump();
+      expect(ai.wanted!(), isTrue);
+      line.remove(entry);
+      expect(ai.wanted!(), isFalse);
+      line.putBack(entry);
+      expect(ai.wanted!(), isTrue);
+      ai.held['eggs']!.complete();
+      await drawn(tester);
+    });
+
+    testWidgets('not while its meal is being written: it is logged',
+        (tester) async {
+      dao.writing = Completer();
+      final line = open();
+      final entry = line.add('eggs');
+      await tester.pump();
+      expect(line.remove(entry), isFalse);
+      expect(line.entries, [entry]);
+      dao.writing!.complete();
+      await drawn(tester);
+      expect(dao.meals, hasLength(1));
+      expect(told, [(entry, DescribedState.logged)]);
     });
 
     testWidgets('while it is estimated: the next one does not wait for it',
@@ -702,6 +894,27 @@ void main() {
       expect(store.documents, isEmpty);
     });
 
+    // The log writes over room it has; the line's document needs new room.
+    testWidgets('on a full phone, after Retry has logged one: it is not back '
+        'as failed', (tester) async {
+      ai.nextDescribe = _noFood;
+      final line = open();
+      final eggs = line.add('eggs');
+      line.add('a rock');
+      await tester.pump();
+      store.full = true;
+      ai.nextDescribe = _meal('Eggs', 200);
+      line.retry(eggs);
+      await tester.pump();
+      expect(dao.meals, hasLength(1));
+      expect([for (final e in store.line) e['text']], ['eggs', 'a rock'],
+          reason: 'premise: what is kept is what was');
+
+      final again = await start(tester);
+      expect([for (final e in again.entries) e.text], ['a rock']);
+      expect(ai.describedTexts, ['eggs', 'a rock', 'eggs']);
+    });
+
     testWidgets('right after several were written, and the log cannot be read '
         'at the start: none of them is logged again', (tester) async {
       ai.nextDescribe = _meal('Eggs', 200, [('Salad', 300), ('Pizza', 900)]);
@@ -752,7 +965,7 @@ void main() {
       expect(ai.describedTexts, hasLength(DescribedMeals.maxSends));
       final line = await start(tester);
       expect(line.entries.single.state, DescribedState.failed);
-      expect(line.entries.single.reasonIn(_en), isNull);
+      expect(reason(line.entries.single), isNull);
     });
 
     testWidgets('one that failed is still there, with its reason',
@@ -768,7 +981,7 @@ void main() {
       expect(drawnAgain, greaterThan(0), reason: 'Today is there before it');
       final entry = line.entries.single;
       expect(entry.state, DescribedState.failed);
-      expect(entry.reasonIn(_en), _noFood.error);
+      expect(reason(entry), _noFood.error);
       await tester.pump(const Duration(minutes: 1));
       expect(ai.describedTexts, hasLength(1));
     });
@@ -787,7 +1000,7 @@ void main() {
       var line = await start(tester);
       expect(line.entries.single.text, 'a rock cake');
       expect(line.entries.single.state, DescribedState.failed);
-      expect(line.entries.single.reasonIn(_en), isNull,
+      expect(reason(line.entries.single), isNull,
           reason: 'that was about the old words');
 
       for (final none in [null, '  ', 'a rock']) {
@@ -797,7 +1010,7 @@ void main() {
         await tester.pump();
         line = await start(tester);
         expect(line.entries.single.text, 'a rock');
-        expect(line.entries.single.reasonIn(_en), _noFood.error);
+        expect(reason(line.entries.single), _noFood.error);
       }
       ai.nextDescribe = _meal('Rock cake', 240);
       first
@@ -832,12 +1045,53 @@ void main() {
           {'text': 'eggs', 'day': '2026-12-22', 'time': 'noon', 'at': 'x'},
         ],
       ]) {
-        store.documents[DescribedMeals.document] = {'meals': meals};
+        store.documents[DescribedMeals.document] = {
+          'v': DescribedMeals.documentVersion,
+          'meals': meals,
+        };
         final line = await start(tester);
         expect(line.entries, isEmpty);
         expect(store.line, isEmpty);
       }
       expect(ai.describedTexts, isEmpty);
+    });
+
+    // Over the phone's own store, which refuses what it cannot keep.
+    test('both one on its way and one that failed are in a real file',
+        () async {
+      final folder = Directory.systemTemp.createTempSync('described_meals_');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      DescribedMeals phone() {
+        final line = DescribedMeals(
+            executor: ai,
+            dao: dao,
+            settings: settings,
+            store: LocalNoBackupStore(
+                root: () async => folder, createMissingDirectory: true),
+            clock: () => now);
+        addTearDown(line.dispose);
+        return last = line;
+      }
+
+      ai
+        ..answers['a rock'] = [_noFood]
+        ..held['eggs'] = Completer();
+      final first = phone()
+        ..add('a rock', day: '2026-12-20', time: '08:30 AM')
+        ..add('eggs');
+      while (ai.describedTexts.length < 2) {
+        await first.resume(); // each write has its turn
+      }
+
+      final kept = phone();
+      await kept.resume();
+      final [rock, eggs] = kept.entries;
+      expect((rock.text, rock.day, rock.time),
+          ('a rock', '2026-12-20', '08:30 AM'));
+      expect(rock.state, DescribedState.failed);
+      expect(reason(rock), _noFood.error);
+      expect((eggs.text, eggs.day), ('eggs', '2026-12-22'));
+      expect(eggs.state, DescribedState.estimating);
     });
   });
 
@@ -850,6 +1104,7 @@ void main() {
       bool inView() => true;
       line.enter(entry, inView);
       await tester.pump();
+      expect(line.waiting, 1);
       ai.held['eggs']!.complete();
       await drawn(tester);
       expect(told, isEmpty);
@@ -883,6 +1138,26 @@ void main() {
       await drawn(tester);
       expect(told, [(entry, DescribedState.logged)]);
       expect(shown, isEmpty);
+    });
+
+    // It stays: it is only not read out as well.
+    testWidgets('the row of one that failed says it only where it is in view',
+        (tester) async {
+      ai.nextDescribe = _noFood;
+      final line = open();
+      var visible = false;
+      final entry = line.add('a rock');
+      line.enter(entry, () => visible);
+      await drawn(tester);
+      expect(told, [(entry, DescribedState.failed)]);
+      expect(entry.saidElsewhere, isTrue);
+      visible = true;
+      line.retry(entry);
+      expect(entry.saidElsewhere, isFalse);
+      await drawn(tester);
+      expect(entry.state, DescribedState.failed);
+      expect(told, hasLength(1));
+      expect(entry.saidElsewhere, isFalse);
     });
 
     testWidgets('its last row gone, a logged one goes too', (tester) async {

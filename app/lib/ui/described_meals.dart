@@ -35,7 +35,7 @@ import 'format.dart' show displayTotalCalories, formatKcal, mealDescription;
 import 'l10n.dart' show AppLocalizations;
 import 'meal_edit_logic.dart'
     show MealDraft, isRealIsoDate, maxDescriptionChars;
-import 'outcome_text.dart' show savedLine, savedOnDay;
+import 'outcome_text.dart' show dayTimeLabel, savedLine, savedOnDay;
 import 'refresh_signal.dart' show signalMealsChanged;
 import 'services.dart' show SettingsStore;
 import 'write_failure_text.dart';
@@ -44,7 +44,7 @@ enum DescribedState {
   /// In line, or on its way to the AI.
   estimating,
 
-  /// It waits for the user, with the reason ([DescribedMeal.reasonIn]).
+  /// It waits for the user, with the reason ([DescribedMeals.reasonOf]).
   failed,
 
   /// Its meals are in the log. It leaves the line by itself.
@@ -82,10 +82,13 @@ class DescribedMeal {
   String? _reason;
   String? _language;
 
-  /// Why it failed, for a screen in the language of [l]. Null when the app
-  /// had another language then, and when nothing is known.
-  String? reasonIn(AppLocalizations l) =>
-      _language == l.localeName ? _reason : null;
+  /// It failed for the daily limit, which is worded when it is shown.
+  bool _paused = false;
+
+  /// A message says that it failed: its row, on the page but out of view,
+  /// does not say it to a screen reader as well.
+  bool get saidElsewhere => _saidElsewhere;
+  bool _saidElsewhere = false;
 
   /// How often it was sent since the user last asked for it.
   int _sends = 0;
@@ -147,6 +150,7 @@ class DescribedMeal {
           if (_state == DescribedState.failed) ...{
             'reason': ?_reason,
             'language': ?_language,
+            if (_paused) 'paused': true,
           },
         },
       };
@@ -175,7 +179,8 @@ class DescribedMeal {
       entry
         .._state = DescribedState.failed
         .._reason = reason is String ? reason : null
-        .._language = language is String ? language : null;
+        .._language = language is String ? language : null
+        .._paused = kept['paused'] == true;
     }
     return entry;
   }
@@ -270,6 +275,22 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
   /// still has the words; null when something can.
   String? refusal() => noteCorrectorOf(executor)?.noteRefusal();
 
+  /// Why [entry] failed, for a screen in the language of [l] at [now]. Null
+  /// when nothing is known, and when the app had another language then.
+  ///
+  /// The daily limit is said as it stands at [now]: its end has another name
+  /// the next day, and once it is over, or the user has changed the key or
+  /// the model, nothing holds the description any more.
+  String? reasonOf(DescribedMeal entry, AppLocalizations l, {DateTime? now}) {
+    if (!entry._paused) {
+      return entry._language == l.localeName ? entry._reason : null;
+    }
+    final until = settings.isQuotaPaused ? settings.quotaPauseUntil : null;
+    return until == null
+        ? null
+        : l.errQuotaPausedText(dayTimeLabel(l, until.toLocal(), now: now));
+  }
+
   /// Puts [text] in line, for a meal of [day] at [time]: without them, today
   /// and now. Call it after the consent question only.
   DescribedMeal add(String text, {String? day, String? time}) {
@@ -324,6 +345,8 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       .._typed = null
       .._state = DescribedState.estimating
       .._reason = null
+      .._paused = false
+      .._saidElsewhere = false
       .._again = false
       .._sends = 0;
     if (!_entries.contains(entry)) _entries.add(entry);
@@ -386,13 +409,11 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       final back = <DescribedMeal>[];
       for (final entry in kept.map(DescribedMeal._fromJson)) {
         if (entry == null) continue;
-        if (entry._state == DescribedState.estimating) {
-          // Closed right after its meal was written: only the line does not
-          // know yet.
-          if (await _isLogged(entry)) continue;
-          // Sent as often as one is, and the app never got to an answer.
-          if (entry._sends >= maxSends) entry._state = DescribedState.failed;
-        }
+        // Its meal was written, and what is kept here was not any more: the
+        // phone closed the app, or had no room.
+        if (await _isLogged(entry)) continue;
+        // Sent as often as one is, and the app never got to an answer.
+        if (entry._sends >= maxSends) entry._state = DescribedState.failed;
         back.add(entry);
       }
       _entries.insertAll(0, back);
@@ -514,7 +535,8 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
         return null;
       }
       entry._sent = true;
-      outcome = await executor.describeMeal(entry._text);
+      outcome = await executor.describeMeal(entry._text,
+          stillWanted: () => _entries.contains(entry));
     } finally {
       states.dispose();
     }
@@ -530,7 +552,7 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       }
       return null;
     }
-    _fail(entry, outcome.error);
+    _fail(entry, outcome.error, paused: outcome.quotaPaused);
     return null;
   }
 
@@ -588,12 +610,16 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_tell(entry));
   }
 
-  void _fail(DescribedMeal entry, String? reason) {
+  void _fail(DescribedMeal entry, String? reason, {bool paused = false}) {
     entry
       .._state = DescribedState.failed
-      .._reason = reason
+      .._reason = paused ? null : reason
+      .._paused = paused
       .._language = _l.localeName;
     if (!_entries.contains(entry)) return; // shown when it is put back
+    // Before the row changes, as for a logged one.
+    entry._saidElsewhere =
+        announce != null && entry._rows.isNotEmpty && !_inView(entry);
     _changed();
     unawaited(_tell(entry));
   }

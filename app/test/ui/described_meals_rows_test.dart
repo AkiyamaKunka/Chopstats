@@ -21,6 +21,7 @@ import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
+import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:calorie_tracker/ui/widgets/described_meals_rows.dart';
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
@@ -32,6 +33,7 @@ import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart';
+import '../support/spoken_order.dart';
 import 'fakes.dart';
 
 Finder _key(String key) => find.byKey(Key(key));
@@ -43,6 +45,9 @@ final _daysAgo3 = isoDate(DateTime(
 
 const _noFood =
     DescribeOutcome(error: "🚫 I couldn't detect food in that description.");
+
+/// The message about one that failed while its row was out of view.
+const _notLogged = "The meal you described wasn't logged.";
 
 /// Frames for a second: a page has slid away, a message is up, and a ring is
 /// lit, short of its end.
@@ -129,6 +134,13 @@ void main() {
     await tester.tap(_key('addTextSend'));
     await _frames(tester);
     expect(find.byType(AddTextScreen), findsNothing);
+  }
+
+  /// To a page without the rows.
+  Future<void> openBody(WidgetTester tester) async {
+    await tester.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Body')));
+    await _frames(tester);
   }
 
   void seedMany() {
@@ -277,6 +289,38 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    // A meal comes up to the finger as the row goes.
+    for (final still in [false, true]) {
+      testWidgets('nor does it open the meal under the only row'
+          '${still ? ', without animations either' : ''}', (tester) async {
+        if (still) {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(disableAnimations: true);
+          addTearDown(
+              tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+        }
+        seedMany();
+        await pumpTheApp(tester, size: const Size(390, 844));
+        await describe(tester, 'eggs');
+        final x = tester.getCenter(_key('describedRemove'));
+        await tester.tapAt(x);
+        for (var ms = 0; ms < 192; ms += 16) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.tapAt(x);
+        await _frames(tester);
+        expect(line.entries, isEmpty);
+        expect(find.byType(MealEditorScreen), findsNothing);
+
+        await tester.tapAt(x);
+        await tester.pumpAndSettle();
+        expect(find.byType(MealEditorScreen), findsOneWidget,
+            reason: 'premise: a meal is there by now, and opens');
+        answer().complete();
+        await tester.pumpAndSettle();
+      });
+    }
+
     testWidgets('taken out and left there, no meal comes of it',
         (tester) async {
       await pumpTheApp(tester);
@@ -286,6 +330,63 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 1));
       expect(dao.meals, isEmpty);
       expect(_key('todayEmpty'), findsOneWidget);
+    });
+
+    testWidgets('a row that opens or closes above what is on the screen '
+        'moves nothing on it', (tester) async {
+      seedMany();
+      await pumpTheApp(tester, size: const Size(390, 844));
+      final list = tester
+          .state<ScrollableState>(find.descendant(
+              of: find.byType(TodayScreen), matching: find.byType(Scrollable)))
+          .position;
+      // Of another day: it is on Today as well, and its meal is not.
+      final entry = line.add('dumplings', day: _daysAgo3);
+      await _frames(tester);
+      expect(_row.hitTestable(), findsOneWidget, reason: 'premise');
+      list.jumpTo(list.maxScrollExtent / 2);
+      await tester.pump();
+      expect(_row.hitTestable(), findsNothing, reason: 'premise');
+      final card = find.byType(MealCard).hitTestable().first;
+      final name = tester
+          .widget<Text>(find.descendant(
+              of: card, matching: find.textContaining('Snack')).first)
+          .data!;
+      final at = tester.getTopLeft(find.text(name)).dy;
+      for (final (change, longer) in [
+        (() => line.remove(entry), false),
+        (() => line.putBack(entry), true),
+        (() => answer().complete(), false),
+      ]) {
+        final length = list.maxScrollExtent;
+        change();
+        for (var t = 0; t < 1000; t += 50) {
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(tester.getTopLeft(find.text(name)).dy,
+              moreOrLessEquals(at, epsilon: .5));
+        }
+        expect(list.maxScrollExtent,
+            longer ? greaterThan(length) : lessThan(length),
+            reason: 'premise: the row is ${longer ? 'there' : 'gone'}');
+      }
+      expect(line.entries, isEmpty);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a screen reader hears the totals in one go',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      seedMany();
+      await pumpTheApp(tester);
+      expect(
+          spokenLabels(tester),
+          contains(allOf(
+              contains('kcal eaten today'),
+              contains('13 meals today'),
+              contains('Protein'),
+              contains('Carbs'),
+              contains('Fat'))));
+      handle.dispose();
     });
 
     testWidgets('Retry asks before another AI gets the words', (tester) async {
@@ -339,6 +440,40 @@ void main() {
     expect(list.pixels, 0);
   });
 
+  testWidgets('and of a reason longer than the screen, its start',
+      (tester) async {
+    seedMany();
+    executor.nextDescribe = DescribeOutcome(
+        error: '❌ ${'Your own server could not estimate this meal. ' * 8}');
+    await pumpTheApp(tester, size: const Size(375, 667), scale: 53 / 17);
+    final list = tester
+        .state<ScrollableState>(find.descendant(
+            of: find.byType(TodayScreen), matching: find.byType(Scrollable)))
+        .position;
+    await describe(tester, 'a rock');
+    answer().complete();
+    await _frames(tester);
+    expect(tester.getSize(_key('describedStatus')).height, greaterThan(667),
+        reason: 'premise');
+    expect(find.byType(SnackBar), findsNothing, reason: 'it can be read');
+
+    list.jumpTo(list.maxScrollExtent);
+    await tester.pump();
+    line.retry(line.entries.single);
+    await _frames(tester);
+    await tester.tap(find.text('View'));
+    await _frames(tester);
+    final top = tester.getTopLeft(_key('describedStatus')).dy;
+    expect(top, inInclusiveRange(0, 250));
+    final x = tester.getCenter(_key('describedStatus')).dx;
+    expect(
+        tester.hitTestOnBinding(Offset(x, top + 20)).path.map((e) => e.target),
+        contains(tester.renderObject(_key('describedStatus'))),
+        reason: 'not under the title bar');
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('and on a day without meals, whose end moves down with it',
       (tester) async {
     await pumpTheApp(tester, size: const Size(375, 667), scale: 53 / 17);
@@ -354,9 +489,7 @@ void main() {
       seedMany();
       await pumpTheApp(tester);
       await describe(tester, 'eggs');
-      await tester.tap(find.descendant(
-          of: find.byType(NavigationBar), matching: find.text('Body')));
-      await _frames(tester);
+      await openBody(tester);
       answer().complete();
       await _frames(tester);
       expect(find.text('Meal logged: Beef noodle soup — ~650 kcal'),
@@ -369,7 +502,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('a message says that it was not estimated; View goes to the '
+    testWidgets('a message says that it was not logged; View goes to the '
         'row that says why', (tester) async {
       seedMany();
       executor.nextDescribe = _noFood;
@@ -380,13 +513,57 @@ void main() {
       expect(_row.hitTestable(), findsNothing);
       answer().complete();
       await _frames(tester);
-      expect(find.text("The meal you described wasn't estimated."),
-          findsOneWidget);
+      expect(find.text(_notLogged), findsOneWidget);
+      expect(
+          tester
+              .widget<Semantics>(find.byKey(const Key('describedStatus'),
+                  skipOffstage: false))
+              .properties
+              .liveRegion,
+          isFalse,
+          reason: 'a screen reader hears it once');
       await tester.tap(find.text('View'));
       await _frames(tester);
       expect(_row.hitTestable(), findsOneWidget);
+      expect(line.looked, isNull, reason: 'gone to: not once more later');
       expect(line.entries.single.state, DescribedState.failed);
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('a message that has waited behind others is not shown once '
+        'the meal is logged, or taken out', (tester) async {
+      for (final logged in [true, false]) {
+        held = null;
+        executor.nextDescribe = _noFood;
+        if (logged) await pumpTheApp(tester);
+        final entry = line.add('a rock');
+        await openBody(tester);
+        showAppSnackbar('Meal logged: Toast');
+        await tester.pump();
+        answer().complete();
+        await _frames(tester);
+        expect(entry.state, DescribedState.failed);
+        expect(find.text(_notLogged), findsNothing, reason: 'premise');
+        if (logged) {
+          executor.nextDescribe = FakeExecutor().nextDescribe;
+          line.retry(entry);
+        } else {
+          line.remove(entry);
+        }
+        final seen = <String>{};
+        for (var s = 0; s < 15; s++) {
+          await tester.pump(const Duration(seconds: 1));
+          seen.addAll([
+            for (final text in tester.widgetList<Text>(find.descendant(
+                of: find.byType(SnackBar), matching: find.byType(Text))))
+              text.data!,
+          ]);
+        }
+        expect(seen, contains('Meal logged: Toast'));
+        expect(seen, isNot(contains(_notLogged)));
+        expect(seen.any((text) => text.contains('Beef noodle soup')), logged);
+        await tester.pumpAndSettle();
+      }
     });
   });
 
@@ -403,31 +580,74 @@ void main() {
     line
       ..add('a stone')
       ..add('a brick');
-    await tester.tap(find.descendant(
-        of: find.byType(NavigationBar), matching: find.text('Body')));
-    await _frames(tester);
+    await openBody(tester);
     answer().complete();
     await _frames(tester);
     expect([for (final e in line.entries) e.state],
         everyElement(DescribedState.failed));
-    const said = "The meal you described wasn't estimated.";
-    expect(find.text(said), findsOneWidget);
+    expect(find.text(_notLogged), findsOneWidget);
     expect(find.text('View'), findsOneWidget);
 
-    // Sent again meanwhile: there is no reason to go to any more.
+    // Sent again meanwhile, all three: there is no reason to go to any more.
     held = null;
-    line.retry(line.entries.first);
+    final [rock, stone, brick] = line.entries;
+    line
+      ..retry(rock)
+      ..retry(stone);
+    await _frames(tester);
+    expect(find.text('View'), findsOneWidget, reason: 'the third has one');
+    line.retry(brick);
     await _frames(tester);
     expect(find.text('View'), findsNothing);
     await tester.pump(const Duration(seconds: 10));
     await _frames(tester);
-    expect(find.text(said), findsNothing, reason: 'nor the other two');
+    expect(find.text(_notLogged), findsNothing, reason: 'nor the other two');
 
     // One that fails later is said.
     answer().complete();
     await _frames(tester);
-    expect(line.entries.first.state, DescribedState.failed);
-    expect(find.text(said), findsOneWidget);
+    expect(rock.state, DescribedState.failed);
+    expect(find.text(_notLogged), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('View of a message about several goes to one that still waits',
+      (tester) async {
+    executor.nextDescribe = _noFood;
+    seedMany();
+    await pumpTheApp(tester);
+    final [rock, stone] = [line.add('a rock'), line.add('a stone')];
+    await openBody(tester);
+    answer().complete();
+    await _frames(tester);
+    line.remove(rock);
+    await _frames(tester);
+    await tester.tap(find.text('View'));
+    await _frames(tester);
+    expect(line.entries, [stone]);
+    expect(_key('describedStatus').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  // Within the time in which others would be said with it.
+  testWidgets('one that fails again right after Retry is said again',
+      (tester) async {
+    executor.nextDescribe = _noFood;
+    await pumpTheApp(tester);
+    final entry = line.add('a rock');
+    await openBody(tester);
+    answer().complete();
+    await _frames(tester);
+    expect(find.text(_notLogged), findsOneWidget);
+    held = null;
+    line.retry(entry);
+    await _frames(tester);
+    expect(find.text(_notLogged), findsNothing, reason: 'it is on its way');
+    answer().complete();
+    await _frames(tester);
+    expect(entry.state, DescribedState.failed);
+    expect(find.text(_notLogged), findsOneWidget);
+    expect(find.text('View'), findsOneWidget);
     await tester.pumpAndSettle();
   });
 

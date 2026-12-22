@@ -40,6 +40,7 @@ import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
 import '../../services/usual/usual_foods.dart';
 import '../widgets/described_meals_rows.dart';
+import '../widgets/list_head.dart';
 import '../widgets/usual_chip.dart';
 import '../widgets/usual_offer_card.dart'
     show showUsualSnack, showUsualUsedSnack;
@@ -739,36 +740,22 @@ class TodayScreenState extends State<TodayScreen>
       onRefresh: reload,
       child: _withTitle(context,
           eaten: foodMeals.isEmpty ? null : todayTotals(foodMeals).cal, [
-        // Apart from the list, which builds what is near the screen only: in
-        // large text the row of a meal just described can stand further down
-        // than that, and has to be there to go to.
-        SliverToBoxAdapter(
-          key: _listKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final part in [
-                _totalsHeader(context, foodMeals),
-                // Under the totals, so they never move when it comes and goes.
-                if (widget.scanStatus case final status?)
-                  PhotoScanRow(
-                      status: status,
-                      onRetry: widget.onRetryScan == null ? null : _retryScan,
-                      onShowUnchecked: widget.onShowUncheckedPhotos,
-                      pausedText: switch (widget.settings) {
-                        null => null,
-                        final settings => (l) =>
-                            autoScanPausedText(l, settings),
-                      }),
-                if (widget.described case final line?)
-                  DescribedMealsRows(
-                      line: line, onShow: _showDescribed, now: widget.now),
-              ])
-                // A spinner in one repaints that one, as in the list.
-                RepaintBoundary(child: part),
-            ],
-          ),
-        ),
+        ListHead(key: _listKey, children: [
+          _totalsHeader(context, foodMeals),
+          // Under the totals, so they never move when it comes and goes.
+          if (widget.scanStatus case final status?)
+            PhotoScanRow(
+                status: status,
+                onRetry: widget.onRetryScan == null ? null : _retryScan,
+                onShowUnchecked: widget.onShowUncheckedPhotos,
+                pausedText: switch (widget.settings) {
+                  null => null,
+                  final settings => (l) => autoScanPausedText(l, settings),
+                }),
+          if (widget.described case final line?)
+            DescribedMealsRows(
+                line: line, onShow: _showDescribed, now: widget.now),
+        ]),
         // Room under the last meal for the shell's + 记录 button.
         SliverPadding(
           padding: const EdgeInsets.only(bottom: AppSpace.fabClearance),

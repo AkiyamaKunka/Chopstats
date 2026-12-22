@@ -1,6 +1,3 @@
-• Quick check: after a photo, tap how much you ate, how oily it was or how sweet the drink was
-• Edit meal: change a food's Portion and its numbers follow
-• History: search your meals, see 7, 30 or 90 days or all, and log a photo or a usual food on a past day
-• Log: foods you usually have around this time, one tap each
-• Qwen: the default model that Alibaba switched off is replaced
-• Android 7 to 10: weights and body measurements can now be saved
+• Describe a meal: the page closes as soon as you tap Estimate and log, and the meal appears in your list by itself when the estimate is ready
+• Describe several meals one after another; what you typed is kept until its meal is logged
+• When a meal can't be estimated, its row says why, with Retry and Edit text

@@ -2954,13 +2954,13 @@ abstract class AppLocalizations {
   /// On the Describe page, for a meal of today. The words may name another day ('last night: dumplings'), which the app does not read: the meal is logged on today.
   ///
   /// In en, this message translates to:
-  /// **'Any language works. The meal appears in today\'s list by itself once it is estimated. You can change it there, its day too.'**
+  /// **'Any language works. The meal goes on today\'s list once it is estimated. You can change it there, its day too.'**
   String get describeHelp;
 
   /// In place of describeHelp when the meal goes on another day than today; describeOnDay under it names the day.
   ///
   /// In en, this message translates to:
-  /// **'Any language works. The meal appears in the list by itself once it is estimated. You can change it there.'**
+  /// **'Any language works. The meal goes on the list once it is estimated. You can change it there.'**
   String get describeHelpOtherDay;
 
   /// No description provided for @describeEstimating.
@@ -3017,11 +3017,11 @@ abstract class AppLocalizations {
   /// **'Description removed.'**
   String get describedRemoved;
 
-  /// Snackbar, when the row that says why is not on screen.
+  /// Snackbar, when the row that says why is not on screen. True of every reason: no estimate, or one that could not be saved.
   ///
   /// In en, this message translates to:
-  /// **'The meal you described wasn\'t estimated.'**
-  String get describedNotEstimated;
+  /// **'The meal you described wasn\'t logged.'**
+  String get describedNotLogged;
 
   /// One description that held several meals. count is 2 or more.
   ///
@@ -3197,7 +3197,7 @@ abstract class AppLocalizations {
   /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.'**
   String get errBillingText;
 
-  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. {time} names the day and the clock, such as Tomorrow 2:05 AM.
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. Also the row of every described meal that waits for the limit to end, sent or not. {time} names the day and the clock, such as Tomorrow 2:05 AM.
   ///
   /// In en, this message translates to:
   /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.'**

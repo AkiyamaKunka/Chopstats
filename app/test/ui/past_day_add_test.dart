@@ -126,6 +126,7 @@ Future<void> _openDay(
   Locale locale = _en,
   AddMealToDay? onAddMeal,
   DateTime Function() now = _clock,
+  Size size = const Size(800, 1600),
 }) async {
   await pumpApp(
       tester,
@@ -135,7 +136,7 @@ Future<void> _openDay(
           now: now,
           described: services.describedMeals,
           onAddMeal: onAddMeal ?? _plus(services, now: now))),
-      size: const Size(800, 1600),
+      size: size,
       locale: locale);
   await tester.tap(_key('open'));
   await tester.pumpAndSettle();
@@ -700,6 +701,45 @@ void main() {
       await tester.pump(DescribedMeals.loggedFor);
       await tester.pumpAndSettle();
       expect(_key('describedRow'), findsNothing);
+    });
+
+    testWidgets('Describe from the end of a long day: the page goes to the '
+        'row; one for another day leaves it where it is', (tester) async {
+      final dao = _usualDao();
+      for (var i = 0; i < 12; i++) {
+        dao.seed(_meal(60 + i, _sunday, 'Snack $i', 100 + i));
+      }
+      final answer = Completer<void>();
+      final services = await _services(dao,
+          executor: FakeExecutor()..onDescribe = () => answer.future);
+      await _openDay(tester, services, size: const Size(390, 844));
+      final list = tester
+          .state<ScrollableState>(find.descendant(
+              of: find.byType(DayDetailScreen),
+              matching: find.byType(Scrollable)))
+          .position;
+      list.jumpTo(list.maxScrollExtent);
+      await tester.pump();
+      final end = list.pixels;
+      expect(end, greaterThan(400), reason: 'premise');
+      services.describedMeals!.add('eggs', day: _today);
+      await _frames(tester);
+      expect(list.pixels, end);
+
+      await _tapPlus(tester);
+      await tester.tap(_key('addFromText'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('addTextField'), 'a bowl of noodles');
+      await tester.tap(_key('addTextSend'));
+      await _frames(tester);
+      expect(find.byType(AddTextScreen), findsNothing);
+      expect(find.text('a bowl of noodles').hitTestable(), findsOneWidget);
+      expect(_key('describedStatus').hitTestable(), findsOneWidget);
+      answer.complete();
+      await _frames(tester);
+      await tester.pump(DescribedMeals.loggedFor);
+      await tester.pumpAndSettle();
+      expect(_on(dao, _sunday), hasLength(13));
     });
 
     testWidgets('Describe asks for the AI consent as before, and sends '

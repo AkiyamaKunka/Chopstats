@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
@@ -172,7 +173,8 @@ class FakeExecutor implements NlExecutor, MealNoteCorrector {
   Future<void> Function()? onDescribe;
 
   @override
-  Future<DescribeOutcome> describeMeal(String text) async {
+  Future<DescribeOutcome> describeMeal(String text,
+      {bool Function()? stillWanted}) async {
     describedTexts.add(text);
     final outcome = nextDescribe;
     await onDescribe?.call();
@@ -195,14 +197,22 @@ class FakeLocalStore implements LocalNoBackupStore {
   @override
   Future<Map<String, Object?>> read(String name, {int? version}) async {
     await slowRead?.future;
-    return documents[name] ?? {};
+    final document = documents[name] ?? {};
+    return version == null || document['v'] == version ? document : {};
   }
 
+  /// As the phone's store: only a name and values that a file can have.
   @override
   Future<bool> write(String name, Map<String, Object?> document,
       {required int version}) async {
     if (full && documents.containsKey(name)) return false;
-    documents[name] = document;
+    if (!RegExp(r'^[a-z][a-z0-9_]{0,63}$').hasMatch(name)) return false;
+    try {
+      documents[name] = jsonDecode(jsonEncode({...document, 'v': version}))
+          as Map<String, Object?>;
+    } catch (_) {
+      return false;
+    }
     return true;
   }
 

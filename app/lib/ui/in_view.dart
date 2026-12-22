@@ -1,5 +1,6 @@
 /// Whether something in a scroll view can be seen whole where it stands, so
-/// that going to it need not move the page; and the way to the page's top.
+/// that going to it need not move the page, or at all; and the way to the
+/// page's top.
 library;
 
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
@@ -29,6 +30,19 @@ bool wholeInView(BuildContext context,
           position.pixels &&
       viewport.getOffsetToReveal(box, 0, rect: needed).offset >=
           position.pixels;
+}
+
+/// Whether the box of [context] is longer than what its scroll view shows
+/// under a pinned title bar: a long sentence in large text. No place of the
+/// list shows it whole then.
+bool longerThanView(BuildContext context) {
+  final box = context.findRenderObject();
+  final viewport = RenderAbstractViewport.maybeOf(box);
+  return box is RenderBox &&
+      box.hasSize &&
+      viewport != null &&
+      viewport.getOffsetToReveal(box, 1).offset >
+          viewport.getOffsetToReveal(box, 0).offset;
 }
 
 /// Puts the scroll view around [inside] at its start, at once: nobody

@@ -164,6 +164,91 @@ void main() {
       }
     });
 
+    // The shared prompt allows five actions a message, for the chat.
+    test('and the AI is told that five are not the most', () async {
+      analyzer.next = meals(6);
+      await executor.describeMeal('what I ate on the trip');
+      expect(analyzer.lastPrompt,
+          contains('return a "new_meal" action for every one of them, up to 20.'));
+      await executor.handleText('what I ate on the trip');
+      expect(analyzer.lastPrompt, isNot(contains('up to 20')),
+          reason: 'Fix meals still takes five');
+    });
+
+    test('nor one the AI gave in another shape', () async {
+      final meal = {'intent': 'new_meal', 'analysis': foodAnalysis()};
+      for (final (what, reply) in <(String, Map<String, dynamic>)>[
+        (
+          'the first meal, and all of them in a list',
+          {
+            ...meal,
+            'actions': [
+              meal,
+              {'intent': 'new_meal', 'analysis': foodAnalysis(cal: 250)},
+            ],
+          }
+        ),
+        (
+          'a list with a sentence in it',
+          {
+            'intent': 'multi',
+            'actions': [meal, 'and two eggs, about 200 kcal'],
+          }
+        ),
+        for (final intent in [null, 'new_meals', 'correction'])
+          (
+            'a meal that is called $intent',
+            {
+              'intent': 'multi',
+              'actions': [
+                meal,
+                {'intent': ?intent, 'analysis': foodAnalysis(cal: 250)},
+              ],
+            }
+          ),
+      ]) {
+        analyzer.next = reply;
+        final out = await executor.describeMeal('a soup, then eggs');
+        expect(out.ok, isFalse, reason: what);
+        expect(out.error, contains('could not be used'), reason: what);
+      }
+    });
+
+    test('what is there twice, or is no meal, takes none away', () async {
+      final meal = {'intent': 'new_meal', 'analysis': foodAnalysis()};
+      for (final (what, reply) in <(String, Map<String, dynamic>)>[
+        (
+          'the meal, and it alone in a list',
+          {
+            ...meal,
+            'actions': [meal],
+          }
+        ),
+        (
+          'steps the AI took',
+          {
+            ...meal,
+            'actions': ['read the words', 'summed them up'],
+          }
+        ),
+        (
+          'a weight beside it',
+          {
+            'intent': 'multi',
+            'actions': [
+              meal,
+              {'intent': 'log_weight', 'weight_kg': 70},
+              {'intent': 'chat', 'reply': 'Enjoy!'},
+            ],
+          }
+        ),
+      ]) {
+        analyzer.next = reply;
+        final out = await executor.describeMeal('a soup; I weigh 70 kg');
+        expect(out.meals, hasLength(1), reason: what);
+      }
+    });
+
     test('what is no food is none', () async {
       final reply = meals(1);
       (reply['actions'] as List).add({
@@ -196,6 +281,7 @@ void main() {
     final out = await paused.describeMeal('eggs');
     expect(out.ok, isFalse);
     expect(out.passing, isFalse, reason: 'not before the limit ends');
+    expect(out.quotaPaused, isTrue, reason: 'its end is worded again later');
     expect(out.error, isNot(contains('\n')), reason: 'a row shows it');
     expect(analyzer.lastPrompt, isNull, reason: 'no model call while paused');
   });
@@ -204,8 +290,10 @@ void main() {
   // meals (ui/described_meals.dart); what would fail again is not.
   test('a failure says whether it may pass', () async {
     analyzer.next = null;
-    expect((await executor.describeMeal('eggs')).passing, isTrue,
+    final lost = await executor.describeMeal('eggs');
+    expect(lost.passing, isTrue,
         reason: 'no answer: the network, a busy service');
+    expect(lost.quotaPaused, isFalse);
     analyzer.next = {'intent': 'chat', 'reply': 'hi'};
     expect((await executor.describeMeal('a rock')).passing, isFalse,
         reason: 'no food in the words');

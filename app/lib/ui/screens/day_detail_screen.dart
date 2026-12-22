@@ -25,6 +25,7 @@ import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
 import '../widgets/day_report.dart' show reportDateLabel;
 import '../widgets/described_meals_rows.dart';
+import '../widgets/list_head.dart';
 import '../widgets/headings.dart';
 import '../widgets/macro_chart.dart';
 import '../widgets/meal_thumb.dart';
@@ -116,12 +117,12 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   String? _error;
   List<Meal> _meals = const [];
 
-  /// The day's total card, the list's first: with the rows, how a reveal
-  /// finds the scroll view.
-  final GlobalKey _totalKey = GlobalKey(debugLabel: 'dayTotal');
+  /// The day's total and the rows under it, always built while the list is:
+  /// how a reveal finds the scroll view.
+  final GlobalKey _headKey = GlobalKey(debugLabel: 'dayHead');
 
   @override
-  BuildContext? get revealAnchor => _totalKey.currentContext;
+  BuildContext? get revealAnchor => _headKey.currentContext;
 
   /// The next look at which day it is ([_rollDay]).
   Timer? _dayRoll;
@@ -342,75 +343,89 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                   )
                 : RefreshIndicator(
                     onRefresh: _load,
-                    child: ListView(
+                    child: CustomScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      // The + button floats above the system's bottom
-                      // inset (the 3-button bar): the clearance is over it.
-                      padding: EdgeInsets.fromLTRB(
-                          AppSpace.gutter,
-                          AppSpace.s12,
-                          AppSpace.gutter,
-                          AppSpace.fabClearanceOf(context)),
-                      children: [
-                        // The day's total, its meal count and what it was
-                        // made of, as one card (the bare headline over a
-                        // divider read as loose text on the page).
-                        GroupedCard(
-                          key: _totalKey,
-                          margin: EdgeInsets.zero,
-                          padding: const EdgeInsets.all(AppSpace.cardPadding),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _total(context, totals.cal),
-                              Text(context.l10n.reportMeals(totals.meals),
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: AppColors.of(context)
-                                          .secondaryLabel)),
-                              const SizedBox(height: AppSpace.s12),
-                              MacroBreakdownBar(
-                                proteinG: totals.protein,
-                                carbsG: totals.carbs,
-                                fatG: totals.fat,
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(AppSpace.gutter,
+                              AppSpace.s12, AppSpace.gutter, 0),
+                          sliver: ListHead(key: _headKey, children: [
+                            // The day's total, its meal count and what it was
+                            // made of, as one card (the bare headline over a
+                            // divider read as loose text on the page).
+                            GroupedCard(
+                              margin: EdgeInsets.zero,
+                              padding:
+                                  const EdgeInsets.all(AppSpace.cardPadding),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _total(context, totals.cal),
+                                  Text(context.l10n.reportMeals(totals.meals),
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                              color: AppColors.of(context)
+                                                  .secondaryLabel)),
+                                  const SizedBox(height: AppSpace.s12),
+                                  MacroBreakdownBar(
+                                    proteinG: totals.protein,
+                                    carbsG: totals.carbs,
+                                    fatG: totals.fat,
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                        ),
-                        if (widget.described case final line?)
-                          DescribedMealsRows(
-                            line: line,
-                            day: widget.date,
-                            margin: const EdgeInsets.only(top: AppSpace.s8),
-                            now: widget.now,
-                            onShow: (entry) => _load()
-                                .then((_) => _ring(entry.meals.first.id)),
-                          ),
-                        if (_meals.isEmpty)
-                          _empty(context)
-                        else
-                          const SizedBox(
-                              height: AppSpace.groupGap - AppSpace.cardGap),
-                        for (final m in _meals)
-                          // Identity key: element state must follow the
-                          // MEAL when the list shifts (a delete above
-                          // otherwise leaves this row showing its old
-                          // neighbour's resolving photo). The reveal key
-                          // (RevealsCards) is that key, and how a reveal
-                          // finds the row.
-                          RevealHighlight(
-                            key: cardKey(m.id),
-                            trigger: revealTrigger(m.id),
-                            announcement: revealAnnounces(m.id)
-                                ? mealRevealLine(context.l10n, m)
-                                : null,
-                            inset: _MealRow.margin,
-                            child: _MealRow(
-                              key: ValueKey('meal${m.id}'),
-                              meal: m,
-                              thumb: widget.thumbs?.thumbFor(m),
-                              onTap: () => _openEditor(meal: m),
                             ),
-                          ),
+                            if (widget.described case final line?)
+                              DescribedMealsRows(
+                                line: line,
+                                day: widget.date,
+                                margin:
+                                    const EdgeInsets.only(top: AppSpace.s8),
+                                now: widget.now,
+                                onShow: (entry) => _load()
+                                    .then((_) => _ring(entry.meals.first.id)),
+                              ),
+                          ]),
+                        ),
+                        SliverPadding(
+                          // The + button floats above the system's bottom
+                          // inset (the 3-button bar): the clearance is over
+                          // it.
+                          padding: EdgeInsets.fromLTRB(
+                              AppSpace.gutter,
+                              0,
+                              AppSpace.gutter,
+                              AppSpace.fabClearanceOf(context)),
+                          sliver: SliverList.list(children: [
+                            if (_meals.isEmpty)
+                              _empty(context)
+                            else
+                              const SizedBox(
+                                  height:
+                                      AppSpace.groupGap - AppSpace.cardGap),
+                            for (final m in _meals)
+                              // Identity key: element state must follow the
+                              // MEAL when the list shifts (a delete above
+                              // otherwise leaves this row showing its old
+                              // neighbour's resolving photo). The reveal key
+                              // (RevealsCards) is that key, and how a reveal
+                              // finds the row.
+                              RevealHighlight(
+                                key: cardKey(m.id),
+                                trigger: revealTrigger(m.id),
+                                announcement: revealAnnounces(m.id)
+                                    ? mealRevealLine(context.l10n, m)
+                                    : null,
+                                inset: _MealRow.margin,
+                                child: _MealRow(
+                                  key: ValueKey('meal${m.id}'),
+                                  meal: m,
+                                  thumb: widget.thumbs?.thumbFor(m),
+                                  onTap: () => _openEditor(meal: m),
+                                ),
+                              ),
+                          ]),
+                        ),
                       ],
                     ),
                   ),

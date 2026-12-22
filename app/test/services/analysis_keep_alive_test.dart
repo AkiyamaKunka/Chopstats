@@ -707,9 +707,10 @@ class _HeldExecutor implements NlExecutor, MealNoteCorrector {
   }
 
   @override
-  Future<DescribeOutcome> describeMeal(String text) async {
+  Future<DescribeOutcome> describeMeal(String text,
+      {bool Function()? stillWanted}) async {
     await gate.future;
-    return inner.describeMeal(text);
+    return inner.describeMeal(text, stillWanted: stillWanted);
   }
 
   @override
@@ -726,7 +727,8 @@ class _HeldExecutor implements NlExecutor, MealNoteCorrector {
 /// An executor that offers no note (an older one, a test's).
 class _PlainExecutor implements NlExecutor {
   @override
-  Future<DescribeOutcome> describeMeal(String text) async =>
+  Future<DescribeOutcome> describeMeal(String text,
+          {bool Function()? stillWanted}) async =>
       const DescribeOutcome(error: 'x');
 
   @override
@@ -746,7 +748,8 @@ class _ThrowingExecutor implements NlExecutor, MealNoteCorrector {
       throw StateError('boom');
 
   @override
-  Future<DescribeOutcome> describeMeal(String text) async =>
+  Future<DescribeOutcome> describeMeal(String text,
+          {bool Function()? stillWanted}) async =>
       throw StateError('boom');
 
   @override

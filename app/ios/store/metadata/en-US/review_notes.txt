@@ -19,7 +19,15 @@ after a few seconds. Without food photos on the test device, use "Log" ›
 "Describe a meal" (e.g. "a bowl of beef noodle soup"), or share a food
 image from Safari or Photos into Chopstats. There is no in-app camera.
 
-New in 1.10.0 (all of it works with the demo key)
+New in 1.11.0 (works with the demo key)
+
+"Log" › "Describe a meal": "Estimate and log" closes the page at once. A
+row on Today says "Estimating…"; when the answer is there, the meal is in
+the list, with no preview to save. Tap it to check or change it. Without an
+answer the row says why and offers "Retry" and "Edit text"; its x takes it
+out. What is sent is the same as before: the text and today's date.
+
+Also in the app
 
 Quick check: the meal that opens after a photo asks "I ate" (¼, ½, ¾, All)
 and, when the AI counted enough of it, "Oil & sauces" or "Sugar in the
@@ -35,15 +43,12 @@ All, and the "Log" choices behind + on a past day.
 
 Up to 10 photos can be shared into the app at once.
 
-Also in the app
-
 Settings › Watch Camera Roll (optional) shows the same consent with a
 notice and needs full Photos access (limited access only shows a hint).
 Once on, it sends the photos from the last 2 days, then new ones, to the
 selected provider, using Background App Refresh while the app is closed.
-New: photos that had to wait longer, e.g. without a network, are checked
-later, up to 30 days back; if more than 20 wait, Today shows their number
-instead.
+Photos that had to wait longer, e.g. without a network, are checked later,
+up to 30 days back; if more than 20 wait, Today shows their number instead.
 
 AI Provider › Your own server is for people who run the open-source server
 from the same repository; it cannot be tested without one, and choosing an

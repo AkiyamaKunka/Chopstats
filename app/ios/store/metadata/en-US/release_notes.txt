@@ -1,13 +1,5 @@
-This version adds Quick check and a search in History, and replaces the Qwen model that Alibaba switched off.
+Describe a meal no longer keeps you waiting.
 
-• Quick check: after a photo, tap how much you ate, how much oil and sauce it had, or how sweet the drink was. The numbers change at once, with no second AI request.
-• Qwen: in October Alibaba switched off the Qwen model Chopstats used by default, so photos sent to it were not analyzed. The app now moves to a current model by itself, and there is nothing to set.
-• Edit meal: change a food's Portion, and its calories, protein, carbs and fat follow. After you rename a food, Estimate again asks the AI for its numbers.
-• History: search your meals by name or by a food in them, and see 7, 30 or 90 days or your whole log. Forgot a meal? The + on that day now also takes a photo, a usual food or a description, not only typed numbers.
-• Photos: pick one, and the meal itself opens when it is ready. Recent photos shows which ones are logged, have no food or failed, and you can pick several, one after another.
-• Log: up to two foods you usually have around this time, one tap each. My usual foods also lists your meals since yesterday.
-• Body: once your weight log goes back more than 30 days, choose how far back the chart goes. With three or more weigh-ins a week, you also see your 7-day average and its change from the 7 days before.
-• Share up to 10 photos to Chopstats at once, or a screenshot straight from its preview.
-• Watch Camera Roll: photos that waited longer than two days, for example without a network, are now checked too. If more than 20 wait, Today tells you instead of sending them. Older photos missed before this update are not checked by themselves: Settings › Photo Coverage can check up to 30 days back and log them.
-• No AI set up yet? Set up AI opens from the photo you picked, and that photo is analyzed next. When the AI cannot answer, the message names the real cause, such as a model you have not activated yet.
-• Fixes: a HEIC photo you share is logged on the day it was taken, and History's average leaves out today until the day is over.
+• Tap Estimate and log, and the page closes at once. Today shows the meal as "Estimating…", and it appears in your list by itself when the estimate is ready. There is no preview to save any more: tap the meal to check or change it.
+• Describe several meals one after another, or switch to another app. What you typed stays on your phone until its meal is logged, even if the phone closes Chopstats.
+• When a meal can't be estimated, its row says why, with Retry and Edit text. Without a connection, Chopstats first tries again by itself.

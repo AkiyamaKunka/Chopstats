@@ -35,7 +35,8 @@ class ExplainingAnalyzer extends FakeAnalyzer implements TextIntentExplainer {
   bool nextNotJson = false;
 
   @override
-  Future<TextIntentOutcome> textIntentOutcome(String prompt) async {
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+      {bool Function()? stillWanted}) async {
     lastPrompt = prompt;
     return TextIntentOutcome(next, error: nextError, notJson: nextNotJson);
   }

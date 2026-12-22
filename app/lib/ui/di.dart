@@ -139,7 +139,8 @@ class AppServices {
       void Function(String message, String action, void Function() onAction)?
           notifyAction,
       void Function(String message, String action, void Function() onAction,
-              bool Function() available, Listenable changes)?
+              bool Function() available, Listenable changes,
+              {bool Function()? holds})?
           notifyView}) async {
     if (_instance != null) return _instance!;
 
@@ -1039,18 +1040,25 @@ const Duration describedFailuresTogether = Duration(seconds: 8);
 /// the app language of the moment ([l10n]), with a View that goes to the
 /// meal, or to the row that says why there is none. The View is offered as
 /// that of [outcomeAnnouncer]; one to a row also goes with the row's reason,
-/// once the description is sent again or taken out. Descriptions that fail
-/// together (no network) are said once.
+/// once the description is sent again or taken out, and a message that has
+/// waited behind others until then is not shown at all.
+///
+/// Descriptions that fail together (no network) are said once, as long as
+/// one that was said still waits for the user: one that fails again after
+/// Retry is news.
 @visibleForTesting
 void Function(DescribedMeals line, DescribedMeal entry) describedAnnouncer({
   required AppLocalizations Function() l10n,
   required void Function(String message) notify,
   required MealReveals reveals,
   void Function(String message, String action, void Function() onAction,
-          bool Function() available, Listenable changes)?
+          bool Function() available, Listenable changes,
+          {bool Function()? holds})?
       notifyView,
   DateTime Function() clock = DateTime.now,
 }) {
+  // The failures that the last message about one stands for.
+  var together = <DescribedMeal>[];
   DateTime? failureSaid;
   return (line, entry) {
     final l = l10n();
@@ -1064,21 +1072,27 @@ void Function(DescribedMeals line, DescribedMeal entry) describedAnnouncer({
           () => reveals.canShowNow,
           reveals.availability);
     }
+    bool waits(DescribedMeal one) =>
+        one.state == DescribedState.failed && line.entries.contains(one);
     final now = clock(), last = failureSaid;
-    if (last != null && now.difference(last).abs() < describedFailuresTogether) {
+    if (last != null &&
+        now.difference(last).abs() < describedFailuresTogether &&
+        !together.contains(entry) &&
+        together.any(waits)) {
+      together.add(entry);
       return;
     }
     failureSaid = now;
-    if (notifyView == null) return notify(l.describedNotEstimated);
-    notifyView(l.describedNotEstimated, l.mealViewAction, () {
-      reveals.request(MealReveal.day(entry.day));
-      line.look(entry);
+    final said = together = [entry];
+    if (notifyView == null) return notify(l.describedNotLogged);
+    notifyView(l.describedNotLogged, l.mealViewAction, () {
+      final one = said.firstWhere(waits, orElse: () => entry);
+      reveals.request(MealReveal.day(one.day));
+      line.look(one);
     },
-        () =>
-            reveals.canShowNow &&
-            entry.state == DescribedState.failed &&
-            line.entries.contains(entry),
-        Listenable.merge([reveals.availability, line]));
+        () => reveals.canShowNow && said.any(waits),
+        Listenable.merge([reveals.availability, line]),
+        holds: () => said.any(waits));
   };
 }
 

@@ -10,7 +10,8 @@
 /// and no move to a new phone, and no export reads that folder. It is put
 /// back for a day ([keptFor]), and not once the user has logged another
 /// meal, which most likely is this one, logged another way. A photo the app
-/// logs on its own meanwhile (Watch Camera Roll) says nothing about them.
+/// logs on its own meanwhile (Watch Camera Roll) says nothing about them,
+/// nor does the meal of an earlier description that was still in line.
 library;
 
 import 'local_store.dart';

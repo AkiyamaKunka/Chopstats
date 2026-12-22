@@ -12,7 +12,8 @@
 /// The x takes a description out at once, with Undo in a snackbar.
 ///
 /// Screen readers: the line that changes is a live region, so that it is
-/// said when it does. The words are not part of it.
+/// said when it does, unless a message says it ([DescribedMeal.saidElsewhere]).
+/// The words are not part of it.
 library;
 
 import 'dart:async' show Timer;
@@ -69,12 +70,19 @@ class DescribedMealsRows extends StatefulWidget {
 class _DescribedMealsRowsState extends State<DescribedMealsRows> {
   /// While it runs, a row has just been taken out, and the next one stands
   /// under the finger: the second tap of a double tap is not meant for it.
+  /// Nor for a meal under the rows: they keep the height they had.
   Timer? _removed;
+  double _height = 0;
 
   void _onRemoved() {
     _removed?.cancel();
-    setState(() => _removed =
-        Timer(kDoubleTapTimeout, () => setState(() => _removed = null)));
+    // As it is on the screen: the row is out of the line, and still there.
+    final box = context.findRenderObject();
+    setState(() {
+      _height = box is RenderBox && box.hasSize ? box.size.height : 0;
+      _removed =
+          Timer(kDoubleTapTimeout, () => setState(() => _removed = null));
+    });
   }
 
   @override
@@ -90,21 +98,25 @@ class _DescribedMealsRowsState extends State<DescribedMealsRows> {
           final day = widget.day;
           final rows = IgnorePointer(
             ignoring: _removed != null,
-            child: Column(
-              children: [
-                for (final entry in widget.line.entries)
-                  if (day == null || entry.day == day)
-                    _DescribedRow(
-                      key: ObjectKey(entry),
-                      line: widget.line,
-                      entry: entry,
-                      onShow: widget.onShow,
-                      onRemoved: _onRemoved,
-                      namesDay: day == null,
-                      margin: widget.margin,
-                      now: widget.now ?? DateTime.now,
-                    ),
-              ],
+            child: ConstrainedBox(
+              constraints:
+                  BoxConstraints(minHeight: _removed == null ? 0 : _height),
+              child: Column(
+                children: [
+                  for (final entry in widget.line.entries)
+                    if (day == null || entry.day == day)
+                      _DescribedRow(
+                        key: ObjectKey(entry),
+                        line: widget.line,
+                        entry: entry,
+                        onShow: widget.onShow,
+                        onRemoved: _onRemoved,
+                        namesDay: day == null,
+                        margin: widget.margin,
+                        now: widget.now ?? DateTime.now,
+                      ),
+                ],
+              ),
             ),
           );
           // As Today's row for the photo scan opens and closes: the meals
@@ -174,10 +186,16 @@ class _DescribedRowState extends State<_DescribedRow> {
       (ModalRoute.of(context)?.isCurrent ?? true) &&
       TickerMode.valuesOf(context).enabled;
 
+  /// Of a reason longer than the page, in large text, its first lines.
   bool _inView() {
     if (!mounted) return false;
     final status = _status.currentContext;
-    return status != null && _pageInFront && wholeInView(status);
+    if (status == null || !_pageInFront) return false;
+    final rest = longerThanView(status)
+        ? (status.findRenderObject()! as RenderBox).size.height -
+            MediaQuery.textScalerOf(context).scale(40)
+        : 0.0;
+    return wholeInView(status, inset: EdgeInsets.only(bottom: rest));
   }
 
   /// The user has just put this one in line, or asks to see it. The page is
@@ -193,7 +211,7 @@ class _DescribedRowState extends State<_DescribedRow> {
       widget.line.sawLooked(widget.entry);
       if (_inView()) return;
       Scrollable.ensureVisible(status,
-          alignment: 0.5,
+          alignment: longerThanView(status) ? 0 : 0.5,
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.curve);
     });
@@ -276,7 +294,7 @@ class _DescribedRowState extends State<_DescribedRow> {
               Semantics(
                 key: const Key('describedStatus'),
                 container: !logged,
-                liveRegion: true,
+                liveRegion: !entry.saidElsewhere,
                 child: Padding(
                   key: _status,
                   padding: EdgeInsets.only(top: logged ? 0 : 2),
@@ -285,7 +303,8 @@ class _DescribedRowState extends State<_DescribedRow> {
                     switch (entry.state) {
                       DescribedState.estimating => l.describeEstimating,
                       DescribedState.failed => ReplyNote.withoutGlyph(
-                          entry.reasonIn(l) ?? l.describedFailed),
+                          widget.line.reasonOf(entry, l, now: now) ??
+                              l.describedFailed),
                       DescribedState.logged =>
                         describedLoggedLine(l, entry, now: now),
                     },
