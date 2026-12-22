@@ -739,11 +739,10 @@ answer back, without a run. Three places in the app do that: **Test
 This Provider** run twice (its photo check sends the same test picture
 each time; its text check is always a real run); **Analyze again** on
 Photo coverage for a photo judged "not food" in the last 10 minutes;
-and **Log › From recent photos** when you pick a photo again that was
-judged "not food" in the last 10 minutes. The last one is the usual way
-to try again after a meal was taken for not food, and it gets the same
-"not food" back. Set the knob to `0` if every request must reach the
-model.
+and **Analyze again** on such a photo in **Log › From recent photos** (up
+to app 1.9.0: picking it there). The last one is the usual way to try
+again after a meal was taken for not food, and it gets the same "not
+food" back. Set the knob to `0` if every request must reach the model.
 
 The journal has one line for each answer given from memory, for
 example `Answered from memory — app photo request: the answer is 42 s

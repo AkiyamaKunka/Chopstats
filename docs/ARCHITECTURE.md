@@ -111,7 +111,10 @@ The md5 of a photo's original bytes drives a five-state reservation ledger:
 - There is a strict path and a deliberate path. The automated watcher never
   reclaims a failed row. A person who adds the photo again may.
 - All intake is serialized through one FIFO tail, so one photo's bytes are in
-  memory at a time and the app does not rate-limit itself.
+  memory at a time and the app does not rate-limit itself. Photos picked one
+  after another on Recent photos wait in a line in front of it
+  (`app/lib/ui/picked_photo_queue.dart`), and each original is read at its
+  own turn.
 
 Identity is byte-exact. The same picture saved again or re-compressed by
 another app has different bytes and counts as a new photo. Two shots of
