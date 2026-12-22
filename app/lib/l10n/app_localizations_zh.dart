@@ -3050,7 +3050,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，会被重复计算。';
+  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，可能会被重复计算。';
 
   @override
   String get assistWhyDeclined => '你之前拒绝过这些数值，所以没有自动采用。';

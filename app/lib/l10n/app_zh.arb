@@ -945,7 +945,7 @@
   "assistWhyFar": "与 AI 对这份食物的估算相差很大，请确认是同一道菜、同样的份量。",
   "assistWhyForeign": "这是该品牌其他国家的页面，份量和配方可能不同。",
   "assistWhyOld": "这个页面是 {year} 年的，数值可能已经变了。",
-  "assistWhyOverlap": "有道菜的一部分也单独列成了一种食物，会被重复计算。",
+  "assistWhyOverlap": "有道菜的一部分也单独列成了一种食物，可能会被重复计算。",
   "assistWhyDeclined": "你之前拒绝过这些数值，所以没有自动采用。",
   "assistSizes": "公布的份量：{sizes}",
   "assistChipSuggestedWhole": "{brand}：整份 {kcal} 千卡",

@@ -1391,6 +1391,47 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('two cartons offered as one Large: the size chosen counts '
+        'both, and the question says how many count', (tester) async {
+      final (dao, assist) = await open(
+        tester,
+        suggestedFriesSizes(qty: 2, kcal: 474, unit: 'carton'),
+      );
+      await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 × Large · 480 kcal'), findsOneWidget);
+      expect(find.text("This meal's total will be 480 kcal."), findsOneWidget);
+      await tester.tap(find.text('2 × Small · 460 kcal'));
+      await tester.pumpAndSettle();
+      expect(find.text("This meal's total will be 460 kcal."), findsOneWidget);
+      await tester.tap(find.byKey(const Key('assistAcceptConfirmOk')));
+      await tester.pumpAndSettle();
+      expect(assist.acts.single.sizes, {0: 0});
+      final saved = dao.meals.first.analysis;
+      expect(saved['total_calories'], 460);
+      final fries = (saved['food_items'] as List).single as Map;
+      expect(fries['estimated_calories'], 460);
+      expect(fries['qty'], 2);
+    });
+
+    testWidgets('a sandwich cut in half: the whole one is offered, and the '
+        'half can be chosen', (tester) async {
+      final (dao, assist) = await open(tester, suggestedCutSandwich());
+      await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      expect(find.text('Whole 680 kcal'), findsOneWidget);
+      expect(find.text("This meal's total will be 680 kcal."), findsOneWidget);
+      await tester.tap(find.text('Half 340 kcal'));
+      await tester.pumpAndSettle();
+      expect(find.text("This meal's total will be 340 kcal."), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(assist.acts, isEmpty);
+      expect(dao.meals.first.analysis['total_calories'], 540);
+    });
+
     testWidgets('a Big Mac listed before fries of an unclear size: Use '
         'published numbers still asks first, and says which food to check', (
       tester,
@@ -1458,7 +1499,7 @@ void main() {
       await tester.pumpAndSettle();
       final dialog = find.byKey(const Key('assistAcceptConfirm'));
       for (final line in [
-        'Part of a dish here is also listed as its own food, so it would '
+        'Part of a dish here is also listed as its own food, so it may '
             'count twice.',
         "This meal's total will be 850 kcal.",
       ]) {

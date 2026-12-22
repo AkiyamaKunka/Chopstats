@@ -5031,10 +5031,10 @@ abstract class AppLocalizations {
   /// **'This page is from {year}. The numbers may have changed.'**
   String assistWhyOld(String year);
 
-  /// Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap).
+  /// Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap). Only the names are compared (chips and guacamole match the bowl's guacamole), so it says 'may'.
   ///
   /// In en, this message translates to:
-  /// **'Part of a dish here is also listed as its own food, so it would count twice.'**
+  /// **'Part of a dish here is also listed as its own food, so it may count twice.'**
   String get assistWhyOverlap;
 
   /// Source card line under a suggestion not applied because the user undid or rejected the same published numbers for the same items before (reason declined_before).

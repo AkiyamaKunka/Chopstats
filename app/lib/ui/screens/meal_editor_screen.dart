@@ -2091,9 +2091,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
 
   /// 'Use published numbers' on a suggestion whose numbers may not fit what
   /// was eaten: what to check, food by food (each named when the card has
-  /// several), the sizes to choose from where the photo doesn't show which,
-  /// and the meal's total after it. The chosen sizes
-  /// ([acceptAssistSuggestion]) to go on, null to leave the meal.
+  /// several), the sizes to choose from where there is a choice
+  /// ([AssistItemView.choices]), and the meal's total after it. The chosen
+  /// sizes ([acceptAssistSuggestion]) to go on, null to leave the meal.
   Future<Map<int, int>?> _confirmAccept(Meal meal, AssistView view) {
     final l = context.l10n;
     final text = Theme.of(context).textTheme;
@@ -2155,7 +2155,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                               contentPadding: EdgeInsets.zero,
                               title: unitText(
                                 l,
-                                assistSizeText(l, size),
+                                assistChoiceText(l, item, size),
                                 style: text.bodyMedium,
                               ),
                             ),
