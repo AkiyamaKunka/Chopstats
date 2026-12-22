@@ -77,7 +77,7 @@ void useTallSurface(WidgetTester tester) {
 void main() {
   DateTime clock() => DateTime(2026, 7, 24, 19, 5);
 
-  testWidgets('editing totals saves through updateMealFields, keeping the id',
+  testWidgets('editing totals saves the meal in place, keeping the id',
       (tester) async {
     final dao = FakeDao()..seed(meal());
     await tester.pumpWidget(host(
@@ -192,7 +192,6 @@ void main() {
         imageHash: md5.convert(bytes).toString(),
         analysis: const {'is_food': true, 'total_calories': 500},
       ));
-    var thumbs = 0;
     Object? popped;
     await tester.pumpWidget(host(Builder(
       builder: (context) => Scaffold(
@@ -204,10 +203,7 @@ void main() {
                         dao: dao,
                         fromPhoto: IntakePhoto(bytes, 'asset-7', 'IMG_7.JPG',
                             deliberate: true),
-                        makeThumb: (_) async {
-                          thumbs++;
-                          return Uint8List.fromList([9]);
-                        },
+                        makeThumb: (_) async => Uint8List.fromList([9]),
                         now: clock)));
           },
           child: const Text('open'),
@@ -232,7 +228,7 @@ void main() {
         reason: 'back to Today, where the logged meal is shown');
     expect(dao.saved, isEmpty);
     expect(dao.meals.single.analysis['total_calories'], 500);
-    expect(thumbs, 0, reason: 'nothing of this save is written');
+    expect(dao.thumbs, isEmpty, reason: 'nothing of this save is written');
   });
 
   testWidgets('delete asks first, and cancelling changes nothing',
@@ -743,9 +739,9 @@ void main() {
       for (final line in [
         'Your usual numbers',
         'Oatmeal: AI 300 → your usual 350 kcal',
-        'From your Oatmeal on 2026-07-22.',
+        'From your Oatmeal on Jul 22.',
         'Oat milk latte: AI 150 → your usual 190 kcal',
-        'From your Oat milk latte on 2026-07-22.',
+        'From your Oat milk latte on Jul 22.',
       ]) {
         expect(find.descendant(of: card, matching: find.text(line)),
             findsOneWidget, reason: line);
@@ -1334,6 +1330,188 @@ void main() {
       expect(assist.acts.single.action, AssistUserAction.acceptSuggestion);
     });
 
+    testWidgets('an unclear size is chosen in the confirmation: the new '
+        'total follows, and that size is what is written', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final (dao, assist) = await open(tester, suggestedFriesSizes());
+      Finder size(int i) => find.byKey(Key('assistSize0-$i'));
+      Finder total(int kcal) =>
+          find.text("This meal's total will be $kcal kcal.");
+      Matcher said(String label, {required bool chosen}) => isSemantics(
+            label: label,
+            isInMutuallyExclusiveGroup: true,
+            hasCheckedState: true,
+            isChecked: chosen,
+            hasTapAction: true,
+          );
+      Future<void> ask() async {
+        await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+        await tester.tap(find.byKey(const Key('assistUsePublished')));
+        await tester.pumpAndSettle();
+      }
+
+      await ask();
+      expect(
+        find.text("The photo doesn't show which size. Choose the one you had."),
+        findsOneWidget,
+      );
+      // The one offered is chosen until the user says otherwise.
+      expect(total(320), findsOneWidget);
+      expect(tester.getSemantics(size(0)),
+          said('Small 230 kcal', chosen: false));
+      expect(tester.getSemantics(size(1)),
+          said('Medium 320 kcal', chosen: true));
+      await tester.tap(size(2));
+      await tester.pumpAndSettle();
+      expect(total(480), findsOneWidget);
+      expect(tester.getSemantics(size(1)),
+          said('Medium 320 kcal', chosen: false));
+      expect(tester.getSemantics(size(2)),
+          said('Large 480 kcal', chosen: true));
+
+      // Cancel forgets the choice and writes nothing.
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(assist.acts, isEmpty);
+      expect(dao.meals.first.analysis['total_calories'], 320);
+      await ask();
+      expect(total(320), findsOneWidget);
+
+      await tester.tap(size(2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('assistAcceptConfirmOk')));
+      await tester.pumpAndSettle();
+      expect(assist.acts.single.sizes, {0: 2});
+      final saved = dao.meals.first.analysis;
+      expect(saved['total_calories'], 480);
+      expect(saved['total_protein_g'], 7);
+      expect(saved['total_carbs_g'], 65);
+      expect(saved['total_fat_g'], 23);
+      expect(fieldText(tester, 'editorCalories'), '480');
+      semantics.dispose();
+    });
+
+    testWidgets('two cartons offered as one Large: the size chosen counts '
+        'both, and the question says how many count', (tester) async {
+      final (dao, assist) = await open(
+        tester,
+        suggestedFriesSizes(qty: 2, kcal: 474, unit: 'carton'),
+      );
+      await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 × Large · 480 kcal'), findsOneWidget);
+      expect(find.text("This meal's total will be 480 kcal."), findsOneWidget);
+      await tester.tap(find.text('2 × Small · 460 kcal'));
+      await tester.pumpAndSettle();
+      expect(find.text("This meal's total will be 460 kcal."), findsOneWidget);
+      await tester.tap(find.byKey(const Key('assistAcceptConfirmOk')));
+      await tester.pumpAndSettle();
+      expect(assist.acts.single.sizes, {0: 0});
+      final saved = dao.meals.first.analysis;
+      expect(saved['total_calories'], 460);
+      final fries = (saved['food_items'] as List).single as Map;
+      expect(fries['estimated_calories'], 460);
+      expect(fries['qty'], 2);
+    });
+
+    testWidgets('a sandwich cut in half: the whole one is offered, and the '
+        'half can be chosen', (tester) async {
+      final (dao, assist) = await open(tester, suggestedCutSandwich());
+      await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      expect(find.text('Whole 680 kcal'), findsOneWidget);
+      expect(find.text("This meal's total will be 680 kcal."), findsOneWidget);
+      await tester.tap(find.text('Half 340 kcal'));
+      await tester.pumpAndSettle();
+      expect(find.text("This meal's total will be 340 kcal."), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(assist.acts, isEmpty);
+      expect(dao.meals.first.analysis['total_calories'], 540);
+    });
+
+    testWidgets('a Big Mac listed before fries of an unclear size: Use '
+        'published numbers still asks first, and says which food to check', (
+      tester,
+    ) async {
+      const why =
+          "The photo doesn't show which size. Check the published sizes "
+          'before using these numbers.';
+      const choose =
+          "The photo doesn't show which size. Choose the one you had.";
+      for (final friesFirst in [false, true]) {
+        final (dao, assist) = await open(
+          tester,
+          suggestedBigMacAndFries(friesFirst: friesFirst),
+        );
+        expect(find.text(why), findsOneWidget);
+        await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+        await tester.tap(find.byKey(const Key('assistUsePublished')));
+        await tester.pumpAndSettle();
+        final dialog = find.byKey(const Key('assistAcceptConfirm'));
+        expect(dialog, findsOneWidget, reason: 'fries first: $friesFirst');
+        Finder inDialog(String text) =>
+            find.descendant(of: dialog, matching: find.text(text));
+        expect(inDialog('World Famous Fries'), findsOneWidget);
+        expect(inDialog('Big Mac'), findsNothing);
+        expect(inDialog(choose), findsOneWidget);
+        expect(inDialog("This meal's total will be 910 kcal."), findsOneWidget);
+        // The fries alone follow their size.
+        await tester.tap(inDialog('Small 230 kcal'));
+        await tester.pumpAndSettle();
+        expect(inDialog("This meal's total will be 820 kcal."), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(assist.acts, isEmpty);
+        expect(dao.meals.first.analysis['total_calories'], 860);
+      }
+    });
+
+    testWidgets('a number far from the estimate asks first, with the new '
+        'total', (tester) async {
+      final (dao, assist) = await open(tester, farBigMac(1300));
+      await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      final dialog = find.byKey(const Key('assistAcceptConfirm'));
+      for (final line in [
+        "Far from the AI's estimate for this food. Check that it is the same "
+            'dish and amount.',
+        "This meal's total will be 1,300 kcal.",
+      ]) {
+        expect(find.descendant(of: dialog, matching: find.text(line)),
+            findsOneWidget);
+      }
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(assist.acts, isEmpty);
+      expect(dao.meals.first.analysis['total_calories'], 540);
+    });
+
+    testWidgets('a part listed twice asks first, with the new total', (
+      tester,
+    ) async {
+      final (dao, assist) = await open(tester, bowlWithCreamTwice());
+      await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      final dialog = find.byKey(const Key('assistAcceptConfirm'));
+      for (final line in [
+        'Part of a dish here is also listed as its own food, so it may '
+            'count twice.',
+        "This meal's total will be 850 kcal.",
+      ]) {
+        expect(find.descendant(of: dialog, matching: find.text(line)),
+            findsOneWidget);
+      }
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(assist.acts, isEmpty);
+      expect(dao.meals.first.analysis['total_calories'], 910);
+    });
+
     testWidgets('Wrong restaurant with the owner\'s server on http: no chain '
         'picker (a pick could not be sent there)', (tester) async {
       final (_, assist) = await open(
@@ -1510,39 +1688,98 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('Look up: the app leaving the foreground stops the polling '
-        '(the sweep collects the job later)', (tester) async {
+    // A lookup takes longer than most people watch, and a look away is no
+    // reason to end the wait: the sweep leaves a meal alone while it is
+    // open here, so the answer would come only once the meal is closed and
+    // opened again.
+    for (final (what, leaves, returns, askedMeanwhile) in const [
+      (
+        'Control Center or the notification shade over the app: it asks on',
+        [AppLifecycleState.inactive],
+        [AppLifecycleState.resumed],
+        5,
+      ),
+      (
+        'the app in the background: nothing is asked there, and the wait '
+            'goes on when it is back',
+        [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ],
+        [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ],
+        0,
+      ),
+    ]) {
+      testWidgets('Look up: $what', (tester) async {
+        late FakeDao store;
+        var done = false;
+        final (_, assist) = await open(
+          tester,
+          bigMacAnalysis(),
+          setUp: (a) {
+            store = a.dao as FakeDao;
+            a.onLookup = (id, _, _) async {
+              if (!done) return const AssistRun(AssistSkip.pending);
+              await store.updateMealAnalysisIfUnchanged(
+                id,
+                expectedRaw: store.rawOf(store.meals.first),
+                analysis: suggestedBigMac(),
+              );
+              return const AssistRun(AssistReason.notGrounded, wrote: true);
+            };
+          },
+        );
+        await tester.tap(find.byKey(const Key('assistLookUp')));
+        await tester.pump();
+        expect(assist.lookups, hasLength(1));
+        leaves.forEach(tester.binding.handleAppLifecycleStateChanged);
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(assist.lookups, hasLength(1 + askedMeanwhile));
+        done = true;
+        returns.forEach(tester.binding.handleAppLifecycleStateChanged);
+        await tester.pump();
+        expect(find.byKey(const Key('assistLookingUp')), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(assist.lookups, hasLength(2 + askedMeanwhile));
+        expect(find.byKey(const Key('assistLookingUp')), findsNothing);
+        expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
+      });
+    }
+
+    testWidgets('Look up: the four minutes run out in the background: said on '
+        'the return', (tester) async {
       final (_, assist) = await open(
         tester,
         bigMacAnalysis(),
         setUp: (a) =>
             a.onLookup = (_, _, _) async => const AssistRun(AssistSkip.pending),
       );
-      void go(List<AppLifecycleState> states) {
-        for (final state in states) {
-          tester.binding.handleAppLifecycleStateChanged(state);
-        }
-      }
-
       await tester.tap(find.byKey(const Key('assistLookUp')));
       await tester.pump();
-      expect(assist.lookups, hasLength(1));
-      go(const [
+      const [
         AppLifecycleState.inactive,
         AppLifecycleState.hidden,
         AppLifecycleState.paused,
-      ]);
-      for (var i = 0; i < 5; i++) {
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      for (var i = 0; i < 241; i++) {
         await tester.pump(const Duration(seconds: 1));
       }
-      expect(assist.lookups, hasLength(1), reason: 'no poll in the background');
-      expect(find.byKey(const Key('assistLookingUp')), findsNothing);
-      go(const [
+      expect(assist.lookups, hasLength(1));
+      const [
         AppLifecycleState.hidden,
         AppLifecycleState.inactive,
         AppLifecycleState.resumed,
-      ]);
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('assistLookingUp')), findsNothing);
       expect(
         find.text('Still looking. Open this meal again in a minute.'),
         findsOneWidget,
@@ -1815,6 +2052,45 @@ void main() {
       );
     });
 
+    testWidgets('Look up asks the server every 3 s while the user watches, '
+        'for the same four minutes', (tester) async {
+      useTallSurface(tester);
+      final dao = FakeDao()..seed(assistMeal(bigMacAnalysis()));
+      final assist = FakeAssist(dao)
+        ..onLookup =
+            (_, _, _) async => const AssistRun(AssistSkip.pending);
+      // As Today and Day detail open it: no interval of its own.
+      await tester.pumpWidget(host(MealEditorScreen(
+          dao: dao,
+          meal: dao.meals.first,
+          now: clock,
+          assist: assist.controls(),
+          settings: assistSettings())));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('assistLookUp')));
+      await tester.pump();
+      expect(assist.lookups, hasLength(1), reason: 'asked at once');
+      for (var asked = 2; asked <= 4; asked++) {
+        await tester.pump(const Duration(milliseconds: 2900));
+        expect(assist.lookups, hasLength(asked - 1), reason: 'not sooner');
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(assist.lookups, hasLength(asked), reason: '3 s later');
+      }
+      var waited = 9;
+      while (find.byKey(const Key('assistLookingUp')).evaluate().isNotEmpty &&
+          waited < 400) {
+        await tester.pump(const Duration(seconds: 1));
+        waited++;
+      }
+      await tester.pump();
+      expect(waited, inInclusiveRange(239, 242),
+          reason: 'asked for four minutes, then given up');
+      expect(assist.lookups, hasLength(81));
+      expect(find.text('Still looking. Open this meal again in a minute.'),
+          findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('Look up without a consent for this recipient asks first; '
         'Cancel looks nothing up', (tester) async {
       final (_, assist) = await open(
@@ -1999,7 +2275,7 @@ void main() {
         },
       );
       expect(
-        find.text('via Claude (server) · saved answer from 2026-03-02'),
+        find.text('via Claude (server) · saved answer from Mar 2'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('assistSearchAgain')), findsOneWidget);
@@ -2055,7 +2331,7 @@ void main() {
       expect(notice, findsOneWidget);
       expect(
         find.text(
-          'Found a saved answer from 2026-03-02. Tap Search again for a new '
+          'Found a saved answer from Mar 2. Tap Search again for a new '
           'search.',
         ),
         findsOneWidget,

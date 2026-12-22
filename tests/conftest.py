@@ -60,6 +60,17 @@ def _isolate_cli_run_folders(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_cli_keep_warm_thread(monkeypatch):
+    """telegram_bot.main() starts a thread that reads the installed CLI's
+    program file, about 250 MB, again and again until the process ends.
+    config loads the developer's .env, so with the analyzer on there each
+    test of main() would leave one more behind, and tests that count
+    threads would fail after it. test_cli_keep_warm.py, whose program is a
+    small file, takes the knob back."""
+    monkeypatch.setenv("CLAUDE_CLI_KEEP_WARM_SECONDS", "0")
+
+
+@pytest.fixture(autouse=True)
 def _clear_android_timezone_cache():
     """database.get_android_timezone carries a 30s in-process TTL cache.
 
@@ -72,6 +83,15 @@ def _clear_android_timezone_cache():
     database.clear_android_timezone_cache()
     yield
     database.clear_android_timezone_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_settings_of_the_developers_server(monkeypatch):
+    """config loads the .env of the checkout into the environment. These
+    settings change what the server says or which day it is, so a server's
+    own would fail its owner's test run. A test that needs one sets it."""
+    for name in ("CLAUDE_CODE_MAX_RETRIES", "TELEGRAM_POLLING", "USER_TIMEZONE"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -112,6 +132,21 @@ def _empty_parked_photo_queue():
 
 
 @pytest.fixture(autouse=True)
+def _forget_answered_strangers():
+    """telegram_bot remembers for a day which strangers it answered. The
+    tests use the same made-up chat ids, so without this only the first
+    one would see a reply. Empty on both sides."""
+    def forget():
+        tb = sys.modules.get("telegram_bot")
+        if tb is not None:
+            tb._stranger_replied_at.clear()
+
+    forget()
+    yield
+    forget()
+
+
+@pytest.fixture(autouse=True)
 def _empty_answer_memo():
     """claude_analyzer keeps the answers of app photo and leftover
     analyses in a module-level memo (2026-11-28). A test that analyzed a
@@ -134,6 +169,16 @@ def _no_glm_blind_cooldown():
     claude_analyzer.clear_glm_blind_cooldown()
     yield
     claude_analyzer.clear_glm_blind_cooldown()
+
+
+@pytest.fixture(autouse=True)
+def _no_closed_window():
+    """A refusal by the Claude plan's closed usage window is kept in the
+    module for the next app photos: never for the next test's."""
+    import claude_analyzer
+    claude_analyzer.forget_closed_windows()
+    yield
+    claude_analyzer.forget_closed_windows()
 
 
 # ─── Shared app-API test harness (moved from test_api_analyze_endpoints.py:

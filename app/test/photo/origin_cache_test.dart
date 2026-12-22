@@ -7,6 +7,8 @@ import 'package:calorie_tracker/services/photo/watcher.dart'
     show lookbackCutoff;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/source_code.dart';
+
 void main() {
   late Directory tmp;
   late Directory cache;
@@ -109,6 +111,75 @@ void main() {
     expect(deleted, 1);
     expect(await inWindow.exists(), isTrue);
     expect(await pastWindow.exists(), isFalse);
+  });
+
+  // Android 10: photo_manager reads a photo by writing it whole into the
+  // app's cache folder first (ScopedCache.kt), and nothing took the copies
+  // out: every photo the scan checked stayed there, also once it was
+  // deleted from the gallery.
+  group('Android 10: the copies in the cache folder', () {
+    test('old ones go; nothing else in the folder does', () async {
+      final longAgo = now.subtract(const Duration(days: 4));
+      final old = await fileAt('${tmp.path}/pm_1042_IMG_1.jpg', longAgo);
+      final oldOriginal =
+          await fileAt('${tmp.path}/pm_1043_o_IMG_2.jpg', longAgo);
+      final fresh = await fileAt('${tmp.path}/pm_1044_IMG_3.jpg',
+          now.subtract(const Duration(days: 1)));
+      // The app's own files, other plugins' files, a folder and a link.
+      final export = await fileAt('${tmp.path}/chopstats.json', longAgo);
+      final other = await fileAt('${tmp.path}/my_pm_1.jpg', longAgo);
+      final shared =
+          await fileAt('${tmp.path}/shared_photos/u1/pm_1.jpg', longAgo);
+      final folder = await fileAt('${tmp.path}/pm_folder/a.jpg', longAgo);
+      final target = await fileAt('${cache.path}/real.jpg', longAgo);
+      final link = Link('${tmp.path}/pm_1045_IMG_4.jpg');
+      await link.create(target.path);
+
+      final deleted = await pruneAndroidOriginCache(tmp,
+          olderThan: now.subtract(const Duration(days: 3)));
+
+      expect(deleted, 2);
+      expect(await old.exists(), isFalse);
+      expect(await oldOriginal.exists(), isFalse);
+      for (final kept in [fresh, export, other, shared, folder, target]) {
+        expect(await kept.exists(), isTrue, reason: kept.path);
+      }
+      expect(await link.exists(), isTrue);
+    });
+
+    test('the launch call goes by the lookback, and a missing folder is no '
+        'error', () async {
+      final inWindow = await fileAt('${tmp.path}/pm_1_a.jpg',
+          now.subtract(const Duration(days: 2, hours: 23)));
+      final pastWindow = await fileAt('${tmp.path}/pm_2_b.jpg',
+          now.subtract(const Duration(days: 3, hours: 1)));
+      expect(
+          await pruneAndroidOriginCacheAtLaunch(2,
+              cacheFolder: () async => tmp, clock: () => now),
+          1);
+      expect(await inWindow.exists(), isTrue);
+      expect(await pastWindow.exists(), isFalse);
+
+      final missing = Directory('${tmp.path}/none');
+      expect(
+          await pruneAndroidOriginCacheAtLaunch(2,
+              cacheFolder: () async => missing, clock: () => now),
+          0);
+      expect(
+          await pruneAndroidOriginCacheAtLaunch(2,
+              cacheFolder: () async => throw StateError('no folder'),
+              clock: () => now),
+          0);
+    });
+
+    test('the start of the app runs it on Android', () {
+      final init = codeOf(appSource('lib/ui/di.dart'))
+          .replaceAll(RegExp(r'\s+'), ' ');
+      expect(
+          init,
+          contains('if (Platform.isAndroid) { unawaited('
+              'pruneAndroidOriginCacheAtLaunch(settings.lookbackDays)); }'));
+    });
   });
 
   // Review 171, C3: photo_manager names each cached original after its

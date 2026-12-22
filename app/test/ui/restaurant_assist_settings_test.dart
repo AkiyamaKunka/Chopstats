@@ -289,7 +289,9 @@ void main() {
               'distance are never sent.'),
           findsOneWidget);
       // The own server: the https rule, and suggestions only.
-      expect(inSheet('only over https'), findsOneWidget);
+      expect(inSheet('only over https.'), findsOneWidget);
+      expect(inSheet('http address'), findsNothing,
+          reason: 'an http:// address gets no lookup at all');
       expect(inSheet('only suggests the chain'), findsOneWidget);
       expect(inSheet('replaces your AI'), findsNothing,
           reason: 'Claude Plan never changes numbers by itself as built');
@@ -1994,7 +1996,8 @@ void main() {
       expect(inSheet('发送给你自己的服务器（它使用 Anthropic 的 Claude 网页搜索）'),
           findsOneWidget);
       expect(inSheet('照片本身、拍摄位置、城市、街道和距离都不会发送'), findsOneWidget);
-      expect(inSheet('只会通过 https 发送到你的服务器'), findsOneWidget);
+      expect(inSheet('只会通过 https 发送到你的服务器。'), findsOneWidget);
+      expect(inSheet('地址是 http'), findsNothing);
       expect(inSheet('筷拍只会建议连锁店公布的数值'), findsOneWidget);
       expect(find.text('使用位置'), findsOneWidget);
       expect(find.text('仅按品牌'), findsOneWidget);

@@ -13,8 +13,11 @@ import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/shared_generated.dart';
+import '../assist/clients/http_failure.dart' show providerSentence;
+import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
+import 'consent_watch.dart';
 import 'model_reply.dart';
 import 'platform_decode.dart';
 
@@ -35,7 +38,20 @@ class GeminiException implements Exception {
 enum GeminiErrorClass {
   dailyQuotaExhausted,
   quotaRateLimit,
+
+  /// The prepaid balance is used up, or a monthly spending cap is reached
+  /// ([isGeminiBillingStop]). The key works and the account cannot pay: the
+  /// verdict an empty balance gets at the other providers, so the photo is
+  /// kept and the automatic scan pauses.
+  billing,
   auth,
+
+  /// 403 PERMISSION_DENIED for the key's project, not for the key
+  /// ([isGeminiProjectBlocked]): Google wants the project verified, does not
+  /// offer it the free tier or denied it access, or the Gemini API is not
+  /// turned on for it. Another key in the same project is refused the same
+  /// way.
+  projectBlocked,
 
   /// 400 FAILED_PRECONDITION "User location is not supported for the API
   /// use." — Gemini does not serve the caller's region (Hong Kong, the
@@ -72,14 +88,49 @@ bool isDailyFreeTierQuotaError(String errorText) {
       (up.contains('PERDAY') || up.contains('PER DAY') || up.contains('LIMIT: 20'));
 }
 
-/// Spec §3.3 classification order: daily quota first (its text also contains
-/// QUOTA/429), then rate limit, auth, network, model, unknown.
+/// Whether Gemini refused because the account cannot pay: an HTTP 402 (a
+/// prepaid balance at 0, as Google's billing and error pages have it), or
+/// one of two sentences that also come with a 429 RESOURCE_EXHAUSTED, the
+/// status of a short rate limit. Google's pages do not quote them, only the
+/// replies people post in its developer forum do, so nothing wider is
+/// matched: the 10-minute spending rate limit is a 429 too, and passes by
+/// itself. The bot's twin is `_is_gemini_billing_stop`;
+/// shared/vectors/gemini_errors.json holds the replies for both.
+bool isGeminiBillingStop(String errorText) {
+  final up = errorText.toUpperCase();
+  return RegExp(r'^HTTP 402\b').hasMatch(up) ||
+      up.contains('PREPAYMENT CREDITS ARE DEPLETED') ||
+      up.contains('EXCEEDED ITS MONTHLY SPENDING CAP');
+}
+
+/// Whether Gemini refused the key's project ([GeminiErrorClass.projectBlocked]):
+/// the code and the sentence Google's troubleshooting page has for it, a
+/// sentence users post in its developer forum (discuss.ai.google.dev, topics
+/// 213863 and 198308), and the reason of a project the Gemini API is not
+/// turned on for (topic 47831; google/api/error_reason.proto defines it for
+/// every Google API). Nothing wider: a leaked or a restricted key is a
+/// PERMISSION_DENIED too, and "free tier is not available in your country" is
+/// the region. The bot's twin is `_is_gemini_project_blocked`.
+bool isGeminiProjectBlocked(String errorText) {
+  final up = errorText.toUpperCase();
+  return up.contains('SERVICE_DISABLED') ||
+      up.contains('FREE_TIER_VERIFICATION_REQUIRED') ||
+      up.contains('PROJECT HAS BEEN DENIED ACCESS') ||
+      up.contains('FREE TIER IS NOT AVAILABLE FOR THIS PROJECT');
+}
+
+/// Spec §3.3 classification order: billing and the daily quota first (their
+/// texts also contain RESOURCE_EXHAUSTED/QUOTA/429) and a refused project
+/// (PERMISSION_DENIED, as a bad key), then rate limit, auth, network, model,
+/// unknown.
 GeminiErrorClass classifyGeminiError(String errorText) {
   // A key refused on the phone ([GeminiAnalyzer._post]): the verdict of a
   // key Google rejects, though nothing was sent.
   if (isApiKeyUnsendableMessage(errorText)) return GeminiErrorClass.auth;
   final up = errorText.toUpperCase();
   if (up.startsWith(_blockedMarker)) return GeminiErrorClass.contentBlocked;
+  if (isGeminiBillingStop(up)) return GeminiErrorClass.billing;
+  if (isGeminiProjectBlocked(up)) return GeminiErrorClass.projectBlocked;
   if (isDailyFreeTierQuotaError(up)) return GeminiErrorClass.dailyQuotaExhausted;
   if (up.contains('RESOURCE_EXHAUSTED') ||
       up.contains('429') ||
@@ -152,13 +203,17 @@ bool _isJsonObjectReply(String errorText) {
   }
 }
 
-/// Retryable = RESOURCE_EXHAUSTED/429/UNAVAILABLE/503 and NOT daily-quota
-/// (spec §3.3, telegram_bot.py:872-883), plus a client deadline hit /
-/// transport failure (spec §3.2: "treated as a retryable network error")
-/// and other 5xx statuses.
+/// Retryable = RESOURCE_EXHAUSTED/429/UNAVAILABLE/503 and neither the daily
+/// quota nor an account that cannot pay or a refused project (spec §3.3),
+/// plus a client deadline hit / transport failure (spec §3.2: "treated as a
+/// retryable network error") and other 5xx statuses.
 bool isRetryableGeminiError(String errorText) {
   final up = errorText.toUpperCase();
-  if (isDailyFreeTierQuotaError(up)) return false;
+  if (isDailyFreeTierQuotaError(up) ||
+      isGeminiBillingStop(up) ||
+      isGeminiProjectBlocked(up)) {
+    return false;
+  }
   return up.contains('RESOURCE_EXHAUSTED') ||
       up.contains('429') ||
       up.contains('UNAVAILABLE') ||
@@ -199,7 +254,43 @@ int parseRetryDelaySeconds(String errorText, {int fallback = 5}) {
   return seconds.ceil().clamp(1, SharedConstants.geminiRetryDelayCapSeconds);
 }
 
-class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
+/// When the requests of a used-up daily free limit are back, for a refusal
+/// at [now]. Google counts from midnight to midnight Pacific time
+/// (aistudio.google.com/docs/rate-limits); five minutes are left for its
+/// clock. The new count was once seen to start about an hour late
+/// (discuss.ai.google.dev, topic 197849), so a refusal in the first two hours
+/// of the day is tried again after one. Never further away than
+/// [GeminiAnalyzer.dailyQuotaCooldown]. The bot's twin is
+/// _gemini_quota_pause_end (shared/vectors/gemini_errors.json).
+DateTime geminiQuotaPauseEnd(DateTime now) {
+  final utc = now.toUtc();
+  var reset = _pacificMidnight(utc);
+  if (utc.difference(reset) >= const Duration(hours: 2)) {
+    reset = _pacificMidnight(utc.add(const Duration(days: 1)));
+  }
+  final end = reset.isAfter(utc)
+      ? reset.add(const Duration(minutes: 5))
+      : utc.add(const Duration(hours: 1));
+  final longest = utc.add(GeminiAnalyzer.dailyQuotaCooldown);
+  return (end.isBefore(longest) ? end : longest).toLocal();
+}
+
+/// Midnight Pacific time on the UTC day of [utc]: 07:00 UTC under daylight
+/// saving time (after the second Sunday of March, up to the first Sunday of
+/// November), else 08:00.
+DateTime _pacificMidnight(DateTime utc) {
+  DateTime sunday(int month, int nth) {
+    final first = DateTime.utc(utc.year, month);
+    return first.add(Duration(days: (7 - first.weekday) % 7 + 7 * (nth - 1)));
+  }
+
+  final day = DateTime.utc(utc.year, utc.month, utc.day);
+  final daylight = day.isAfter(sunday(3, 2)) && !day.isAfter(sunday(11, 1));
+  return day.add(Duration(hours: daylight ? 7 : 8));
+}
+
+class GeminiAnalyzer
+    implements AnalyzerService, TextIntentExplainer, LeftoverExplainer {
   GeminiAnalyzer(
     this._settings, {
     http.Client? client,
@@ -221,7 +312,8 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
   /// Spec §3.2: GEMINI_HTTP_DEADLINE_SECONDS = 90, hard client-side.
   static const Duration httpDeadline = Duration(seconds: 90);
 
-  /// Spec §3.3: GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS default 12 h.
+  /// Spec §3.3: GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS default 12 h, the
+  /// longest a pause runs ([geminiQuotaPauseEnd]).
   static const Duration dailyQuotaCooldown = Duration(hours: 12);
 
   /// Spec §3.1 step 6: on normalization failure, send the original only if
@@ -270,13 +362,13 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
     });
     http.Response resp;
     try {
-      resp = await _client
-          .post(_endpoint(key),
-              headers: const {'Content-Type': 'application/json'}, body: body)
-          .timeout(httpDeadline);
+      final req = http.Request('POST', _endpoint(key))
+        ..headers['Content-Type'] = 'application/json'
+        ..body = body;
+      resp = await sendWithin(_client, req, httpDeadline);
     } on TimeoutException {
       // Spec §3.2: a deadline hit is a retryable network error.
-      throw const GeminiException('DEADLINE: client-side 90s deadline hit');
+      throw const GeminiException(_deadlineHit);
     } catch (e) {
       // The error's type only: a transport error's text can quote the
       // address, and the key is in it.
@@ -338,6 +430,10 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
     return null;
   }
 
+  /// This app stopped waiting. Google's own DEADLINE_EXCEEDED is a reply
+  /// like any other, and is tried again in place.
+  static const _deadlineHit = 'DEADLINE: client-side 90s deadline hit';
+
   String _pausedMessage() {
     final until = _settings.quotaPauseUntil;
     if (until == null) return 'Gemini daily quota exhausted — analysis paused.';
@@ -356,9 +452,16 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
         return _pausedMessage();
       case GeminiErrorClass.quotaRateLimit:
         return 'Gemini rate limit hit — please try again shortly.';
+      case GeminiErrorClass.billing: // the other providers' line
+        return 'Provider balance or credits exhausted — check your Gemini '
+            'billing.';
       case GeminiErrorClass.auth:
         if (isApiKeyUnsendableMessage(errorText)) return errorText;
         return 'Gemini rejected the API key. Check the key in Settings.';
+      case GeminiErrorClass.projectBlocked:
+        return 'Gemini does not let this project use the API: verify it or '
+            'turn on billing in Google AI Studio, or enable the API in '
+            'Google Cloud. A new key in the same project does not help.';
       case GeminiErrorClass.regionBlocked:
         return 'Gemini is not available from your current network region '
             '(check the VPN).';
@@ -384,6 +487,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
   Future<AnalysisOutcome> analyzePhoto(Uint8List originalBytes,
       {List<Map<String, dynamic>>? recentMeals}) async {
     final sw = Stopwatch()..start();
+    final consent = ConsentWatch(_settings);
     // Spec §3.3: while paused, skip analysis entirely — no model call. The
     // pause expires, so this is retryable by definition.
     if (_settings.isQuotaPaused) {
@@ -420,6 +524,13 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       },
     ];
 
+    if (!await consent.stillGiven()) {
+      return AnalysisOutcome(
+          error: sendNotAllowedMessage, retryable: true, wall: sw.elapsed);
+    }
+    // The consent was withdrawn during a wait: nothing is sent again, and
+    // the photo is kept.
+    var stopped = false;
     for (var attempt = 1;; attempt++) {
       String text;
       // The credentials this request carries: _post reads the key before
@@ -429,20 +540,26 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
         text = _extractText(await _post(parts));
       } on GeminiException catch (e) {
         if (isDailyFreeTierQuotaError(e.message)) {
-          // Spec §3.3: latch pause-until = now + cooldown, persisted. The
-          // photo can succeed once the pause lifts → retryable. Not armed
-          // when a key saved since has replaced the one refused
+          // Spec §3.3: latch pause-until, persisted. The photo can succeed
+          // once the pause lifts → retryable. Not armed when a key or a
+          // model saved since has replaced the one refused
           // ([AppSettings.setQuotaPauseUntil]).
           await _settings.setQuotaPauseUntil(
-              DateTime.now().add(dailyQuotaCooldown),
+              geminiQuotaPauseEnd(DateTime.now()),
               forProvider: AiProvider.gemini,
               revision: revision);
           return AnalysisOutcome(
               error: _pausedMessage(), retryable: true, wall: sw.elapsed);
         }
-        if (attempt < maxAttempts && isRetryableGeminiError(e.message)) {
+        // Not after this app's own deadline: a photo that took longer once
+        // does so again, and each try uploads all of it. It is kept, and a
+        // later scan sends it once more.
+        if (attempt < maxAttempts &&
+            e.message != _deadlineHit &&
+            isRetryableGeminiError(e.message)) {
           await _sleep(Duration(seconds: parseRetryDelaySeconds(e.message)));
-          continue;
+          if (await consent.stillGiven()) continue;
+          stopped = true;
         }
         // An image refusal that asks for a retry ("Unable to process input
         // image. Please retry …") gets one, in place; refused again, this
@@ -456,19 +573,22 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
         // gemini_analyzer_test pins this.
         if (attempt == 1 && _imageRefusalAsksRetry(e.message)) {
           await _sleep(Duration(seconds: parseRetryDelaySeconds(e.message)));
-          continue;
+          if (await consent.stillGiven()) continue;
+          stopped = true;
         }
         // Exhausted in-place retries on a transient class (429/5xx/network),
-        // the key is simply not configured yet, or the network exits in a
-        // region Gemini does not serve (no in-place retry: seconds do not
-        // move a VPN node): the PHOTO is fine either way — a later scan may
-        // succeed. Auth/model/parse/withheld/unreadable-image failures are
-        // not.
+        // the key is simply not configured yet, the account cannot pay, or
+        // the network exits in a region Gemini does not serve (no in-place
+        // retry for either: seconds do not refill a balance or move a VPN
+        // node): the PHOTO is fine either way — a later scan may succeed.
+        // Auth/model/parse/withheld/unreadable-image failures are not.
         // An HTML 401/403 (a front end or web filter answering in Google's
         // place) is network-class too: no in-place retry, photo kept.
         final cls = classifyGeminiError(e.message);
-        final transient = isRetryableGeminiError(e.message) ||
+        final transient = stopped ||
+            isRetryableGeminiError(e.message) ||
             e.message.startsWith('API_KEY missing') ||
+            cls == GeminiErrorClass.billing ||
             cls == GeminiErrorClass.regionBlocked ||
             cls == GeminiErrorClass.networkService;
         return AnalysisOutcome(
@@ -483,36 +603,68 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
 
   @override
   Future<Map<String, dynamic>?> leftoverIntent(
-      Uint8List originalBytes, String originalCompact) async {
+          Uint8List originalBytes, String originalCompact) async =>
+      (await leftoverOutcome(originalBytes, originalCompact)).json;
+
+  /// [leftoverIntent] plus the photo path's wording for the failure, and its
+  /// tries while Gemini is busy, for as long as [stillWanted] says so.
+  @override
+  Future<LeftoverOutcome> leftoverOutcome(
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted}) async {
+    final consent = ConsentWatch(_settings);
     // Same shape as analyzePhoto minus the is_food gate: leftover replies
     // are {same_meal, leftover_fraction, items} — the PURE applyLeftover
     // layer owns every clamp, so the raw map is returned as-is.
     final sendBytes = await _normalize(originalBytes) ??
         unprocessedFallback(originalBytes, maxBytes: maxOriginalFallbackBytes);
-    if (sendBytes == null) return null;
-    final prompt = sharedLeftoverPrompt(originalAnalysis: originalCompact);
-    final revision = _settings.credentialRevision; // as analyzePhoto's
-    String text;
-    try {
-      text = _extractText(await _post(<Map<String, Object?>>[
-        {'text': prompt},
-        {
-          'inline_data': {
-            'mime_type': 'image/jpeg',
-            'data': base64Encode(sendBytes),
-          }
-        },
-      ]));
-    } on GeminiException catch (e) {
-      if (isDailyFreeTierQuotaError(e.message)) {
-        await _settings.setQuotaPauseUntil(
-            DateTime.now().add(dailyQuotaCooldown),
-            forProvider: AiProvider.gemini,
-            revision: revision);
-      }
-      return null;
+    if (sendBytes == null) {
+      return LeftoverOutcome(null,
+          error: undecodablePhotoOutcome(originalBytes, Stopwatch()).error);
     }
-    return leftoverFromReply(text);
+    final prompt = sharedLeftoverPrompt(originalAnalysis: originalCompact);
+    final parts = <Map<String, Object?>>[
+      {'text': prompt},
+      {
+        'inline_data': {
+          'mime_type': 'image/jpeg',
+          'data': base64Encode(sendBytes),
+        }
+      },
+    ];
+    // Left, or stopped in Settings, while the photo was decoded.
+    if (stillWanted?.call() == false || !await consent.stillGiven()) {
+      return const LeftoverOutcome(null);
+    }
+    for (var attempt = 1;; attempt++) {
+      final revision = _settings.credentialRevision; // as analyzePhoto's
+      try {
+        return LeftoverOutcome(
+            leftoverFromReply(_extractText(await _post(parts))));
+      } on GeminiException catch (e) {
+        if (isDailyFreeTierQuotaError(e.message)) {
+          await _settings.setQuotaPauseUntil(
+              geminiQuotaPauseEnd(DateTime.now()),
+              forProvider: AiProvider.gemini,
+              revision: revision);
+        } else if (attempt < maxAttempts &&
+            // Not after this app's own deadline: the user waits on the
+            // screen, and has done so for a minute and a half.
+            !e.message.startsWith('DEADLINE: client-side') &&
+            (isRetryableGeminiError(e.message) ||
+                attempt == 1 && _imageRefusalAsksRetry(e.message))) {
+          await _sleep(Duration(seconds: parseRetryDelaySeconds(e.message)));
+          if (stillWanted?.call() != false && await consent.stillGiven()) {
+            continue;
+          }
+        }
+        // An answer without any text is an answer that cannot be used.
+        if (e.message.startsWith('unexpected response shape')) {
+          return const LeftoverOutcome(null);
+        }
+        return LeftoverOutcome(null, error: _userMessageFor(e.message));
+      }
+    }
   }
 
   @override
@@ -538,7 +690,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
     } on GeminiException catch (e) {
       if (isDailyFreeTierQuotaError(e.message)) {
         await _settings.setQuotaPauseUntil(
-            DateTime.now().add(dailyQuotaCooldown),
+            geminiQuotaPauseEnd(DateTime.now()),
             forProvider: AiProvider.gemini,
             revision: revision);
       }
@@ -563,7 +715,8 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       return null;
     } on GeminiException catch (e) {
       // A quota-class response PROVES the key authenticated (bad keys get
-      // 400/401/403, never 429) — report the key as accepted so it persists.
+      // 400/401/403, never 402 or 429) — report the key as accepted so it
+      // persists.
       // Refusing to save a valid key while the daily quota is spent locked
       // users out of onboarding for hours (hit live on the iPhone,
       // 2026-07-24). ONLY a genuine HTTP response ('HTTP <status>: ...')
@@ -573,6 +726,7 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
       if (e.message.startsWith('HTTP ')) {
         switch (classifyGeminiError(e.message)) {
           case GeminiErrorClass.quotaRateLimit:
+          case GeminiErrorClass.billing:
           case GeminiErrorClass.dailyQuotaExhausted:
             return null;
           default:
@@ -601,6 +755,12 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
         case GeminiErrorClass.dailyQuotaExhausted:
           return KeyProbe(KeyProbeResult.outOfCredit,
               message: _pausedMessage());
+        case GeminiErrorClass.billing:
+          return KeyProbe(KeyProbeResult.outOfCredit,
+              message: _userMessageFor(e.message));
+        case GeminiErrorClass.projectBlocked:
+          return KeyProbe(KeyProbeResult.accountBlocked,
+              message: _userMessageFor(e.message));
         case GeminiErrorClass.quotaRateLimit:
         case GeminiErrorClass.networkService:
           // A DEADLINE/CONNECTION failure is a network problem, not a
@@ -625,13 +785,20 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
         case GeminiErrorClass.regionBlocked:
           return KeyProbe(KeyProbeResult.regionBlocked,
               message: _userMessageFor(e.message));
-        // A 'ping' carries no photo: an image refusal or a withheld answer
-        // cannot answer it, so these keep the verbatim evidence.
+        // Not about the key, every complaint about which is `auth`. (A
+        // 'ping' carries no photo: an image refusal or a withheld answer
+        // cannot answer it.) The page shows the message as what was
+        // answered, so it ends with Google's own sentence.
         case GeminiErrorClass.contentBlocked:
         case GeminiErrorClass.imageRejected:
         case GeminiErrorClass.unknown:
-          return KeyProbe(KeyProbeResult.rejected,
-              message: _userMessageFor(e.message));
+          return KeyProbe(KeyProbeResult.unclear,
+              message: [
+                _userMessageFor(e.message),
+                ?providerSentence(
+                    e.message.replaceFirst(RegExp(r'^HTTP \d+: '), ''),
+                    key: apiKey.trim()),
+              ].join(' — '));
       }
     }
   }

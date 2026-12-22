@@ -251,17 +251,6 @@ void main() {
         PlaceCategory.other);
   });
 
-  group('platformPlaceResolver', () {
-    test('Apple Maps on iOS; nothing elsewhere', () async {
-      expect(platformPlaceResolver(isIOS: true), isA<MapKitPlaces>());
-      final android = platformPlaceResolver(isIOS: false);
-      expect(android, isA<NullPlaces>());
-      final r = await android.nearbyFood(_point);
-      expect(r.status, PlacesStatus.unsupported);
-      expect(r.places, isEmpty);
-    });
-  });
-
   group('MapKitPlaces', () {
     const channel = MethodChannel(placesChannelName);
     final messenger =

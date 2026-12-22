@@ -26,7 +26,10 @@ import '../../core/prompts.dart';
 import '../../core/restaurant_assist_logic.dart'
     show dropAssistClaims, supersedeAssist;
 import '../../core/server_transport.dart'
-    show isServerKeyOtherHostMessage, isServerNeedsHttpsMessage;
+    show
+        isServerKeyOtherHostMessage,
+        isServerKeyUnsendableMessage,
+        isServerNeedsHttpsMessage;
 import '../../core/shared_generated.dart';
 import '../../l10n/app_localizations.dart';
 import '../../ui/coach_strings.dart' show localizationsFor;
@@ -34,10 +37,12 @@ import '../../ui/format.dart'
     show byMealClock, displayClock, kStoredMealPlaceholder;
 import '../../ui/outcome_text.dart'
     show
+        accountBlockedText,
         badModelText,
         dayTimeLabel,
         isBadServerAddress,
         regionProvider,
+        serverNotReadyText,
         serverReason;
 import '../settings/app_settings.dart';
 
@@ -190,16 +195,18 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
 
   /// The failed-text-request line. Spec §4 step 4's "Error contacting AI.
   /// Please try again." stays for network, busy, rate-limit, parse and
-  /// unknown failures — a retry can fix those. A rejected key or model, or
-  /// an empty provider balance, cannot be retried away: say so in the photo
-  /// path's words, or a friend with a wrong key is told to retry forever
-  /// (loop find 2026-10-08).
+  /// unknown failures — a retry can fix those. A rejected key or model, an
+  /// empty provider balance, or an account the provider does not let use the
+  /// service, cannot be retried away: say so in the photo path's words, or a
+  /// friend with a wrong key is told to retry forever (loop find 2026-10-08).
   /// Of the server's refusals only the plan's credits one is named (the
   /// selected model needs credits this plan lacks — the CLI's own words);
   /// busy, "later" and a reply that came back unusable can retry. A saved
   /// server address that is not https:// (nothing is sent to it) or not a
-  /// web address, or an upload key saved for another address, is named
-  /// too, as the photo path names it.
+  /// web address, an upload key saved for another address, or a key with a
+  /// character no request can carry, is named too, as the photo path names
+  /// it. So is an answer that was cut off or declined: the same words sent
+  /// again are billed again and most likely end the same way.
   String _textFailure(String? error) {
     final reason = error == null ? null : serverReason(error);
     return switch (classifyAnalysisError(error)) {
@@ -209,13 +216,22 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
         '❌ ${_l.errServerKeyOtherHost}',
       AnalysisErrorKind.noServerKey when isBadServerAddress(error!) =>
         '❌ ${_l.errBadServerAddress}',
+      AnalysisErrorKind.noServerKey when isServerKeyUnsendableMessage(error) =>
+        '❌ ${_l.errServerKeyUnsendable}',
       AnalysisErrorKind.rejectedKey => '❌ ${_l.errRejectedKey}',
+      AnalysisErrorKind.unsendableKey => '❌ ${_l.errKeyUnsendable}',
       AnalysisErrorKind.badModel => '❌ ${badModelText(_l, error)}',
+      AnalysisErrorKind.answerCutOff => '❌ ${_l.errAnswerCutOff}',
+      AnalysisErrorKind.contentBlocked => '❌ ${_l.errDeclinedText}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
+      AnalysisErrorKind.accountBlocked =>
+        '❌ ${accountBlockedText(_l, error)}',
       AnalysisErrorKind.regionBlocked =>
         '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',
       AnalysisErrorKind.modelRefused when reason != null =>
         _l.nlServerModelRefused(reason),
+      AnalysisErrorKind.serverNotReady =>
+        '❌ ${serverNotReadyText(_l, error!)}',
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),
@@ -488,6 +504,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       return NlReply(_l.nlCorrectionMealChanged);
     }
     final current = snap.meal.analysis;
+    // The app's own blocks are none of the model's: what it wrote there is
+    // dropped first, then the stored meal's are carried over.
+    dropAssistClaims(sanitized);
     // How the photo was taken (analysis.capture, design G2a) is the
     // intake's reading of the photo's own bytes, never a model's: the chat
     // model never even sees it (buildMealsList leaves it out). So the
@@ -511,7 +530,6 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // record's original still applies after this correction.
     // finiteAnalysis is a deep copy that never throws: an imported row
     // can hold 1e999, which jsonEncode refuses.
-    sanitized.remove('leftover');
     final leftover = current['leftover'];
     if (leftover is Map) sanitized['leftover'] = finiteAnalysis(leftover);
     // The restaurant assist's block (design R6a), likewise never shown to
@@ -519,7 +537,6 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // is dropped, and the stored block is kept as provenance — an applied
     // or suggested one marked 'superseded', since its stamps describe
     // numbers this correction replaces.
-    dropAssistClaims(sanitized);
     final assist = supersedeAssist(current['assist']);
     if (assist != null) sanitized['assist'] = assist;
     // The notes the user corrected this meal with in Edit meal
@@ -708,10 +725,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     sanitized.remove('capture');
     sanitized.remove('leftover');
     dropAssistClaims(sanitized);
+    final date = isoDate(sentAt);
+    final time = formatClock(sentAt);
     await dao.saveMeal(Meal(
       id: 0, // assigned by the DAO
-      date: isoDate(sentAt),
-      time: formatClock(sentAt),
+      date: date,
+      time: time,
       // The insert moment, as before: a photoless meal's import identity
       // keys on it (meals_dao_impl.dart _importRowExists), so two meals
       // from one reply must not share it.
@@ -721,8 +740,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       fileId: '',
       analysis: sanitized,
     ));
+    // The day it went to, as a correction's reply names its row's: a past
+    // day in the request ("yesterday I had…") does not move the meal, and
+    // the user has to see that.
     return NlReply(
-        '${_l.nlAddedManualMeal}\n\n'
+        '${_l.nlAddedManualMeal}\n'
+        '📅 $date ${_clock(time)}\n\n'
         '${formatFoodResult(sanitized, _l)}',
         applied: true);
   }
@@ -732,20 +755,22 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// fallback (string numerics are deliberately NOT trusted). Logged for
   /// the day of [sentAt], when the request was sent. A bare number is read
   /// in the unit the Body tab shows (ui/units.dart useImperial: pounds only
-  /// in the English UI); the reply stays in kg.
+  /// in the English UI). Pounds are stored exactly ([storedWeightKg]); the
+  /// reply is the weight stored, in kg to one decimal, as Body shows it.
   Future<NlReply> _logWeight(String text, Map action, DateTime sentAt) async {
-    var kg = parseWeightKg(text,
-        bareInPounds: settings.units == 'imperial' &&
-            !_l.localeName.startsWith('zh'));
+    final bareInPounds =
+        settings.units == 'imperial' && !_l.localeName.startsWith('zh');
+    var kg = parseWeightKg(text, bareInPounds: bareInPounds);
     if (kg == null) {
       final field = safeNumber(action['weight_kg']);
       if (field >= minWeightKg && field <= maxWeightKg) kg = _round1(field);
     }
     if (kg == null) return NlReply(_l.nlWeightUnreadable);
+    final stored = storedWeightKg(text, kg, bareInPounds: bareInPounds);
     final date = isoDate(sentAt);
     // Upsert-by-day (spec §2.1 body_weight: re-log overwrites).
-    await dao.saveBodyWeight(date, kg);
-    return NlReply(_l.nlWeightLogged(_g(kg), date), applied: true);
+    await dao.saveBodyWeight(date, stored);
+    return NlReply(_l.nlWeightLogged(_g(_round1(stored)), date), applied: true);
   }
 
   /// _nl_log_activity (spec §4.8, telegram_bot.py:4131-4158), for the day

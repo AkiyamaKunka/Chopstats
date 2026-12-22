@@ -21,16 +21,25 @@ fail() {
 cd "$(git rev-parse --show-toplevel)"
 
 # Runtime, personal and signing files. A name.example template is the
-# safe copy and may be committed.
+# safe copy and may be committed. "*" matches "/" too: any folder. The
+# files that hold keys are in .gitignore under the same names.
 forbidden_paths=(
-  '.env' '.env.*' '*/.env' '*/.env.*'
+  '*.env*'                                # .env, server.env, their backups
+  '*calorie_tracker_upload.json*'         # the upload watcher's config
+  '*oauth[12]_token.json*' '*garmin_tokens*' '*garminconnect*'
   'logs/*' 'reports/*'
   '*.db' '*.sqlite3' '*.pyc' '*__pycache__*'
   'dietary_profile.txt'
   '*.shortcut' '*.wflow'
   '*.p8' '*.p12' '*.jks' '*.keystore' '*.mobileprovision' '*.cer'
-  '*.certSigningRequest' '*key.properties' '*provider_keys.env'
+  '*.certSigningRequest' '*key.properties'
 )
+
+# Between a key's name and its value: \ " ' space = and :, so that escaped
+# JSON (\"PUSHPLUS_TOKEN\": \"...) matches too. Single quotes keep the
+# backslash ("\"" is a bare quote), and [\\ holds it in any regex dialect.
+is='[\\"'"'"' =:]+'
+random_value='[A-Za-z0-9+/_-]{24,}'
 
 # Credential formats. ONE list for the HEAD scan and the history scan, so
 # that a format added to one is never missing from the other (review
@@ -38,12 +47,9 @@ forbidden_paths=(
 # and GitHub tokens).
 credential_formats=(
   'AIza[0-9A-Za-z_-]{20,}'                          # Google (Gemini)
+  'AQ\.[A-Za-z0-9_-]{30,}'                          # Google, the newer format
   '[0-9]{8,}:[A-Za-z0-9_-]{20,}'                    # Telegram bot
-  # PushPlus. Separators \ " ' space = and :, so that escaped JSON
-  # (\"PUSHPLUS_TOKEN\": \"...) matches too. Single quotes keep the
-  # backslash ("\"" is a bare quote), and [\\ holds it in any regex
-  # dialect.
-  'PUSHPLUS_TOKEN[\\"'"'"' =:]+[0-9a-f]{32}'
+  "PUSHPLUS_TOKEN${is}[0-9a-f]{32}"
   'sk-ant-(api|oat|admin)[0-9A-Za-z_-]{20,}'        # Anthropic
   'sk-(proj|svcacct|admin|ws)-[0-9A-Za-z_-]{20,}'   # OpenAI and others
   'sk-[A-Za-z0-9]{32,}'                             # OpenAI, DeepSeek, Qwen
@@ -52,28 +58,45 @@ credential_formats=(
   '[0-9a-f]{32}\.[A-Za-z0-9]{16}'                   # Zhipu (GLM)
   'gh[pousr]_[A-Za-z0-9]{30,}'                      # GitHub
   'github_pat_[A-Za-z0-9_]{40,}'                    # GitHub, fine-grained
+  '[?&;]key=[A-Za-z0-9%+/_-]{24,}'                  # the upload key in a setup link
   '-----BEGIN ([A-Z]+ )?PRIVATE KEY( BLOCK)?-----'  # e.g. an App Store Connect .p8
+)
+
+# Keys with no shape of their own, known by the name before a random
+# value. For both scans too.
+named_keys=(
+  '_API_KEY' '_KEY_RETIRING' 'UPLOAD_KEY'      # the upload key: .env, server.env
+  '[Aa][Pp][Ii]-[Kk][Ee][Yy]' 'api_key'        # in a request, in JSON
+  '_PLAN_KEY'                                  # GLM and Doubao plans
+  'oauth_token' '_token_secret' 'access_token' 'refresh_token'  # Garmin
 )
 
 # The owner's own values: the old server keys, the chat id, the VM's
 # address. HEAD only: copies from before 2026-07-05 are in the history
-# main was published with, and only a rewrite could take them back.
+# main was published with, and only a rewrite could take them back. So
+# are old server keys under the plain name API_KEY.
 personal_formats=(
   'termux-super-secret' 'secret-android-key' '136\.112\.' '8675[0-9]+'
   'TELEGRAM_BOT_TOKEN</key>'
+  "API_KEY$is$random_value"
 )
 
 # Values marked fake. Matched against the value alone, never the rest of
 # its line or its path: a real key on a line that says "placeholder", or
 # in a file called EXAMPLE, still fails.
-allowed_values='FAKE_TOKEN|oat01-NEW|EXAMPLE|placeholder'
+allowed_values='FAKE_TOKEN|oat01-NEW|EXAMPLE|placeholder|SENTINEL'
+allowed_values+='|replace-with-|same-random-value'  # in the docs and templates
 
 alternatives() {
   local IFS='|'
   printf '(%s)' "$*"
 }
-credential_pattern=$(alternatives "${credential_formats[@]}")
-head_pattern=$(alternatives "${credential_formats[@]}" "${personal_formats[@]}")
+# Two patterns, not one: git's regex slows down with the length of an
+# alternation, and the history scan reads every commit.
+credentials=(
+  -e "$(alternatives "${credential_formats[@]}")"
+  -e "$(alternatives "${named_keys[@]}")$is$random_value"
+)
 
 # Reads `git grep -z -n -o` records and prints "<where>:<line>: <start>..."
 # for each value that is not marked fake. Never the whole value: CI logs
@@ -100,7 +123,8 @@ fi
 
 # -a: binaries are read too, as in the history scan below.
 secret_matches=$(
-  git grep -z -n -a -o -E "$head_pattern" \
+  git grep -z -n -a -o -E "${credentials[@]}" \
+    -e "$(alternatives "${personal_formats[@]}")" \
     -- . ':!*.jpg' ':!*.jpeg' ':!*.png' ':!*.heic' ':!*.heif' \
     ':!scripts/check_public_safety.sh' \
     2>/dev/null | report_values || true
@@ -141,7 +165,7 @@ if [ "${PUBLIC_SAFETY_SCAN_HISTORY:-}" = "1" ]; then
       # constants, and -I (skip binaries) walked straight past them. Any
       # future .pyc, .db or bundled APK would hide a key the same way.
       # -a makes -o print the value from a binary blob too.
-      git grep -z -n -a -o -E "$credential_pattern" \
+      git grep -z -n -a -o -E "${credentials[@]}" \
         "$commit" -- . ':!tests/*' ':!scripts/check_public_safety.sh' \
         2>/dev/null | report_values || true
       # A forbidden file a later commit deleted is still published: list

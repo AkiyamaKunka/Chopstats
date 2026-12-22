@@ -2,8 +2,10 @@
 // not — the hidden Body screen re-derived its whole history on every tap.
 // Only the selected tab rebuilds now, and it still rebuilds IN the tap
 // frame: a units change made in Settings must be on Body's first frame,
-// not after its (async) reload lands.
+// not after its (async) reload lands. A hidden tab's animations stand
+// still too: nobody sees them, and each frame costs battery.
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/screens/body_screen.dart';
 import 'package:calorie_tracker/ui/screens/history_screen.dart';
@@ -23,6 +25,9 @@ class _SlowBodyDao extends FakeDao {
     return super.listBodyWeights(startDate, endDate);
   }
 }
+
+final _phones = TargetPlatformVariant(
+    const {TargetPlatform.android, TargetPlatform.iOS});
 
 Finder _navTab(String label) => find.descendant(
     of: find.byType(NavigationBar), matching: find.text(label));
@@ -63,6 +68,73 @@ void main() {
     expect(identical(_tab<TodayScreen>(tester), today), isFalse);
     expect(find.byKey(const Key('addMealFab')), findsOneWidget);
     await tester.pumpAndSettle();
+  });
+
+  group('while a photo is being checked', () {
+    final spinner =
+        find.byKey(const Key('photoScanSpinner'), skipOffstage: false);
+
+    /// Of the next 30 screen refreshes, how many the app wants a frame for.
+    Future<int> framesWanted(WidgetTester tester) async {
+      var wanted = 0;
+      for (var i = 0; i < 30; i++) {
+        if (tester.binding.hasScheduledFrame) wanted++;
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return wanted;
+    }
+
+    /// A tap on a tab, and time for everything it set moving to come to
+    /// rest. The spinner on Today never does.
+    Future<void> open(WidgetTester tester, String tab) async {
+      await tester.tap(_navTab(tab));
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    /// The app on Today, with the first of two photos sent.
+    Future<(PhotoScanStatus, PhotoScan)> checking(WidgetTester tester) async {
+      final status = PhotoScanStatus();
+      await tester.pumpWidget(CalorieTrackerApp(
+          services: makeServices(
+              settings: FakeSettings(), photoScanStatus: status)));
+      await tester.pumpAndSettle();
+      final scan = status.begin(expected: ['a', 'b']);
+      status.checking('a');
+      return (status, scan);
+    }
+
+    testWidgets('its spinner turns on Today, and draws nothing behind another '
+        'tab', (tester) async {
+      await checking(tester);
+      await open(tester, 'Today');
+      expect(spinner, findsOneWidget);
+      expect(await framesWanted(tester), 30);
+      for (final tab in ['History', 'Body', 'Settings']) {
+        await open(tester, tab);
+        expect(spinner, findsOneWidget, reason: 'the photo is not done yet');
+        expect(await framesWanted(tester), 0, reason: tab);
+      }
+      await open(tester, 'Today');
+      expect(await framesWanted(tester), 30, reason: 'it turns again');
+    }, variant: _phones);
+
+    testWidgets('a check that ends behind another tab leaves no spinner on '
+        'Today', (tester) async {
+      final (status, scan) = await checking(tester);
+      await open(tester, 'History');
+      status
+        ..finished('a', ScanVerdict.checked)
+        ..finished('b', ScanVerdict.checked);
+      scan.end();
+      // Past the moment the row says what the check came to.
+      await tester.pump(const Duration(seconds: 30));
+      await open(tester, 'Today');
+      expect(spinner, findsNothing);
+      expect(await framesWanted(tester), 0);
+      expect(tester.takeException(), isNull);
+    }, variant: _phones);
   });
 
   testWidgets('a units change made in Settings is on Body\'s first frame',

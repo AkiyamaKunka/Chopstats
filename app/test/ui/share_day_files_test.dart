@@ -7,7 +7,7 @@
 // on iPhone, which shares the file itself, it stays until the next Share
 // day. One that was never shared goes at once.
 //
-// The channels are share_plus 13.2.1's and path_provider's: Android's
+// The channels are share_plus 13.3.1's and path_provider's: Android's
 // Share.kt empties cacheDir/share_plus/, copies each file there and shares
 // the copy; iOS (FPPSharePlusPlugin.m) shares the file's own URL.
 import 'dart:io';

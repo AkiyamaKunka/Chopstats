@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/services/settings/retired_models.dart';
 import 'package:calorie_tracker/ui/screens/settings/provider_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -253,6 +254,20 @@ void main() {
       expect(AppSettings.defaultAnthropicModel, 'claude-sonnet-5-5');
       expect(AppSettings.defaultDeepseekModel, 'deepseek-flash');
       expect(AppSettings.defaultXaiModel, 'grok-4.7');
+      // Alibaba switched qwen3-vl-flash off on 2026-10-10.
+      expect(AppSettings.defaultQwenModel, 'qwen3.8-flash');
+    });
+
+    test('the picker offers no model with an announced end', () {
+      final farOff = DateTime(2100);
+      expect(isRetiredModel('qwen3-vl-plus', farOff), isTrue);
+      for (final MapEntry(key: provider, value: models)
+          in kKnownModels.entries) {
+        for (final (id, _) in models) {
+          expect(isRetiredModel(id, farOff), isFalse,
+              reason: '$provider $id');
+        }
+      }
     });
   });
 }

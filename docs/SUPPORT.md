@@ -56,7 +56,8 @@ Where each provider's key comes from:
 - **DeepSeek**: create a key at platform.deepseek.com under API keys; pay
   as you go.
 - **Alibaba Cloud Qwen**: create a key at bailian.console.aliyun.com
-  (Model Studio › API-KEY); new accounts get free tokens.
+  (Model Studio › API-KEY); after real-name verification a new account
+  gets free tokens for 90 days.
 - **ByteDance Doubao**: create a key at console.volcengine.com/ark, then
   activate the models you want to use there.
 - **Zhipu GLM**: create a key at open.bigmodel.cn (the account needs
@@ -77,6 +78,12 @@ people who run the open-source server from the app's GitHub repository
 - **"Not available from your current network region".** The provider does
   not serve the region your connection comes from. Choose another
   provider.
+- **Qwen stopped working in October 2026.** On October 10, 2026 Alibaba
+  switched off *qwen3-vl-flash*, the model Chopstats 1.9.0 and earlier use
+  unless you chose another. The app may then say that the API key was
+  rejected, although the key is fine. In Settings › AI Provider › API Key,
+  under **Model**, choose *Custom — type a model name…* and enter
+  `qwen3.8-flash`. Versions after 1.9.0 change the model for you.
 - **"Out of balance or credits" or a quota message.** Top up the account
   in the provider's console, or wait for a free tier's daily limit to
   reset. Photos are kept and can be analyzed again.
@@ -99,7 +106,11 @@ people who run the open-source server from the app's GitHub repository
   sent. Open that meal: **Edit meal** shows *+1 similar photo, not
   counted*, and **Log as a separate meal** logs it too, for a real second
   serving. Settings › Photos › **Skip near-copy photos** turns this off.
-  Photos you pick or share are never held back.
+  Photos you pick or share are never held back as near-copies.
+- **A new photo is "already logged".** A photo you shared and the same
+  photo in your library count as one meal. If the app took two photos for
+  one, pick the photo in the app, and tap **Log as a separate meal** when
+  it says *Already logged*.
 - **A number looks wrong.** Open the meal and edit it, or use *Fix or
   delete a meal*.
 

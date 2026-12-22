@@ -14,6 +14,7 @@ import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
@@ -94,6 +95,53 @@ void main() {
           '❌ The provider rejected the API key. Check the key in Settings.');
     });
 
+    // Nothing was sent with such a key (services/analyzer/
+    // api_key_chars.dart), so no provider rejected it, and the same text
+    // sent again fails the same way.
+    test('a key that cannot be sent is named in both text paths, in the '
+        "photo path's words: never \"rejected\", never \"try again\"",
+        () async {
+      analyzer
+        ..next = null
+        ..nextError = apiKeyUnsendableMessage('Qwen', apiKeySites['qwen']!);
+      for (final (executor, said, wrong) in [
+        (
+          en(),
+          "❌ The API key in Settings has a character that can't be sent — "
+              'copy the key again.',
+          RegExp('rejected|try again'),
+        ),
+        (
+          zh(),
+          '❌ 设置里的 API Key 含有无法发送的字符 —— 请重新复制 Key。',
+          RegExp('拒绝|请重试'),
+        ),
+      ]) {
+        for (final line in [
+          (await executor.handleText('午饭改成 600')).single.text,
+          (await executor.describeMeal('一碗米饭')).error,
+        ]) {
+          expect(line, said);
+          expect(line, isNot(contains(wrong)));
+        }
+      }
+    });
+
+    test("the own server's upload key that cannot be sent is named too",
+        () async {
+      analyzer
+        ..next = null
+        ..nextError = kServerKeyUnsendableMessage;
+      final l = AppLocalizationsZh();
+      expect((await zh().handleText('午饭改成 600')).single.text,
+          '❌ ${l.errServerKeyUnsendable}');
+      expect((await zh().describeMeal('一碗米饭')).error,
+          '❌ ${l.errServerKeyUnsendable}');
+      expect((await en().handleText('x')).single.text,
+          "❌ The upload key in Settings has a character that can't be sent "
+          '— copy the key again.');
+    });
+
     test('a rejected model is named in both text paths', () async {
       analyzer
         ..next = null
@@ -141,6 +189,37 @@ void main() {
           contains('accepts images'));
     });
 
+    // Sent again, the same words are billed again and most likely end the
+    // same way.
+    test('an answer cut off or declined says so in both text paths, never '
+        '"请重试"', () async {
+      for (final (error, zhLine, enLine) in [
+        (
+          "The AI's answer was too long and was cut off.",
+          '❌ AI 的回答太长，被截断了。请一次少记几样食物。',
+          "❌ The AI's answer was too long and was cut off. Try fewer foods "
+              'at a time.',
+        ),
+        (
+          'Anthropic declined to analyze this text.',
+          '❌ 服务拒绝回答，请换个说法。',
+          '❌ The provider declined to answer. Try other words.',
+        ),
+        (
+          'Gemini declined to analyze this photo.',
+          '❌ 服务拒绝回答，请换个说法。',
+          '❌ The provider declined to answer. Try other words.',
+        ),
+      ]) {
+        analyzer
+          ..next = null
+          ..nextError = error;
+        expect((await zh().handleText('x')).single.text, zhLine);
+        expect((await zh().describeMeal('一碗米饭')).error, zhLine);
+        expect((await en().handleText('x')).single.text, enLine);
+      }
+    });
+
     test('an empty provider balance says "top up", never "请重试"', () async {
       // A retry cannot refill an account; the chat used to say 联系 AI
       // 失败，请重试 to a friend whose DeepSeek balance hit zero (2026-10-12).
@@ -152,12 +231,38 @@ void main() {
         (await zh().handleText('x')).single.text,
         (await zh().describeMeal('一碗米饭')).error,
       ]) {
-        expect(line, '❌ 账户余额或额度已用完 —— 请到服务商控制台充值。');
+        expect(line,
+            '❌ 账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。');
         expect(line, isNot(contains('请重试')));
       }
       expect((await en().handleText('x')).single.text,
-          "❌ The provider account is out of balance or credits — top it up "
-          "in the provider's console.");
+          '❌ The provider account is out of credit or at a spending limit. '
+          "Add credit or raise the limit in the provider's console.");
+    });
+
+    test('a project or an account the provider keeps out says what to do '
+        'there, never "请重试" or a new key', () async {
+      analyzer
+        ..next = null
+        ..nextError = 'Gemini does not let this project use the API: verify '
+            'it or turn on billing in Google AI Studio. A new key in the '
+            'same project does not help.';
+      for (final line in [
+        (await zh().handleText('x')).single.text,
+        (await zh().describeMeal('一碗米饭')).error,
+      ]) {
+        expect(line, '❌ ${AppLocalizationsZh().errProjectBlocked}');
+      }
+      expect((await en().handleText('x')).single.text,
+          '❌ ${AppLocalizationsEn().errProjectBlocked}');
+      analyzer.nextError = 'Doubao does not let this account use the model '
+          "yet: activate it in the provider's console.";
+      expect((await zh().handleText('x')).single.text,
+          '❌ ${AppLocalizationsZh().errBadModelDoubao}');
+      analyzer.nextError = 'Qwen does not let this account use the model '
+          "yet: activate it in the provider's console.";
+      expect((await zh().handleText('x')).single.text,
+          '❌ ${AppLocalizationsZh().errBadModelQwen}');
     });
 
     test('the plan refusing the model for credits says "switch model"',

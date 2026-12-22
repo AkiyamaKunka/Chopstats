@@ -237,6 +237,30 @@ const String kServerKeyCheckedLead = 'Server reachable, but';
 bool isServerKeyCheckedMessage(String? message) =>
     message != null && message.startsWith(kServerKeyCheckedLead);
 
+/// What the own server is missing before it can run any analysis on the
+/// plan picked, out of the words it gives for it (claude_analyzer.py
+/// status_label and backend_status): the `reason` of a 503 with no "retry",
+/// or the readiness that /api/auth_check lists. [text] is those words, or a
+/// line that ends with them after a colon. [gap] is 'off' (the AI is
+/// switched off), 'cli' or 'npx' (that command is missing), or 'key' with
+/// the [name] of the setting that holds the plan's key.
+///
+/// Null for any other words: a server that is ready, or an older one, whose
+/// 503s without a "retry" mean other things too.
+({String gap, String name})? serverSetupGap(String? text) {
+  var words = (text ?? '').trim();
+  final colon = words.lastIndexOf(': ');
+  if (colon >= 0) words = words.substring(colon + 2);
+  while (words.endsWith('.')) {
+    words = words.substring(0, words.length - 1).trimRight();
+  }
+  if (words == 'off') return (gap: 'off', name: '');
+  if (words == 'enabled, CLI missing') return (gap: 'cli', name: '');
+  if (words.startsWith('key set, npx missing')) return (gap: 'npx', name: '');
+  final key = RegExp(r'^no key \(([A-Z_]{1,40})\)$').firstMatch(words);
+  return key == null ? null : (gap: 'key', name: key.group(1)!);
+}
+
 /// What a request to [host] reports when its https certificate fails
 /// verification (settings-5): it expired (a 160-hour IP certificate whose
 /// renewal failed, docs/SERVER_TLS.md route A), or it is not from an
@@ -293,6 +317,24 @@ const String kConnectCodeRejectedMessage =
 /// The status of a 'Server answered HTTP 502.' line, or null.
 String? connectAnsweredStatusOf(String message) =>
     RegExp(r'^Server answered HTTP (\d{3})\.$').firstMatch(message)?.group(1);
+
+/// The sign-in address [link] a server sent for Connect Claude, or null
+/// when it is not one of Anthropic's: https, on one of Anthropic's domains
+/// or a host under one, with no user name and no port. The app says that
+/// the page it opened is Anthropic's, and the user signs in there, so a
+/// server that someone else controls must not name another. Open what this
+/// returns, not [link]: a browser can read [link] in another way.
+Uri? claudeSignInLink(String link) {
+  final uri = Uri.tryParse(link);
+  if (uri == null || !uri.isScheme('https')) return null;
+  if (uri.userInfo.isNotEmpty || uri.hasPort) return null;
+  return _anthropicHost.hasMatch(uri.host) ? uri : null;
+}
+
+/// All of Anthropic's domains: which one `claude setup-token` prints is up
+/// to the version of the tool on the server.
+final RegExp _anthropicHost = RegExp(
+    r'^(?:[a-z0-9-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com)$');
 
 /// What a send to a refused address reports, in English like the
 /// analyzers' other lines. It names the 'server address', so

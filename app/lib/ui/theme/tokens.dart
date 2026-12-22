@@ -696,14 +696,19 @@ abstract final class AppSpace {
   /// Room left under content for the floating action button.
   static const double fabClearance = 96;
 
+  /// The least height of an extended floating button (+ Log, Save); a
+  /// larger text size makes it as tall as its label.
+  static const double fabMinHeight = 50;
+
   /// [fabClearance] over the system's bottom inset, for a list under a
-  /// floating button on a page with no tab bar (Edit meal, a day's page).
-  /// The button floats above that inset (Android's 3-button bar, its
-  /// gesture handle, the iPhone's home indicator) while the list runs under
-  /// it: with the bare clearance, Edit meal's last note and an answer's end
-  /// lay 18 dp under Save with 3-button navigation (device check,
-  /// 2026-11-24). With the keyboard up the inset is 0 (the keyboard covers
-  /// it) and the button floats over the keyboard: the bare clearance again.
+  /// floating button on a page with no tab bar (a day's page, and Edit meal
+  /// over a keyboard: widgets/save_room.dart). The button floats above that
+  /// inset (Android's 3-button bar, its gesture handle, the iPhone's home
+  /// indicator) while the list runs under it: with the bare clearance, Edit
+  /// meal's last note and an answer's end lay 18 dp under Save with
+  /// 3-button navigation (device check, 2026-11-24). With the keyboard up
+  /// the inset is 0 (the keyboard covers it) and the button floats over the
+  /// keyboard: the bare clearance again.
   static double fabClearanceOf(BuildContext context) =>
       fabClearance + MediaQuery.paddingOf(context).bottom;
   static const double dialogInset = 24;
@@ -751,16 +756,24 @@ abstract final class AppRadius {
 
 /// Motion durations; zero under Reduce Motion ([AppMotion.of]).
 abstract final class AppMotion {
-  static const Duration quick = Duration(milliseconds: 150);
   static const Duration standard = Duration(milliseconds: 250);
   static const Duration ring = Duration(milliseconds: 600);
   static const Curve curve = Curves.easeOutCubic;
 
-  /// [d], or zero when the user turned animations off.
+  /// Whether the user turned animations off: Android's Remove animations,
+  /// or the iPhone's Reduce Motion, which Flutter passes on as a flag of its
+  /// own that MediaQuery does not carry.
+  static bool isOff(BuildContext context) =>
+      (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+      (View.maybeOf(context)
+              ?.platformDispatcher
+              .accessibilityFeatures
+              .reduceMotion ??
+          false);
+
+  /// [d], or zero when the user turned animations off ([isOff]).
   static Duration of(BuildContext context, Duration d) =>
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false
-          ? Duration.zero
-          : d;
+      isOff(context) ? Duration.zero : d;
 }
 
 /// `context.colors`, `context.type`, `context.nums`.

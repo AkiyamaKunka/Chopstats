@@ -34,6 +34,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.net.URLConnection
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 class MainActivity : FlutterActivity() {
@@ -47,6 +48,17 @@ class MainActivity : FlutterActivity() {
     private val photoPicks = SingleCall<Map<String, Any>>()
     private var photoPickCall = 0L
     private var photoPickMax = 1
+
+    /// Whether that call is for a photo to log, as Dart says; one for
+    /// Leftovers is not. This and photoPickMax are kept in the saved state
+    /// (onSaveInstanceState), for a pick that comes back once Android has
+    /// closed the app behind the picker (onLatePhotos).
+    private var photoPickForLog = false
+
+    /// What was chosen in a picker whose call is gone and is to be chosen
+    /// again: LATE_PHOTO or LATE_FILE, until the restarted app asks
+    /// ("takeLatePick"). Main thread only.
+    private var latePick: String? = null
 
     /// The open saveFile call and its number. Main thread only.
     private val saves = SingleCall<Map<String, Any>>()
@@ -152,6 +164,8 @@ class MainActivity : FlutterActivity() {
         dropSoftwareRenderingFlag()
         super.onCreate(savedInstanceState)
         applyBackCallback()
+        photoPickForLog = savedInstanceState?.getBoolean(STATE_PHOTO_PICK_FOR_LOG) ?: false
+        photoPickMax = savedInstanceState?.getInt(STATE_PHOTO_PICK_MAX, 1) ?: 1
         pendingSaveSource = cachedFile(savedInstanceState?.getString(STATE_SAVE_SOURCE))
     }
 
@@ -161,6 +175,8 @@ class MainActivity : FlutterActivity() {
         outState.putBoolean(STATE_FIRST_HOME_START, homeStarts.first)
         outState.putBoolean(STATE_LATEST_HOME_START, homeStarts.latest)
         outState.putBoolean(STATE_COVERED_IN_TASK, coveredInTask)
+        outState.putBoolean(STATE_PHOTO_PICK_FOR_LOG, photoPickForLog)
+        outState.putInt(STATE_PHOTO_PICK_MAX, photoPickMax)
     }
 
     /// Whether another activity of the task covers this one
@@ -424,7 +440,10 @@ class MainActivity : FlutterActivity() {
     /// go without a word); a share whose every item was refused reaches
     /// the plugin with those alone, and asks nothing. The app's own
     /// share-out files are still left out without one.
-    private fun withSafeShares(intent: Intent): Intent {
+    ///
+    /// [nameOf] gives a stream's name: its provider's (shareName), but for
+    /// a picked photo that comes this way (onLatePhotos).
+    private fun withSafeShares(intent: Intent, nameOf: (Uri) -> String? = { shareName(it) }): Intent {
         val kind = intent.action
         val shareType = intent.type ?: return intent
         if (kind != Intent.ACTION_SEND && kind != Intent.ACTION_SEND_MULTIPLE &&
@@ -464,7 +483,7 @@ class MainActivity : FlutterActivity() {
                     return@forEachIndexed
                 }
                 if (IntakeRules.isOwnShareOut(uri.scheme, uri.authority, packageName)) return@forEachIndexed
-                val name = shareName(uri)
+                val name = nameOf(uri)
                 if (name == null) {
                     refused.add(IntakeRules.refusedSharePath(IntakeRules.ShareRefusal.UNREADABLE))
                     return@forEachIndexed
@@ -843,6 +862,8 @@ class MainActivity : FlutterActivity() {
         // ACTION_OPEN_DOCUMENT grants access to the picked files only.
         // pickImages: Log and Leftovers through the system Photo Picker,
         // which grants the picked photos only, with no permission at all.
+        // takeLatePick: what was chosen in a picker whose call died with an
+        // earlier engine and has to be chosen again, once.
         // saveFile: Export › Save to device, written where the user picks
         // (ACTION_CREATE_DOCUMENT grants that one document only).
         // takeSaveResult: how a save whose call died with an earlier
@@ -856,8 +877,13 @@ class MainActivity : FlutterActivity() {
                     "pickFiles" -> pickFiles(result)
                     "pickImages" -> pickImages(
                         (call.argument<Any?>("max") as? Number)?.toInt() ?: 1,
+                        call.argument<Any?>("forLog") == true,
                         result,
                     )
+                    "takeLatePick" -> {
+                        result.success(latePick)
+                        latePick = null
+                    }
                     "saveFile" -> saveFile(
                         call.argument<Any?>("path") as? String,
                         call.argument<Any?>("name") as? String,
@@ -1096,8 +1122,9 @@ class MainActivity : FlutterActivity() {
     /// ModuleDependencies entry in AndroidManifest.xml, else
     /// ACTION_OPEN_DOCUMENT). [requested] is clamped (IntakeRules.pickMax).
     /// Answers {status, items, tooBig, failed} once the picks are copied
-    /// (onPhotosPicked); busy while a pick is open.
-    private fun pickImages(requested: Int, result: MethodChannel.Result) {
+    /// (onPhotosPicked); busy while a pick is open. [forLog]: the photo is
+    /// one to log (photoPickForLog).
+    private fun pickImages(requested: Int, forLog: Boolean, result: MethodChannel.Result) {
         if (photoPicks.isOpen) {
             result.success(photoPickAnswer("busy"))
             return
@@ -1114,6 +1141,7 @@ class MainActivity : FlutterActivity() {
         val call = photoPicks.open { result.success(it) } ?: return result.success(photoPickAnswer("busy"))
         photoPickCall = call
         photoPickMax = max
+        photoPickForLog = forLog
         try {
             startActivityForResult(intent, PHOTO_PICK_REQUEST)
         } catch (e: Exception) {
@@ -1146,12 +1174,10 @@ class MainActivity : FlutterActivity() {
     /// day-old folders only; onCreate clears what an earlier activity's
     /// picks left). Off the UI thread; the call stays open
     /// (busy) until the answer. The grants last only while the app runs,
-    /// hence the copies. With no open call (Android recreated the activity
-    /// while the picker was up, and the call died with its engine) nothing
-    /// is copied: no one would read it.
+    /// hence the copies. With no open call (Android closed the app while
+    /// the picker was up, and the call died with its engine) nothing is
+    /// copied there, as no one would read it: onLatePhotos takes the picks.
     private fun onPhotosPicked(resultCode: Int, data: Intent?) {
-        if (!photoPicks.isOpen) return
-        val call = photoPickCall
         val max = photoPickMax
         val picked: List<Uri> = try {
             if (max == 1) {
@@ -1163,6 +1189,8 @@ class MainActivity : FlutterActivity() {
             emptyList()
         }
         val uris = IntakeRules.firstPicks(picked, max)
+        if (!photoPicks.isOpen) return onLatePhotos(uris)
+        val call = photoPickCall
         if (resultCode != Activity.RESULT_OK || uris.isEmpty()) {
             photoPicks.answer(call, photoPickAnswer("cancelled"))
             return
@@ -1212,6 +1240,33 @@ class MainActivity : FlutterActivity() {
             }
             runOnUiThread { photoPicks.answer(call, photoPickAnswer("ok", items, tooBig, failed)) }
         }.start()
+    }
+
+    /// The photos of a pick whose call is gone (onPhotosPicked): Android
+    /// closed the app while the picker was up, and recreated the activity
+    /// for its result. They used to be dropped without a word
+    /// (IntakeRules.latePick). Photos for the log go the way of photos
+    /// shared to the app: copied into the share folder and held until share
+    /// intake listens (onNewIntent), which asks the same permission
+    /// question, logs a photo once and says what it could not read. Each
+    /// copy's name carries when its photo was taken (IntakeRules.datedName).
+    /// A photo for Leftovers is never logged: the app asks for it again.
+    private fun onLatePhotos(uris: List<Uri>) {
+        when (IntakeRules.latePick(uris.size, photoPickForLog)) {
+            IntakeRules.LatePick.NOTHING -> {}
+            IntakeRules.LatePick.CHOOSE_AGAIN -> latePick = LATE_PHOTO
+            IntakeRules.LatePick.LOG -> {
+                val picked = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "image/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                    putExtra(Intent.EXTRA_MIME_TYPES, Array(uris.size) { "image/*" })
+                }
+                val share = withSafeShares(picked) { uri ->
+                    shareName(uri)?.let { IntakeRules.datedName(it, dateTaken(uri), TimeZone.getDefault()) }
+                }
+                if (share.action != null && heldShares.pass(share)) super.onNewIntent(share)
+            }
+        }
     }
 
     /// When [uri]'s photo was taken (ms since the epoch), as the provider
@@ -1336,8 +1391,15 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// The files Import's picker gave, copied for the open pickFiles call.
+    /// With no open call (it died with its engine, as in onLatePhotos) the
+    /// app asks for the file again.
     private fun onFilesPicked(resultCode: Int, data: Intent?) {
-        val reply = pickReply ?: return
+        val reply = pickReply
+        if (reply == null) {
+            if (resultCode == Activity.RESULT_OK && data != null) latePick = LATE_FILE
+            return
+        }
         if (resultCode != Activity.RESULT_OK || data == null) {
             pickReply = null
             reply.success(mapOf("status" to "cancelled"))
@@ -1454,6 +1516,15 @@ class MainActivity : FlutterActivity() {
         /// Saved state: the cached file an open create-document screen
         /// was asked for (onSaveTargetPicked).
         const val STATE_SAVE_SOURCE = "chopstats.saveFile.source"
+
+        /// Saved state: the last pickImages call's use and maximum
+        /// (photoPickForLog, photoPickMax).
+        const val STATE_PHOTO_PICK_FOR_LOG = "chopstats.pickImages.forLog"
+        const val STATE_PHOTO_PICK_MAX = "chopstats.pickImages.max"
+
+        /// lib/services/backup/file_pick_channel.dart LatePick's names.
+        const val LATE_PHOTO = "photo"
+        const val LATE_FILE = "file"
 
         /// Saved state: whether the home screen made the activity's first
         /// start and its latest (homeStarts), and whether another activity

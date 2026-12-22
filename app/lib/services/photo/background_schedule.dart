@@ -129,8 +129,8 @@ class BackgroundSchedule {
 
 /// How long one question to iOS may take. The scheduler answers in
 /// milliseconds; this only bounds a channel that never replies, because
-/// the app's launch and the Watch Camera Roll switch both wait for the
-/// answer (ui/background_glue.dart syncBackgroundScan).
+/// the Watch Camera Roll switch waits for the answer
+/// (ui/background_glue.dart syncBackgroundScan).
 const Duration backgroundRequestTimeout = Duration(seconds: 3);
 
 /// The native seam. Every method answers null when iOS cannot be asked: no
@@ -187,8 +187,14 @@ Future<BackgroundSchedule?>? _keeping;
 ///
 /// A request iOS already holds is left alone: nothing is submitted, so its
 /// earliest time is never pushed later. Never throws.
+///
+/// [fresh]: the caller has just changed what iOS holds. A check in flight
+/// may have counted the requests before that, so it is not shared: iOS is
+/// asked again once it has ended, and whoever asks meanwhile gets this
+/// later answer.
 Future<BackgroundSchedule?> keepBackgroundRequest({
   required bool wanted,
+  bool fresh = false,
   Future<SharedPreferences> Function()? loadPrefs,
   DateTime Function() clock = DateTime.now,
 }) {
@@ -196,12 +202,15 @@ Future<BackgroundSchedule?> keepBackgroundRequest({
     return Future<BackgroundSchedule?>.value();
   }
   final running = _keeping;
-  if (running != null) return running;
+  if (running != null && !fresh) return running;
+  Future<BackgroundSchedule?> ask() =>
+      _keep(wanted: wanted, loadPrefs: loadPrefs, clock: clock);
   late final Future<BackgroundSchedule?> check;
-  check = _keep(wanted: wanted, loadPrefs: loadPrefs, clock: clock)
-      .whenComplete(() {
-        if (identical(_keeping, check)) _keeping = null;
-      });
+  check = (running == null ? ask() : running.then((_) => ask())).whenComplete(
+    () {
+      if (identical(_keeping, check)) _keeping = null;
+    },
+  );
   return _keeping = check;
 }
 

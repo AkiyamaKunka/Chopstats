@@ -195,6 +195,29 @@ class RecordingScheduler implements BackgroundScheduler {
       calls.add('cancel:$uniqueName');
 }
 
+/// Registering fails, behind the cancel that iOS's sync makes first.
+class _FailingScheduler extends RecordingScheduler {
+  @override
+  Future<void> registerPeriodic(String uniqueName, String taskName,
+          {required Duration frequency,
+          Map<String, dynamic>? inputData,
+          ExistingPeriodicWorkPolicy? existingWorkPolicy}) async =>
+      throw PlatformException(code: 'x');
+}
+
+/// Tells of its cancel, as it takes the request iOS holds away.
+class _CancellingScheduler extends RecordingScheduler {
+  _CancellingScheduler(this.onCancel);
+
+  final void Function() onCancel;
+
+  @override
+  Future<void> cancelByUniqueName(String uniqueName) async {
+    await super.cancelByUniqueName(uniqueName);
+    onCancel();
+  }
+}
+
 /// The workmanager plugin's platform side: what the real
 /// [WorkmanagerScheduler] hands it, constraints included.
 class _RecordingWorkmanager extends WorkmanagerPlatform {
@@ -302,6 +325,7 @@ class _SlowDao extends FakeDao {
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt}) async {
     reserves++;
@@ -309,6 +333,7 @@ class _SlowDao extends FakeDao {
     return super.reservePhotoHash(imageHash,
         source: source,
         reclaimDeliberate: reclaimDeliberate,
+        separateMeal: separateMeal,
         assetId: assetId,
         capturedAt: capturedAt);
   }
@@ -3836,6 +3861,21 @@ void main() {
       ]);
     });
 
+    // Settings says when no scan has started for a day. After a week with
+    // the watcher off, its next switch-on must not find last week's time.
+    test('Android, watcher off → the time of the last run is forgotten; on, '
+        'it stays', () async {
+      final settings = await settingsWith(key: 'k', watcher: true);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+          backgroundLastRunPrefsKey, DateTime.utc(2026, 12, 12).toString());
+      await syncBackgroundScan(settings);
+      expect(await lastBackgroundRun(), isNotNull);
+      await settings.setWatcherEnabled(false);
+      await syncBackgroundScan(settings);
+      expect(await lastBackgroundRun(), isNull);
+    });
+
     // The Google Play build has no Watch Camera Roll (core/app_channel.dart):
     // the job a GitHub install registered is cancelled, and none is ever
     // registered, whatever the stored setting says.
@@ -3937,6 +3977,63 @@ void main() {
               (false, BackgroundRefusal.unavailable));
         });
 
+        // The plugin drops the old request before it makes the new one: a
+        // failure in between left iOS with none, and no run came until the
+        // app was opened again.
+        test('a call of workmanager\'s fails: the request is made all the '
+            'same, and the caller still hears of the failure', () async {
+          ios();
+          debugSchedulerOverride = scheduler = _FailingScheduler();
+          final settings = await settingsWith(key: 'k');
+          await expectLater(syncBackgroundScan(settings),
+              throwsA(isA<PlatformException>()));
+          expect(scheduler.calls, ['init', 'cancel:$photoBackfillUniqueName']);
+          expect([for (final c in asked) c.method], ['pending', 'submit']);
+          expect((await lastBackgroundSchedule())?.scheduled, isTrue);
+        });
+
+        // The start of the app makes its request with the app on screen,
+        // whose own check, made as the app comes to the front, can be on
+        // its way. That one counted the request workmanager then replaced:
+        // handed its answer, "scheduled" was recorded with iOS holding
+        // none, and none was made.
+        test('a check on its way counted the request workmanager has '
+            'cancelled, and iOS refused the new one: iOS is asked again, '
+            'and holds a request in the end', () async {
+          ios();
+          var held = 1;
+          final counted = Completer<void>();
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            asked.add(call);
+            if (call.method == 'submit') {
+              held = 1;
+              return null; // taken
+            }
+            final count = held;
+            if (asked.length == 1) await counted.future;
+            return count;
+          });
+          debugSchedulerOverride =
+              scheduler = _CancellingScheduler(() => held = 0);
+          final settings = await settingsWith(key: 'k');
+          final shell = keepBackgroundScanScheduled(settings);
+          await pumpEventQueue();
+          final sync = syncBackgroundScan(settings);
+          await pumpEventQueue();
+          expect(scheduler.calls, [
+            'init',
+            'cancel:$photoBackfillUniqueName',
+            'register:$photoBackfillUniqueName:$photoBackfillTaskName',
+          ]);
+          counted.complete();
+          await Future.wait([shell, sync]);
+          expect([for (final c in asked) c.method],
+              ['pending', 'pending', 'submit']);
+          expect(held, 1);
+          final now = await lastBackgroundSchedule();
+          expect((now?.scheduled, now?.submitted), (true, true));
+        });
+
         test('workmanager\'s submit was taken: iOS holds it, nothing more is '
             'submitted, and "scheduled" is recorded', () async {
           ios(held: 1);
@@ -3994,7 +4091,7 @@ void main() {
         scheduler: (id, title, _, when, _) async => armed.add((id, title, when)),
         canceller: (id) async => cancelled.add(id),
         pendingIds: () async => const [],
-        pendingPayloads: () async => const {},
+        pendingRequests: () async => const [],
       );
     });
 
@@ -4158,7 +4255,7 @@ void main() {
         scheduler: (id, title, _, when, _) async => armed.add(title),
         canceller: (_) async {},
         pendingIds: () async => const [],
-        pendingPayloads: () async => const {},
+        pendingRequests: () async => const [],
       );
       final values = <String, Object>{
         'settings.app_language': 'en',
@@ -4187,6 +4284,20 @@ void main() {
       await rearm();
       expect(armed.first, 'Fri: 0 kcal');
     });
+  });
+
+  // The scan asks about each photo it remembers (LibraryPhotoIntake
+  // .ledgerStatus), through the run's one database handle.
+  test('RunInFlight.ledgerStatus: what the run\'s own ledger says, and '
+      'nothing before the pipeline exists', () async {
+    final run = RunInFlight();
+    expect(await run.ledgerStatus('chat'), isNull);
+    run.pipeline = PhotoPipeline(
+        dao: FakeDao()..ledger['chat'] = IngestionStatus.skipped,
+        analyzer: FakeAnalyzer(),
+        hasher: (_) async => 'chat');
+    expect(await run.ledgerStatus('chat'), IngestionStatus.skipped);
+    expect(await run.ledgerStatus('new'), isNull);
   });
 
   // Review (finding 10): a run cut at Android's 9-minute deadline used to

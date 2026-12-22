@@ -12,7 +12,7 @@ import '../core/restaurant_assist_logic.dart'
     show AssistOutcome, assistDecisionItemsKcal, assistSameNumbers;
 import '../l10n/app_localizations.dart';
 import '../services/assist/meal_assist.dart' show AssistRun, AssistSkip;
-import 'assist_view.dart' show AssistViewKind;
+import 'assist_view.dart' show AssistViewKind, assistContextText;
 import 'format.dart' show formatKcal;
 
 /// The line for a manual lookup [run] that wrote nothing, or null when
@@ -42,7 +42,7 @@ String? manualLookupMessage(
   }
   // Answered, but nothing usable to write (another chain, items that
   // changed meanwhile, a malformed answer).
-  if (run.decision != null) return l.assistContextOnly;
+  if (run.decision case final d?) return assistContextText(l, d.reason);
   return _lookupFailureText(l, run.code);
 }
 

@@ -11,6 +11,7 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
@@ -351,6 +352,75 @@ void main() {
       return (s, analyzer, uploads);
     }
 
+    // The pause lasts two hours, and a top-up edits nothing here: each run
+    // after it tries a photo and is refused again. Twelve cards a day, each
+    // with its sound, for one account to top up.
+    test('tried again every two hours in the background: one card a day, and '
+        'one at once when it comes back after a top-up', () async {
+      var broke = true;
+      final (s, analyzer, uploads) = await setup(broke: () => broke);
+      await s.setWatcherEnabled(true);
+      final prefs = await SharedPreferences.getInstance();
+      final l = localizationsFor(s.appLanguage);
+      final intake = EmittingIntake()..batch = [photo(1)];
+      final dao = FakeDao();
+      final cards = <String>[];
+      Future<String?> run() async {
+        final recorder = BackgroundRunRecorder(prefs, platform: 'android');
+        await recorder.begin();
+        await headlessBackfillWith(
+          settings: s,
+          prefs: prefs,
+          intake: intake,
+          pipeline: () async => PhotoPipeline(
+              dao: dao, analyzer: analyzer, latch: autoScanLatchFor(s)),
+          showMealCard: (t, b, {payload}) async => cards.add(t),
+          recorder: recorder,
+        );
+        return recorder.current?.stopReason;
+      }
+
+      /// As if the two hours had passed. (Each real run loads the settings
+      /// from disk.)
+      Future<void> pauseEnds() async {
+        await prefs.setString(
+            'settings.analysis_blocked_until',
+            DateTime.now()
+                .toUtc()
+                .subtract(const Duration(minutes: 1))
+                .toIso8601String());
+        await s.reloadAnalysisBlock();
+      }
+
+      expect(await run(), BackgroundStop.paused);
+      expect(cards, [l.autoScanPausedTitle]);
+      for (var hour = 2; hour <= 6; hour += 2) {
+        await pauseEnds();
+        expect(await run(), BackgroundStop.paused, reason: 'hour $hour');
+      }
+      expect(uploads[0], 4, reason: 'one try after each pause');
+      expect(cards, hasLength(1), reason: 'was 4: a card for each try');
+
+      // A day later it is said once more.
+      await s.markAnalysisBlockCard(
+          now: DateTime.now().subtract(const Duration(hours: 23)));
+      await pauseEnds();
+      expect(await run(), BackgroundStop.paused);
+      expect(cards, hasLength(2));
+
+      // Topped up: the photo is logged. Empty again: another matter.
+      broke = false;
+      await pauseEnds();
+      expect(await run(), BackgroundStop.done);
+      expect(dao.meals, hasLength(1));
+      expect(cards.last, l.mealCardAutoTitle);
+      broke = true;
+      intake.batch = [photo(2)];
+      expect(await run(), BackgroundStop.paused);
+      expect(cards.last, l.autoScanPausedTitle);
+      expect(cards, hasLength(4));
+    });
+
     test('one upload, one notice, then the scan is parked; photos kept',
         () async {
       final (s, analyzer, uploads) = await setup(broke: () => true);
@@ -414,6 +484,50 @@ void main() {
       expect(s.canAutoAnalyze, isTrue);
     });
 
+    test('Gemini: a prepaid balance at 0 is a pause too, not three uploads '
+        'of every photo at every scan', () async {
+      // Google sends the status word of a short rate limit with it, so the
+      // photos went out again at every scan and the page said "rate limit".
+      SharedPreferences.setMockInitialValues({});
+      final s = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: _MemKeys());
+      await s.setGeminiApiKey('k');
+      var uploads = 0;
+      final notes = <PhotoOutcome>[];
+      final dao = FakeDao();
+      final pipeline = PhotoPipeline(
+          dao: dao,
+          notify: notes.add,
+          latch: autoScanLatchFor(s),
+          analyzer: GeminiAnalyzer(s,
+              normalizer: (b) async => b,
+              sleep: (_) async {},
+              client: MockClient((_) async {
+                uploads++;
+                return http.Response(
+                    '{"error":{"code":429,"message":"Your prepayment credits '
+                    'are depleted. Please go to AI Studio at '
+                    'https://ai.studio/projects to manage your project and '
+                    'billing. ","status":"RESOURCE_EXHAUSTED"}}',
+                    429);
+              })));
+      for (var scan = 0; scan < 2; scan++) {
+        for (var n = 1; n <= 3; n++) {
+          final out = await pipeline.process(_auto(n));
+          expect(out.retryable, isTrue, reason: 'scan $scan photo $n');
+          expect(out.errorKind, AnalysisErrorKind.billing);
+        }
+      }
+      expect(uploads, 1);
+      expect(dao.ledger, isEmpty, reason: 'released, never burned');
+      expect(notes, hasLength(1));
+      expect(outcomeSnackbar(AppLocalizationsZh(), notes.single),
+          contains(AppLocalizationsZh().errBilling));
+      expect(s.analysisBlockedKind, 'billing');
+      expect(s.canAutoAnalyze, isFalse);
+      expect(s.canAnalyze, isTrue, reason: 'deliberate adds still analyze');
+    });
+
     test('a deliberate photo after the top-up lifts it too', () async {
       var broke = true;
       final (s, analyzer, uploads) = await setup(broke: () => broke);
@@ -431,6 +545,125 @@ void main() {
       expect((await pipeline.process(_auto(1))).kind, PhotoOutcomeKind.saved);
       expect(uploads[0], 3);
     });
+  });
+
+  // Google refuses the key's project with the status of a bad key: every
+  // photo was "The provider rejected the API key", the scan stood still for
+  // a day, and a new key, which cannot help, was the only advice.
+  test('a Google project that may not use the API: one upload, one notice, '
+      'a 2-hour pause that says what to do, and a passing check resumes',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final s = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(), keyStore: _MemKeys());
+    await s.setGeminiApiKey('k');
+    var uploads = 0;
+    final notes = <PhotoOutcome>[];
+    final dao = FakeDao();
+    final pipeline = PhotoPipeline(
+        dao: dao,
+        notify: notes.add,
+        latch: autoScanLatchFor(s),
+        analyzer: GeminiAnalyzer(s,
+            normalizer: (b) async => b,
+            sleep: (_) async {},
+            client: MockClient((_) async {
+              uploads++;
+              return http.Response(
+                  '{"error":{"code":403,"message":"The Gemini API free tier '
+                  'is not available for this project. To use the Gemini API, '
+                  'please set up billing to upgrade to the paid tier.",'
+                  '"status":"PERMISSION_DENIED"}}',
+                  403);
+            })));
+    for (var n = 1; n <= 3; n++) {
+      final out = await pipeline.process(_auto(n));
+      expect(out.errorKind, AnalysisErrorKind.accountBlocked);
+      expect(out.retryable, isTrue, reason: 'let go for a later scan');
+    }
+    expect(uploads, 1);
+    expect(dao.ledger, isEmpty, reason: 'released, never burned');
+    expect(notes, hasLength(1));
+    expect(outcomeSnackbar(AppLocalizationsZh(), notes.single),
+        contains(AppLocalizationsZh().errProjectBlocked));
+    expect(s.analysisBlockedKind, 'accountBlocked');
+    expect(s.canAutoAnalyze, isFalse);
+    expect(s.canAnalyze, isTrue, reason: 'deliberate adds still analyze');
+    await s.reloadAnalysisBlock(); // as the other engine reads it
+    expect(s.analysisBlockedKind, 'accountBlocked');
+    final until = s.analysisBlockedUntil!;
+    expect(until.difference(DateTime.now()).inMinutes,
+        inInclusiveRange(115, 120));
+    for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
+      final line = autoScanPausedLine(l,
+          kind: s.analysisBlockedKind,
+          until: until,
+          provider: s.provider.name,
+          serverBackend: s.serverBackend)!;
+      expect(line, contains('Gemini'));
+      expect(line, contains(l.testProvider));
+    }
+    await s.credentialsProven(reachedGeneration: true);
+    expect(s.canAutoAnalyze, isTrue);
+  });
+
+  // OpenRouter gives a photo that a content filter declined the same 403.
+  // One such photo stopped all the others for a day.
+  test('one photo OpenRouter declined: only that photo fails, the next one '
+      'is still sent', () async {
+    SharedPreferences.setMockInitialValues({});
+    final s = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(), keyStore: _MemKeys());
+    await s.setProvider(AiProvider.openrouter);
+    await s.setOpenrouterApiKey('k');
+    var uploads = 0;
+    final notes = <PhotoOutcome>[];
+    final dao = FakeDao();
+    final pipeline = PhotoPipeline(
+        dao: dao,
+        notify: notes.add,
+        latch: autoScanLatchFor(s),
+        analyzer: OpenAiCompatAnalyzer(s,
+            endpoint: Uri.parse('https://openrouter.test/chat/completions'),
+            label: 'OpenRouter',
+            keyOf: (s) => s.openrouterApiKey,
+            modelOf: (s) => s.openrouterModel,
+            normalizer: (b) async => b,
+            sleep: (_) async {},
+            client: MockClient((_) async {
+              if (++uploads == 1) {
+                return http.Response(
+                    '{"error":{"code":403,"message":"The request was '
+                    'declined","metadata":{"error_type":'
+                    '"content_policy_violation"}}}',
+                    403);
+              }
+              return http.Response(
+                  jsonEncode({
+                    'choices': [
+                      {
+                        'message': {
+                          'content': jsonEncode({
+                            'is_food': true,
+                            'total_calories': 420,
+                            'meal_description': 'Fried rice',
+                          })
+                        }
+                      }
+                    ]
+                  }),
+                  200);
+            })));
+    final declined = await pipeline.process(_auto(1));
+    expect(declined.errorKind, AnalysisErrorKind.contentBlocked);
+    expect(declined.retryable, isFalse);
+    expect(dao.ledger.values, contains(IngestionStatus.failed));
+    expect(outcomeSnackbar(AppLocalizationsEn(), notes.single),
+        contains(AppLocalizationsEn().errContentBlocked));
+    expect(s.analysisBlockedKind, isNull);
+    expect(s.canAutoAnalyze, isTrue);
+    expect((await pipeline.process(_auto(2))).kind, PhotoOutcomeKind.saved);
+    expect(uploads, 2);
   });
 
   // r171 C22, the settings side: the own server refuses a dietary profile
@@ -502,6 +735,8 @@ void main() {
         ('profileTooLong', false),
         ('rejectedKey', true),
         ('billing', true),
+        // The own server's key check says whether its AI can run.
+        ('serverNotReady', true),
       ]) {
         await s.blockAutomaticAnalysis(kind, revision: s.credentialRevision);
         await s.credentialsProven(reachedGeneration: false);

@@ -1,16 +1,19 @@
 // Nothing new leaves the phone (usual-foods spec §7, T34). The usual-foods
 // mark (`user`), the re-log stamp (`logged_again`), a saved answer's
-// `fetched_on` and, since the Edit meal note, the notes kept on a meal
-// (`user_notes`) live inside a meal's own analysis, and every outbound
-// composer whitelists what it reads. So with or without them, every
-// outbound text is byte for byte the same: the photo prompt's and the own
-// server's recent meals, the chat meals list, the restaurant lookup
-// request, the leftover flow's compact original (also when the marks
-// sit inside `leftover.original`), and an Edit meal note's request (the
-// editor hands that meal's notes over itself, as earlier notes).
+// `fetched_on`, the notes kept on a meal (`user_notes`), the Quick check
+// choices (`check`) and the grams of added oil and sugar they are worked
+// out from (`added_fat_g`, `added_sugar_g`) live inside a meal's own
+// analysis, and every outbound composer whitelists what it reads. So with
+// or without them, every outbound text is byte for byte the same: the
+// photo prompt's and the own server's recent meals, the chat meals list,
+// the restaurant lookup request, the leftover flow's compact original
+// (also when the marks sit inside `leftover.original`), and an Edit meal
+// note's request (the editor hands that meal's notes over itself, as
+// earlier notes).
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:calorie_tracker/core/coerce.dart';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/meal_correction.dart'
@@ -74,6 +77,8 @@ Map<String, dynamic> _marked(Map<String, dynamic> a) {
     for (final it in a['food_items'] as List)
       {
         ...it as Map<String, dynamic>,
+        kAddedFatKey: 11.7,
+        kAddedSugarKey: 13.9,
         'user': {
           'set': true,
           'at': '2026-11-06T13:40:12.345Z',
@@ -92,6 +97,25 @@ Map<String, dynamic> _marked(Map<String, dynamic> a) {
     kUserNotesKey: [
       {'text': 'no syrup in the latte', 'at': '2026-11-24T12:00:00.000Z'},
     ],
+    kMealCheckKey: {
+      'v': 1,
+      'oil': 0.5,
+      'at': '2026-12-21T18:00:00.000Z',
+      'base': {
+        'rows': [
+          {'estimated_calories': 403, 'fat_g': 19.9, kAddedFatKey: 23.4},
+          null,
+        ],
+        'totals': {'total_calories': 593, 'total_fat_g': 23.9},
+      },
+      'applied': {
+        'rows': [
+          [350, 12, 50, 14],
+          [190, 8, 20, 4],
+        ],
+        'totals': {'total_calories': 540, 'total_fat_g': 18},
+      },
+    },
   };
 }
 
@@ -121,6 +145,9 @@ void main() {
     expect(jsonEncode(marked), contains('logged_again'));
     expect(jsonEncode(marked), contains('fetched_on'));
     expect(jsonEncode(marked), contains(kUserNotesKey));
+    expect(jsonEncode(marked), contains('"check"'));
+    expect(jsonEncode(marked), contains(kAddedFatKey));
+    expect(jsonEncode(marked), contains(kAddedSugarKey));
     expect(jsonEncode(marked), isNot(jsonEncode(plain)));
   });
 

@@ -1,7 +1,6 @@
-# Environments
-.env
-.env.*
-!.env.example
+# Environments: .env, server.env and their backups, but not the templates
+*.env*
+!*.env.example
 venv/
 env/
 __pycache__/
@@ -21,9 +20,13 @@ reports/
 *.log
 
 # Local mobile/client config
-.calorie_tracker_upload.json
-android/.calorie_tracker_upload.json
+*calorie_tracker_upload.json*
 dietary_profile.txt
+
+# Garmin session tokens
+*oauth[12]_token.json*
+*garmin_tokens*
+*garminconnect*
 
 # Generated Shortcuts exports can embed API keys.
 ios/*.shortcut

@@ -63,6 +63,8 @@ import 'package:calorie_tracker/services/assist/clients/lookup_contract_adapter.
 import 'package:calorie_tracker/services/assist/meal_assist.dart';
 import 'package:calorie_tracker/services/local_store.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
+import 'package:calorie_tracker/services/photo/background_time.dart'
+    show appEngineInForeground;
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/services/usual/usual_choices.dart'
     show usualChoicesPrefsKey;
@@ -80,6 +82,7 @@ import 'package:calorie_tracker/ui/services.dart';
 import 'package:crypto/crypto.dart' show md5;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -174,7 +177,7 @@ const LookupSupport claudePlanSupport = LookupSupport(
 LookupOutcome planAnswer(Map<String, dynamic> json) => LookupOutcome(
       kind: LookupOutcomeKind.done,
       provider: LookupRecipient.claudePlan,
-      result: LookupResult.parse(json, itemCount: 12),
+      result: LookupResult.parse(json),
       citedUrls: const [assistMcdUrl],
       evidence: const [
         LookupEvidence(
@@ -418,7 +421,7 @@ class Phone {
       settingsChanges: p.settings,
       mealsChanged: mealsChangedSignal,
       onMealsChanged: signalMealsChanged,
-      inForeground: () => true,
+      inForeground: appEngineInForeground,
       country: () => 'US',
       // US Central: the meal country's time-zone check passes wherever
       // the tests run (TZ=UTC, Asia/Shanghai).
@@ -736,6 +739,18 @@ AppLocalizations copyFor(Locale locale) => lookupAppLocalizations(locale);
 /// A stored clock ('07:40 AM') as the screens show it in [l]'s language.
 String shownClock(AppLocalizations l, String stored) =>
     displayClock(stored, localeName: l.localeName);
+
+/// A stored day as Edit meal's cards print it at [now] ('Oct 19', '10月19日'),
+/// with its year when [now] is in another one. [now] is the story's clock,
+/// which Today hands to the editor it opens, never the device's: its year
+/// goes on and the story's does not.
+String shownDate(AppLocalizations l, String date, DateTime now) {
+  final d = DateTime.parse(date);
+  final old = d.year != now.year;
+  return l.localeName == 'zh'
+      ? '${old ? '${d.year}年' : ''}${d.month}月${d.day}日'
+      : DateFormat(old ? 'MMM d, y' : 'MMM d', 'en_US').format(d);
+}
 
 /// A day as the screens label it in [l]'s language, read at [now].
 String shownDay(AppLocalizations l, String date, DateTime now) =>

@@ -33,9 +33,15 @@ typedef NotificationScheduler = Future<void> Function(
     int id, String title, String body, DateTime when, String payload);
 
 /// A daily card the OS still holds ([ReportNotifier.pendingDailyCards]):
-/// its id in the daily set, its slot, and the day it describes (null for
-/// a card armed before payloads named it).
-typedef PendingDailyCard = ({int id, DateTime slot, DateTime? day});
+/// its id in the daily set, its slot, the day it describes (null for a
+/// card armed before payloads named it), and its two lines of text.
+typedef PendingDailyCard = ({
+  int id,
+  DateTime slot,
+  DateTime? day,
+  String? title,
+  String? body
+});
 
 class ReportNotifier {
   ReportNotifier({
@@ -51,7 +57,7 @@ class ReportNotifier {
     ({String name, String description}) Function()? mealChannelStrings,
     ({String title, String body}) Function()? mealGroupStrings,
     int? mealCardIdSeed,
-    Future<Map<int, String?>> Function()? pendingPayloads,
+    Future<List<PendingNotificationRequest>> Function()? pendingRequests,
     bool mealCards = true,
     void Function(String? payload)? onTap,
   })  : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
@@ -79,7 +85,7 @@ class ReportNotifier {
         // ignore: prefer_initializing_formals
         _mealGroupStrings = mealGroupStrings,
         // ignore: prefer_initializing_formals
-        _pendingPayloads = pendingPayloads {
+        _pendingRequestsSeam = pendingRequests {
     // Each background run constructs a FRESH notifier; a fixed 100-base
     // would make every run overwrite the previous run's unread meal cards.
     // Headless callers pass a time-derived seed so ids keep advancing.
@@ -206,9 +212,9 @@ class ReportNotifier {
   /// Test seam for [scheduledDailyAt]: the ids the OS still holds pending.
   final Future<List<int>> Function()? _pendingIds;
 
-  /// Test seam for [pendingDailyCards]: what the OS still holds pending,
-  /// id → payload.
-  final Future<Map<int, String?>> Function()? _pendingPayloads;
+  /// Test seam for [pendingDailyCards]: what the OS still holds pending.
+  final Future<List<PendingNotificationRequest>> Function()?
+      _pendingRequestsSeam;
 
   /// Android channel names/descriptions in the app language — the
   /// summary's and the meal cards' — read at post time so a language
@@ -266,10 +272,11 @@ class ReportNotifier {
   final bool _mealCards;
 
   /// A card of this app tapped while the app runs: its payload (a Logged
-  /// meals card names its meal, ui/meal_reveal.dart). Null: a tap only
-  /// opens the app (the background engines, tests). A cold start from a
-  /// tap is read by [launchPayload] instead. On iPhone both reach the
-  /// plugin only through the app delegate (AppDelegate.swift).
+  /// meals card names its meal, the daily summary's the day it describes:
+  /// ui/meal_reveal.dart). Null: a tap only opens the app (the background
+  /// engines, tests). A cold start from a tap is read by [launchPayload]
+  /// instead. On iPhone both reach the plugin only through the app delegate
+  /// (AppDelegate.swift).
   final void Function(String? payload)? _onTap;
 
   /// Set when Android would not create the meal-card channel (or could not
@@ -291,7 +298,13 @@ class ReportNotifier {
   /// channel; else the daily summary's. [group]: a meal card that names
   /// its meal, posted in [mealGroupKey] when it goes on the meal channel;
   /// everything else as before (iOS ignores the group key).
-  NotificationDetails _details({bool meal = false, bool group = false}) {
+  ///
+  /// [body]: the card's text, given to Android a second time as the text
+  /// of the opened card. Android's plain card holds two lines when opened
+  /// and cuts the rest: a summary's numbers, and what a notice tells the
+  /// user to do. The big-text style holds the whole text.
+  NotificationDetails _details(String body,
+      {bool meal = false, bool group = false}) {
     final onMeals = meal && !_mealsOnSummaryChannel;
     final channel = onMeals ? _mealChannel() : _channel();
     return NotificationDetails(
@@ -301,6 +314,7 @@ class ReportNotifier {
         channelDescription: channel.description,
         icon: androidSmallIcon,
         color: cardColor,
+        styleInformation: BigTextStyleInformation(body),
         timeoutAfter: onMeals ? null : dailyCardLifetime.inMilliseconds,
         importance: _importance,
         priority: Priority.defaultPriority,
@@ -696,7 +710,7 @@ class ReportNotifier {
   Future<DateTime?> scheduledDailyAt() async {
     if (_dailyTimer != null) return _nextDailyFire;
     final next = _nextDailyFire;
-    final Map<int, String?>? pending;
+    final List<PendingNotificationRequest>? pending;
     try {
       pending = await _pendingRequests();
     } catch (_) {
@@ -707,42 +721,52 @@ class ReportNotifier {
     if (cards.isNotEmpty) return cards.first.slot;
     // A pending card with no slot payload (the ids-only test seam): the
     // slot this process armed, while the OS lists its id.
-    return pending.containsKey(dailyReportNotificationId) ? next : null;
+    return pending.any((p) => p.id == dailyReportNotificationId) ? next : null;
   }
 
-  /// What the OS holds pending, id → payload. Null with only the scheduler
-  /// seam (tests: no OS). Throws when the OS would not say.
-  Future<Map<int, String?>?> _pendingRequests() async {
-    final payloads = _pendingPayloads;
-    if (payloads != null) return payloads();
+  /// What the OS holds pending. Null with only the scheduler seam (tests:
+  /// no OS). Throws when the OS would not say.
+  Future<List<PendingNotificationRequest>?> _pendingRequests() async {
+    final requests = _pendingRequestsSeam;
+    if (requests != null) return requests();
     final ids = _pendingIds;
-    if (ids != null) return {for (final id in await ids()) id: null};
+    if (ids != null) {
+      return [
+        for (final id in await ids())
+          PendingNotificationRequest(id, null, null, null),
+      ];
+    }
     if (_scheduler != null) return null;
-    return {
-      for (final p in await _plugin.pendingNotificationRequests())
-        p.id: p.payload,
-    };
+    return _plugin.pendingNotificationRequests();
   }
 
   /// The daily cards in [pending], earliest slot first.
-  static List<PendingDailyCard> _dailyCards(Map<int, String?> pending) {
+  static List<PendingDailyCard> _dailyCards(
+      List<PendingNotificationRequest> pending) {
     final ids = dailySetIds;
     return <PendingDailyCard>[
-      for (final e in pending.entries)
-        if (ids.contains(e.key))
-          if (_parsePayload(e.value) case final parsed?)
-            (id: e.key, slot: parsed.slot, day: parsed.day),
+      for (final p in pending)
+        if (ids.contains(p.id))
+          if (_parsePayload(p.payload) case final parsed?)
+            (
+              id: p.id,
+              slot: parsed.slot,
+              day: parsed.day,
+              title: p.title,
+              body: p.body
+            ),
     ]..sort((a, b) => a.slot.compareTo(b.slot));
   }
 
   /// The payload of the card [scheduleDailyAt] hands the OS: its slot, as
   /// a UTC instant. The OS keeps it with the pending card, so any engine
   /// can later ask which slot the card it holds is for
-  /// ([pendingDailyCards]). Nothing reads it on a tap.
+  /// ([pendingDailyCards]).
   ///
   /// [day]: the calendar day the card describes, kept too — on the night
   /// DST starts a slot can normalise past the night rule's hour, so the
-  /// day cannot always be worked out from the slot again.
+  /// day cannot always be worked out from the slot again. A tap on the
+  /// card opens it ([dayFromPayload]).
   static String dailySlotPayload(DateTime when, {DateTime? day}) {
     final slot = 'daily:${when.toUtc().toIso8601String()}';
     if (day == null) return slot;
@@ -769,6 +793,11 @@ class ReportNotifier {
   /// else (a card armed before payloads, say).
   static DateTime? slotFromPayload(String? payload) =>
       _parsePayload(payload)?.slot;
+
+  /// The day in a [dailySlotPayload], the one the card describes; null
+  /// when it names none, and for anything else.
+  static DateTime? dayFromPayload(String? payload) =>
+      _parsePayload(payload)?.day;
 
   /// The daily cards the OS still holds, earliest slot first; empty when
   /// none, or the OS would not say. On Android a pending card whose slot
@@ -812,15 +841,27 @@ class ReportNotifier {
   /// manifest (flutter_local_notifications' README).
   ///
   /// [id]: one of [dailySetIds] — [dailyReportNotificationId] for the next
-  /// slot. [day]: the day the card describes, kept in its payload.
+  /// slot. [day]: the day the card describes, kept in its payload. [held]:
+  /// what the OS holds on [id] ([pendingDailyCards]), from a caller that
+  /// can do without the call: when it is this very card (slot, day, title
+  /// and body), the OS keeps it as it is.
   Future<void> scheduleDailyAt({
     required DateTime when,
     required String title,
     required String body,
     int id = dailyReportNotificationId,
     DateTime? day,
+    PendingDailyCard? held,
   }) async {
     final payload = dailySlotPayload(when, day: day);
+    if (held != null &&
+        held.id == id &&
+        held.title == title &&
+        held.body == body &&
+        dailySlotPayload(held.slot, day: held.day) == payload) {
+      if (id == dailyReportNotificationId) _nextDailyFire = when;
+      return;
+    }
     final scheduler = _scheduler;
     if (scheduler != null) {
       await scheduler(id, title, body, when, payload);
@@ -837,7 +878,7 @@ class ReportNotifier {
       // platform timezone lookup are needed. (A location would only matter
       // for a repeating wall-clock trigger, which this is not.)
       scheduledDate: tz.TZDateTime.from(when, tz.UTC),
-      notificationDetails: _details(),
+      notificationDetails: _details(body),
       payload: payload,
       // Ignored on iOS. Inexact: the app holds no SCHEDULE_EXACT_ALARM or
       // USE_EXACT_ALARM permission, and an exact mode would throw for it.
@@ -867,10 +908,12 @@ class ReportNotifier {
   /// The daily coach summary. Shares the daily-report id so a re-post
   /// REPLACES rather than stacks — one summary per day, by construction
   /// (user request 2026-08-06). [id]: [iosDailyPostId] on iOS, where a
-  /// post on the daily id would replace the card armed on it.
+  /// post on the daily id would replace the card armed on it. [payload]:
+  /// the [dailySlotPayload] of the card it stands for, so that a tap opens
+  /// the same day; without one a tap only opens the app.
   Future<void> showDailySummary(String title, String body,
-          {int id = dailyReportNotificationId}) =>
-      _present(id, title, body);
+          {int id = dailyReportNotificationId, String? payload}) =>
+      _present(id, title, body, payload: payload);
 
   /// Posts the card; true when it went in the meal group ([group] and on
   /// the meal channel).
@@ -882,7 +925,7 @@ class ReportNotifier {
       return false;
     }
     await _syncChannel();
-    final details = _details(meal: meal, group: group);
+    final details = _details(body, meal: meal, group: group);
     await _plugin.show(
         id: id,
         title: title,

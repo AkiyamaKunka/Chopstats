@@ -6,10 +6,10 @@
 // sequences of: a photo saved (stripped as the pipeline strips it, or raw
 // as an import leaves it; with or without the meals signal), a meal typed
 // in the editor, an editor edit, Use, Use of an offer shown earlier, Undo
-// of a Use, Keep AI estimate, Log again, Undo of a log, Hide, Show again,
-// a deleted meal, and the clock moving by minutes, hours or days (the
-// starts sit just before midnight, a year end and both US daylight-saving
-// changes).
+// of a Use, Keep AI estimate, Log again (now, on an earlier day or on
+// tomorrow), Undo of a log, Hide, Show again, a deleted meal, and the
+// clock moving by minutes, hours or days (the starts sit just before
+// midnight, a year end and both US daylight-saving changes).
 //
 // After every step: every stored meal decodes; the offers the service
 // gives are exactly the spec's (the oracle of usual_history.dart, over
@@ -22,7 +22,8 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:calorie_tracker/core/coerce.dart' show isoDate;
+import 'package:calorie_tracker/core/coerce.dart'
+    show addCalendarDays, isFoodTruthy, isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart'
     show dropAssistClaims;
@@ -37,6 +38,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../support/meal_writes.dart';
 import 'fuzz_support.dart';
 import 'usual_history.dart';
 
@@ -277,6 +279,7 @@ class Seen {
   int staleRaw = 0;
   int declined = 0;
   int logged = 0;
+  int loggedOnDay = 0;
   int logsUndone = 0;
   int logUndoRefused = 0;
   int hidden = 0;
@@ -287,6 +290,7 @@ class Seen {
   int midnights = 0;
   int rows = 0;
   int askedAgain = 0;
+  int askedOnDay = 0;
   int raced = 0;
   int listsChecked = 0;
 }
@@ -823,12 +827,43 @@ class World {
     screen = [...list.around, ...list.more];
   }
 
+  /// The day a re-log is for: none or today, which is now; one of the 40
+  /// before; the day of a stored meal; or tomorrow.
+  Future<String?> _dayOf(Op op) async => switch (op.a ~/ 7 % 6) {
+    0 => today,
+    1 => isoDate(addCalendarDays(clock, -1 - op.a % 40)),
+    2 => switch (await stored()) {
+      [] => null,
+      final rows => rows[op.a % rows.length]['date'] as String,
+    },
+    3 => isoDate(addCalendarDays(clock, 1)),
+    _ => null,
+  };
+
   Future<void> logAgain(Op op) async {
     if (op.flag) await relist();
     if (screen.isEmpty) return;
     final m = screen[op.a % screen.length];
-    final recent = await usual.loggedRecently(m);
-    if (recent != null) {
+    final on = await _dayOf(op);
+    final other = on == today ? null : on;
+    final recent = await usual.loggedRecently(m, day: on);
+    if (other != null) {
+      // Any meal of that day that shares a food, and of no other day.
+      final that = (await stored())
+          .map(mealFromRow)
+          .where(
+            (x) =>
+                x.date == other &&
+                isFoodTruthy(x.analysis['is_food']) &&
+                usualLooselyShares(m.template.analysis, x.analysis),
+          );
+      expect(recent != null, that.isNotEmpty, reason: 'logged on $other');
+      if (recent != null) {
+        expect(that.map((x) => x.id), contains(recent.id));
+        seen.askedAgain++;
+        seen.askedOnDay++;
+      }
+    } else if (recent != null) {
       expect(usualLooselyShares(m.template.analysis, recent.analysis), isTrue);
       final c = parseClock(recent.time)!;
       final day = DateTime.parse(recent.date);
@@ -842,7 +877,7 @@ class World {
     }
     final before = {for (final r in await stored()) r['id'] as int};
     final signalBefore = signal.value;
-    final r = await usual.logAgain(m);
+    final r = await usual.logAgain(m, day: on);
     expect(r, isNotNull);
     final after = await stored();
     // One more meal, and exactly that one.
@@ -852,8 +887,16 @@ class World {
     current = true;
     final row = after.singleWhere((x) => x['id'] == r.mealId);
     expect(row['source'], MealSource.appRepeat);
-    expect(row['date'], today);
-    expect(row['time'], formatClock(clock));
+    expect(row['date'], other ?? today);
+    // On another day at the clock it was last eaten, if that can be read.
+    final last = other == null ? null : parseClock(m.lastTime);
+    expect(
+      row['time'],
+      formatClock(
+        last == null ? clock : DateTime(2026, 1, 15, last.hour, last.minute),
+      ),
+    );
+    expect(row['timestamp'], clock.toIso8601String());
     expect(row['corrected'], 0);
     expect(row['image_hash'], '');
     expect(row['file_id'], '');
@@ -889,11 +932,13 @@ class World {
     if (op.flag) {
       expect(r.kcal, m.numbers.kcal, reason: 'the row showed another number');
     }
-    // It is now a meal logged within the last 3 hours that shares a food.
-    expect(await usual.loggedRecently(m), isNotNull);
+    // It is now a meal of that day, or of the last 3 hours, that shares a
+    // food.
+    expect(await usual.loggedRecently(m, day: on), isNotNull);
     logs.add(r);
     seen.logged++;
-    trace.add('log again "${m.title}" → meal ${r.mealId}');
+    if (other != null) seen.loggedOnDay++;
+    trace.add('log again "${m.title}", ${on ?? 'now'} → meal ${r.mealId}');
   }
 
   Future<void> undoLog(Op op) async {
@@ -1231,6 +1276,7 @@ void main() {
       expect(seen.raced, greaterThan(20), reason: 'writes that lost a race');
       expect(seen.declined, greaterThan(20), reason: 'declines');
       expect(seen.logged, greaterThan(100), reason: 're-logs');
+      expect(seen.loggedOnDay, greaterThan(55), reason: 'on another day');
       expect(seen.logsUndone, greaterThan(50), reason: 'undone re-logs');
       expect(seen.logUndoRefused, greaterThan(15), reason: 'refused log Undos');
       expect(seen.hidden, greaterThan(25), reason: 'hides');
@@ -1241,6 +1287,7 @@ void main() {
       expect(seen.midnights, greaterThan(50), reason: 'midnights crossed');
       expect(seen.rows, greaterThan(2500), reason: 'listed rows');
       expect(seen.askedAgain, greaterThan(80), reason: 'meals logged recently');
+      expect(seen.askedOnDay, greaterThan(10), reason: 'or on that day');
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );

@@ -3,10 +3,13 @@
 ///
 /// The check is md5-based like all photo identity (spec §6.2): each library
 /// photo's ORIGINAL bytes are hashed and looked up in the ingestion ledger.
-/// That means the audit reads bytes (unavoidable — identity IS the bytes)
-/// but never calls a model: it only CLASSIFIES. Acting on the result
-/// (logging missing photos, retrying failed ones) goes through the normal
-/// pipeline, one photo at a time.
+/// That means the audit reads bytes (unavoidable — identity IS the bytes),
+/// once: a photo whose md5 is remembered from an earlier read, a scan's or
+/// an audit's, and whose verdict the ledger holds, is not read again
+/// ([CoverageAuditor.photoHashes]), but for the few that a photo shared
+/// since may be a copy of (same_photo.dart). It never calls a model: it only
+/// CLASSIFIES. Acting on the result (logging missing photos, retrying
+/// failed ones) goes through the normal pipeline, one photo at a time.
 library;
 
 // ignore_for_file: prefer_initializing_formals
@@ -15,9 +18,12 @@ import 'dart:typed_data';
 
 import '../../core/coerce.dart' show isoDate, normalizeImageHash;
 import '../../core/contracts.dart';
+import '../analyzer/platform_decode.dart' show makeMealThumbAny;
 import 'filename_dates.dart';
 import 'glasses.dart' show captureMetaFor;
+import 'photo_hash_memory.dart';
 import 'photo_library.dart';
+import 'same_photo.dart';
 import 'watcher.dart'
     show
         backfillQueryLimit,
@@ -143,18 +149,33 @@ class CoverageAuditor {
     required MealsDao dao,
     required PhotoHasher hasher,
     DateTime Function()? clock,
+    this.photoHashes,
     this.includeGlasses,
     this.metaAlbumIds,
     this.nearCopyOriginalOf,
+    Future<Uint8List?> Function(Uint8List original)? thumbnailer,
   })  : _library = library,
         _dao = dao,
         _hasher = hasher,
+        _samePhoto = SamePhotoMeals(dao, thumbnailer ?? makeMealThumbAny),
         _clock = clock ?? DateTime.now;
 
   final PhotoLibrary _library;
   final MealsDao _dao;
   final PhotoHasher _hasher;
+  final SamePhotoMeals _samePhoto;
   final DateTime Function() _clock;
+
+  /// The md5 of the photos read before (photo_hash_memory.dart), shared
+  /// with the scans. A photo known there counts by its ledger row without
+  /// being read, while that row holds a verdict; with no row, or one an
+  /// analysis still holds, it is read like a photo that is not known. So a
+  /// photo that cannot be read now, its original in iCloud and the phone
+  /// offline, still counts by the verdict it has. One that failed or was
+  /// no food is read all the same when a meal of a shared photo is dated
+  /// around it: the two can be one photo. Null (tests): every photo is
+  /// read.
+  final PhotoHashMemory? photoHashes;
 
   /// The 'Meta glasses photos' switch (AppSettings.watchGlasses), read
   /// live as PhotoPipeline.includeGlasses reads it. Off, a Meta glasses
@@ -196,6 +217,18 @@ class CoverageAuditor {
     }
   }
 
+  /// The md5 and the ledger row of [asset] when both are known without a
+  /// read ([photoHashes]) and the row holds a verdict; else null.
+  Future<(String, ({IngestionStatus status, int? mealId}))?> _settled(
+      LibraryAsset asset) async {
+    final hash = await photoHashes?.hashOf(asset);
+    if (hash == null) return null;
+    final row = await _dao.photoStatus(hash);
+    return row == null || row.status == IngestionStatus.processing
+        ? null
+        : (hash, row);
+  }
+
   /// Sequential sweep: one photo's bytes resident at a time (the same
   /// backpressure lesson as the intake path — a parallel map would hold the
   /// whole window's originals in memory).
@@ -203,6 +236,16 @@ class CoverageAuditor {
     required int lookbackDays,
     void Function(int done, int total)? onProgress,
   }) async {
+    photoHashes?.reload(); // the background run may have read photos since
+    try {
+      return await _audit(lookbackDays, onProgress);
+    } finally {
+      await photoHashes?.save();
+    }
+  }
+
+  Future<CoverageReport> _audit(int lookbackDays,
+      void Function(int done, int total)? onProgress) async {
     final days = clampLookbackDays(lookbackDays);
     final cutoff = lookbackCutoff(_clock(), days);
     final assets =
@@ -244,21 +287,31 @@ class CoverageAuditor {
     // to a meal dated just outside it.
     final leftoverHashes = await _leftoverPhotoHashes(
         DateTime(cutoff.year, cutoff.month, cutoff.day - 1), _clock());
-    // Each capture day's meals, read once per audit (_mealOfAsset).
+    // Each capture day's meals, read once per audit (_mealOfAsset), and
+    // whether one of them may be a library photo's in another file.
     final mealsAround = <String, Future<List<Meal>>>{};
+    final sharedAround = <String, Future<bool>>{};
 
     for (final asset in assets) {
       onProgress?.call(done++, assets.length);
-      final bytes = await _originalOrNull(asset);
-      if (bytes == null || bytes.isEmpty) {
-        unreadable++;
-        continue;
-      }
-      // Size gate BEFORE hashing: intake refuses these by design (§8), so
-      // spending an md5 over 25+ MB just to learn that is pure waste.
-      if (bytes.length > maxPhotoBytes) {
-        tooLarge++;
-        continue;
+      var (hash, row) = await _settled(asset) ?? (null, null);
+      Uint8List? bytes; // of a photo that is read
+      if (hash == null) {
+        final readFrom = _clock();
+        bytes = await _originalOrNull(asset);
+        if (bytes == null || bytes.isEmpty) {
+          unreadable++;
+          continue;
+        }
+        // Size gate BEFORE hashing: intake refuses these by design (§8), so
+        // spending an md5 over 25+ MB just to learn that is pure waste.
+        if (bytes.length > maxPhotoBytes) {
+          tooLarge++;
+          continue;
+        }
+        hash = await _hasher(bytes);
+        photoHashes?.remember(asset, hash, readFrom: readFrom);
+        row = await _dao.photoStatus(hash);
       }
       String name;
       try {
@@ -271,8 +324,6 @@ class CoverageAuditor {
         fileName: name,
         createDate: asset.createDateTime,
       );
-      final hash = await _hasher(bytes);
-      var row = await _dao.photoStatus(hash);
       // The md5 the leftovers check reads: the photo's own, or for a
       // near-copy its original's.
       var key = normalizeImageHash(hash);
@@ -291,8 +342,13 @@ class CoverageAuditor {
         // (reservePhotoHash's asset rule), but with the watcher off nothing
         // has, and "Log all" sends deliberate photos, which skip the rule,
         // so it logged the meal a second time. The audit applies the rule.
+        final capturedAt = _capturedAt(item);
         final mealId =
-            await _mealOfAsset(asset.id, _capturedAt(item), mealsAround);
+            await _mealOfAsset(asset.id, capturedAt, mealsAround) ??
+                (bytes == null
+                    ? null
+                    : await _mealOfSamePhoto(
+                        asset.id, name, bytes, capturedAt));
         if (mealId != null) {
           logged.add(CoverageItem(
             assetId: asset.id,
@@ -300,12 +356,32 @@ class CoverageAuditor {
             createDate: asset.createDateTime,
             mealId: mealId,
           ));
-        } else if (await glassesSwitchedOff(bytes, name, asset)) {
+        } else if (bytes != null &&
+            await glassesSwitchedOff(bytes, name, asset)) {
           glassesOff.add(item);
         } else {
           missing.add(item);
         }
         continue;
+      }
+      // No meal came of this file, yet a copy of the photo that was shared
+      // since can be one. Listed as failed or not food, its Retry or
+      // Analyze again logged the meal a second time.
+      if (row.status == IngestionStatus.failed ||
+          (row.status == IngestionStatus.skipped &&
+              !leftoverHashes.contains(key))) {
+        final capturedAt = _capturedAt(item);
+        if (capturedAt != null &&
+            await sharedAround.putIfAbsent(isoDate(capturedAt),
+                () => anyMealOfASharedPhoto(_dao, capturedAt))) {
+          bytes ??= await _originalOrNull(asset);
+          final mealId = bytes == null
+              ? null
+              : await _mealOfSamePhoto(asset.id, name, bytes, capturedAt);
+          if (mealId != null) {
+            row = (status: IngestionStatus.saved, mealId: mealId);
+          }
+        }
       }
       switch (row.status) {
         case IngestionStatus.saved:
@@ -413,6 +489,19 @@ class CoverageAuditor {
     }
     return id;
   }
+
+  /// The meal the photo already is in another file: a JPEG copy of it that
+  /// was shared, say (same_photo.dart). The scan settles such a photo as
+  /// that meal's; listed as never scanned while Watch Camera Roll is off,
+  /// Log all logged the meal twice.
+  Future<int?> _mealOfSamePhoto(String assetId, String name, Uint8List bytes,
+          DateTime? capturedAt) async =>
+      capturedAt == null
+          ? null
+          : _samePhoto.mealOf(
+              IntakePhoto(bytes, assetId, name,
+                  capture: captureMetaFor(bytes, name)),
+              capturedAt);
 
   /// When [item] was taken, as intake dates it (spec §6.3).
   DateTime? _capturedAt(CoverageItem item) => deriveCapturedAt(

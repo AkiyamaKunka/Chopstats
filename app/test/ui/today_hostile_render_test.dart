@@ -10,6 +10,8 @@ import 'package:intl/intl.dart';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
+import 'package:calorie_tracker/ui/widgets/calorie_ring.dart'
+    show ArithmeticRow;
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 
 import 'fakes.dart';
@@ -101,7 +103,7 @@ void main() {
     expect(find.textContaining('~NaN kcal'), findsOneWidget);
   });
 
-  testWidgets('typical-day line appears with >= 2 prior days of data',
+  testWidgets('the typical day shows with >= 2 prior days of data',
       (tester) async {
     final dao = FakeDao();
     final now = DateTime.now();
@@ -139,13 +141,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    final line =
-        tester.widget<Text>(find.byKey(const Key('typicalDayLine'))).data!;
     // median(2000, 1000) = 1500; headroom = 1500 − 400 = 1100.
-    expect(line, contains('Typical day: ~1,500 kcal'));
-    expect(line, isNot(contains('headroom')),
+    final row = tester.widget<ArithmeticRow>(find.byType(ArithmeticRow).first);
+    expect((row.label, row.value), ('Typical', '~1,500'));
+    expect(find.textContaining('headroom'), findsNothing,
         reason: 'the remaining framing is gone (owner decision '
-            '2026-08-06) — the caption is context only');
+            '2026-08-06) — the row is context only');
+    expect(find.textContaining('1,100'), findsNothing);
   });
 
   testWidgets('empty today shows the spec empty copy', (tester) async {

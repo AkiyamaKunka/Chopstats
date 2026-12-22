@@ -1,10 +1,13 @@
-"""The photo prompt's MEAL CONTEXT fields (restaurant assist, stage R1).
+"""The photo prompt's MEAL CONTEXT fields (restaurant assist, stage R1)
+and its HIDDEN OIL AND SUGAR fields (Quick check).
 
 The photo analysis gains four meal-level keys (estimate_confidence,
-restaurant_context, portion_state, order_merchant) and three item-level
-keys (brand, qty, unit). They are additive: nothing on the server reads
-them, the app coerces them on read (app/lib/core/coerce.dart), and a
-missing value means "unknown", which never triggers anything.
+restaurant_context, portion_state, order_merchant) and five item-level
+keys (brand, qty, unit; added_fat_g, added_sugar_g). They are additive:
+nothing on the server reads them, the app coerces them on read
+(app/lib/core/coerce.dart; the two amounts in
+app/lib/core/meal_check_logic.dart), and a missing value means "unknown",
+which never triggers anything.
 
 What these tests pin:
   * both platform bindings ask for every key, with the confidence rubric
@@ -15,8 +18,9 @@ What these tests pin:
   * the leftover, text-intent and meal-correction prompts do not ask for
     them;
   * the server's recent-meal and leftover whitelists never forward them
-    (nor the app-side assist/capture blocks, nor the notes the app keeps
-    on a meal corrected in Edit meal, `user_notes`) into a CLI prompt.
+    (nor the app-side assist/capture/check blocks, nor the notes the app
+    keeps on a meal corrected in Edit meal, `user_notes`) into a CLI
+    prompt.
 """
 import json
 from pathlib import Path
@@ -30,13 +34,15 @@ DART = ROOT / "app" / "lib" / "core" / "shared_generated.dart"
 MEAL_KEYS = ("estimate_confidence", "restaurant_context", "portion_state",
              "order_merchant")
 ITEM_KEYS = ("brand", "qty", "unit")
+# Grams of oil and sugar added to an item, inside its own numbers.
+ADDED_KEYS = ("added_fat_g", "added_sugar_g")
 ENUMS = {
     "estimate_confidence": ("low", "medium", "high"),
     "restaurant_context": ("restaurant", "takeout", "packaged", "home",
                            "unknown"),
     "portion_state": ("whole", "partial", "shared", "buffet"),
 }
-NEW_KEYS = MEAL_KEYS + ITEM_KEYS
+NEW_KEYS = MEAL_KEYS + ITEM_KEYS + ADDED_KEYS
 
 PROMPT = shared_generated.FOOD_DETECTION_PROMPT_RAW
 # Phrase checks run on the whitespace-collapsed text, so rewrapping the
@@ -68,6 +74,44 @@ def test_the_example_carries_every_new_key_with_a_listed_value():
         assert item["qty"] == 1
     # The leftover key stays leftover-only.
     assert "confidence" not in ex
+
+
+def _hidden():
+    """The HIDDEN OIL AND SUGAR section, on one line."""
+    start = PROMPT.index("HIDDEN OIL AND SUGAR")
+    return " ".join(PROMPT[start:PROMPT.index("MEAL CONTEXT", start)].split())
+
+
+def test_the_example_gives_both_amounts_right_after_the_name():
+    # Written first, the amounts are thought of before the calories that
+    # hold them.
+    for item in _example()["food_items"]:
+        assert list(item)[:4] == ["name", "added_fat_g", "added_sugar_g",
+                                  "estimated_calories"]
+        fat, sugar = item["added_fat_g"], item["added_sugar_g"]
+        assert 0 <= fat <= item["fat_g"]
+        assert 0 <= sugar <= item["carbs_g"]
+        assert 9 * fat + 4 * sugar <= item["estimated_calories"]
+
+
+def test_the_added_amounts_are_inside_the_numbers_never_on_top():
+    hidden = _hidden()
+    assert "For EVERY food item give two numbers" in hidden
+    assert "ALREADY INSIDE that item's calories and macros" in hidden
+    # A row of its own would count the oil twice.
+    assert "Never list oil or sugar as a food item of its own" in hidden
+    # A label's calories are the evidence; the oil is not to move them.
+    assert "keep them unchanged and use 0 for both" in hidden
+
+
+def test_the_added_amounts_say_what_does_not_count():
+    fat, sugar = _hidden().split("added_sugar_g:")
+    assert "Never the food's own fat" in fat
+    assert "Use 0 for plain rice" in fat
+    assert "packaged food" in fat
+    assert "a drink made to order" in sugar
+    assert "Use 0 for every food" in sugar
+    assert "bottled and canned drinks" in sugar
 
 
 def test_every_enum_value_is_spelled_out_in_the_prompt():
@@ -151,8 +195,7 @@ def test_leftover_and_text_prompts_do_not_ask_for_them():
     for template in (shared_generated.LEFTOVER_PROMPT_TEMPLATE,
                      shared_generated.TEXT_HANDLER_PROMPT_TEMPLATE,
                      shared_generated.MEAL_CORRECTION_PROMPT):
-        for key in ("estimate_confidence", "restaurant_context",
-                    "portion_state", "order_merchant"):
+        for key in MEAL_KEYS + ADDED_KEYS:
             assert key not in template, key
 
 
@@ -190,13 +233,15 @@ RICH = {
     "food_items": [{
         "name": "Burrito bowl (~600 g)", "estimated_calories": 900,
         "brand": "Chipotle", "qty": 1, "unit": "bowl", "published": True,
+        "added_fat_g": 12, "added_sugar_g": 0,
     }],
+    "check": {"v": 1, "oil": 0.5},
     "user_notes": [{"text": "only half the rice, Chipotle bowl",
                     "at": "2026-11-24T12:00:00.000Z"}],
 }
 
 FORBIDDEN = NEW_KEYS + ("assist", "capture", "published", "Chipotle",
-                        "user_notes", "half the rice")
+                        "user_notes", "half the rice", "oil")
 
 
 def _assert_clean(obj):

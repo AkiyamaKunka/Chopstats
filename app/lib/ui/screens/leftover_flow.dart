@@ -40,7 +40,9 @@ import '../../core/coerce.dart'
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart';
 import '../../core/near_copy.dart' show NearCopyStore;
-import '../../core/server_transport.dart' show serverAddressRefused;
+import '../../core/server_transport.dart'
+    show serverAddressRefused, serverKeySendable;
+import '../../services/analyzer/api_key_chars.dart' show apiKeySendable;
 import '../../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
@@ -49,19 +51,26 @@ import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
 import '../meal_in_use.dart';
+import '../outcome_text.dart' show leftoverFailureText;
 import '../services.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
 import '../widgets/states.dart';
+import '../write_failure_text.dart';
 
 class LeftoverScreen extends StatefulWidget {
   const LeftoverScreen(
       {super.key,
       required this.services,
+      this.onDeducted,
       this.systemPicker,
       this.onChangedAfterClose});
   final UiServices services;
+
+  /// Told the id of the meal the leftovers were deducted from, before this
+  /// screen closes by itself.
+  final void Function(int mealId)? onDeducted;
 
   /// The reload of the screen below (openAddFlow's onChanged), for a
   /// deduction that lands after the user went back: Back completes the
@@ -261,6 +270,17 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       _snack(context.l10n.errServerKeyOtherHost);
       return;
     }
+    // A key with a character no request can carry (a zero-width space from
+    // a copy, an accented letter): nothing is sent with it. The own
+    // server's upload key goes by its own rule.
+    final key = settings.apiKey.trim();
+    final ownServer = settings.provider == 'server';
+    if (ownServer ? !serverKeySendable(key) : !apiKeySendable(key)) {
+      _snack(ownServer
+          ? context.l10n.errServerKeyUnsendable
+          : context.l10n.errKeyUnsendable);
+      return;
+    }
     _busy = true;
     // App Store 5.1.2(i): the photo and this meal go to the AI — permission
     // for this recipient before the photo's bytes are read.
@@ -293,30 +313,35 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // Android: the estimate keeps the app running until it answers,
       // should the user leave meanwhile (owner decision 9).
       final bytes = photo.bytes;
-      Future<Map<String, dynamic>?> estimate() =>
-          services.analyzer.leftoverIntent(bytes, compact);
+      // A busy service is asked again after a wait, but not for a screen the
+      // user has left: Today shows no sign of an estimate that goes on.
+      Future<LeftoverOutcome> estimate() =>
+          askLeftover(services.analyzer, bytes, compact,
+              stillWanted: () => mounted && !_popped);
       final keepAlive = services.analysisKeepAlive;
-      final reply = keepAlive == null
+      final outcome = keepAlive == null
           ? await estimate()
           : await keepAlive.guard(estimate);
+      final reply = outcome.json;
       // Back stays live under the overlay: an answer for a screen the user
       // has left is dropped, also one still mounted for its exit
       // transition, whose dialogs came up over Today (h1212 race-2).
       if (!mounted || _popped) return;
       if (reply == null) {
-        // leftoverIntent gives no reason, but a call that used up the daily
-        // quota armed the pause (Gemini): say that, not "from that photo",
-        // which sent the user trying other photos (review 171).
+        // "Couldn't estimate from that photo" only when it is about the
+        // photo: said for a missing network or a refused key, it sent the
+        // user trying other photos.
         _snack(services.settings.isQuotaPaused
             ? l.leftoverQuotaPaused
-            : l.leftoverFailed);
+            : leftoverFailureText(l, outcome.error));
         return;
       }
-      final hash = normalizeImageHash(originalBytesMd5(photo.bytes));
+      final hash = await _hashOf(bytes);
+      // The user may have gone back meanwhile, as during the estimate.
+      if (!mounted || _popped) return;
       final appliedAt = DateTime.now().toIso8601String();
       final result = applyLeftover(meal.analysis, reply,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
-      if (!mounted) return;
       if (result == null) {
         _snack(l.leftoverFailed);
         return;
@@ -352,10 +377,22 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // log gets the error's type only: sqflite's text carries the
       // statement's arguments, here the meal's analysis.
       debugPrint('Leftovers: deduction failed (${e.runtimeType})');
-      _snack(l.leftoverSaveFailed);
+      _snack(writeFailedText(l, e, l.leftoverSaveFailed));
     } finally {
       _busy = false;
       if (mounted) setState(() => _analyzing = false);
+    }
+  }
+
+  /// The photo's md5, its key in the ledger ([UiServices.hashPhoto]). On a
+  /// phone too low on memory to start a worker isolate it is worked out
+  /// here: the estimate is in by then, and to try again would send the
+  /// photo to the AI a second time.
+  Future<String> _hashOf(Uint8List original) async {
+    try {
+      return normalizeImageHash(await widget.services.hashPhoto(original));
+    } catch (_) {
+      return originalBytesMd5(original);
     }
   }
 
@@ -431,6 +468,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       if (changedAfterClose != null) await changedAfterClose();
       return;
     }
+    widget.onDeducted?.call(meal.id);
     // What the write did, re-based on the meal Save read: a later photo
     // of a meal already cut can put calories back or change nothing, and
     // was still called deducted (h1212 r2reports-1 review).
@@ -1031,6 +1069,10 @@ class _MealPickRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // At large text two lines do not hold the calories, by which two meals
+    // of one name are told apart: every line is shown then.
+    final lines = isLargeText(context) ? null : 2;
+    final cut = lines == null ? null : TextOverflow.ellipsis;
     // A bare InkWell only adds a tap action: VoiceOver read the row as
     // text, never 'button' (the A11 class GroupedRow and GroupedCard
     // fixed), and with one meal it took the section header into the
@@ -1054,8 +1096,8 @@ class _MealPickRow extends StatelessWidget {
                 Text(
                   title,
                   style: theme.textTheme.bodyLarge,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: lines,
+                  overflow: cut,
                 ),
                 const SizedBox(height: 2),
                 unitText(
@@ -1063,8 +1105,8 @@ class _MealPickRow extends StatelessWidget {
                   detail,
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: lines,
+                  overflow: cut,
                 ),
               ],
             ),

@@ -189,6 +189,56 @@ void main() {
       expect(report.logged.single.mealId, (await mealsOf(asset.id)).single.id);
     });
 
+    // One dish cropped out of the photo, say, to log it by itself: the
+    // answer was "already logged" at every pick.
+    test('picked, it is "already logged", and is logged once the user asks '
+        'for a meal of its own', () async {
+      final asset = lunch();
+      await launchCatchUp();
+      asset.bytes = _bytes(7);
+      await launchCatchUp();
+      final pick = IntakePhoto(asset.bytes, asset.id, 'IMG_0042.HEIC',
+          capturedAt: asset.createDateTime, deliberate: true);
+      final told = await pipeline().process(pick);
+      expect((told.kind, told.reason),
+          (PhotoOutcomeKind.alreadyTracked, otherFileReason));
+      expect(await mealsOf(asset.id), hasLength(1));
+
+      final own = await pipeline().process(pick.asSeparateMeal());
+      expect(own.kind, PhotoOutcomeKind.saved);
+      expect(await mealsOf(asset.id), hasLength(2));
+      final edited = await dao.photoStatus(originalBytesMd5(asset.bytes));
+      expect(edited?.mealId, own.mealId);
+    });
+
+    // An import can bring a meal of the edited copy, logged on the other
+    // phone, while the row here names the first meal.
+    test('one that has a meal of its own is not logged again', () async {
+      final asset = lunch();
+      await launchCatchUp();
+      asset.bytes = _bytes(7);
+      await launchCatchUp();
+      final edited = originalBytesMd5(asset.bytes);
+      final row = await dao.photoStatus(edited);
+      final first = (await mealsOf(asset.id)).single;
+      await dao.saveMeal(Meal(
+          id: 0,
+          date: first.date,
+          time: first.time,
+          timestamp: '2026-10-30T12:05:00',
+          source: first.source,
+          imageHash: edited,
+          fileId: asset.id,
+          analysis: first.analysis));
+      final out = await pipeline().process(IntakePhoto(
+              asset.bytes, asset.id, 'IMG_0042.HEIC',
+              capturedAt: asset.createDateTime, deliberate: true)
+          .asSeparateMeal());
+      expect((out.kind, out.reason), (PhotoOutcomeKind.alreadyTracked, null));
+      expect(analyzer.calls, 1);
+      expect(await dao.photoStatus(edited), row);
+    });
+
     test('a later scan answers from the ledger, without asking again',
         () async {
       final asset = lunch();

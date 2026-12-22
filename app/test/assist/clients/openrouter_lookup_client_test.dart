@@ -1,6 +1,6 @@
 // OpenRouter lookups: web plugin pinned to Exa (default) and the
 // openrouter:web_search server tool, against documented response shapes.
-import 'package:calorie_tracker/services/assist/clients/citation_check.dart';
+import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_cost.dart';
 import 'package:calorie_tracker/services/assist/clients/openrouter_lookup_client.dart';
@@ -80,17 +80,14 @@ void main() {
     final o = await _client(s).submit(bigMacRequest);
     expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
     expect(o.provider, LookupRecipient.openrouter);
-    expect(o.result!.matches.single.publishedCalories, 590);
+    expect(onlyOption(o.result!)['calories'], 590);
     expect(o.citedUrls, hasLength(3));
     expect(o.evidence, hasLength(3));
     expect(o.evidence.every((e) => e.verbatim), isTrue);
-    final c = checkSource(
-        sourceUrl: o.result!.sourceUrl,
-        citedUrls: o.citedUrls,
-        evidence: o.evidence,
-        chainDomains: mcdDomains,
-        figures: o.result!.matches.single.allFigures);
-    expect(c.passes, isTrue, reason: c.reason);
+    final d = decide(o);
+    expect(d.outcome, AssistOutcome.apply, reason: d.reason);
+    expect(d.source!.cited && d.source!.official, isTrue);
+    expect(d.grounded, isTrue);
   });
 
   test('cost: the reported usage.cost wins over the estimate', () async {
@@ -104,21 +101,17 @@ void main() {
 
   test('an annotation without Exa content is a claim: not cited', () async {
     // Possibly built from a markdown link the model wrote: nothing proves
-    // the search returned it, so it can never be a suggestion's source.
+    // the search returned it, so its numbers are offered, never applied.
     final s = ScriptedClient([(_) => fixture200('openrouter_no_content.json')]);
     final o = await _client(s).submit(bigMacRequest);
     expect(o.isDone, isTrue);
     expect(o.citedUrls, isEmpty);
     expect(o.evidence, isEmpty);
-    final c = checkSource(
-        sourceUrl: o.result!.sourceUrl,
-        citedUrls: o.citedUrls,
-        evidence: o.evidence,
-        chainDomains: mcdDomains,
-        figures: o.result!.matches.single.allFigures);
-    expect(c.cited, isFalse);
-    expect(c.reason, 'source_not_cited');
-    expect(c.passes, isFalse);
+    final d = decide(o);
+    expect(d.source!.official, isTrue);
+    expect(d.source!.cited, isFalse);
+    expect(d.outcome, AssistOutcome.suggest);
+    expect(d.reason, AssistReason.sourceNotCited);
   });
 
   test('only content-bearing annotations count, whitespace is no content',
@@ -202,7 +195,7 @@ void main() {
       test(label, () async {
         final o = await answer(content);
         expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
-        expect(o.result!.matches.single.publishedCalories, 590);
+        expect(onlyOption(o.result!)['calories'], 590);
         expect(o.result!.sourceUrl, page);
         expect(o.rawText, content, reason: 'the reply is kept as sent');
       });
@@ -213,7 +206,7 @@ void main() {
       final o =
           await answer(json.replaceFirst('"notes": ""', '"notes": "$link"'));
       expect(o.isDone, isTrue, reason: '${o.failure}');
-      expect(o.result!.notes, link);
+      expect(o.result!.json['notes'], link);
     });
 
     test('prose with only a link is still malformed', () async {

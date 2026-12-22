@@ -140,6 +140,7 @@ void main() {
   testWidgets('a drag from a note that fits scrolls the form',
       (tester) async {
     await _open(tester);
+    await _toNote(tester);
     await tester.enterText(_key('mealNoteField'), 'no sauce');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
@@ -151,6 +152,7 @@ void main() {
   testWidgets('a note longer than its four lines still scrolls inside '
       'itself, and the form stays', (tester) async {
     await _open(tester);
+    await _toNote(tester);
     await tester.enterText(_key('mealNoteField'),
         [for (var i = 1; i <= 12; i++) 'Line $i of a long note'].join('\n'));
     FocusManager.instance.primaryFocus?.unfocus();

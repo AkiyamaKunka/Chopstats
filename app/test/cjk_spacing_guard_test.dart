@@ -43,6 +43,7 @@ const _wrapped = <String, List<String>>{
   'assistAppliedSnack': ['lib/ui/outcome_text.dart'],
   'assistChipApplied': ['lib/ui/assist_view.dart'],
   'assistChipSuggested': ['lib/ui/assist_view.dart'],
+  'autoScanPausedAccount': ['lib/ui/outcome_text.dart'],
   'autoScanPausedBilling': ['lib/ui/outcome_text.dart'],
   'autoScanPausedRegion': ['lib/ui/outcome_text.dart'],
   'diagFixVpnRegion': ['lib/ui/diagnostics.dart'],
@@ -62,6 +63,7 @@ const _wrapped = <String, List<String>>{
     'lib/ui/screens/settings_screen.dart',
   ],
   'aiConsentChinaNote': ['lib/ui/ai_consent.dart', 'lib/ui/app.dart'],
+  'setupLinkReplacesAi': ['lib/ui/app.dart'],
   'setupLinkSharing': ['lib/ui/app.dart'],
   // Built into the consent text first, then the whole text is wrapped
   // (ai_consent.dart: `final text = joinCjkSpaces(…)`): see _downstream.

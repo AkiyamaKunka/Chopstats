@@ -194,28 +194,8 @@ Map<String, dynamic> suggestedSharedBigMac() {
   return recordAssistDecision(a, d)!;
 }
 
-/// A suggestion whose size the photo cannot tell: McDonald's fries
-/// published in three sizes (reason size_ambiguous, every size listed).
-Map<String, dynamic> suggestedFriesSizes() {
-  final a = {
-    ...bigMacAnalysis(),
-    'food_items': [
-      {
-        'name': 'French Fries',
-        'estimated_calories': 320,
-        'protein_g': 4,
-        'carbs_g': 42,
-        'fat_g': 15,
-        'brand': "McDonald's",
-        'qty': 1,
-        'unit': 'serving',
-      },
-    ],
-    'total_calories': 320,
-    'total_protein_g': 4,
-    'total_carbs_g': 42,
-    'total_fat_g': 15,
-  };
+/// McDonald's fries as published, in three sizes, for the item at [index].
+Map<String, dynamic> friesMatch({int index = 0}) {
   Map<String, Object?> size(String label, int kcal, num p, num c, num f) => {
     'label': label,
     'serving': '1 $label fries',
@@ -226,25 +206,114 @@ Map<String, dynamic> suggestedFriesSizes() {
     'carbs_g': c,
     'fat_g': f,
   };
-  final d = decideFixture(a, {
-    ...bigMacFound(),
-    'matches': [
+  return {
+    'item_index': index,
+    'menu_item': 'World Famous Fries',
+    'match_type': 'exact_item',
+    'is_drink': false,
+    'components': <Object>[],
+    'options': [
+      size('Small', 230, 3, 29, 11),
+      size('Medium', 320, 5, 43, 15),
+      size('Large', 480, 7, 65, 23),
+    ],
+  };
+}
+
+/// A suggestion for McDonald's fries published in three sizes, every size
+/// listed. As it is, nothing tells which size it was (reason
+/// size_ambiguous).
+Map<String, dynamic> suggestedFriesSizes({
+  String name = 'French Fries',
+  int kcal = 320,
+  num qty = 1,
+  String unit = 'serving',
+}) {
+  final a = {
+    ...bigMacAnalysis(),
+    'food_items': [
       {
-        'item_index': 0,
-        'menu_item': 'World Famous Fries',
-        'match_type': 'exact_item',
-        'is_drink': false,
-        'components': <Object>[],
-        'options': [
-          size('Small', 230, 3, 29, 11),
-          size('Medium', 320, 5, 43, 15),
-          size('Large', 480, 7, 65, 23),
-        ],
+        'name': name,
+        'estimated_calories': kcal,
+        'protein_g': 4,
+        'carbs_g': 42,
+        'fat_g': 15,
+        'brand': "McDonald's",
+        'qty': qty,
+        'unit': unit,
       },
     ],
+    'total_calories': kcal,
+    'total_protein_g': 4,
+    'total_carbs_g': 42,
+    'total_fat_g': 15,
+  };
+  final d = decideFixture(a, {
+    ...bigMacFound(),
+    'matches': [friesMatch()],
   });
   assert(d.outcome == AssistOutcome.suggest);
-  assert(d.reason == AssistReason.sizeAmbiguous);
+  return recordAssistDecision(a, d)!;
+}
+
+/// A Panera sandwich "cut in half", 540 kcal by the photo model, published
+/// as Half 340 and Whole 680.
+Map<String, dynamic> suggestedCutSandwich() {
+  const url = 'https://www.panerabread.com/nutrition';
+  final a = {
+    ...bigMacAnalysis(),
+    'food_items': [
+      {
+        'name': 'Turkey sandwich, cut in half',
+        'estimated_calories': 540,
+        'protein_g': 30,
+        'carbs_g': 55,
+        'fat_g': 22,
+        'brand': 'Panera Bread',
+        'qty': 1,
+        'unit': 'sandwich',
+      },
+    ],
+    'total_calories': 540,
+    'total_protein_g': 30,
+    'total_carbs_g': 55,
+    'total_fat_g': 22,
+    'meal_description': 'A turkey sandwich',
+  };
+  Map<String, Object?> size(String label, int kcal, num p, num c, num f) => {
+    'label': label,
+    'serving': '1 $label sandwich',
+    'unit': 'sandwich',
+    'calories': kcal,
+    'calories_range': null,
+    'protein_g': p,
+    'carbs_g': c,
+    'fat_g': f,
+  };
+  final d = decideFixture(
+    a,
+    {
+      ...bigMacFound(url: url),
+      'chain_key': 'panera',
+      'restaurant_name': 'Panera Bread',
+      'matches': [
+        {
+          'item_index': 0,
+          'menu_item': 'Roasted Turkey Sandwich',
+          'match_type': 'exact_item',
+          'is_drink': false,
+          'components': <Object>[],
+          'options': [
+            size('Half', 340, 20, 34, 14),
+            size('Whole', 680, 40, 68, 28),
+          ],
+        },
+      ],
+    },
+    verbatim: false,
+    provider: 'claude_plan',
+  );
+  assert(d.outcome == AssistOutcome.suggest);
   return recordAssistDecision(a, d)!;
 }
 
@@ -258,6 +327,128 @@ Map<String, dynamic> suggestedBigMac() {
     provider: 'claude_plan',
   );
   assert(d.outcome == AssistOutcome.suggest);
+  return recordAssistDecision(a, d)!;
+}
+
+/// The owner's server answering the Big Mac (540 kcal by the photo model)
+/// with [kcal] far from it: at 1,300 a suggestion to check, at 1,600
+/// nothing to offer.
+Map<String, dynamic> farBigMac(int kcal) {
+  final a = bigMacAnalysis();
+  final match = (bigMacFound()['matches'] as List).single as Map;
+  final option = (match['options'] as List).single as Map;
+  final d = decideFixture(
+    a,
+    {
+      ...bigMacFound(),
+      'matches': [
+        {
+          ...match,
+          'options': [
+            {...option, 'calories': kcal},
+          ],
+        },
+      ],
+    },
+    verbatim: false,
+    provider: 'claude_plan',
+  );
+  return recordAssistDecision(a, d)!;
+}
+
+/// The owner's server answering the Big Mac from [url], a page that shows
+/// [year].
+Map<String, dynamic> bigMacFrom(String url, {int year = 2026}) {
+  final a = bigMacAnalysis();
+  final d = decideFixture(
+    a,
+    {...bigMacFound(), 'source_url': url, 'source_year': year},
+    verbatim: false,
+    provider: 'claude_plan',
+  );
+  assert(d.outcome == AssistOutcome.suggest);
+  return recordAssistDecision(a, d)!;
+}
+
+/// A Chipotle bowl published as the sum of its parts (740 kcal, 800 by the
+/// photo model), its sour cream also listed as a food of its own (110).
+Map<String, dynamic> bowlWithCreamTwice() {
+  const url = 'https://www.chipotle.com/nutrition-calculator';
+  Map<String, Object?> food(
+    String name,
+    num kcal,
+    num p,
+    num c,
+    num f, {
+    String brand = '',
+  }) => {
+    'name': name,
+    'estimated_calories': kcal,
+    'protein_g': p,
+    'carbs_g': c,
+    'fat_g': f,
+    'brand': brand,
+    'qty': 1,
+    'unit': 'serving',
+  };
+  Map<String, Object?> part(String name, int kcal, num p, num c, num f) => {
+    'name': name,
+    'calories': kcal,
+    'protein_g': p,
+    'carbs_g': c,
+    'fat_g': f,
+  };
+  final a = {
+    ...bigMacAnalysis(),
+    'food_items': [
+      food('Chicken burrito bowl', 800, 50, 70, 30, brand: 'Chipotle'),
+      food('Sour cream', 110, 2, 2, 9),
+    ],
+    'total_calories': 910,
+    'total_protein_g': 52,
+    'total_carbs_g': 72,
+    'total_fat_g': 39,
+    'meal_description': 'A burrito bowl',
+  };
+  final d = decideFixture(
+    a,
+    {
+      ...bigMacFound(url: url),
+      'chain_key': 'chipotle',
+      'restaurant_name': 'Chipotle',
+      'matches': [
+        {
+          'item_index': 0,
+          'menu_item': 'Burrito Bowl',
+          'match_type': 'components_sum',
+          'is_drink': false,
+          'components': [
+            part('Chicken', 180, 32, 0, 7),
+            part('White Rice', 210, 4, 40, 4),
+            part('Black Beans', 130, 8, 22, 2),
+            part('Cheese', 110, 6, 1, 8),
+            part('Sour Cream', 110, 2, 2, 9),
+          ],
+          'options': [
+            {
+              'label': '',
+              'serving': '1 bowl',
+              'unit': 'serving',
+              'calories': 740,
+              'calories_range': null,
+              'protein_g': 52,
+              'carbs_g': 65,
+              'fat_g': 30,
+            },
+          ],
+        },
+      ],
+    },
+    verbatim: false,
+    provider: 'claude_plan',
+  );
+  assert(d.outcome == AssistOutcome.suggest);
+  assert(d.reason == AssistReason.componentsOverlap);
   return recordAssistDecision(a, d)!;
 }
 
@@ -310,7 +501,10 @@ class FakeAssist {
   bool canLearn = true;
   Set<int> unseenIds = {};
 
-  final List<({int id, AssistUserAction action, String expectedRaw})> acts = [];
+  final List<
+    ({int id, AssistUserAction action, String expectedRaw, Map<int, int> sizes})
+  >
+  acts = [];
   final List<({int id, bool useLocation, String? chainKey, bool fresh})>
   lookups = [];
   final List<int> seen = [];
@@ -348,11 +542,24 @@ class FakeAssist {
               ? const AssistRun(AssistSkip.noBrand)
               : f(id, useLocation, chainKey);
         },
-    act: (id, action, {required String expectedRaw}) async {
-      acts.add((id: id, action: action, expectedRaw: expectedRaw));
-      final f = onAct;
-      return f != null ? f(id, action) : defaultAct(id, action, expectedRaw);
-    },
+    act:
+        (
+          id,
+          action, {
+          required String expectedRaw,
+          Map<int, int> sizes = const {},
+        }) async {
+          acts.add((
+            id: id,
+            action: action,
+            expectedRaw: expectedRaw,
+            sizes: sizes,
+          ));
+          final f = onAct;
+          return f != null
+              ? f(id, action)
+              : defaultAct(id, action, expectedRaw, sizes);
+        },
     canLearnPlace: (_) => canLearn,
     unseen: () async => unseenIds,
     markSeen: (id) async {
@@ -366,8 +573,9 @@ class FakeAssist {
   Future<AssistActionResult> defaultAct(
     int id,
     AssistUserAction action,
-    String expectedRaw,
-  ) async {
+    String expectedRaw, [
+    Map<int, int> sizes = const {},
+  ]) async {
     final snap = await dao.mealSnapshot(id);
     if (snap == null || snap.rawAnalysis != expectedRaw) {
       return const AssistActionResult(AssistActionStatus.changed);
@@ -378,6 +586,7 @@ class FakeAssist {
       AssistUserAction.acceptSuggestion => acceptAssistSuggestion(
         a,
         now: assistFixtureNow,
+        sizes: sizes,
       ),
       AssistUserAction.wrongRestaurant =>
         revertAssist(a, reason: AssistReason.userWrongRestaurant) ??
@@ -519,6 +728,36 @@ Map<String, dynamic> bigMacAndFriesAnalysis() {
     'total_carbs_g': 86,
     'total_fat_g': 45,
   };
+}
+
+/// [bigMacAndFriesAnalysis] with the owner's server's suggestion for both
+/// foods: the Big Mac has one size, the fries three, and no name says which.
+/// 860 kcal by the photo model, 910 with the published numbers (590 and the
+/// Medium's 320).
+Map<String, dynamic> suggestedBigMacAndFries({bool friesFirst = false}) {
+  final photo = bigMacAndFriesAnalysis();
+  final foods = photo['food_items'] as List;
+  final a = {
+    ...photo,
+    'food_items': friesFirst ? foods.reversed.toList() : foods,
+  };
+  final bigMac = (bigMacFound()['matches'] as List).single as Map;
+  final matches = [
+    {...bigMac, 'item_index': friesFirst ? 1 : 0},
+    friesMatch(index: friesFirst ? 0 : 1),
+  ];
+  final d = decideFixture(
+    a,
+    {
+      ...bigMacFound(),
+      'matches': friesFirst ? matches.reversed.toList() : matches,
+    },
+    verbatim: false,
+    provider: 'claude_plan',
+  );
+  assert(d.outcome == AssistOutcome.suggest);
+  assert(d.items.length == 2);
+  return recordAssistDecision(a, d)!;
 }
 
 /// [bigMacAndFriesAnalysis] with a one-tap suggestion for the Big Mac (the

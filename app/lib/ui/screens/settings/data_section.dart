@@ -32,6 +32,7 @@ import '../../theme/app_dialog.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/grouped.dart';
 import '../../widgets/small_spinner.dart';
+import '../../write_failure_text.dart';
 
 /// The shared export's file name: 'chopstats-2026-10-31.json' (it was
 /// still 'calorietracker-…' after the Chopstats rename).
@@ -243,6 +244,8 @@ class _DataSectionState extends State<DataSection> {
                       clipboardPayload = null;
                       clipboardNote = l10n.importFailed;
                     } else if (text == null || text.trim().isEmpty) {
+                      // Null for an empty clipboard and for a paste the
+                      // user did not allow (iOS): the line is true of both.
                       clipboardPayload = null;
                       clipboardNote = l10n.importClipboardEmpty;
                     } else {
@@ -308,8 +311,8 @@ class _DataSectionState extends State<DataSection> {
       // being imported.
       debugPrint('Import: failed (${e.runtimeType})');
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.importFailed)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(writeFailedText(l10n, e, l10n.importFailed))));
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -398,7 +401,7 @@ class _DataSectionState extends State<DataSection> {
       // refused. One translated sentence; the log gets the type only (a
       // file's error carries its path, sqflite's the rows).
       debugPrint('Import: a file failed (${e.runtimeType})');
-      refusal = l10n.importFailed;
+      refusal = writeFailedText(l10n, e, l10n.importFailed);
     } finally {
       for (final p in picked.paths) {
         try {
@@ -522,7 +525,7 @@ class _DataSectionState extends State<DataSection> {
     }
   }
 
-  /// Share… with the export at [file]. On Android, share_plus (13.2.1,
+  /// Share… with the export at [file]. On Android, share_plus (13.3.1,
   /// Share.kt) copies it into the cache's share_plus/ folder before the
   /// share sheet opens and shares that copy, so the original goes at once;
   /// the copy is swept at the next export (and share_plus empties its

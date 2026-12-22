@@ -37,7 +37,7 @@ void main() {
       expect(l12(DateTime(2026, 7, 17, 21, 30)), 'Today 9:30 PM');
       expect(l12(DateTime(2026, 7, 18, 7)), 'Tomorrow 7:00 AM');
       expect(l12(DateTime(2026, 7, 16, 14, 2)), 'Yesterday 2:02 PM');
-      expect(l12(DateTime(2026, 7, 15, 14, 2)), '07-15 2:02 PM');
+      expect(l12(DateTime(2026, 7, 15, 14, 2)), 'Jul 15 2:02 PM');
       expect(l12(DateTime(2026, 7, 17, 12)), 'Today 12:00 PM');
       expect(l12(DateTime(2026, 7, 18, 0, 1), at: DateTime(2026, 7, 17, 23, 59)),
           'Tomorrow 12:01 AM');

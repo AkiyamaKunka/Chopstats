@@ -4,9 +4,10 @@
 // which is where the Save button floats: with the keyboard up, Save sat on
 // an item's last number field (iPhone simulator, 2026-12-04), and with an
 // item on one line it would sit on its kcal. Each field of the form now
-// asks for the room Save takes, measured where Save floats, so a field
-// ends whole above Save: when the focus arrives, as the keyboard comes up,
-// and at each keystroke.
+// asks for the room Save takes, so a field ends whole above Save: when the
+// focus arrives, as the keyboard comes up, and at each keystroke. With no
+// keyboard up the whole form ends above Save
+// (meal_editor_save_rest_test.dart).
 import 'dart:math' show max, min;
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -92,7 +93,7 @@ Future<void> _build(WidgetTester tester, String key) async {
   }
 }
 
-/// Puts [key] at the list's bottom edge: where Save floats, and where the
+/// Puts [key] at the list's bottom edge: right above Save, and where the
 /// keyboard comes up.
 Future<void> _toBottomEdge(WidgetTester tester, String key) async {
   await _build(tester, key);
@@ -153,16 +154,10 @@ void main() {
           await openItemRow(tester, row);
         }
         await _toBottomEdge(tester, field);
-        // Where a tap finds it: at the list's end, under Save.
-        final before = _rect(tester, field);
-        final save = _rect(tester, 'saveMealButton');
-        expect(before.bottom, greaterThan(save.top),
-            reason: 'the field starts under Save');
-        expect(before.right > save.left && save.right > before.left, isTrue,
-            reason: 'the field is under Save, not beside it');
+        // Where a tap finds it.
+        expectClear(tester, field, size, when: 'at rest');
 
-        // The focus alone (a hardware keyboard): clear of Save where it
-        // floats over the screen's end.
+        // The focus alone (a hardware keyboard).
         await tester.showKeyboard(_key(field));
         await tester.pumpAndSettle();
         expectClear(tester, field, size, when: 'focused, no keyboard');
@@ -247,8 +242,7 @@ void main() {
       final save = _rect(tester, 'saveMealButton');
       expect(phone.height - save.bottom, moreOrLessEquals(50, epsilon: 0.01),
           reason: 'Save floats over the home indicator');
-      expect(_rect(tester, field).bottom, greaterThan(save.top),
-          reason: 'the field starts under Save');
+      expectClear(tester, field, phone, when: 'at rest');
 
       await tester.showKeyboard(_key(field));
       await tester.pumpAndSettle();
@@ -284,8 +278,7 @@ void main() {
   testWidgets("at 2.00x an item's name clears Save", (tester) async {
     await _open(tester, items: 8, scale: 2.0, size: phone);
     await _toBottomEdge(tester, 'itemName5');
-    expect(_rect(tester, 'itemName5').bottom,
-        greaterThan(_rect(tester, 'saveMealButton').top));
+    expectClear(tester, 'itemName5', phone, when: 'at rest');
     await tester.showKeyboard(_key('itemName5'));
     tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
     await tester.pumpAndSettle();

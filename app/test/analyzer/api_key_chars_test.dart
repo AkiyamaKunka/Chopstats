@@ -173,9 +173,10 @@ void _expectUnsendableLine(String? message, String provider, String key) {
   expect(isApiKeyUnsendableMessage(message), isTrue);
   expect(message, isNot(contains(key)));
   expect(message, isNot(contains('sk-test')));
-  // The photo screens and the chat name the key in Settings as the fix,
-  // and the automatic scan stops at it (core/outcome_kind.dart).
-  expect(classifyAnalysisError(message), AnalysisErrorKind.rejectedKey);
+  // Not a key the provider rejected: the photo screens, the chat and the
+  // automatic scan's pause say what is wrong with it
+  // (test/ui/unsendable_key_pause_test.dart).
+  expect(classifyAnalysisError(message), AnalysisErrorKind.unsendableKey);
 }
 
 const _ids = {
