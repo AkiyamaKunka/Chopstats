@@ -250,7 +250,7 @@ Rules for this file:
 
 ## Android
 
-筷拍没有上架 Google Play。最新的 Android 版本 1.10.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.10.0-b@@BUILD@@-arm64-v8a.apk`，约 11 MB。它由本仓库的发布流程从打上 `v1.10.0` 标签的提交构建并签名，和本页介绍的 App Store 上的 iPhone 版是同一个版本。
+筷拍没有上架 Google Play。最新的 Android 版本 1.10.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.10.0-b220-arm64-v8a.apk`，约 11 MB。它由本仓库的发布流程从打上 `v1.10.0` 标签的提交构建并签名，和本页介绍的 App Store 上的 iPhone 版是同一个版本。
 
 - **只适用于 arm64 手机**：32 位处理器的手机会拒绝安装。
 - **需要你自己安装**：Android 会要求你允许从浏览器或文件管理器安装应用。应用不会自动更新：点「设置 › 版本」会打开 Releases 页面，有新版本时，从那里安装新的 APK。
@@ -317,7 +317,7 @@ flutter pub get
 flutter run
 ```
 
-需要安装 Flutter，自带的 Dart SDK 须为 3.12.2 或更高版本。然后按[开始使用](#开始使用)里的步骤，在应用里添加 Key。
+需要安装 Flutter 3.47.8 或更高版本。用更早的版本构建的安卓应用会接受某些伪造的 https 证书（[安全公告](https://github.com/dart-lang/sdk/security/advisories/GHSA-frr6-h895-5pxp)）。然后按[开始使用](#开始使用)里的步骤，在应用里添加 Key。
 
 - **装到 iPhone 真机**：用 Xcode 打开 `app/ios/Runner.xcworkspace`，设置你的签名团队。把两个 Bundle Identifier、App Group 和 iCloud 容器改成你自己的，因为工程里现有的属于 App Store 上的那个应用。
 - **构建 Android APK**：在仓库根目录运行 `bash scripts/build_share_apk.sh`。脚本会在 `~/Desktop/Chopstats-share/` 里生成一个 arm64 的 APK。Android 构建需要 JDK 17。在 Linux 上，请先设置 `JAVA_HOME`。

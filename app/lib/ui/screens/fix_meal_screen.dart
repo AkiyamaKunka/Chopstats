@@ -19,6 +19,7 @@ import '../large_text.dart';
 import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart' show scrollEndInset;
+import '../widgets/headings.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/small_spinner.dart';
 
@@ -190,7 +191,7 @@ class _FixMealScreenState extends State<FixMealScreen> {
     return DiscardChangesGuard(
       dirty: _shownTyped,
       child: Scaffold(
-        appBar: AppBar(title: Text(context.l10n.fixTitle)),
+        appBar: AppBar(title: PageTitle(context.l10n.fixTitle)),
         // Scrollable for the same reason as AddTextScreen: autofocused
         // keyboard + multi-line refusal messages must never push the send
         // button off-screen.
@@ -256,6 +257,7 @@ class _FixMealScreenState extends State<FixMealScreen> {
                 const SizedBox(height: AppSpace.s24),
                 Semantics(
                   header: true,
+                  headingLevel: sectionHeadingLevel,
                   child: Text(context.l10n.fixAppliedHeader,
                       style: theme.textTheme.titleSmall
                           ?.copyWith(color: context.colors.secondaryLabel)),

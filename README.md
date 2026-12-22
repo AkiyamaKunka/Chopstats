@@ -294,7 +294,7 @@ Export your data to a file at any time. The [privacy policy](docs/PRIVACY.md) ha
 
 ## Android
 
-Chopstats is not on Google Play. The newest Android version, 1.10.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0) as an APK, the Android install file: `Chopstats-v1.10.0-b@@BUILD@@-arm64-v8a.apk`, about 11 MB. This repository's release workflow built and signed it from the commit tagged `v1.10.0`. It is the same version as the iPhone app in the App Store, which this page describes.
+Chopstats is not on Google Play. The newest Android version, 1.10.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0) as an APK, the Android install file: `Chopstats-v1.10.0-b220-arm64-v8a.apk`, about 11 MB. This repository's release workflow built and signed it from the commit tagged `v1.10.0`. It is the same version as the iPhone app in the App Store, which this page describes.
 
 - **arm64 phones only.** A phone with a 32-bit processor refuses it.
 - **You install it yourself.** Android asks you to allow installs from your browser or file manager. The app does not update itself: **Settings › Version** opens the Releases page, and you install the next APK from there when one comes out.
@@ -361,7 +361,7 @@ flutter pub get
 flutter run
 ```
 
-You need Flutter with Dart SDK 3.12.2 or later. Then add a key in the app, as in [Get started](#get-started).
+You need Flutter 3.47.8 or later. An Android app built with an older version accepts some forged https certificates ([advisory](https://github.com/dart-lang/sdk/security/advisories/GHSA-frr6-h895-5pxp)). Then add a key in the app, as in [Get started](#get-started).
 
 - **A real iPhone.** Open `app/ios/Runner.xcworkspace` in Xcode and set your signing team. Change the two bundle identifiers, the app group and the iCloud container to your own, because the ones in the project belong to the App Store app.
 - **An Android APK.** Run `bash scripts/build_share_apk.sh` from the repository root. It writes an arm64 APK to `~/Desktop/Chopstats-share/`. Android builds need JDK 17. On Linux, set `JAVA_HOME` first.

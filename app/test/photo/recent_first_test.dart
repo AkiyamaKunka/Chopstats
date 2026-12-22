@@ -108,8 +108,8 @@ Directory cursorRoot() {
 /// photo_manager's error ('read fails'); for anything else, its bytes.
 class BadReadAsset extends FakeAsset {
   BadReadAsset(String id, DateTime when, Uint8List bytes,
-      {required this.fails, void Function()? onRead})
-      : super(id, 'IMG_$id.HEIC', when, bytes, onRead: onRead);
+      {required this.fails, super.onRead})
+      : super(id, 'IMG_$id.HEIC', when, bytes);
   final String fails;
 
   @override

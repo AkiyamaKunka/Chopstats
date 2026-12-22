@@ -36,9 +36,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Pinned to the owner's local SDK (`flutter --version`, 2026-10-10). Bump it
-  # here and in release.yml together.
-  FLUTTER_VERSION: "3.44.2"
+  # Pinned to the owner's local SDK (`flutter --version`). Bump it here, in
+  # release.yml and in python-tests.yml together. Never below 3.47.8: an
+  # Android app built with an older Flutter accepts https certificates forged
+  # with the compromised eMudhra keys (GHSA-frr6-h895-5pxp).
+  FLUTTER_VERSION: "3.47.9"
   # The owner's Mac runs Xcode 26.2. GitHub drops old patch versions from the
   # macos-26 image over time; when this one is gone the job warns and uses the
   # image default instead of failing. Set it to "" to always use the default.

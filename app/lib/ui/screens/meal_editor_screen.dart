@@ -155,6 +155,7 @@ import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore, serverKeyForOtherAddress;
 import '../similar_photos.dart';
 import '../widgets/assist_source_card.dart';
+import '../widgets/headings.dart';
 import '../widgets/spoken_line.dart' show SpokenLine;
 import '../widgets/chain_picker_sheet.dart';
 import '../widgets/glasses_badge.dart';
@@ -3240,6 +3241,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       Semantics(
         key: _noteHeaderKey,
         header: true,
+        headingLevel: sectionHeadingLevel,
         child: Text(l.mealNoteHeader,
             key: const Key('mealNoteHeader'),
             style: theme.textTheme.titleSmall),
@@ -3337,6 +3339,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         const SizedBox(height: 20),
         Semantics(
           header: true,
+          headingLevel: sectionHeadingLevel,
           child: Text(l.mealNoteSavedHeader,
               key: const Key('mealNoteSavedHeader'),
               style: theme.textTheme.titleSmall),
@@ -3813,7 +3816,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       busy: _saving,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.isNew
+          title: PageTitle(widget.isNew
               ? context.l10n.editorTitleAdd
               : context.l10n.editorTitleEdit),
           actions: [

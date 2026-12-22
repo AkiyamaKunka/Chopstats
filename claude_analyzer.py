@@ -1134,12 +1134,12 @@ class PlanRefused(Exception):
     second; the installed app burned photos on False.
 
     [window_closed]: the CLI says that the plan's usage window is closed
-    (rate_limit_info), and [resets_at] when it opens again (epoch
-    seconds), None when it does not. A 429 without that is not the plan's:
-    the service limits requests for a moment. [retry_after] is set on a
-    refusal that is kept for the app's next automatic photos
-    (_hold_closed_window): for how many more seconds they get this answer
-    without a run.
+    (rate_limit_info names the window), and [resets_at] when it opens
+    again (epoch seconds), None when it does not say. A 429 without that
+    is not the plan's: the service limits requests for a moment.
+    [retry_after] is set on a refusal that is kept for the app's next
+    automatic photos (_hold_closed_window): for how many more seconds
+    they get this answer without a run.
     """
 
     def __init__(self, reason: str, terminal: bool = False,
@@ -1165,9 +1165,13 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
     terminal is True only for the credits case — the errorCode says
     credits_required, or the CLI's sentence says credits. Anything else
     is refused for now. window_closed is True for a rejected
-    rate_limit_info: the plan's usage window, open again at its resetsAt
-    when it has one. A bare 429 is not: the service limits requests for a
-    moment, whatever the plan has left.
+    rate_limit_info that says which window of the plan it is
+    (rateLimitType) or when it opens again (resetsAt), unless usage
+    credits pay for the run (isUsingOverage). A 429 with neither is not:
+    the service limits requests for a moment, whatever the plan has left.
+    For that one the CLI writes a rejected rate_limit_info too, only
+    {"status": "rejected", "isUsingOverage": false} (seen 2026-12-22 with
+    CLI 2.1.354).
     """
     refused = False
     terminal = False
@@ -1192,12 +1196,14 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
                     terminal = True
                 elif info.get("status") == "rejected":
                     refused = True
-                    window_closed = True
                     at = info.get("resetsAt")
                     if (isinstance(at, (int, float))
                             and not isinstance(at, bool)
                             and math.isfinite(at)):
                         resets_at = float(at)
+                    if ((info.get("rateLimitType") or resets_at is not None)
+                            and info.get("isUsingOverage") is not True):
+                        window_closed = True
         if event.get("type") == "result" and event.get("is_error"):
             status = event.get("api_error_status")
             text = event.get("result")
