@@ -43,6 +43,7 @@ import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
 import '../widgets/meal_result_sheet.dart';
+import '../widgets/photo_access.dart';
 import '../widgets/picked_photo_view.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/states.dart';
@@ -412,46 +413,12 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   /// Says why photos are missing and where to grant the rest. Shown above
   /// the grid AND in place of "no recent photos": a limited grant with
   /// nothing selected is not an empty camera roll.
-  Widget _limitedNote(BuildContext context) {
-    final open = widget.services.openSystemSettings;
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Row(
-        key: const Key('addPhotosLimited'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.photo_library_outlined, size: 16, color: muted),
-          const SizedBox(width: 8),
-          // Button UNDER the text, not beside it: at large text sizes a
-          // side-by-side button would squeeze the sentence to nothing.
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.l10n.addPhotosLimited,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: muted),
-                ),
-                if (open != null)
-                  TextButton(
-                    key: const Key('addPhotosLimitedSettings'),
-                    style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact),
-                    onPressed: () => open(),
-                    child: Text(context.l10n.openSystemSettings),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _limitedNote(BuildContext context) => LimitedPhotosNote(
+      key: const Key('addPhotosLimited'),
+      onChosen: () => setState(() {
+            _assets = _load();
+          }),
+      openSystemSettings: widget.services.openSystemSettings);
 
   Future<Uint8List?> _thumbFor(String assetId) => _thumbs.putIfAbsent(
       assetId, () => widget.services.picker.thumbnail(assetId));
@@ -1087,36 +1054,14 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                 return _pickerPage(context);
               }
               if (_permissionDenied) {
-                final open = widget.services.openSystemSettings;
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          context.l10n.photoPermissionDenied,
-                          key: const Key('photoPermissionDenied'),
-                          textAlign: TextAlign.center,
-                        ),
-                        if (open != null) ...[
-                          const SizedBox(height: 12),
-                          FilledButton.tonal(
-                            key: const Key('openSystemSettings'),
-                            onPressed: () => open(),
-                            child: Text(context.l10n.openSystemSettings),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                );
+                return PhotosDeniedNote(
+                    textKey: const Key('photoPermissionDenied'),
+                    settingsKey: const Key('openSystemSettings'),
+                    openSystemSettings: widget.services.openSystemSettings);
               }
               if (assets.isEmpty) {
                 if (_limited) {
-                  return Align(
-                      alignment: Alignment.topCenter,
-                      child: _limitedNote(context));
+                  return SingleChildScrollView(child: _limitedNote(context));
                 }
                 return EmptyState(
                     icon: Icons.photo_library_rounded,

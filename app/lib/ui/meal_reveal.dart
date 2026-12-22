@@ -16,7 +16,8 @@
 /// page, an editor with nothing changed) are closed for it. Nothing is
 /// closed or covered while a screen holds unsaved changes or runs its own
 /// Save or Delete (its discard guard), a dialog, sheet or menu is open, or
-/// a text field has the focus:
+/// a text field has the focus (but not the one of Search meals, whose words
+/// are nothing to lose):
 /// the request waits until that ends, if that is within
 /// [MealReveals.waitLimit]. The View action is offered only while the
 /// shell could go there at once ([MealReveals.canShowNow]), and is taken

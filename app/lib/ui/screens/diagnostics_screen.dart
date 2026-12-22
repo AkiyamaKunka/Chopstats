@@ -10,17 +10,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_channel.dart' show AppChannel;
 import '../../services/android_backup_size.dart';
-import '../../services/photo/background_runs.dart';
-import '../../services/photo/background_schedule.dart';
-import '../../services/photo/glasses_check.dart'
-    show GlassesCheckEntry, readGlassesChecks;
-import '../../services/photo/photo_changes.dart'
-    show
-        LateImportStats,
-        PhotoChangeStatus,
-        lateImportRescanning,
-        lateImportStatsWindow,
-        readLateImportStats;
+import '../../services/photo/background_runs.dart' show BackgroundRunRecord;
+import '../../services/photo/background_schedule.dart' show BackgroundSchedule;
+import '../../services/photo/glasses_check.dart' show GlassesCheckEntry;
+import '../../services/photo/photo_changes.dart' show LateImportStats;
 import '../backup_sheets.dart' show backupSizeLabel;
 import '../diagnostics.dart';
 import '../l10n.dart';
@@ -29,9 +22,7 @@ import '../restaurant_assist_controls.dart' show RestaurantLookupsDiagnostics;
 import '../theme/tokens.dart' show AppThemeContext;
 import '../widgets/grouped.dart' show scrollEndInset;
 import '../widgets/small_spinner.dart';
-
-/// How many background runs the page lists (20 are kept).
-const int diagBackgroundRunsShown = 5;
+import 'settings/background_scan_page.dart';
 
 class DiagnosticsScreen extends StatefulWidget {
   final ProviderDiagnostics diagnostics;
@@ -98,15 +89,6 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
   final List<DiagResult> _results = [];
   bool _running = false;
   bool _ran = false;
-  late final Future<List<BackgroundRunRecord>> _backgroundRuns =
-      (widget.loadBackgroundRuns ?? readBackgroundRuns)();
-  late final Future<BackgroundSchedule?> _backgroundSchedule =
-      _quiet<BackgroundSchedule?>(
-          widget.loadBackgroundSchedule ?? lastBackgroundSchedule);
-  late final Future<LateImportStats?> _lateImports =
-      (widget.loadLateImports ?? readLateImportStats)();
-  late final Future<List<GlassesCheckEntry>> _glassesChecks =
-      (widget.loadGlassesChecks ?? readGlassesChecks)();
   late final Future<RestaurantLookupsDiagnostics?> _restaurant =
       _quiet(widget.loadRestaurantLookups);
   late final Future<({int low, int medium, int high, int unknown})?>
@@ -280,30 +262,18 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           ],
           // The camera-roll intake's sections: none in the Play build,
           // which has no background scan and no glasses intake.
-          if (widget.channel != AppChannel.play) ...[
-            FutureBuilder<List<BackgroundRunRecord>>(
-              future: _backgroundRuns,
-              builder: (context, snap) => snap.hasData
-                  ? FutureBuilder<BackgroundSchedule?>(
-                      future: _backgroundSchedule,
-                      builder: (context, schedule) =>
-                          _BackgroundRuns(snap.data!, schedule: schedule.data),
-                    )
-                  : const SizedBox.shrink(),
+          if (widget.channel != AppChannel.play)
+            BackgroundScanReport(
+              // The list matches unkeyed children by place: keyed, the
+              // report keeps what it read when the checks' results come in
+              // above it.
+              key: const ValueKey('backgroundScanReport'),
+              loadRuns: widget.loadBackgroundRuns,
+              loadSchedule: widget.loadBackgroundSchedule,
+              loadLateImports: widget.loadLateImports,
+              loadGlassesChecks: widget.loadGlassesChecks,
+              now: widget.now,
             ),
-            FutureBuilder<LateImportStats?>(
-              future: _lateImports,
-              builder: (context, snap) => snap.data == null
-                  ? const SizedBox.shrink()
-                  : _LateImports(snap.data!, now: widget.now()),
-            ),
-            FutureBuilder<List<GlassesCheckEntry>>(
-              future: _glassesChecks,
-              builder: (context, snap) => snap.hasData
-                  ? _GlassesChecks(snap.data!)
-                  : const SizedBox.shrink(),
-            ),
-          ],
           FutureBuilder<RestaurantLookupsDiagnostics?>(
             future: _restaurant,
             builder: (context, snap) => snap.data == null
@@ -324,91 +294,6 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// "Late imports": photos other apps added after they were taken, which
-/// the change history caught (G1b) — how many this week, when it last
-/// looked, and why it is not working when it is not.
-class _LateImports extends StatelessWidget {
-  const _LateImports(this.stats, {required this.now});
-  final LateImportStats stats;
-  final DateTime now;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l = context.l10n;
-    final last = stats.lastAt;
-    final status = lateImportStatusLine(l, stats.lastStatus);
-    return Column(
-      key: const Key('diagLateImports'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 24),
-        Text(l.diagLateImportsTitle, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(
-            l.diagLateImportsSummary(
-                stats.caughtSince(now.subtract(lateImportStatsWindow)),
-                last == null ? l.diagBgRunWatermarkNone : localStamp(last)),
-            style: theme.textTheme.bodyMedium),
-        if (status != null) ...[
-          const SizedBox(height: 4),
-          Text(status,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-        ],
-      ],
-    );
-  }
-}
-
-/// "Glasses check" (design G3): the last Meta glasses photos and what the
-/// automatic intake did with each — the owner's view of an intake that
-/// mostly runs with no screen. Never a coordinate: the record has none.
-class _GlassesChecks extends StatelessWidget {
-  const _GlassesChecks(this.entries);
-  final List<GlassesCheckEntry> entries;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l = context.l10n;
-    final muted = theme.textTheme.bodySmall
-        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    return Column(
-      key: const Key('diagGlassesCheck'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 24),
-        Text(l.diagGlassesTitle, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(entries.isEmpty ? l.diagGlassesNone : l.diagGlassesIntro,
-            style: muted),
-        for (final e in entries) ...[
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Builder(builder: (context) {
-                final lines = glassesCheckLines(l, e);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(lines.title, style: theme.textTheme.titleSmall),
-                    const SizedBox(height: 4),
-                    Text(lines.device, style: theme.textTheme.bodyMedium),
-                    const SizedBox(height: 2),
-                    Text(lines.details, style: muted),
-                  ],
-                );
-              }),
-            ),
-          ),
-        ],
-      ],
     );
   }
 }
@@ -518,176 +403,4 @@ class _BackupSize extends StatelessWidget {
       ],
     );
   }
-}
-
-/// The line under the late-import count, for the states that need one:
-/// a rescan by date in progress, or an iPhone without the change history.
-String? lateImportStatusLine(AppLocalizations l, String? status) =>
-    switch (status) {
-      lateImportRescanning => l.diagLateImportsRescanning,
-      final s when s == PhotoChangeStatus.unsupported.name =>
-        l.diagLateImportsNeedsIos16,
-      _ => null,
-    };
-
-/// "Recent background scans": what the last runs did, as recorded by the
-/// background engine itself — the only view of a run iOS killed part-way
-/// (2026-10-18).
-class _BackgroundRuns extends StatelessWidget {
-  const _BackgroundRuns(this.runs, {this.schedule});
-  final List<BackgroundRunRecord> runs;
-
-  /// iOS's last answer about the request for the next scan; null: none
-  /// to show (Android, or never asked).
-  final BackgroundSchedule? schedule;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l = context.l10n;
-    final muted = theme.textTheme.bodySmall
-        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    return Column(
-      key: const Key('diagBackgroundRuns'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 24),
-        Text(l.diagBgRunsTitle, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(runs.isEmpty ? l.diagBgRunsNone : l.diagBgRunsIntro,
-            style: muted),
-        // Whether a next scan can come at all, before what the last ones
-        // did: with no request waiting, iOS launches none (2026-11-28).
-        if (schedule != null) ...[
-          const SizedBox(height: 8),
-          Text(backgroundScheduleLine(l, schedule!),
-              key: const Key('diagBackgroundSchedule'),
-              style: schedule!.scheduled
-                  ? muted
-                  : theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.error)),
-        ],
-        for (final r in runs.take(diagBackgroundRunsShown)) ...[
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${localStamp(r.start)} · ${_took(l, r)}',
-                      style: theme.textTheme.titleSmall),
-                  const SizedBox(height: 4),
-                  Text(backgroundRunVerdict(l, r),
-                      style: theme.textTheme.bodyMedium),
-                  const SizedBox(height: 4),
-                  Text(
-                      l.diagBgRunCounts(r.enumerated, r.offered, r.analyzed,
-                          r.saved, r.released),
-                      style: muted),
-                  // Listed, but not read again: checked before (a meal,
-                  // not food, …). Without the line the counts above would
-                  // not add up to the photos listed.
-                  if (r.alreadyLogged > 0)
-                    Text(l.diagBgRunAlreadyLogged(r.alreadyLogged),
-                        style: muted),
-                  // Why the photos left for later were left: the phone's
-                  // own answer to "why was nothing logged" (2026-11-28).
-                  if (backgroundRunLeftLine(l, r) case final why?)
-                    Text(why, style: muted),
-                  Text(
-                      l.diagBgRunWatermark(_stamp(l, r.watermarkBefore),
-                          _stamp(l, r.watermarkAfter)),
-                      style: muted),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  static String _stamp(AppLocalizations l, DateTime? t) =>
-      t == null ? l.diagBgRunWatermarkNone : localStamp(t);
-
-  static String _took(AppLocalizations l, BackgroundRunRecord r) {
-    final end = r.end;
-    return end == null
-        ? l.diagBgRunUnfinished
-        : l.diagBgRunSeconds(end.difference(r.start).inSeconds);
-  }
-}
-
-/// One line on the request for the next background scan (iOS): held, or
-/// refused and why ([BackgroundRefusal]), with when the app last asked.
-String backgroundScheduleLine(AppLocalizations l, BackgroundSchedule s) {
-  final checked = localStamp(s.at);
-  if (s.scheduled) return l.diagBgScheduleOk(checked);
-  final refusal = s.refusal;
-  return refusal == null || refusal == BackgroundRefusal.unavailable
-      ? l.diagBgScheduleUnavailable(checked)
-      : l.diagBgScheduleRefused(refusal, checked);
-}
-
-/// Why the photos [r] left for later were left ([BackgroundLeft]), each
-/// reason with its count, in one line; null for a run that left none or
-/// recorded no reasons (every run before 2026-11-28). A reason this
-/// version has no words for (a later version's) counts as "another
-/// reason".
-String? backgroundRunLeftLine(AppLocalizations l, BackgroundRunRecord r) {
-  final counts = <String, int>{};
-  r.left.forEach((reason, count) {
-    final known =
-        BackgroundLeft.all.contains(reason) ? reason : BackgroundLeft.other;
-    counts[known] = (counts[known] ?? 0) + count;
-  });
-  if (counts.isEmpty) return null;
-  final parts = [
-    for (final reason in BackgroundLeft.all)
-      if (counts[reason] case final count?)
-        switch (reason) {
-          BackgroundLeft.busy => l.diagBgLeftBusy(count),
-          BackgroundLeft.unreachable => l.diagBgLeftUnreachable(count),
-          BackgroundLeft.deadline => l.diagBgLeftDeadline(count),
-          BackgroundLeft.preparing => l.diagBgLeftPreparing(count),
-          BackgroundLeft.notOffered => l.diagBgLeftNotOffered(count),
-          _ => l.diagBgLeftOther(count),
-        },
-  ];
-  return l.diagBgRunLeftWhy(parts.join(l.diagBgLeftJoin));
-}
-
-/// One line on how [r] ended: its stop reason, or — for a run with no end —
-/// the step it was on: 'ended by the system' once a later run has labelled
-/// it so (BackgroundStop.stoppedBySystem), else 'not finished yet' (the
-/// newest may still be running).
-String backgroundRunVerdict(AppLocalizations l, BackgroundRunRecord r) {
-  if (!r.finished) {
-    final step = switch (r.stage) {
-      BackgroundRunStage.boot => l.diagBgStageBoot,
-      BackgroundRunStage.settings => l.diagBgStageSettings,
-      BackgroundRunStage.scan => l.diagBgStageScan,
-      BackgroundRunStage.photo => l.diagBgStagePhoto,
-      BackgroundRunStage.checkpoint => l.diagBgStageCheckpoint,
-      BackgroundRunStage.done => l.diagBgStageDone,
-    };
-    return r.stopReason == BackgroundStop.stoppedBySystem
-        ? l.diagBgRunKilled(step)
-        : l.diagBgRunNotFinished(step);
-  }
-  final stop = r.stopReason ?? BackgroundStop.done;
-  return switch (stop) {
-    BackgroundStop.done => l.diagBgStopDone,
-    BackgroundStop.budget => l.diagBgStopBudget,
-    BackgroundStop.paused => l.diagBgStopPaused,
-    BackgroundStop.noKey => l.diagBgStopNoKey,
-    BackgroundStop.needsHttps => l.diagBgStopNeedsHttps,
-    BackgroundStop.badAddress => l.diagBgStopBadAddress,
-    BackgroundStop.watcherOff => l.diagBgStopWatcherOff,
-    BackgroundStop.noPermission => l.diagBgStopNoPermission,
-    BackgroundStop.noConsent => l.diagBgStopNoConsent,
-    _ => l.diagBgStopError(
-        stop.startsWith('error:') ? stop.substring('error:'.length) : stop),
-  };
 }

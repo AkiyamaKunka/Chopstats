@@ -208,6 +208,7 @@ class BodyScreenState extends State<BodyScreen> {
       // handle, which closes through maybePop (GroupedSheet dragHandle).
       enableDrag: false,
       showDragHandle: false,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (_) => _BodySheetHost(
         dao: widget.dao,
         initialDate: date ?? isoDate(now),

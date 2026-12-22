@@ -29,6 +29,8 @@ import 'package:calorie_tracker/services/backup/file_pick_channel.dart'
 import 'package:calorie_tracker/services/backup/save_file_channel.dart'
     show SaveFileStatus;
 import 'package:calorie_tracker/services/describe_draft.dart';
+import 'package:calorie_tracker/services/meal_checks_done.dart'
+    show MealChecksDone;
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart'
     show originalBytesMd5;
@@ -589,6 +591,9 @@ class FakeIntake implements PhotoIntake {
   final List<bool> newestDayFirstArgs = [];
   final List<bool> checkpointed = [];
 
+  /// What the last scan asks before each photo; null: nothing.
+  bool Function()? scanShouldContinue;
+
   @override
   Future<DateTime?> backfillScan(
       {int lookbackDays = 2,
@@ -600,6 +605,7 @@ class FakeIntake implements PhotoIntake {
     backfillScans++;
     newestDayFirstArgs.add(newestDayFirst);
     checkpointed.add(onCovered != null);
+    scanShouldContinue = shouldContinue;
     return null;
   }
 
@@ -637,6 +643,7 @@ UiServices makeServices({
   MealInUseRegistry? mealInUse,
   RestaurantAssistControls? restaurantAssist,
   UsualFoods? usualFoods,
+  MealChecksDone? mealChecksDone,
   AnalysisKeepAlive? analysisKeepAlive,
   Future<SaveFileStatus?> Function()? lateSaveResult,
   Future<LatePick?> Function()? latePick,
@@ -667,6 +674,7 @@ UiServices makeServices({
     mealInUse: mealInUse,
     restaurantAssist: restaurantAssist,
     usualFoods: usualFoods,
+    mealChecksDone: mealChecksDone,
     analysisKeepAlive: analysisKeepAlive,
     lateSaveResult: lateSaveResult,
     latePick: latePick,

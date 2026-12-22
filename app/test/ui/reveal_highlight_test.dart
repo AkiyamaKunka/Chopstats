@@ -79,32 +79,39 @@ void main() {
   // 0.05x its duration. The ring was gone after about 0.1 s. Set as the
   // phone sets it, not as a MediaQuery override alone, which leaves the
   // controllers' clock as it was.
-  testWidgets('Reduce Motion (Remove animations): lit for the same time, '
-      'with no fade', (tester) async {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    await tester.pumpWidget(_host(null));
-    final context = tester.element(find.byType(RevealHighlight));
-    expect(MediaQuery.disableAnimationsOf(context), isTrue);
-    await tester.pumpWidget(_host(1));
-    expect(_state(tester).lit, isTrue);
-    await tester.pump(const Duration(milliseconds: 1000));
-    expect(_state(tester).lit, isTrue, reason: 'not cut to a twentieth');
-    await tester.pump(RevealHighlight.duration -
-        const Duration(milliseconds: 1100));
-    expect(_state(tester).lit, isTrue);
-    // At 1.9 s, painted at full strength: no fade.
-    final accent = AppColors.of(context).accent;
-    expect(
-        _ringBox(tester),
-        paints
-          ..rrect()
-          ..rrect(style: PaintingStyle.stroke, color: accent));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(_state(tester).lit, isFalse);
-    expect(_ringBox(tester), isNot(paints..rrect()));
-  });
+  for (final (name, phone) in const [
+    ("Android's Remove animations",
+        FakeAccessibilityFeatures(disableAnimations: true)),
+    ("the iPhone's Reduce Motion",
+        FakeAccessibilityFeatures(reduceMotion: true)),
+  ]) {
+    testWidgets('$name: lit for the same time, with no fade', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = phone;
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpWidget(_host(null));
+      final context = tester.element(find.byType(RevealHighlight));
+      expect(MediaQuery.disableAnimationsOf(context), phone.disableAnimations,
+          reason: 'the iPhone has a flag of its own');
+      await tester.pumpWidget(_host(1));
+      expect(_state(tester).lit, isTrue);
+      await tester.pump(const Duration(milliseconds: 1000));
+      expect(_state(tester).lit, isTrue, reason: 'not cut to a twentieth');
+      await tester.pump(
+          RevealHighlight.duration - const Duration(milliseconds: 1100));
+      expect(_state(tester).lit, isTrue);
+      // At 1.9 s, painted at full strength: no fade.
+      final accent = AppColors.of(context).accent;
+      expect(
+          _ringBox(tester),
+          paints
+            ..rrect()
+            ..rrect(style: PaintingStyle.stroke, color: accent));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_state(tester).lit, isFalse);
+      expect(_ringBox(tester), isNot(paints..rrect()));
+    });
+  }
 
   test('the ring holds, then fades; with animations off it holds to the '
       'end, with no fade', () {

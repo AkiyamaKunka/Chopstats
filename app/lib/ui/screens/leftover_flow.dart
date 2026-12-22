@@ -57,6 +57,7 @@ import '../services.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
+import '../widgets/photo_access.dart';
 import '../widgets/states.dart';
 import '../write_failure_text.dart';
 
@@ -101,6 +102,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   bool _loadFailed = false;
   bool _analyzing = false;
   bool _permissionDenied = false;
+
+  /// iPhone: Chopstats may see only the photos the user chose, so one of the
+  /// leftovers, just taken, is usually not in the grid (LimitedPhotosNote).
+  bool _limited = false;
 
   /// Android without full access: the photo step is the system picker.
   bool _pickerOnly = false;
@@ -200,6 +205,13 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       setState(() => _permissionDenied = true);
       return const [];
     }
+    // As on the add page: unknown counts as full.
+    var full = true;
+    try {
+      full = await widget.services.photoLibrary?.hasFullAccess() ?? true;
+    } catch (_) {}
+    if (!mounted) return const [];
+    setState(() => _limited = !full);
     return widget.services.picker.recentAssets();
   }
 
@@ -314,8 +326,11 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // Android: the estimate keeps the app running until it answers,
       // should the user leave meanwhile (owner decision 9).
       final bytes = photo.bytes;
+      // A busy service is asked again after a wait, but not for a screen the
+      // user has left: Today shows no sign of an estimate that goes on.
       Future<LeftoverOutcome> estimate() =>
-          askLeftover(services.analyzer, bytes, compact);
+          askLeftover(services.analyzer, bytes, compact,
+              stillWanted: () => mounted && !_popped);
       final keepAlive = services.analysisKeepAlive;
       final outcome = keepAlive == null
           ? await estimate()
@@ -890,6 +905,14 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             style: theme.textTheme.titleSmall
                 ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       ),
+      if (_limited)
+        LimitedPhotosNote(
+            key: const Key('leftoverPhotosLimited'),
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            onChosen: () => setState(() {
+                  _assets = _loadAssets();
+                }),
+            openSystemSettings: widget.services.openSystemSettings),
     ];
     final photos = FutureBuilder<List<RecentAsset>>(
           future: _assets,
@@ -900,30 +923,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             // above is a silent no-op) — say what is wrong and offer the
             // only way back (loop find 2026-10-07).
             if (_permissionDenied) {
-              final open = widget.services.openSystemSettings;
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        l.photoPermissionDenied,
-                        key: const Key('leftoverPhotoPermissionDenied'),
-                        textAlign: TextAlign.center,
-                      ),
-                      if (open != null) ...[
-                        const SizedBox(height: 12),
-                        FilledButton.tonal(
-                          key: const Key('leftoverOpenSystemSettings'),
-                          onPressed: () => open(),
-                          child: Text(l.openSystemSettings),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              );
+              return PhotosDeniedNote(
+                  textKey: const Key('leftoverPhotoPermissionDenied'),
+                  settingsKey: const Key('leftoverOpenSystemSettings'),
+                  openSystemSettings: widget.services.openSystemSettings);
             }
             if (!snap.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -933,7 +936,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
               return _pickerStep(l);
             }
             if (assets.isEmpty) {
-              return Center(child: Text(l.addNoPhotos));
+              // With none chosen the note above says it, not this.
+              return _limited
+                  ? const SizedBox.shrink()
+                  : Center(child: Text(l.addNoPhotos));
             }
             final grid = GridView.builder(
               padding: EdgeInsets.fromLTRB(
@@ -1066,6 +1072,10 @@ class _MealPickRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // At large text two lines do not hold the calories, by which two meals
+    // of one name are told apart: every line is shown then.
+    final lines = isLargeText(context) ? null : 2;
+    final cut = lines == null ? null : TextOverflow.ellipsis;
     // A bare InkWell only adds a tap action: VoiceOver read the row as
     // text, never 'button' (the A11 class GroupedRow and GroupedCard
     // fixed), and with one meal it took the section header into the
@@ -1089,8 +1099,8 @@ class _MealPickRow extends StatelessWidget {
                 Text(
                   title,
                   style: theme.textTheme.bodyLarge,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: lines,
+                  overflow: cut,
                 ),
                 const SizedBox(height: 2),
                 unitText(
@@ -1098,8 +1108,8 @@ class _MealPickRow extends StatelessWidget {
                   detail,
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: lines,
+                  overflow: cut,
                 ),
               ],
             ),

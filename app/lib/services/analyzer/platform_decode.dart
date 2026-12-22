@@ -128,6 +128,33 @@ bool tooLargeForCodec(Uint8List original, int width, int height) {
   return width > limit || height > limit || width * height > limit;
 }
 
+/// Whether the engine codec may draw [original] itself: it can read the
+/// file, and the picture is not too large for it ([tooLargeForCodec]). No
+/// pixel is decoded. For a photo the app shows (meal_photo_screen.dart);
+/// [decodeViaPlatform] asks the same of one it makes smaller, and has the
+/// same [open].
+Future<bool> codecCanDraw(Uint8List original,
+    {Future<ui.ImmutableBuffer> Function(Uint8List) open =
+        ui.ImmutableBuffer.fromUint8List}) async {
+  // Before the codec has the file, as in [decodeViaPlatform].
+  final heif = heifSize(original);
+  if (heif != null && tooLargeForCodec(original, heif.$1, heif.$2)) {
+    return false;
+  }
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  try {
+    buffer = await open(original);
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    return !tooLargeForCodec(original, descriptor.width, descriptor.height);
+  } catch (_) {
+    return false;
+  } finally {
+    descriptor?.dispose();
+    buffer?.dispose();
+  }
+}
+
 /// The native call's deadline in the app's engine: generous (ImageIO is
 /// CPU-only and finishes), but a reply that never comes must not hang the
 /// pipeline either; past it the engine codec still gets its turn.

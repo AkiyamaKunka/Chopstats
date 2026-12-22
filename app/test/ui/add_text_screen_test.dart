@@ -273,6 +273,28 @@ void main() {
       expect(draft.kept, isNull);
     });
 
+    // The saved screen stays for its slide out (about 300 ms). Leaving the
+    // app in that moment kept the words of a meal already in the log, and
+    // Describe offered them again after the phone had closed the app.
+    testWidgets('the app left right after Save: the words are not kept again',
+        (tester) async {
+      final draft = _Draft();
+      await open(tester, draft);
+      await tester.enterText(field, 'beef noodle soup');
+      await tester.tap(find.byKey(const Key('addTextSend')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pump(); // the save, the editor's pop, this screen's pop
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(dao.saved, hasLength(1));
+      expect(field, findsOneWidget, reason: 'still sliding out');
+      await away(tester);
+      expect(draft.kept, isNull);
+      await back(tester);
+      expect(field, findsNothing);
+      expect(draft.kept, isNull);
+    });
+
     testWidgets('never put back over what is typed already', (tester) async {
       final draft = _Draft('half a roast duck')..slowRead = Completer<void>();
       await open(tester, draft);

@@ -44,7 +44,7 @@ Dart app, with no shared runtime code.
    [shared/](../shared/) holds 22 behavior constants (normalization size,
    dedup windows, validation bounds and more) and the prompts verbatim.
    `scripts/sync_shared.py --check` is a drift gate run in CI.
-3. **469 golden vectors, replayed by both suites.** Python is the oracle. Its
+3. **470 golden vectors, replayed by both suites.** Python is the oracle. Its
    real functions generate the 9 files in [shared/vectors/](../shared/vectors/)
    (coercion of hostile model output, capture-time dating, NL normalization,
    report formulas and more), and the Dart suite must match byte for byte,
@@ -56,7 +56,7 @@ flowchart TB
     Spec["docs/APP_PORT_SPEC.md<br/>every rule cites file:line · §9 lists deliberate divergences"]
     Shared["shared/<br/>22 constants · prompts verbatim"]
     Oracle["Python reference implementation"]
-    Vectors["shared/vectors/: 469 golden cases<br/>generated FROM the real Python functions"]
+    Vectors["shared/vectors/: 470 golden cases<br/>generated FROM the real Python functions"]
     GenPy["shared_generated.py"]
     GenDart["shared_generated.dart"]
     PyTests["pytest suite<br/>replays vectors + rebuilds them to diff"]
@@ -120,7 +120,9 @@ The md5 of a photo's original bytes drives a five-state reservation ledger:
   (`app/lib/services/photo/photo_hash_memory.dart`). The next scan, or Photo
   Coverage, then asks the ledger by that md5 and does not read a photo that
   has its verdict. The ledger is asked each time, never remembered, so a
-  verdict taken back counts at once. Whatever is not certain is read.
+  verdict taken back counts at once. Whatever is not certain is read. A
+  photo taken more than 31 days ago leaves the file at the app's next start
+  or return, also when nothing scans any more.
 
 Identity is byte-exact. The same picture saved again or re-compressed by
 another app has different bytes and counts as a new photo. Two shots of

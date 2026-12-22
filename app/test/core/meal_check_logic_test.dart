@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:calorie_tracker/core/coerce.dart';
+import 'package:calorie_tracker/core/contracts.dart' show Meal, MealSource;
 import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/meal_check_logic.dart';
 import 'package:calorie_tracker/core/meal_correction.dart' show kUserNotesKey;
@@ -113,6 +114,22 @@ Map<String, dynamic> _dinnerWithTea() {
 }
 
 MealCheck _read(Map<String, dynamic> m) => readMealCheck(m, now: _now);
+
+/// [analysis] as a meal of the log, from a photo unless told otherwise.
+Meal _meal(int id, Map<String, dynamic> analysis,
+        {String source = MealSource.appWatch,
+        String imageHash = 'a photo',
+        bool corrected = false}) =>
+    Meal(
+      id: id,
+      date: '2026-12-21',
+      time: '12:42 PM',
+      timestamp: '2026-12-21 12:42:00',
+      source: source,
+      imageHash: imageHash,
+      corrected: corrected,
+      analysis: analysis,
+    );
 
 /// The meal after one tap, as it is stored.
 Map<String, dynamic> _tap(Map<String, dynamic> m,
@@ -1035,6 +1052,62 @@ void main() {
         r['added_fat_g'] = 0;
       }
       expect(mealCheckAtStake(_read(plain)), isNull);
+    });
+  });
+
+  group('the one question for a chip on Today', () {
+    ({int mealId, MealCheckRow row, double grams})? ask(List<Meal> meals,
+            {Set<int> done = const {}}) =>
+        mealCheckForToday(meals, done: done, now: _now);
+
+    /// The dinner with [oil] grams of it all in the pork.
+    Map<String, dynamic> dinnerWith(num oil) {
+      final m = _dinner();
+      final [pork, greens, _] = _rows(m);
+      pork['added_fat_g'] = oil;
+      greens['added_fat_g'] = 0;
+      return m;
+    }
+
+    test('is about the meal with the most at stake', () {
+      final tea = _meal(1, _drink()), dinner = _meal(2, _dinner());
+      expect(ask([tea, dinner]),
+          (mealId: 2, row: MealCheckRow.oil, grams: 24.0));
+      expect(ask([dinner, tea])!.mealId, 2);
+      expect(ask([tea]), (mealId: 1, row: MealCheckRow.sugar, grams: 40.0));
+      expect(ask([tea, dinner, _meal(3, _dinner()..['portion_state'] = 'shared')]),
+          (mealId: 3, row: MealCheckRow.share, grams: 0.0));
+      // Of two alike the first: the chip stays when a like meal follows.
+      expect(ask([dinner, _meal(3, _dinner())])!.mealId, 2);
+    });
+
+    test('is none under 45 kcal', () {
+      expect(ask([_meal(1, dinnerWith(10))])!.grams, 10, reason: '45 kcal');
+      expect(ask([_meal(1, dinnerWith(9.9))]), isNull);
+      expect(ask([_meal(1, {'is_food': false})]), isNull);
+      expect(ask(const []), isNull);
+    });
+
+    test('goes past a meal the user corrected, or is done with', () {
+      final tea = _meal(1, _drink());
+      expect(ask([tea, _meal(2, _dinner(), corrected: true)])!.mealId, 1);
+      expect(ask([tea, _meal(2, _dinner())], done: {2})!.mealId, 1);
+      expect(ask([tea, _meal(2, _dinner())], done: {1, 2}), isNull);
+    });
+
+    test('is about numbers the AI read from a photo, and no others', () {
+      for (final source in [MealSource.appWatch, MealSource.appPhoto]) {
+        expect(ask([_meal(1, _dinner(), source: source)]), isNotNull,
+            reason: source);
+      }
+      for (final typed in [
+        _meal(1, _dinner(), source: MealSource.manualText, imageHash: ''),
+        _meal(1, _dinner(), source: MealSource.appRepeat, imageHash: ''),
+        _meal(1, _dinner(), source: MealSource.appManualPhoto),
+      ]) {
+        expect(mealCheckFromPhoto(typed), isFalse, reason: typed.source);
+        expect(ask([typed]), isNull, reason: typed.source);
+      }
     });
   });
 

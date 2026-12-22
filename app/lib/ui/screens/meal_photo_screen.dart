@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
+import '../../services/analyzer/platform_decode.dart' show codecCanDraw;
 import '../l10n.dart';
 import '../meal_thumbs.dart' show MealThumbResolver;
 import '../theme/app_theme.dart' show AppMotion, AppTheme;
@@ -99,7 +100,10 @@ class _MealPhotoScreenState extends State<MealPhotoScreen>
     ImageProvider? full;
     try {
       final bytes = await widget.photo();
-      if (bytes != null && bytes.isNotEmpty && mounted) {
+      if (bytes != null &&
+          bytes.isNotEmpty &&
+          await codecCanDraw(bytes) &&
+          mounted) {
         // A camera's own size would take up to 190 MB.
         full = ResizeImage(MemoryImage(bytes),
             width: MealThumbResolver.viewPixels,

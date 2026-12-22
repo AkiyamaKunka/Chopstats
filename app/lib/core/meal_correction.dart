@@ -70,6 +70,7 @@ class MealCorrectionItem {
     required this.protein,
     required this.carbs,
     required this.fat,
+    this.partial = false,
   });
 
   final String name;
@@ -77,6 +78,10 @@ class MealCorrectionItem {
   final num protein;
   final num carbs;
   final num fat;
+
+  /// The answer left one of the four out: it is still the number the food
+  /// was sent with.
+  final bool partial;
 
   List<num> get numbers => [calories, protein, carbs, fat];
 
@@ -423,6 +428,7 @@ MealCorrectionReply _readPatch(Map json, MealCorrectionInput sent) {
       protein: numbers[1],
       carbs: numbers[2],
       fat: numbers[3],
+      partial: _itemNumberKeys.any((key) => e[key] == null),
     );
   }
   final added = <MealCorrectionItem>[];
