@@ -1677,17 +1677,31 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       snack.said = true;
       _announce(snack.text);
     });
-    if (_scroll.hasClients) {
-      final time = AppMotion.of(context, AppMotion.standard);
-      if (time > Duration.zero) {
-        await _scroll.animateTo(0, duration: time, curve: Curves.easeOut);
-      } else {
-        // The card is laid out only when the list gets there, and pushes
-        // the form down as it is: a second jump ends at the card's top.
-        _scroll.jumpTo(0);
-        await WidgetsBinding.instance.endOfFrame;
-        if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
-      }
+    await _scrollToTop();
+  }
+
+  /// The form to its top, where the error card is.
+  ///
+  /// The list lays a row out only when it gets there, and a row that is
+  /// taller than it was then moves the form down: the card, which is new,
+  /// and each food [_showErrors] opens. So one scroll ends below the top,
+  /// at large text by hundreds of points, with the card out of sight. The
+  /// form goes on to its top until it stays there.
+  Future<void> _scrollToTop() async {
+    if (!_scroll.hasClients) return;
+    final time = AppMotion.of(context, AppMotion.standard);
+    if (time > Duration.zero) {
+      await _scroll.animateTo(0, duration: time, curve: Curves.easeOut);
+      // The scroll's last step is the top itself, and the rows are laid out
+      // after it. Short of the top, a finger on the form has stopped it.
+      if (!mounted || !_scroll.hasClients || _scroll.offset > 0) return;
+    }
+    // Each jump lays out one more row or several, so it takes no more jumps
+    // than there are rows above: the foods, and some twenty before them.
+    for (var i = _draft.items.length + 30; i > 0; i--) {
+      _scroll.jumpTo(0);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients || _scroll.offset <= 0) return;
     }
   }
 
