@@ -3,6 +3,7 @@
 /// a setup link opened in another app.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -12,6 +13,7 @@ import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
+import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
 import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -119,6 +121,32 @@ Future<void> _frames(WidgetTester tester, int ms) async {
   }
 }
 
+// ─── A setup link while the AI is asked ────────────────────────────────
+
+final _link = Uri.parse('bitewise://setup?server=https%3A%2F%2F10.0.0.7'
+    '&key=k1234567890abcdef&backend=claude');
+
+class _SlowExecutor extends FakeExecutor {
+  final answer = Completer<void>();
+
+  @override
+  Future<DescribeOutcome> describeMeal(String text) async {
+    await answer.future;
+    return super.describeMeal(text);
+  }
+}
+
+class _SlowAnalyzer extends FakeAnalyzer {
+  final answer = Completer<void>();
+
+  @override
+  Future<Map<String, dynamic>?> leftoverIntent(
+      Uint8List originalBytes, String originalCompact) async {
+    await answer.future;
+    return super.leftoverIntent(originalBytes, originalCompact);
+  }
+}
+
 void main() {
   group('a double tap on a row of the Log sheet', () {
     for (final still in [false, true]) {
@@ -170,5 +198,73 @@ void main() {
         }, variant: _phones);
       }
     }
+  });
+
+  group('a setup link while the AI is asked: its question waits for an '
+      'answer, and the screen of the meal closes', () {
+    late StreamController<Uri> links;
+    setUp(() => links = StreamController<Uri>.broadcast());
+    tearDown(() => links.close());
+
+    Future<void> answerTheLink(WidgetTester tester, FakeSettings settings) async {
+      expect(_key('setupLinkConfirm').hitTestable(), findsOneWidget,
+          reason: 'the question is on the screen, not answered for the user');
+      await tester.tap(_key('setupLinkConfirm'));
+      await tester.pumpAndSettle();
+      expect(settings.serverBaseUrl, 'https://10.0.0.7');
+    }
+
+    testWidgets('Describe a meal', (tester) async {
+      final dao = _log();
+      final executor = _SlowExecutor();
+      final settings = FakeSettings()..mealLogged = true;
+      await _start(tester, dao,
+          executor: executor, settings: settings, links: links.stream);
+      await _tap(tester, _key('addMealFab'));
+      await _tap(tester, _key('addFromText'));
+      await tester.enterText(_key('addTextField'), 'beef noodle soup');
+      await tester.tap(_key('addTextSend'));
+      await tester.pump();
+      links.add(_link);
+      await _frames(tester, 600);
+      expect(_key('setupLinkConfirm'), findsOneWidget);
+      executor.answer.complete();
+      await tester.pumpAndSettle();
+      await _tap(tester, _key('saveMealButton'));
+      expect(_title(_new(dao).single), 'Beef noodle soup');
+      expect(find.byType(AddTextScreen, skipOffstage: false), findsNothing);
+      await answerTheLink(tester, settings);
+    });
+
+    testWidgets('Log leftovers', (tester) async {
+      final dao = _log();
+      final analyzer = _SlowAnalyzer()
+        ..nextLeftover = {
+          'same_meal': true,
+          'confidence': 0.9,
+          'leftover_fraction': 0.5,
+          'items': const <Object>[],
+          'note': '',
+        };
+      final settings = FakeSettings()..mealLogged = true;
+      await _start(tester, dao,
+          analyzer: analyzer, settings: settings, links: links.stream);
+      await _tap(tester, _key('addMealFab'));
+      await _tap(tester, _key('addLeftover'));
+      await _tap(tester, _key('leftoverMeal-1'));
+      await tester.tap(_key('leftoverPhoto-p0'));
+      await _frames(tester, 200);
+      links.add(_link);
+      await _frames(tester, 600);
+      expect(_key('setupLinkConfirm'), findsOneWidget);
+      analyzer.answer.complete();
+      await tester.pumpAndSettle();
+      await tester.tap(_key('leftoverConfirm'));
+      await tester.pumpAndSettle();
+      expect(dao.meals.singleWhere((m) => m.id == 1).analysis['total_calories'],
+          350);
+      expect(find.byType(LeftoverScreen, skipOffstage: false), findsNothing);
+      await answerTheLink(tester, settings);
+    });
   });
 }

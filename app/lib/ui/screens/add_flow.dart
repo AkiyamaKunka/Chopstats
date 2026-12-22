@@ -957,19 +957,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     _closeThis();
   }
 
-  /// Closes this screen, unless it has closed already, and nothing over it.
-  /// A question can come up here while the photo is analyzed (a setup link
-  /// opened in another app), and the photo's answer then covers it: a pop
-  /// would close that question, unanswered, in this screen's place.
+  /// Closes this screen, unless it has closed already, and nothing over it
+  /// ([closeOwnRoute]).
   void _closeThis() {
-    if (!mounted || _popped) return;
-    final navigator = Navigator.of(context);
-    final route = ModalRoute.of(context);
-    if (route == null || route.isCurrent) {
-      navigator.pop();
-    } else {
-      navigator.removeRoute(route);
-    }
+    if (mounted) closeOwnRoute(context);
   }
 
   /// A photo taken before the dating window (spec §8, 45 days) is logged
@@ -1405,7 +1396,7 @@ class _AddTextScreenState extends State<AddTextScreen>
         onLogged: widget.onLogged,
       ),
     ));
-    if (saved == true && mounted) Navigator.of(context).pop();
+    if (saved == true && mounted) closeOwnRoute(context);
   }
 
   @override

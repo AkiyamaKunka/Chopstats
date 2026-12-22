@@ -7,6 +7,20 @@ import 'dart:async' show Timer;
 
 import 'package:flutter/widgets.dart';
 
+/// Closes the page of [context], unless it has closed already, and nothing
+/// over it. A question can come up here while the page waits for the AI (a
+/// setup link opened in another app), and the page's answer then covers it:
+/// a pop would close that question, unanswered, in the page's place.
+void closeOwnRoute(BuildContext context) {
+  final navigator = Navigator.of(context);
+  final route = ModalRoute.of(context);
+  if (route == null || route.isCurrent) {
+    navigator.pop();
+  } else if (route.isActive) {
+    navigator.removeRoute(route);
+  }
+}
+
 /// For a page on which one tap logs a meal or sends a photo. The second tap
 /// of a double tap on the row that opened the page lands on whatever has
 /// come up under the finger, and nobody has seen that yet: the page leaves
