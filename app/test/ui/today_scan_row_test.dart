@@ -64,9 +64,13 @@ Meal _meal(int id, String title, num kcal) {
 }
 
 Widget _today(FakeDao dao, PhotoScanStatus? status,
-        {Future<void> Function()? onRetry}) =>
+        {Future<void> Function()? onRetry, FakeSettings? settings}) =>
     Scaffold(
-        body: TodayScreen(dao: dao, scanStatus: status, onRetryScan: onRetry));
+        body: TodayScreen(
+            dao: dao,
+            scanStatus: status,
+            onRetryScan: onRetry,
+            settings: settings));
 
 /// The row's sentence as laid out.
 RenderParagraph _paragraph(WidgetTester tester) =>
@@ -600,6 +604,131 @@ void main() {
           'issue).'), findsOneWidget);
       expect(tester.widget<FilledButton>(find.byKey(_retry)).onPressed,
           isNotNull);
+    });
+  });
+
+  // The daily limit, a refused key, an empty balance: a Retry could send
+  // nothing, and what the photos were let go for before is not why they
+  // wait now.
+  group('while a pause holds the scan', () {
+    AnalysisErrorKind? held;
+    late FakeSettings settings;
+    late PhotoScanStatus status;
+    setUp(() {
+      held = null;
+      settings = FakeSettings(apiKey: 'k', watcherEnabled: true);
+      status = PhotoScanStatus(held: () => held);
+    });
+
+    /// [kind]'s pause begins, with the photos already on the row.
+    void pause(AnalysisErrorKind kind) {
+      final until = DateTime.now().add(const Duration(hours: 40));
+      held = kind;
+      if (kind == AnalysisErrorKind.quotaPaused) {
+        settings
+          ..isQuotaPaused = true
+          ..quotaPauseUntil = until;
+      } else {
+        settings
+          ..autoScanBlockedKind = kind.name
+          ..autoScanBlockedUntil = until;
+      }
+      status.refresh();
+    }
+
+    String caption(WidgetTester tester) => tester
+        .widget<Text>(find.byKey(const Key('photoScanCaption')))
+        .data!;
+
+    for (final (lang, line, why) in const [
+      (
+        'en',
+        '3 photos are not checked yet.',
+        'Watch Camera Roll is waiting (the daily quota was hit). Photos are '
+            'kept; next try: '
+      ),
+      ('zh', '还有 3 张照片没有检查。', '监控相册正在等待（今天的额度已用完）。照片都会保留，'),
+    ]) {
+      testWidgets('$lang: the row gives the daily limit as the reason, says '
+          'when it goes on, and offers no Retry until then', (tester) async {
+        await pumpApp(
+            tester,
+            _today(FakeDao(), status,
+                onRetry: () async {}, settings: settings),
+            size: _se,
+            locale: Locale(lang));
+        _waiting(status);
+        await _pumpMotion(tester);
+        expect(find.byKey(_retry), findsOneWidget);
+
+        pause(AnalysisErrorKind.quotaPaused);
+        await _pumpMotion(tester);
+        expect(tester.widget<Text>(find.byKey(_text)).data, line);
+        expect(caption(tester), startsWith(why));
+        expect(find.byKey(_retry), findsNothing);
+
+        held = null;
+        status.refresh();
+        await _pumpMotion(tester);
+        expect(tester.widget<Text>(find.byKey(_text)).data,
+            contains(lang == 'en' ? 'network or service issue' : '网络或服务问题'));
+        expect(find.byKey(const Key('photoScanCaption')), findsNothing);
+        expect(find.byKey(_retry), findsOneWidget);
+      });
+    }
+
+    testWidgets('a refused key and an empty balance: the sentence Settings '
+        'has for it', (tester) async {
+      for (final (kind, says) in const [
+        (
+          AnalysisErrorKind.rejectedKey,
+          'Watch Camera Roll is paused: the AI service rejected the API key.'
+        ),
+        (
+          AnalysisErrorKind.billing,
+          'Watch Camera Roll is paused: the Gemini account is out of credit '
+              'or at a spending limit.'
+        ),
+      ]) {
+        await pumpApp(
+            tester,
+            _today(FakeDao(), status,
+                onRetry: () async {}, settings: settings),
+            size: _se);
+        _waiting(status);
+        pause(kind);
+        await _pumpMotion(tester);
+        expect(tester.widget<Text>(find.byKey(_text)).data,
+            '3 photos are not checked yet.');
+        expect(caption(tester), startsWith(says), reason: kind.name);
+        expect(find.byKey(_retry), findsNothing);
+      }
+    });
+
+    testWidgets('at the largest text size the sentence reads whole',
+        (tester) async {
+      await pumpApp(
+          tester,
+          _today(FakeDao(), status, onRetry: () async {}, settings: settings),
+          size: _se,
+          scale: 3.1);
+      _waiting(status);
+      pause(AnalysisErrorKind.billing);
+      await tester.pump();
+      // There the totals card is taller than the screen.
+      await tester.scrollUntilVisible(find.byKey(_row), 200,
+          scrollable: find.byType(Scrollable).first);
+      await _pumpMotion(tester);
+      expect(tester.takeException(), isNull);
+      final sentence = tester.renderObject<RenderParagraph>(find
+          .descendant(
+              of: find.byKey(const Key('photoScanCaption')),
+              matching: find.byType(RichText))
+          .first);
+      expect(sentence.didExceedMaxLines, isFalse);
+      expect(
+          tester.getRect(find.byKey(const Key('photoScanCaption'))).right,
+          lessThanOrEqualTo(_cell(tester, _row).right));
     });
   });
 

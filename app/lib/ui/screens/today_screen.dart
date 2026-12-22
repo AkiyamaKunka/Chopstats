@@ -24,6 +24,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../ai_setup.dart' show aiSetUp;
+import '../auto_scan_paused.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../widgets/calorie_ring.dart';
@@ -720,7 +721,11 @@ class TodayScreenState extends State<TodayScreen>
             PhotoScanRow(
                 status: widget.scanStatus!,
                 onRetry: widget.onRetryScan == null ? null : _retryScan,
-                onShowUnchecked: widget.onShowUncheckedPhotos),
+                onShowUnchecked: widget.onShowUncheckedPhotos,
+                pausedText: switch (widget.settings) {
+                  null => null,
+                  final settings => (l) => autoScanPausedText(l, settings),
+                }),
           if (foodMeals.isEmpty)
             _empty(context)
           else

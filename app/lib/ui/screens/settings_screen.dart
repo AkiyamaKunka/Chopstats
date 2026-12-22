@@ -18,8 +18,6 @@ import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/cjk_spacing.dart';
 import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart';
-import '../../core/server_transport.dart'
-    show serverAddressRefused, serverAddressUnusable;
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/backup/backup_coordinator.dart';
 
@@ -31,10 +29,10 @@ import '../../services/photo/photo_library.dart';
 import '../../services/report/notification_permission.dart';
 import '../ai_consent.dart';
 import '../ai_setup.dart' show aiKeyMissing;
+import '../auto_scan_paused.dart';
 import '../coverage_route.dart' show photoCoverageRoute;
 import '../photo_pipeline.dart';
-import '../outcome_text.dart'
-    show autoScanPausedLine, dayTimeLabel, retryReason;
+import '../outcome_text.dart' show dayTimeLabel, retryReason;
 import '../restaurant_assist_controls.dart';
 import '../widgets/restaurant_consent_sheet.dart'
     show restaurantAssistStopFor, stopRestaurantAssistFor;
@@ -983,30 +981,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       _backgroundRefreshOff &&
       defaultTargetPlatform == TargetPlatform.android;
 
-  /// Why the automatic scan is latched, with its next try; null when not.
-  /// Or that it does not run at all: the own server's address is not
-  /// https://, or no request can be built on it (a query, a fragment, or
-  /// it does not parse), or its upload key was saved for another address,
-  /// so nothing is sent to it (AppSettings.canAutoAnalyze).
-  String? _autoScanPausedText() {
-    final s = widget.settings;
-    if (s.provider == 'server' && serverAddressRefused(s.serverBaseUrl)) {
-      return context.l10n.autoScanNeedsHttps;
-    }
-    if (s.provider == 'server' && serverAddressUnusable(s.serverBaseUrl)) {
-      return context.l10n.autoScanBadServerAddress;
-    }
-    if (serverKeyForOtherAddress(s)) {
-      return context.l10n.autoScanServerKeyOtherHost;
-    }
-    final until = s.autoScanBlockedUntil;
-    if (until == null) return null;
-    return autoScanPausedLine(context.l10n,
-        kind: s.autoScanBlockedKind,
-        until: until,
-        provider: s.provider,
-        serverBackend: s.serverBackend);
-  }
+  /// Why the automatic scan sends nothing until something changes; null
+  /// when nothing holds it.
+  String? _autoScanPausedText() =>
+      autoScanPausedText(context.l10n, widget.settings);
 
   /// The AI service could not answer about a few photos in a row, and the
   /// scan rests (services/photo/scan_wait.dart): why, and when it looks
