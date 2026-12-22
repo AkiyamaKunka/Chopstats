@@ -4,10 +4,12 @@
 /// ([DayDetailScreen.onAddMeal]).
 library;
 
+import 'dart:async' show Timer;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
 import '../format.dart';
 import '../l10n.dart';
@@ -97,7 +99,7 @@ class DayDetailScreen extends StatefulWidget {
 }
 
 class _DayDetailScreenState extends State<DayDetailScreen>
-    with RevealsCards<DayDetailScreen> {
+    with RevealsCards<DayDetailScreen>, WidgetsBindingObserver {
   bool _loading = true;
   String? _error;
   List<Meal> _meals = const [];
@@ -109,9 +111,16 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   @override
   BuildContext? get revealAnchor => _totalKey.currentContext;
 
+  /// The next look at which day it is ([_rollDay]).
+  Timer? _dayRoll;
+
+  DateTime get _now => (widget.now ?? DateTime.now)();
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _armDayRoll();
     // A meal of the day can be written while the page is open and nothing
     // over it says so: the Undo of a usual food tapped once the user is
     // back, a photo that was still being analyzed when they left it.
@@ -122,7 +131,34 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   @override
   void dispose() {
     mealsChangedSignal.removeListener(_load);
+    WidgetsBinding.instance.removeObserver(this);
+    _dayRoll?.cancel();
     super.dispose();
+  }
+
+  /// A page left open into another day: its title said "Today" the next
+  /// morning, over yesterday's meals and a + that logs on yesterday. So it
+  /// is worked out again a second past each LOCAL midnight, by the step of
+  /// History's roll (history_screen.dart _armDayRoll), and at each return
+  /// to the app, where the shell reloads its own tabs only.
+  void _rollDay() {
+    if (!mounted) return;
+    setState(() {});
+    _armDayRoll();
+  }
+
+  void _armDayRoll() {
+    _dayRoll?.cancel();
+    final now = _now;
+    var wait =
+        addCalendarDays(now, 1).difference(now) + const Duration(seconds: 1);
+    if (wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
+    _dayRoll = Timer(wait, _rollDay);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _rollDay();
   }
 
   /// Brings the row of meal [id] on screen and rings it, once the day is
@@ -239,8 +275,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       onPopInvokedWithResult: (didPop, _) {},
       child: Scaffold(
         appBar: AppBar(
-          title: Text(dayTitle(
-              context, widget.date, (widget.now ?? DateTime.now)())),
+          title: Text(dayTitle(context, widget.date, _now)),
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
