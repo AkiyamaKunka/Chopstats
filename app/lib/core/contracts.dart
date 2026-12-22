@@ -9,6 +9,7 @@ library;
 import 'dart:typed_data';
 
 import 'meal_correction.dart' show MealCorrectionInput, MealCorrectionReply;
+import 'meal_search.dart' show MealName;
 
 /// The `source` column's vocabulary. These strings are WIRE VALUES: they
 /// are persisted in `meals.source` / `photo_ingestions.source`, exported by
@@ -221,6 +222,13 @@ abstract class MealsDao {
   /// list. For the screens that show many days at once: it never builds a
   /// [Meal], and a long log is read in pages.
   Future<List<DayIntake>> dayIntakes({String? from, String? to});
+
+  /// Every food meal's names, newest first (by day, then by the meal's
+  /// clock): what Search looks through (core/meal_search.dart). Read in pages
+  /// and without a [Meal] built, as [dayIntakes]; nothing is searched in SQL,
+  /// where a stored analysis is one text: its keys would match too, and the
+  /// server exports Chinese as \u escapes.
+  Future<List<MealName>> mealNames();
   Future<List<Meal>> recentMeals({int days = 7}); // food-only, oldest-first
   Future<bool> isDuplicatePhoto(String imageHash); // 5-min same-hash window
   /// Reserve the hash before analysis (see [PhotoReservation]). Set

@@ -125,6 +125,19 @@
   "@historyBarsMonthly": {
     "description": "historyBarsWeekly for a bar that stands for a month."
   },
+  "historySearch": "Search meals",
+  "@historySearch": {
+    "description": "Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it."
+  },
+  "historySearchNone": "No meals match “{query}”.",
+  "@historySearchNone": {
+    "description": "Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.",
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
   "retry": "Retry",
   "bodyWeightHeader": "Weight",
   "bodyMeasurementsHeader": "Measurements",
@@ -666,7 +679,8 @@
   "@reportMeals": {
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },

@@ -113,6 +113,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
 
   @override
+  String get historySearch => '搜索餐食';
+
+  @override
+  String historySearchNone(String query) {
+    return '没有找到含「$query」的记录。';
+  }
+
+  @override
   String get retry => '重试';
 
   @override
@@ -807,7 +815,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String reportMeals(int count) {
-    return '$count 餐';
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 餐';
   }
 
   @override

@@ -20,6 +20,7 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/coerce.dart' show finiteAnalysis;
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/meal_search.dart' show MealName;
 import 'package:calorie_tracker/core/near_copy.dart';
 import 'package:calorie_tracker/data/meals_logic.dart';
 
@@ -268,6 +269,13 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     }
     return days.values.toList()..sort((a, b) => a.date.compareTo(b.date));
   }
+
+  /// Through [mealsBetween] as well, for the same reason.
+  @override
+  Future<List<MealName>> mealNames() async => [
+        for (final m in await mealsBetween('', '\uFFFF'))
+          ?mealNameOf(m.id, m.date, m.time, m.analysis),
+      ]..sort(MealName.newestFirst);
 
   @override
   Future<List<Meal>> recentMeals({int days = 7}) async {

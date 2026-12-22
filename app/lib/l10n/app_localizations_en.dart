@@ -119,6 +119,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyBarsMonthly => 'Each bar is one month\'s daily average.';
 
   @override
+  String get historySearch => 'Search meals';
+
+  @override
+  String historySearchNone(String query) {
+    return 'No meals match “$query”.';
+  }
+
+  @override
   String get retry => 'Retry';
 
   @override
@@ -859,10 +867,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String reportMeals(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count meals',
+      other: '$countString meals',
       one: '1 meal',
     );
     return '$_temp0';
