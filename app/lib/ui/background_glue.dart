@@ -648,9 +648,9 @@ Future<bool> headlessBackfillWith({
     await recorder?.finish(BackgroundStop.watcherOff);
     return true;
   }
-  // The AI service could not answer lately (scan_wait.dart): only a wait
+  // The AI service could not answer lately (scan_wait.dart): only a time
   // that the service named holds this run.
-  await settings.startScanVisit(background: true);
+  await settings.startScanVisit();
   // No key yet / quota latch armed / the scan rests / an earlier automatic
   // photo came back 'key rejected' or 'region blocked' (the
   // automatic-analysis latch):
@@ -818,7 +818,7 @@ Future<bool> headlessBackfillWith({
         // holding back one of its photos, or this run said it (the card
         // above). One the open app armed and said on screen after this
         // run's photos were all handled left a finished run. The same for
-        // the rest that two refused photos began.
+        // the rest that the refused photos began.
         await _stopReason(drain,
             pausedNow: pausedUntil != null ||
                 settings.autoScanRests ||

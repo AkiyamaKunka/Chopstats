@@ -6,6 +6,7 @@
 /// section references below are load-bearing.
 library;
 
+import 'dart:async' show Zone, runZoned;
 import 'dart:typed_data';
 
 import 'meal_correction.dart' show MealCorrectionInput, MealCorrectionReply;
@@ -548,6 +549,22 @@ class AnalysisOutcome {
       this.retryAfter,
       required this.wall});
 }
+
+/// Runs [analyze] for a photo that the automatic scan found, so that nobody
+/// waits for the answer. The own server is told ([isScanPhoto]) and may
+/// answer such a photo out of what it remembers of a closed usage window; a
+/// photo the user added always makes its run there.
+///
+/// A zone value, not a parameter of [AnalyzerService.analyzePhoto]: only
+/// the own server's analyzer reads it, and it holds for this photo alone
+/// while the user's own requests run beside it.
+T forScanPhoto<T>(T Function() analyze) =>
+    runZoned(analyze, zoneValues: {_scanPhoto: true});
+
+/// Whether the analysis this runs in is a [forScanPhoto] one.
+bool get isScanPhoto => Zone.current[_scanPhoto] == true;
+
+final Object _scanPhoto = Object();
 
 /// The analysis seam (spec §3). FOUR implementations satisfy it — Gemini
 /// REST, OpenAI, Anthropic, and the user's own server running Claude Code —

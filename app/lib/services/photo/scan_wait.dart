@@ -3,29 +3,32 @@
 /// A photo that ends in "not now" (the service is busy, over its limit,
 /// failing or out of reach) is let go unchecked and offered again later.
 /// When the service cannot answer one photo it will hardly answer the next,
-/// and each costs its own upload, up to three times. So two of them in a
-/// row end the round: the others are left unread, and the next round waits
-/// 5 minutes, then 10, 20 and at most 30 while nothing is answered, or
-/// until the time the service named itself (its Retry-After header).
+/// and each costs its own upload, up to three times. So three of them in a
+/// row end the round, or two when the service named a time to come back for
+/// both (its Retry-After header, a minute or more). The others are left
+/// unread, and the open app looks again after 1 minute, then 5, 10, 20 and
+/// at most 30 while nothing is answered, but not before the time the
+/// service named.
 ///
 /// Nothing is lost or marked failed: a photo left unread has no ledger row,
 /// and the next round offers the photos in the same order.
+///
+/// How long it can hold a photo back: [ScanWait.longest], and only while
+/// the app stays open, which looks again by itself ([LookAgainTimer]).
+/// Opening the app, a return to it and a background run always start a
+/// round, whatever was refused before: the connection may be back, and the
+/// next visit or run can be hours away ([ScanWait.forVisit]). Only a time
+/// the service named holds them too: until then it refuses every photo.
 ///
 /// What ends a wait early: an answer about any photo, an edit of the AI
 /// service's settings, Retry on Today, and switching Watch Camera Roll on.
 /// Photos the user adds never ask for it.
 ///
-/// How long it can hold a photo back: [ScanWait.longest] with the app open,
-/// which looks again by itself when the wait is over ([LookAgainTimer]).
-/// Opening the app shortens a wait nobody named to [ScanWait.firstStep]
-/// after the last refusal, and a background run is not held by one at all,
-/// as it may be the last run for hours ([ScanWait.forVisit]). A wait the
-/// service named holds both: until then it refuses every photo.
-///
-/// Two photos the service can never answer for must not hold up the ones
-/// behind them. A round asks about the oldest photo first; when that one is
-/// refused again, the ones refused in earlier rounds leave the round's
-/// second try to a photo not asked about yet ([ScanWait.passesOver]).
+/// Photos the service can never answer for must not hold up the ones behind
+/// them. The last try of a round goes to the oldest photo that was not
+/// refused in two rounds already ([ScanWait.passesOver]), the tries before
+/// it to the oldest ones; once it is answered the scan goes on in order. So
+/// a photo loses its turn only while the service seems to be down.
 ///
 /// One record in the preferences (AppSettings), read by the app and by the
 /// background run.
@@ -46,26 +49,45 @@ class ScanWait {
       this.kind = AnalysisErrorKind.none,
       this.over = false,
       this.rounds = 0,
-      this.first,
-      this.asked = const <String>[],
+      this.row = const <String>[],
+      this.tries = const <String, int>{},
       this.refusedAt,
       this.nextAt,
-      this.namedUntil});
+      this.namedUntil,
+      this.asked = false});
 
   /// Nothing noted: every photo is asked about.
   static const none = ScanWait._();
 
-  static const firstStep = Duration(minutes: 5);
+  /// The user asked for the photos to be looked at now, under the AI
+  /// settings [revision]: no wait, and the first photo is one of the
+  /// user's own for the own server ([asked]).
+  const ScanWait.askedFor({required this.revision})
+      : kind = AnalysisErrorKind.none,
+        over = false,
+        rounds = 0,
+        row = const <String>[],
+        tries = const <String, int>{},
+        refusedAt = null,
+        nextAt = null,
+        namedUntil = null,
+        asked = true;
+
+  static const firstStep = Duration(minutes: 1);
   static const longest = Duration(minutes: 30);
   static const _steps = [
     firstStep,
+    Duration(minutes: 5),
     Duration(minutes: 10),
     Duration(minutes: 20),
     longest,
   ];
 
-  /// A shorter time named by the service counts as this one.
-  static const shortest = Duration(minutes: 1);
+  /// So many photos refused in a row end a round.
+  static const _inARow = 3;
+
+  /// A photo refused in so many rounds leaves the last try to another one.
+  static const _turns = 2;
 
   /// After this long without a refusal the waits start at [firstStep]
   /// again.
@@ -74,7 +96,7 @@ class ScanWait {
   /// Longer than the photos of one round are apart.
   static const _sameRound = Duration(minutes: 2);
 
-  static const _maxAsked = 100;
+  static const _maxTries = 100;
 
   /// The AI settings (AppSettings.credentialRevision) it was noted under.
   final int revision;
@@ -82,17 +104,17 @@ class ScanWait {
   /// Why the last photo could not be answered.
   final AnalysisErrorKind kind;
 
-  /// Two photos in a row were refused: the round is over ([holds]).
+  /// The service refused enough photos: the round is over ([holds]).
   final bool over;
 
-  /// How many rounds ended that way since the last answer.
+  /// How many rounds met two refusals in a row since the last answer.
   final int rounds;
 
-  /// The one photo refused so far in this round.
-  final String? first;
+  /// The photos refused in a row so far in this round.
+  final List<String> row;
 
-  /// The photos refused in the rounds before, since the last answer.
-  final List<String> asked;
+  /// In how many rounds each photo was refused since the last answer.
+  final Map<String, int> tries;
 
   /// When the last photo was refused.
   final DateTime? refusedAt;
@@ -100,27 +122,38 @@ class ScanWait {
   /// When the open app looks again by itself; null: at its next occasion.
   final DateTime? nextAt;
 
-  /// Until when the service asked to be left alone, within [shortest] and
-  /// [longest]; null: it did not say.
+  /// Until when the service asked to be left alone as it refused the last
+  /// photo, [longest] at most; null: it did not, or for less than
+  /// [firstStep].
   final DateTime? namedUntil;
+
+  /// The user asked for this look: its first photo makes a real try at the
+  /// own server too, which answers the scan's other photos out of what it
+  /// remembers of a closed usage window.
+  final bool asked;
 
   /// Whether automatic photos are left unread at [now]. Never for a time
   /// further ahead than [longest]: the clock was set back since.
   bool holds(DateTime now) {
     final end = nextAt;
-    return over &&
-        end != null &&
-        now.isBefore(end) &&
-        !end.isAfter(now.add(longest));
+    return over && end != null && _ahead(end, now);
   }
 
-  /// Whether the photo [id] leaves its turn at [now] to one not asked about
-  /// yet.
+  static bool _ahead(DateTime at, DateTime now) =>
+      at.isAfter(now) && !at.isAfter(now.add(longest));
+
+  /// Whether the next photo is the last try of a round that [refused] so
+  /// many photos: the third, or the second when the service named a time.
+  static bool _lastTry(int refused, DateTime? namedUntil) =>
+      refused == _inARow - 1 || (refused == 1 && namedUntil != null);
+
+  /// Whether the photo [id] leaves its turn at [now], the last try of a
+  /// round, to one that was refused in fewer rounds.
   bool passesOver(String id, DateTime now) {
     final last = refusedAt;
-    return first != null &&
-        first != id &&
-        asked.contains(id) &&
+    return _lastTry(row.length, namedUntil) &&
+        !row.contains(id) &&
+        (tries[id] ?? 0) >= _turns &&
         last != null &&
         now.difference(last).abs() < _sameRound;
   }
@@ -129,100 +162,123 @@ class ScanWait {
   /// [revision]. [named]: how long the service asked to wait, if it did.
   ScanWait refused(String id, AnalysisErrorKind kind, DateTime now,
       {required int revision, Duration? named}) {
-    final was = this.revision == revision ? this : none;
-    final last = was.refusedAt;
-    final forgotten = last == null ||
-        now.isBefore(last) ||
-        now.difference(last) > _forgetAfter;
-    final before = forgotten ? null : was.first;
-    // Two photos, not one that every scan meets again.
-    final second = before != null && before != id;
-    // Met again with nobody else to ask in between: those it was passed
-    // over for get their turn now.
-    final asked = second
-        ? _newest([...was.asked, before, id])
-        : before == id
-            ? const <String>[]
-            : was.asked;
-    final ended = (forgotten ? 0 : was.rounds) + (second ? 1 : 0);
-    if (!second && asked.isEmpty) {
+    final last = refusedAt;
+    final counts = this.revision == revision &&
+        last != null &&
+        !now.isBefore(last) &&
+        now.difference(last) <= _forgetAfter;
+    // A photo met again begins a new round.
+    final was = !counts
+        ? none
+        : row.contains(id)
+            ? _nextRound()
+            : this;
+    final inARow = [...was.row, id];
+    final tries = _newest({
+      for (final e in was.tries.entries)
+        if (e.key != id) e.key: e.value,
+      id: (was.tries[id] ?? 0) + 1,
+    });
+    final rounds = was.rounds + (inARow.length == 2 ? 1 : 0);
+    // A shorter time than the first step ("busy, 5 seconds") holds nothing.
+    final asks = named == null || named < firstStep
+        ? null
+        : named > longest
+            ? longest
+            : named;
+    final until = asks == null ? null : now.add(asks);
+    // Another photo is still to be looked for at that time.
+    final planned = this.revision == revision ? nextAt : null;
+    if (rounds == 0) {
       // One photo let go, as ever: the next scan offers it again.
       return ScanWait._(
           revision: revision,
           kind: kind,
-          rounds: ended,
-          first: id,
-          refusedAt: now);
+          row: inARow,
+          tries: tries,
+          refusedAt: now,
+          nextAt: planned != null && _ahead(planned, now) ? planned : null,
+          namedUntil: until);
     }
-    final step = _steps[min(second ? ended : ended + 1, _steps.length) - 1];
-    final asks = named == null
-        ? Duration.zero
-        : named < shortest
-            ? shortest
-            : named > longest
-                ? longest
-                : named;
-    final wait = asks > step || (asks > Duration.zero && ended <= 1)
-        ? asks
-        : step;
+    final over = inARow.length == _inARow ||
+        (inARow.length == 2 && until != null && was.namedUntil != null);
+    // Every photo left may be one that is passed over: then nobody takes
+    // this round's last try, and the next round, where they get their turn
+    // again, comes soon.
+    final passed = tries.entries
+        .any((e) => e.value >= _turns && !inARow.contains(e.key));
+    final step = !over && _lastTry(inARow.length, until) && passed
+        ? firstStep
+        : _steps[
+            min(inARow.length == 1 ? rounds + 1 : rounds, _steps.length) - 1];
     return ScanWait._(
         revision: revision,
         kind: kind,
-        over: second,
-        rounds: ended,
-        first: second ? null : id,
-        asked: asked,
+        over: over,
+        rounds: rounds,
+        row: over ? const <String>[] : inARow,
+        tries: tries,
         refusedAt: now,
-        nextAt: now.add(wait),
-        namedUntil: named == null ? null : now.add(asks));
+        nextAt: now.add(asks != null && asks > step ? asks : step),
+        namedUntil: until);
   }
+
+  /// This record as a new round begins. When nobody took the last try of
+  /// the round before, the photos it passed over get their turn again.
+  ScanWait _nextRound() => ScanWait._(
+      revision: revision,
+      kind: kind,
+      rounds: rounds,
+      tries: _lastTry(row.length, namedUntil) ? const <String, int>{} : tries,
+      refusedAt: refusedAt,
+      nextAt: nextAt);
 
   /// The service answered about a photo at [now]: no wait any more. The
   /// photos let go before are looked for again: at once when the scan was
   /// resting (it was a photo of the user's own), in [firstStep] when this
-  /// round passed some over.
+  /// round let some go.
   ScanWait answered(DateTime now) {
     ScanWait lookAt(DateTime at) => ScanWait._(revision: revision, nextAt: at);
     if (holds(now)) return lookAt(now);
-    if (first != null && asked.isNotEmpty) return lookAt(now.add(firstStep));
+    if (row.isNotEmpty && nextAt != null) return lookAt(now.add(firstStep));
     // That look is still to come: this is the next photo of the same round.
     if (!over && (nextAt?.isAfter(now) ?? false)) return this;
     return none;
   }
 
-  /// The app was opened, or a [background] run starts, at [now]. A time the
-  /// service named holds both. Without one the app is held for [firstStep]
-  /// after the last refusal at most, and the run not at all. What is due by
-  /// now is this visit's own look.
-  ScanWait forVisit(DateTime now, {bool background = false}) {
-    final end = nextAt;
-    if (end == null) return this;
-    var until = namedUntil ?? now;
-    final soon = refusedAt?.add(firstStep);
-    if (!background && soon != null && soon.isAfter(until)) until = soon;
-    if (until.isAfter(end)) until = end;
-    final due = !until.isAfter(now) || until.isAfter(now.add(longest));
+  /// The app was opened, the user came back to it, or a background run
+  /// starts, at [now]: a new round. Only a time the service named holds it,
+  /// and what else was planned is this visit's own look.
+  ScanWait forVisit(DateTime now) {
+    if (row.isEmpty && nextAt == null && !asked) return this;
+    final until = namedUntil;
+    final held = over && until != null && _ahead(until, now);
+    final next = _nextRound();
+    if (!held && rounds == 0 && next.tries.isEmpty) return none;
     return ScanWait._(
         revision: revision,
         kind: kind,
-        over: over && !due,
+        over: held,
         rounds: rounds,
-        first: first,
-        asked: asked,
+        tries: next.tries,
         refusedAt: refusedAt,
-        nextAt: due ? null : until,
-        namedUntil: due ? null : namedUntil);
+        nextAt: held ? until : null,
+        namedUntil: held ? until : null);
   }
 
-  static List<String> _newest(List<String> ids) {
-    final once = {
-      for (final id in ids)
-        if (id.isNotEmpty) id,
-    }.toList();
-    return once.length <= _maxAsked
-        ? once
-        : once.sublist(once.length - _maxAsked);
-  }
+  /// The AI settings were edited at [now] and are [revision] from here on:
+  /// what was refused under the old ones says nothing about them. A look
+  /// that was planned is made [firstStep] after the last edit; not at once,
+  /// as a key is saved while it is typed.
+  ScanWait edited(DateTime now, {required int revision}) => nextAt == null
+      ? none
+      : ScanWait._(revision: revision, nextAt: now.add(firstStep));
+
+  /// The [_maxTries] photos refused last.
+  static Map<String, int> _newest(Map<String, int> tries) =>
+      tries.length <= _maxTries
+          ? tries
+          : Map.fromEntries(tries.entries.skip(tries.length - _maxTries));
 
   /// For the preferences; null for [none].
   String? encode() => this == none
@@ -232,11 +288,12 @@ class ScanWait {
           'kind': kind.name,
           'over': over,
           'rounds': rounds,
-          'first': ?first,
-          'asked': asked,
+          'row': row,
+          'tries': tries,
           'refusedAt': ?refusedAt?.toUtc().toIso8601String(),
           'nextAt': ?nextAt?.toUtc().toIso8601String(),
           'namedUntil': ?namedUntil?.toUtc().toIso8601String(),
+          if (asked) 'asked': true,
         });
 
   /// [none] for anything [encode] did not write.
@@ -251,11 +308,15 @@ class ScanWait {
           kind: AnalysisErrorKind.values.byName(map['kind'] as String),
           over: map['over'] as bool,
           rounds: map['rounds'] as int,
-          first: map['first'] as String?,
-          asked: [for (final id in map['asked'] as List) id as String],
+          row: [for (final id in map['row'] as List) id as String],
+          tries: {
+            for (final MapEntry(:key, :value) in (map['tries'] as Map).entries)
+              key as String: value as int,
+          },
           refusedAt: at('refusedAt'),
           nextAt: at('nextAt'),
-          namedUntil: at('namedUntil'));
+          namedUntil: at('namedUntil'),
+          asked: map['asked'] == true);
     } catch (_) {
       return none;
     }
@@ -283,11 +344,21 @@ class LookAgainTimer {
     if (next == _armedFor) return;
     _timer?.cancel();
     _armedFor = next;
-    if (next == null) return;
+    if (next != null) _arm(next);
+  }
+
+  void _arm(DateTime next) {
     var left = next.difference(clock());
     if (left.isNegative) left = Duration.zero;
     if (left > ScanWait.longest) left = ScanWait.longest;
-    _timer = Timer(
-        left, () => unawaited(look().then((_) {}, onError: (Object _) {})));
+    _timer = Timer(left, () {
+      // The phone's clock was set back a little meanwhile: the scan would
+      // find that it still rests, and nothing would start another look.
+      if (ScanWait._ahead(next, clock())) {
+        _arm(next);
+        return;
+      }
+      unawaited(look().then((_) {}, onError: (Object _) {}));
+    });
   }
 }

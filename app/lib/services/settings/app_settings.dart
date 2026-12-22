@@ -2492,13 +2492,18 @@ class AppSettings extends ChangeNotifier {
 
   /// The photos it was refused for since the last answer.
   List<String> get autoScanRefused =>
-      autoScanRests ? _wait.asked : const <String>[];
+      autoScanRests ? [..._wait.tries.keys] : const <String>[];
 
   /// When the open app looks for photos again by itself (LookAgainTimer).
   DateTime? get autoScanLookAt => _wait.nextAt;
 
-  /// Why the photo [assetId] leaves its turn to one the AI service was not
-  /// asked about yet ([ScanWait.passesOver]); null: it takes its turn.
+  /// Whether the user asked for the look that is under way
+  /// ([endScanWait]), and none of its photos was answered or refused yet.
+  bool get autoScanAsked => _wait.asked;
+
+  /// Why the photo [assetId] leaves its turn to one the AI service was
+  /// asked about less often ([ScanWait.passesOver]); null: it takes its
+  /// turn.
   AnalysisErrorKind? autoScanPassesOver(String assetId) =>
       _wait.passesOver(assetId, scanWaitClock()) ? _wait.kind : null;
 
@@ -2518,13 +2523,14 @@ class AppSettings extends ChangeNotifier {
     await _moveScanWait((wait) => wait.answered(scanWaitClock()));
   }
 
-  /// The user opened the app, or a [background] run starts
-  /// ([ScanWait.forVisit]).
-  Future<void> startScanVisit({bool background = false}) => _moveScanWait(
-      (wait) => wait.forVisit(scanWaitClock(), background: background));
+  /// The user opened the app or came back to it, or a background run
+  /// starts ([ScanWait.forVisit]).
+  Future<void> startScanVisit() =>
+      _moveScanWait((wait) => wait.forVisit(scanWaitClock()));
 
   /// The user asked for the photos to be looked at now.
-  Future<void> endScanWait() => _moveScanWait((_) => ScanWait.none);
+  Future<void> endScanWait() => _moveScanWait(
+      (_) => ScanWait.askedFor(revision: _newestCredentialRevision));
 
   /// [change] on top of what the other engine noted last. Never throws: a
   /// store that cannot be read or written costs an upload too many, never
@@ -2537,15 +2543,17 @@ class AppSettings extends ChangeNotifier {
     final now = _wait, next = change(now);
     if (identical(next, now)) return;
     _scanWait = next;
-    final text = next.encode();
     try {
-      if (text == null) {
-        await _prefs.remove(_kScanWait);
-      } else {
-        await _prefs.setString(_kScanWait, text);
-      }
+      await _storeScanWait();
     } catch (_) {}
     notifyListeners();
+  }
+
+  Future<void> _storeScanWait() {
+    final text = _scanWait.encode();
+    return text == null
+        ? _prefs.remove(_kScanWait)
+        : _prefs.setString(_kScanWait, text);
   }
 
   /// Every edit that can change whether a photo is accepted — a key, the
@@ -2563,13 +2571,21 @@ class AppSettings extends ChangeNotifier {
   /// launch or run (review of r4prefs-2). Lifted at any edit: which
   /// credentials it was armed for is not known here, and if they are still
   /// the ones in use their next refusal arms it again.
+  ///
+  /// The scan's rest ends too: a look for photos that was planned comes a
+  /// minute after the last edit ([ScanWait.edited]).
   Future<void> _credentialsEdited() async {
     final next = _newestCredentialRevision + 1;
+    final look = _wait.edited(scanWaitClock(), revision: next);
     _credentialRevision = next;
+    _scanWait = look;
     await _prefs.setInt(_kCredentialRevision, next);
     await _removeAnalysisBlock();
-    _scanWait = ScanWait.none;
-    await _prefs.remove(_kScanWait);
+    // Not over the look that a later edit planned meanwhile.
+    if (_credentialRevision == next) {
+      _scanWait = look;
+      await _storeScanWait();
+    }
     if (_quotaPauseUntil == null) await _prefs.remove(_kQuotaPauseUntil);
   }
 }

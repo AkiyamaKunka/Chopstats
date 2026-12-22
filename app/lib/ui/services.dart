@@ -77,8 +77,8 @@ abstract class SettingsStore {
   DateTime? get autoScanBlockedUntil;
 
   /// The user is back in the app: re-read the latch from disk (the
-  /// background run may have armed it), and let this visit shorten the
-  /// scan's rest (AppSettings.startScanVisit).
+  /// background run may have armed it), and end a rest of the scan that
+  /// the AI service named no time for (AppSettings.startScanVisit).
   Future<void> reloadAutoScanBlock();
 
   /// Why the automatic scan rests while the AI service cannot answer, and

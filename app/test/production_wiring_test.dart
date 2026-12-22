@@ -529,6 +529,7 @@ void main() {
         _wired(
           r'final lookAgain = LookAgainTimer\( '
           r'at: \(\) => settings\.autoScanLookAt, look: \(\) async \{ '
+          r'await settings\.startScanVisit\(\); '
           r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
           r'await catchUpAfterHold\(\); \}\); '
           r'settings\.addListener\(lookAgain\.sync\);',

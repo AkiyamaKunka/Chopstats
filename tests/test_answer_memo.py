@@ -517,9 +517,6 @@ def test_a_failed_request_is_not_kept(client, monkeypatch, path, body, field,
     assert failed.get_json()["retry"] == retry
     assert len(claude_analyzer._ANSWER_MEMO) == 0
     runs = len(cli.starts)
-    # A closed usage window is remembered on its own, not in the memo
-    # (test_api_no_answer_verdict.py): here it has opened again.
-    claude_analyzer.forget_closed_windows()
 
     assert client.http.post(path, headers=KEY, json=body()).status_code == 200
     assert len(cli.starts) == runs + 1

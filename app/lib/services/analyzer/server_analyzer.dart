@@ -500,6 +500,10 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
               // 'glm' (coding plan) or 'doubao' (agent plan). The plan
               // keys live in the SERVER's .env — never on the phone.
               'backend': backend,
+              // Nobody waits for this one ([forScanPhoto]): while the plan's
+              // usage window is closed the server may answer it without a
+              // run. Not the first photo of a look the user asked for.
+              if (isScanPhoto && !settings.autoScanAsked) 'automatic': true,
               if (recentMeals.isNotEmpty) 'recent_meals': recentMeals,
               ..._planChoice(backend),
               ..._replyLanguage(),
