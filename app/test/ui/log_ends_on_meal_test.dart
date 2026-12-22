@@ -16,6 +16,7 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
+import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
 import 'package:calorie_tracker/ui/widgets/reveal_highlight.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -332,6 +333,43 @@ void main() {
       await tester.pumpAndSettle();
       handle.dispose();
     });
+
+    // The list stays open after a food, so the app is often left on it.
+    for (final (what, card) in [
+      ("a card of yesterday's dinner", const MealReveal(50)),
+      ('the daily summary of yesterday', MealReveal.day(_daysAgo(1))),
+      ('a card of today', const MealReveal(2)),
+    ]) {
+      testWidgets('$what tapped over the open list wins over the food logged '
+          'there', (tester) async {
+        final w = _World();
+        w.dao.seed(foodMeal(
+            id: 50,
+            date: _daysAgo(1),
+            time: '06:50 PM',
+            description: 'Dinner',
+            items: [foodItem('Dinner', 600)]));
+        await w.start(tester);
+        await _log(tester, 'addUsual');
+        await _tap(tester, find.text('Oatmeal'));
+        // As on a phone, where the database takes a frame or two.
+        w.dao.readTakes = const Duration(milliseconds: 60);
+        w.reveals.request(card);
+        await _frames(tester, 1500);
+        expect(find.byType(UsualFoodsScreen), findsNothing);
+        expect(w.reveals.asked, [card]);
+        if (card == const MealReveal(2)) {
+          expect(_tab(tester), 0);
+          expect(_lit(tester), {2});
+        } else {
+          expect(
+              tester.widget<DayDetailScreen>(find.byType(DayDetailScreen)).date,
+              _daysAgo(1));
+          expect(_lit(tester), card.ring ? {50} : isEmpty);
+        }
+        await tester.pumpAndSettle();
+      });
+    }
 
     testWidgets('Undo of the only one: nothing is asked for', (tester) async {
       final w = _World();

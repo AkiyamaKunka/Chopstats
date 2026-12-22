@@ -754,6 +754,81 @@ void main() {
           reason: 'the page is open already: nothing to go to');
     });
 
+    testWidgets("a photo taken for the leftovers of that day's meal: the page "
+        'stays, and rings that meal', (tester) async {
+      final soup = _meal(6, _sunday, 'Soup', 400);
+      final dao = _usualDao()
+        ..seed(soup)
+        ..seed(_meal(7, _sunday, 'Rice', 200));
+      final reveals = MealReveals();
+      await _openDay(
+          tester,
+          await _services(dao,
+              reveals: reveals,
+              picker: FakePicker()..photos = [_photo('a0')],
+              processPhoto: (_) async => PhotoOutcome(
+                  PhotoOutcomeKind.leftoverApplied, 'Leftovers deducted',
+                  mealName: 'Soup',
+                  kcal: '200',
+                  mealId: 6,
+                  mealDate: _sunday,
+                  previousAnalysis: soup.analysis,
+                  analysis: {...soup.analysis, 'total_calories': 200})));
+      final page = tester.state(find.byType(DayDetailScreen));
+      await _tapPlus(tester);
+      await tester.tap(_key('addFromPhotos'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('recentPhoto0'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await _frames(tester);
+      expect(find.byType(AddPhotoScreen), findsNothing);
+      expect(reveals.waiting, isNull,
+          reason: 'the app would close this page and what is under it');
+      expect(tester.state(find.byType(DayDetailScreen)), same(page));
+      expect(_ringed(tester), {6});
+    });
+
+    // The automatic scan logs a photo of the same day meanwhile, under an id
+    // above the user's.
+    for (final way in ['a usual food', 'a photo', 'nothing']) {
+      testWidgets('$way logged while the scan logs another meal of that day: '
+          "the ring is on the user's", (tester) async {
+        final dao = _usualDao();
+        void scan() {
+          dao.seed(_meal(900, _sunday, 'Bagel', 250, time: '12:40 PM'));
+          signalMealsChanged();
+        }
+
+        await _openDay(
+            tester,
+            await _services(dao,
+                picker: FakePicker()..photos = [_photo('a0')],
+                processPhoto: _ramenOn(dao, _sunday)));
+        await _tapPlus(tester);
+        await tester
+            .tap(_key(way == 'a photo' ? 'addFromPhotos' : 'addUsual'));
+        await tester.pumpAndSettle();
+        if (way == 'a photo') {
+          await tester.tap(_key('recentPhoto0'));
+          await tester.pumpAndSettle();
+          scan();
+          await tester.tap(_key('mealResultDone'));
+          await _frames(tester);
+        } else {
+          if (way == 'a usual food') await _tapUsual(tester, 'Oatmeal');
+          scan();
+          await _back(tester);
+        }
+        expect(_row(900), findsOneWidget);
+        expect(_ringed(tester), {
+          for (final m in _on(dao, _sunday))
+            if (m.id != 900) m.id,
+        });
+        expect(_on(dao, _sunday), hasLength(way == 'nothing' ? 1 : 2));
+      });
+    }
+
     testWidgets('a photo of another day keeps its own day, and the app goes '
         'there', (tester) async {
       final dao = _usualDao();
@@ -844,6 +919,7 @@ void main() {
           onAddMeal: (context, day) async {
         expect(context, tester.element(find.byType(DayDetailScreen)));
         asked.add(day);
+        return const [];
       });
       await tester.tap(_key('addMealToDay'));
       await _frames(tester);
@@ -863,6 +939,7 @@ void main() {
       late int added;
       await _openDay(tester, await _services(dao), onAddMeal: (_, day) async {
         added = dao.put(_meal(0, day, 'Late supper', 700, time: '11:40 PM'));
+        return [added];
       });
       tester.view.physicalSize = const Size(390, 700);
       await tester.pumpAndSettle();
@@ -878,7 +955,7 @@ void main() {
     testWidgets('tapped before its meals are read: they are not taken for '
         'new ones', (tester) async {
       final dao = _SlowDao()..seed(_meal(6, _sunday, 'Soup', 200));
-      final back = Completer<void>();
+      final back = Completer<List<int>>();
       final services = await _services(dao);
       await pumpApp(
           tester,
@@ -892,7 +969,7 @@ void main() {
       await tester.tap(_key('addMealToDay'));
       dao.gate.complete();
       await tester.pumpAndSettle();
-      back.complete();
+      back.complete(const []);
       await _frames(tester);
       expect(_row(6), findsOneWidget);
       expect(_ringed(tester), isEmpty);
@@ -925,7 +1002,7 @@ void main() {
     testWidgets('closed while the user was adding: nothing happens to it',
         (tester) async {
       final dao = _SlowDao()..gate.complete();
-      final done = Completer<void>();
+      final done = Completer<List<int>>();
       await _openDay(tester, await _services(dao),
           onAddMeal: (_, _) => done.future);
       await tester.tap(_key('addMealToDay'));
@@ -934,7 +1011,7 @@ void main() {
       expect(find.byType(DayDetailScreen), findsNothing);
       final reads = dao.reads;
       signalMealsChanged();
-      done.complete();
+      done.complete(const []);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(dao.reads, reads, reason: 'nobody looks at the day any more');
@@ -945,7 +1022,7 @@ void main() {
           'which asks for a real one', (tester) async {
         var asked = 0;
         await _openDay(tester, await _services(_usualDao()),
-            date: stored, onAddMeal: (_, _) async => asked++);
+            date: stored, onAddMeal: (_, _) async => [asked++]);
         await _tapPlus(tester);
         expect(asked, 0);
         expect(

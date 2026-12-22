@@ -41,8 +41,10 @@ String dayTitle(BuildContext context, String date, DateTime now) =>
             localeName: Localizations.maybeLocaleOf(context)?.toString());
 
 /// Opens the ways to log a meal on [day] ('YYYY-MM-DD') over the page of
-/// [context], and returns once what it opened has closed.
-typedef AddMealToDay = Future<void> Function(BuildContext context, String day);
+/// [context], and returns once what it opened has closed: the ids of the
+/// meals the user logged there, or took leftovers off, in order.
+typedef AddMealToDay = Future<List<int>> Function(
+    BuildContext context, String day);
 
 class DayDetailScreen extends StatefulWidget {
   const DayDetailScreen({
@@ -177,25 +179,18 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   }
 
   /// The + of the page. Back from it, the meal it added is ringed: the
-  /// last one, when it added several.
+  /// last one that is on the page, when it added several. Not one that the
+  /// automatic scan logged on this day meanwhile.
   Future<void> _add() async {
     final onAddMeal = widget.onAddMeal;
     // An import can bring a day that is no date, which no meal can be
     // logged on: the editor asks for a real one.
     if (onAddMeal == null || !isRealIsoDate(widget.date)) return _openEditor();
-    // Not known before the day is read: then nothing can be told to be new.
-    final before = _loading || _error != null
-        ? null
-        : {for (final m in _meals) m.id};
-    await onAddMeal(context, widget.date);
+    final added = await onAddMeal(context, widget.date);
     if (!mounted) return;
     await _load();
-    if (before == null) return;
-    int? added;
-    for (final m in _meals) {
-      if (!before.contains(m.id) && m.id > (added ?? 0)) added = m.id;
-    }
-    _ring(added);
+    final here = {for (final m in _meals) m.id};
+    _ring(added.where(here.contains).lastOrNull);
   }
 
   Future<void> _openEditor({Meal? meal}) async {
