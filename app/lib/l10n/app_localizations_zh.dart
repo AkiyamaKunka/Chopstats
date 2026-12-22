@@ -3913,7 +3913,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aiConsentUpdateLeadMealNote =>
-      '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
+      '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」或「重新估算」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
 
   @override
   String editorRemoveItemNamed(String item) {
@@ -3934,6 +3934,19 @@ class AppLocalizationsZh extends AppLocalizations {
       'other': '脂肪',
     });
     return '$label，「$item」的$_temp0';
+  }
+
+  @override
+  String editorOldNumbers(String name) {
+    return '数值仍是「$name」的。';
+  }
+
+  @override
+  String get editorEstimateAgain => '重新估算';
+
+  @override
+  String editorRenamedNote(String before, String after) {
+    return '「$before」其实是「$after」';
   }
 
   @override

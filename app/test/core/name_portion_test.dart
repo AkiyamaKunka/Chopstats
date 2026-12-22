@@ -144,6 +144,12 @@ const List<String> _none = [
   '啤酒（5%）',
 ];
 
+/// The characters of [text] in order of their code, but its spaces and the
+/// brackets a portion may stand in.
+List<int> _said(String text) =>
+    text.replaceAll(RegExp(r'[\s()\[\]【】（）]'), '').codeUnits.toList()
+      ..sort();
+
 void main() {
   for (final (language, rows) in [
     ('English', _english),
@@ -299,6 +305,50 @@ void main() {
     }
   });
 
+  group('the food and its portion apart', () {
+    for (final (name, food, portion) in const [
+      ('Grilled chicken breast (~140 g)', 'Grilled chicken breast', '~140 g'),
+      ('Steamed rice (~200 g cooked)', 'Steamed rice', '~200 g cooked'),
+      ('Egg (1 large, ~50 g)', 'Egg', '1 large, ~50 g'),
+      ('Burger (~220 g) (no bun)', 'Burger (no bun)', '~220 g'),
+      ('Rice (200 g), steamed', 'Rice, steamed', '200 g'),
+      ('Sushi (8 pieces (~160 g))', 'Sushi', '8 pieces (~160 g)'),
+      ('(~200 g) Rice', 'Rice', '~200 g'),
+      ('Nuggets [6 pc]', 'Nuggets', '6 pc'),
+      ('Eggs (x2)', 'Eggs', 'x2'),
+      ('Coke 330ml', 'Coke', '330ml'),
+      ('Coke ~12 fl oz ', 'Coke', '~12 fl oz'),
+      ('Steamed rice (~200 g', 'Steamed rice', '~200 g'),
+      ('米饭（约200克）', '米饭', '约200克'),
+      ('米饭（约２００克）', '米饭', '约２００克'),
+      ('豆浆（无糖）（约300毫升）', '豆浆（无糖）', '约300毫升'),
+      ('豆浆（约300毫升）无糖', '豆浆无糖', '约300毫升'),
+      ('米饭【2份】', '米饭', '2份'),
+      ('米饭大约200克', '米饭', '大约200克'),
+    ]) {
+      test('"$name" is "$food" and "$portion"', () {
+        expect(splitNamePortion(name), (food: food, portion: portion));
+      });
+    }
+
+    // No amount, a bare number that says nothing on a line of its own, and
+    // an amount with no food left beside it.
+    for (final name in [
+      ..._none,
+      '',
+      '  ',
+      'Dumplings (10)',
+      '水饺（１０）',
+      '330ml',
+      '(~140 g)',
+      '（约200克）',
+    ]) {
+      test('"$name" stays whole', () {
+        expect(splitNamePortion(name), (food: name, portion: ''));
+      });
+    }
+  });
+
   test('any text at all is read, rewritten and read back', () {
     const pieces = [
       '(', ')', '[', ']', '【', '】', '（', '）', '1', '0', '7', '12', '１',
@@ -317,6 +367,11 @@ void main() {
       expect(p.value.isFinite && p.value > 0, isTrue, reason: 'seed $seed');
       expect(rewriteNamePortion(name, p.value), name, reason: 'seed $seed');
       if (name.trim().isEmpty) continue;
+      // Apart, the food and its portion say all the name says.
+      final (:food, :portion) = splitNamePortion(name);
+      expect(food.trim(), isNotEmpty, reason: 'seed $seed: "$name"');
+      expect(_said('$food$portion'), _said(name),
+          reason: 'seed $seed: "$name" is "$food" and "$portion"');
       for (final to in [0.5, 3, 1234.5]) {
         final at = rewriteNamePortion(name, to);
         expect(readNamePortion(at).value, to,
@@ -328,10 +383,11 @@ void main() {
   // A name is read in one pass however it is built, so a 48 KB one takes
   // some milliseconds. Read once per digit or per bracket, it would take
   // half a minute. The bound leaves a slow machine a wide margin.
-  test('a hostile name is read and rewritten at once', () {
+  test('a hostile name is read, rewritten and split at once', () {
     void atOnce(String name) {
       final watch = Stopwatch()..start();
       rewriteNamePortion(name, 2);
+      splitNamePortion(name);
       expect(watch.elapsed, lessThan(const Duration(seconds: 5)),
           reason: '"${name.substring(0, 12)}…"');
     }
