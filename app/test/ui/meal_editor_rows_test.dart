@@ -651,12 +651,11 @@ void main() {
     }
 
     // Every row's fields and Remove had the same names: 'kcal', 'P g',
-    // 'C g', 'F g' and 'Remove item' in each row (zh 千卡, 蛋 g … and 移除;
-    // 蛋 alone is 'egg'), so a control reached by touch, or mid-row, did not
-    // say which food it changes (C33, C31). Each keeps its visible label
-    // first (what Voice Control users say), then which number it is and
-    // for which item, following the name as it is typed; with no name yet,
-    // the row's place.
+    // 'C g', 'F g' and 'Remove item' in each row (zh 千卡, 蛋白 g … and
+    // 移除), so a control reached by touch, or mid-row, did not say which
+    // food it changes (C33, C31). Each keeps its visible label first (what
+    // Voice Control users say), then which number it is and for which item,
+    // following the name as it is typed; with no name yet, the row's place.
     for (final (locale, kcal, pro, carb, fat, remove, renamedFat,
             renamedRemove, nthCarb, nthRemove) in [
       (
@@ -674,13 +673,13 @@ void main() {
       (
         const Locale('zh'),
         '千卡，「Grilled chicken (~150 g)」的热量',
-        '蛋 g，「Grilled chicken (~150 g)」的蛋白质',
-        '碳 g，「Grilled chicken (~150 g)」的碳水',
-        '脂 g，「Grilled chicken (~150 g)」的脂肪',
+        '蛋白 g，「Grilled chicken (~150 g)」的蛋白质',
+        '碳水 g，「Grilled chicken (~150 g)」的碳水',
+        '脂肪 g，「Grilled chicken (~150 g)」的脂肪',
         '移除「Grilled chicken (~150 g)」',
-        '脂 g，「Chicken thigh」的脂肪',
+        '脂肪 g，「Chicken thigh」的脂肪',
         '移除「Chicken thigh」',
-        '碳 g，第 2 项食物的碳水',
+        '碳水 g，第 2 项食物的碳水',
         '移除第 2 项食物',
       ),
     ]) {
@@ -711,7 +710,8 @@ void main() {
         expect(
             find.descendant(
                 of: _key('itemPro0'),
-                matching: find.text(locale.languageCode == 'zh' ? '蛋 g' : 'P g')),
+                matching:
+                    find.text(locale.languageCode == 'zh' ? '蛋白 g' : 'P g')),
             findsOneWidget);
 
         // They follow the name as it is typed.
@@ -870,6 +870,42 @@ void main() {
           expect(r('itemName1').top, greaterThan(fat.bottom));
           expect(r('itemName1').top, greaterThan(remove.bottom));
         });
+      }
+    }
+
+    // '蛋白 g' is wider than a third of the row holds: cut to '蛋白…' in an
+    // empty field on a 320 pt phone, and at a larger text size on others.
+    for (final locale in const [Locale('en'), Locale('zh')]) {
+      for (final width in [375.0, 320.0]) {
+        for (final scale in [1.0, 1.35, 1.5]) {
+          testWidgets(
+              "${locale.languageCode} at ${width.round()} pt, ${scale}x: the "
+              "macro fields' labels are whole, in an empty row too",
+              (tester) async {
+            await _open(tester,
+                meal: _bowl(chicken: 'Egg', rice: 'Rice'),
+                locale: locale,
+                size: Size(width, 3000),
+                scale: scale);
+            await _tap(tester, 'itemToggle0');
+            for (final empty in [false, true]) {
+              for (final k in const ['itemPro0', 'itemCarb0', 'itemFat0']) {
+                if (empty) {
+                  await tester.enterText(_key(k), '');
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  await tester.pumpAndSettle();
+                }
+                _expectUncut(tester, k);
+                final label = tester.getRect(find.descendant(
+                    of: _key(k), matching: find.textContaining(' g')));
+                final field = _rect(tester, k);
+                expect(label.left, greaterThan(field.left), reason: k);
+                expect(label.right, lessThan(field.right), reason: k);
+              }
+            }
+            expect(tester.takeException(), isNull);
+          });
+        }
       }
     }
 

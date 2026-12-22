@@ -216,14 +216,12 @@ class MealChip extends StatelessWidget {
 /// chips made Today color-blind). The total wears the solid accent so it
 /// stays the first thing read (see [MealChip]).
 ///
-/// The one-letter labels are for the eye: a screen reader hears each
-/// macro's full name and unit ('Protein 53 g'), as Today's macro trio
-/// reads. Read aloud, 'P: 53g' named nothing, and in Chinese 蛋 alone is
-/// 'egg' and 碳 'carbon' (C31).
+/// The short labels are for the eye: a screen reader hears each macro's
+/// full name and unit ('Protein 53 g'), as Today's macro trio reads. Read
+/// aloud, 'P: 53g' named nothing (C31).
 ///
 /// Drawn as the chat prints a macro (nlMacroAmount): 'P: 53g' in English,
-/// '蛋 53g' in Chinese, which had an ASCII colon glued onto the label here
-/// ('蛋: 53g').
+/// '蛋白 53g' in Chinese, with no ASCII colon after the label.
 class MealNumberChips extends StatelessWidget {
   const MealNumberChips(this.analysis, {super.key, this.showEaten = false});
 

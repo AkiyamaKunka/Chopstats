@@ -235,7 +235,7 @@ void main() {
 
     expect(find.text('分析失败'), findsOneWidget);
     expect(find.textContaining('自动重试'), findsNothing);
-    expect(find.textContaining('服务正在限流'), findsOneWidget);
+    expect(find.textContaining('AI 服务暂时限制了请求次数'), findsOneWidget);
     await tester.tap(find.byKey(const Key('retryAnalysisButton')));
     await tester.pumpAndSettle();
 
@@ -949,7 +949,7 @@ void main() {
       final handle = tester.ensureSemantics();
       final picker = await pumpGrid(tester, locale: const Locale('zh'));
 
-      final second = find.semantics.byLabel('第 2/3 张照片，7月30日 星期四 13:05');
+      final second = find.semantics.byLabel('第 2/3 张照片，7月30日周四 13:05');
       expect(second, findsOne);
       expect(second.evaluate().single,
           isSemantics(isImage: true, hasTapAction: true));

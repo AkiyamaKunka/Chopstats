@@ -252,15 +252,18 @@ class SliverHistoryBody extends StatelessWidget {
     final base =
         Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.label);
     const strong = TextStyle(fontWeight: FontWeight.w600);
+    // Drawn with [unitText]: at a larger text size the Chinese date broke
+    // inside its weekday.
     final text = context.friendlyDay(date, now: now);
     if (dimmed) {
-      return Text(text, style: base?.copyWith(color: colors.secondaryLabel));
+      return unitText(context.l10n, text,
+          style: base?.copyWith(color: colors.secondaryLabel));
     }
     if (date == isoDate(now)) {
       return Text(text, style: base?.merge(strong));
     }
     final comma = text.indexOf(', ');
-    if (comma < 0) return Text(text, style: base);
+    if (comma < 0) return unitText(context.l10n, text, style: base);
     return Text.rich(TextSpan(style: base, children: [
       TextSpan(text: text.substring(0, comma), style: strong),
       TextSpan(
