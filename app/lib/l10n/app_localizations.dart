@@ -246,6 +246,12 @@ abstract class AppLocalizations {
   /// **'Average: ~{kcal} kcal / day'**
   String historyAverage(String kcal);
 
+  /// History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month.
+  ///
+  /// In en, this message translates to:
+  /// **'Doesn\'t include today yet.'**
+  String get historyAverageWithoutToday;
+
   /// No description provided for @historyNoMeals.
   ///
   /// In en, this message translates to:
@@ -264,7 +270,7 @@ abstract class AppLocalizations {
   /// **'All'**
   String get historyRangeAll;
 
-  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals.
+  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over.
   ///
   /// In en, this message translates to:
   /// **'Each bar is one week\'s daily average.'**

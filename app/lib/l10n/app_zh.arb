@@ -23,6 +23,7 @@
   "shareDayTooltip": "把今天分享为图片",
   "shareDayFailed": "没能把今天分享为图片，请再试一次。",
   "historyAverage": "平均：约 {kcal} 千卡 / 天",
+  "historyAverageWithoutToday": "暂不含今天。",
   "historyNoMeals": "无记录",
   "historyEmpty": "过去 {days} 天没有记录。",
   "historyRangeAll": "全部",

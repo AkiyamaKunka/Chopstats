@@ -155,19 +155,17 @@ class MealVisit {
   }
 }
 
-num? read(String text, LinkField field) => parseNumberField(text,
-        label: 'x', max: field == kcal ? maxMealCalories : maxMacroGrams)
-    .value;
+FieldParse _parse(String text, LinkField field) => parseNumberField(text,
+    label: 'x',
+    max: field == kcal ? maxMealCalories : maxMacroGrams,
+    calories: field == kcal);
+
+num? read(String text, LinkField field) => _parse(text, field).value;
 
 bool isNumber(String text, LinkField field) =>
-    text.trim().isNotEmpty &&
-    parseNumberField(text,
-            label: 'x', max: field == kcal ? maxMealCalories : maxMacroGrams)
-        .ok;
+    text.trim().isNotEmpty && _parse(text, field).ok;
 
-bool isInvalid(String text, LinkField field) => !parseNumberField(text,
-        label: 'x', max: field == kcal ? maxMealCalories : maxMacroGrams)
-    .ok;
+bool isInvalid(String text, LinkField field) => !_parse(text, field).ok;
 
 /// A count of tenths as the form writes it: "57.3", and "57" for 57.0.
 String tenths(int t) => t % 10 == 0 ? '${t ~/ 10}' : '${t ~/ 10}.${t % 10}';
@@ -287,6 +285,7 @@ void main() {
         '-600',
         '20001',
         '1,200',
+        '1.200',
         '1.2.3',
         '6 00',
         'NaN',
@@ -2834,6 +2833,7 @@ void main() {
       'abc',
       '5o',
       '1,200',
+      '1.200',
       '1,2,3',
       '1.2.3',
       '..',

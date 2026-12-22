@@ -109,6 +109,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get historyAverageWithoutToday => 'Doesn\'t include today yet.';
+
+  @override
   String get historyNoMeals => 'no meals logged';
 
   @override

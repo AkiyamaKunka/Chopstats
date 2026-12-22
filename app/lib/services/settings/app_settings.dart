@@ -512,6 +512,7 @@ class AppSettings extends ChangeNotifier {
   String _reportTime = defaultReportTime;
   String _appLanguage = 'system'; // 'system' | 'en' | 'zh'
   String _units = 'metric'; // 'metric' | 'imperial'
+  bool _firstLaunch = false; // [load] found no preferences at all
   String _serverModel = ''; // '' = server default | opus/sonnet/haiku
   String _serverEffort = ''; // '' = server default | low/medium/high
   int _calorieGoal = 0; // 0 = unset -> the daily summary uses the median
@@ -559,7 +560,7 @@ class AppSettings extends ChangeNotifier {
     // background engine records its run before it loads, and runs only
     // once the app has scheduled it. An iPhone reinstall lands here with
     // its keychain items kept ([_loadServerKey]).
-    final firstLaunch = p.getKeys().isEmpty;
+    final firstLaunch = s._firstLaunch = p.getKeys().isEmpty;
     final storedKey = (await k.read(_kApiKey))?.trim();
     s._geminiApiKey = (storedKey == null || storedKey.isEmpty) ? null : storedKey;
     final oaKey = (await k.read(_kOpenaiKey))?.trim();
@@ -1583,6 +1584,7 @@ class AppSettings extends ChangeNotifier {
   /// Body-data unit system for DISPLAY ('metric' | 'imperial'). Storage
   /// stays metric everywhere; the Chinese UI ignores this and renders
   /// metric regardless (user decision 2026-08-03). App-only (spec §9).
+  /// Metric until set, but for a new install in the US ([startUnits]).
   String get units => _units;
 
   /// Daily calorie goal for the coach notification; 0 = unset, and the
@@ -1647,6 +1649,20 @@ class AppSettings extends ChangeNotifier {
     _serverEffort = v;
     await _prefs.setString(_kServerEffort, v);
     notifyListeners();
+  }
+
+  /// The units a new install starts in, at its first launch: pounds and
+  /// inches on a phone set to the US ([region], the phone's) with the app
+  /// in English, metric on every other. An American who types 165 at the
+  /// first weigh-in means pounds, and nothing on the way there asks.
+  ///
+  /// It does nothing at any later launch, so an install updated to this
+  /// version keeps what it shows. It is a step of its own because [load]
+  /// writes no preference at a first launch
+  /// (settleNotificationAskAtLaunch).
+  Future<void> startUnits(String? region) async {
+    if (!_firstLaunch || region != 'US' || repliesInChinese) return;
+    await setUnits('imperial');
   }
 
   Future<void> setUnits(String value) async {

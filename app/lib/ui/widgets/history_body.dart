@@ -88,6 +88,11 @@ class SliverHistoryBody extends StatelessWidget {
               children: [
                 // Spec-pinned string + key, as the card's headline.
                 _average(context, average.shown),
+                if (average.leavesOutToday)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpace.s2),
+                    child: Text(l.historyAverageWithoutToday, style: quiet),
+                  ),
                 if (macros != null) ...[
                   const SizedBox(height: AppSpace.s12),
                   MacroBreakdownBar(

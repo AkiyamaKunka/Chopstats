@@ -102,6 +102,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get historyAverageWithoutToday => '暂不含今天。';
+
+  @override
   String get historyNoMeals => '无记录';
 
   @override

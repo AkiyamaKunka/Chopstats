@@ -216,7 +216,7 @@ Everything here is in the App Store version.
 - **Empty days.** History labels a day with nothing logged as "no meals logged".
 - **Protein, carbs and fat shares.** Each meal shows how its calories divide between protein, carbs and fat.
 - **Calorie goal and daily summary.** One notification a day, at the time you set, compares the day with your calorie goal. If you set no goal, it compares the day with your typical day, which the app works out from your previous 7 days. You can turn it off.
-- **Metric or imperial units.** The English interface can show weight and body measurements in pounds and inches.
+- **Metric or imperial units.** The English interface can show weight and body measurements in pounds and inches. A new install on a phone set to the United States starts with them.
 - **Your day as one image.** The app turns today into one image that you can share.
 - **A native iOS look.** Every screen uses Apple's system colors and text styles, and the app follows Increase Contrast.
 - **Light and dark mode.** The app follows your phone's setting.

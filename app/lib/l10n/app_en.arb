@@ -112,6 +112,10 @@
       }
     }
   },
+  "historyAverageWithoutToday": "Doesn't include today yet.",
+  "@historyAverageWithoutToday": {
+    "description": "History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month."
+  },
   "historyNoMeals": "no meals logged",
   "historyEmpty": "No meals logged in the past {days} days.",
   "@historyEmpty": {
@@ -127,7 +131,7 @@
   },
   "historyBarsWeekly": "Each bar is one week's daily average.",
   "@historyBarsWeekly": {
-    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals."
+    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over."
   },
   "historyBarsMonthly": "Each bar is one month's daily average.",
   "@historyBarsMonthly": {
