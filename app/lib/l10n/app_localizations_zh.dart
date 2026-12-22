@@ -1772,11 +1772,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errDeclinedText => '服务拒绝回答，请换个说法。';
 
   @override
-  String get errBadPhoto => '筷拍无法读取这张照片。';
+  String get errBadPhoto => '这张照片无法读取。';
 
   @override
   String get errLeftoverUnsure =>
-      '这张像是之前某一餐的剩菜，但 AI 不确定是哪一餐，所以没有记录，也没有扣除。可以用「记录剩菜」来扣除。';
+      '这张照片像是之前某一餐的剩菜，但 AI 不确定是哪一餐，所以没有记录，也没有扣除。可以用「记录剩菜」来扣除。';
 
   @override
   String get errServerBusy => '你的服务器正在处理另一张照片 —— 照片已保留，稍后会自动重试。';
@@ -3771,7 +3771,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String outcomeFailedKeptMsgPlay(String reason) {
-    return '照片没能记录。$reason';
+    return '照片没能记录。$reason可以重新添加这张照片，或手动记录这一餐。';
   }
 
   @override

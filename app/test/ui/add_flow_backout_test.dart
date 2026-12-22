@@ -216,7 +216,12 @@ void main() {
       await h.finish(tester);
 
       expect(h.outcome!.kind, c.kind);
-      expect(h.said, [outcomeSnackbar(zh, h.outcome!)]);
+      expect(h.said, [outcomeSnackbar(zh, pickedOutcomeToSay(h.outcome!))]);
+      if (c.kind == PhotoOutcomeKind.failed) {
+        // Not Photo Coverage: it may not go back to the day of the photo.
+        expect(h.said.single,
+            zh.outcomeFailedKeptMsgPlay('Gemini rejected the image。'));
+      }
       expect(h.byPipeline, isEmpty,
           reason: 'the add flow said it; process() must not repeat it');
       expect(find.byType(SnackBar), findsOneWidget);

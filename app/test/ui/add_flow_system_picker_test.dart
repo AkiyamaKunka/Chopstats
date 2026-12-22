@@ -403,7 +403,7 @@ void main() {
             systemPicker:
                 FakeSystemPicker(replies: [_ok(_picked('IMG_0042.avif'))])));
     expect(w.processed.single.fileName, 'IMG_0042.avif');
-    expect(find.textContaining("can't read this photo"), findsOneWidget);
+    expect(find.textContaining('This photo could not be read'), findsOneWidget);
     expect(find.byKey(const Key('logManuallyButton')), findsOneWidget);
   });
 

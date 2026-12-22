@@ -252,16 +252,16 @@ String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
 /// A failure is "kept for retry" only while the photo is let go
 /// ([PhotoOutcome.retryable]): the next scan takes it again. One that
 /// failed for good no scan takes again. It was not logged, and the line
-/// says so, with where to retry it or enter its meal
-/// ([_inPhotoCoverage]), unless the reason already says what to do
+/// says so, with where the photo waits ([_inPhotoCoverage]) or that it can
+/// be added again, unless the reason already says what to do with it
 /// ([_namesNextStep]).
 ///
 /// A [PhotoOutcome.shared] transient failure says so and asks for a
 /// re-share: the share copy is gone and nothing re-offers it, so "kept for
 /// retry" would be untrue (2026-10-12). A photo picked in the add flow is
 /// answered on its own screen; once that is closed, every kind of its
-/// verdict is said here (pickedOutcomeToSay), and a transient failure
-/// ([PhotoOutcome.picked]) asks for a re-pick.
+/// verdict is said here (pickedOutcomeToSay), and a failure
+/// ([PhotoOutcome.picked]) asks for the photo again.
 ///
 /// A share refused because the saved server address cannot be used (not
 /// https://, or not a web address: [isUnusableServerAddress]) is not
@@ -301,16 +301,20 @@ String outcomeSnackbar(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
       : l.outcomeFailedKeptMsgPlay(reason);
 }
 
-/// Whether Settings › Photo Coverage can offer the failed photo [o] again.
-/// The Play build has no such page (core/app_channel.dart), and the page
-/// lists the photos in the phone's library, which a shared photo need not
-/// be one of. Such a photo is added again instead.
-bool _inPhotoCoverage(PhotoOutcome o) => photoLibraryInBuild && !o.shared;
+/// Whether Settings › Photo Coverage is sure to offer the failed photo [o]
+/// again. The Play build has no such page (core/app_channel.dart). The page
+/// lists the photos in the phone's library, which a shared photo need not be
+/// one of, and goes back no further than the days it is set to, two at first:
+/// a photo picked in the add flow may be older. Such a photo is added again
+/// instead.
+bool _inPhotoCoverage(PhotoOutcome o) =>
+    photoLibraryInBuild && !o.shared && !o.picked;
 
 /// Whether [outcomeBody]'s line for a photo that failed for good ends with
 /// what to do about the photo: log it by hand, deduct it in Leftovers, or
 /// retry it ([_serverFinal], whose credits refusal names another model
-/// instead).
+/// instead). A line that says how to get the key, the model or the account
+/// to work again is not one: once that is done, the photo still waits.
 bool _namesNextStep(PhotoOutcome o) => switch (o.errorKind) {
       AnalysisErrorKind.contentBlocked ||
       AnalysisErrorKind.leftoverUnsure ||

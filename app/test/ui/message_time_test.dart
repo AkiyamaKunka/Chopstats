@@ -53,7 +53,7 @@ void main() {
     const failed = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
         errorKind: AnalysisErrorKind.badResponse);
     expect(messageTime(outcomeSnackbar(en, failed)),
-        const Duration(milliseconds: 4500));
+        const Duration(milliseconds: 4250));
     expect(messageTime(outcomeSnackbar(zh, failed)),
         greaterThan(const Duration(seconds: 6)));
     // The longest line about a Photo Coverage run that stopped, 52 words.

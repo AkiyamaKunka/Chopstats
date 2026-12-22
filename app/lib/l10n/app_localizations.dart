@@ -2922,10 +2922,10 @@ abstract class AppLocalizations {
   /// **'Photo analysis failed — kept for retry. {reason}'**
   String outcomeFailedKeptMsg(String reason);
 
-  /// Snackbar for a photo that failed for good: no scan takes it again by itself (outcomeFailedKeptMsg is for one that was let go and will be). {reason} is the failure line, a whole sentence. The photo waits in Photo Coverage (settingsRowCoverage), where it can be retried or its meal entered by hand; the same error often comes back, so the line names both. Keep it short: with the usual reasons it must fit the screen at the largest text size. A line that already says what to do (errContentBlocked, errLeftoverUnsure, errProfileTooLong, errServerFailedFinal, errServerRejected) is shown alone, and outcomeFailedKeptMsgPlay is for a photo Photo Coverage may not list.
+  /// Snackbar for a photo that failed for good: no scan takes it again by itself (outcomeFailedKeptMsg is for one that was let go and will be). {reason} is the failure line, a whole sentence. The photo waits in Photo Coverage (settingsRowCoverage), where it can be retried or its meal entered by hand. Name the photo, never 'it': many reasons end with a key, a model name or an account to check, and 'enter it' would mean that. Keep it short: at the largest text sizes the message has to scroll. A line that already says what to do with the photo (errContentBlocked, errLeftoverUnsure, errProfileTooLong, errServerFailedFinal, errServerRejected) is shown alone, and outcomeFailedKeptMsgPlay is for a photo Photo Coverage may not list.
   ///
   /// In en, this message translates to:
-  /// **'Photo not logged. {reason} Retry or enter it in Settings › Photo Coverage.'**
+  /// **'Photo not logged. {reason} Find the photo in Settings › Photo Coverage.'**
   String outcomeFailedFinalMsg(String reason);
 
   /// No description provided for @backlogTruncatedWarning.
@@ -3054,16 +3054,16 @@ abstract class AppLocalizations {
   /// **'The provider declined to answer. Try other words.'**
   String get errDeclinedText;
 
-  /// No description provided for @errBadPhoto.
+  /// Why a photo was not analyzed: the app could not decode it, or it was sent and the AI provider could not process it. Names neither, as the line is the same for both.
   ///
   /// In en, this message translates to:
-  /// **'Chopstats can\'t read this photo.'**
+  /// **'This photo could not be read.'**
   String get errBadPhoto;
 
-  /// Why a photo was not logged: the AI answered that it shows the leftovers of an earlier meal, but the app could not apply that answer (the AI was unsure, or named a meal that was not in the list). Said alone, as it names what to do. 'Leftovers' is the Add screen's tile (addLeftover).
+  /// Why a photo was not logged: the AI answered that it shows the leftovers of an earlier meal, but the app could not apply that answer (the AI was unsure, or named a meal that was not in the list). Said alone, as it names what to do, also for a photo the app logs by itself: it has to say that it is about a photo. photo_pipeline.dart holds the English word for word. 'Leftovers' is the Add screen's tile (addLeftover).
   ///
   /// In en, this message translates to:
-  /// **'It looks like the leftovers of an earlier meal, but the AI wasn\'t sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.'**
+  /// **'This photo looks like the leftovers of an earlier meal, but the AI wasn\'t sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.'**
   String get errLeftoverUnsure;
 
   /// No description provided for @errServerBusy.
@@ -6231,10 +6231,10 @@ abstract class AppLocalizations {
   /// **'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.'**
   String get diagFixQuotaPlay;
 
-  /// The snackbar for a photo that failed for good, when Photo Coverage may not list it: in the Google Play build, which has no Photo Coverage, and for a shared photo, which need not be in the phone's library. Otherwise outcomeFailedFinalMsg. {reason} is the failure line, a whole sentence, which says what to do when there is something to do.
+  /// The snackbar for a photo that failed for good, when Photo Coverage may not list it: in the Google Play build, which has no Photo Coverage; for a shared photo, which need not be in the phone's library; and for one picked in Log whose screen was closed before the answer, which may be older than the days Photo Coverage looks back. Otherwise outcomeFailedFinalMsg. {reason} is the failure line, a whole sentence. What to do then holds for all three: a photo added again on purpose is analyzed again.
   ///
   /// In en, this message translates to:
-  /// **'Photo not logged. {reason}'**
+  /// **'Photo not logged. {reason} Add the photo again, or log the meal by hand.'**
   String outcomeFailedKeptMsgPlay(String reason);
 
   /// Last line of the Settings › Photos footer, Android only (owner decision 8, 2026-11-20): why the 'Meta glasses photos' switch (settingsRowWatchGlasses) is off until the user turns it on there. An iPhone checks each glasses photo for food on the phone before sending it; Android has no such check. 'starts off' stays true after the user turns it on. Not shown in the Google Play build, which has no Photos section.

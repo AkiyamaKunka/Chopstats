@@ -1817,7 +1817,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String outcomeFailedFinalMsg(String reason) {
-    return 'Photo not logged. $reason Retry or enter it in Settings › Photo Coverage.';
+    return 'Photo not logged. $reason Find the photo in Settings › Photo Coverage.';
   }
 
   @override
@@ -1902,11 +1902,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider declined to answer. Try other words.';
 
   @override
-  String get errBadPhoto => 'Chopstats can\'t read this photo.';
+  String get errBadPhoto => 'This photo could not be read.';
 
   @override
   String get errLeftoverUnsure =>
-      'It looks like the leftovers of an earlier meal, but the AI wasn\'t sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.';
+      'This photo looks like the leftovers of an earlier meal, but the AI wasn\'t sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.';
 
   @override
   String get errServerBusy =>
@@ -4224,7 +4224,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String outcomeFailedKeptMsgPlay(String reason) {
-    return 'Photo not logged. $reason';
+    return 'Photo not logged. $reason Add the photo again, or log the meal by hand.';
   }
 
   @override
