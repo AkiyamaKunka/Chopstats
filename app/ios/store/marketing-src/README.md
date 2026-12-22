@@ -29,14 +29,14 @@ the 1.9.0 set:
 - `01`, `02`, `03` and `08` keep their layout. Macro shares now add up to
   100 %, and in Chinese the macro chips are written out (蛋白, 碳水, 脂肪).
 
-**On the store** since 2026-12-07 is the set before this one: the seven frames
-of 1.9.0 (no `05`), en-US only, in both size classes. This set was not uploaded
-when it was made (2026-12-22). On the 1.10.0 version page it replaces all of
-them: the eight PNGs of `../screenshots-marketing/en-US/` (6.9-inch, 1320×2868)
+**On the store** since 2026-12-22 is this set, in both size classes and en-US
+only: the eight PNGs of `../screenshots-marketing/en-US/` (6.9-inch, 1320×2868)
 and the eight of `../screenshots-marketing-medium/en-US/` (6.3-inch, 1206×2622,
-made the `--medium` way from the same PNGs), in file order. The listing has
-only the en-US locale, so the zh-Hans set is not for the store. Upload only
-with the owner's OK; the sets so far went up through the App Store Connect API.
+made the `--medium` way from the same PNGs), in file order. They went to the
+1.10.0 version page on 2026-12-22 through the App Store Connect API and took the
+place of the seven frames of 1.9.0 (no `05`). The listing has only the en-US
+locale, so the zh-Hans set is not for the store. Upload only with the owner's
+OK.
 
 Sets before this one: the 1.6 look (1.6.0, 1.6.1) went to the 1.6.1 draft on
 2026-11-12. That draft was renamed 1.8.0, and on 2026-11-27 the first set in

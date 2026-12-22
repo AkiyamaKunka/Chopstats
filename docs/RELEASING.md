@@ -885,7 +885,7 @@ step. Revisit if the app is ever published with a developer-run service.
 - **Pricing and Availability**: Free; availability → deselect *China
   mainland* unless you hold an ICP filing (§ 7).
 - **Version release**: *Manually release this version* for the first one;
-  1.8.0 and 1.9.0 went live automatically on approval.
+  1.8.0, 1.9.0 and 1.10.0 went live automatically on approval.
 - Submit. First external TestFlight build and first App Store submission
   each go through review (TestFlight's Beta App Review is lighter;
   subsequent TestFlight builds usually skip it). 1.9.0 went in through the
@@ -1622,7 +1622,7 @@ READMEs' APK and their App Store version must agree with it.
 | 1.8.0+12 | 213 | 2026-11-25 | `android-v1.8.0` | no |
 | 1.8.0+12 | 215 | 2026-11-27 | `v1.8.0` | 2026-11-30 |
 | 1.9.0+13 | 218 | 2026-12-06 | `v1.9.0` | 2026-12-07 |
-| 1.10.0+14 | 220 | 2026-12-22 | `v1.10.0` | no |
+| 1.10.0+14 | 220 | 2026-12-22 | `v1.10.0` | 2026-12-22 |
 
 A version in the table is not built again under its name (the one
 exception is under *A `v*` tag from `main`*, below). So the next release,
@@ -1898,17 +1898,20 @@ starts allowing Android and Google Play):
    phone" becomes "on iPhone it is kept in the iOS Keychain; on Android in
    encrypted storage protected by the Android Keystore, which Android's
    backup and device transfer leave out". <!-- gated: release_decisions_test (the FlutterSecureStorage exclusions in res/xml) -->
-5. **Troubleshooting › Watch Camera Roll misses photos:** add that the
+5. **Troubleshooting › Qwen stopped working in October 2026:** add "(iPhone;
+   not in the Google Play version)" where it turns to Watch Camera Roll and
+   Photo Coverage: the Google Play version has neither.
+6. **Troubleshooting › Watch Camera Roll misses photos:** add that the
    Google Play version has no Watch Camera Roll.
-6. **Troubleshooting › Two photos became one meal:** add "(iPhone; not
+7. **Troubleshooting › Two photos became one meal:** add "(iPhone; not
    in the Google Play version)", as step 3 does for Watch Camera Roll:
    only Watch Camera Roll holds back a near-copy.
-7. **Your data:** under **Export Data…**, add "on Android, **Save to
+8. **Your data:** under **Export Data…**, add "on Android, **Save to
    Device…** saves the file to a folder you pick"; under Delete
    everything, add that on Android uninstalling removes the API keys too
    (unlike the iOS Keychain), and that Android may offer to keep the
    app's data.
-8. **Contact:** keep GitHub issues; add "or the developer email shown on
+9. **Contact:** keep GitHub issues; add "or the developer email shown on
    Chopstats' Google Play page".
 
 Check every label against `app_en.arb` on the day; the zh labels are for
@@ -2316,28 +2319,11 @@ names the app's controls as `app_en.arb` spells them, that its export list
 names every table an export holds, and that its iCloud Backup bullet says
 the backup copies everything an export holds.
 
-Waiting now, for the first App Store version after 1.9.0: **Edit meal**
-names the × beside each note kept on a meal by how the note starts,
-*Remove note: …* (删除说明「…」, `mealNoteRemoveNamed`), where 1.9.0 says
-**Remove this note** beside every note (`mealNoteRemoveLabel`). On the
-day that version is live, the page's *Delete a meal* bullet says VoiceOver
-names the button by the note's first words, as in *Remove note: the pork
-was lean*; `copy_consistency_test.dart` then checks the page against
-`mealNoteRemoveNamed`, and `mealNoteRemoveLabel`, which no screen shows
-and which stays only for that check, is deleted with this paragraph.
-
-Also waiting for that version: Settings ends with **Help & Feedback**
-(帮助与反馈), which opens this page, at its Chinese part when the app is
-in Chinese, and with the app's **Version** (版本). On that day the page's
-*Questions and bug reports* bullet adds *Please include the version shown
-at the bottom of Settings.*, and the last bullet of its Chinese part
-请写上「设置」页底部的版本号。
-
-A tap on Settings › Photos › **Background scan** opens *Recent background
-scans* itself, which 1.9.0 shows only on the test page (it stays there
-too). On that day the page's *Watch Camera Roll misses photos* bullet
-names that row instead of the way through **Test This Provider**, and the
-second bullet of its Chinese part adds 「设置 › 照片 › 后台扫描」.
+Nothing waits now: what waited for 1.10.0 went onto the page with it. The
+iPhone app's Settings › **Help & Feedback** opens this page too, at its
+Chinese part when the app is in Chinese, so keep the heading *中文*. The
+string `mealNoteRemoveLabel` stayed for this page alone while it described
+1.9.0; nothing uses it now, so the next change to the app can delete it.
 
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides
