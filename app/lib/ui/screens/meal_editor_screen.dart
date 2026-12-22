@@ -173,6 +173,7 @@ class MealEditorScreen extends StatefulWidget {
     this.makeThumb,
     this.initialAnalysis,
     this.newMealSource = MealSource.appManual,
+    this.onLogged,
     this.inUse,
     this.assist,
     this.settings,
@@ -257,6 +258,10 @@ class MealEditorScreen extends StatefulWidget {
   /// source column for the inserted row — 'manual_text' for describe-by-text
   /// (server parity, spec §4.6), 'app_manual' for a hand-typed meal.
   final String newMealSource;
+
+  /// Told the id of a new meal once it is in the log; not of an edit, nor
+  /// of a photo that had its meal already.
+  final void Function(int mealId)? onLogged;
 
   /// Creating a meal FROM a photo the analyzer refused (not-food verdict or
   /// a permanent failure): the saved meal carries the photo's identity, so
@@ -1512,6 +1517,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           ),
           markStatus: photo == null ? null : IngestionStatus.saved,
         );
+        if (result.inserted) widget.onLogged?.call(result.id);
         if (!result.inserted) {
           // The meals-table backstop: this photo already has a meal (a
           // background scan or an import settled it while the editor was
