@@ -977,10 +977,11 @@ void main() {
       expect(find.textContaining('未完成'), findsOneWidget);
     });
 
-    // 2026-11-28 (iOS): the scan no longer reads a photo a meal already
-    // names, so "listed" and "read" drift apart; the card says where the
-    // difference went, and says nothing when there is none.
-    testWidgets('photos already logged and not read again get their own '
+    // 2026-11-28: the scan does not read a photo again that has its
+    // verdict (a meal, not food, …), so "listed" and "read" drift apart;
+    // the card says where the difference went, and says nothing when there
+    // is none.
+    testWidgets('photos already checked and not read again get their own '
         'line, only when there are any', (tester) async {
       final skipped = BackgroundRunRecord(
           start: t0,
@@ -998,11 +999,11 @@ void main() {
           find.text('Photos: 5 listed, 1 read, 1 processed, 1 logged, '
               '0 left for later'),
           findsOneWidget);
-      expect(find.text('Already logged, not read again: 4'), findsOneWidget);
-      expect(find.textContaining('Already logged'), findsOneWidget,
+      expect(find.text('Already checked, not read again: 4'), findsOneWidget);
+      expect(find.textContaining('Already checked'), findsOneWidget,
           reason: 'not under the run that skipped none');
       await pump(tester, [skipped], locale: const Locale('zh'));
-      expect(find.text('之前已记录，不再读取：4'), findsOneWidget);
+      expect(find.text('之前已检查，不再读取：4'), findsOneWidget);
     });
 
     // 2026-11-28: "3 left for later" said nothing about why. On

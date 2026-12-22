@@ -112,6 +112,13 @@ The md5 of a photo's original bytes drives a five-state reservation ledger:
   reclaims a failed row. A person who adds the photo again may.
 - All intake is serialized through one FIFO tail, so one photo's bytes are in
   memory at a time and the app does not rate-limit itself.
+- A photo is read once to learn its md5. The phone remembers it with the
+  photo's library id and the two dates the library gives (creation and last
+  change, both must match), in a file that no backup carries
+  (`app/lib/services/photo/photo_hash_memory.dart`). The next scan, or Photo
+  Coverage, then asks the ledger by that md5 and does not read a photo that
+  has its verdict. The ledger is asked each time, never remembered, so a
+  verdict taken back counts at once. Whatever is not certain is read.
 
 Identity is byte-exact. The same picture saved again or re-compressed by
 another app has different bytes and counts as a new photo. Two shots of

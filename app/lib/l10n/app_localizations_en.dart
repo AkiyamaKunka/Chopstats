@@ -1391,7 +1391,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String diagBgRunAlreadyLogged(int count) {
-    return 'Already logged, not read again: $count';
+    return 'Already checked, not read again: $count';
   }
 
   @override

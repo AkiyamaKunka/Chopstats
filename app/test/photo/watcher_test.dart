@@ -108,6 +108,24 @@ class FakePhotoLibrary implements PhotoLibrary {
   }
 }
 
+/// Photos that takes its time over each call of LibraryPhotoIntake.start.
+class _SlowLibrary extends FakePhotoLibrary {
+  final Completer<void> permission = Completer<void>();
+  final Completer<void> notify = Completer<void>();
+
+  @override
+  Future<bool> requestPermission() async {
+    await permission.future;
+    return super.requestPermission();
+  }
+
+  @override
+  Future<void> startChangeNotify(void Function() onChange) async {
+    await super.startChangeNotify(onChange);
+    await notify.future;
+  }
+}
+
 Uint8List bytesOf(int n, [int len = 3]) =>
     Uint8List.fromList(List.filled(len, n));
 
@@ -596,6 +614,33 @@ void main() {
           reason: 'meals must not keep auto-logging after the watcher is '
               'disabled');
     });
+
+    // The app is on screen while start() waits for Photos (its permission
+    // question may be up), so the user can switch the watcher off meanwhile:
+    // started behind that, it logged photos with the switch off.
+    for (final wait in ['permission', 'notify']) {
+      test('stop() while start() waits for Photos ($wait) is the last word',
+          () async {
+        final slow = _SlowLibrary();
+        final watcher = LibraryPhotoIntake(
+            lookbackDays: () => 2, library: slow, clock: () => now);
+        final started = watcher.start();
+        if (wait == 'notify') {
+          slow.permission.complete();
+          await pumpEventQueue();
+          expect(slow.changeListener, isNotNull);
+        }
+        await watcher.stop();
+        if (wait == 'permission') slow.permission.complete();
+        slow.notify.complete();
+        await started;
+        expect(slow.changeListener, isNull);
+
+        // Switched on again, it runs as ever.
+        await watcher.start();
+        expect(slow.changeListener, isNotNull);
+      });
+    }
 
     test('window honors lookbackDays; older photos excluded', () async {
       library.assets = [

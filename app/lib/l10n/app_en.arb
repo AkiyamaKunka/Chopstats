@@ -1015,9 +1015,9 @@
       }
     }
   },
-  "diagBgRunAlreadyLogged": "Already logged, not read again: {count}",
+  "diagBgRunAlreadyLogged": "Already checked, not read again: {count}",
   "@diagBgRunAlreadyLogged": {
-    "description": "Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because a meal already has each one as its photo. iPhone only.",
+    "description": "Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because an earlier scan had already checked each one (it is a meal, or is not food, and so on).",
     "placeholders": {
       "count": {
         "type": "int"

@@ -1391,7 +1391,7 @@ class PhotoPipeline {
       // HERE, before the reservation and without the model; the photo is
       // tombstoned 'skipped' below once its reservation is ours. The meal
       // clock it needs is read now only for such a photo: the EXIF scan
-      // behind it is not repeated for the already-logged photos every
+      // behind it is not repeated for the already-logged photos a
       // catch-up re-offers.
       final shotKey = _guardedShutterKey(photo);
       final shotClock = shotKey == null ? null : _mealClock(photo);
@@ -1399,10 +1399,13 @@ class PhotoPipeline {
           shotKey != null && await _sameShotLogged(shotKey, shotClock!);
       hash = normalizeImageHash(await _hash(photo.bytes));
       _hashed = hash;
+      try {
+        photo.onHashed?.call(hash);
+      } catch (_) {}
       // A glasses preview copy (< 2 MP) waits once for its full-size
       // version: released with no ledger row and nothing sent. Only a
-      // photo no run has settled waits. Every catch-up offers the photos
-      // of the lookback window again, and one the ledger already holds a
+      // photo no run has settled waits. A catch-up can offer a photo of
+      // the lookback window again, and one the ledger already holds a
       // verdict for goes on to the reservation, which answers "already
       // logged" as for any photo. Asked about its hold first, such a photo
       // was released as retryable — the frontier stopped in front of a

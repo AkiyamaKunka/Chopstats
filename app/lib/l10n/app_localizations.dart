@@ -2268,10 +2268,10 @@ abstract class AppLocalizations {
     int later,
   );
 
-  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because a meal already has each one as its photo. iPhone only.
+  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because an earlier scan had already checked each one (it is a meal, or is not food, and so on).
   ///
   /// In en, this message translates to:
-  /// **'Already logged, not read again: {count}'**
+  /// **'Already checked, not read again: {count}'**
   String diagBgRunAlreadyLogged(int count);
 
   /// Diagnostics › Recent background scans, under the counts line of a scan that left photos for later (the 'left for later' number of diagBgRunCounts). {reasons} is one or more of the diagBgLeft* phrases, each with its count, joined by diagBgLeftJoin.

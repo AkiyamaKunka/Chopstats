@@ -57,7 +57,7 @@ Go to **Settings > Apps > Meta AI** (设置 > App > Meta AI):
 
 ### 1.5 Where Bitewise's diagnostics are
 In Bitewise, go to **Settings > AI Provider > Test This Provider** (AI 服务 > 测试当前服务). This opens the **Test AI provider** screen (测试 AI 服务). You do **not** need to tap "Run the checks", which spends two small AI calls. Scroll down to these sections:
-- **Recent background scans** (最近的后台扫描), already in the app. Its first line, **Next scan** (下一次扫描), says whether iOS holds a request for the next background scan, and when the app last asked. Each scan lists its counts; a scan that left photos for later also says **Why they were left** (留待之后的原因), and an iPhone scan that skipped photos a meal already has says **Already logged, not read again** (之前已记录，不再读取).
+- **Recent background scans** (最近的后台扫描), already in the app. Its first line, **Next scan** (下一次扫描), says whether iOS holds a request for the next background scan, and when the app last asked. Each scan lists its counts; a scan that left photos for later also says **Why they were left** (留待之后的原因), and a scan that passed over photos an earlier one had checked says **Already checked, not read again** (之前已检查，不再读取).
 - **Late imports (other apps, glasses)** (后导入的照片（其他 App、眼镜）), stage G1b.
 - **Glasses check** (眼镜检查), stage G3.
 - **Restaurant lookups** (餐厅查询) and the last decisions, stage R7b.

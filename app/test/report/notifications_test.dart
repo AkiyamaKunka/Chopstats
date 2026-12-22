@@ -1184,12 +1184,16 @@ void main() {
       (
         id: ReportNotifier.dailyReportNotificationId,
         slot: when,
-        day: DateTime(2026, 11, 13)
+        day: DateTime(2026, 11, 13),
+        title: 't',
+        body: 'b'
       ),
       (
         id: ReportNotifier.dailyReportNotificationId + 1,
         slot: later,
-        day: DateTime(2026, 11, 13)
+        day: DateTime(2026, 11, 13),
+        title: 't',
+        body: 'b'
       ),
     ]);
     expect(await notifier.scheduledDailyAt(), when,
@@ -1200,16 +1204,71 @@ void main() {
         [ReportNotifier.dailyReportNotificationId + 1]);
   });
 
+  test('scheduleDailyAt leaves the card the OS holds alone when it is the '
+      'very same, and hands over one that differs in anything', () async {
+    const id = ReportNotifier.dailyReportNotificationId;
+    final slot = DateTime(2026, 11, 13, 21, 30);
+    final day = DateTime(2026, 11, 13);
+    final PendingDailyCard same =
+        (id: id, slot: slot, day: day, title: 't', body: 'b');
+    Future<int> handedOver(PendingDailyCard? held) async {
+      var cards = 0;
+      final notifier =
+          ReportNotifier(scheduler: (_, _, _, _, _) async => cards++);
+      await notifier.scheduleDailyAt(
+          when: slot, title: 't', body: 'b', day: day, held: held);
+      expect(notifier.nextDailyFire, slot, reason: 'armed either way');
+      return cards;
+    }
+
+    expect(await handedOver(same), 0);
+    for (final (what, held) in <(String, PendingDailyCard?)>[
+      ('nothing held', null),
+      ('another id', (id: id + 1, slot: slot, day: day, title: 't', body: 'b')),
+      (
+        'another slot',
+        (
+          id: id,
+          slot: slot.add(const Duration(minutes: 1)),
+          day: day,
+          title: 't',
+          body: 'b'
+        )
+      ),
+      (
+        'another day',
+        (
+          id: id,
+          slot: slot,
+          day: DateTime(2026, 11, 12),
+          title: 't',
+          body: 'b'
+        )
+      ),
+      ('no day', (id: id, slot: slot, day: null, title: 't', body: 'b')),
+      ('another title', (id: id, slot: slot, day: day, title: 'T', body: 'b')),
+      ('another body', (id: id, slot: slot, day: day, title: 't', body: 'B')),
+      ('no text', (id: id, slot: slot, day: day, title: null, body: null)),
+    ]) {
+      expect(await handedOver(held), 1, reason: what);
+    }
+  });
+
   test('a meal card or another app id is never read as a daily card',
       () async {
     final notifier = ReportNotifier(
       scheduler: (_, _, _, _, _) async {},
-      pendingPayloads: () async => {
-        100: ReportNotifier.dailySlotPayload(DateTime(2026, 11, 13, 21)),
-        ReportNotifier.dailyReportNotificationId: 'junk',
-        ReportNotifier.dailyReportNotificationId + 2:
-            ReportNotifier.dailySlotPayload(DateTime(2026, 11, 15, 21)),
-      },
+      pendingRequests: () async => [
+        for (final (id, payload) in [
+          (100, ReportNotifier.dailySlotPayload(DateTime(2026, 11, 13, 21))),
+          (ReportNotifier.dailyReportNotificationId, 'junk'),
+          (
+            ReportNotifier.dailyReportNotificationId + 2,
+            ReportNotifier.dailySlotPayload(DateTime(2026, 11, 15, 21))
+          ),
+        ])
+          PendingNotificationRequest(id, 't', 'b', payload),
+      ],
     );
     expect((await notifier.pendingDailyCards()).map((c) => c.id),
         [ReportNotifier.dailyReportNotificationId + 2]);
@@ -1261,10 +1320,11 @@ void main() {
   // the OS delivered tonight leaves 7 — the row read "Not scheduled".
   test('scheduledDailyAt is the earliest card of the set the OS holds, '
       'whichever engine armed it', () async {
-    final pending = <int, String?>{};
+    final pending = <PendingNotificationRequest>[];
     final notifier = ReportNotifier(
-      scheduler: (id, _, _, _, payload) async => pending[id] = payload,
-      pendingPayloads: () async => pending,
+      scheduler: (id, title, body, _, payload) async =>
+          pending.add(PendingNotificationRequest(id, title, body, payload)),
+      pendingRequests: () async => pending,
     );
     for (var k = 0; k < 3; k++) {
       await notifier.scheduleDailyAt(
@@ -1274,12 +1334,13 @@ void main() {
           body: 'b');
     }
     expect(await notifier.scheduledDailyAt(), DateTime(2026, 11, 13, 21, 30));
-    pending.remove(ReportNotifier.dailyReportNotificationId); // delivered
+    pending.removeWhere(
+        (p) => p.id == ReportNotifier.dailyReportNotificationId); // delivered
     expect(await notifier.scheduledDailyAt(), DateTime(2026, 11, 14, 21, 30));
     // Another engine's arm: this one never armed.
     final other = ReportNotifier(
       scheduler: (_, _, _, _, _) async {},
-      pendingPayloads: () async => pending,
+      pendingRequests: () async => pending,
     );
     expect(await other.scheduledDailyAt(), DateTime(2026, 11, 14, 21, 30));
     pending.clear();
@@ -1290,7 +1351,7 @@ void main() {
       () async {
     final notifier = ReportNotifier(
       scheduler: (_, _, _, _, _) async {},
-      pendingPayloads: () async => throw PlatformException(code: 'x'),
+      pendingRequests: () async => throw PlatformException(code: 'x'),
     );
     final when = DateTime(2026, 11, 13, 21, 30);
     await notifier.scheduleDailyAt(when: when, title: 't', body: 'b');
