@@ -270,13 +270,12 @@ class _CalorieTrackerAppState extends State<CalorieTrackerApp> {
   late final NavBarDimmingObserver _dialogs = NavBarDimmingObserver(_dimming);
 
   /// Every route on the app's navigator, for the shell to go to a meal the
-  /// user asked to see (meal_reveal.dart: a tap on a Logged meals card on
-  /// both phones; the View on a shared photo's message and a tap on the
-  /// cards' group summary are Android only): it closes the screens over its
-  /// tabs that Back would close
-  /// without asking, and waits while one holds unsaved changes or a
-  /// question is open. Kept across rebuilds with the navigator, like
-  /// [_dialogs].
+  /// user asked to see (meal_reveal.dart: a tap on a Logged meals card or
+  /// the daily summary's on both phones; the View on a shared photo's
+  /// message and a tap on the cards' group summary are Android only): it
+  /// closes the screens over its tabs that Back would close without asking,
+  /// and waits while one holds unsaved changes or a question is open. Kept
+  /// across rebuilds with the navigator, like [_dialogs].
   final RouteStack _routes = RouteStack();
 
   @override
@@ -418,10 +417,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // A photo shared into the app waits for the AI consent (5.1.2(i)); the
     // question needs this navigator, so the gate holds photos until now.
     widget.services.sharedPhotoConsent?.attach(_askShareConsent);
-    // "Show me that meal" (a tap on a Logged meals card; on Android also a
-    // shared photo's View): the shell goes to it when it can at once, and
-    // tries again each time a route, a held pop or the focus changes
-    // (meal_reveal.dart).
+    // "Show me that meal" (a tap on a Logged meals card, or on the daily
+    // summary's for its day; on Android also a shared photo's View): the
+    // shell goes to it when it can at once, and tries again each time a
+    // route, a held pop or the focus changes (meal_reveal.dart).
     final reveals = widget.services.mealReveals;
     if (reveals != null) {
       reveals.attach(_revealWhenOnTop, canShowNow: _canRevealNow);
@@ -753,13 +752,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// when the meal is gone. For [MealReveal.dayOf] (a tap on the Logged
   /// meals cards' group summary) the same day opens with nothing ringed.
   /// Where it is dated now, not when it was logged: the editor may have
-  /// moved it since. The screens open over the tabs close first, as Back
-  /// would close each (none holds its pop).
+  /// moved it since. For [MealReveal.day] (a tap on the daily summary's
+  /// card) the day it names opens the same way, whether or not it has
+  /// meals. The screens open over the tabs close first, as Back would close
+  /// each (none holds its pop).
   Future<void> _reveal(MealReveal reveal) async {
     final s = widget.services;
+    final mealId = reveal.mealId;
     Meal? meal;
     try {
-      meal = (await s.dao.mealSnapshot(reveal.mealId))?.meal;
+      if (mealId != null) meal = (await s.dao.mealSnapshot(mealId))?.meal;
     } catch (_) {
       // Unreadable now: Today, as for a meal that is gone.
     }
@@ -773,7 +775,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
     final navigator = Navigator.of(context);
     if (navigator.canPop()) navigator.popUntil((route) => route.isFirst);
-    if (meal == null || meal.date == isoDate(DateTime.now())) {
+    final date = reveal.day ?? meal?.date;
+    if (date == null || date == isoDate(DateTime.now())) {
       setState(() => _index = 0);
       final today = _todayKey.currentState;
       if (meal == null || !reveal.ring) {
@@ -787,8 +790,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final history = _historyKey.currentState;
     if (history == null) return;
     unawaited(history.reload());
-    await history.openDay(meal.date,
-        revealMealId: reveal.ring ? meal.id : null);
+    await history.openDay(date, revealMealId: reveal.ring ? meal?.id : null);
   }
 
   @override

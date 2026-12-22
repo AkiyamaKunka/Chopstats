@@ -249,7 +249,7 @@
   "addPhotosLimited": "只显示你允许访问的照片，之后拍的照片不会出现在这里。请在系统设置里允许访问所有照片。",
   "analyzing": "分析中…",
   "analyzingLeaveNote": "可以先返回，分析完成后会提示结果。",
-  "reportTitle": "今日饮食",
+  "reportTitle": "饮食记录",
   "reportMeals": "{count} 餐",
   "reportNoMeals": "没有记录。",
   "reportFooter": "由筷拍记录",

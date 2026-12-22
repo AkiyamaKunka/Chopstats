@@ -225,9 +225,10 @@ class AppServices {
     final shareIntake = createShareIntake(settings);
     // "Show me that meal" (meal_reveal.dart): a tap on a Logged meals card
     // goes to its meal on both phones (iPhone since its app delegate hands
-    // the plugin the taps, AppDelegate.swift), and on Android the View on
-    // a shared photo's snackbar too (iPhone keeps the plain line). The
-    // shell goes there, only over itself.
+    // the plugin the taps, AppDelegate.swift), and one on the daily
+    // summary's card to the day it describes; on Android the View on a
+    // shared photo's snackbar goes to its meal too (iPhone keeps the plain
+    // line). The shell goes there, only over itself.
     final mealReveals = MealReveals();
     final cardTaps = MealCardTaps(mealReveals);
 
@@ -270,9 +271,10 @@ class AppServices {
       // The Play build posts no meal cards: no channel for them.
       mealCards: photoLibraryInBuild,
       // A tap on a Logged meals card while the app runs goes to its meal
-      // (the background run names it in the card's payload), and on
-      // Android one on the cards' group summary to the day of their newest
-      // meal (PR80-B2).
+      // (the background run names it in the card's payload), one on the
+      // daily summary's card to the day it describes, and on Android one
+      // on the cards' group summary to the day of their newest meal
+      // (PR80-B2).
       onTap: cardTaps.onTap,
       dailyBody: (slotDate) async {
         await postSummary();
@@ -317,8 +319,9 @@ class AppServices {
     // visit's until then.
     final scanAsked = Completer<void>();
     // A tap on a Logged meals card that started the app goes to its meal
-    // too, and on Android one on their group summary to the day of their
-    // newest meal (the shell takes the request once it is up).
+    // too, one on the daily summary's card to its day, and on Android one
+    // on the cards' group summary to the day of their newest meal (the
+    // shell takes the request once it is up).
     unawaited(() async {
       try {
         await notifier.init();
