@@ -4,7 +4,7 @@
 /// 2026-07-31).
 library;
 
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -13,7 +13,9 @@ import 'package:flutter/material.dart';
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
+import '../../core/meal_check_logic.dart' show MealCheckRow, mealCheckForToday;
 import '../../services/garmin_client.dart';
+import '../../services/meal_checks_done.dart' show MealChecksDone;
 import '../../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../format.dart';
 import 'dart:io' show Directory, File;
@@ -39,6 +41,7 @@ import '../widgets/usual_chip.dart';
 import '../widgets/usual_offer_card.dart'
     show showUsualSnack, showUsualUsedSnack;
 import '../widgets/meal_card.dart';
+import '../widgets/meal_check_chip.dart';
 import '../widgets/photo_scan_row.dart';
 import '../widgets/reveal_highlight.dart';
 import '../widgets/small_spinner.dart';
@@ -80,6 +83,14 @@ class TodayScreen extends StatefulWidget {
   /// Null (tests) shows neither.
   final UsualFoods? usual;
 
+  /// Quick check: the meals the user is done with today, and what opens it
+  /// on a meal as stored, completing once it has closed. Its chip stands on
+  /// the one photo meal of today with the most at stake. Null (tests) shows
+  /// none.
+  final MealChecksDone? mealChecksDone;
+  final Future<void> Function(BuildContext context, MealSnapshot stored)?
+      onMealCheck;
+
   /// Corrects a meal from a note typed in its editor (Edit meal's "Correct
   /// with a note"); null shows no note.
   final MealNoteCorrector? noteCorrector;
@@ -111,6 +122,8 @@ class TodayScreen extends StatefulWidget {
       this.onSetUpAi,
       this.noteCorrector,
       this.usual,
+      this.mealChecksDone,
+      this.onMealCheck,
       this.now,
       this.scanStatus,
       this.onRetryScan,
@@ -148,6 +161,15 @@ class TodayScreenState extends State<TodayScreen>
   Map<int, UsualOffer> _usualOffers = const {};
   int _usualGen = 0;
   final Set<int> _usualUsing = {};
+
+  /// The meals the last such reply was about: it had an offer for them or
+  /// had none.
+  Set<int> _usualAnswered = const {};
+
+  /// The meal Quick check's chip is for and what it asks, as of the last
+  /// read of the list; and whether a tap on it is opening the sheet, or has.
+  ({int mealId, MealCheckRow row, double grams})? _check;
+  bool _checking = false;
 
   /// The last [reload] started, and its run. Reloads overlap (a save's
   /// meals-changed signal, the return to the app, Retry, Use usual): one
@@ -294,6 +316,7 @@ class TodayScreenState extends State<TodayScreen>
             if (!m.corrected && _usualOffers[m.id] != null)
               m.id: _usualOffers[m.id]!,
         };
+        _check = _checkFor(todayMeals, today, now);
       });
       _refreshUsual(todayMeals, today);
     } catch (e) {
@@ -316,20 +339,18 @@ class TodayScreenState extends State<TodayScreen>
     final usual = widget.usual;
     if (usual == null) return;
     final gen = ++_usualGen;
-    Future<Map<int, UsualOffer>> offers;
-    try {
-      offers = usual.offersFor(meals);
-    } catch (_) {
-      return;
-    }
-    offers.then((o) {
+    void show(Map<int, UsualOffer> offers) => setState(() {
+          _usualOffers = offers;
+          _usualAnswered = {for (final m in meals) m.id};
+        });
+    Future<Map<int, UsualOffer>>.sync(() => usual.offersFor(meals)).then((o) {
       if (!mounted || gen != _usualGen || isoDate(_now()) != today) {
         return;
       }
-      setState(() => _usualOffers = o);
+      show(o);
     }, onError: (Object _) {
       if (!mounted || gen != _usualGen) return;
-      setState(() => _usualOffers = const {});
+      show(const {});
     });
   }
 
@@ -396,6 +417,55 @@ class TodayScreenState extends State<TodayScreen>
       onUse: () => _useUsual(meal, offer),
       onReview: () => _editMeal(meal),
     );
+  }
+
+  /// The question for Quick check's chip, worked out from the list just
+  /// read; null for none, or without what the chip needs.
+  ({int mealId, MealCheckRow row, double grams})? _checkFor(
+      List<Meal> meals, String today, DateTime now) {
+    final done = widget.mealChecksDone;
+    if (done == null || widget.onMealCheck == null) return null;
+    return mealCheckForToday(meals, done: done.on(today), now: now);
+  }
+
+  /// Quick check's chip for [meal], or null. Not before the usual numbers
+  /// have answered about the meal: their chip has the place first, and would
+  /// take it from under a finger.
+  Widget? _checkChip(Meal meal) {
+    final check = _check;
+    if (check == null ||
+        check.mealId != meal.id ||
+        (widget.usual != null && !_usualAnswered.contains(meal.id))) {
+      return null;
+    }
+    return MealCheckChip(
+      row: check.row,
+      grams: check.grams,
+      onTap: () => _checkMeal(meal),
+    );
+  }
+
+  /// Quick check on [meal] as it is stored now. However it closes, the chip
+  /// has asked about that meal: after an answer the meal is the user's
+  /// (corrected), and without one the user is done with it for the day.
+  Future<void> _checkMeal(Meal meal) async {
+    final open = widget.onMealCheck, done = widget.mealChecksDone;
+    if (open == null || done == null || _checking) return;
+    _checking = true;
+    try {
+      final stored = await widget.dao.mealSnapshot(meal.id);
+      if (!mounted) return;
+      if (stored != null) {
+        await open(context, stored);
+        unawaited(done.add(meal.date, meal.id));
+      }
+    } catch (e) {
+      // The list read next says so when the log cannot be read.
+      debugPrint('Quick check: not opened (${e.runtimeType})');
+    } finally {
+      _checking = false;
+    }
+    if (mounted) await reload();
   }
 
   /// Retry on the photo scan's row: the catch-up again, then the list as
@@ -666,6 +736,7 @@ class TodayScreenState extends State<TodayScreen>
                   thumb: widget.thumbs?.thumbFor(meal),
                   assistUnseen: _assistUnseen.contains(meal.id),
                   usualChip: _usualChip(meal),
+                  checkChip: _checkChip(meal),
                 ),
               ),
           ]),

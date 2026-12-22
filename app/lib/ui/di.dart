@@ -37,6 +37,7 @@ import '../services/describe_draft.dart';
 import '../services/nl/executor.dart';
 import '../services/garmin_client.dart';
 import '../services/local_store.dart' show LocalNoBackupStore;
+import '../services/meal_checks_done.dart' show MealChecksDone;
 import '../services/photo/background.dart' show backgroundRunIsIOS;
 import '../services/photo/background_restriction.dart'
     show androidBackgroundAllowed;
@@ -775,6 +776,7 @@ class AppServices {
       mealInUse: mealInUse,
       restaurantAssist: restaurantAssist,
       usualFoods: usualFoods,
+      mealChecksDone: MealChecksDone(prefs),
       cloudBackup: cloudBackup,
       // The Play build's one notice after it turned a GitHub install's
       // Watch Camera Roll off (play_channel.dart); none elsewhere.

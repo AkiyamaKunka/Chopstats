@@ -17,6 +17,7 @@ library;
 import '../core/chain_match.dart' show chainByKey, isChainHost;
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/coerce.dart' show coerceQty;
+import '../core/leftover_logic.dart' show leftoverBase;
 import '../core/restaurant_assist_logic.dart';
 import '../core/restaurant_lookup_contract.dart' show kLookupMaxItems;
 import '../l10n/app_localizations.dart';
@@ -26,7 +27,8 @@ import 'provider_names.dart' show providerLabel;
 
 /// What the block on a meal amounts to for the screen.
 enum AssistViewKind {
-  /// No assist block (or one of another version).
+  /// No assist block (or one of another version), or a lookup refused
+  /// because only a part of the meal was eaten: it found nothing out.
   none,
 
   /// Published numbers stand on the meal, exactly as applied.
@@ -41,7 +43,8 @@ enum AssistViewKind {
   /// [AssistView.canAccept]).
   suggested,
 
-  /// A suggestion made for numbers the meal no longer has.
+  /// A suggestion made for numbers the meal no longer has. With the
+  /// user's share of it set, the whole meal is meant.
   suggestedStale,
 
   /// A lookup that found nothing usable (context_only, not_published,
@@ -140,6 +143,7 @@ final class AssistView {
     this.sourceYear,
     this.canAccept = false,
     this.hasLeftover = false,
+    this.ateShare = false,
   });
 
   static const AssistView none = AssistView._(kind: AssistViewKind.none);
@@ -211,6 +215,18 @@ final class AssistView {
   /// r2assist-1).
   final bool hasLeftover;
 
+  /// That deduction is [cutByShareAlone]: [whyLines] says so, and the
+  /// suggestion can be used again once the share is back to All.
+  final bool ateShare;
+
+  /// Whether the user's own share ("I ate ½", Quick check) is all that cut
+  /// [analysis]: with All it is a whole meal again. Not once a photo of
+  /// leftovers is named on its block, which then stays there at All too.
+  static bool cutByShareAlone(Map analysis) {
+    final block = analysis['leftover'];
+    return block is Map && '${block['leftover_photo_md5'] ?? ''}'.isEmpty;
+  }
+
   /// The place step named the chain at the photo's spot (evidence location
   /// or location_confirmed): only then can 'Correct' teach the spot.
   bool get namedByPlace =>
@@ -252,14 +268,21 @@ final class AssistView {
     if (analysis is! Map) return none;
     final block = analysis['assist'];
     if (block is! Map || block['v'] != kAssistVersion) return none;
+    final ateShare = cutByShareAlone(analysis);
     final status = block['status'];
     final kind = switch (status) {
       AssistStatus.applied =>
         assistStampValid(analysis)
             ? AssistViewKind.applied
             : AssistViewKind.appliedStale,
+      // A share scales every food, so no stamp holds on the part; the
+      // suggestion is about the whole meal, which is what is compared.
       AssistStatus.suggested =>
-        assistStampValid(analysis)
+        assistStampValid(
+              ateShare
+                  ? leftoverBase(Map<String, dynamic>.from(analysis))
+                  : analysis,
+            )
             ? AssistViewKind.suggested
             : AssistViewKind.suggestedStale,
       AssistStatus.contextOnly ||
@@ -276,6 +299,9 @@ final class AssistView {
         ? rawReason
         : '';
     if (kind == AssistViewKind.contextOnly) {
+      // Refused, not empty-handed: "no published nutrition found" would
+      // not be true.
+      if (block['reason'] == AssistReason.hasLeftover) return none;
       // A context-only record names no restaurant, so neither does this.
       return AssistView._(kind: kind, fetchedOn: fetchedOn, reason: reason);
     }
@@ -380,6 +406,7 @@ final class AssistView {
       canAccept:
           kind == AssistViewKind.suggested && assistSuggestionUsable(analysis),
       hasLeftover: analysis['leftover'] is Map,
+      ateShare: ateShare,
     );
   }
 
@@ -448,7 +475,9 @@ final class AssistView {
         i.calories == null && i.caloriesRange != null;
     final onlyRanges = !canAccept && items.isNotEmpty && items.every(rangeOnly);
     if (item == null) {
-      if (hasLeftover) return [l.assistWhyLeftover];
+      if (hasLeftover) {
+        return [ateShare ? l.assistWhyShare : l.assistWhyLeftover];
+      }
       if (onlyRanges) return [l.assistWhyRange];
       return [
         for (final c in checks) _checkLine(l, c),

@@ -57,6 +57,7 @@ import 'screens/today_screen.dart';
 import 'refresh_signal.dart';
 import 'services.dart';
 import 'widgets/grouped.dart' show ContentWidthCap;
+import 'widgets/meal_result_sheet.dart' show showMealCheckSheet;
 import 'widgets/nav_bar_band.dart';
 import 'widgets/nav_bar_dimming.dart';
 import 'widgets/restaurant_consent_sheet.dart';
@@ -1279,6 +1280,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 scanStatus: s.photoScanStatus,
                 onRetryScan: s.retryPhotoScan,
                 similarPhotos: s.similarPhotos,
+                mealChecksDone: s.mealChecksDone,
+                onMealCheck: (context, stored) => showMealCheckSheet(context,
+                    services: s, stored: stored),
                 usual: s.usualFoods),
             HistoryScreen(
                 key: _historyKey,

@@ -2339,6 +2339,19 @@ was lean*; `copy_consistency_test.dart` then checks the page against
 `mealNoteRemoveNamed`, and `mealNoteRemoveLabel`, which no screen shows
 and which stays only for that check, is deleted with this paragraph.
 
+Also waiting for that version: Settings ends with **Help & Feedback**
+(帮助与反馈), which opens this page, at its Chinese part when the app is
+in Chinese, and with the app's **Version** (版本). On that day the page's
+*Questions and bug reports* bullet adds *Please include the version shown
+at the bottom of Settings.*, and the last bullet of its Chinese part
+请写上「设置」页底部的版本号。
+
+A tap on Settings › Photos › **Background scan** opens *Recent background
+scans* itself, which 1.9.0 shows only on the test page (it stays there
+too). On that day the page's *Watch Camera Roll misses photos* bullet
+names that row instead of the way through **Test This Provider**, and the
+second bullet of its Chinese part adds 「设置 › 照片 › 后台扫描」.
+
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides
 (`docs/readme/src/README.md`, *Slides tied to a release*).

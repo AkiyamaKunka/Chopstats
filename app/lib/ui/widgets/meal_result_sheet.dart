@@ -1,7 +1,10 @@
 /// The result sheet: one meal as it stands in the log, shown after a photo
 /// picked in the app was logged. The photo, the meal's name and numbers
-/// exactly as its card has them, every food with its calories, and two
-/// ways on: Edit meal, and Done.
+/// exactly as its card has them, every food with its portion and calories,
+/// and two ways on: Edit meal, and Done. A tap on the photo shows it full
+/// screen, and one on a food opens Edit meal at that food. Under the foods
+/// stands the Quick check card (meal_check_panel.dart), when there is
+/// anything to ask.
 ///
 /// The meal is saved before the sheet opens, so there is nothing to lose
 /// here: Done, a swipe down, a tap outside and Back are the same way out.
@@ -13,31 +16,36 @@
 /// it is open.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../../core/coerce.dart' show safeFoodItems;
 import '../../core/contracts.dart';
+import '../../core/name_portion.dart' show splitNamePortion;
+import '../../services/analyzer/platform_decode.dart' show looksLikeJpeg;
 import '../assist_view.dart';
 import '../format.dart';
 import '../l10n.dart';
 import '../large_text.dart';
-import '../meal_thumbs.dart';
 import '../refresh_signal.dart';
 import '../screens/meal_editor_screen.dart';
+import '../screens/meal_photo_screen.dart';
 import '../services.dart';
 import '../theme/tokens.dart';
 import '../unit_text.dart';
 import 'grouped.dart';
+import 'meal_check_panel.dart' show MealCheckPanel;
 import 'meal_parts.dart';
 import 'picked_photo_view.dart';
 import 'reveal_highlight.dart' show mealRevealLine;
 import 'spoken_line.dart';
 
 /// What may ask one more question about the meal on the sheet, between its
-/// foods and the buttons. Built again whenever the meal may have changed.
-/// Null when it has nothing to ask: nothing is drawn then, not even a gap.
+/// foods and the buttons ([mealCheckSlot]). Built again whenever the meal
+/// may have changed. Null when it has nothing to ask: nothing is drawn then,
+/// not even a gap.
 typedef MealResultSlot = Widget? Function(
     BuildContext context, MealResultSlotArgs args);
 
@@ -54,6 +62,17 @@ class MealResultSlotArgs {
   final Future<bool> Function(Map<String, dynamic> next) save;
 }
 
+/// The Quick check card as the sheet's slot.
+Widget? mealCheckSlot(BuildContext context, MealResultSlotArgs args) =>
+    MealCheckPanel.offers(args.shown.meal.analysis, DateTime.now())
+        ? MealCheckPanel(
+            shown: args.shown,
+            save: args.save,
+            margin: const EdgeInsets.fromLTRB(
+                kGroupInset, AppSpace.s12, kGroupInset, 0),
+          )
+        : null;
+
 /// Opens the result sheet on [stored] and returns once it has closed: any
 /// meal in the log, whether or not a photo was just picked for it. What
 /// lies under the sheet is the caller's to close.
@@ -61,7 +80,8 @@ class MealResultSlotArgs {
 /// [photo] is the picked photo; without it the picture is the meal's own.
 /// [title] is 'Meal logged' unless given. [note] is one more line about the
 /// meal, under its numbers: with a few foods, the end of the list is out of
-/// view when the sheet opens.
+/// view when the sheet opens. [startAtSlot] opens the sheet scrolled down to
+/// [accuracySlot], for a user who asked for that and not for the meal.
 Future<void> showMealResultSheet(
   BuildContext context, {
   required UiServices services,
@@ -69,7 +89,8 @@ Future<void> showMealResultSheet(
   IntakePhoto? photo,
   String? title,
   String? note,
-  MealResultSlot? accuracySlot,
+  MealResultSlot? accuracySlot = mealCheckSlot,
+  bool startAtSlot = false,
 }) =>
     // As showGroupedSheet opens a sheet; MealResultSheet builds the
     // GroupedSheet itself, because what stands in it changes while it is
@@ -87,8 +108,19 @@ Future<void> showMealResultSheet(
         title: title,
         note: note,
         accuracySlot: accuracySlot,
+        startAtSlot: startAtSlot,
       ),
     );
+
+/// The result sheet as Quick check's chip on Today opens it: under that
+/// name, and at the card.
+Future<void> showMealCheckSheet(BuildContext context,
+        {required UiServices services, required MealSnapshot stored}) =>
+    showMealResultSheet(context,
+        services: services,
+        stored: stored,
+        title: context.l10n.mealCheckTitle,
+        startAtSlot: true);
 
 class MealResultSheet extends StatefulWidget {
   const MealResultSheet({
@@ -99,6 +131,7 @@ class MealResultSheet extends StatefulWidget {
     this.title,
     this.note,
     this.accuracySlot,
+    this.startAtSlot = false,
   });
 
   final UiServices services;
@@ -107,6 +140,7 @@ class MealResultSheet extends StatefulWidget {
   final String? title;
   final String? note;
   final MealResultSlot? accuracySlot;
+  final bool startAtSlot;
 
   @override
   State<MealResultSheet> createState() => _MealResultSheetState();
@@ -118,6 +152,11 @@ class _MealResultSheetState extends State<MealResultSheet> {
   /// The meal's stored thumbnail, on hand before the larger picture.
   late final Future<Uint8List?>? _small =
       widget.services.thumbs?.thumbFor(widget.stored.meal);
+
+  /// The meal's photo itself as the library gives it, read once: for the
+  /// sheet when no photo was just picked, and for a look at it full screen.
+  late final Future<Uint8List?>? _itself =
+      widget.services.thumbs?.viewFor(widget.stored.meal);
 
   int get _id => widget.stored.meal.id;
 
@@ -132,12 +171,23 @@ class _MealResultSheetState extends State<MealResultSheet> {
   bool _editing = false;
   bool _closed = false;
 
+  /// Where the slot stands, once it is drawn.
+  final GlobalKey _slotAt = GlobalKey();
+
   @override
   void initState() {
     super.initState();
     mealsChangedSignal.addListener(_onMealsChanged);
     // A change after the caller's read and before this line told nobody.
     _onMealsChanged();
+    if (widget.startAtSlot) {
+      // On the first frame the sheet is still under the screen: nobody sees
+      // it scroll.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final slot = _slotAt.currentContext;
+        if (slot != null) unawaited(Scrollable.ensureVisible(slot));
+      });
+    }
   }
 
   @override
@@ -181,7 +231,7 @@ class _MealResultSheetState extends State<MealResultSheet> {
 
   /// Closes the sheet: once, and never what is open over it.
   void _close() {
-    if (_closed || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    if (_closed || !_onTop) return;
     _closed = true;
     Navigator.of(context).pop();
   }
@@ -208,12 +258,25 @@ class _MealResultSheetState extends State<MealResultSheet> {
     return written;
   }
 
-  /// The full editor over the sheet, as Today opens it. A Save or a Delete
-  /// there closes the sheet too; Back returns to it.
-  Future<void> _edit() async {
-    if (_editing || _closed || !(ModalRoute.of(context)?.isCurrent ?? false)) {
-      return;
-    }
+  bool get _onTop => ModalRoute.of(context)?.isCurrent ?? false;
+
+  /// The photo full screen, over the copy of it that [shown] on the sheet.
+  /// The picked file only when it is a JPEG ([PickedPhotoView.bytes]).
+  void _openPhoto(Uint8List shown) {
+    if (!_onTop) return;
+    final picked = widget.photo?.bytes;
+    unawaited(MealPhotoScreen.open(context,
+        small: shown,
+        photo: () async => picked != null && looksLikeJpeg(picked)
+            ? picked
+            : await _itself));
+  }
+
+  /// The full editor over the sheet, as Today opens it, or at one food
+  /// ([MealEditorScreen.openItem]). A Save or a Delete there closes the
+  /// sheet too; Back returns to it.
+  Future<void> _edit({int? openItem}) async {
+    if (_editing || _closed || !_onTop) return;
     _editing = true;
     final services = widget.services;
     final changed =
@@ -228,6 +291,8 @@ class _MealResultSheetState extends State<MealResultSheet> {
         usual: services.usualFoods,
         mealsChanged: mealsChangedSignal,
         similarPhotos: services.similarPhotos,
+        thumbs: services.thumbs,
+        openItem: openItem,
       ),
     ));
     _editing = false;
@@ -289,11 +354,12 @@ class _MealResultSheetState extends State<MealResultSheet> {
                 kGroupInset, AppSpace.s8, kGroupInset, 0),
             child: PickedPhotoView(
               key: const Key('mealResultPhoto'),
-              assetId: widget.photo?.assetId ??
-                  MealThumbResolver.ownLibraryId(meal),
+              assetId: widget.photo?.assetId ?? '',
               bytes: widget.photo?.bytes,
               library: widget.services.photoLibrary,
+              large: widget.photo == null ? _itself : null,
               small: _small,
+              onOpen: _openPhoto,
               height: _photoHeight(context),
             ),
           ),
@@ -323,20 +389,29 @@ class _MealResultSheetState extends State<MealResultSheet> {
             separatorInset: AppSpace.separatorInset,
             children: [
               for (final (i, food) in foods.indexed)
-                _FoodRow(key: Key('mealResultItem$i'), food: food),
+                _FoodRow(
+                    key: Key('mealResultItem$i'),
+                    food: food,
+                    onTap: () => _edit(openItem: i)),
             ],
           ),
         if (slot != null)
-          KeyedSubtree(key: const Key('mealResultAccuracySlot'), child: slot),
+          KeyedSubtree(
+            key: _slotAt,
+            child: KeyedSubtree(
+                key: const Key('mealResultAccuracySlot'), child: slot),
+          ),
       ],
     );
   }
 
-  /// Under a third of the screen, so the numbers show under it without a
-  /// scroll; the least of that where the text needs the room.
+  /// A fifth of the screen: enough to know the plate by (a tap shows all of
+  /// it), and on a phone the numbers, a few foods and the first lines of the
+  /// slot are in view with it. The least of that where the text needs the
+  /// room.
   static double _photoHeight(BuildContext context) => isLargeText(context)
       ? 120
-      : (MediaQuery.sizeOf(context).height * 0.3).clamp(120.0, 260.0);
+      : (MediaQuery.sizeOf(context).height * 0.2).clamp(120.0, 180.0);
 }
 
 /// The meal's name, its number chips and the restaurant assist's chip: the
@@ -398,43 +473,54 @@ class _MealNumbers extends StatelessWidget {
   }
 }
 
-/// One food as it is stored, its calories at the end of its first line
-/// (under it at accessibility text sizes). The name takes the lines it
-/// needs: which foods were found is what the sheet is there to show.
+/// One food: its name with the portion the name states on a line of its
+/// own, and its calories at the end of the first line (under both at
+/// accessibility text sizes). The name takes the lines it needs: which foods
+/// were found is what the sheet is there to show.
 class _FoodRow extends StatelessWidget {
-  const _FoodRow({super.key, required this.food});
+  const _FoodRow({super.key, required this.food, required this.onTap});
 
   final Map<String, dynamic> food;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final style = Theme.of(context).textTheme.bodyLarge;
+    final text = Theme.of(context).textTheme;
     final colors = AppColors.of(context);
     final stacked = isLargeText(context);
-    final name = unitText(l, '${food['name'] ?? '?'}',
-        style: style?.copyWith(color: colors.label));
+    final (food: name, :portion) = splitNamePortion('${food['name'] ?? '?'}');
+    final what = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        unitText(l, name,
+            style: text.bodyLarge?.copyWith(color: colors.label)),
+        if (portion.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.s2),
+          unitText(l, portion,
+              style: text.bodySmall?.copyWith(color: colors.secondaryLabel)),
+        ],
+      ],
+    );
     final kcal = unitText(
       l,
       '~${l.kcalAmount(displayItemCalories(food['estimated_calories']))}',
-      style: style?.copyWith(
+      style: text.bodyLarge?.copyWith(
         color: colors.secondaryLabel,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
-    return Padding(
-      padding: EdgeInsets.symmetric(
-          horizontal: AppSpace.rowH,
-          vertical: stacked ? AppSpace.rowVStacked : AppSpace.rowV),
+    return GroupedRow.custom(
+      onTap: onTap,
       child: stacked
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [name, const SizedBox(height: AppSpace.s2), kcal],
+              children: [what, const SizedBox(height: AppSpace.s2), kcal],
             )
           : Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: name),
+                Expanded(child: what),
                 const SizedBox(width: AppSpace.s12),
                 // As a GroupedRow's value: a runaway one cannot crush the
                 // name.
