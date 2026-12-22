@@ -113,6 +113,18 @@
       }
     }
   },
+  "historyRangeAll": "All",
+  "@historyRangeAll": {
+    "description": "History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
+  },
+  "historyBarsWeekly": "Each bar is one week's daily average.",
+  "@historyBarsWeekly": {
+    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals."
+  },
+  "historyBarsMonthly": "Each bar is one month's daily average.",
+  "@historyBarsMonthly": {
+    "description": "historyBarsWeekly for a bar that stands for a month."
+  },
   "retry": "Retry",
   "bodyWeightHeader": "Weight",
   "bodyMeasurementsHeader": "Measurements",

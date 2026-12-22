@@ -273,6 +273,17 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
               m.date.compareTo(endDate) <= 0)
           .toList();
 
+  /// Through [mealsBetween], read once: a suite's override of it (a window
+  /// noted, a read held back or failed) holds here too.
+  @override
+  Future<List<DayIntake>> dayIntakes({String? from, String? to}) async {
+    final days = <String, DayIntake>{};
+    for (final m in await mealsBetween(from ?? '', to ?? '\uFFFF')) {
+      addToDayIntakes(days, m.date, m.analysis);
+    }
+    return days.values.toList()..sort((a, b) => a.date.compareTo(b.date));
+  }
+
   @override
   Future<List<Meal>> recentMeals({int days = 7}) async {
     lastRecentDays = days;

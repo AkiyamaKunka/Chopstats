@@ -17,6 +17,7 @@ import '../meal_thumbs.dart';
 import '../refresh_signal.dart';
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
+import '../widgets/day_report.dart' show reportDateLabel;
 import '../widgets/macro_chart.dart';
 import '../widgets/meal_thumb.dart';
 import 'meal_editor_screen.dart';
@@ -150,6 +151,17 @@ class _DayDetailScreenState extends State<DayDetailScreen>
     }
   }
 
+  /// The day as its row in History names it. A day of another year has the
+  /// year too, as on the shared day image ('Sat, Dec 20, 2025'): any day
+  /// ever logged opens here, and nothing else on the page says which year.
+  String _title(BuildContext context) {
+    final now = (widget.now ?? DateTime.now)();
+    return DateTime.tryParse(widget.date)?.year == now.year
+        ? context.friendlyDay(widget.date, now: now)
+        : reportDateLabel(widget.date,
+            localeName: Localizations.maybeLocaleOf(context)?.toString());
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -161,8 +173,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       onPopInvokedWithResult: (didPop, _) {},
       child: Scaffold(
         appBar: AppBar(
-          title: Text(context.friendlyDay(widget.date,
-              now: (widget.now ?? DateTime.now)())),
+          title: Text(_title(context)),
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())

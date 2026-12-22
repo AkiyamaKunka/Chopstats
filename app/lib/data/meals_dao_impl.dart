@@ -305,6 +305,88 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     return rows.map(mealFromRow).toList();
   }
 
+  /// Meals per page of [dayIntakes]: a month is one read, and years of them
+  /// leave the event loop room to draw a frame between two pages.
+  static const int _dayIntakesPage = 250;
+
+  /// The last read [dayIntakes] started, still under way or done, with what
+  /// it was asked for and the change counter it started under. All years of a
+  /// long log take a while to decode, and History asks for them at every tap
+  /// on its tab, and twice at once when a day's page closes.
+  ({String? from, String? to, int change, Future<List<DayIntake>> days})?
+      _lastDays;
+
+  @override
+  Future<List<DayIntake>> dayIntakes({String? from, String? to}) async {
+    for (var read = 1;; read++) {
+      final change = await _recordsChange();
+      // No counter: nothing says how long an answer holds, so none is shared.
+      if (change == null) return _readDayIntakes(from, to);
+      var last = _lastDays;
+      if (last == null ||
+          last.change != change ||
+          last.from != from ||
+          last.to != to) {
+        last = _lastDays = (
+          from: from,
+          to: to,
+          change: change,
+          days: _readDayIntakes(from, to),
+        );
+      }
+      final List<DayIntake> days;
+      try {
+        days = await last.days;
+      } catch (_) {
+        _lastDays = null; // or Retry would get this answer again
+        rethrow;
+      }
+      // Something was written while the pages were read, and a meal moved to
+      // another day meanwhile can be on both days or on neither: read again.
+      // Three times at most, as a photo scan can keep writing; the write that
+      // came last makes its own screen read again.
+      if (read == 3 || change == await _recordsChange()) return days;
+    }
+  }
+
+  /// The food meals dated [from]..[to] by day, a page at a time in (date, id)
+  /// order, which idx_chat_date gives without a sort. Each page starts after
+  /// the last row of the one before, so a meal added or deleted meanwhile
+  /// moves no other meal across a page's edge.
+  Future<List<DayIntake>> _readDayIntakes(String? from, String? to) async {
+    final days = <String, DayIntake>{};
+    var date = from ?? '';
+    var id = 0;
+    while (true) {
+      final rows = await _db.query(
+        'meals',
+        columns: const ['id', 'date', 'analysis'],
+        where: 'chat_id = ? AND date >= ? AND date <= ? '
+            'AND (date > ? OR id > ?)',
+        // No bound is the last text there is, not no condition: a date an
+        // old import stored as bytes sorts after all text, and no other read
+        // returns that row either.
+        whereArgs: [localChatId, date, to ?? '\u{10FFFF}', date, id],
+        orderBy: 'date, id',
+        limit: _dayIntakesPage,
+      );
+      for (final row in rows) {
+        date = row['date'] as String;
+        id = row['id'] as int;
+        addToDayIntakes(days, date, coerceStoredAnalysis(row['analysis']));
+      }
+      if (rows.length < _dayIntakesPage) return List.unmodifiable(days.values);
+    }
+  }
+
+  /// The counter every write to an exported table bumps (db.dart), from any
+  /// engine; null when its row is missing.
+  Future<int?> _recordsChange() async {
+    final rows =
+        await _db.query('data_changes', columns: const ['records'], limit: 1);
+    return rows.isEmpty ? null : (rows.first['records'] as num?)?.toInt();
+  }
+
   @override
   Future<List<Meal>> recentMeals({int days = 7}) async {
     // Spec §1.2: last N calendar days INCLUDING today, is_food only (Python

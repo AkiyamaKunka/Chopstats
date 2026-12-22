@@ -87,6 +87,10 @@ void main() {
     });
 
     testWidgets('$lang: a History row and the day it opens', (tester) async {
+      // Tall enough for every row: they are built as they near the screen.
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final dao = FakeDao()
         ..seed(foodMeal(
             id: 1,

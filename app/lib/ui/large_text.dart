@@ -14,3 +14,30 @@ import 'package:flutter/widgets.dart';
 /// sizes start around there; the standard sizes top out near 1.35x).
 bool isLargeText(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(1) > 1.5;
+
+/// [text]'s width on one line, styled as a [Text] with [style] resolves it
+/// in [context] (its fonts, text size, bold text and locale): what a layout
+/// needs to know before it cuts a label.
+double textWidth(BuildContext context, String text, TextStyle? style) {
+  var resolved = DefaultTextStyle.of(context).style.merge(style);
+  if (MediaQuery.boldTextOf(context)) {
+    resolved = resolved.merge(const TextStyle(fontWeight: FontWeight.bold));
+  }
+  resolved = resolved.merge(TextStyle(
+    height: MediaQuery.maybeLineHeightScaleFactorOverrideOf(context),
+    letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(context),
+    wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
+  ));
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: resolved),
+    textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+    locale: Localizations.maybeLocaleOf(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  try {
+    return painter.maxIntrinsicWidth;
+  } finally {
+    painter.dispose();
+  }
+}
