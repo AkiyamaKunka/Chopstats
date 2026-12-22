@@ -941,6 +941,30 @@ abstract class AppLocalizations {
   /// **'Could not open the privacy policy. It is at {url}'**
   String privacyOpenFailed(String url);
 
+  /// The row at the end of Settings that opens the help page in the browser: how things work, what to try when they do not, and where to write to the developer.
+  ///
+  /// In en, this message translates to:
+  /// **'Help & Feedback'**
+  String get settingsRowHelp;
+
+  /// No description provided for @settingsRowVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Version'**
+  String get settingsRowVersion;
+
+  /// Second line of the Version row at the end of Settings, only in the Android app installed from GitHub, which no store updates; a tap opens the releases page. The app does not check for a new version itself.
+  ///
+  /// In en, this message translates to:
+  /// **'New versions are on GitHub'**
+  String get versionNewOnGitHub;
+
+  /// Snackbar when the browser could not open the page behind Help & Feedback or Version, with a Copy button (privacyCopyAction). As privacyOpenFailed, for any page.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the page. It is at {url}'**
+  String pageOpenFailed(String url);
+
   /// No description provided for @settingsRowLanguage.
   ///
   /// In en, this message translates to:
@@ -970,6 +994,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'How many days catch-up scans look back.'**
   String get lookbackSheetHint;
+
+  /// A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.
+  ///
+  /// In en, this message translates to:
+  /// **'With more days, the photos of the added days that were not checked yet are sent to {provider} too, one AI request each.'**
+  String lookbackSheetHintSends(String provider);
 
   /// No description provided for @lookbackSet.
   ///
@@ -5639,7 +5669,7 @@ abstract class AppLocalizations {
   /// Restore sheet: what a restore does not bring back.
   ///
   /// In en, this message translates to:
-  /// **'Your goals, units and API keys are not in the backup.'**
+  /// **'Your goals, dietary profile, units, API keys and other settings are not in the backup. Set them again in Settings.'**
   String get backupRestoreNotIncluded;
 
   /// Restore sheet (iPhone), shown when restoring makes this iPhone take over the backup file of the iPhone that wrote it (this iPhone has no backup of its own yet): it will write over that backup from now on.

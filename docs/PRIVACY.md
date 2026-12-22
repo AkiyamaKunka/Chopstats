@@ -150,9 +150,10 @@ HTTPS connection.
 
 - Photos you pick or share into the app.
 - Only if you turn on **Watch Camera Roll**: every new photo in your
-  library, and — when you switch it on — the photos already taken within
-  the look-back window (2 days by default, set under Settings), including
-  photos that are not food. The AI decides whether a photo shows food, and
+  library, and — when you switch it on, or choose a longer look-back
+  window while it is on — the photos already taken within that window (2
+  days by default, set under Settings), including photos that are not
+  food. The AI decides whether a photo shows food, and
   non-food photos are not logged. Two photos that look the same and were
   taken within 3 minutes of each other are normally sent once: once the
   first one has an answer, the second is set aside as its near-copy and
@@ -335,7 +336,8 @@ server holding it, Chopstats copies it to **your own iCloud Drive**.
 - **Restoring:** after a reinstall, or on a new iPhone signed in to the
   same iCloud account, the app offers to restore. Restoring merges: nothing
   on the phone is removed, and a photo meal you deleted on that phone is
-  not brought back. Your goals, units and API keys are not restored.
+  not brought back. Your goals, dietary profile, units, API keys and other
+  settings are not restored.
 - **Turning it off** asks whether to keep the backup in iCloud or delete
   it.
 - **Android** has no automatic backup file: Android's own system backup
@@ -502,7 +504,7 @@ date. Questions: see *Who we are* above, or open an issue at
 **哪些照片会被发送：**
 
 - 你手动选择或分享到应用里的照片。
-- 仅当你打开「**监控相册**」时：相册里的每一张新照片，以及开启那一刻回溯窗口内（默认最近 2 天，可在设置里调整）已经拍下的照片，包括不是食物的照片——由 AI 判断照片是否为食物，非食物照片不会被记录。两张看起来一样、拍摄时间相差不超过 3 分钟的照片通常只发送一次：第一张有了结果后，第二张会作为它的近似副本跳过，不会发送；第一张还在等待结果时，第二张也会等待，只有第一张分析失败、或 30 分钟后仍没有结果时，才会发送。手机无法比较的两张照片（读不到缩略图）可能都会发送。在「**编辑这一餐**」里点「**单独记为一餐**」，会像你手动选择的照片一样发送这样一张照片。「**跳过几乎相同的照片**」（设置 › 照片）可以关闭这项功能。它从不拦下你手动选择或分享的照片。
+- 仅当你打开「**监控相册**」时：相册里的每一张新照片，以及开启时、或在开启期间把回溯窗口调长时，窗口内（默认最近 2 天，可在设置里调整）已经拍下的照片，包括不是食物的照片——由 AI 判断照片是否为食物，非食物照片不会被记录。两张看起来一样、拍摄时间相差不超过 3 分钟的照片通常只发送一次：第一张有了结果后，第二张会作为它的近似副本跳过，不会发送；第一张还在等待结果时，第二张也会等待，只有第一张分析失败、或 30 分钟后仍没有结果时，才会发送。手机无法比较的两张照片（读不到缩略图）可能都会发送。在「**编辑这一餐**」里点「**单独记为一餐**」，会像你手动选择的照片一样发送这样一张照片。「**跳过几乎相同的照片**」（设置 › 照片）可以关闭这项功能。它从不拦下你手动选择或分享的照片。
 - Meta AI App 导入相册的 **Meta 眼镜**照片，与相机照片同等对待，遵循同样的「监控相册」规则。应用在手机上根据文件名、Meta AI App 存放它们的相簿，或照片里记录的相机型号识别这些照片。在 iPhone 上，只要苹果系统自带的图像分类器能够运行，每一张都会先由它在手机上检查一遍，它认为不含食物的照片不会被发送；如果检查无法进行（分类器不可用、出错或耗时过长），这张照片就和普通相机照片一样处理，会发送给 AI。「**包括 Meta 眼镜拍的照片**」（设置 › 照片）可以关闭对这类照片的自动记录；你手动选择或分享的照片仍会发送。从 1.7.1 版本起，由于 Android 上没有这项检查，这个开关在 Android 上默认关闭，需要时可以自己打开。（更早的版本在 Android 上默认打开。）
 
 **随照片一起发送的内容：**
@@ -547,7 +549,7 @@ date. Questions: see *Who we are* above, or open an issue at
 - **绝不会复制的内容**：API Key、你自己服务器的密钥和地址、设置链接、你的设置和各项同意、Meta 眼镜记录，以及餐厅查询的文件（记住的地点、保存的查询结果）。
 - **保存位置**：你 iCloud 云盘里的「**Chopstats**」文件夹，你可以在「文件」App 里查看、复制或删除：`Chopstats Backup.json`、一份较早的副本 `Chopstats Backup (previous).json`，以及每月一个文件的 `Meal Pictures` 文件夹。Apple 按 Apple 的 iCloud 条款把它们保存在你的 iCloud 账户里；开发者看不到它们，也不为它们运行任何服务器。
 - **备份时间**：你修改记录一段时间后、离开应用时，有时也会在后台进行。每台 iPhone 只会覆盖自己的备份；只有当你在这台 iPhone 上选择恢复、合并或替换另一台 iPhone 的备份时，这台 iPhone 才会接管那份备份并保持更新，另一台 iPhone 之后不再写入它。选择「重新开始」则会删除另一台 iPhone 的备份。
-- **恢复**：重新安装后，或在登录同一 iCloud 账户的新 iPhone 上，应用会询问是否恢复。恢复是合并：手机上的记录都不会被删除，你在这台手机上删除过的照片餐也不会被恢复。目标、单位和 API Key 不会被恢复。
+- **恢复**：重新安装后，或在登录同一 iCloud 账户的新 iPhone 上，应用会询问是否恢复。恢复是合并：手机上的记录都不会被删除，你在这台手机上删除过的照片餐也不会被恢复。目标、饮食偏好、单位、API Key 和其他设置不会被恢复。
 - **关闭时**会询问是保留 iCloud 里的备份还是删除它。
 - **Android** 没有自动备份文件：适用 Android 自带的系统备份（见下文），换手机之前也可以导出一个文件。
 

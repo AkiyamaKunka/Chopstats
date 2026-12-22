@@ -16,7 +16,7 @@ import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
-import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart'
+import 'package:calorie_tracker/ui/screens/settings/background_scan_page.dart'
     show backgroundRunVerdict;
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:flutter/material.dart';
