@@ -1,6 +1,7 @@
 /// The ring a meal card gets when the user asked to see that meal (the
-/// shared photo's View, a tap on a Logged meals card: ui/meal_reveal.dart),
-/// and the scrolling that brings the card on screen first.
+/// shared photo's View, a tap on a Logged meals card: ui/meal_reveal.dart)
+/// or has just logged it, and the scrolling that brings a card on screen
+/// that is not there yet.
 library;
 
 import 'dart:async' show Timer;
@@ -11,6 +12,7 @@ import 'package:flutter/semantics.dart' show AccessibilityFocusBlockType;
 import '../../core/contracts.dart' show Meal;
 import '../../l10n/app_localizations.dart' show AppLocalizations;
 import '../format.dart' show displayTotalCalories, mealDescription;
+import '../in_view.dart';
 import '../theme/tokens.dart';
 import 'grouped.dart' show kCellRadius;
 
@@ -215,6 +217,11 @@ mixin RevealsCards<T extends StatefulWidget> on State<T> {
   /// when no card near the target is built. Null: only the cards are used.
   BuildContext? get revealAnchor => null;
 
+  /// How much of the screen's end something floats over: a card in there
+  /// is not in full view. The room the list's own end leaves for its
+  /// button.
+  double get coveredBelow => AppSpace.fabClearanceOf(context);
+
   /// The key the card of meal [id] is listed under.
   GlobalKey cardKey(int id) =>
       _cardKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'mealCard$id'));
@@ -236,9 +243,10 @@ mixin RevealsCards<T extends StatefulWidget> on State<T> {
   /// now: the reveal has brought it on screen, and its ring still shows.
   bool revealAnnounces(int id) => _announcedId == id;
 
-  /// Rings the card of meal [id] and brings it on screen, centred where the
-  /// list allows. [order]: the ids of the cards as listed, top to bottom.
-  /// Nothing when [id] is not listed.
+  /// Rings the card of meal [id]. One in full view stays where it is; any
+  /// other is brought on screen, centred where the list allows. [order]:
+  /// the ids of the cards as listed, top to bottom. Nothing when [id] is
+  /// not listed.
   Future<void> revealCard(int id, List<int> order) async {
     if (!order.contains(id) || !mounted) return;
     _revealEnd?.cancel();
@@ -261,7 +269,34 @@ mixin RevealsCards<T extends StatefulWidget> on State<T> {
   /// The most frames [revealCard] steps the list toward a card not built.
   static const int _maxSteps = 12;
 
+  /// The longest a reveal waits for the keyboard to go: half the ring's
+  /// time.
+  static const Duration _keyboardWait = Duration(seconds: 1);
+
+  /// Waits out a keyboard on its way off the screen. The page a meal was
+  /// typed on closes before its keyboard has: until then the list is
+  /// shorter than it is going to be, and scrolled for a card that needs
+  /// none of it.
+  Future<void> _keyboardGone(int reveal) async {
+    final binding = WidgetsBinding.instance;
+    Duration? since;
+    while (mounted &&
+        _reveals == reveal &&
+        View.of(context).viewInsets.bottom > 0) {
+      await binding.endOfFrame;
+      final now = binding.currentSystemFrameTimeStamp;
+      since ??= now;
+      if (now - since >= _keyboardWait) return;
+    }
+  }
+
+  /// Whether the card at [card] can be seen whole where it stands: its
+  /// cell, clear of what floats over the list's end ([coveredBelow]).
+  bool _inFullView(BuildContext card) => wholeInView(card,
+      inset: (card.widget as RevealHighlight).inset, below: coveredBelow);
+
   Future<void> _scrollIntoView(int id, List<int> order, int reveal) async {
+    await _keyboardGone(reveal);
     final target = order.indexOf(id);
     for (var step = 0; step < _maxSteps; step++) {
       await WidgetsBinding.instance.endOfFrame;
@@ -269,10 +304,12 @@ mixin RevealsCards<T extends StatefulWidget> on State<T> {
       if (!mounted || _reveals != reveal) return;
       final card = _cardKeys[id]?.currentContext;
       if (card != null && card.mounted) {
-        await Scrollable.ensureVisible(card,
-            alignment: 0.5,
-            duration: AppMotion.of(card, AppMotion.standard),
-            curve: AppMotion.curve);
+        if (step > 0 || !_inFullView(card)) {
+          await Scrollable.ensureVisible(card,
+              alignment: 0.5,
+              duration: AppMotion.of(card, AppMotion.standard),
+              curve: AppMotion.curve);
+        }
         // On screen now: a screen reader is told which meal it is. Not
         // before, while it may still lie off screen, where a live region
         // can go unsaid.

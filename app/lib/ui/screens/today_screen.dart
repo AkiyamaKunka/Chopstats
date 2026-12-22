@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async' show Timer;
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -175,6 +176,17 @@ class TodayScreenState extends State<TodayScreen>
 
   @override
   BuildContext? get revealAnchor => _listKey.currentContext;
+
+  /// The app shell's + Log button floats over the end of the list, as tall
+  /// as its label needs at the user's text size.
+  @override
+  double get coveredBelow {
+    final label =
+        Theme.of(context).floatingActionButtonTheme.extendedTextStyle;
+    final size = MediaQuery.textScalerOf(context).scale(label?.fontSize ?? 0);
+    return kFloatingActionButtonMargin +
+        max(AppSpace.fabMinHeight, size * (label?.height ?? 1));
+  }
 
   /// Shows the meal [mealId] (the shared photo's View, a tap on a Logged
   /// meals card: ui/meal_reveal.dart): the list re-read, the meal's card
@@ -446,8 +458,10 @@ class TodayScreenState extends State<TodayScreen>
   }
 
   /// iOS-style collapsing large title above whatever [child] slivers show.
+  /// Once it has collapsed it also says [eaten], the kcal of the day so far:
+  /// the ring that shows them is off the screen by then.
   Widget _withTitle(BuildContext context, List<Widget> slivers,
-      {bool scrollable = true}) {
+      {bool scrollable = true, num? eaten}) {
     return CustomScrollView(
       physics: scrollable
           ? const AlwaysScrollableScrollPhysics()
@@ -456,6 +470,9 @@ class TodayScreenState extends State<TodayScreen>
         appLargeTitleBar(
           context,
           title: context.l10n.tabToday,
+          collapsedNote: eaten == null
+              ? null
+              : context.l10n.kcalAmount(formatKcal(eaten.round())),
           actions: [
             // Report-to-my-coach (user request 2026-08-02): the whole day
             // as ONE tall image, straight into the share sheet.
@@ -616,7 +633,8 @@ class TodayScreenState extends State<TodayScreen>
     final foodMeals = _todayMeals.where(isFoodMeal).toList();
     return RefreshIndicator(
       onRefresh: reload,
-      child: _withTitle(context, [
+      child: _withTitle(context,
+          eaten: foodMeals.isEmpty ? null : todayTotals(foodMeals).cal, [
         // Room under the last meal for the shell's + 记录 button.
         SliverPadding(
           key: _listKey,
