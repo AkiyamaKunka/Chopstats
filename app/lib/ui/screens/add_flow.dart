@@ -32,6 +32,7 @@ import '../ai_consent.dart';
 import '../ai_setup.dart';
 import '../outcome_text.dart';
 import '../overflow_scroll_physics.dart';
+import '../own_route.dart';
 import '../photo_pipeline.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
@@ -293,7 +294,8 @@ class AddPhotoScreen extends StatefulWidget {
   State<AddPhotoScreen> createState() => _AddPhotoScreenState();
 }
 
-class _AddPhotoScreenState extends State<AddPhotoScreen> {
+class _AddPhotoScreenState extends State<AddPhotoScreen>
+    with IgnoresOpeningTap {
   late Future<List<RecentAsset>> _assets;
   bool _analyzing = false;
 
@@ -452,7 +454,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     // BUILD, so two taps in the same frame both pass that check and run
     // two analyses — two model calls, two ledger reservations, for one
     // meal (review 2026-07-31).
-    if (_busy) return;
+    if (_busy || opening) return;
     // App Store 5.1.2(i): permission for this AI recipient before the
     // photo's bytes are even read. Without the spinner: an animating
     // overlay behind a dialog never settles.
