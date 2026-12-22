@@ -13,9 +13,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:calorie_tracker/core/meal_country.dart' show utcOffsetInUs;
 import 'package:calorie_tracker/main.dart' as app;
 import 'package:calorie_tracker/services/photo/background.dart';
 import 'package:calorie_tracker/services/photo/background_schedule.dart';
+import 'package:calorie_tracker/services/settings/app_language_sync.dart'
+    show PhoneSettings;
 import 'package:calorie_tracker/ui/app.dart' show HomeShell, StartupErrorApp;
 import 'package:calorie_tracker/ui/di.dart';
 import 'package:flutter/foundation.dart';
@@ -186,6 +189,19 @@ void main() {
     final services = await start();
     expect(services.settings.watcherEnabled, isTrue);
     expect(phone.calls, isEmpty);
+  });
+
+  // app_settings_test has the rule; this is the start handing it the phone's
+  // own region and clock. The clock is the one of the machine the test runs
+  // on: kilograms at UTC, as in CI, pounds in Chicago.
+  test('a first launch on a phone in English (United States) starts in '
+      'pounds only on US time', () async {
+    SharedPreferences.setMockInitialValues({});
+    PhoneSettings.locales = const ['en-US', 'zh-Hans-CN'];
+    addTearDown(PhoneSettings.reset);
+    final services = await start();
+    expect(services.settings.units,
+        utcOffsetInUs(DateTime.now().timeZoneOffset) ? 'imperial' : 'metric');
   });
 
   group('startWatching', () {

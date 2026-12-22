@@ -92,7 +92,7 @@ weighed food.
 tests ten analyzers (the nine key providers and the self-hosted server)
 against a shared vocabulary of eight failure classes: auth, rate limit,
 billing, model not found, overloaded, content filter, junk reply and daily
-quota. It holds 57 fixtures, with bodies taken verbatim from provider docs or
+quota. It holds 60 fixtures, with bodies taken verbatim from provider docs or
 live probes.
 
 "Out of money" alone arrives in seven shapes: OpenAI `429 insufficient_quota`,
@@ -369,14 +369,26 @@ photo when all of this holds:
 
 The photo is then not sent. Its ledger row says `saved` and names the meal, as
 an edited copy's does, so Photo Coverage counts it as logged and deleting the
-meal settles both files. A share is told that the photo was already logged.
+meal settles both files. A meal deleted while the two were being compared
+leaves the row `deleted`. A share is told that the photo was already logged.
 
 The tags alone are not enough: one dish cropped out of a photo, a collage, and
 the photos of a camera whose clock stands still carry the tags of another
 meal's photo, and a photo wrongly taken for a logged one is a meal lost.
 Whatever cannot be told (no kept thumbnail, a picture that cannot be read or
 laid over the other, a store that fails) is logged. The rule never applies to
-a photo logged as a separate meal, or picked from the library inside the app.
+a photo logged as a separate meal, or picked from the library inside the app
+before a scan has settled it.
+
+The user has the last word. A photo picked inside the app whose row names the
+meal of another file (this rule's, or an edited copy's) is answered *Already
+logged*, with **Log as a separate meal** beside OK. That sends the photo as a
+meal of its own and frees its row in the reservation's own transaction. A
+photo that has a meal of its own gets no such button: one file is one meal.
+
+Photo Coverage asks the rule about every photo no meal came of: one with no
+row, one that failed and one found to be no food. For the last two it reads a
+photo again only while a meal of a shared photo is dated within those 2 days.
 
 Known limits: a copy that lost its EXIF on the way (most chat apps remove it),
 one cropped, or edited until it looks different, is still a second meal. So is

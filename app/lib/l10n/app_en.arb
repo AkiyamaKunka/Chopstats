@@ -207,6 +207,28 @@
       }
     }
   },
+  "bodyChartSemantics": "Weight chart from {from} to {to}: highest {highest}, lowest {lowest}",
+  "@bodyChartSemantics": {
+    "description": "Body: what a screen reader says for the weight chart, a picture. The first and the last date drawn, and the two weights that have their number on it. Not shown on screen.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Sep 23"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 21"
+      },
+      "highest": {
+        "type": "String",
+        "example": "80.0 kg"
+      },
+      "lowest": {
+        "type": "String",
+        "example": "78.0 kg"
+      }
+    }
+  },
   "bodyWaist": "Waist",
   "bodyChest": "Chest",
   "bodyHip": "Hip",
@@ -785,6 +807,7 @@
   "unitsFooter": "How body weight and measurements are shown and entered. Food stays in grams and kcal either way.",
   "bodySince": "since {date}",
   "@bodySince": {
+    "description": "Body: on the weight card, under the change ('▼ 0.4 kg' or bodyNoChange), the day of the weigh-in it counts from. It stands alone, so it must read as a whole without the change.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -1519,6 +1542,10 @@
   "errNetwork": "Could not reach the provider (network or service issue). The photo is kept and retried later.",
   "errBadModel": "The provider rejected the model — check the model name in Settings.",
   "errBadModelDoubao": "Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.",
+  "errBadModelQwen": "The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.",
+  "@errBadModelQwen": {
+    "description": "The failure line for a photo or a chat message, and the key row of Test AI provider, when Qwen accepts the key but does not let it use the selected model: Alibaba Cloud Model Studio is not activated yet, the key's workspace has no permission for the model, or the key is limited to other models. Never says the key was rejected or that the model does not exist."
+  },
   "errBadModelOpenRouter": "OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.",
   "errBilling": "The provider account is out of balance or credits — top it up in the provider's console. After topping up you can analyze this photo again.",
   "errBillingText": "The provider account is out of balance or credits — top it up in the provider's console.",
@@ -1684,7 +1711,7 @@
   },
   "editorSimilarLogSeparately": "Log as a separate meal",
   "@editorSimilarLogSeparately": {
-    "description": "Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own."
+    "description": "Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own. Also in the add flow's outcomeAlreadyTracked dialog, for a picked photo that the log counts as the meal of another file (a copy of it that was shared, or the photo before an edit)."
   },
   "editorAdd": "Add",
   "editorItemLabel": "Item",
@@ -2331,6 +2358,15 @@
       }
     }
   },
+  "autoScanPausedModelMissing": "Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).",
+  "@autoScanPausedModelMissing": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the AI provider does not have the selected model: a wrong name, one it switched off, or one it does not offer this account yet. Another model, key or provider in AI Provider lifts the pause, as does Test This Provider when it passes: its key check asks the model. autoScanPausedModel is the same for the user's own server, where that check never runs the model.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "autoScanPausedKeyUnsendable": "Watch Camera Roll is paused: the saved key has a character that can't be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: {time}).",
   "@autoScanPausedKeyUnsendable": {
     "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the saved API key holds a character no request can carry (errKeyUnsendable says it for one photo). The app sent nothing, so it never says the AI service rejected the key (autoScanPausedKey). Saving the key again lifts the pause. Test This Provider is not offered: it cannot pass with such a key.",
@@ -2364,7 +2400,7 @@
   },
   "autoScanPausedAccount": "Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider's console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
   "@autoScanPausedAccount": {
-    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated. Test This Provider names the reason.",
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated, a Qwen model that is not open to the key. Test This Provider names the reason.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -4767,7 +4803,7 @@
   },
   "autoScanPausedModel": "Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).",
   "@autoScanPausedModel": {
-    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.",
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected model for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). autoScanPausedModelMissing is the line for a model the AI provider does not have. Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.",
     "placeholders": {
       "time": {
         "type": "String"

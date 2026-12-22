@@ -308,6 +308,10 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
   (403, _keyLimit, _billingL, _billingP, null),
   (403, _code('AllocationQuota.FreeTierOnly'), _billingL, _billingP, null),
   (403, _code('OperationDenied.ServiceOverdue'), _billingL, _billingP, null),
+  (403,
+      _err('access_denied',
+          'Access denied, please make sure your account is in good standing.'),
+      _billingL, _billingP, null),
   (429, _openRouter(429, {'limit_source': 'openrouter_key_limit'}), _rateL,
       _rateP, null),
   (402, _openRouter(402, {'limit_source': 'openrouter_credits'}), _billingL,
@@ -358,6 +362,24 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
   (403, _openRouter(403, {'flagged_input': 'x'}), _declinedL, _declinedP,
       null),
   (400, _openRouter(400, {'error_type': 'refusal'}), _badRequestL(400),
+      _failedP(400, 'x'), null),
+  // The providers in mainland China decline with a 400 and a code of their
+  // own: Qwen's in both its forms, Ark's, GLM's.
+  for (final code in [
+    'data_inspection_failed',
+    'DataInspectionFailed',
+    'SensitiveContentDetected',
+    'SensitiveContentDetected.SevereViolation',
+    'InputTextSensitiveContentDetected',
+    'OutputTextSensitiveContentDetected',
+    'InputTextRiskDetection',
+    'InputImageRiskDetection',
+    'OutputTextRiskDetection',
+    '1301',
+  ])
+    (400, _code(code), _declinedL, _declinedP, null),
+  // Ark's check of the content that failed itself declined nothing.
+  (400, _code('ContentSecurityDetectionError'), _badRequestL(400),
       _failedP(400, 'x'), null),
   // The key rejected.
   (403, _openRouter(403, {'patterns': <String>[]}), _authL, _authP, null),

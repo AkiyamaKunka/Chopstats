@@ -43,13 +43,34 @@ import 'near_print.dart' show nearCopyMaxScore, nearCopyScores;
 /// differently (one by its import time).
 const int sameShotWindowDays = 2;
 
+/// The first and the last day a meal of a photo taken at [clock] is looked
+/// for ([sameShotWindowDays]).
+(String, String) _daysAround(DateTime clock) {
+  String day(int offset) =>
+      isoDate(DateTime(clock.year, clock.month, clock.day + offset));
+  return (day(-sameShotWindowDays), day(sameShotWindowDays));
+}
+
 /// The ids of the meals that hold the shutter press [key] and are dated
 /// within [sameShotWindowDays] of [clock]'s day, the first logged first.
 Future<List<int>> mealsOfShot(MealsDao dao, String key, DateTime clock) {
-  String day(int offset) =>
-      isoDate(DateTime(clock.year, clock.month, clock.day + offset));
-  return dao.mealIdsWithShutterKey(
-      key, day(-sameShotWindowDays), day(sameShotWindowDays));
+  final (from, to) = _daysAround(clock);
+  return dao.mealIdsWithShutterKey(key, from, to);
+}
+
+/// Whether any meal around [clock] could be that of a library photo taken
+/// then ([SamePhotoMeals.mealOf]): one logged from a photo that came with
+/// no library id and whose shutter press is kept. Told from the meals
+/// alone, so a photo need not be read to be compared with none.
+Future<bool> anyMealOfASharedPhoto(MealsDao dao, DateTime clock) async {
+  final (from, to) = _daysAround(clock);
+  final meals = await dao.mealsBetween(from, to);
+  return meals.any((m) =>
+      m.fileId.isEmpty &&
+      switch (m.analysis['capture']) {
+        final Map<dynamic, dynamic> capture => capture['shutter_key'] is String,
+        _ => false,
+      });
 }
 
 /// Finds the meal a photo already is, logged from another file of it.

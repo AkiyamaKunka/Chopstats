@@ -773,9 +773,9 @@ void main() {
     // Where a point groups thousands, 1.200 is 1,200. Read as 1.2 kcal it
     // takes this lunch to 1 kcal with 0.1 g of protein, and Save stores it.
     for (final typed in const ['1,200', '1.200']) {
-      testWidgets('$typed typed as calories is refused: nothing else moves, '
-          'Save stores nothing, and 1200 scales the meal as it was',
-          (tester) async {
+      testWidgets('$typed typed as calories is refused: as the total it '
+          "moves nothing else, as an item's only the total; Save stores "
+          'nothing, and 1200 scales what was there', (tester) async {
         final keystrokes = [
           for (var i = 1; i <= typed.length; i++) typed.substring(0, i)
         ];
@@ -792,13 +792,18 @@ void main() {
         expect(await _row(tester, 0), ['400', '35', '0', '20']);
         expect(await _row(tester, 1), ['400', '5', '90', '10']);
 
-        // An item's calories too.
+        // An item's calories too: the total leaves the item out until they
+        // are a number again.
         await _type(tester, 'editorCalories', ['800']);
         await _type(tester, 'itemCal0', keystrokes);
         await _save(tester);
         _expectNamed('Item 1 calories must be a number.');
         expect(dao.fieldUpdates, isEmpty);
         expect(await _row(tester, 0), [typed, '35', '0', '20']);
+        expect(_totals(tester), ['400', '40', '90', '30']);
+        await _type(tester, 'itemCal0', ['1200']);
+        expect(await _row(tester, 0), ['1200', '105', '0', '60']);
+        expect(_totals(tester), ['1600', '110', '90', '70']);
 
         await _type(tester, 'itemCal0', ['400']);
         await _type(tester, 'editorCalories', ['1200']);

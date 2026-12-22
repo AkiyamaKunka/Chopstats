@@ -639,10 +639,12 @@ void main() {
     // app_settings_test covers which installs start in pounds. It asks for
     // the app's language, so it comes after the step above, which also
     // reads the phone's own region; and it writes a preference, so it too
-    // comes after the notification ask's settling.
+    // comes after the notification ask's settling. The phone's own clock
+    // is the second word on where the phone is.
     test("a new install takes its region's units at launch", () {
       final body = init();
-      const start = 'await settings.startUnits(phoneRegionNow());';
+      const start = 'await settings.startUnits('
+          'phoneRegionNow(), DateTime.now().timeZoneOffset);';
       expect(start.allMatches(body), hasLength(1));
       expect(body.indexOf(start),
           greaterThan(body.indexOf('await AppLanguageSync.startForApp(')));

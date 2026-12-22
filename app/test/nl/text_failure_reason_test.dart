@@ -258,6 +258,10 @@ void main() {
           "yet: activate it in the provider's console.";
       expect((await zh().handleText('x')).single.text,
           '❌ ${AppLocalizationsZh().errBadModelDoubao}');
+      analyzer.nextError = 'Qwen does not let this account use the model '
+          "yet: activate it in the provider's console.";
+      expect((await zh().handleText('x')).single.text,
+          '❌ ${AppLocalizationsZh().errBadModelQwen}');
     });
 
     test('the plan refusing the model for credits says "switch model"',

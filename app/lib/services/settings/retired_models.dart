@@ -5,9 +5,8 @@
 ///
 /// A name belongs here only when the maker's own list of retired models has
 /// it with a date, and when a user of this app can have stored it: the
-/// model picker offered it once, or it is a photo-reading model of the same
-/// family that could be typed. Every other name is the user's own choice
-/// and is never replaced.
+/// model picker offered it once, or it reads photos and could be typed.
+/// Every other name is the user's own choice and is never replaced.
 library;
 
 /// The model every version up to 1.9.0 asked Qwen for when the user had
@@ -51,8 +50,33 @@ const Map<String, String> _goneFrom = {
   // Announced; it answers until that day.
   'qwen3-vl-plus': '2027-03-01',
   // OpenAI: developers.openai.com/api/docs/deprecations.
-  'gpt-4o': '2027-01-14',
+  'gpt-5-chat-latest': '2026-07-23',
+  'gpt-5.1-chat-latest': '2026-07-23',
+  'gpt-5.2-chat-latest': '2026-08-10',
+  'gpt-5.3-chat-latest': '2026-08-10',
+  'gpt-4-turbo': '2026-10-23',
+  'gpt-4-turbo-2024-04-09': '2026-10-23',
+  'gpt-4.1-nano': '2026-10-23',
+  'gpt-4.1-nano-2025-04-14': '2026-10-23',
+  'o1': '2026-10-23',
+  'o1-2024-12-17': '2026-10-23',
+  'o4-mini': '2026-10-23',
+  'o4-mini-2025-04-16': '2026-10-23',
+  'gpt-5': '2026-12-11',
+  'gpt-5-2025-08-07': '2026-12-11',
+  'gpt-5-mini': '2026-12-11',
+  'gpt-5-mini-2025-08-07': '2026-12-11',
+  'gpt-5-nano': '2026-12-11',
+  'gpt-5-nano-2025-08-07': '2026-12-11',
+  'o3': '2026-12-11',
+  'o3-2025-04-16': '2026-12-11',
   'gpt-4o-2024-05-13': '2026-10-23',
+  // Announced; they answer until that day.
+  'gpt-4.1': '2027-01-14',
+  'gpt-4.1-2025-04-14': '2027-01-14',
+  'gpt-4.1-mini': '2027-01-14',
+  'gpt-4.1-mini-2025-04-14': '2027-01-14',
+  'gpt-4o': '2027-01-14',
   'gpt-4o-2024-08-06': '2027-01-14',
   'gpt-4o-2024-11-20': '2027-01-14',
   'gpt-4o-mini': '2027-01-14',
