@@ -421,8 +421,7 @@ void main() {
         await tester.tap(answer(MealCheckRow.oil, l.mealCheckOilLight));
         await tester.pumpAndSettle();
         final line = tester.widget<Text>(find.byKey(_line));
-        // What is read out: in Chinese the drawn text keeps numbers and units
-        // together.
+        // In Chinese a span, which reads as the plain sentence.
         expect(line.data ?? line.textSpan!.toPlainText(),
             l.mealNoteTotalChange('700', '592'));
         // How much was eaten is asked where the app reads a total.
