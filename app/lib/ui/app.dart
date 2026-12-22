@@ -50,6 +50,7 @@ import 'l10n.dart';
 import 'theme/app_dialog.dart' show appAlertDialog;
 import 'theme/app_theme.dart';
 import 'screens/history_screen.dart';
+import 'screens/meal_search_page.dart' show MealSearchPage;
 import 'screens/settings/data_section.dart' show saveStatusLine;
 import 'screens/settings/provider_page.dart';
 import 'screens/settings_screen.dart';
@@ -706,8 +707,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// ([MealReveals.canShowNow]): every screen open over the tabs would
   /// close with Back without asking (it holds no unsaved changes: its
   /// discard guard lets the pop through), no dialog, sheet or menu is
-  /// open (a question waits for its answer), and no text field has the
-  /// focus (the user is typing). Without the app's [HomeShell.routes] (a
+  /// open (a question waits for its answer), and the user is not typing
+  /// something ([_typingNow]). Without the app's [HomeShell.routes] (a
   /// test that builds the shell alone), anything open over the tabs holds
   /// it.
   bool _canRevealNow() {
@@ -727,11 +728,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return !_typingNow();
   }
 
-  /// Whether a text field has the focus: the user is typing.
+  /// Whether a text field has the focus: the user is typing. Not in Search,
+  /// whose words are nothing to lose; its field has the focus from the start,
+  /// and keeps it while the app is away.
   static bool _typingNow() {
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused == null || !focused.mounted) return false;
-    return focused.findAncestorStateOfType<EditableTextState>() != null;
+    return focused.findAncestorStateOfType<EditableTextState>() != null &&
+        focused.findAncestorWidgetOfExactType<MealSearchPage>() == null;
   }
 
   /// A meal to show is waiting (meal_reveal.dart): shown after this frame
@@ -745,7 +749,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   /// Nothing is closed or covered for a waiting meal while a screen holds
   /// unsaved changes (its discard question is never asked on its behalf),
-  /// a question is open or a text field has the focus: it waits for the
+  /// a question is open or the user is typing ([_typingNow]): it waits for the
   /// next change of routes, held pops or focus ([_onRevealConditions], or
   /// the shell back on top: [_OnRouteReturn]), within
   /// [MealReveals.waitLimit].

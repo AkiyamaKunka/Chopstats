@@ -120,6 +120,16 @@ Future<void> _type(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
+/// What an iPhone's keyboard puts in the field: [text], with the letters from
+/// [markedFrom] on still being spelled into a word.
+void _spell(WidgetTester tester, String text, {int? markedFrom}) =>
+    tester.testTextInput.updateEditingValue(TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+        composing: markedFrom == null
+            ? TextRange.empty
+            : TextRange(start: markedFrom, end: text.length)));
+
 final _list = find
     .descendant(
         of: find.byType(CustomScrollView), matching: find.byType(Scrollable))
@@ -272,6 +282,37 @@ void main() {
       expect(find.text('40 meals'), findsOneWidget);
     });
 
+    testWidgets('far down a long list, another word builds the rows of one '
+        'screen, not every row back to the top', (tester) async {
+      var built = 0;
+      final dao = _Dao([
+        for (var i = 1; i <= 600; i++)
+          _meal(i, '2026-11-01', '12:00 PM', i.isEven ? 'Ramen' : 'Udon'),
+      ]);
+      // A row asks which year is this one, once each time it is built.
+      await pumpApp(
+          tester,
+          MealSearchPage(
+              mealNames: dao.mealNames,
+              openDay: (_, {revealMealId}) async {},
+              now: () {
+                built++;
+                return _now;
+              }));
+      for (final change in [
+        () => tester.enterText(_field, 'ramen'),
+        () => tester.tap(_clear),
+      ]) {
+        _scroll(tester).jumpTo(_scroll(tester).maxScrollExtent / 2);
+        await tester.pumpAndSettle();
+        built = 0;
+        await change();
+        await tester.pump();
+        expect(_scroll(tester).pixels, 0);
+        expect(built, inInclusiveRange(5, 40));
+      }
+    });
+
     testWidgets('the list scrolls under the field: a drag puts the keyboard '
         'away, and a tap on the field keeps the place', (tester) async {
       await _pumpSearch(tester, _Dao(_noodles()));
@@ -327,29 +368,22 @@ void main() {
         _meal(2, '2026-12-02', '12:00 PM', '红烧肉'),
       ]);
       await _pumpSearch(tester, dao, locale: const Locale('zh'));
-      void keyboard(String text, {int? markedFrom}) =>
-          tester.testTextInput.updateEditingValue(TextEditingValue(
-              text: text,
-              selection: TextSelection.collapsed(offset: text.length),
-              composing: markedFrom == null
-                  ? TextRange.empty
-                  : TextRange(start: markedFrom, end: text.length)));
-      keyboard('niu rou', markedFrom: 0);
+      _spell(tester, 'niu rou', markedFrom: 0);
       await tester.pumpAndSettle();
       expect(_listed(tester), [2, 1]);
-      keyboard('红烧');
+      _spell(tester, '红烧');
       await tester.pumpAndSettle();
-      keyboard('红烧niu rou', markedFrom: 2);
+      _spell(tester, '红烧niu rou', markedFrom: 2);
       await tester.pumpAndSettle();
       expect(_listed(tester), [2, 1], reason: 'what stands is 红烧');
-      keyboard('红烧牛肉');
+      _spell(tester, '红烧牛肉');
       await tester.pumpAndSettle();
       expect(_listed(tester), [1]);
       // Kept as letters: the mark goes, the text stays.
-      keyboard('kfc', markedFrom: 0);
+      _spell(tester, 'kfc', markedFrom: 0);
       await tester.pumpAndSettle();
       expect(_listed(tester), [2, 1]);
-      keyboard('kfc');
+      _spell(tester, 'kfc');
       await tester.pumpAndSettle();
       expect(_listed(tester), isEmpty);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
@@ -384,6 +418,136 @@ void main() {
           ['Lunch set', 'Nov 18 · 12:42 PM', '~910 kcal']);
       expect(_lines(tester, 4),
           ['Oatmeal', 'Dec 20 · 8:15 AM', '~1,250 kcal']);
+    });
+
+    testWidgets('of a long name says the food with the word when the name is '
+        'cut before it', (tester) async {
+      const name = 'Braised beef noodle soup with bok choy, pickled mustard '
+          'greens and smashed cucumber';
+      final meals = [
+        _meal(1, '2026-12-03', '07:10 PM', name,
+            foods: ['Braised beef noodle soup', 'Smashed cucumber']),
+      ];
+      await _pumpSearch(tester, _Dao(meals));
+      await _type(tester, 'cucumber');
+      expect(_lines(tester, 1),
+          [name, 'Dec 3 · 7:10 PM', 'Smashed cucumber', '~500 kcal']);
+      await _type(tester, 'beef cucumber');
+      expect(_lines(tester, 1)[2], 'Smashed cucumber');
+      await _type(tester, 'beef');
+      expect(_lines(tester, 1), [name, 'Dec 3 · 7:10 PM', '~500 kcal']);
+    });
+
+    testWidgets('of a long name shows more of it when the word comes late and '
+        'no food has it', (tester) async {
+      const name = 'Braised beef noodle soup with bok choy, pickled mustard '
+          'greens and smashed cucumber';
+      final page = '${List.filled(200, 'ramen').join(' ')} cucumber';
+      await _pumpSearch(
+          tester,
+          _Dao([
+            _meal(1, '2026-12-03', '07:10 PM', name, foods: ['Noodles']),
+            _meal(2, '2026-12-02', '07:10 PM', page),
+          ]));
+      RenderParagraph drawn(String text) =>
+          tester.renderObject<RenderParagraph>(find.descendant(
+              of: find.text(text), matching: find.byType(RichText)));
+      expect(drawn(name).didExceedMaxLines, isTrue);
+      final twoLines = drawn(name).size.height;
+
+      await _type(tester, 'mustard');
+      expect(drawn(name).didExceedMaxLines, isFalse);
+      expect(_lines(tester, 1), hasLength(3), reason: 'its name says it');
+      await _type(tester, 'noodle');
+      expect(drawn(name).didExceedMaxLines, isTrue);
+
+      // As much as a screen has room for, of a name as long as a page.
+      await _type(tester, 'cucumber');
+      expect(drawn(name).didExceedMaxLines, isFalse);
+      expect(drawn(page).size.height, lessThanOrEqualTo(twoLines * 4));
+    }, skip: !haveIphoneFonts);
+
+    testWidgets('of a long name says it once at large text, where names are '
+        'not cut', (tester) async {
+      const name = 'Braised beef noodle soup with bok choy, pickled mustard '
+          'greens and smashed cucumber';
+      await _pumpSearch(
+          tester,
+          _Dao([
+            _meal(1, '2026-12-03', '07:10 PM', name,
+                foods: ['Smashed cucumber']),
+          ]),
+          scale: 2);
+      await _type(tester, 'cucumber');
+      expect(find.text(name), findsOneWidget);
+      expect(find.text('Smashed cucumber'), findsNothing);
+    });
+
+    testWidgets('has the calories its day\'s card has, a total stored as text '
+        'too', (tester) async {
+      Meal stored(int id, Object? total) => Meal(
+          id: id,
+          date: '2026-12-03',
+          time: '12:0$id PM',
+          timestamp: '',
+          source: 'app_photo',
+          analysis: {
+            'is_food': true,
+            'meal_description': 'Ramen',
+            'total_calories': total,
+          });
+      final dao = _Dao();
+      const totals = [649.6, '650', '约650', 0, '', null, 1234567];
+      for (final (i, total) in totals.indexed) {
+        dao.seed(stored(i + 1, total));
+      }
+      await _pumpSearch(tester, dao, size: const Size(390, 2400));
+      final said = {
+        for (var id = 1; id <= totals.length; id++) id: _lines(tester, id).last,
+      };
+      expect(said.values, [
+        '~650 kcal',
+        '~650 kcal',
+        '~约650 kcal',
+        '~0 kcal',
+        '~? kcal',
+        '~? kcal',
+        '~1,234,567 kcal',
+      ]);
+      await tester.tap(_row(1));
+      await tester.pumpAndSettle();
+      for (final MapEntry(key: id, value: kcal) in said.entries) {
+        final card = find.byKey(Key('mealRow$id'), skipOffstage: false);
+        expect(
+            find.descendant(
+                of: card,
+                matching: find.text(kcal, skipOffstage: false),
+                skipOffstage: false),
+            findsOneWidget,
+            reason: 'the card of ${totals[id - 1]}');
+      }
+    });
+
+    testWidgets('has "?" for a total as long as a page', (tester) async {
+      final dao = _Dao()
+        ..seed(Meal(
+            id: 1,
+            date: '2026-12-03',
+            time: '12:00 PM',
+            timestamp: '',
+            source: 'app_photo',
+            analysis: {
+              'is_food': true,
+              'meal_description': 'Ramen',
+              'total_calories': List.filled(80, 'about 650').join(' '),
+            }));
+      for (final scale in [1.0, 3.1]) {
+        await _pumpSearch(tester, dao, scale: scale);
+        expect(tester.takeException(), isNull);
+        expect(_lines(tester, 1).join(' '), 'Ramen Dec 3 · 12:00 PM ~? kcal');
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('of another year says the year; a meal without a name says '
@@ -506,6 +670,29 @@ void main() {
       expect(_listed(tester), [3, 2, 1]);
     });
 
+    testWidgets('on iPhone, letters still being spelled when a row is tapped '
+        'are gone on the way back, to the same list', (tester) async {
+      await _pumpSearch(
+          tester,
+          _Dao([
+            _meal(1, '2026-12-01', '12:00 PM', '红烧牛肉面'),
+            _meal(2, '2026-12-02', '12:00 PM', '红烧肉'),
+            _meal(3, '2026-12-03', '12:00 PM', '米饭'),
+          ]));
+      _spell(tester, '红烧');
+      await tester.pumpAndSettle();
+      _spell(tester, '红烧niu', markedFrom: 2);
+      await tester.pumpAndSettle();
+      expect(_listed(tester), [2, 1]);
+      await tester.tap(_row(1));
+      await tester.pumpAndSettle();
+      expect(find.byType(DayDetailScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(_typed(tester), '红烧');
+      expect(_listed(tester), [2, 1]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets('a meal deleted, renamed or logged there shows on the way back',
         (tester) async {
       final dao = _Dao(_ramens());
@@ -566,7 +753,7 @@ void main() {
     });
 
     testWidgets('in the app: a tap on a meal\'s notification leaves Search '
-        'for the meal, once nothing is being typed', (tester) async {
+        'for the meal, the field still focused or not', (tester) async {
       final today = DateTime.now();
       String iso(DateTime d) => d.toIso8601String().substring(0, 10);
       final dao = FakeDao()
@@ -585,35 +772,49 @@ void main() {
         mealReveals: reveals,
       )));
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(
-          of: find.byType(NavigationBar), matching: find.text('History')));
-      await tester.pumpAndSettle();
-      await tester.tap(_icon);
-      await tester.pumpAndSettle();
-      await _type(tester, 'udon');
+      Future<void> openSearch() async {
+        await tester.tap(find.descendant(
+            of: find.byType(NavigationBar), matching: find.text('History')));
+        await tester.pumpAndSettle();
+        await tester.tap(_icon);
+        await tester.pumpAndSettle();
+        expect(_typing(tester), isTrue);
+      }
 
-      reveals.request(const MealReveal(1));
-      await _frames(tester);
-      expect(find.byType(MealSearchPage), findsOneWidget,
-          reason: 'a word is being typed');
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await _frames(tester);
-      expect(find.byType(MealSearchPage), findsNothing);
-      expect(_ringed(tester, 1), isTrue);
+      Future<void> showsTheMeal(String reason) async {
+        reveals.request(const MealReveal(1));
+        await _frames(tester);
+        expect(find.byType(MealSearchPage), findsNothing, reason: reason);
+        expect(_ringed(tester, 1), isTrue, reason: reason);
+        await tester.pumpAndSettle();
+        expect(tester.testTextInput.isVisible, isFalse, reason: reason);
+      }
+
+      await openSearch();
+      await _type(tester, 'udon');
+      await showsTheMeal('a word typed is nothing to lose');
+
+      await openSearch();
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
       await tester.pumpAndSettle();
+      await showsTheMeal('the app was left with Search open');
 
       // And with a meal's day open above Search.
-      await tester.tap(find.descendant(
-          of: find.byType(NavigationBar), matching: find.text('History')));
-      await tester.pumpAndSettle();
-      await tester.tap(_icon);
-      await tester.pumpAndSettle();
+      await openSearch();
       await tester.tap(_row(2));
       await tester.pumpAndSettle();
-      reveals.request(const MealReveal(1));
-      await tester.pumpAndSettle();
+      expect(find.byType(DayDetailScreen), findsOneWidget);
+      await showsTheMeal('from a day opened in Search');
       expect(find.byType(DayDetailScreen), findsNothing);
-      expect(find.byType(MealSearchPage), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
@@ -688,6 +889,10 @@ void main() {
       final count = said('3 meals').getSemanticsData().flagsCollection;
       expect(count.isLiveRegion, isTrue);
       expect(count.isHeader, isTrue);
+      final node = said('3 meals').id;
+      await _type(tester, 'ramen,');
+      expect(said('3 meals').id, node,
+          reason: 'a count that stays is not said again');
       final row =
           said('Lunch set\nNov 18 · 12:42 PM\nShoyu ramen, small\n~910 kcal');
       expect(row.getSemanticsData().flagsCollection.isButton, isTrue);

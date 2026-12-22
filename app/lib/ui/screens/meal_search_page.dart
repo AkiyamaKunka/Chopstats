@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/meal_search.dart';
 import '../app_formats.dart';
-import '../format.dart' show formatKcal;
+import '../format.dart' show displayTotalCalories;
 import '../l10n.dart';
 import '../large_text.dart';
 import '../refresh_signal.dart';
@@ -110,7 +110,9 @@ class _MealSearchPageState extends State<MealSearchPage> {
       _typed = words;
       _query = MealQuery(words);
       _find();
-      // Another list: from its newest meal.
+      // Another list, from its newest meal. Its rows are new ones too
+      // ([SliverGroupedSection.rowsKey]): from far down, the old list would
+      // build each row on the way to its top.
       final scroll = PrimaryScrollController.of(context);
       if (scroll.hasClients) scroll.jumpTo(0);
     }
@@ -123,6 +125,14 @@ class _MealSearchPageState extends State<MealSearchPage> {
   }
 
   void _open(MealName meal) {
+    // Letters still being spelled were not looked for ([_words]). They would
+    // become words as the field lets go of the focus, and Back would come to
+    // another list than the one this meal was picked from.
+    if (_field.text != _typed) {
+      _field.value = TextEditingValue(
+          text: _typed,
+          selection: TextSelection.collapsed(offset: _typed.length));
+    }
     // Or the field would have the keyboard up again on the way back.
     _focus.unfocus();
     widget.openDay(meal.date, revealMealId: meal.id);
@@ -213,10 +223,18 @@ class _MealSearchPageState extends State<MealSearchPage> {
         header: l.reportMeals(_found.length),
         headerIsLive: true,
         separatorInset: AppSpace.separatorInset,
+        rowsKey: ValueKey(_typed),
         itemCount: _found.length,
         itemBuilder: (context, i) => _row(context, _found[i]),
       ),
     ];
+  }
+
+  /// The calories as the meal's card says them; '?' for a text longer than the
+  /// largest total that counts ('-999,999,999'), which no row has room for.
+  static String _kcal(MealName meal) {
+    final shown = displayTotalCalories({'total_calories': meal.kcal});
+    return shown.length > 12 ? '?' : shown;
   }
 
   Widget _row(BuildContext context, MealName meal) {
@@ -224,20 +242,18 @@ class _MealSearchPageState extends State<MealSearchPage> {
     final theme = Theme.of(context);
     final colors = context.colors;
     final stacked = isLargeText(context);
+    final plain = theme.textTheme.bodyLarge?.copyWith(color: colors.label);
     final quiet =
         theme.textTheme.bodySmall?.copyWith(color: colors.secondaryLabel);
     final when = [
       AppFormats.shortDate(context, meal.date, now: widget.now()),
       context.clock(meal.time),
     ].where((part) => part.isNotEmpty).join(' · ');
-    final why = _query.why(meal);
-    final value = kcalValue(
-        context, meal.kcal == null ? '?' : formatKcal(meal.kcal!),
-        stacked: stacked);
+    final value = kcalValue(context, _kcal(meal), stacked: stacked);
     // A name can be as long as an import made it.
-    Text name(String text, TextStyle? style) => Text(text,
+    Text name(String text, TextStyle? style, {int lines = 2}) => Text(text,
         style: style,
-        maxLines: stacked ? null : 2,
+        maxLines: stacked ? null : lines,
         overflow: stacked ? null : TextOverflow.ellipsis);
     Widget under(Widget line) =>
         Padding(padding: const EdgeInsets.only(top: 2), child: line);
@@ -246,17 +262,27 @@ class _MealSearchPageState extends State<MealSearchPage> {
       onTap: () => _open(meal),
       showChevron: true,
       trailing: stacked ? null : value,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          name(meal.title.isEmpty ? l.nlUnnamedMeal : meal.title,
-              theme.textTheme.bodyLarge?.copyWith(color: colors.label)),
-          under(Text(when, style: quiet)),
-          if (why.isNotEmpty) under(name(why.join(' · '), quiet)),
-          if (stacked) under(value),
-        ],
-      ),
+      // The width says where a long name is cut. A word after the cut is said
+      // by the food that has it, as is one the name does not have; where no
+      // food has it, more of the name is shown.
+      child: LayoutBuilder(builder: (context, box) {
+        final shown = stacked || _query.isEmpty
+            ? meal.title
+            : textShown(context, meal.title, plain,
+                width: box.maxWidth, maxLines: 2);
+        final why = _query.why(meal, shown: shown);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            name(meal.title.isEmpty ? l.nlUnnamedMeal : meal.title, plain,
+                lines: _query.isIn([shown, ...why]) ? 2 : 8),
+            under(Text(when, style: quiet)),
+            if (why.isNotEmpty) under(name(why.join(' · '), quiet)),
+            if (stacked) under(value),
+          ],
+        );
+      }),
     );
   }
 }
