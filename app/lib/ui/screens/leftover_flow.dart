@@ -313,8 +313,11 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // Android: the estimate keeps the app running until it answers,
       // should the user leave meanwhile (owner decision 9).
       final bytes = photo.bytes;
+      // A busy service is asked again after a wait, but not for a screen the
+      // user has left: Today shows no sign of an estimate that goes on.
       Future<LeftoverOutcome> estimate() =>
-          askLeftover(services.analyzer, bytes, compact);
+          askLeftover(services.analyzer, bytes, compact,
+              stillWanted: () => mounted && !_popped);
       final keepAlive = services.analysisKeepAlive;
       final outcome = keepAlive == null
           ? await estimate()

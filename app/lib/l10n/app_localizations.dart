@@ -2156,7 +2156,7 @@ abstract class AppLocalizations {
   /// No description provided for @diagFixTopUp.
   ///
   /// In en, this message translates to:
-  /// **'Add credit or turn on billing at the provider. On a free tier, wait for the daily limit to reset.'**
+  /// **'Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.'**
   String get diagFixTopUp;
 
   /// No description provided for @diagRateLimited.
@@ -3044,13 +3044,13 @@ abstract class AppLocalizations {
   /// No description provided for @errBilling.
   ///
   /// In en, this message translates to:
-  /// **'The provider account is out of balance or credits — top it up in the provider\'s console. After topping up you can analyze this photo again.'**
+  /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console, then you can analyze this photo again.'**
   String get errBilling;
 
   /// No description provided for @errBillingText.
   ///
   /// In en, this message translates to:
-  /// **'The provider account is out of balance or credits — top it up in the provider\'s console.'**
+  /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.'**
   String get errBillingText;
 
   /// No description provided for @errBadResponse.
@@ -3978,7 +3978,7 @@ abstract class AppLocalizations {
   /// No description provided for @reasonBilling.
   ///
   /// In en, this message translates to:
-  /// **'the provider account is out of balance — top it up first'**
+  /// **'the provider account needs credit or a higher spending limit'**
   String get reasonBilling;
 
   /// No description provided for @reasonNetwork.
@@ -4041,10 +4041,10 @@ abstract class AppLocalizations {
   /// **'The provider declined to analyze this photo — you can log it manually.'**
   String get errContentBlocked;
 
-  /// The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing.
+  /// The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, denied it access, or the Gemini API is not enabled for it. Never says the key was rejected: re-copying or replacing it changes nothing.
   ///
   /// In en, this message translates to:
-  /// **'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.'**
+  /// **'The key is fine, but Google does not let this project use the API. Verify it or turn on billing in AI Studio, or enable the API in Google Cloud; a new key in the same project does not help.'**
   String get errProjectBlocked;
 
   /// No description provided for @reasonRegionBlocked.
@@ -4116,7 +4116,7 @@ abstract class AppLocalizations {
   /// No description provided for @autoScanPausedBilling.
   ///
   /// In en, this message translates to:
-  /// **'Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
+  /// **'Watch Camera Roll is paused: the {provider} account is out of credit or at a spending limit. Photos are kept — once you add credit or raise the limit, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
   String autoScanPausedBilling(String provider, String time);
 
   /// The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated, a Qwen model that is not open to the key. Test This Provider names the reason.
