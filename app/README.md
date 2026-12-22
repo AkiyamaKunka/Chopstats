@@ -24,8 +24,8 @@ shape that once crash-looped production.
   删除第三顿" — corrections, deletes (always confirmation-gated), new text
   meals, weight and activity logging, compound instructions.
 - **Today / History**: running totals with the typical-day median line,
-  30-day history, all-time stats; daily summary notification at your
-  chosen time.
+  history of 7, 30 or 90 days or all of them, all-time stats; daily
+  summary notification at your chosen time.
 - **Export**: full JSON export via the share sheet.
 
 ## Build & run

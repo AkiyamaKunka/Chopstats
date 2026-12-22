@@ -60,6 +60,17 @@ def _isolate_cli_run_folders(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_cli_keep_warm_thread(monkeypatch):
+    """telegram_bot.main() starts a thread that reads the installed CLI's
+    program file, about 250 MB, again and again until the process ends.
+    config loads the developer's .env, so with the analyzer on there each
+    test of main() would leave one more behind, and tests that count
+    threads would fail after it. test_cli_keep_warm.py, whose program is a
+    small file, takes the knob back."""
+    monkeypatch.setenv("CLAUDE_CLI_KEEP_WARM_SECONDS", "0")
+
+
+@pytest.fixture(autouse=True)
 def _clear_android_timezone_cache():
     """database.get_android_timezone carries a 30s in-process TTL cache.
 

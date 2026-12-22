@@ -40,6 +40,9 @@ Configuration (env / .env):
                                     leftover analysis is kept in memory for
                                     the same request sent again (default:
                                     600, 0 = off; see answer_memo_seconds)
+  CLAUDE_CLI_KEEP_WARM_SECONDS      how often the CLI's program file is read
+                                    to keep it in memory (default: 30,
+                                    0 = off; see start_cli_keep_warm)
   CLAUDE_CODE_OAUTH_TOKEN           subscription token (read by the CLI itself)
   GLM_PLAN_KEY                      Zhipu GLM Coding Plan key → 'glm' backend
   DOUBAO_PLAN_KEY                   Volcengine Agent Plan key → 'doubao' backend
@@ -228,13 +231,15 @@ _LOOKUP_STATE: Dict[str, object] = {
     "fg_waiting": 0}
 
 
-# Values of the two app-request knobs that were not a number and that the
-# journal has been told about (_warn_knob_junk), one set for each knob:
-# CLAUDE_API_BUSY_WAIT_SECONDS and CLAUDE_API_ANSWER_MEMO_SECONDS. Both
-# are read for every app request, and nothing sets them while the server
-# runs: one line for the value, not one for each request.
+# Values of three knobs that were not a number and that the journal has
+# been told about (_warn_knob_junk), one set for each knob:
+# CLAUDE_API_BUSY_WAIT_SECONDS, CLAUDE_API_ANSWER_MEMO_SECONDS and
+# CLAUDE_CLI_KEEP_WARM_SECONDS. The first two are read for every app
+# request, and nothing sets them while the server runs: one line for the
+# value, not one for each request.
 _BUSY_WAIT_JUNK_SEEN: set = set()
 _ANSWER_MEMO_JUNK_SEEN: set = set()
+_KEEP_WARM_JUNK_SEEN: set = set()
 _KNOB_JUNK_LOCK = threading.Lock()
 
 
@@ -885,6 +890,158 @@ def _cli_env(backend: str = "claude") -> Dict[str, str]:
     return env
 
 
+# ─── Keeping the CLI's program file in memory ─────────────────────────
+# The CLI is one program file of about 250 MB, and a run reads most of it
+# while it starts. From memory that takes under a second. From the disk of
+# a small VM it takes 6 to 12: in a month of the production VM's journal a
+# run within a minute of the one before needed 0.7 s to start, and one
+# after ten quiet minutes or more needed 6 to 10 s (medians), which is
+# about as long as the model itself needs for a meal. Meals are mostly
+# photographed one at a time, hours apart, so most of them paid it. An
+# iPhone's background scan gives up on its request after 22 s, so those
+# seconds could also cost the answer.
+#
+# What empties the memory on that VM, a Google E2 machine, is its host.
+# It takes up to 320 MB for a moment (the memory balloon; every ten
+# minutes in the hour the VM was watched), and the kernel drops what it
+# holds of files to make room (docs/SERVER_DEPLOY.md, "The first photo
+# after a quiet while").
+#
+# So a thread reads the file from start to end again and again and throws
+# the bytes away. About half of a file in use that often outlasts such a
+# moment (measured on an emulated VM), and the next read brings the rest
+# back. The pause between two reads is therefore about the longest time a
+# photo can find the file gone: with a moment like that every ten minutes,
+# 4 % of the time at 30 s, and 20 % at 240 s. While the file is in memory
+# a read takes about 0.05 s on that VM. The memory is the kernel's file
+# cache, which it takes back whenever a program needs it. The thread
+# starts no process, makes no request and needs no sign-in.
+CLI_KEEP_WARM_SECONDS_DEFAULT = 30
+CLI_KEEP_WARM_SECONDS_MIN = 10
+CLI_KEEP_WARM_SECONDS_MAX = 3600
+CLI_WARM_CHUNK_BYTES = 1024 * 1024
+# After a read the thread rests at least this many times as long as the
+# read took. A read from memory is over at once, and this changes nothing.
+# One from the disk takes about 6 s on that VM, and where the memory has
+# no room for the file every read is one: twice a minute, they would take
+# a sixth of the disk's time for nothing. This makes it a fortieth. The
+# limit is for a read that seems to take hours because the machine was
+# stopped in the middle of it.
+_CLI_WARM_REST_TIMES = 40
+_CLI_WARM_REST_SECONDS_MAX = 600
+# A read this slow came from the disk, or a good part of it did.
+_CLI_WARM_FROM_DISK_SECONDS = 2.0
+# At most one journal line about reads from the disk in this time.
+_CLI_WARM_TELL_SECONDS = 3600
+
+
+def cli_keep_warm_seconds() -> int:
+    """CLAUDE_CLI_KEEP_WARM_SECONDS: the pause between two reads of the
+    CLI's program file (default 30, clamp 10..3600). 0 = never read. Junk
+    reads as the default, and the journal says so once (_warn_knob_junk).
+    An empty value is a knob left unset."""
+    raw = os.environ.get("CLAUDE_CLI_KEEP_WARM_SECONDS",
+                         str(CLI_KEEP_WARM_SECONDS_DEFAULT))
+    try:
+        value = int(raw)
+    except ValueError:
+        if raw.strip():
+            _warn_knob_junk(
+                "CLAUDE_CLI_KEEP_WARM_SECONDS", raw, _KEEP_WARM_JUNK_SEEN,
+                "The CLI's program file is still read every "
+                f"{CLI_KEEP_WARM_SECONDS_DEFAULT} s, the default.")
+        return CLI_KEEP_WARM_SECONDS_DEFAULT
+    if value <= 0:
+        return 0
+    return min(max(value, CLI_KEEP_WARM_SECONDS_MIN),
+               CLI_KEEP_WARM_SECONDS_MAX)
+
+
+def read_cli_program() -> Optional[int]:
+    """Read the CLI's program file from start to end and throw the bytes
+    away. Its size, or None when no CLI is installed. Raises OSError when
+    the file cannot be read.
+
+    The path is looked up each time, so a CLI that was updated meanwhile
+    (the installer points a link at the new version) is the one read."""
+    path = _cli_path()
+    if path is None:
+        return None
+    total = 0
+    chunk = bytearray(CLI_WARM_CHUNK_BYTES)
+    with open(path, "rb", buffering=0) as program:
+        while True:
+            count = program.readinto(chunk)
+            if not count:
+                return total
+            total += count
+
+
+def _cli_keep_warm_loop(seconds: int, stop) -> None:
+    """Read the program file now and every [seconds] until [stop] is set,
+    less often while reads are slow (_CLI_WARM_REST_TIMES).
+
+    Not while a run holds _CLI_LOCK: the program is in use then, and
+    memory is at its tightest. The lock is only looked at, never taken, so
+    a request that arrives during a read starts its run at once."""
+    from_disk = 0  # reads from the disk since the last journal line
+    told_at = None
+    failure_told = False
+    while True:
+        pause = seconds
+        if not _CLI_LOCK.locked():
+            begin = time.monotonic()
+            try:
+                size = read_cli_program()
+            except Exception as e:
+                if not failure_told:
+                    failure_told = True
+                    log.warning("Could not keep the Claude CLI's program "
+                                f"in memory: {type(e).__name__}.")
+            else:
+                now = time.monotonic()
+                took = now - begin
+                pause = max(seconds, min(_CLI_WARM_REST_TIMES * took,
+                                         _CLI_WARM_REST_SECONDS_MAX))
+                if size is not None and took >= _CLI_WARM_FROM_DISK_SECONDS:
+                    from_disk += 1
+                    if told_at is None or \
+                            now - told_at >= _CLI_WARM_TELL_SECONDS:
+                        times = "" if from_disk == 1 else \
+                            f", {from_disk} times since the last such line"
+                        log.info("The Claude CLI's program "
+                                 f"({round(size / 1e6)} MB) was read back "
+                                 f"from the disk in {took:.1f} s{times}.")
+                        told_at = now
+                        from_disk = 0
+        if stop.wait(pause):
+            return
+
+
+def start_cli_keep_warm() -> Optional[threading.Event]:
+    """Start the thread that keeps the CLI's program file in memory, and
+    return the event that stops it; None when there is nothing to keep
+    (the analyzer is off, no CLI is installed, or the knob is 0) or when
+    the thread cannot start: the server works without it, only slower.
+
+    A daemon thread: a stopping server does not wait for a read."""
+    # The knob last: a server that has no CLI to keep is not told that its
+    # program file is still read.
+    if not is_configured():
+        return None
+    seconds = cli_keep_warm_seconds()
+    if not seconds:
+        return None
+    stop = threading.Event()
+    try:
+        threading.Thread(target=_cli_keep_warm_loop, args=(seconds, stop),
+                         name="cli-keep-warm", daemon=True).start()
+    except RuntimeError as e:  # no room for one more thread
+        log.warning(f"Could not start the cli-keep-warm thread: {e}")
+        return None
+    return stop
+
+
 def _stream_stdin(image_bytes: bytes, prompt: Optional[str] = None) -> str:
     """One stream-json user message: the analysis prompt plus the image as a
     base64 content block. Callers pass already-normalized JPEG bytes (the
@@ -1135,10 +1292,89 @@ def _could_not_start(error: OSError) -> AnalyzerUnavailable:
         f"the server could not start the Claude CLI ({why})")
 
 
+# Larger than any number of milliseconds or tokens a run can have.
+_RUN_NUMBER_LIMIT = 10 ** 15
+
+
+def _whole(value) -> Optional[int]:
+    """[value] as a whole number, or None for anything that is no number
+    of a run: text, a list, NaN, or one past _RUN_NUMBER_LIMIT (JSON may
+    hold a number of thousands of digits)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(round(value)) if abs(value) < _RUN_NUMBER_LIMIT else None
+
+
+def _run_numbers(envelope: Dict, wall: float, effort: Optional[str] = None,
+                 image_bytes: Optional[int] = None) -> str:
+    """Where one run's time and tokens went, for its journal line.
+
+    start is the time outside the CLI's own count: the process start, and
+    on a small VM the reading of the program file from the disk (see
+    start_cli_keep_warm). cli and api are the CLI's own times, and turns=1
+    is one model turn. ttft is the time to the first token; out, think,
+    cached and wrote are tokens. A number this CLI did not send, or sent
+    as something else, is "None" in cli, api and turns and "-" in the
+    others. Numbers and the model's name only, never the prompt or the
+    answer.
+
+    The line is a report, and a report must not cost an answer: whatever
+    goes wrong here, the line names the kind of error and the caller goes
+    on."""
+    try:
+        return " ".join(_run_number_parts(envelope, wall, effort,
+                                          image_bytes))
+    except Exception as e:
+        return f"no numbers: {type(e).__name__}"
+
+
+def _run_number_parts(envelope: Dict, wall: float, effort: Optional[str],
+                      image_bytes: Optional[int]) -> List[str]:
+    """The name=value pairs of _run_numbers."""
+    def ms(value) -> str:
+        number = _whole(value)
+        return "-" if number is None else f"{number}ms"
+
+    def count(value) -> str:
+        number = _whole(value)
+        return "-" if number is None else str(number)
+
+    def mapping(value) -> Dict:
+        return value if isinstance(value, dict) else {}
+
+    cli_ms = _whole(envelope.get("duration_ms"))
+    start_ms = None if cli_ms is None else max(0, wall * 1000 - cli_ms)
+    usage = mapping(envelope.get("usage"))
+    models = mapping(envelope.get("modelUsage"))
+    model = max(models, default="", key=lambda name: _whole(
+        mapping(models[name]).get("outputTokens")) or 0)
+    if not re.fullmatch(r"[A-Za-z0-9._:/\[\]-]{1,80}", str(model)):
+        model = "-"
+    thinking = mapping(usage.get("output_tokens_details"))
+    parts = [
+        f"start={ms(start_ms)}",
+        f"cli={cli_ms}ms",
+        f"api={_whole(envelope.get('duration_api_ms'))}ms",
+        f"turns={_whole(envelope.get('num_turns'))}",
+        f"ttft={ms(envelope.get('ttft_ms'))}",
+        f"out={count(usage.get('output_tokens'))}",
+        f"think={count(thinking.get('thinking_tokens'))}",
+        f"cached={count(usage.get('cache_read_input_tokens'))}",
+        f"wrote={count(usage.get('cache_creation_input_tokens'))}",
+        f"model={model}",
+        f"effort={effort or '-'}",
+    ]
+    if image_bytes is not None:
+        parts.append(f"image={round(image_bytes / 1000)}KB")
+    return parts
+
+
 def _finish_analysis(
     envelope: Dict, result_text: str, start: float,
     backend: str = "claude",
     require_is_food: bool = True,
+    effort: Optional[str] = None,
+    image_bytes: Optional[int] = None,
 ) -> Optional[Dict]:
     """is_food-contract validation + success instrumentation, shared by all
     dispatch paths. None here means the MODEL answered junk — callers must
@@ -1172,16 +1408,13 @@ def _finish_analysis(
             log.warning("Claude analysis is_food was not boolean-like.")
             return None
         analysis["is_food"] = coerced
-    # Envelope timings split CLI overhead from API time, and num_turns
-    # proves which dispatch actually answered (1 = single-turn stream) —
-    # the evidence trail for tuning without touching the model choice.
+    # The evidence trail for tuning without touching the model choice;
+    # scripts/journal_latency_report.py reads this line.
     wall = time.time() - start
     label = _BACKEND_LABELS.get(backend, backend)
     log.info(
         f"✅ Photo analyzed by {label} in {wall:.1f}s "
-        f"(cli={envelope.get('duration_ms')}ms "
-        f"api={envelope.get('duration_api_ms')}ms "
-        f"turns={envelope.get('num_turns')})."
+        f"({_run_numbers(envelope, wall, effort, image_bytes)})."
     )
     return analysis
 
@@ -1260,8 +1493,10 @@ def _attempt_stream(
             if no_answer_raises:
                 _raise_unanswered(proc, backend, envelope)
             return None, True
-        return _finish_analysis(envelope, text, start, backend,
-                                require_is_food=require_is_food), False
+        return _finish_analysis(
+            envelope, text, start, backend, require_is_food=require_is_food,
+            effort=_plan_choice(backend, model, effort)[1],
+            image_bytes=len(image_bytes)), False
     except subprocess.TimeoutExpired:
         log.warning(f"Claude CLI timed out after {_timeout_seconds()}s.")
         # Raised from inside the handler, so the catch-all below does not
@@ -1484,7 +1719,8 @@ def _attempt_glm_vision(
         # The tool ran: whatever cool-down a blind run started is over.
         clear_glm_blind_cooldown()
         return _finish_analysis(envelope, text, start, "glm",
-                                require_is_food=require_is_food)
+                                require_is_food=require_is_food,
+                                image_bytes=len(image_bytes))
     except subprocess.TimeoutExpired:
         log.warning(f"GLM CLI timed out after {_timeout_seconds()}s.")
         raise AnalyzerTimeout(_timeout_seconds())
@@ -1571,7 +1807,10 @@ def _attempt_file(
         if text is None:
             log.warning("Claude CLI returned an unusable result envelope.")
             return None
-        return _finish_analysis(envelope, text, start)
+        return _finish_analysis(
+            envelope, text, start,
+            effort=_plan_choice("claude", model, effort)[1],
+            image_bytes=len(image_bytes))
     except subprocess.TimeoutExpired:
         log.warning(f"Claude CLI timed out after {_timeout_seconds()}s.")
         raise AnalyzerTimeout(_timeout_seconds())
@@ -1912,10 +2151,10 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         if not isinstance(parsed, (dict, list)):
             log.warning("Claude text reply was not a JSON object/array.")
             return None
+        wall = time.time() - start
         log.info(
-            "Claude text intent ok in %.1fs (turns=%s)",
-            time.time() - start,
-            envelope.get("num_turns"),
+            f"Claude text intent ok in {wall:.1f}s "
+            f"({_run_numbers(envelope, wall, _plan_choice(backend, model, effort)[1])})."
         )
         return {"result": parsed}
     except (PlanRefused, AnalyzerUnavailable):

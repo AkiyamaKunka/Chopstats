@@ -62,4 +62,19 @@ abstract final class AppFormats {
           .format(d);
     }
   }
+
+  /// The month an ISO date is in, with its year: 'March 2026' ('Mar 2026'
+  /// when [short]) / '2026年3月'. As [shortDate]: a value that is not a real
+  /// date is shown as stored, and English stands in for a locale without
+  /// date symbols.
+  static String month(BuildContext context, String iso, {bool short = false}) {
+    if (!isRealIsoDate(iso)) return iso;
+    final d = DateTime.parse(iso);
+    final format = short ? DateFormat.yMMM : DateFormat.yMMMM;
+    try {
+      return format(_localeName(context)).format(d);
+    } catch (_) {
+      return format('en').format(d);
+    }
+  }
 }
