@@ -11,7 +11,10 @@ which Play refuses (1320×2868 and 1206×2622 are about 2.17:1). Redo them
 the same way on each release candidate whose screens changed, and look at
 every PNG before committing it. They show 1.9.0's screens; the first Play
 upload is the newest Android release at that time (`docs/RELEASING.md`
-§ 6.3). `02_meal_editor.png` was retaken in both languages on 2026-12-06
+§ 6.3). 1.10.0 changed Today's small title, Edit meal, the Log sheet,
+History and Body, so before a Play upload take the set again on its Play
+release build; the script has not been run on 1.10.0 yet.
+`02_meal_editor.png` was retaken in both languages on 2026-12-06
 on 1.9.0's Play release build, whose Edit meal shows each food on one line
 and percentages only under the color bar. The others were captured on
 2026-11-20 on 1.7.0, and they still show 1.9.0's screens: on 2026-12-06
