@@ -518,6 +518,7 @@
   "errBadModelOpenRouter": "OpenRouter 找不到这个模型 —— 请用 openrouter.ai/models 上的完整模型 ID（厂商/模型），并选择支持图片的模型。",
   "errBilling": "账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限，然后可以重新分析这张照片。",
   "errBillingText": "账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。",
+  "errQuotaPausedText": "Gemini 今天的额度已用完，暂停到{time}。想现在继续，可以在设置里更换 Key 或服务。",
   "errBadResponse": "AI 返回的内容应用无法使用。",
   "errAnswerCutOff": "AI 的回答太长，被截断了。请一次少记几样食物。",
   "errDeclinedText": "服务拒绝回答，请换个说法。",

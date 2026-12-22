@@ -1806,6 +1806,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errBillingText => '账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。';
 
   @override
+  String errQuotaPausedText(String time) {
+    return 'Gemini 今天的额度已用完，暂停到$time。想现在继续，可以在设置里更换 Key 或服务。';
+  }
+
+  @override
   String get errBadResponse => 'AI 返回的内容应用无法使用。';
 
   @override

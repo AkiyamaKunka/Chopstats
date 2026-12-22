@@ -3095,6 +3095,12 @@ abstract class AppLocalizations {
   /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.'**
   String get errBillingText;
 
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. {time} names the day and the clock, such as Tomorrow 2:05 AM.
+  ///
+  /// In en, this message translates to:
+  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.'**
+  String errQuotaPausedText(String time);
+
   /// No description provided for @errBadResponse.
   ///
   /// In en, this message translates to:

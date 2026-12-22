@@ -10,6 +10,7 @@ library;
 import 'dart:convert';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -19,6 +20,7 @@ import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart' show dayTimeLabel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -429,6 +431,48 @@ void main() {
           'GenerateRequestsPerDayPerProjectPerModel-FreeTier"}}',
           429));
       expect(s.isQuotaPaused, isTrue);
+    });
+
+    // It set the pause itself, and still answered "Error contacting AI.
+    // Please try again."; only the next request named the pause.
+    test("the request that meets Gemini's daily limit names the pause, in "
+        'every text path', () async {
+      for (final (l, said) in [
+        (AppLocalizationsEn(), "❌ Gemini's daily limit was reached"),
+        (AppLocalizationsZh(), '❌ Gemini 今天的额度已用完'),
+      ]) {
+        for (final ask in <Future<String?> Function(DefaultNlExecutor)>[
+          (x) async => (await x.handleText('lunch was 600')).single.text,
+          (x) async => (await x.describeMeal('a bowl of rice')).error,
+          (x) async => (await x.correctMeal(
+                  const MealCorrectionInput(
+                      description: 'Coffee',
+                      items: [],
+                      totals: MealCorrectionTotals(
+                          calories: 420, protein: 8, carbs: 50, fat: 20)),
+                  'half of it'))
+              .error,
+        ]) {
+          final s = await _settings(AiProvider.gemini);
+          var sent = 0;
+          final analyzer = GeminiAnalyzer(s, client: MockClient((_) async {
+            sent++;
+            return http.Response(
+                '{"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", '
+                '"message": "Quota exceeded for quota metric '
+                'generate_content_free_tier_requests limit '
+                'GenerateRequestsPerDayPerProjectPerModel-FreeTier"}}',
+                429);
+          }));
+          final line =
+              await ask(DefaultNlExecutor(FakeDao(), analyzer, s, l10n: l));
+          expect(sent, 1);
+          expect(line, startsWith(said));
+          // Until when, in the words of the pause's other lines.
+          expect(line, contains(dayTimeLabel(l, s.quotaPauseUntil!)));
+          expect(line, isNot(contains(RegExp('try again|请重试'))));
+        }
+      }
     });
 
     test('an answer in prose or a bare value says so; a failed request '
