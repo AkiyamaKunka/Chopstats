@@ -2784,6 +2784,30 @@ List<String> appliedChainNames(dynamic analysis) {
   ];
 }
 
+/// The published size each food's numbers are for, by the food's place in
+/// the meal ([safeFoodItems]), while they stand on it as they were applied
+/// ([assistStampValid]): the texts that may state its amount, the serving
+/// ("10 pieces") before the label. The food's name may state another amount,
+/// the one the photo model saw: applying changes no name. Left out where a
+/// size counts more than once: the name may then state the amount of one.
+Map<int, List<String>> appliedSizes(dynamic analysis) {
+  final block = _block(analysis);
+  if (block == null ||
+      block['status'] != AssistStatus.applied ||
+      !assistStampValid(analysis)) {
+    return const {};
+  }
+  final foods = (analysis as Map)['food_items'] as List;
+  return {
+    for (final match in (block['matches'] as List).cast<Map>())
+      if (coerceQty(match['qty']) == 1)
+        foods.take(match['item_index'] as int).whereType<Map>().length: [
+          for (final key in const ['serving', 'option_label'])
+            if (match[key] case final String text) text,
+        ],
+  };
+}
+
 /// [analysis] with an intact applied block undone: covered items back to
 /// their before stamps (without `published`), totals back to the stamped
 /// before totals, and no assist block. Assumes [assistStampValid].

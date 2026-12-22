@@ -4502,7 +4502,9 @@ class _ItemFields {
   /// The Portion field was left: it shows the amount in use, also in place
   /// of a blank or a 0. A text that is no amount stays, and Save names it.
   void restPortion() {
-    if (parseNumberField(portion.text, label: '', max: maxPortion).ok) {
+    if (parseNumberField(portion.text,
+            label: '', max: maxPortion, calories: portionInGrams(name.text))
+        .ok) {
       showPortion();
     }
   }
