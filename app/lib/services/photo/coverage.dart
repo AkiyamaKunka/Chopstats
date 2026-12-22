@@ -6,7 +6,8 @@
 /// That means the audit reads bytes (unavoidable — identity IS the bytes),
 /// once: a photo whose md5 is remembered from an earlier read, a scan's or
 /// an audit's, and whose verdict the ledger holds, is not read again
-/// ([CoverageAuditor.photoHashes]). It never calls a model: it only
+/// ([CoverageAuditor.photoHashes]), but for the few that a photo shared
+/// since may be a copy of (same_photo.dart). It never calls a model: it only
 /// CLASSIFIES. Acting on the result (logging missing photos, retrying
 /// failed ones) goes through the normal pipeline, one photo at a time.
 library;
@@ -170,8 +171,10 @@ class CoverageAuditor {
   /// being read, while that row holds a verdict; with no row, or one an
   /// analysis still holds, it is read like a photo that is not known. So a
   /// photo that cannot be read now, its original in iCloud and the phone
-  /// offline, still counts by the verdict it has. Null (tests): every
-  /// photo is read.
+  /// offline, still counts by the verdict it has. One that failed or was
+  /// no food is read all the same when a meal of a shared photo is dated
+  /// around it: the two can be one photo. Null (tests): every photo is
+  /// read.
   final PhotoHashMemory? photoHashes;
 
   /// The 'Meta glasses photos' switch (AppSettings.watchGlasses), read
@@ -284,8 +287,10 @@ class CoverageAuditor {
     // to a meal dated just outside it.
     final leftoverHashes = await _leftoverPhotoHashes(
         DateTime(cutoff.year, cutoff.month, cutoff.day - 1), _clock());
-    // Each capture day's meals, read once per audit (_mealOfAsset).
+    // Each capture day's meals, read once per audit (_mealOfAsset), and
+    // whether one of them may be a library photo's in another file.
     final mealsAround = <String, Future<List<Meal>>>{};
+    final sharedAround = <String, Future<bool>>{};
 
     for (final asset in assets) {
       onProgress?.call(done++, assets.length);
@@ -358,6 +363,25 @@ class CoverageAuditor {
           missing.add(item);
         }
         continue;
+      }
+      // No meal came of this file, yet a copy of the photo that was shared
+      // since can be one. Listed as failed or not food, its Retry or
+      // Analyze again logged the meal a second time.
+      if (row.status == IngestionStatus.failed ||
+          (row.status == IngestionStatus.skipped &&
+              !leftoverHashes.contains(key))) {
+        final capturedAt = _capturedAt(item);
+        if (capturedAt != null &&
+            await sharedAround.putIfAbsent(isoDate(capturedAt),
+                () => anyMealOfASharedPhoto(_dao, capturedAt))) {
+          bytes ??= await _originalOrNull(asset);
+          final mealId = bytes == null
+              ? null
+              : await _mealOfSamePhoto(asset.id, name, bytes, capturedAt);
+          if (mealId != null) {
+            row = (status: IngestionStatus.saved, mealId: mealId);
+          }
+        }
       }
       switch (row.status) {
         case IngestionStatus.saved:

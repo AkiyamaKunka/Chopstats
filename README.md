@@ -209,7 +209,7 @@ Everything here is in the App Store version.
 - **The photo's own date.** A meal lands on the day its photo was taken, if that day is within the last 45 days. A photo from Saturday that you log on Monday lands on Saturday.
 - **Thumbnails that stay.** Each meal logged from a photo keeps a small thumbnail in the app, even after you delete the photo from your photo library.
 - **Photo Coverage.** A screen that lists recent photos, shows which were logged, and can retry the rest.
-- **Near-identical photos.** When Watch Camera Roll leaves out a near-copy of a meal's photo, **Edit meal** shows "+1 similar photo, not counted". If it was a second serving, **Log as a separate meal** logs it too. Photos you pick or share are never held back.
+- **Near-identical photos.** When Watch Camera Roll leaves out a near-copy of a meal's photo, **Edit meal** shows "+1 similar photo, not counted". If it was a second serving, **Log as a separate meal** logs it too. Photos you pick or share are never held back as near-copies.
 
 **Your day and your trend**
 

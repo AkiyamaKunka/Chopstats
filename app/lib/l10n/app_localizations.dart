@@ -3348,7 +3348,7 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{+1 similar photo, not counted} other{+{count} similar photos, not counted}}'**
   String editorSimilarPhotos(int count);
 
-  /// Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own.
+  /// Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own. Also in the add flow's outcomeAlreadyTracked dialog, for a picked photo that the log counts as the meal of another file (a copy of it that was shared, or the photo before an edit).
   ///
   /// In en, this message translates to:
   /// **'Log as a separate meal'**
