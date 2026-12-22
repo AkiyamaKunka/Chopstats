@@ -235,6 +235,7 @@ void main() {
     }
 
     const today = [
+      'usualNow:latte', // usually had around this time; a tap logs it now
       'addFromPhotos',
       'addUsual',
       'addLeftover',
@@ -486,6 +487,28 @@ void main() {
       }
     });
 
+    for (final (locale, empty) in const [
+      (
+        _en,
+        'Foods you log on at least 2 of the last 90 days show up here. Keep '
+            'logging as usual.',
+      ),
+      (_zh, '最近 90 天里至少有 2 天记过的食物会出现在这里。照常记录就好。'),
+    ]) {
+      testWidgets('${locale.languageCode}: no "Since yesterday", and the empty '
+          'page does not promise it', (tester) async {
+        final dao = FakeDao()
+          ..seed(_meal(1, _sunday, 'Lamb stew', 640, time: '07:10 PM'));
+        await _openDay(tester, await _services(dao),
+            date: '2026-12-19', locale: locale);
+        await _tapPlus(tester);
+        await tester.tap(_key('addUsual'));
+        await tester.pumpAndSettle();
+        expect(find.text('Lamb stew'), findsNothing);
+        expect(find.text(empty), findsOneWidget);
+      });
+    }
+
     for (final (locale, now, other) in const [
       (
         _en,
@@ -531,6 +554,21 @@ void main() {
       await _tapUsual(tester, 'Oatmeal');
       expect(find.text('Logged Oatmeal · 320 kcal'), findsOneWidget);
       expect(_on(dao, _today).single.time, '03:04 PM');
+    });
+
+    testWidgets("today's page has the sheet's foods of this hour: one tapped "
+        'there is on the page, ringed', (tester) async {
+      final dao = _usualDao();
+      await _openDay(tester, await _services(dao), date: _today);
+      await _tapPlus(tester);
+      await tester.tap(find.text('Latte'));
+      await _frames(tester);
+      expect(_key('addUsual'), findsNothing, reason: 'the sheet closes');
+      final logged = _on(dao, _today).single;
+      expect(logged.time, '03:04 PM');
+      expect(_row(logged.id), findsOneWidget);
+      expect(_ringed(tester), {logged.id});
+      await tester.pumpAndSettle();
     });
 
     testWidgets("left open past midnight on today's page: the tap logs on the "

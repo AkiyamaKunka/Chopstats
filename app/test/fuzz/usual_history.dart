@@ -536,7 +536,14 @@ final class OGroup {
   late final bool hidden;
   late final String title;
 
+  /// Last eaten yesterday or today.
+  late final bool fresh;
+
   bool get listable => dates.length >= 2 && template != null;
+
+  /// What the Hidden foods sheet counts when it is hidden: a usual food, or
+  /// one of "Since yesterday".
+  bool get offered => (dates.length >= 2 || fresh) && template != null;
 }
 
 /// Later in the log: by date, clock, then id.
@@ -579,6 +586,7 @@ Map<String, OGroup> oGroups(
       if (min(d, 1440 - d) <= 120) g.around.add(m.date);
     }
     g.newest = g.meals.reduce((a, b) => oNewer(a, b) >= 0 ? a : b);
+    g.fresh = g.newest.date.compareTo(dayIso(now, -1)) >= 0;
     final usable = [
       for (final m in g.meals)
         if (m.analysis['leftover'] is! Map && oItems(m.analysis).length <= 40)
@@ -597,6 +605,19 @@ Map<String, OGroup> oGroups(
   }
   return groups;
 }
+
+/// "Since yesterday": the groups last eaten yesterday or today that
+/// [shown], the keys of the two other lists, does not have, the newest
+/// first.
+List<OGroup> oRecent(Map<String, OGroup> groups, Set<String> shown) => [
+  for (final g in groups.values)
+    if (g.fresh && g.template != null && !g.hidden && !shown.contains(g.key)) g,
+]..sort((a, b) {
+  final day = b.newest.date.compareTo(a.newest.date);
+  if (day != 0) return day;
+  final clock = oClock(b.newest.time).compareTo(oClock(a.newest.time));
+  return clock != 0 ? clock : a.title.compareTo(b.title);
+});
 
 // ─── The generator ─────────────────────────────────────────────────────
 
