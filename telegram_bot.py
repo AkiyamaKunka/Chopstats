@@ -6910,6 +6910,9 @@ def main():
                      daemon=True).start()
     log.info("🚀 Flask REST API started on port 5000"
              + (" (loopback only)" if ipaddress.ip_address(bind_host).is_loopback else ""))
+    # A photo after a quiet hour must not wait for the CLI's program to be
+    # read back from the disk.
+    claude_analyzer.start_cli_keep_warm()
 
     # API-ONLY mode: the phone app's /api/* endpoints and the Telegram
     # chat bot share ONE process, so `systemctl stop` would take the app's

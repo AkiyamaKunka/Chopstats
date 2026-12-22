@@ -85,10 +85,12 @@ a2dea15a. A server commit in an open pull request is not waiting yet.
 | Commit | What changes |
 |---|---|
 | #203 | An uploaded image is checked against a decoded-size budget from its header before any decode: a small PNG that claims 9000 × 9000 pixels no longer makes the server decode hundreds of MB (about 1.4 GB at PIL's own limit). The app API answers `413` `{"error": "image_too_large"}`, a Telegram image gets a short reply. A photo inside the budget is made small before its EXIF turn. One new optional knob, `IMAGE_DECODE_BUDGET_MB` (default 200, clamp 16..2048); nothing to set. |
+| #210 | The server reads the Claude CLI's program file every 30 s, so that a photo after a quiet while does not wait 6 to 10 s for the disk: [The first photo after a quiet while](#the-first-photo-after-a-quiet-while-the-cli-is-kept-in-memory). The journal's line of each photo and text run also says where the time and the tokens went. One new optional knob, `CLAUDE_CLI_KEEP_WARM_SECONDS` (default 30, clamp 10..3600, `0` = off); nothing to set. |
 
-It needs no new pip package, no new required env var and no database
-migration. Its one new knob, `IMAGE_DECODE_BUDGET_MB`, has a default
-(200), so the VM can leave it unset.
+These need no new pip package, no new required env var and no database
+migration. The two new knobs, `IMAGE_DECODE_BUDGET_MB` and
+`CLAUDE_CLI_KEEP_WARM_SECONDS`, have defaults, so the VM can leave them
+unset.
 
 ## Before you start
 
@@ -617,9 +619,10 @@ sudo -u ubuntu $APP/venv/bin/python -c 'import json; d=json.load(open("/home/ubu
 `refused` those that still got one, and `falling back to Gemini` the
 Telegram or `/upload` photos that found the CLI busy. `init_timeout`
 counts the lookups whose CLI was slow to start, which the app now tries
-again. `is not a whole number` (a `CLAUDE_API_BUSY_WAIT_SECONDS` that is
-not a number) and `daily-cap ledger could not be updated` (a ledger the
-service cannot write) must not appear at all.
+again. `is not a whole number` (a `CLAUDE_API_BUSY_WAIT_SECONDS`,
+`CLAUDE_API_ANSWER_MEMO_SECONDS` or `CLAUDE_CLI_KEEP_WARM_SECONDS` that
+is not a number) and `daily-cap ledger could not be updated` (a ledger
+the service cannot write) must not appear at all.
 
 `No model answered the run` counts the app requests that got
 `retry: "later"` because no model answered them (#148, #198); each line
@@ -752,6 +755,76 @@ how old the answer is and nothing else: no food, no photo, no hash.
 
 The memo needs no setting and no app update. It starts when the server
 is deployed.
+
+## The first photo after a quiet while (the CLI is kept in memory)
+
+The Claude CLI is one program file of about 250 MB, and a run reads most
+of it while it starts. From memory that takes under a second; from the
+VM's disk it takes 6 to 12 s. A month of the VM's journal, to
+2026-12-21, shows what that cost, in seconds from the request to the
+start of the CLI's own clock (medians):
+
+| Quiet before the photo | Start of the CLI |
+|---|---|
+| less than a minute | 0.7 s |
+| 10 minutes to an hour | 6 to 8 s |
+| more than an hour | 9 to 10 s |
+
+Meals are photographed hours apart, so most of them paid it, on top of
+the 8 s or so the model needs.
+
+**What empties the memory.** On Google's E2 machines, and the VM's
+e2-micro is one, the host can ask a VM to hand over memory for a while:
+the driver for it in the VM is the memory balloon, `virtio_balloon`. The
+VM was watched for an hour on 2026-12-21. Every ten minutes the balloon
+took up to about 320 MB and gave it back about a second later. To make
+room, the kernel dropped what it held of files, and after three such
+moments nothing of the CLI's program was left in memory. No program on
+the VM grew at those moments. To see it on your VM, run
+`grep balloon_inflate /proc/vmstat` twice, ten minutes apart: the number
+counts pages of 4 KB since the VM started, so 80,000 more are about
+320 MB. Without a balloon it does not grow.
+
+**What the server does.** A thread of the server reads the file from
+start to end every 30 s and throws the bytes away. On an emulated VM
+about half of a file in use that often outlasted such a moment, and the
+next read brings back the rest. So a photo can still find a part of the
+program on the disk, but only when it comes in the half minute after the
+balloon, and not for hours. The thread starts no process, makes no
+request and uses none of your plan.
+One read takes about 0.05 s on the VM while the file is in memory. That
+memory is the kernel's file cache: `free` shows it under `buff/cache`,
+and the kernel takes it back when a program needs it. After a read from
+the disk the thread rests 40 times as long as the read took, up to 10
+minutes: on a VM with no room for the file it does not keep the disk
+busy for nothing.
+
+| Knob | Default | Meaning |
+|---|---|---|
+| `CLAUDE_CLI_KEEP_WARM_SECONDS` | `30` | Seconds between two reads (10–3600): about the longest time a photo can find the program gone. `0` switches it off. Write the number alone on its line: systemd keeps a comment after it as part of the value, the value is then not a number, and the file is still read every 30 s (the journal says so once, in a warning). |
+
+How to see that it works:
+
+- Each photo's line in the journal says `start=`, the time before the
+  CLI's own clock began. `scripts/journal_latency_report.py` prints it
+  by how long the server was quiet before the photo. After a quiet hour
+  it should be close to what it is within a minute of another photo.
+- The journal says `The Claude CLI's program (… MB) was read back from
+  the disk in … s` when a read found the file gone, at most once an
+  hour, with the number of such reads since the last such line. After a
+  reboot or an update of the CLI that is normal. With the balloon it is
+  normal every hour, with up to 7 such reads. Twice as many, hour after
+  hour, and a `start=` that stays at several seconds mean that the VM
+  has no room for the file: its programs need the memory.
+
+**Without the balloon.** You can switch the balloon off; the server does
+not need you to. Google's own command is `sudo rmmod virtio_balloon`. It
+lasts until the VM starts again, and Google says to add it to the VM's
+startup script to have it at every start
+([Google's page](https://docs.cloud.google.com/compute/docs/dynamic-resource-management)).
+The one consequence that page names: Google's advice on the size of the
+machine may be less accurate. The thread stays useful without the
+balloon, since programs on the VM need memory for a while too.
 
 ## Restaurant lookup (WebSearch on your server)
 
