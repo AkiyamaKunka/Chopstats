@@ -42,6 +42,8 @@ import 'package:calorie_tracker/ui/meal_in_use.dart';
 import 'package:calorie_tracker/ui/meal_reveal.dart' show MealReveals;
 import 'package:calorie_tracker/ui/meal_thumbs.dart' show MealThumbResolver;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/picked_photo_queue.dart'
+    show PickedPhotoQueue;
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart';
 import 'package:calorie_tracker/ui/services.dart';
 
@@ -565,7 +567,7 @@ class FakePicker implements RecentPhotoPicker {
     if (match.isEmpty) return null;
     final p = match.first;
     return IntakePhoto(p.bytes, p.assetId, p.fileName,
-        capturedAt: p.capturedAt, deliberate: true);
+        capturedAt: p.capturedAt, deliberate: true, capture: p.capture);
   }
 }
 
@@ -653,6 +655,7 @@ UiServices makeServices({
   MealReveals? mealReveals,
   MealThumbResolver? thumbs,
   Stream<Uri>? setupLinks,
+  PickedPhotoQueue? pickedPhotos,
 }) {
   final s = settings ?? FakeSettings();
   return UiServices(
@@ -684,6 +687,7 @@ UiServices makeServices({
     mealReveals: mealReveals,
     thumbs: thumbs,
     setupLinks: setupLinks,
+    pickedPhotos: pickedPhotos,
   );
 }
 

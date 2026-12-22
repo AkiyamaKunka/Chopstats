@@ -1660,6 +1660,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get pickedPhotoWaiting => '等待中';
+
+  @override
   String get photoPermissionDenied => '筷拍没有获得访问照片的权限。';
 
   @override
@@ -2480,6 +2483,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String outcomePickRetryMsg(String reason) {
     return '这张照片没能分析（$reason）—— 请稍后重新选择它。';
+  }
+
+  @override
+  String pickedPhotosNotSent(String line, int count) {
+    return '$line之后选择的 $count 张也没有发送。';
   }
 
   @override

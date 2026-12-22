@@ -160,7 +160,8 @@ void main() {
           probe: () => _addPhotoScreenProbe(tester));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const Key('recentPhoto0')));
-      // LIVE Gemini vision call: analyzing overlay, then the result sheet.
+      // LIVE Gemini vision call: the photo is checked in place, then the
+      // result sheet opens by itself.
       final analysisSw = Stopwatch()..start();
       await pumpUntilFound(tester, find.byKey(const Key('mealResultDone')),
           what: 'the logged meal on the result sheet after LIVE photo '

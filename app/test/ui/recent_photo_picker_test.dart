@@ -52,9 +52,11 @@ class _Library implements PhotoLibrary {
 
   @override
   Future<bool> requestPermission() async => allowed;
+  final limits = <int>[];
   @override
   Future<List<LibraryAsset>> recentImages(int limit) async {
     listings++;
+    limits.add(limit);
     return assets;
   }
 
@@ -107,6 +109,15 @@ void main() {
     expect(listed, hasLength(30));
     expect(listed.map((a) => a.id), [for (var i = 0; i < 30; i++) 'id$i']);
     expect(listed.every((a) => a.createdAt == created), isTrue);
+    expect(assets.fold<int>(0, (n, a) => n + a.nameCalls), 0);
+  });
+
+  test('a longer listing (the grid, scrolled to its end) asks the library '
+      'for as many, and for no file names either', () async {
+    final assets = thirty();
+    final library = _Library(assets);
+    await recentPhotoPickerFor(library).recentAssets(limit: 90);
+    expect(library.limits, [90]);
     expect(assets.fold<int>(0, (n, a) => n + a.nameCalls), 0);
   });
 

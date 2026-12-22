@@ -88,10 +88,15 @@ Widget? mealCheckSlot(BuildContext context, MealResultSlotArgs args) =>
 /// meal, under its numbers: with a few foods, the end of the list is out of
 /// view when the sheet opens. [startAtSlot] opens the sheet scrolled down to
 /// [accuracySlot], for a user who asked for that and not for the meal.
+///
+/// [onLogSeparately] is for a photo that only looks like the meal's: the
+/// sheet then has "Log as a separate meal", and calls it as it closes for
+/// that.
 Future<void> showMealResultSheet(
   BuildContext context, {
   required UiServices services,
   required MealSnapshot stored,
+  VoidCallback? onLogSeparately,
   IntakePhoto? photo,
   String? title,
   String? note,
@@ -110,6 +115,7 @@ Future<void> showMealResultSheet(
         key: const Key('mealResultSheet'),
         services: services,
         stored: stored,
+        onLogSeparately: onLogSeparately,
         photo: photo,
         title: title,
         note: note,
@@ -133,6 +139,7 @@ class MealResultSheet extends StatefulWidget {
     super.key,
     required this.services,
     required this.stored,
+    this.onLogSeparately,
     this.photo,
     this.title,
     this.note,
@@ -142,6 +149,7 @@ class MealResultSheet extends StatefulWidget {
 
   final UiServices services;
   final MealSnapshot stored;
+  final VoidCallback? onLogSeparately;
   final IntakePhoto? photo;
   final String? title;
   final String? note;
@@ -390,6 +398,24 @@ class _MealResultSheetState extends State<MealResultSheet> {
               key: const Key('mealResultNote'),
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: colors.secondaryLabel),
+            ),
+          ),
+        if (widget.onLogSeparately case final logSeparately?)
+          // As Edit meal has it, beside the similar photos it counts.
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  kGroupInset, AppSpace.s4, kGroupInset, 0),
+              child: TextButton.icon(
+                key: const Key('mealResultLogSeparately'),
+                onPressed: () {
+                  logSeparately();
+                  _close();
+                },
+                icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                label: Text(l.editorSimilarLogSeparately),
+              ),
             ),
           ),
         if (foods.isNotEmpty)
