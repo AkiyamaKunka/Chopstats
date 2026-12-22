@@ -468,6 +468,59 @@ void main() {
       });
     }
 
+    // These two say it with a 400, as for a request that is not valid, and in
+    // the sentence only (http_failure.dart isModelMissingCode).
+    for (final (id, message) in [
+      (AiProvider.openrouter, 'gone is not a valid model ID'),
+      (AiProvider.deepseek, 'Model Not Exist'),
+    ]) {
+      test('${id.name}, a 400: one upload and one notice; photos kept; a '
+          'model it has saves them', () async {
+        final s = await AppSettings.load(
+            prefs: await SharedPreferences.getInstance(),
+            keyStore: _MemKeys());
+        await s.setProvider(id);
+        final router = id == AiProvider.openrouter;
+        final choose = router ? s.setOpenrouterModel : s.setDeepseekModel;
+        await (router ? s.setOpenrouterApiKey('k') : s.setDeepseekApiKey('k'));
+        await choose('gone');
+        final (analyzer, uploads) = provider(
+            router ? createOpenRouterAnalyzer(s) : createDeepseekAnalyzer(s),
+            s,
+            400,
+            'invalid_request_error',
+            message: message);
+        final notes = <PhotoOutcome>[];
+        final dao = FakeDao();
+        final pipeline = PhotoPipeline(
+            dao: dao,
+            analyzer: analyzer,
+            notify: notes.add,
+            latch: autoScanLatchFor(s));
+        for (var n = 1; n <= 3; n++) {
+          final out = await pipeline.process(_auto(n));
+          expect((out.kind, out.retryable, out.errorKind),
+              (PhotoOutcomeKind.failed, true, AnalysisErrorKind.badModel),
+              reason: 'photo $n');
+        }
+        expect(uploads, ['gone']);
+        expect(dao.ledger, isEmpty, reason: 'released, not marked failed');
+        expect(notes, hasLength(1));
+        final en = AppLocalizationsEn();
+        expect(outcomeSnackbar(en, notes.single),
+            contains(router ? en.errBadModelOpenRouter : en.errBadModel));
+        expect(s.analysisBlockedKind, 'badModel');
+
+        await choose(served);
+        for (var n = 1; n <= 3; n++) {
+          expect((await pipeline.process(_auto(n))).kind,
+              PhotoOutcomeKind.saved,
+              reason: 'photo $n');
+        }
+        expect(uploads, ['gone', served, served, served]);
+      });
+    }
+
     test('a passing key check, which asks the model, lifts it too', () async {
       final s = await onQwen('gone');
       await s.blockAutomaticAnalysis('badModel',

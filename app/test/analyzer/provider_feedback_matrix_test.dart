@@ -446,8 +446,10 @@ void main() {
             402,
             '{"error":{"message":"Insufficient Balance","type":'
             '"unknown_error","param":null,"code":"invalid_request_error"}}'),
+        // A 400, not a 404, as posted (github.com/AstrBotDevs/AstrBot
+        // issue 7286): the sentence is what marks it as the model.
         Scenario.modelNotFound: const Fx(
-            404,
+            400,
             '{"error":{"message":"Model Not Exist","type":'
             '"invalid_request_error","param":null,"code":'
             '"invalid_request_error"}}',

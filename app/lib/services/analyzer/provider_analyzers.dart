@@ -349,9 +349,9 @@ abstract class _HttpVisionAnalyzer
     // reason as billing: OpenAI answers a Hong Kong VPN exit with a 403
     // whose error code is `unsupported_country_region_territory`, and
     // "key rejected" sent the user — every ten minutes — to fix a key
-    // that works. Matched on the documented code only. Retryable (a
-    // different VPN node fixes it) but never in place.
-    if (isRegionBlocked(body)) {
+    // that works; so did Claude's. Retryable (a different VPN node fixes
+    // it) but never in place.
+    if (isRegionBlocked(body, providerLabel: providerLabel)) {
       throw _ProviderException(
           '$providerLabel is not available from your current network '
           'region (check the VPN).',
@@ -442,7 +442,7 @@ abstract class _HttpVisionAnalyzer
       // A wrong / retired model id answered as a 400, not a 404
       // ([isModelMissingCode]) — the vendor's prose never reaches the
       // message.
-      if (isModelMissingCode(body)) {
+      if (isModelMissingCode(body, providerLabel: providerLabel)) {
         throw _ProviderException(
             notFound ??
                 '$providerLabel model not found — check the model name '

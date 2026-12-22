@@ -302,6 +302,14 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
   (400, _claudeOwnLimit('workspace API usage limits'), _billingL, _billingP,
       null),
   (429, _claudeTierLimit, _billingL, _billingP, null),
+  (429, _code('billing_not_active'), _billingL, _billingP, null),
+  (403, _code('billing_not_active'), _authL, _authP, null),
+  (429, _code('SetLimitExceeded'), _billingL, _billingP, null),
+  (403, _code('SetLimitExceeded'), _authL, _authP, null),
+  (429, _err('x', 'has exhausted its free trial quota for the [x] model.'),
+      _billingL, _billingP, null),
+  // The code beside that sentence also stands for a full queue.
+  (429, _code('QuotaExceeded'), _rateL, _rateP, null),
   (429, _claudeOwnLimit('API usage limits'), _rateL, _rateP, null),
   (400, _code('enforced_spend_limit_reached'), _badRequestL(400),
       _failedP(400, 'x'), null),
@@ -522,6 +530,19 @@ void main() {
       expect(of('Allocated quota exceeded, please increase your quota limit.'),
           LookupFailureCode.rateLimited);
       expect(of('Free allocated quota exceeded.'), LookupFailureCode.billing);
+    });
+
+    test('what OpenRouter and Claude say in words of their own', () {
+      LookupFailureCode of(int status, String body, String providerLabel) =>
+          classifyHttpFailure(status, body, providerLabel: providerLabel).code;
+      const noModel = '{"error":{"message":"x/y is not a valid model ID",'
+          '"code":400}}';
+      expect(of(400, noModel, 'OpenRouter'), LookupFailureCode.modelNotFound);
+      expect(of(400, noModel, 'Anthropic'), LookupFailureCode.badRequest);
+      const noNetwork =
+          '{"error":{"type":"forbidden","message":"Request not allowed"}}';
+      expect(of(403, noNetwork, 'Anthropic'), LookupFailureCode.regionBlocked);
+      expect(of(403, noNetwork, 'OpenRouter'), LookupFailureCode.auth);
     });
 
     test('messages never echo the body (it can quote the request)', () {
