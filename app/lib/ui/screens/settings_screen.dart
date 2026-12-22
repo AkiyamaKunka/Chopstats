@@ -39,12 +39,12 @@ import '../widgets/restaurant_consent_sheet.dart'
 import '../services.dart';
 import '../l10n.dart';
 import '../widgets/grouped.dart';
+import '../widgets/message_bar.dart';
 import '../../services/settings/app_settings.dart' show maxDailyGoalKcal;
 import '../app_formats.dart';
 import '../format.dart' show formatKcal, phoneUses24HourClockIn;
 import '../large_text.dart';
 import '../meal_edit_logic.dart' show normalizeTypedNumber;
-import '../message_time.dart';
 import '../theme/app_dialog.dart';
 import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart';
@@ -474,11 +474,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         final why = widget.settings.isQuotaPaused
             ? l10n.watcherOnQuotaPaused
             : l10n.watcherOnNoKey;
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(duration: messageTime(why), content: Text(why)));
+        ScaffoldMessenger.of(context).showSnackBar(messageBar(why));
       } else if (paused != null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            duration: messageTime(paused), content: Text(paused)));
+        ScaffoldMessenger.of(context).showSnackBar(messageBar(paused));
       }
       await widget.photoIntake?.start();
       // A "selected photos" (limited) grant is a TRAP: the watcher can

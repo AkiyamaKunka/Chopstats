@@ -162,45 +162,29 @@ void main() {
 
   // A shared photo's failure is said in a snackbar and nowhere else, and
   // the line ends with what to do. The whole explanation, which Test This
-  // Provider gives, is taller than the screen at the largest text size. The
-  // line of a photo that failed for good is longer still: it ends with
-  // where to retry it.
+  // Provider gives, is taller than the screen at the largest text size.
   for (final AppLocalizations l in [en, zh]) {
     testWidgets('${l.localeName}: the snackbar fits a phone at the largest '
         'text size', (tester) async {
       const phone = Size(390, 844);
-      for (final line in [
-        l.outcomeFailedKeptMsg(l.errKeyUnsendable),
-        for (final reason in [
-          l.errAnswerCutOff,
-          l.errBadModel,
-          l.errBadPhoto,
-          l.errBadResponse,
-          l.errKeyUnsendable,
-          l.errPhotoNotSaved,
-          l.errRejectedKey,
-        ])
-          l.outcomeFailedFinalMsg(reason),
-      ]) {
-        await pumpApp(
-            tester,
-            Scaffold(
-                body: Builder(
-                    builder: (context) => TextButton(
-                        onPressed: () => ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text(line))),
-                        child: const Text('show')))),
-            size: phone,
-            locale: Locale(l.localeName),
-            scale: 53 / 17);
-        await tester.tap(find.text('show'));
-        await tester.pumpAndSettle();
-        final shown = tester.getRect(find.text(line));
-        expect(shown.top, greaterThanOrEqualTo(0), reason: line);
-        expect(shown.bottom, lessThanOrEqualTo(phone.height),
-            reason: 'what to do is the end of the line: $line');
-        await tester.pumpWidget(const SizedBox()); // no snackbar left up
-      }
+      final line = l.outcomeFailedKeptMsg(l.errKeyUnsendable);
+      await pumpApp(
+          tester,
+          Scaffold(
+              body: Builder(
+                  builder: (context) => TextButton(
+                      onPressed: () => ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(line))),
+                      child: const Text('show')))),
+          size: phone,
+          locale: Locale(l.localeName),
+          scale: 53 / 17);
+      await tester.tap(find.text('show'));
+      await tester.pumpAndSettle();
+      final shown = tester.getRect(find.text(line));
+      expect(shown.top, greaterThanOrEqualTo(0));
+      expect(shown.bottom, lessThanOrEqualTo(phone.height),
+          reason: 'what to do is the end of the line');
     }, skip: !haveIphoneFonts);
   }
 

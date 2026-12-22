@@ -27,11 +27,11 @@ import '../../../services/backup/save_file_channel.dart';
 import '../../backup_sheets.dart';
 import '../../format.dart' show isoDate;
 import '../../l10n.dart';
-import '../../message_time.dart';
 import '../../overflow_scroll_physics.dart';
 import '../../theme/app_dialog.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/grouped.dart';
+import '../../widgets/message_bar.dart';
 import '../../widgets/small_spinner.dart';
 import '../../write_failure_text.dart';
 
@@ -304,9 +304,8 @@ class _DataSectionState extends State<DataSection> {
           SnackBar(content: Text(importSummaryText(l10n, summary))));
     } on FormatException catch (e) {
       if (!mounted) return;
-      final refusal = _refusalText(l10n, e);
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(duration: messageTime(refusal), content: Text(refusal)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(_refusalText(l10n, e)));
     } catch (e) {
       // One translated sentence (L4). The log gets the error's type, never
       // its text: sqflite's carries the statement's arguments, the rows
@@ -423,9 +422,7 @@ class _DataSectionState extends State<DataSection> {
       if (picked.failed > 0) l10n.importPickUnavailable,
     ];
     if (lines.isEmpty) return;
-    final said = lines.join(' ');
-    ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(duration: messageTime(said), content: Text(said)));
+    ScaffoldMessenger.of(context).showSnackBar(messageBar(lines.join(' ')));
   }
 
   /// A chosen file's text. File.readAsString wraps a file that is not

@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/backup/file_pick_channel.dart';
+import 'package:calorie_tracker/ui/message_time.dart';
 import 'package:calorie_tracker/ui/screens/settings/data_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -160,7 +161,10 @@ void main() {
       testWidgets('a file that is no export, and an export that is damaged',
           (tester) async {
         final l = lookupAppLocalizations(Locale(lang));
+        expect(messageTime(notJson), greaterThan(shortMessageTime),
+            reason: 'premise: longer than a message stays by default');
         for (final (payload, said) in [
+          ('not an export', notJson),
           ('[]', l.importErrNotExport),
           ('{"format":"other"}', l.importErrNotExport),
           (_valid.replaceFirst('"version":1', '"version":"x"'),
@@ -176,6 +180,10 @@ void main() {
           await tester.tap(find.byKey(const Key('importConfirm')));
           await tester.pumpAndSettle();
           expect(_snack(tester), said, reason: payload);
+          expect(
+              tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+              messageTime(said),
+              reason: 'up for as long as it takes to read');
           expect(dao.imported, isEmpty);
           // The next one starts with no message up.
           ScaffoldMessenger.of(tester.element(find.byType(DataSection)))

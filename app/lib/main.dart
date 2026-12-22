@@ -12,9 +12,7 @@ import 'package:sqflite/sqflite.dart' show DatabaseException;
 import 'data/db.dart' show FoodLogNotOpened;
 import 'ui/app.dart';
 import 'ui/di.dart';
-import 'ui/l10n.dart';
-import 'ui/message_time.dart';
-import 'ui/unit_text.dart';
+import 'ui/widgets/message_bar.dart';
 import 'ui/widgets/usual_offer_card.dart' show usualSnackClosing;
 
 final GlobalKey<ScaffoldMessengerState> messengerKey =
@@ -233,7 +231,7 @@ Future<void>? _waitingFor;
 /// up, would put its own Undo behind the message.
 ///
 /// One without an action stays up for as long as it takes to read
-/// ([messageTime]): four seconds, more for a long one.
+/// ([messageBar]): four seconds, more for a long one.
 ///
 /// A snackbar with an action never times out by default (SnackBar.persist
 /// defaults to `action != null`): the lookup's Undo stayed up until tapped,
@@ -274,17 +272,13 @@ bool _flushSnackbars() {
   // needs to know when its snackbar is on screen.
   final watched = action != null && (s.offerChanges != null || s.givesWay);
   late final _Shown handed;
-  // In the app language of the screen it shows on: a number keeps its
-  // unit in Chinese ('已记录：… —— 约 485 千卡').
-  final Widget text =
-      Builder(builder: (context) => unitText(context.l10n, s.message));
-  final Widget content = watched
-      ? _OnScreen(onShown: () => _onScreen(handed), child: text)
-      : text;
+  final Widget text = MessageText(s.message);
   final controller = messenger.showSnackBar(action == null
-      ? SnackBar(content: content, duration: messageTime(s.message))
+      ? messageBar(s.message)
       : SnackBar(
-          content: content,
+          content: watched
+              ? _OnScreen(onShown: () => _onScreen(handed), child: text)
+              : text,
           action: action,
           duration: kAppActionSnackDuration,
           persist: held,
