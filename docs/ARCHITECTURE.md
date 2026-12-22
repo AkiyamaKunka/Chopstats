@@ -436,9 +436,10 @@ other photos, so a short visit reaches a photographed meal sooner. And an
 iPhone background run first takes the photos of the last 15 minutes: with
 them, that day's camera photos not checked yet, in the order they were taken,
 then the recent screenshots, so a meal photo taken earlier that day still goes
-before its leftovers photo. Photo Coverage's Log all, Analyze again and Retry
-all also take their photos in the order they were taken, though the list on
-screen starts with the newest. Two kinds of meal are therefore checked after
+before its leftovers photo. When it goes back before the look-back window
+(below), the window's photos go before the older ones too. Photo Coverage's Log
+all, Analyze again and Retry all also take their photos in the order they were
+taken, though the list on screen starts with the newest. Two kinds of meal are therefore checked after
 leftovers photographed later, which are then logged as a meal of their own
 and repaired with the Leftovers flow: a meal that exists only as a screenshot
 (an order confirmation), when both are checked in the same visit, and a meal
@@ -463,6 +464,21 @@ recent photos if it still has time, and a photo it has no time for holds the
 watermark until a later run or the app checks it. A run with no photo of its
 last 15 minutes checks its whole window in the order the photos were taken,
 as before.
+
+A scan covers the look-back window (2 days unless the user sets another). When
+photos have waited for longer than that (the key was refused, the balance was
+empty, there was no network, the app was not opened), the next scan that can
+work starts at the watermark instead, at most 30 days back. It never starts
+before the window that applied when Watch Camera Roll was switched on, so
+photos from a time when it was off are not sent. While the app may not read the
+whole photo library a scan keeps to its window, and full access given later
+counts as switching on. With more than 20 photos waiting, or with an AI service
+the user has agreed to since, the ones from before the window are not sent
+either: Today says how many there may be and opens Photo Coverage. It counts
+them anew at each catch-up, after each saved meal and when the window is made
+longer. A new agreement, or a shorter window, holds from that moment: a scan
+that is running asks for each photo before it is read and again before it is
+sent. The rules are in `app/lib/services/photo/catch_up_reach.dart`.
 
 ### Today and History
 
@@ -507,8 +523,9 @@ order.
   a time the service named holds them too, 30 minutes at most.
 - An answer about any photo, Retry on Today and switching Watch Camera Roll on
   end the wait. A change of the AI settings ends it too, and the look that was
-  planned comes a minute after the last edit. Photos added by hand, shared or
-  sent from Photo Coverage never ask for it.
+  planned comes a minute after the last edit. Connect Claude, once the server
+  has the new sign-in, counts as such a change, and the app looks at once.
+  Photos added by hand, shared or sent from Photo Coverage never ask for it.
 - Photos that the service can never answer for do not block the ones behind
   them. The last try of a round goes to the oldest photo not refused in two
   rounds yet, the tries before it to the oldest ones; once it is answered, the

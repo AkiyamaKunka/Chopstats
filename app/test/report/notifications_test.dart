@@ -886,7 +886,7 @@ void main() {
             ? (name: '自动记录的餐食', description: '从相册自动记录每一餐时发送的卡片')
             : (name: 'Logged meals', description: 'A card per meal'),
         mealGroupStrings: () => language == 'zh'
-            ? (title: '🍽️ 已自动记录多餐', body: '点按查看')
+            ? (title: '🍽️ 已自动记录餐食', body: '点按查看')
             : (
                 title: '🍽️ Meals logged automatically',
                 body: 'Tap to see them'
@@ -897,7 +897,7 @@ void main() {
           payload: 'meal:41');
       await notifier.showMealCard('🍽️ 已自动记录一餐', '约 620 千卡',
           payload: 'meal:42');
-      expect(plugin.shownTitles.last, '🍽️ 已自动记录多餐');
+      expect(plugin.shownTitles.last, '🍽️ 已自动记录餐食');
       expect(plugin.shownBodies.last, '点按查看');
       expect(plugin.shown.last!.android!.channelName, '自动记录的餐食');
 

@@ -272,7 +272,10 @@ void main() {
     expect(l.covSummary(4, 2), '4 photos checked — 2 never scanned.');
     final zh = lookupAppLocalizations(const Locale('zh'));
     expect(zh.covSummary(1, 1), '已检查 1 张 —— 1 张从未扫描。');
-    expect(zh.covAllAccounted(1), '全部 1 张照片都已记录。');
+    // Checked, not logged: a photo of something else is accounted for too.
+    expect(zh.covAllAccounted(0), '这段时间内没有需要检查的照片。');
+    expect(zh.covAllAccounted(1), '这张照片检查过了，没有遗漏。');
+    expect(zh.covAllAccounted(3), '全部 3 张照片都检查过了，没有遗漏。');
   });
 
   testWidgets('a quota-paused bulk action is REFUSED, tombstones survive',
@@ -607,7 +610,7 @@ void main() {
     await stopOnNetworkFailure(tester, const Locale('zh'));
     final zh = lookupAppLocalizations(const Locale('zh'));
     expect(find.textContaining(zh.errNetwork), findsOneWidget);
-    expect(find.textContaining('在第 1/2 张后停止'), findsOneWidget);
+    expect(find.textContaining('到第 1 张时停止了（共 2 张）'), findsOneWidget);
     expect(find.textContaining('缺少 Key'), findsNothing);
   });
 
@@ -689,8 +692,8 @@ void main() {
     testWidgets('says the same in Chinese', (tester) async {
       expect(
           await stopFromSettings(tester, watching: false, lang: 'zh'),
-          '记录在第 1/3 张后停止（网络或服务问题）。监控相册已关闭，不会自动重试 —— '
-          '稍后再运行一次。');
+          '记录到第 1 张时停止了（共 3 张）：网络或服务问题。监控相册已关闭，'
+          '不会自动重试，请稍后再试一次。');
     });
 
     // The own server's failed https handshake fails the same way on every
@@ -736,7 +739,8 @@ void main() {
               'off, so nothing is retried automatically — run this again '
               'once that is fixed.');
           expect(await stop(photos: photos, lang: 'zh'),
-              '记录在第 1/$photos 张后停止：$zh。监控相册已关闭，不会自动重试 —— 解决后再运行一次。');
+              '记录到第 1 张时停止了（共 $photos 张）：$zh。监控相册已关闭，'
+              '不会自动重试，请解决后再试一次。');
         }
         final l = lookupAppLocalizations(const Locale('en'));
         expect(await stop(watching: true),
@@ -1033,7 +1037,7 @@ void main() {
     await tester.tap(find.byKey(const Key('runCoverageCheck')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('retryAllFailed')), findsOneWidget);
-    expect(find.text('「全部重试」会再问一次 AI（同样的错误多半会重现）；点某一行可以手动录入。'),
+    expect(find.text('「全部重试」会再问一次 AI（同样的错误多半会重现）；点某一行可以手动记录。'),
         findsOneWidget);
     final tile = find.ancestor(
         of: find.text('IMG_3.jpg'), matching: find.byType(ListTile));

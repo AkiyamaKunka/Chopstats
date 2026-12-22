@@ -82,10 +82,12 @@ const Map<String, Map<String, String>> _newKeys = {
   // actions' on every row, went.
   'usualMoreActionsNamed': {'name': 'String'},
   'usualUnhideNamed': {'name': 'String'},
+  // Added with the meals since yesterday, eaten once or not.
+  'usualRecentHeader': {},
 };
 
 /// How many of [_newKeys] the spec's §6 lists (43, less usualMoreActions,
-/// gone since each row's ⋯ names its meal); the rest came from review.
+/// gone since each row's ⋯ names its meal); the rest came later.
 const int _specKeys = 42;
 
 /// The one changed key.
@@ -147,6 +149,7 @@ final Map<String, String Function(AppLocalizations l)> _render = {
   'usualLoggedLabel': (l) => l.usualLoggedLabel,
   'usualMoreActionsNamed': (l) => l.usualMoreActionsNamed('{name}'),
   'usualUnhideNamed': (l) => l.usualUnhideNamed('{name}'),
+  'usualRecentHeader': (l) => l.usualRecentHeader,
   _changed: (l) => l.clearPlacesBody,
   _changedOff: (l) => l.restaurantOffClearPlaces,
 };
@@ -199,9 +202,9 @@ void main() {
   final zh = _arb('zh');
   final checked = [..._newKeys.keys, _changed, _changedOff];
 
-  test('the spec lists 43 new keys (one since gone), review added 5, and '
+  test('the spec lists 43 new keys (one since gone), 6 came later, and '
       'each has a generated getter', () {
-    expect(_newKeys, hasLength(_specKeys + 5));
+    expect(_newKeys, hasLength(_specKeys + 6));
     expect(_render.keys.toSet(), {..._newKeys.keys, _changed, _changedOff});
   });
 
@@ -299,7 +302,7 @@ void main() {
     expect(e, isNot(contains('Used')));
     expect(RegExp(r'\bused\b', caseSensitive: false).hasMatch(e), isFalse);
     expect(e, contains('Search again'));
-    expect(zh['assistFoundSaved'], contains('「重新查找」'));
+    expect(zh['assistFoundSaved'], contains('「重新查询」'));
   });
 
   test('the keys review added say it in the terms the app already uses',
@@ -348,8 +351,9 @@ void main() {
       'Oatmeal: AI P 10g · C 54g · F 6g → your usual P 25g · C 40g · F 10g',
     );
     expect(
-      z.usualItemLineMacros('燕麦粥', '蛋 10g · 碳 54g · 脂 6g', '蛋 25g · 碳 40g · 脂 10g'),
-      '燕麦粥：AI 蛋 10g · 碳 54g · 脂 6g → 你平时的 蛋 25g · 碳 40g · 脂 10g',
+      z.usualItemLineMacros(
+          '燕麦粥', '蛋白 10g · 碳水 54g · 脂肪 6g', '蛋白 25g · 碳水 40g · 脂肪 10g'),
+      '燕麦粥：AI 蛋白 10g · 碳水 54g · 脂肪 6g → 你平时的 蛋白 25g · 碳水 40g · 脂肪 10g',
     );
     expect(e.usualUsedSnackSame, 'Used your usual numbers.');
     expect(z.usualUsedSnackSame, '已采用你平时的数值。');
@@ -360,6 +364,6 @@ void main() {
       e.usualRowStats(9, 'Tuesday, Nov 4'),
       '9 of the last 90 days · last logged Tuesday, Nov 4',
     );
-    expect(z.usualRowStats(9, '11月4日 星期二'), '最近 90 天里有 9 天 · 上次 11月4日 星期二');
+    expect(z.usualRowStats(9, '11月4日周二'), '最近 90 天里有 9 天 · 上次 11月4日周二');
   });
 }

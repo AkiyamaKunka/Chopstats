@@ -199,8 +199,8 @@ class ProviderDiagnostics {
         yield DiagResult(
             l.diagStageEndpoint,
             DiagStatus.pass,
-            l.diagEndpointAnswered(
-                isServer ? l.diagTargetServer : providerLabel(provider)),
+            joinCjkSpaces(l.diagEndpointAnswered(
+                isServer ? l.diagTargetServer : providerLabel(provider))),
             detail: probeUrl);
       } catch (e) {
         // The own server answered, but its certificate failed verification
@@ -221,9 +221,9 @@ class ProviderDiagnostics {
                 ? l.diagServerCertificate
                 : notHttps
                     ? l.diagServerNotHttps
-                    : l.diagEndpointUnreachable(isServer
+                    : joinCjkSpaces(l.diagEndpointUnreachable(isServer
                         ? l.diagTargetYourServer
-                        : providerLabel(provider)),
+                        : providerLabel(provider))),
             detail: '$probeUrl — $e',
             fix: certificate
                 ? l.diagFixServerCertificate
@@ -257,9 +257,17 @@ class ProviderDiagnostics {
         yield DiagResult(
             l.diagStageAuth, DiagStatus.pass, l.diagKeyAccepted);
       case KeyProbeResult.outOfCredit:
-        yield DiagResult(
-            l.diagStageAuth, DiagStatus.warn, l.diagOutOfCredit,
-            detail: probe.message, fix: l.diagFixTopUp);
+        // Gemini's free daily quota comes back this way too, as the line of
+        // a quota pause: there is no balance to top up, only a day to wait
+        // or another provider to choose. No detail: the line is English
+        // with a raw time, and the Quota row below has the time.
+        yield _isQuotaPause(probe.message)
+            ? DiagResult(
+                l.diagStageAuth, DiagStatus.warn, l.diagDailyQuotaUsed,
+                fix: keepsPhotos ? l.diagFixQuota : l.diagFixQuotaPlay)
+            : DiagResult(
+                l.diagStageAuth, DiagStatus.warn, l.diagOutOfCredit,
+                detail: probe.message, fix: l.diagFixTopUp);
       case KeyProbeResult.rateLimited:
         // The own server's check reached no verdict on the key (the proxy
         // in front of a stopped server answered 502, no answer in time, a
@@ -376,6 +384,12 @@ class ProviderDiagnostics {
           detail: photo.isFood
               ? l.diagPhotoThoughtFood
               : l.diagPhotoNotFood);
+    } else if (_isQuotaPause(photo.error)) {
+      // Not "in a minute", the fix of the other temporary failures.
+      yield DiagResult(
+          l.diagStagePhoto, DiagStatus.fail, l.diagPhotoTempFail,
+          detail: l.diagQuotaPaused,
+          fix: keepsPhotos ? l.diagFixQuota : l.diagFixQuotaPlay);
     } else {
       yield DiagResult(
           l.diagStagePhoto,
@@ -404,6 +418,10 @@ class ProviderDiagnostics {
     }
   }
 }
+
+/// Whether [error] is an analyzer's line for a used-up daily quota.
+bool _isQuotaPause(String? error) =>
+    classifyAnalysisError(error) == AnalysisErrorKind.quotaPaused;
 
 /// Local 'yyyy-MM-dd HH:mm' for the quota-pause detail and the background
 /// scan history. It was DateTime.toString(), which printed seconds and

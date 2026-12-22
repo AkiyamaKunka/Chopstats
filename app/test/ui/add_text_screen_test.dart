@@ -15,19 +15,26 @@ import 'fakes.dart';
 class _Draft implements DescribeDraft {
   _Draft([this.kept]);
   String? kept;
+  String? day;
 
   /// Holds a read until it completes.
   Completer<void>? slowRead;
 
   @override
-  Future<String?> read() async {
+  Future<String?> read() async => (await words())?.text;
+
+  @override
+  Future<({String text, String? day})?> words() async {
     await slowRead?.future;
-    return kept;
+    final text = kept;
+    return text == null ? null : (text: text, day: day);
   }
 
   @override
-  Future<void> keep(String text) async =>
-      kept = text.trim().isEmpty ? null : text;
+  Future<void> keep(String text, {String? day}) async {
+    kept = text.trim().isEmpty ? null : text;
+    this.day = day;
+  }
 
   @override
   Future<void> delete() async => kept = null;
