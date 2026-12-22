@@ -312,6 +312,8 @@ void main() {
     // drift apart unnoticed.
     final fromPhotos = '「${zh.fabLog} › ${zh.addFromPhotos}」';
     expect(zh.autoScanPausedKey('9:00'), contains('「${zh.testProvider}」'));
+    expect(zh.autoScanPausedModelMissing('9:00'),
+        contains('「${zh.testProvider}」'));
     for (final text in [
       zh.autoScanPausedRegion('OpenAI', '9:00'),
       zh.autoScanPausedBilling('OpenAI', '9:00'),

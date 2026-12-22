@@ -538,6 +538,8 @@ void main() {
           'project does not help.';
       const doubao = 'Doubao does not let this account use the model yet: '
           "activate it in the provider's console.";
+      const qwen = 'Qwen does not let this account use the model yet: '
+          "activate it in the provider's console.";
       for (final l in [en, zh]) {
         PhotoOutcome failed(String line, {bool shared = false}) =>
             PhotoOutcome(PhotoOutcomeKind.failed, line,
@@ -550,11 +552,18 @@ void main() {
         expect(outcomeSnackbar(l, failed(gemini, shared: true)),
             l.outcomeFailedKeptMsg(l.errProjectBlocked));
         expect(outcomeBody(l, failed(doubao)), l.errBadModelDoubao);
+        expect(outcomeBody(l, failed(qwen)), l.errBadModelQwen);
         // Never the words for a bad key.
         expect(l.errProjectBlocked, isNot(contains(l.errRejectedKey)));
       }
-      expect(en.errProjectBlocked, startsWith('The key is fine'));
-      expect(zh.errProjectBlocked, startsWith('Key 有效'));
+      for (final text in [en.errProjectBlocked, en.errBadModelQwen]) {
+        expect(text, startsWith('The key is fine'));
+      }
+      for (final text in [zh.errProjectBlocked, zh.errBadModelQwen]) {
+        expect(text, startsWith('Key 有效'));
+      }
+      expect(en.errBadModelQwen, contains('Model Studio console'));
+      expect(zh.errBadModelQwen, contains('百炼控制台'));
     });
 
     test('a region refusal names the provider that refused, not always '

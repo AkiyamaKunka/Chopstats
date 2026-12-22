@@ -29,13 +29,16 @@ void main() {
     'Gemini declined to analyze this photo.': AnalysisErrorKind.contentBlocked,
     'OpenRouter declined to analyze this photo.':
         AnalysisErrorKind.contentBlocked,
-    // The key works, its Google project or its Volcengine account may not
-    // use the service yet.
+    // The key works, its Google project, its Volcengine account or its
+    // Alibaba Cloud workspace may not use the service or the model yet.
     'Gemini does not let this project use the API: verify it or turn on '
             'billing in Google AI Studio. A new key in the same project does '
             'not help.':
         AnalysisErrorKind.accountBlocked,
     'Doubao does not let this account use the model yet: activate it in the '
+            "provider's console.":
+        AnalysisErrorKind.accountBlocked,
+    'Qwen does not let this account use the model yet: activate it in the '
             "provider's console.":
         AnalysisErrorKind.accountBlocked,
     'Gemini rate limit hit — please try again shortly.':

@@ -238,6 +238,7 @@
   "profileFooter": "AI 分析每张照片时都会参考的偏好和背景 — 例如「素食」、「广式家常菜，少油」、「减脂期，高蛋白」。输入即保存。",
   "profileHint": "还没有内容 — AI 将按无特殊偏好处理。",
   "addSheetTitle": "记录一餐",
+  "addSheetDayTitle": "记录一餐 · {date}",
   "addFromPhotos": "从最近照片选择",
   "addDescribe": "文字描述一餐",
   "addDescribeNote": "任何语言",
@@ -505,6 +506,7 @@
   "errNetwork": "连不上服务（网络或服务问题）。照片已保留，稍后会自动重试。",
   "errBadModel": "服务不接受这个模型 —— 请在设置里检查模型名。",
   "errBadModelDoubao": "豆包找不到这个模型 —— 方舟需要模型列表里带版本号的完整 ID，并要先在火山引擎控制台的「开通管理」里开通。",
+  "errBadModelQwen": "Key 有效，但阿里云不允许它使用这个模型。请到百炼控制台确认服务已开通，并且这个 Key 有权使用该模型；也可以在设置里换一个模型。",
   "errBadModelOpenRouter": "OpenRouter 找不到这个模型 —— 请用 openrouter.ai/models 上的完整模型 ID（厂商/模型），并选择支持图片的模型。",
   "errBilling": "账户余额或额度已用完 —— 请到服务商控制台充值。充值后可以重新分析这张照片。",
   "errBillingText": "账户余额或额度已用完 —— 请到服务商控制台充值。",
@@ -756,6 +758,14 @@
       }
     }
   },
+  "autoScanPausedModelMissing": "监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型、或「测试当前服务」通过后立即恢复（{time} 自动再试）。",
+  "@autoScanPausedModelMissing": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "autoScanPausedKeyUnsendable": "监控相册已暂停：保存的 Key 含有无法发送的字符，所以没有用它发送任何内容。照片都会保留 —— 重新复制 Key 并粘贴到 AI 服务里即可立即恢复（{time} 自动再试）。",
   "autoScanPausedRegion": "监控相册已暂停：{provider} 在当前网络地区不可用。照片都会保留 —— 换好 VPN 节点后「测试当前服务」或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
   "@autoScanPausedRegion": {
@@ -988,6 +998,7 @@
   "usualRowStats": "最近 90 天里有 {days} 天 · 上次 {day}",
   "usualLoggedToday": "今天 {time} 已记录",
   "usualScreenHint": "点一下，就按这些数值现在记一餐。不用拍照，也不用 AI。",
+  "usualScreenHintDay": "点一下，就按这些数值记到{day}，时间沿用上次的。不用拍照，也不用 AI。",
   "usualLoggedSnack": "已记录「{name}」· {kcal} 千卡",
   "usualLogFailed": "没能记录，请再试一次。",
   "usualListFailed": "没能载入你常吃的食物。",
