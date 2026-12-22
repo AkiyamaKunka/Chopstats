@@ -353,6 +353,7 @@ void main() {
       final dao = await _open(tester);
       for (final (typed, said) in [
         ('5..5', 'Item 1 portion must be a number.'),
+        ('1.200', 'Item 1 portion must be a number.'),
         ('-2', 'Item 1 portion cannot be negative.'),
         ('99999', 'Item 1 portion looks too large (max 10000).'),
       ]) {

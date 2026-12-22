@@ -23,7 +23,12 @@ import '../core/name_portion.dart';
 import '../core/restaurant_assist_logic.dart' show assistSingular;
 import '../core/usual_foods_logic.dart' show UsualPortionKind, usualPortion;
 import 'meal_edit_logic.dart'
-    show ItemNumbers, MealItemDraft, maxPortion, parseNumberField;
+    show
+        ItemNumbers,
+        MealItemDraft,
+        maxPortion,
+        parseNumberField,
+        portionInGrams;
 import 'meal_link_logic.dart';
 
 /// An item's row as the form holds it: its texts, what the empty-field rule
@@ -124,7 +129,9 @@ class PortionEdit {
   /// a text that is none: blank, 0, or one the form does not take.
   ({List<FormRow> rows, GroupTexts? totals}) typed(String text) {
     final was = _start.texts.name;
-    final to = parseNumberField(text, label: '', max: maxPortion).value;
+    final to = parseNumberField(text,
+            label: '', max: maxPortion, calories: portionInGrams(was))
+        .value;
     final name = to == null ? was : rewriteNamePortion(was, to);
     var rows = _rows;
     // The name says whether it is another amount: "20.0" over "(~20 g)" and

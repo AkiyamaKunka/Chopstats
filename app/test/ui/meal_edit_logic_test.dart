@@ -418,8 +418,15 @@ void main() {
         expect(errors(fine), hasLength(2), reason: '"$fine"');
       }
 
-      bool opens(String portion) =>
-          (MealItemDraft(name: 'Rice')..portion = portion).hasMacroError;
+      // 1.200 g may be 1,200 g; 1.200 of what is counted is not.
+      expect(errors('1.200', name: 'Rice (~180 g)')[1],
+          'Item 2 portion must be a number.');
+      expect(errors('1.200', name: 'Rice (2 cups)'), hasLength(2));
+
+      bool opens(String portion, {String name = 'Rice'}) =>
+          (MealItemDraft(name: name)..portion = portion).hasMacroError;
+      expect(opens('1.200', name: 'Rice (~180 g)'), isTrue);
+      expect(opens('1.200'), isFalse);
       expect(opens('5..5'), isTrue);
       expect(opens('99999'), isTrue);
       expect(opens(''), isFalse);

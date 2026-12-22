@@ -106,7 +106,7 @@ class FieldParse {
 /// [calories]: the field holds calories, where "1.200" is no number, as
 /// "1,200" is none in any field: a point groups thousands in much of the
 /// world, and 1.2 kcal would scale the whole meal down to nothing. Grams
-/// keep their thousandths.
+/// keep their thousandths, but for those a food weighs ([portionInGrams]).
 FieldParse parseNumberField(String raw,
     {required String label,
     required num max,
@@ -129,6 +129,15 @@ FieldParse parseNumberField(String raw,
 
 /// 1.200 and 12.000, where a point may group thousands; not 0.125.
 final RegExp _pointedThousands = RegExp(r'^[1-9]\d{0,2}\.\d{3}$');
+
+/// Whether the food [name] is counted in grams or millilitres. Its Portion
+/// field then reads a number as a field of calories does: 1.200 g is no more
+/// likely than 1.200 kcal. Kilos, litres, cups and pieces are.
+bool portionInGrams(String name) =>
+    _gramsOrMl.hasMatch(readNamePortion(name).unit);
+
+final RegExp _gramsOrMl =
+    RegExp(r'^(?:g|gr|grams?|克|ml|毫升)$', caseSensitive: false);
 
 /// The zero of each run of ten decimal digits a phone's numbering system
 /// may type (Arabic-Indic, Extended Arabic-Indic, the Indic scripts, Thai,
@@ -426,7 +435,9 @@ class MealItemDraft {
   /// names is on screen.
   bool get hasMacroError =>
       !isBlank &&
-      (!parseNumberField(portion, label: '', max: maxPortion).ok ||
+      (!parseNumberField(portion,
+                  label: '', max: maxPortion, calories: portionInGrams(name))
+              .ok ||
           [protein, carbs, fat].any((raw) =>
               !parseNumberField(raw, label: '', max: maxMacroGrams).ok));
 
@@ -1064,7 +1075,12 @@ class MealDraft {
       final n = i + 1;
       for (final f in [
         (it.calories, msg.editorItemFieldCalories(n), maxMealCalories, true),
-        (it.portion, msg.editorItemFieldPortion(n), maxPortion, false),
+        (
+          it.portion,
+          msg.editorItemFieldPortion(n),
+          maxPortion,
+          portionInGrams(it.name)
+        ),
         (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams, false),
         (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams, false),
         (it.fat, msg.editorItemFieldFat(n), maxMacroGrams, false),
