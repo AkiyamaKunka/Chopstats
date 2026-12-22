@@ -799,7 +799,9 @@ void main() {
                   matching: find.text(zh ? '份量' : 'Portion')),
               matching: find.byType(RichText)));
           expect(label.didExceedMaxLines, isFalse);
-        });
+          // The test font's letters are all as wide as they are high: at
+          // 3.1x "12.5" alone is wider than the field.
+        }, skip: scale > 1 && !haveIphoneFonts);
       }
     }
   });
