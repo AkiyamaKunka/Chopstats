@@ -1844,6 +1844,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorDescriptionLabel => '吃了什么？';
 
   @override
+  String get mealPhotoLabel => '这一餐的照片';
+
+  @override
+  String get mealPhotoSmallOnly => '无法显示原照片，只有随这一餐保存的小图。';
+
+  @override
   String get editorTotalsHeader => '总计';
 
   @override
@@ -1876,6 +1882,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorItemLabel => '食物';
+
+  @override
+  String get editorPortionLabel => '份量';
 
   @override
   String editorItemShowMacros(String item) {
@@ -1954,6 +1963,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String editorItemFieldFat(int n) {
     return '第 $n 项食物的脂肪';
+  }
+
+  @override
+  String editorItemFieldPortion(int n) {
+    return '第 $n 项食物的份量';
   }
 
   @override
@@ -3908,6 +3922,11 @@ class AppLocalizationsZh extends AppLocalizations {
       'other': '脂肪',
     });
     return '$label，「$item」的$_temp0';
+  }
+
+  @override
+  String editorPortionNamed(String item) {
+    return '份量，「$item」';
   }
 
   @override

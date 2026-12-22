@@ -75,6 +75,10 @@ export '../core/coerce.dart' show formatClock, parseClock;
 /// not to police unusual meals.
 const num maxMealCalories = 20000;
 const num maxMacroGrams = 2000;
+
+/// The largest amount the Portion field takes, in whatever the food's name
+/// counts (ui/item_portion.dart).
+const num maxPortion = 10000;
 const int maxDescriptionChars = 300;
 const int maxItemsPerMeal = 40;
 
@@ -253,6 +257,12 @@ class MealItemDraft {
   String carbs;
   String fat;
 
+  /// What was typed into the row's Portion field and is not the amount its
+  /// name states; '' otherwise. The amount itself lives in [name] and is
+  /// saved there; this is only for [MealDraft.validate] to name a text that
+  /// is no amount.
+  String portion = '';
+
   /// The stored item this row was loaded from; null for a row the user
   /// added.
   final Map<String, dynamic>? stored;
@@ -343,14 +353,16 @@ class MealItemDraft {
       carbs.trim().isEmpty &&
       fat.trim().isEmpty;
 
-  /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat
-  /// (never a blank row's: it skips those). The editor shows an item as one
-  /// line, its name and kcal; a row with one of the three hidden numbers
-  /// in error opens, so the field the error names is on screen.
+  /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat,
+  /// or what is left in its Portion field (never a blank row's: it skips
+  /// those). The editor shows an item as one line, its name and kcal; a row
+  /// with one of the hidden fields in error opens, so the field the error
+  /// names is on screen.
   bool get hasMacroError =>
       !isBlank &&
-      [protein, carbs, fat].any((raw) =>
-          !parseNumberField(raw, label: '', max: maxMacroGrams).ok);
+      (!parseNumberField(portion, label: '', max: maxPortion).ok ||
+          [protein, carbs, fat].any((raw) =>
+              !parseNumberField(raw, label: '', max: maxMacroGrams).ok));
 
   Map<String, dynamic> toMap() => {
         'name': name.trim(),
@@ -968,6 +980,7 @@ class MealDraft {
       final n = i + 1;
       for (final f in [
         (it.calories, msg.editorItemFieldCalories(n), maxMealCalories),
+        (it.portion, msg.editorItemFieldPortion(n), maxPortion),
         (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams),
         (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams),
         (it.fat, msg.editorItemFieldFat(n), maxMacroGrams),

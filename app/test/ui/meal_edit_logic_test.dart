@@ -323,6 +323,38 @@ void main() {
         false, // a space is blank: the row is blank
       ]);
     });
+
+    // The amount itself lives in the row's name. What the Portion field
+    // still holds when it is no amount is named, like any other field, and
+    // the closed row opens to show it.
+    test('a text left in the Portion field is named after the kcal of its row',
+        () {
+      List<String> errors(String portion, {String name = 'Rice'}) => (good()
+            ..items = [
+              MealItemDraft(),
+              MealItemDraft(name: name, calories: 'abc', fat: '-1')
+                ..portion = portion,
+            ])
+          .validate();
+      expect(errors('5..5'), [
+        'Item 2 calories must be a number.',
+        'Item 2 portion must be a number.',
+        'Item 2 fat cannot be negative.',
+      ]);
+      expect(errors('-2')[1], 'Item 2 portion cannot be negative.');
+      expect(errors('10001')[1],
+          'Item 2 portion looks too large (max 10000).');
+      for (final fine in ['', ' ', '0', '200', '12,5', '10000']) {
+        expect(errors(fine), hasLength(2), reason: '"$fine"');
+      }
+
+      bool opens(String portion) =>
+          (MealItemDraft(name: 'Rice')..portion = portion).hasMacroError;
+      expect(opens('5..5'), isTrue);
+      expect(opens('99999'), isTrue);
+      expect(opens(''), isFalse);
+      expect(opens('200'), isFalse);
+    });
   });
 
   group('toAnalysis', () {
