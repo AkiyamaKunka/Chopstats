@@ -275,6 +275,58 @@ void main() {
     });
   }
 
+  // The chosen meal's row says the meal's own description, of any length,
+  // beside its calories and Change. With no limit it grew to 17 lines on an
+  // SE at iOS's largest standard text size: the grid below got no height, no
+  // photo was built and the flow could not be finished.
+  group('a long meal name leaves the photos their room', () {
+    const names = {
+      'en': 'Takeout order (Meituan): braised chicken rice with potatoes and '
+          'green peppers, a fried egg, soy milk without sugar, a cold '
+          'cucumber salad and half a bowl of seaweed soup',
+      'zh': '外卖（美团）：黄焖鸡米饭配土豆和青椒，加一个煎蛋，一杯无糖豆浆，一份凉拌黄瓜，'
+          '还有半碗紫菜蛋花汤，另外和同事分着吃了一份炸鸡块，配了一小碟番茄酱',
+    };
+    for (final lang in names.keys) {
+      for (final (size, scale) in const [
+        (Size(375, 667), 1.0),
+        (Size(375, 667), 23 / 17), // an SE, iOS's largest standard size
+        (Size(360, 800), 1.5), // the largest before the step scrolls
+        (Size(320, 568), 1.5),
+      ]) {
+        testWidgets('$lang, ${size.width.toInt()} x ${size.height.toInt()} at '
+            '${scale.toStringAsFixed(2)}x', (tester) async {
+          dao.put(_meal(1, '12:30', 900, desc: names[lang]!));
+          await pumpApp(
+              tester,
+              LeftoverScreen(
+                  services: makeServices(
+                      dao: dao, analyzer: analyzer, picker: picker)),
+              size: size,
+              locale: Locale(lang),
+              scale: scale);
+          final meal = find.byKey(const Key('leftoverMeal-1'));
+          await tester.scrollUntilVisible(meal, 120,
+              scrollable: find.byType(Scrollable).first);
+          await tester.pump(); // the row is where the scroll put it
+          await tester.tap(meal);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final photo = find.byKey(const Key('leftoverPhoto-lp1'));
+          expect(tester.getRect(photo).bottom, lessThanOrEqualTo(size.height),
+              reason: 'the first photo shows whole, without scrolling');
+          await tester.tap(photo);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(analyzer.lastLeftoverCompact, isNotNull,
+              reason: 'the picked photo went on to the leftover check');
+          // The test font is wider than a phone's: on 320 pt the words
+          // above the photos alone take more lines than the screen has.
+        }, skip: !haveIphoneFonts && size.width < 360);
+      }
+    }
+  });
+
   for (final width in const [320.0, 390.0]) {
     for (final lang in const ['en', 'zh']) {
       testWidgets(
@@ -1165,11 +1217,11 @@ void main() {
           meal: cutMeal(reply(1.0, 0.0)),
           second: reply(0.5, 0.0),
           locale: const Locale('zh'));
-      expect(find.text('确认更新剩菜？'), findsOneWidget);
+      expect(find.text('确认更新剩菜扣除？'), findsOneWidget);
       expect(find.text('确认扣除剩菜？'), findsNothing);
       await tester.tap(find.byKey(const Key('leftoverConfirm')));
       await tester.pumpAndSettle();
-      expect(find.text('已更新剩菜。'), findsOneWidget);
+      expect(find.text('剩菜扣除已更新。'), findsOneWidget);
       expect(find.text('已扣除剩菜。'), findsNothing);
     });
 
