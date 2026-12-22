@@ -15,6 +15,7 @@
 // or an action about to use it (Connect Claude, a plan pick) — and never
 // when a pointer goes down outside while the field keeps its focus (a
 // scroll, a tap beside it), nor as typed.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -786,6 +787,133 @@ void main() {
         expect(settings.serverBaseUrl, 'https://10.0.0.7/api');
       });
     }
+  });
+
+  // Leaving the page saves an address typed last, but never one the field
+  // refuses: with Back right after it, that one was dropped without a word.
+  group('Back right after an address the field refuses', () {
+    final page = find.byType(SubscriptionProviderPage);
+    final field = find.byKey(const Key('serverUrlField'));
+
+    Future<FakeSettings> open(WidgetTester tester,
+        {Locale locale = const Locale('en'),
+        TargetPlatform platform = TargetPlatform.android}) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final settings = FakeSettings(keys: {'server': 'up'})
+        ..provider = 'server'
+        ..serverBaseUrl = 'https://10.0.0.5';
+      await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        theme: ThemeData(platform: platform),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: Text('home')),
+      ));
+      unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+          MaterialPageRoute<void>(
+              builder: (_) => SubscriptionProviderPage(settings: settings))));
+      await tester.pumpAndSettle();
+      return settings;
+    }
+
+    final tapBack = ('the Back button', TargetPlatform.android,
+        (WidgetTester tester) => tester.tap(find.byType(BackButton)));
+    for (final (typed, lang, (way, platform, back)) in [
+      ('http://192.168.1.20:5000', 'en', tapBack),
+      ('calories.example.com', 'zh', tapBack),
+      ('https://10.0.0.7/api', 'zh', tapBack),
+      (
+        'calories.example.com',
+        'en',
+        (
+          "Android's Back",
+          TargetPlatform.android,
+          (WidgetTester tester) async {
+            await tester.binding.handlePopRoute();
+          }
+        )
+      ),
+      (
+        'calories.example.com',
+        'en',
+        (
+          "a screen reader's Back",
+          TargetPlatform.iOS,
+          (WidgetTester tester) async =>
+              tester.semantics.tap(find.semantics.byLabel('Back'))
+        )
+      ),
+      // It is off while a page holds its pop, and the page hears of no pop.
+      (
+        'https://10.0.0.7/api',
+        'en',
+        (
+          "the iPhone's edge swipe",
+          TargetPlatform.iOS,
+          (WidgetTester tester) =>
+              tester.dragFrom(const Offset(4, 400), const Offset(380, 0))
+        )
+      ),
+    ]) {
+      testWidgets('"$typed", $way: the page stays once and says why, with '
+          'what was typed; the next one leaves without it ($lang)',
+          (tester) async {
+        final semantics = tester.ensureSemantics();
+        final l = lookupAppLocalizations(Locale(lang));
+        final settings =
+            await open(tester, locale: Locale(lang), platform: platform);
+        await tester.enterText(field, typed);
+        await tester.pump();
+        await back(tester);
+        await tester.pumpAndSettle();
+        expect(page, findsOneWidget);
+        // Under the field, and in full in the snackbar, which a screen
+        // reader reads out.
+        if (typed.startsWith('https://')) {
+          expect(find.text(l.serverAddressInvalidField), findsNWidgets(2));
+        } else {
+          expect(find.text(l.serverNeedsHttpsField), findsOneWidget);
+          expect(find.text(l.errServerNeedsHttps), findsOneWidget);
+        }
+        expect(tester.widget<TextField>(field).controller!.text, typed);
+
+        await back(tester);
+        await tester.pumpAndSettle();
+        expect(page, findsNothing);
+        expect(settings.serverBaseUrl, 'https://10.0.0.5');
+        semantics.dispose();
+      });
+    }
+
+    testWidgets('put right after that, the address is saved by the next Back',
+        (tester) async {
+      final settings = await open(tester);
+      await tester.enterText(field, 'calories.example.com');
+      await tester.pump();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'https://calories.example.com');
+      await tester.pump();
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(page, findsNothing);
+      expect(settings.serverBaseUrl, 'https://calories.example.com');
+    });
+
+    testWidgets('one the field has already said it about: Back leaves at once',
+        (tester) async {
+      final settings = await open(tester);
+      await tester.enterText(field, 'calories.example.com');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Needs https://'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(page, findsNothing);
+      expect(settings.serverBaseUrl, 'https://10.0.0.5');
+    });
   });
 }
 
