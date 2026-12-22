@@ -63,11 +63,15 @@ class HistoryScreen extends StatefulWidget {
       this.settings,
       this.noteCorrector,
       this.similarPhotos,
+      this.onAddMeal,
       this.clock});
 
   /// Handed to Day detail's editor: the meal's near-copies
   /// (similar_photos.dart); null shows none.
   final SimilarPhotos? similarPhotos;
+
+  /// Handed to Day detail: what its + opens; null is the blank editor.
+  final AddMealToDay? onAddMeal;
 
   @override
   State<HistoryScreen> createState() => HistoryScreenState();
@@ -210,6 +214,7 @@ class HistoryScreenState extends State<HistoryScreen> {
               settings: widget.settings,
               noteCorrector: widget.noteCorrector,
               similarPhotos: widget.similarPhotos,
+              onAddMeal: widget.onAddMeal,
               revealMealId: revealMealId),
     ));
     // Same reason for the signal: today's meals edited from here must
