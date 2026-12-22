@@ -28,6 +28,7 @@ import '../l10n/app_localizations.dart';
 import '../services/analyzer/api_key_chars.dart'
     show apiKeySendable, apiKeySites;
 import '../services/assist/assist_local_state.dart' show AssistDecisionEntry;
+import '../services/http_reply.dart';
 import '../services/photo/glasses_check.dart';
 import '../services/server_http_client.dart'
     show
@@ -189,7 +190,8 @@ class ProviderDiagnostics {
         // (Android review 2026-11-19).
         await HttpsOnlyServerClient.wrap(client,
                 keyFor: settings.serverKeyFor)
-            .get(Uri.parse(probeUrl))
+            .send(http.Request('GET', Uri.parse(probeUrl)))
+            .then(readReply)
             .timeout(const Duration(seconds: 10));
         yield DiagResult(
             l.diagStageEndpoint,

@@ -184,14 +184,17 @@ class TodayScreenState extends State<TodayScreen>
   DateTime _now() => (widget.now ?? DateTime.now)();
 
   /// Fire-and-forget: a cosmetic line must never delay the meal list. The
-  /// date guard drops a reply that arrives after midnight rolled the day.
+  /// date guard drops a reply that arrives after midnight rolled the day,
+  /// and one to an earlier reload than the last is dropped too: a request
+  /// cut off when the app was left can fail after the next one answered.
   /// The reply is kept with its day ([_burnOfDay]): one for the new day
   /// can land before the list it belongs to.
   void _refreshGarmin(String today) {
     final fetch = widget.garminDaily;
     if (fetch == null) return;
+    final gen = _reloadGen;
     fetch(today).then((daily) {
-      if (!mounted || isoDate(_now()) != today) return;
+      if (!mounted || gen != _reloadGen || isoDate(_now()) != today) return;
       setState(() {
         _garmin = daily;
         _garminDay = today;

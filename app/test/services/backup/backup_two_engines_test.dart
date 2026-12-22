@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../support/declared_pictures.dart';
 import '../../support/fake_cloud_transport.dart';
 
 /// One engine's SharedPreferences: its own cache over the store both
@@ -80,10 +81,7 @@ class _EnginePrefs implements SharedPreferences {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Uint8List _jpeg(int tag) => Uint8List.fromList([
-      0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x04, tag, tag, 0xFF, 0xC0, 0x00, 0x04, //
-      1, 1, 0xFF, 0xDA, 0x00, 0x04, 0, 0, 1, 2, 3, 0xFF, 0xD9,
-    ]);
+Uint8List _jpeg(int tag) => smallJpeg(tag);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

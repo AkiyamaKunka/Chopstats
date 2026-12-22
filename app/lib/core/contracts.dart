@@ -141,6 +141,31 @@ typedef MealSaveResult = ({int id, bool inserted});
 /// jsonEncode, and its writers would fail forever.
 typedef MealSnapshot = ({Meal meal, String rawAnalysis, bool corrected});
 
+/// One day's food meals added up ([MealsDao.dayIntakes]). Each meal's numbers
+/// are coerced and count from zero up, as everywhere else in the app.
+final class DayIntake {
+  const DayIntake({
+    required this.date,
+    this.kcal = 0,
+    this.proteinG = 0,
+    this.carbsG = 0,
+    this.fatG = 0,
+    this.kcalWithMacros = 0,
+  });
+
+  /// As stored: an import can leave text here that is not a date.
+  final String date;
+  final num kcal;
+  final num proteinG;
+  final num carbsG;
+  final num fatG;
+
+  /// The part of [kcal] from meals stored with any protein, carbs or fat. A
+  /// meal typed in with calories only has none, and a day full of those
+  /// would read as a day without protein.
+  final num kcalWithMacros;
+}
+
 /// Persistence seam (spec §2, §5 read shapes).
 abstract class MealsDao {
   /// [ownerStamp]: the [PhotoReservationResult.stamp] this save settles —
@@ -190,6 +215,12 @@ abstract class MealsDao {
       String? time});
   Future<void> deleteMeal(int mealId); // tombstones the ledger row (spec §2)
   Future<List<Meal>> mealsBetween(String startDate, String endDate);
+
+  /// The food meals of each day from [from] to [to] (both included, null: no
+  /// bound), added up, oldest day first. A day without any is not in the
+  /// list. For the screens that show many days at once: it never builds a
+  /// [Meal], and a long log is read in pages.
+  Future<List<DayIntake>> dayIntakes({String? from, String? to});
   Future<List<Meal>> recentMeals({int days = 7}); // food-only, oldest-first
   Future<bool> isDuplicatePhoto(String imageHash); // 5-min same-hash window
   /// Reserve the hash before analysis (see [PhotoReservation]). Set

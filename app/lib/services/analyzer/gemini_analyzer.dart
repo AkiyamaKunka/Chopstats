@@ -13,6 +13,7 @@ import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/shared_generated.dart';
+import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
 import 'model_reply.dart';
@@ -270,10 +271,10 @@ class GeminiAnalyzer implements AnalyzerService, TextIntentExplainer {
     });
     http.Response resp;
     try {
-      resp = await _client
-          .post(_endpoint(key),
-              headers: const {'Content-Type': 'application/json'}, body: body)
-          .timeout(httpDeadline);
+      final req = http.Request('POST', _endpoint(key))
+        ..headers['Content-Type'] = 'application/json'
+        ..body = body;
+      resp = await _client.send(req).then(readReply).timeout(httpDeadline);
     } on TimeoutException {
       // Spec §3.2: a deadline hit is a retryable network error.
       throw const GeminiException('DEADLINE: client-side 90s deadline hit');

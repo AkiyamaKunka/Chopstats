@@ -458,6 +458,110 @@ void main() {
     });
   }
 
+  // The photo is hashed once the answer is here: md5 of up to 25 MB, which
+  // held the UI isolate for several frames.
+  group('the photo is hashed off the UI isolate', () {
+    test('on a worker isolate, unless a test passes its own', () async {
+      final services = UiServices(
+          dao: dao,
+          analyzer: analyzer,
+          executor: FakeExecutor(),
+          settings: FakeSettings(),
+          picker: picker,
+          requestPhotoPermission: () async => true);
+      final photo = Uint8List(1 << 20);
+      var turned = false;
+      Timer.run(() => turned = true);
+      expect(await services.hashPhoto(photo), originalBytesMd5(photo));
+      expect(turned, isTrue,
+          reason: 'the event loop runs while the photo is hashed');
+    });
+
+    /// Leftovers over Today, up to the photo's hash, which waits for
+    /// [hash]; the estimate has answered.
+    Future<void> toHash(WidgetTester tester, Completer<String> hash) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('Today'))));
+      navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => LeftoverScreen(
+              services: makeServices(
+                  dao: dao,
+                  analyzer: analyzer,
+                  picker: picker,
+                  hashPhoto: (_) => hash.future))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(analyzer.lastLeftoverCompact, isNotNull);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget,
+          reason: 'still at work');
+    }
+
+    testWidgets('the confirm opens once the hash is here, and the photo is '
+        'ledgered under it', (tester) async {
+      final hash = Completer<String>();
+      await toHash(tester, hash);
+      hash.complete(_photoMd5);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.byId(1).analysis['total_calories'], 665);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+    });
+
+    // A phone low on memory: the answer is in by then, and trying again
+    // would send the photo to the AI a second time.
+    testWidgets('no worker isolate can start: the estimate is kept, and the '
+        'photo ledgered as ever', (tester) async {
+      final hash = Completer<String>();
+      await toHash(tester, hash);
+      hash.completeError(StateError('Unable to spawn isolate'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.byId(1).analysis['total_calories'], 665);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+    });
+
+    for (final sameMeal in [true, false]) {
+      testWidgets(
+          'Back meanwhile: no dialog opens over Today '
+          '(${sameMeal ? 'the same meal' : 'not the same meal'})',
+          (tester) async {
+        analyzer.nextLeftover = {
+          ...analyzer.nextLeftover!,
+          'same_meal': sameMeal,
+        };
+        final hash = Completer<String>();
+        await toHash(tester, hash);
+        await tester.tap(find.byType(BackButton));
+        await tester.pump(); // the exit transition starts
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.byType(LeftoverScreen), findsOneWidget,
+            reason: 'premise: still mounted for the transition');
+
+        hash.complete(_photoMd5);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Today'), findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(dao.updates, isEmpty);
+        expect(dao.ledger, isNot(contains(_photoMd5)));
+      });
+    }
+  });
+
   // The same exit, later: Back while the confirmed deduction is written.
   // The write's own pop(true) ran on the popped screen and took the route
   // below it, Today: an empty navigator, a black screen (h1213 r3life-1).
@@ -1876,6 +1980,7 @@ void main() {
                   return false; // the Play build: nothing to grant
                 },
                 openSystemSettings: () async {},
+                hashPhoto: hashPhotoHere,
               ))));
       await tester.pumpAndSettle();
     }

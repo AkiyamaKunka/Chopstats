@@ -104,6 +104,15 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get historyRangeAll => '全部';
+
+  @override
+  String get historyBarsWeekly => '每根柱子代表一周的日均值。';
+
+  @override
+  String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
+
+  @override
   String get retry => '重试';
 
   @override
@@ -250,7 +259,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsAiFooter => '照片由你选择的服务分析。它的 Key 只保存在这台手机上，也只发送给该服务。';
+  String get settingsAiFooter => '照片由你选择的服务分析。它的 Key 保存在这台手机上，只发送给该服务。';
 
   @override
   String get settingsRowAiProvider => 'AI 服务';
@@ -571,42 +580,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get apiKeyHide => '隐藏 Key';
 
   @override
-  String get apiKeyFooterDefault => '输入即保存。仅安全存储在本机。';
+  String get apiKeyFooterDefault => '输入即保存。安全存储在本机。';
 
   @override
   String get apiKeyFooterGemini =>
-      '从 aistudio.google.com/apikey 获取（Google AI Studio）。有免费额度，中国大陆需 VPN。免费额度每天只能处理有限的照片，而且 Google 可能用你发送的内容改进其 AI，并可能由人工查看；在 AI Studio 开通付费可解除限制并避免这些 —— 自动记录照片前值得开通。仅安全存储在本机。';
+      '从 aistudio.google.com/apikey 获取（Google AI Studio）。有免费额度，中国大陆需 VPN。免费额度每天只能处理有限的照片，而且 Google 可能用你发送的内容改进其 AI，并可能由人工查看；在 AI Studio 开通付费可解除限制并避免这些 —— 自动记录照片前值得开通。安全存储在本机。';
 
   @override
   String get apiKeyFooterOpenai =>
-      '从 platform.openai.com/api-keys 获取。按量付费。仅安全存储在本机。';
+      '从 platform.openai.com/api-keys 获取。按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterAnthropic =>
-      '从 console.anthropic.com 获取（API keys）。按量付费。仅安全存储在本机。';
+      '从 console.anthropic.com 获取（API keys）。按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterQwen =>
-      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。仅安全存储在本机。';
+      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
 
   @override
   String get apiKeyFooterDoubao =>
-      '从 console.volcengine.com/ark 获取（API Key + 开通管理里激活模型）。每个模型 50 万免费 tokens。仅安全存储在本机。';
+      '从 console.volcengine.com/ark 获取（API Key + 开通管理里激活模型）。每个模型 50 万免费 tokens。安全存储在本机。';
 
   @override
   String get apiKeyFooterGlm =>
-      '从 open.bigmodel.cn 获取（需实名认证）。默认 flash 模型免费。仅安全存储在本机。';
+      '从 open.bigmodel.cn 获取（需实名认证）。默认 flash 模型免费。安全存储在本机。';
 
   @override
   String get apiKeyFooterDeepseek =>
-      '从 platform.deepseek.com 获取（API keys）。按量付费，中国大陆可直连。仅安全存储在本机。';
+      '从 platform.deepseek.com 获取（API keys）。按量付费，中国大陆可直连。安全存储在本机。';
 
   @override
-  String get apiKeyFooterXai => '从 console.x.ai 获取（API keys）。按量付费。仅安全存储在本机。';
+  String get apiKeyFooterXai => '从 console.x.ai 获取（API keys）。按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterOpenrouter =>
-      '从 openrouter.ai/keys 获取。一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。仅安全存储在本机。';
+      '从 openrouter.ai/keys 获取。一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。安全存储在本机。';
 
   @override
   String get modelHeader => '模型';
@@ -3938,6 +3947,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get connectCodeRejected => '代码未被接受。请点「连接 Claude」重新登录，并粘贴完整的代码。';
+
+  @override
+  String get connectNotAnthropic => '你的服务器发来的登录地址不属于 Anthropic，因此没有打开。';
 
   @override
   String get connectCertificateFailed =>

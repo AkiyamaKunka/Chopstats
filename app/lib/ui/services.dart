@@ -7,7 +7,8 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show Listenable, ValueListenable;
+import 'package:flutter/foundation.dart'
+    show Listenable, ValueListenable, compute;
 
 import '../core/contracts.dart';
 import '../core/server_transport.dart' show serverKeyForOtherHost;
@@ -18,6 +19,7 @@ import '../services/garmin_client.dart';
 import '../services/photo/background_schedule.dart'
     show BackgroundSchedule;
 import '../services/photo/coverage.dart';
+import '../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../services/photo/photo_library.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../services/usual/usual_foods.dart' show UsualFoods;
@@ -339,6 +341,9 @@ Future<Uri?> Function() launchLinkOnce(Future<Uri?> Function() read) {
   };
 }
 
+Future<String> _md5OffTheUiIsolate(Uint8List original) =>
+    compute(originalBytesMd5, original);
+
 /// Everything a screen may need, built once at startup (di.dart) or from
 /// fakes in widget tests.
 class UiServices {
@@ -518,6 +523,13 @@ class UiServices {
   final PhotoScanStatus? photoScanStatus;
   final Future<void> Function()? retryPhotoScan;
 
+  /// md5 of a photo's ORIGINAL bytes (spec §6.2), its key in the photo
+  /// ledger. An original is up to 25 MB, and hashing 12 MB takes several
+  /// frames, so it is done on a worker isolate, and fails when none can
+  /// start (a phone low on memory). Widget tests, which never get that
+  /// isolate's answer, pass their own.
+  final Future<String> Function(Uint8List original) hashPhoto;
+
   /// Edit meal's "+1 similar photo, not counted" and Log as a separate
   /// meal (the near-copy rule, similar_photos.dart). Null in the Google
   /// Play build, which reads no photo library, and in most tests: none.
@@ -565,6 +577,7 @@ class UiServices {
     this.mealReveals,
     this.photoScanStatus,
     this.retryPhotoScan,
+    this.hashPhoto = _md5OffTheUiIsolate,
     this.similarPhotos,
   });
 }

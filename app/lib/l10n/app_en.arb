@@ -113,6 +113,18 @@
       }
     }
   },
+  "historyRangeAll": "All",
+  "@historyRangeAll": {
+    "description": "History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
+  },
+  "historyBarsWeekly": "Each bar is one week's daily average.",
+  "@historyBarsWeekly": {
+    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals."
+  },
+  "historyBarsMonthly": "Each bar is one month's daily average.",
+  "@historyBarsMonthly": {
+    "description": "historyBarsWeekly for a bar that stands for a month."
+  },
   "retry": "Retry",
   "bodyWeightHeader": "Weight",
   "bodyMeasurementsHeader": "Measurements",
@@ -239,7 +251,7 @@
       }
     }
   },
-  "settingsAiFooter": "Photos are analyzed by the provider you pick. Its key is stored only on this phone and sent only to that provider.",
+  "settingsAiFooter": "Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.",
   "settingsRowAiProvider": "AI Provider",
   "settingsSectionPhotos": "Photos",
   "settingsPhotosFooter": "The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.",
@@ -499,7 +511,7 @@
   },
   "providerPageTitle": "AI Provider",
   "connectionTypeHeader": "Connection type",
-  "connectionTypeFooter": "An API key stays on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.",
+  "connectionTypeFooter": "An API key is stored on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.",
   "typeApiKey": "API Key",
   "typeSubscription": "Your own server",
   "@typeSubscription": {
@@ -509,7 +521,7 @@
   "testProviderFooter": "The test names exactly what is broken: configuration, network, key, account credit, reply format, or quota.",
   "apiPageTitle": "API Key",
   "apiProviderHeader": "Provider",
-  "apiProviderFooter": "The key stays on this phone. Some providers have a free tier; others charge for each request.",
+  "apiProviderFooter": "The key is stored on this phone. Some providers have a free tier; others charge for each request.",
   "noteVpn": "",
   "noteFreeTierVpn": "free tier",
   "noteDirect": "",
@@ -528,16 +540,16 @@
       }
     }
   },
-  "apiKeyFooterDefault": "The key saves as you type. Stored securely on this device only.",
-  "apiKeyFooterGemini": "From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this device only.",
-  "apiKeyFooterOpenai": "From platform.openai.com/api-keys. Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterAnthropic": "From console.anthropic.com (API keys). Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterQwen": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this device only.",
-  "apiKeyFooterDoubao": "From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this device only.",
-  "apiKeyFooterGlm": "From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this device only.",
-  "apiKeyFooterDeepseek": "From platform.deepseek.com (API keys). Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterXai": "From console.x.ai (API keys). Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterOpenrouter": "From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this device only.",
+  "apiKeyFooterDefault": "The key saves as you type. Stored securely on this phone.",
+  "apiKeyFooterGemini": "From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.",
+  "apiKeyFooterOpenai": "From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterAnthropic": "From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterQwen": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
+  "apiKeyFooterDoubao": "From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.",
+  "apiKeyFooterGlm": "From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.",
+  "apiKeyFooterDeepseek": "From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterXai": "From console.x.ai (API keys). Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterOpenrouter": "From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.",
   "modelHeader": "Model",
   "modelCustomRow": "Custom — type a model name…",
   "modelCustomLabel": "Custom model name",
@@ -4532,6 +4544,10 @@
   "connectCodeRejected": "The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.",
   "@connectCodeRejected": {
     "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the pasted code was refused. Each sign-in takes one code, so the user starts again. 'Connect Claude' is the button's label (connectClaude)."
+  },
+  "connectNotAnthropic": "Your server sent a sign-in address that is not Anthropic's, so it was not opened.",
+  "@connectNotAnthropic": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in address the server sent is not an https address of Anthropic (claude.ai, claude.com, anthropic.com). Nothing was opened, and no code is asked for."
   },
   "connectCertificateFailed": "Your server's https certificate could not be verified. Check the server's https setup.",
   "@connectCertificateFailed": {

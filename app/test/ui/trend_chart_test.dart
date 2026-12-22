@@ -73,9 +73,12 @@ class _FailingDao extends FakeDao {
 
 /// What the trend chart painted, read back from a recording canvas.
 class _Painted {
-  _Painted(this.size, this.bars, this.labels, this.backings);
+  _Painted(this.size, this.bars, this.labels, this.backings, this.average);
   final Size size;
   final List<Rect> bars;
+
+  /// How far down the dashed average line is; null without one.
+  final double? average;
 
   /// Every paragraph (value labels above the baseline, axis labels below).
   final List<Rect> labels;
@@ -109,8 +112,15 @@ _Painted _paintedChart(WidgetTester tester) {
   final bars = <Rect>[];
   final backings = <Rect>[];
   final labels = <Rect>[];
+  double? average;
   for (final call in canvas.invocations) {
     final inv = call.invocation;
+    if (inv.memberName == #drawLine) {
+      final paint = inv.positionalArguments[2] as Paint;
+      if (paint.color.toARGB32() == AppColors.light.tertiaryLabel.toARGB32()) {
+        average = (inv.positionalArguments[0] as Offset).dy;
+      }
+    }
     if (inv.memberName == #drawRRect) {
       final rect = (inv.positionalArguments[0] as RRect).outerRect;
       final paint = inv.positionalArguments[1] as Paint;
@@ -120,7 +130,7 @@ _Painted _paintedChart(WidgetTester tester) {
     }
   }
   labels.addAll(canvas.paragraphs);
-  return _Painted(size, bars, labels, backings);
+  return _Painted(size, bars, labels, backings, average);
 }
 
 Future<void> _pumpChart(WidgetTester tester, Map<String, num> totals,
@@ -267,6 +277,35 @@ void main() {
     });
   });
 
+  group('the average line', () {
+    testWidgets('crosses the bars at their own scale', (tester) async {
+      await _pumpChart(tester, const {'2026-10-01': 1000, '2026-10-02': 3000});
+      final p = _paintedChart(tester);
+      expect(p.baseline - p.average!, moreOrLessEquals(132 * 2 / 3));
+    });
+
+    testWidgets('stays in the chart when it is above every bar: months before '
+        'the last 36 count in it and have none', (tester) async {
+      final now = DateTime(2026, 12, 21, 15);
+      final dao = FakeDao();
+      for (var back = 0; back < 60; back++) {
+        dao.meals.add(_meal(isoDate(DateTime(2026, 12 - back, 5)),
+            cal: back < 36 ? 1800 : 2700, id: back + 1));
+      }
+      await pumpApp(tester, Scaffold(body: _history(dao, now)));
+      await tester.tap(find.byKey(const Key('historyRangeAll')));
+      await tester.pumpAndSettle();
+      expect(find.text('Average: ~2,160 kcal / day'), findsOneWidget);
+
+      final p = _paintedChart(tester);
+      expect(p.bars, hasLength(36));
+      expect(p.baseline - p.average!, moreOrLessEquals(132, epsilon: 0.01),
+          reason: 'at the top of the plot, not over the text above the chart');
+      expect(p.bars.first.height,
+          moreOrLessEquals(132 * 1800 / 2160, epsilon: 0.01));
+    });
+  });
+
   group('the band under the bars holds the date axis and nothing else', () {
     testWidgets('first day at the left, Today at the right', (tester) async {
       final totals = {_daysAgo(6): 900, _daysAgo(3): 1200, _daysAgo(0): 400};
@@ -302,7 +341,7 @@ void main() {
       expect(
           find.ancestor(
               of: find.byKey(Key('historyDay${_daysAgo(0, now)}')),
-              matching: find.byType(GroupedSection)),
+              matching: find.byType(SliverGroupedSection)),
           findsOneWidget);
       expect(find.byType(ListTile), findsNothing);
       for (final ago in const [0, 1, 2]) {
@@ -382,11 +421,12 @@ void main() {
       // and far from any real run: on the real clock the window would hold
       // none of these meals.
       final now = DateTime(2025, 11, 2, 23, 30);
+      // Rows are built as they near the screen: this one has room for 31.
       await pumpApp(
           tester,
           Scaffold(
               body: _history(_dao({0: 1900, 1: 1918, 30: 5000}, now), now)),
-          size: const Size(390, 1400));
+          size: const Size(390, 2800));
       final today = find.byKey(const Key('historyDay2025-11-02'));
       final todayTitle =
           find.descendant(of: today, matching: find.text('Today'));

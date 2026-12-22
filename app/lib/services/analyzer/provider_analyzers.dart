@@ -54,6 +54,7 @@ import '../assist/clients/lookup_clients.dart';
 import '../assist/clients/lookup_contract_adapter.dart' show LookupRequest;
 import '../assist/clients/lookup_cost.dart' show LookupBudget;
 import '../assist/clients/server_lookup_client.dart';
+import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
 import 'gemini_analyzer.dart' show createAnalyzer;
@@ -224,7 +225,7 @@ abstract class _HttpVisionAnalyzer
     try {
       resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(deadline);
     } on TimeoutException {
       throw const _ProviderException('client deadline hit', transient: true);
