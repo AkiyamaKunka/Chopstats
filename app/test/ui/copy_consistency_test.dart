@@ -511,6 +511,39 @@ void main() {
       expect(support, contains('checks the photos you just took first'));
     });
 
+    // The Chinese part stands on its own, for someone the app sends there
+    // (Settings › Help & Feedback), so it names the controls as the
+    // Chinese app spells them.
+    test('has a Chinese part that names the controls as the app does', () {
+      expect(support, contains('[中文](#中文)'));
+      final at = support.indexOf('## 中文');
+      expect(at, isNonNegative);
+      for (final path in [
+        '「${zh.tabSettings} › ${zh.settingsRowAiProvider}」',
+        '「${zh.testProvider}」',
+        '「${zh.tabSettings} › ${zh.settingsRowCoverage}」',
+      ]) {
+        expect(support.substring(at), contains(path), reason: path);
+      }
+    });
+
+    // Only main has these rows: the page names none of them before the App
+    // Store version has them, and § 12 says what it gets on that day.
+    test('Help & Feedback, Version and the tap on Background scan wait in '
+        '§ 12', () {
+      for (final label in [
+        '**${en.settingsRowHelp}** (${zh.settingsRowHelp})',
+        '**${en.settingsRowVersion}** (${zh.settingsRowVersion})',
+        '**${en.settingsRowBackgroundScan}** opens *${en.diagBgRunsTitle}*',
+        '「${zh.tabSettings} › ${zh.settingsSectionPhotos} › '
+            '${zh.settingsRowBackgroundScan}」',
+      ]) {
+        expect(s12, contains(label), reason: label);
+      }
+      expect(support, isNot(contains('bottom of Settings')));
+      expect(support, isNot(contains('页底部的版本号')));
+    });
+
     // Review r171, second pass: § 12's iCloud Backup bullet said the backup
     // copies "your meals, weight, body measurements, workouts and meal
     // pictures", right under an export that also holds activities, the

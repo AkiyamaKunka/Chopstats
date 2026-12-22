@@ -7,9 +7,11 @@
 // phone could say whether iOS had been holding a request for a background
 // scan at all: the Settings row showed only when the last one ran.
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -19,6 +21,7 @@ import 'package:calorie_tracker/services/photo/background_schedule.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/diagnostics.dart';
 import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
+import 'package:calorie_tracker/ui/screens/settings/background_scan_page.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:calorie_tracker/ui/services.dart';
 import 'package:calorie_tracker/ui/widgets/grouped.dart' show RowBadge;
@@ -65,6 +68,7 @@ void main() {
       bool refreshOn = true,
       bool watcher = true,
       bool probe = true,
+      bool ran = true,
       Locale? locale,
     }) => _app(
       SettingsScreen(
@@ -73,7 +77,7 @@ void main() {
         analyzer: FakeAnalyzer(),
         dao: FakeDao(),
         requestPhotoPermission: () async => true,
-        lastBackgroundScan: () async => lastRun,
+        lastBackgroundScan: () async => ran ? lastRun : null,
         backgroundRefreshEnabled: () async => refreshOn,
         backgroundSchedule: probe ? () async => schedule : null,
         openSystemSettings: () async {},
@@ -319,6 +323,189 @@ void main() {
       expect(find.text('Not scheduled'), findsNothing);
       expect(find.textContaining(en), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    // The row answered "when", never "why was my lunch not logged": a tap
+    // did nothing unless the system switch was off, and what each scan did
+    // was only on the AI test's page, two taps away and behind the
+    // permission to use the AI.
+    group('a tap opens what the scans did', () {
+      final page = find.byKey(const Key('diagBackgroundRuns'));
+
+      setUp(() {
+        SharedPreferences.setMockInitialValues({
+          backgroundRunsPrefsKey: jsonEncode([
+            BackgroundRunRecord(
+              start: DateTime.utc(2026, 11, 27, 4, 33),
+              end: DateTime.utc(2026, 11, 27, 4, 33, 24),
+              platform: 'ios',
+              stage: BackgroundRunStage.done,
+              stopReason: BackgroundStop.budget,
+              enumerated: 3,
+              offered: 2,
+              analyzed: 1,
+              saved: 1,
+              released: 1,
+              left: const {BackgroundLeft.deadline: 1},
+            ).toJson(),
+          ]),
+        });
+      });
+
+      for (final (state, schedule) in [
+        ('with the last scan\'s time', _held()),
+        ('reading "Not scheduled"', _refused()),
+      ]) {
+        for (final lang in const ['en', 'zh']) {
+          testWidgets('$state ($lang)', (tester) async {
+            _tallView(tester);
+            final l = lookupAppLocalizations(Locale(lang));
+            await tester.pumpWidget(
+              settings(schedule: schedule, locale: Locale(lang)),
+            );
+            await tester.pumpAndSettle();
+            expect(
+              find.descendant(
+                of: row,
+                matching: find.byIcon(Icons.chevron_right_rounded),
+              ),
+              findsOneWidget,
+              reason: 'the row says that it opens',
+            );
+            await tester.tap(row);
+            await tester.pumpAndSettle();
+            expect(row, findsNothing, reason: 'a page over Settings');
+            // Under the name of the row that opened it (the title is drawn
+            // twice: large, and in the bar once collapsed).
+            expect(find.text(l.settingsRowBackgroundScan), findsWidgets);
+            expect(page, findsOneWidget);
+            expect(find.text(l.diagBgStopBudget), findsOneWidget);
+            expect(
+              find.text(l.diagBgRunLeftWhy(l.diagBgLeftDeadline(1))),
+              findsOneWidget,
+              reason: 'why the photo was left',
+            );
+            expect(tester.takeException(), isNull);
+          }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+        }
+      }
+
+      testWidgets('on Android too, where no scan ran yet', (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        _tallView(tester);
+        await tester.pumpWidget(settings(probe: false, ran: false));
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(page, findsOneWidget);
+        expect(
+          find.text('No background scan has been recorded yet.'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('diagBackgroundSchedule')), findsNothing);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      // The user reads "not scheduled", changes that in the phone's
+      // settings and comes back to the page.
+      testWidgets('back in the app, the page reads its records again, and '
+          'keeps what it showed until then', (tester) async {
+        _tallView(tester);
+        final l = AppLocalizationsEn();
+        var schedule = Future<BackgroundSchedule?>.value(_refused());
+        var runs = Future.value(const <BackgroundRunRecord>[]);
+        await tester.pumpWidget(
+          _app(
+            BackgroundScanReport(
+              loadRuns: () => runs,
+              loadSchedule: () => schedule,
+              loadLateImports: () async => null,
+              loadGlassesChecks: () async => const [],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final refused = find.text(backgroundScheduleLine(l, _refused()));
+        expect(refused, findsOneWidget);
+        expect(find.text(l.diagBgRunsNone), findsOneWidget);
+
+        final answer = Completer<BackgroundSchedule?>();
+        schedule = answer.future;
+        runs = Future.value([
+          BackgroundRunRecord(
+            start: DateTime.utc(2026, 11, 27, 4, 33),
+            end: DateTime.utc(2026, 11, 27, 4, 33, 24),
+            platform: 'ios',
+            stage: BackgroundRunStage.done,
+            stopReason: BackgroundStop.budget,
+          ),
+        ]);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(l.diagBgStopBudget), findsOneWidget);
+        expect(refused, findsOneWidget, reason: 'no new answer yet');
+
+        answer.complete(_held());
+        await tester.pumpAndSettle();
+        expect(refused, findsNothing);
+        expect(find.text(backgroundScheduleLine(l, _held())), findsOneWidget);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      // The records are on the phone: reading them sends nothing, so it
+      // asks for nothing.
+      testWidgets('without the permission to use the AI, and without asking '
+          'for it', (tester) async {
+        _tallView(tester);
+        final s = FakeSettings(apiKey: 'k', watcherEnabled: true)
+          ..aiConsent = {};
+        await tester.pumpWidget(
+          _app(
+            SettingsScreen(
+              settings: s,
+              analyzer: FakeAnalyzer(),
+              dao: FakeDao(),
+              requestPhotoPermission: () async => true,
+              lastBackgroundScan: () async => lastRun,
+              backgroundRefreshEnabled: () async => true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('aiConsentDialog')), findsNothing);
+        expect(page, findsOneWidget);
+        expect(s.aiConsentWrites, isEmpty);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      testWidgets('switched off in the system\'s settings, the row leads '
+          'there instead', (tester) async {
+        _tallView(tester);
+        var opened = 0;
+        await tester.pumpWidget(
+          _app(
+            SettingsScreen(
+              settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
+              analyzer: FakeAnalyzer(),
+              dao: FakeDao(),
+              requestPhotoPermission: () async => true,
+              lastBackgroundScan: () async => lastRun,
+              backgroundRefreshEnabled: () async => false,
+              openSystemSettings: () async => opened++,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(opened, 1);
+        expect(page, findsNothing);
+      }, variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }));
+    });
 
     testWidgets('in Chinese', (tester) async {
       _tallView(tester);

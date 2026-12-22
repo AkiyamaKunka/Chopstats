@@ -18,11 +18,11 @@
 /// photo logged here is "already logged" when Watch Camera Roll later
 /// reads the same bytes from the library.
 ///
-/// Android may close the app while the picker is up, to free memory, and
-/// start it again for the photo the user chose; the call that opened the
-/// picker is gone then. `forLog` tells MainActivity what to do with such a
-/// photo: one to log arrives as a photo shared to the app
-/// (share_intake.dart), any other has to be chosen again
+/// Android may close the app while the picker is up, to free memory. It
+/// starts the app again, behind the picker once the user is back at it, but
+/// the call that opened the picker is gone. `forLog` tells MainActivity
+/// what to do with a photo chosen then: one to log arrives as a photo
+/// shared to the app (share_intake.dart), any other has to be chosen again
 /// (file_pick_channel.dart LatePick).
 ///
 /// iOS keeps its grid ([platformSystemPhotoPicker] is null there).

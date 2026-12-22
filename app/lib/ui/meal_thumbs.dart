@@ -117,13 +117,6 @@ class MealThumbResolver {
       _mediaStoreId.hasMatch(assetId);
   static final RegExp _mediaStoreId = RegExp(r'^\d+$');
 
-  /// The library id [meal]'s photo can be read by with no check of what it
-  /// finds: one that names that photo or nothing. '' for an Android id
-  /// ([_canNameAnotherPhoto]); there only [thumbFor]'s checked copy is
-  /// known to be the meal's.
-  static String ownLibraryId(Meal meal) =>
-      _canNameAnotherPhoto(meal.fileId) ? '' : meal.fileId;
-
   /// Whether [meal]'s library asset is the photo it was logged from
   /// ([_ownOriginal]).
   Future<bool> _isMealPhoto(Meal meal) {

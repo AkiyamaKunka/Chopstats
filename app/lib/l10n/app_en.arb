@@ -592,11 +592,40 @@
       }
     }
   },
+  "settingsRowHelp": "Help & Feedback",
+  "@settingsRowHelp": {
+    "description": "The row at the end of Settings that opens the help page in the browser: how things work, what to try when they do not, and where to write to the developer."
+  },
+  "settingsRowVersion": "Version",
+  "versionNewOnGitHub": "New versions are on GitHub",
+  "@versionNewOnGitHub": {
+    "description": "Second line of the Version row at the end of Settings, only in the Android app installed from GitHub, which no store updates; a tap opens the releases page. The app does not check for a new version itself."
+  },
+  "pageOpenFailed": "Could not open the page. It is at {url}",
+  "@pageOpenFailed": {
+    "description": "Snackbar when the browser could not open the page behind Help & Feedback or Version, with a Copy button (privacyCopyAction). As privacyOpenFailed, for any page.",
+    "placeholders": {
+      "url": {
+        "type": "String",
+        "example": "https://github.com/AkiyamaKunka/Chopstats/releases/latest"
+      }
+    }
+  },
   "settingsRowLanguage": "Language",
   "languageSystem": "System",
   "languageSheetTitle": "Language",
   "lookbackSheetTitle": "Backfill lookback",
   "lookbackSheetHint": "How many days catch-up scans look back.",
+  "lookbackSheetHintSends": "With more days, the photos of the added days that were not checked yet are sent to {provider} too, one AI request each.",
+  "@lookbackSheetHintSends": {
+    "description": "A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Gemini"
+      }
+    }
+  },
   "lookbackSet": "Set {count, plural, =1{1 day} other{{count} days}}",
   "@lookbackSet": {
     "placeholders": {
@@ -761,6 +790,10 @@
   "addPhotosTip": "Tip: chopsticks or a hand in the shot helps the AI judge portion sizes.",
   "addNoPhotos": "No recent photos found.",
   "addPhotosLimited": "Only the photos you allowed are shown — photos you take later won't appear here. Allow access to all photos in system settings.",
+  "addPhotosChooseMore": "Choose more photos",
+  "@addPhotosChooseMore": {
+    "description": "iPhone, Log › From recent photos and Leftovers, while Chopstats may see only the photos the user chose: the button under addPhotosLimited. It opens Apple's page for choosing which photos the app may see."
+  },
   "analyzing": "Analyzing…",
   "analyzingLeaveNote": "You can go back. The result is shown when it is ready.",
   "@analyzingLeaveNote": {
@@ -1424,6 +1457,10 @@
     }
   },
   "photoPermissionDenied": "Chopstats isn't allowed to see your photos.",
+  "photoPermissionShareInstead": "You can still share a photo to Chopstats from the Photos app.",
+  "@photoPermissionShareInstead": {
+    "description": "iPhone, Log › From recent photos and Leftovers: under photoPermissionDenied. Sharing from Apple's Photos app works with no photo access."
+  },
   "openSystemSettings": "Open system settings",
   "outcomeSaved": "Meal logged",
   "resultDone": "Done",
@@ -3761,7 +3798,7 @@
       }
     }
   },
-  "backupRestoreNotIncluded": "Your goals, units and API keys are not in the backup.",
+  "backupRestoreNotIncluded": "Your goals, dietary profile, units, API keys and other settings are not in the backup. Set them again in Settings.",
   "@backupRestoreNotIncluded": {
     "description": "Restore sheet: what a restore does not bring back."
   },
@@ -4060,7 +4097,7 @@
   },
   "latePickPhoto": "Android closed Chopstats while you were choosing. Choose the photo again.",
   "@latePickPhoto": {
-    "description": "Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
+    "description": "Android: snackbar, as the user comes back from the photo picker. Android closed the app while that picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
   },
   "latePickFile": "Android closed Chopstats while you were choosing. Choose the file again.",
   "@latePickFile": {
@@ -4926,7 +4963,11 @@
   },
   "assistWhyLeftover": "Leftovers were deducted from this meal — the published number is one whole serving, so it can't be used here.",
   "@assistWhyLeftover": {
-    "description": "Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay."
+    "description": "Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay. Also the meal editor's snackbar when 'Look up restaurant nutrition' is tapped on such a meal, and nothing is looked up."
+  },
+  "assistWhyShare": "You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.",
+  "@assistWhyShare": {
+    "description": "In the two places of assistWhyLeftover, for a meal the user set their own share of ('I ate ½' under Quick check, mealCheckAte): no leftovers were deducted, and choosing All again (mealCheckAteAll) lets the published number be used."
   },
   "errServerKeyUnsendable": "The upload key in Settings has a character that can't be sent — copy the key again.",
   "@errServerKeyUnsendable": {

@@ -131,6 +131,9 @@ void main() {
 
   testWidgets('a drag from an item\'s name scrolls the form', (tester) async {
     await _open(tester);
+    // The Quick check card on top of the form is out of the way.
+    _form(tester).jumpTo(150);
+    await tester.pump();
     expect(_textCentre(tester, 'itemName1').dy, lessThan(700),
         reason: 'on screen, above Save');
     expect(await _dragFrom(tester, 'itemName1', const Offset(0, -200)),
