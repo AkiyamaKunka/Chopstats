@@ -419,16 +419,16 @@ class MacroTrio extends StatelessWidget {
     final cKcal = math.max(0, carbsG) * 4;
     final fKcal = math.max(0, fatG) * 9;
     final totalKcal = pKcal + cKcal + fKcal;
-    // Same short labels as the meal-card chips below (zh 蛋/碳/脂), so the
-    // hero and the cards agree.
+    // Same short labels as the meal-card chips below (zh 蛋白/碳水/脂肪),
+    // so the hero and the cards agree.
     final l = context.l10n;
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
     // The track is decorative, like the ring's: the coloured fill is what
     // carries the value.
     // A screen reader hears the macro's full [name], as the detail chart's
-    // legend reads ('Protein 53 g'): read aloud, 'P 53g' named nothing,
-    // and in Chinese 蛋 alone is 'egg' and 碳 'carbon' (C31).
+    // legend reads ('Protein 53 g'): read aloud, 'P 53g' named nothing
+    // (C31).
     Widget bar(String label, String name, num g, num kcal, Color color) {
       final frac =
           totalKcal <= 0 ? 0.0 : (kcal / totalKcal).clamp(0.0, 1.0).toDouble();
@@ -465,7 +465,7 @@ class MacroTrio extends StatelessWidget {
     ];
     if (isLargeText(context)) {
       // Three columns left each label a third of the card at 3x, so
-      // '蛋 104g' wrapped glyph by glyph: each macro takes a full-width
+      // '蛋白 104g' wrapped glyph by glyph: each macro takes a full-width
       // row, its label above its bar.
       return Column(
         key: const Key('macroTrio'),

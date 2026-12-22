@@ -2410,7 +2410,7 @@ void main() {
       expect(o.kind, PhotoOutcomeKind.failed);
       expect(o.shared, isTrue);
       final zh = AppLocalizationsZh();
-      expect(outcomeSnackbar(zh, o), zh.outcomeShareRetryMsg('服务正在限流'));
+      expect(outcomeSnackbar(zh, o), zh.outcomeShareRetryMsg('AI 服务暂时限制了请求次数'));
       expect(outcomeSnackbar(zh, o), isNot(contains('已保留')));
     });
 

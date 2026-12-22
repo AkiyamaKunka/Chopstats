@@ -1,6 +1,6 @@
 /// Row text that must FIT (2026-10-07 testing loop, round 3).
 ///
-/// - The 记录剩菜 meal picker crammed day + clock, calories and a chevron
+/// - The 扣除剩菜 meal picker crammed day + clock, calories and a chevron
 ///   onto the description's line: the description — the thing that names
 ///   the meal — got 87 px in Chinese, 20–43 px in English, and 0 px plus
 ///   a RenderFlex overflow at the largest English text size.
@@ -13,6 +13,11 @@
 ///   Coding Plan' / 'Doubao Agent Plan', and 'Off in Settings' cut the
 ///   'Background scan' title. The row values are now 'GLM Plan' /
 ///   'Doubao Plan' and 'Off'.
+///
+/// - A value that does not fit beside its title now goes under it, and a
+///   long title takes a second line, so nothing is cut to '…'. At the
+///   default size these rows still are ONE line, which is what the checks
+///   below ask for; the larger sizes are in grouped_row_text_sizes_test.
 ///
 /// Both locales, at real phone widths. The picker checks are layout
 /// invariants that hold under the test font (the description owns the
@@ -91,6 +96,24 @@ List<String> _ellipsised(WidgetTester tester, Finder row) => [
           find.descendant(of: row, matching: find.byType(RichText))))
         if (p.didExceedMaxLines) p.text.toPlainText(),
     ];
+
+/// Every text of the settings row [row] that is not on the row's one line
+/// in full: cut to '…', on more lines, or (a value) under its title. The
+/// last is fine with [valueMayGoUnder].
+List<String> _offItsLine(WidgetTester tester, Finder row,
+    {bool valueMayGoUnder = false}) {
+  final middle = tester.getCenter(row).dy;
+  return [
+    for (final p in tester.renderObjectList<RenderParagraph>(
+        find.descendant(of: row, matching: find.byType(RichText))))
+      if (p.size.width < p.getMaxIntrinsicWidth(double.infinity) - 0.5 ||
+          !valueMayGoUnder &&
+              (p.localToGlobal(p.size.center(Offset.zero)).dy - middle)
+                      .abs() >
+                  1)
+        p.text.toPlainText(),
+  ];
+}
 
 void main() {
   group('leftover meal picker: the description owns the row', () {
@@ -219,9 +242,9 @@ void main() {
               theme: iphoneTheme));
           await tester.pumpAndSettle();
           for (final (id, _, _) in kApiKeyChoices) {
-            expect(_ellipsised(tester, find.byKey(Key('providerChoice-$id'))),
+            expect(_offItsLine(tester, find.byKey(Key('providerChoice-$id'))),
                 isEmpty,
-                reason: 'provider row $id must read in full');
+                reason: 'provider row $id must read in full on one line');
           }
           expect(tester.takeException(), isNull);
         });
@@ -245,17 +268,16 @@ void main() {
               'planModelRow',
               'planEffortRow',
             ]) {
-              expect(_ellipsised(tester, find.byKey(Key(key))), isEmpty,
-                  reason: '$key must read in full');
+              expect(_offItsLine(tester, find.byKey(Key(key))), isEmpty,
+                  reason: '$key must read in full on one line');
             }
             expect(tester.takeException(), isNull);
           });
         }
 
-        // The ROW TITLE is the casualty here: GroupedRow gives the value up
-        // to 170 pt and the title only what is left. 'Doubao Agent Plan'
-        // cut 'Subscription' to 'Subscri…'; 'Off in Settings' cut
-        // 'Background scan' (loop find 2026-10-08).
+        // A long value takes the title's room: 'Doubao Agent Plan' cut
+        // 'Subscription' to 'Subscri…', 'Off in Settings' cut 'Background
+        // scan' (loop find 2026-10-08). They would be a second line now.
         for (final backend in [for (final (b, _, _) in kPlanChoices) b]) {
           testWidgets('active plan "$backend" on the AI provider page and '
               'the root row, $lang at $width pt', (tester) async {
@@ -270,8 +292,8 @@ void main() {
                 theme: iphoneTheme));
             await tester.pumpAndSettle();
             for (final key in ['subscriptionTypeRow', 'apiKeyTypeRow']) {
-              expect(_ellipsised(tester, find.byKey(Key(key))), isEmpty,
-                  reason: '$key must read in full');
+              expect(_offItsLine(tester, find.byKey(Key(key))), isEmpty,
+                  reason: '$key must read in full on one line');
             }
             await tester.pumpWidget(_app(
                 Locale(lang),
@@ -283,9 +305,10 @@ void main() {
                 ),
                 theme: iphoneTheme));
             await tester.pumpAndSettle();
-            expect(_ellipsised(tester, find.byKey(const Key('aiProviderRow'))),
+            expect(_offItsLine(tester, find.byKey(const Key('aiProviderRow'))),
                 isEmpty,
-                reason: 'the root AI provider row must read in full');
+                reason: 'the root AI provider row must read in full on one '
+                    'line');
             expect(tester.takeException(), isNull);
           });
         }
@@ -308,8 +331,8 @@ void main() {
           final row = find.byKey(const Key('watchGlassesRow'));
           await tester.ensureVisible(row);
           await tester.pumpAndSettle();
-          expect(_ellipsised(tester, row), isEmpty,
-              reason: 'the glasses switch title must read in full');
+          expect(_offItsLine(tester, row), isEmpty,
+              reason: 'the glasses switch title must read in full on one line');
           expect(tester.takeException(), isNull);
         });
 
@@ -331,8 +354,9 @@ void main() {
           final row = find.byKey(const Key('skipNearCopiesRow'));
           await tester.ensureVisible(row);
           await tester.pumpAndSettle();
-          expect(_ellipsised(tester, row), isEmpty,
-              reason: 'the near-copy switch title must read in full');
+          expect(_offItsLine(tester, row), isEmpty,
+              reason: 'the near-copy switch title must read in full on one '
+                  'line');
           expect(tester.takeException(), isNull);
         });
 
@@ -381,8 +405,8 @@ void main() {
               final row = find.byKey(Key(key));
               await tester.ensureVisible(row);
               await tester.pumpAndSettle();
-              expect(_ellipsised(tester, row), isEmpty,
-                  reason: '$key must read in full');
+              expect(_offItsLine(tester, row), isEmpty,
+                  reason: '$key must read in full on one line');
             }
             expect(tester.takeException(), isNull);
           });
@@ -429,8 +453,9 @@ void main() {
                   find.descendant(of: row, matching: find.text(expected)),
                   findsOneWidget);
             }
-            expect(_ellipsised(tester, row), isEmpty,
-                reason: 'the background scan row must read in full');
+            expect(_offItsLine(tester, row), isEmpty,
+                reason: 'the background scan row must read in full on one '
+                    'line');
             expect(tester.takeException(), isNull);
           }, variant: TargetPlatformVariant.only(platform));
         }
@@ -438,8 +463,8 @@ void main() {
         // The last scan and the next summary are a day and a time. The
         // widest do not fit beside the title in English: 'Yesterday 10:45
         // PM' and 'Dec 28 10:45 PM' cut 'Background scan', 'Tomorrow 10:45
-        // PM' cut 'Next summary'. The value then goes under the title
-        // (GroupedRow.valueWraps), and neither is cut.
+        // PM' cut 'Next summary'. The value then goes under the title, and
+        // neither is cut.
         for (final scale in const [1.0, 1.35]) {
           testWidgets('a day and a time in a row, $lang at $width pt, '
               '${scale}x', (tester) async {
@@ -542,8 +567,12 @@ void main() {
                   of: row,
                   matching: find.text(lang == 'zh' ? '未安排' : 'Not scheduled')),
               findsOneWidget);
-          expect(_ellipsised(tester, row), isEmpty,
-              reason: 'the background scan row must read in full');
+          // With the row's chevron, 'Not scheduled' has no room beside the
+          // title at 375 and 390 pt.
+          expect(_offItsLine(tester, row, valueMayGoUnder: lang == 'en'),
+              isEmpty,
+              reason: 'the title and its value must each read in full on one '
+                  'line');
           expect(tester.takeException(), isNull);
         }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 

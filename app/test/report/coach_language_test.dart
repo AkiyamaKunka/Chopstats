@@ -179,7 +179,7 @@ void main() {
   // PR80-B2: the summary Android shows over two or more Logged meals cards.
   test("the meal cards' group summary follows the app language", () {
     final zh = mealGroupSummaryFor('zh');
-    expect(zh.title, '🍽️ 已自动记录多餐');
+    expect(zh.title, '🍽️ 已自动记录餐食');
     expect(zh.body, '点按查看');
     expect(RegExp(r'[a-zA-Z]').hasMatch(zh.title + zh.body), isFalse);
     final en = mealGroupSummaryFor('en');

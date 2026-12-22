@@ -60,7 +60,7 @@ class UsualChip extends StatelessWidget {
       // take the lines they need at every size.
     );
     // An offer on the macros alone is heard with their full names, as the
-    // editor's card reads it: 'P 25g' named nothing aloud (zh 蛋 is 'egg').
+    // editor's card reads it: 'P 25g' named nothing aloud.
     final spoken = single ? usualItemSpoken(l, item, item.learnedName) : null;
     final label = spoken == null
         ? drawn

@@ -233,7 +233,7 @@ void main() {
       expect(said(en, logged('2026-12-20')), 'Meal logged: Ramen — ~600 kcal');
       await initializeDateFormatting('zh');
       expect(said(zh, logged('2026-12-20')),
-          '已记到12月20日 星期日：Ramen —— 约 600 千卡');
+          '已记到12月20日周日：Ramen —— 约 600 千卡');
     });
 
     test('names the day, as History writes it', () async {
@@ -243,7 +243,7 @@ void main() {
       expect(said(en, logged('2026-11-25', shared: true)),
           'Meal logged for Wednesday, Nov 25: Ramen — ~600 kcal');
       expect(said(zh, logged('2026-11-25')),
-          '已记到11月25日 星期三：Ramen —— 约 600 千卡');
+          '已记到11月25日周三：Ramen —— 约 600 千卡');
       // A reply with only the ready-made summary.
       expect(said(en, logged('2026-12-20', named: false)),
           'Meal logged for Sunday, Dec 20: Ramen — ~600 kcal');
@@ -350,7 +350,7 @@ void main() {
           kcal: '1,815',
           deductedKcal: -1150);
       expect(outcomeSnackbar(en, up), up.message);
-      expect(outcomeBody(zh, up), '已更新剩菜：Tray —— 加 1,150 千卡，现约 1,815 千卡');
+      expect(outcomeBody(zh, up), '剩菜扣除已更新：Tray —— 加 1,150 千卡，现约 1,815 千卡');
       const same = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
           'Leftovers updated: Tray — no change, still ~483 kcal',
           detail: 'Tray — no change, still ~483 kcal',
@@ -358,7 +358,7 @@ void main() {
           kcal: '483',
           deductedKcal: 0);
       expect(outcomeSnackbar(en, same), same.message);
-      expect(outcomeBody(zh, same), '已更新剩菜：Tray —— 没有变化，仍约 483 千卡');
+      expect(outcomeBody(zh, same), '剩菜扣除已更新：Tray —— 没有变化，仍约 483 千卡');
       for (final l in [en, zh]) {
         expect(outcomeBody(l, up), isNot(contains('−')));
         expect(outcomeBody(l, same), isNot(contains('−')));

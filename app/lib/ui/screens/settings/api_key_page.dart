@@ -23,6 +23,7 @@ import 'provider_page.dart'
         kKnownModels,
         isCuratedModel,
         modelChoiceLabel,
+        modelChoiceName,
         noteLabel,
         providerLabel;
 
@@ -246,9 +247,8 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
               cellField(KeyedSubtree(
                 key: ValueKey('modelPicker-${settings.provider}'),
                 // Named as the header names it on screen: alone, the picker
-                // read only its value ('gemini-3.8-flash — fast, free-tier
-                // default, button') (C36). Spoken only: a drawn label would
-                // repeat the header.
+                // read only its value ('gemini-3.8-flash, button') (C36).
+                // Spoken only: a drawn label would repeat the header.
                 child: Semantics(
                   label: context.l10n.modelHeader,
                   child: DropdownButtonFormField<String>(
@@ -275,13 +275,13 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                         child: choice(kCustomModelSentinel,
                             Text(context.l10n.modelCustomRow))),
                   ],
-                  // The closed picker shows the choice on one line,
-                  // ellipsised; the open menu keeps every label whole.
+                  // The closed picker shows the model's name on one line;
+                  // the open menu has every label whole, notes included.
                   selectedItemBuilder: (context) => [
                     for (final (_, label)
                         in kKnownModels[settings.provider] ??
                             const <(String, String)>[])
-                      Text(modelChoiceLabel(context.l10n, label),
+                      Text(modelChoiceName(label),
                           maxLines: 1, overflow: TextOverflow.ellipsis),
                     Text(context.l10n.modelCustomRow,
                         maxLines: 1, overflow: TextOverflow.ellipsis),
