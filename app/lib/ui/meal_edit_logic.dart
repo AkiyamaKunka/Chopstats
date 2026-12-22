@@ -59,6 +59,7 @@ import '../core/coerce.dart';
 import '../core/contracts.dart';
 import '../core/leftover_logic.dart';
 import '../core/meal_correction.dart';
+import '../core/name_portion.dart';
 import '../core/usual_foods_logic.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/app_localizations_en.dart';
@@ -225,6 +226,7 @@ class MealItemDraft {
         _macroScale = o._macroScale,
         noteBefore = o.noteBefore,
         fromAddItem = o.fromAddItem,
+        eaten = o.eaten,
         shared = o.shared,
         scaled = o.scaled {
     _start = o._start;
@@ -379,6 +381,11 @@ class MealItemDraft {
   /// row.
   final double? _macroScale;
 
+  /// The part of the served amount the stored row's numbers are for; null
+  /// for all of it. True of the row as it is now only while [scaleOf] is
+  /// not null.
+  EatenPart? eaten;
+
   /// [macroScale]: see [_macroScale].
   static MealItemDraft fromMap(Map<String, dynamic> m, {double? macroScale}) =>
       MealItemDraft._fromStored(m, macroScale);
@@ -393,6 +400,17 @@ class MealItemDraft {
       protein.trim().isEmpty &&
       carbs.trim().isEmpty &&
       fat.trim().isEmpty;
+
+  /// [name], which states what was served, at the amount that was eaten of
+  /// it ([eaten]): "(~140 g)" for "(~280 g)" with half of it left. That is
+  /// the amount the row's numbers are for, so the two go to the AI together.
+  String eatenName(String name) {
+    final part = eaten;
+    if (part == null) return name;
+    final amount = readNamePortion(name).value * part.share;
+    return rewriteNamePortion(
+        name, amount < 10 ? (amount * 100).round() / 100 : amount.round());
+  }
 
   /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat,
   /// or what is left in its Portion field (never a blank row's: it skips
@@ -707,6 +725,7 @@ class MealDraft {
           for (final m in safeFoodItems(meal.analysis))
             MealItemDraft.fromMap(m,
                 macroScale: legacyLeftoverMacroScale(meal.analysis, m))
+              ..eaten = eatenPartOf(meal.analysis, m)
         ],
         base: Map<String, dynamic>.from(meal.analysis),
       )
@@ -794,6 +813,8 @@ class MealDraft {
   /// shows), the four totals — and [earlierNotes]. A total the rows lack
   /// goes as the rows' shares of it ([_filledWithShares]), as the answer
   /// keeps it ([withCorrection]): the foods sent add up to the totals sent.
+  /// Each food is named at the amount that was eaten
+  /// ([MealItemDraft.eatenName]).
   /// Nothing else of the stored analysis is read: a whitelist by
   /// construction. The form is not changed. Call only when [validate] is
   /// empty.
@@ -806,7 +827,7 @@ class MealDraft {
       items: [
         for (final it in _filledWithShares())
           MealCorrectionItem(
-            name: it.name.trim(),
+            name: it.eatenName(it.name.trim()),
             calories: field(it.calories, maxMealCalories),
             protein: field(it.protein, maxMacroGrams),
             carbs: field(it.carbs, maxMacroGrams),

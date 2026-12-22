@@ -138,7 +138,7 @@ bool _typoApart(List<String> a, List<String> b) {
 /// asks the AI for its own.
 class RenamedFood {
   RenamedFood._(this._form, this._at, this._old)
-      : _typed = _form.items[_at].name.trim();
+      : _typed = _eaten(_form.items[_at]);
 
   /// The food in row [at] of [form]; null when it shows no other food's
   /// numbers ([oldFoodOf]).
@@ -158,15 +158,22 @@ class RenamedFood {
   final MealDraft _form;
   final int _at;
 
-  /// The name its numbers are for ([oldFoodOf]), and the one typed over it.
+  /// The name its numbers are for ([oldFoodOf]), and the one typed over it,
+  /// at the amount that was eaten ([MealItemDraft.eatenName]). One that
+  /// states no amount is the old food's.
   final String _old;
   final String _typed;
+
+  static String _eaten(MealItemDraft item) {
+    final name = item.name.trim();
+    return readNamePortion(name).implied ? name : item.eatenName(name);
+  }
 
   /// The note's two names. The old one goes without its portion, which the
   /// request states, unless another food of the meal, or this one by its new
   /// name, is called the same.
-  String get before =>
-      _inNote(shortFoodName(_old, [for (final i in _form.items) i.name]));
+  String get before => _inNote(shortFoodName(_form.items[_at].eatenName(_old),
+      [for (final i in _form.items) i.name]));
 
   String get after => _inNote(_typed);
 

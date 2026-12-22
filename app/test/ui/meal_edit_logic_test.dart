@@ -5,7 +5,7 @@ import 'dart:convert' show jsonEncode;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/leftover_logic.dart'
-    show kLeftoverItemMacrosScaled;
+    show applyLeftover, kLeftoverItemMacrosScaled, withEatenShare;
 import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/core/usual_foods_logic.dart';
 import 'package:calorie_tracker/ui/format.dart' show kStoredMealPlaceholder;
@@ -1158,6 +1158,56 @@ void main() {
       ]);
       expect(input.totals.numbers, [0, 32, 70, 26]);
       expect(input.earlierNotes, ['the pork was lean']);
+    });
+
+    test('correctionInput names each food at the amount that was eaten: the '
+        'numbers beside it are for that', () {
+      List<String> sent(Map<String, dynamic> analysis,
+          [void Function(MealDraft)? edit]) {
+        final d = MealDraft.fromMeal(mealWith(analysis));
+        edit?.call(d);
+        return [for (final i in d.correctionInput().items) i.name];
+      }
+
+      Map<String, dynamic> left(Map<String, num> fractions) => applyLeftover(
+            stored,
+            {
+              'leftover_fraction': 0,
+              'items': [
+                for (final e in fractions.entries)
+                  {'name': e.key, 'left_fraction': e.value},
+              ],
+            },
+            leftoverPhotoMd5: 'abc',
+            appliedAtIso: '2026-11-24T19:00:00Z',
+          )!
+              .adjusted;
+      const rice = 'Steamed rice (~200 g)', pork = 'Braised pork (~120 g)';
+      final quarter = withEatenShare(stored, 0.25, atIso: '2026-11-24T19:00Z');
+
+      expect(sent(stored), [rice, pork]);
+      expect(sent(quarter), ['Steamed rice (~50 g)', 'Braised pork (~30 g)']);
+      // A photo says it food by food. All of one eaten, or none of it: the
+      // name has no other amount to say.
+      expect(sent(left({rice: 0.33})), ['Steamed rice (~134 g)', pork]);
+      expect(sent(left({rice: 1, pork: 0.95})), [rice, 'Braised pork (~6 g)']);
+      // Another amount served, typed into Portion: the same part of it.
+      expect(sent(quarter, (d) => d.items[0].name = 'Steamed rice (~300 g)'),
+          ['Steamed rice (~75 g)', 'Braised pork (~30 g)']);
+      // What an answer wrote is what was eaten already, and stays so.
+      final d = MealDraft.fromMeal(mealWith(quarter)).withCorrection(
+          const MealCorrectionProposal(changed: {
+            0: MealCorrectionItem(
+                name: 'Fried rice (~50 g)',
+                calories: 90,
+                protein: 2,
+                carbs: 12,
+                fat: 3.5),
+          }),
+          step: 1);
+      expect([for (final i in d.correctionInput().items) i.name],
+          ['Fried rice (~50 g)', 'Braised pork (~30 g)']);
+      expect(d.items[1].name, pork);
     });
 
     test('withCorrection: a new draft with the same base, basis, typed '

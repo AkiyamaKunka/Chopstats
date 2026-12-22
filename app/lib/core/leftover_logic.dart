@@ -751,6 +751,26 @@ Map<String, dynamic> _calledAs(
 double? eatenShareOf(Map<String, dynamic> analysis) =>
     wholeMealOf(analysis)?.share;
 
+/// The part of a food its numbers are for, and whether a leftovers photo
+/// said so or the user.
+typedef EatenPart = ({double share, bool byPhoto});
+
+/// The part of [food] that was eaten, where what was left was taken off
+/// [meal]: 0.6 with 40% of it left on the plate. The food's name keeps the
+/// amount that was served. Null where its numbers are the whole amount's:
+/// nothing was taken off the meal, or nothing of this food.
+EatenPart? eatenPartOf(Map<String, dynamic> meal, Map<String, dynamic> food) {
+  final block = meal['leftover'];
+  final left = safeNumberOr(food[kLeftFractionKey], null);
+  if (block is! Map || left == null || left <= 0) return null;
+  // All of it eaten after all, on a meal a leftovers photo has its place on.
+  if (safeNumberOr(block[kEatenShareKey], null) == 1) return null;
+  return (
+    share: 1 - _clamp01(left),
+    byPhoto: !block.containsKey(kEatenShareKey),
+  );
+}
+
 /// The name of the leftovers photo on [analysis]'s block; '' for none.
 String leftoverPhotoOf(Map analysis) {
   final block = analysis['leftover'];
