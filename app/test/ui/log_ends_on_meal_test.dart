@@ -7,6 +7,7 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:calorie_tracker/core/coerce.dart' show formatClock;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
@@ -288,6 +289,30 @@ void main() {
       await back(tester);
       _expectOn(tester, w.today('Oatmeal'), says: 'Oatmeal — ~300 kcal');
       expect(w.reveals.asked, [MealReveal(w.today('Oatmeal'))]);
+      await tester.pumpAndSettle();
+      handle.dispose();
+    });
+
+    testWidgets('one of this hour, in the sheet itself: the app ends on it',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final w = _World();
+      for (final back in [2, 4]) {
+        w.dao.seed(foodMeal(
+            id: 20 + back,
+            date: _daysAgo(back),
+            time: formatClock(DateTime.now()),
+            description: 'Porridge',
+            items: [foodItem('Porridge', 250)]));
+      }
+      await w.start(tester);
+      await _tap(tester, _key('addMealFab'));
+      w.scanLogs();
+      await tester.tap(find.text('Porridge'));
+      await _frames(tester);
+      _expectOn(tester, w.today('Porridge'), says: 'Porridge — ~250 kcal');
+      expect(w.reveals.asked, [MealReveal(w.today('Porridge'))]);
+      expect(find.text('Undo'), findsOneWidget);
       await tester.pumpAndSettle();
       handle.dispose();
     });

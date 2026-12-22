@@ -82,10 +82,12 @@ const Map<String, Map<String, String>> _newKeys = {
   // actions' on every row, went.
   'usualMoreActionsNamed': {'name': 'String'},
   'usualUnhideNamed': {'name': 'String'},
+  // Added with the meals since yesterday, eaten once or not.
+  'usualRecentHeader': {},
 };
 
 /// How many of [_newKeys] the spec's §6 lists (43, less usualMoreActions,
-/// gone since each row's ⋯ names its meal); the rest came from review.
+/// gone since each row's ⋯ names its meal); the rest came later.
 const int _specKeys = 42;
 
 /// The one changed key.
@@ -147,6 +149,7 @@ final Map<String, String Function(AppLocalizations l)> _render = {
   'usualLoggedLabel': (l) => l.usualLoggedLabel,
   'usualMoreActionsNamed': (l) => l.usualMoreActionsNamed('{name}'),
   'usualUnhideNamed': (l) => l.usualUnhideNamed('{name}'),
+  'usualRecentHeader': (l) => l.usualRecentHeader,
   _changed: (l) => l.clearPlacesBody,
   _changedOff: (l) => l.restaurantOffClearPlaces,
 };
@@ -199,9 +202,9 @@ void main() {
   final zh = _arb('zh');
   final checked = [..._newKeys.keys, _changed, _changedOff];
 
-  test('the spec lists 43 new keys (one since gone), review added 5, and '
+  test('the spec lists 43 new keys (one since gone), 6 came later, and '
       'each has a generated getter', () {
-    expect(_newKeys, hasLength(_specKeys + 5));
+    expect(_newKeys, hasLength(_specKeys + 6));
     expect(_render.keys.toSet(), {..._newKeys.keys, _changed, _changedOff});
   });
 

@@ -47,6 +47,7 @@ import '../widgets/photo_access.dart';
 import '../widgets/picked_photo_view.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/states.dart';
+import '../widgets/usual_now_rows.dart';
 import 'day_detail_screen.dart' show dayTitle;
 import 'fix_meal_screen.dart';
 import 'leftover_flow.dart';
@@ -75,6 +76,9 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
     Future<void> Function()? onChanged}) async {
   final at = (now ?? DateTime.now)();
   final other = otherDay(day, at);
+  // The meals logged from here, in order; a photo that was analyzed goes to
+  // its meal by itself (AddPhotoScreen).
+  final logged = <int>[];
   // Native-ized in loop cycle 2 (interaction lens #1): drag handle, a
   // title, and the same grouped-row language as Settings — the sheet is
   // the app's single logging entry point and looked stock-Material.
@@ -90,9 +94,13 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
         : context.l10n.addSheetDayTitle(dayTitle(context, other, at)),
     // Scrolls inside the sheet since the 5th tile (leftovers, 2026-08-05):
     // on a short viewport the fixed Column overflowed instead of scrolling.
-    builder: (ctx) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    builder: (ctx) => UsualNowRows(
+      // They log now, so not in the sheet of another day.
+      usual: other == null ? services.usualFoods : null,
+      onLogged: (id) {
+        logged.add(id);
+        Navigator.of(ctx).pop('logged');
+      },
       children: [
         GroupedSection(
           children: [
@@ -155,10 +163,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
       ],
     ),
   );
-  if (!context.mounted) return const [];
-  // The meals logged from here, in order; a photo that was analyzed goes to
-  // its meal by itself (AddPhotoScreen).
-  final logged = <int>[];
+  if (!context.mounted) return logged;
   final taken = services.mealReveals?.taken;
   // Completes once the editor opened from here has left the screen.
   Future<void>? editorGone;
@@ -221,8 +226,8 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
             inUse: services.mealInUse,
             // A fix sent and left with Back lands after the reload below.
             onChangedAfterClose: onChanged)));
-  } else {
-    return logged;
+  } else if (choice != 'logged') {
+    return logged; // closed; 'logged' is a usual food the sheet logged itself
   }
   await _showLogged(services, logged, editorGone, day, taken);
   await onChanged?.call();

@@ -193,7 +193,8 @@ void main() {
     }
 
     // On screen: Today offers the owner's number on a photo of one of
-    // those foods, and My usual foods shows the 20 rows.
+    // those foods, and My usual foods shows the 20 rows, and the foods of
+    // yesterday and today that they leave out.
     final food = foods.firstWhere((f) {
       final r = mineLatest[usualNameKey(f)];
       return r != null && r.kcal >= 300;
@@ -211,7 +212,9 @@ void main() {
     await pushFromLog(
         tester, UsualFoodsScreen(usual: phone.usual, now: phone.clock));
     await tester.pumpAndSettle();
-    expect(_rows, findsNWidgets(20));
+    final since = (await phone.usual.frequentMeals()).recent;
+    expect(since, isNotEmpty);
+    expect(_rows, findsNWidgets(20 + since.length));
     expect(tester.takeException(), isNull);
   });
 

@@ -3283,6 +3283,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualNowHeader => '这个时间常吃的';
 
   @override
+  String get usualRecentHeader => '昨天和今天';
+
+  @override
   String get usualMoreHeader => '其他';
 
   @override
@@ -3329,7 +3332,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualUnhide => '重新显示';
 
   @override
-  String get usualEmpty => '最近 90 天里至少有 2 天记过的食物会出现在这里。照常记录就好。';
+  String get usualEmpty => '昨天和今天记的餐，以及最近 90 天里至少有 2 天记过的食物，会出现在这里。照常记录就好。';
+
+  @override
+  String get usualEmptyDay => '最近 90 天里至少有 2 天记过的食物会出现在这里。照常记录就好。';
 
   @override
   String get usualAllHidden => '你常吃的食物都已隐藏。';

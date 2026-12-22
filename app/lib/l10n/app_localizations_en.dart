@@ -3607,6 +3607,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usualNowHeader => 'Around this time';
 
   @override
+  String get usualRecentHeader => 'Since yesterday';
+
+  @override
   String get usualMoreHeader => 'More';
 
   @override
@@ -3655,6 +3658,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get usualEmpty =>
+      'Meals since yesterday, and foods you log on at least 2 of the last 90 days, show up here. Keep logging as usual.';
+
+  @override
+  String get usualEmptyDay =>
       'Foods you log on at least 2 of the last 90 days show up here. Keep logging as usual.';
 
   @override
