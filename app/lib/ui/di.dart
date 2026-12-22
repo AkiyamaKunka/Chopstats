@@ -118,7 +118,8 @@ class AppServices {
 
   /// Starts what looks for photos, in this order: the live watcher and the
   /// launch's catch-up, the restaurant assist's look, and the job that
-  /// scans while the app is closed.
+  /// scans while the app is closed. Last, what is remembered of photos past
+  /// their 31 days goes (PhotoHashMemory.pruneWhileOpen).
   ///
   /// main.dart calls it right behind runApp and does not wait: Photos may
   /// ask its permission question first, and the phone's scheduler may be
@@ -902,6 +903,10 @@ class AppServices {
       // may have landed behind the switch's own, so once more, as it is now.
       if (settings.watcherEnabled != watching) await syncJob();
       scanAsked.complete();
+      // What is remembered of photos past their 31 days goes, also when
+      // nothing scans any more: Watch Camera Roll is off, or this is the
+      // Play build, installed over one that had it.
+      photoHashes.pruneWhileOpen();
     }
 
     return _instance = AppServices._(
