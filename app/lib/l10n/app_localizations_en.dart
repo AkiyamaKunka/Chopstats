@@ -1368,6 +1368,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Wait a minute and re-run; photos are kept and retried automatically meanwhile.';
 
   @override
+  String get diagKeyNotChecked =>
+      'The key could not be checked: no usable answer came from the provider.';
+
+  @override
   String get diagKeyRejected => 'The key was not accepted.';
 
   @override

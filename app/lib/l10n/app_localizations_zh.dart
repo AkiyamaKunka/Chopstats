@@ -1282,6 +1282,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagFixWaitRateLimit => '等一分钟再试；期间照片会被保留并自动重试。';
 
   @override
+  String get diagKeyNotChecked => '无法检查 Key：没有从服务商得到可用的回应。';
+
+  @override
   String get diagKeyRejected => 'Key 未被接受。';
 
   @override

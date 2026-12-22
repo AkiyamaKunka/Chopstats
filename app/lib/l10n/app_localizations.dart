@@ -2207,6 +2207,12 @@ abstract class AppLocalizations {
   /// **'Wait a minute and re-run; photos are kept and retried automatically meanwhile.'**
   String get diagFixWaitRateLimit;
 
+  /// The key row of Test AI provider (a warning; the checks go on) when the short check request got no verdict on the key: the connection dropped, no answer came in time, or the provider failed (HTTP 408 or 5xx). Must not say that the key works or that anything is rate-limited. diagServerKeyNotChecked is the same for the own server.
+  ///
+  /// In en, this message translates to:
+  /// **'The key could not be checked: no usable answer came from the provider.'**
+  String get diagKeyNotChecked;
+
   /// No description provided for @diagKeyRejected.
   ///
   /// In en, this message translates to:
