@@ -12,6 +12,7 @@ import 'package:sqflite/sqflite.dart' show DatabaseException;
 import 'ui/app.dart';
 import 'ui/di.dart';
 import 'ui/l10n.dart';
+import 'ui/message_time.dart';
 import 'ui/unit_text.dart';
 import 'ui/widgets/usual_offer_card.dart' show usualSnackClosing;
 
@@ -230,6 +231,9 @@ Future<void>? _waitingFor;
 /// behind it, and a second Use, which replaces only the snackbar that is
 /// up, would put its own Undo behind the message.
 ///
+/// One without an action stays up for as long as it takes to read
+/// ([messageTime]): four seconds, more for a long one.
+///
 /// A snackbar with an action never times out by default (SnackBar.persist
 /// defaults to `action != null`): the lookup's Undo stayed up until tapped,
 /// and every later message queued unseen behind it. It times out after
@@ -277,7 +281,7 @@ bool _flushSnackbars() {
       ? _OnScreen(onShown: () => _onScreen(handed), child: text)
       : text;
   final controller = messenger.showSnackBar(action == null
-      ? SnackBar(content: content)
+      ? SnackBar(content: content, duration: messageTime(s.message))
       : SnackBar(
           content: content,
           action: action,

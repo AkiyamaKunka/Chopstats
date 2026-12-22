@@ -43,6 +43,7 @@ import '../app_formats.dart';
 import '../format.dart' show formatKcal, phoneUses24HourClockIn;
 import '../large_text.dart';
 import '../meal_edit_logic.dart' show normalizeTypedNumber;
+import '../message_time.dart';
 import '../theme/app_dialog.dart';
 import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart';
@@ -460,13 +461,14 @@ class _SettingsScreenState extends State<SettingsScreen>
       // sentence, not silence.
       final paused = _autoScanPausedText();
       if (!widget.settings.canAnalyze) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(widget.settings.isQuotaPaused
-                ? l10n.watcherOnQuotaPaused
-                : l10n.watcherOnNoKey)));
+        final why = widget.settings.isQuotaPaused
+            ? l10n.watcherOnQuotaPaused
+            : l10n.watcherOnNoKey;
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(duration: messageTime(why), content: Text(why)));
       } else if (paused != null) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(paused)));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            duration: messageTime(paused), content: Text(paused)));
       }
       await widget.photoIntake?.start();
       // A "selected photos" (limited) grant is a TRAP: the watcher can
