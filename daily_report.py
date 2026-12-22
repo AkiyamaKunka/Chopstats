@@ -40,6 +40,7 @@ from utils import (
     safe_food_items,
     safe_number,
     telegram_message_chunks as _telegram_chunks,
+    telegram_polling_enabled,
 )
 
 # ─── Config ────────────────────────────────────────────────────────
@@ -377,6 +378,12 @@ def _fitness_sections(chat_id, target_date, grand_cal):
     return lines
 
 
+def _food_meals(chat_id: int, target_date: str) -> list:
+    """The day's meals, without a photo that held no food."""
+    return [m for m in database.get_meals(chat_id, target_date, target_date)
+            if m.get("analysis", {}).get("is_food")]
+
+
 def generate_report(target_date: str) -> str:
     """Generate a detailed daily report."""
     if not CHAT_ID:
@@ -389,8 +396,7 @@ def generate_report(target_date: str) -> str:
         print(f"[ERROR] TELEGRAM_CHAT_ID is not a valid integer: {CHAT_ID!r}")
         return ""
 
-    meals = database.get_meals(chat_id, target_date, target_date)
-    food_meals = [m for m in meals if m.get("analysis", {}).get("is_food")]
+    food_meals = _food_meals(chat_id, target_date)
 
     # Header
     dt = datetime.strptime(target_date, "%Y-%m-%d")
@@ -404,7 +410,7 @@ def generate_report(target_date: str) -> str:
     if not food_meals:
         lines.append("No meals logged today. 🍽️")
         lines.append("")
-        lines.append("<i>Send food photos to @junjia_calorie_bot to start tracking!</i>")
+        lines.append("<i>Send a food photo to your own Telegram bot to start tracking.</i>")
         lines.extend(_fitness_sections(chat_id, target_date, 0))
         return "\n".join(lines)
 
@@ -673,6 +679,22 @@ def _sync_garmin_activity(target_date: str):
         pass
 
 
+def _nothing_to_report(target_date: str) -> bool:
+    """Whether the server serves the app only (TELEGRAM_POLLING=0) and has
+    no meal and no activity of the day. The app keeps its meals on the
+    phone, so "No meals logged today" would come every night, whatever was
+    eaten."""
+    if telegram_polling_enabled():
+        return False
+    try:
+        chat_id = int(CHAT_ID)
+    except ValueError:
+        return False  # generate_report says what is wrong
+    return not (_food_meals(chat_id, target_date)
+                or database.get_activities(chat_id, target_date, target_date)
+                or database.get_workouts(chat_id, target_date, target_date))
+
+
 def main():
     is_auto = len(sys.argv) == 1
     source = "cron" if is_auto else "manual"
@@ -694,6 +716,11 @@ def main():
     _sync_garmin_activity(target_date)
 
     try:
+        if is_auto and _nothing_to_report(target_date):
+            print(f"[SKIP] nothing to report for {target_date}, and the chat bot is off")
+            _record_daily_report_health(True, target_date, source=source)
+            return 0
+
         # Generate report
         report = generate_report(target_date)
         if not report:

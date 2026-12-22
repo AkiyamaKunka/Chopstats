@@ -449,6 +449,8 @@ def test_child_env_is_exactly_the_allowlist(monkeypatch):
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-test-value")
     monkeypatch.setenv("LANG", "en_US.UTF-8")
+    # Not for a lookup: nobody waits for it, so it may try for longer.
+    monkeypatch.setenv("CLAUDE_CODE_MAX_RETRIES", "5")
     env = claude_analyzer.lookup_env()
     assert set(env) == {"PATH", "HOME", "LANG", "CLAUDE_CODE_OAUTH_TOKEN",
                         "DISABLE_AUTOUPDATER",

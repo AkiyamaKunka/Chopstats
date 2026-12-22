@@ -454,7 +454,7 @@ core.
                                         ▼                     ▼
                                   Claude Code CLI   ──►  SQLite (meals.db)
                                   (opt-in, tried 1st)        │
-                                   └► Gemini 2.5 Flash       │
+                                   └► Google Gemini          │
                                       (fallback/default;     │
                                        vision + intents)     │
                                         ▲                     ▼
@@ -550,10 +550,10 @@ degrades without losing data.
   successful heartbeat. Permanently-rejected photos (app-origin 400/413/415)
   are quarantined in `~/.offline_queue/rejected/` instead of wedging the
   queue.
-- **Gemini quota circuit breaker:** a daily free-tier quota error pauses all
-  analysis for `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS` (12h), persisted to
-  `service_health.json`; quota-paused photos are kept with keep/discard
-  buttons rather than dropped.
+- **Gemini quota circuit breaker:** a daily free-tier quota error pauses
+  Gemini for `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS` (12h), persisted to
+  `service_health.json` until the next start of the bot; quota-paused photos
+  are kept with keep/discard buttons rather than dropped.
 - **Stale-heartbeat warning:** if the phone stops pinging for
   `HEARTBEAT_STALE_WARNING_HOURS` (2h), the bot warns you in Telegram — so a
   dead watcher surfaces instead of photos silently piling up. The cooldown
@@ -592,12 +592,8 @@ documented in [SERVER.md](SERVER.md#android), under Mobile Uploads.
 
 ## 5. Ops runbook
 
-**Deploy the server (GCP VM).**
-1. `git pull` the branch on the VM.
-2. Restart the service: `sudo systemctl restart caloriebot.service`
-   (unit name overridable via `CALORIE_BOT_SERVICE_NAME`).
-3. Confirm: `sudo systemctl status caloriebot.service`, then `/status` in
-   Telegram.
+**Deploy the server.** [SERVER_DEPLOY.md](SERVER_DEPLOY.md) has the steps
+and the checks.
 
 **Update the phone (Android).**
 1. `adb push android/upload_photo.py android/android_watcher.sh android/install_and_start.sh /sdcard/Download/`
@@ -613,8 +609,6 @@ documented in [SERVER.md](SERVER.md#android), under Mobile Uploads.
 **Rotate the Telegram bot token.**
 1. `/revoke` then `/token` with @BotFather to mint a new token.
 2. Update `TELEGRAM_BOT_TOKEN` in the VM's `.env` and restart the service.
-3. The old token exists in early git history — rotation is required before any
-   public publish (see [SECURITY.md](../SECURITY.md)).
 
 **Check health.**
 - `/status` — heartbeat age, Gemini state, upload queue depth, last report.
@@ -629,6 +623,6 @@ documented in [SERVER.md](SERVER.md#android), under Mobile Uploads.
 | No daily report | Machine asleep at 23:30 (catches up next run), or `TELEGRAM_CHAT_ID` non-numeric. Check `/report_status`. |
 | Photos not arriving | Watcher dead or phone offline — the bot warns after 2h; check `~/watcher.log` and `/android`. |
 | Photos taken during a watcher outage | Recovered automatically: the watcher runs a catch-up `--sync` 30s after every start (with Termux:Boot, right after reboot) plus the nightly 23:00 sync. The window is `SYNC_LOOKBACK_DAYS` (default 2, up to 30 for long outages). |
-| "Gemini paused" replies | Daily free-tier quota hit; 12h circuit breaker. Kept photos recover via `/retry_failed` after it clears. |
+| "Gemini paused" replies | Daily free-tier quota hit; 12h circuit breaker. Kept photos recover via `/retry_failed` after it clears; a restart clears it. |
 | Uploads rejected on cellular | Carrier blocks port 5000 — clients try port 80 first (needs the VM's 80→5000 redirect, not in the repo). |
 | Duplicate meals | Should not happen via one path; if seen, check `photo_ingestions` for a missing/`deleted` row and the reconcile suppression.

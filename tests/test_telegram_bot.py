@@ -6,6 +6,8 @@ import service_health
 import json
 import logging
 import pytest
+import socket
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
@@ -6586,6 +6588,24 @@ class _FirstPollStops:
         raise KeyboardInterrupt
 
 
+def _stub_one_round(monkeypatch, polling):
+    """_stub_main_boot, with main() ending in the first round of its loop,
+    whichever TELEGRAM_POLLING picks -> the messages it sends."""
+    sent = []
+
+    class Bot(_FirstPollStops):
+        def send_message(self, chat_id, text, **kwargs):
+            sent.append(text)
+
+    def stop():
+        raise KeyboardInterrupt
+
+    _stub_main_boot(monkeypatch, Bot)
+    monkeypatch.setattr(telegram_bot, "_api_only_idle_loop", stop)
+    monkeypatch.setenv("TELEGRAM_POLLING", polling)
+    return sent
+
+
 @pytest.mark.parametrize("bind_env, host", [
     (None, "0.0.0.0"), ("127.0.0.1", "127.0.0.1")])
 def test_main_serves_the_api_through_serve_api_on_port_5000(
@@ -6608,6 +6628,89 @@ def test_main_serves_the_api_through_serve_api_on_port_5000(
 
     assert served.done.wait(5), "main() did not start the API"
     assert served.calls == [(app, host, 5000)]
+
+
+@pytest.mark.parametrize("polling", ["1", "0"])
+def test_a_start_names_a_chat_command_only_while_the_chat_is_answered(
+        mock_db, monkeypatch, tmp_path, polling):
+    """A start can send three messages that name a command: the crash
+    alert, the summary of the uploads it recovered, and the notice about
+    saved uploads. With TELEGRAM_POLLING=0 nobody answers a command."""
+    real = {name: getattr(telegram_bot, name) for name in (
+        "_record_boot_and_maybe_alert", "_sweep_stranded_pending_uploads",
+        "_failed_upload_items")}
+    sent = _stub_one_round(monkeypatch, polling)
+    for name, function in real.items():
+        monkeypatch.setattr(telegram_bot, name, function)
+    pending = tmp_path / "pending"
+    pending.mkdir()
+    (pending / "20261220_120000_0123456789ab.jpg").write_bytes(b"a photo")
+    monkeypatch.setattr(telegram_bot, "API_UPLOAD_PENDING_DIR", pending)
+    monkeypatch.setattr(telegram_bot, "API_UPLOAD_FAILED_DIR", tmp_path / "failed")
+    now = datetime.now().isoformat(timespec="seconds")
+    health = tmp_path / "health.json"
+    health.write_text(json.dumps({"recent_crash_boots": [now, now]}))
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", health)
+
+    telegram_bot.main()
+
+    alert, recovered, saved = sent
+    assert "crash-restarted 3 times" in alert
+    assert "Recovered 1 upload(s)" in recovered
+    assert "1 saved upload(s) on disk" in saved
+    assert ["<code>/" in text for text in sent] == [polling == "1"] * 3
+
+
+@pytest.mark.parametrize("polling", ["1", "0"])
+def test_a_port_that_cannot_be_opened_is_not_called_started(
+        monkeypatch, caplog, polling):
+    """werkzeug prints the reason and ends the thread it runs on. That was
+    a thread of the API's own: the journal said "started on port 5000",
+    systemd saw a healthy service, and the phone got no answer. A server
+    for the app only now fails; a chat bot goes on and tells its owner."""
+    serve, make = telegram_bot._serve_api, telegram_bot._make_api_server
+    sent = _stub_one_round(monkeypatch, polling)
+    monkeypatch.setattr(telegram_bot, "_serve_api", serve)
+    with socket.socket() as other_program:
+        other_program.bind(("127.0.0.1", 0))
+        other_program.listen()
+        taken = other_program.getsockname()[1]
+        monkeypatch.setattr(telegram_bot, "_make_api_server",
+                            lambda app, host, port: make(app, "127.0.0.1", taken))
+        with caplog.at_level(logging.INFO, logger="calorie_bot"):
+            if polling == "1":
+                telegram_bot.main()
+            else:
+                with pytest.raises(SystemExit) as stopped:
+                    telegram_bot.main()
+                assert stopped.value.code == 1
+    assert "The phone API is not running" in caplog.text
+    assert "started on port 5000" not in caplog.text
+    assert ["Port 5000" in text for text in sent] == [True] * (polling == "1")
+
+
+@pytest.mark.parametrize("polling", ["1", "0"])
+def test_a_start_without_its_database(monkeypatch, caplog, polling):
+    """The chat bot cannot work without it: main() fails, after the crash
+    alert has counted the start. The app never uses it and is served."""
+    steps = []
+    _stub_one_round(monkeypatch, polling)
+    monkeypatch.setattr(database, "init_error",
+                        sqlite3.DatabaseError("file is not a database"))
+    for name, step in {"_record_boot_and_maybe_alert": "counted",
+                       "_sweep_stranded_pending_uploads": "swept",
+                       "_serve_api": "served"}.items():
+        monkeypatch.setattr(telegram_bot, name,
+                            lambda *_, step=step: steps.append(step))
+    with caplog.at_level(logging.ERROR, logger="calorie_bot"):
+        if polling == "1":
+            with pytest.raises(SystemExit) as stopped:
+                telegram_bot.main()
+            assert stopped.value.code == 1
+        else:
+            telegram_bot.main()
+    assert steps == ["counted"] + ["served"] * (polling == "0")
+    assert "file is not a database" in caplog.text
 
 
 def _run_main_for_ticks(monkeypatch, ticks):

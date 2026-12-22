@@ -884,6 +884,13 @@ def _cli_env(backend: str = "claude") -> Dict[str, str]:
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] = "1"
+    # The CLI's own default, 10 more tries with a longer wait before each,
+    # outlasts the time limit of a run (_timeout_seconds). A service that
+    # was down or overloaded then read as "timed out", and held the one
+    # CLI for two minutes. 5 tries end after about 20 s with the real
+    # reason, and still outlast a short failure. An operator's number wins.
+    if not env.get("CLAUDE_CODE_MAX_RETRIES", "").strip():
+        env["CLAUDE_CODE_MAX_RETRIES"] = "5"
     if backend in _BACKEND_BASE_URLS:
         env["ANTHROPIC_BASE_URL"] = _BACKEND_BASE_URLS[backend]
         env["ANTHROPIC_AUTH_TOKEN"] = _backend_key(backend) or ""
@@ -1558,6 +1565,7 @@ _GLM_VISION_ENV_KEYS = frozenset((
     "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "API_TIMEOUT_MS",
     "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CODE_DISABLE_ATTACHMENTS",
+    "CLAUDE_CODE_MAX_RETRIES",
     # An owner's own: how long the CLI waits for the vision server, and
     # what node needs on this machine.
     "MCP_TIMEOUT", "MCP_TOOL_TIMEOUT", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS",
