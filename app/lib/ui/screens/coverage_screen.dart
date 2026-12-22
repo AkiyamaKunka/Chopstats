@@ -202,6 +202,11 @@ class _CoverageScreenState extends State<CoverageScreen> {
 
   /// Push [items] through the pipeline one at a time, with progress. The
   /// screen re-audits afterwards so the summary reflects reality, not hope.
+  ///
+  /// The oldest photo first, as the scans do, while the list on screen
+  /// stays newest first: leftovers can only be taken off a meal that is
+  /// already logged, so the photo of a plate goes before the photo of what
+  /// was left of it.
   Future<void> _processAll(List<CoverageItem> items, String label) async {
     final l = context.l10n; // captured before the awaits below
     setState(() {
@@ -219,8 +224,10 @@ class _CoverageScreenState extends State<CoverageScreen> {
     // that stop names its own reason instead of sending the user to a key
     // that is fine.
     PhotoOutcome? stopOutcome;
+    final oldestFirst = [...items]
+      ..sort((a, b) => a.createDate.compareTo(b.createDate));
     Future<void> run() async {
-      for (final item in items) {
+      for (final item in oldestFirst) {
         // Re-checked EVERY iteration, not once up front: photo 1's
         // daily-quota 429 arms the pause latch mid-batch, and every photo
         // pushed after that is reserved (reclaiming its skipped/failed

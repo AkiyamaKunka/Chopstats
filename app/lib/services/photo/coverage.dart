@@ -17,10 +17,12 @@ import 'dart:typed_data';
 
 import '../../core/coerce.dart' show isoDate, normalizeImageHash;
 import '../../core/contracts.dart';
+import '../analyzer/platform_decode.dart' show makeMealThumbAny;
 import 'filename_dates.dart';
 import 'glasses.dart' show captureMetaFor;
 import 'photo_hash_memory.dart';
 import 'photo_library.dart';
+import 'same_photo.dart';
 import 'watcher.dart'
     show
         backfillQueryLimit,
@@ -150,14 +152,17 @@ class CoverageAuditor {
     this.includeGlasses,
     this.metaAlbumIds,
     this.nearCopyOriginalOf,
+    Future<Uint8List?> Function(Uint8List original)? thumbnailer,
   })  : _library = library,
         _dao = dao,
         _hasher = hasher,
+        _samePhoto = SamePhotoMeals(dao, thumbnailer ?? makeMealThumbAny),
         _clock = clock ?? DateTime.now;
 
   final PhotoLibrary _library;
   final MealsDao _dao;
   final PhotoHasher _hasher;
+  final SamePhotoMeals _samePhoto;
   final DateTime Function() _clock;
 
   /// The md5 of the photos read before (photo_hash_memory.dart), shared
@@ -332,8 +337,13 @@ class CoverageAuditor {
         // (reservePhotoHash's asset rule), but with the watcher off nothing
         // has, and "Log all" sends deliberate photos, which skip the rule,
         // so it logged the meal a second time. The audit applies the rule.
+        final capturedAt = _capturedAt(item);
         final mealId =
-            await _mealOfAsset(asset.id, _capturedAt(item), mealsAround);
+            await _mealOfAsset(asset.id, capturedAt, mealsAround) ??
+                (bytes == null
+                    ? null
+                    : await _mealOfSamePhoto(
+                        asset.id, name, bytes, capturedAt));
         if (mealId != null) {
           logged.add(CoverageItem(
             assetId: asset.id,
@@ -455,6 +465,19 @@ class CoverageAuditor {
     }
     return id;
   }
+
+  /// The meal the photo already is in another file: a JPEG copy of it that
+  /// was shared, say (same_photo.dart). The scan settles such a photo as
+  /// that meal's; listed as never scanned while Watch Camera Roll is off,
+  /// Log all logged the meal twice.
+  Future<int?> _mealOfSamePhoto(String assetId, String name, Uint8List bytes,
+          DateTime? capturedAt) async =>
+      capturedAt == null
+          ? null
+          : _samePhoto.mealOf(
+              IntakePhoto(bytes, assetId, name,
+                  capture: captureMetaFor(bytes, name)),
+              capturedAt);
 
   /// When [item] was taken, as intake dates it (spec §6.3).
   DateTime? _capturedAt(CoverageItem item) => deriveCapturedAt(

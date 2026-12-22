@@ -505,13 +505,14 @@ void main() {
         });
       }
 
-      test('camera photos are never looked up: two files of one press are '
-          'two meals, as before', () async {
+      // Camera photos have a rule of their own (test/photo/
+      // same_photo_test.dart), which leaves two photos of the library alone.
+      test('two camera photos of the library of one press are two meals',
+          () async {
         seedShot('2026-10-08');
         final out = await pipeline().process(photo([4, 5, 6], 'camera',
             meta: capture(w: 3024, h: 4032, device: CaptureDevice.unknown)));
         expect(out.kind, PhotoOutcomeKind.saved);
-        expect(dao.shutterKeyCalls, isEmpty);
       });
 
       test('a store that cannot answer lets the photo through', () async {
@@ -2649,6 +2650,20 @@ void main() {
       expect(flagged.separateMeal, isTrue);
       expect(flagged.withCallerAnnouncing(), same(flagged),
           reason: 'a Retry hands in the same photo');
+    });
+
+    test('asSeparateMeal is the same photo, sent as a meal of its own', () {
+      final photo = IntakePhoto(
+          Uint8List.fromList([1, 2, 3]), 'asset1', 'IMG_1.jpg',
+          capturedAt: late, deliberate: true, callerAnnounces: true);
+      final own = photo.asSeparateMeal();
+      expect(own.separateMeal, isTrue);
+      expect(own.bytes, same(photo.bytes));
+      expect(own.callerAnnounces, isTrue);
+      expect((own.assetId, own.fileName, own.capturedAt, own.deliberate),
+          ('asset1', 'IMG_1.jpg', late, true));
+      expect(own.asSeparateMeal(), same(own));
+      expect(photo.separateMeal, isFalse);
     });
   });
 }
