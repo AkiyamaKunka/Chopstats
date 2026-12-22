@@ -1511,6 +1511,12 @@ abstract class AppLocalizations {
   /// **'Only the photos you allowed are shown — photos you take later won\'t appear here. Allow access to all photos in system settings.'**
   String get addPhotosLimited;
 
+  /// iPhone, Log › From recent photos and Leftovers, while Chopstats may see only the photos the user chose: the button under addPhotosLimited. It opens Apple's page for choosing which photos the app may see.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose more photos'**
+  String get addPhotosChooseMore;
+
   /// No description provided for @analyzing.
   ///
   /// In en, this message translates to:
@@ -2770,6 +2776,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Chopstats isn\'t allowed to see your photos.'**
   String get photoPermissionDenied;
+
+  /// iPhone, Log › From recent photos and Leftovers: under photoPermissionDenied. Sharing from Apple's Photos app works with no photo access.
+  ///
+  /// In en, this message translates to:
+  /// **'You can still share a photo to Chopstats from the Photos app.'**
+  String get photoPermissionShareInstead;
 
   /// No description provided for @openSystemSettings.
   ///

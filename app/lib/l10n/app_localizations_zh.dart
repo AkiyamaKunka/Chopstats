@@ -879,6 +879,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addPhotosLimited => '只显示你允许访问的照片，之后拍的照片不会出现在这里。请在系统设置里允许访问所有照片。';
 
   @override
+  String get addPhotosChooseMore => '选择更多照片';
+
+  @override
   String get analyzing => '分析中…';
 
   @override
@@ -1622,6 +1625,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get photoPermissionDenied => '筷拍没有获得访问照片的权限。';
+
+  @override
+  String get photoPermissionShareInstead => '你仍然可以在「照片」里把照片分享给筷拍。';
 
   @override
   String get openSystemSettings => '打开系统设置';
