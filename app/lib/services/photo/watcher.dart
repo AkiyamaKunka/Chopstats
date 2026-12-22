@@ -731,6 +731,15 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // the library is being listed ends the scan before it reads a photo,
     // as one during a pass does (below, where the passes begin).
     final generation = _generation;
+    // Fewer days set while this scan runs: the photos from before the
+    // window as it is now are given up, neither read nor sent, as if the
+    // scan had begun with those days. A window the caller named stays.
+    bool givenUp(LibraryAsset asset) {
+      final now = lookbackDays > 0 ? days : _lookbackDays();
+      return now < days &&
+          asset.createDateTime.isBefore(lookbackCutoff(_clock(), now));
+    }
+
     // §6.4: EVERY photo in the window is offered downstream; the status
     // ledger (saved/skipped/failed/deleted incl. tombstones) is what makes
     // the re-scan idempotent — keep the window small. The raised limit
@@ -786,7 +795,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // were unchecked in the same visit: the leftovers photo is then checked
     // first, and logged as a meal of its own. The Leftovers flow repairs
     // that by hand; a screenshot checked by an earlier scan is found as
-    // before.
+    // before. The same goes for a meal photo the AI service refused for now
+    // when it answers for the leftovers photo later in the same scan.
     //
     // Only where the library says which photos are screenshots
     // (photo_library.dart isScreenshotAsset: iOS's own mark, Android's
@@ -865,6 +875,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
               released: released,
               tally: tally,
               glassesQuota: quota,
+              givenUp: givenUp,
               generation: generation,
               unreadOnce: unreadOnce);
         }
@@ -890,6 +901,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
               released: released,
               tally: tally,
               glassesQuota: quota,
+              givenUp: givenUp,
               generation: generation);
         }
       }
@@ -900,6 +912,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
           released: released,
           tally: tally,
           glassesQuota: quota,
+          givenUp: givenUp,
           generation: generation,
           unreadOnce: unreadOnce);
     } finally {
@@ -1118,6 +1131,9 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// photo a meal already names covered without reading it, where
   /// [scanSkipsLogged] says so. Every pass does for a photo that was read
   /// before and has its verdict ([photoHashes]).
+  /// [givenUp]: a photo not handled yet that is no longer asked for (fewer
+  /// days were set since the scan began): passed by as if it had not been
+  /// listed, so it does not halt the frontier either.
   /// [unreadOnce]: a [RecentFirst] scan's photos left unread by its budget,
   /// shared by its passes: a photo one pass left unread is left unread by
   /// the next without asking [shouldContinue] again, and this pass adds
@@ -1132,6 +1148,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       _EmitTally? tally,
       DateTime? importPassAt,
       GlassesQuota? glassesQuota,
+      bool Function(LibraryAsset asset)? givenUp,
       int? generation,
       Set<String>? unreadOnce}) async {
     // §6: newest-LAST emission — oldest first, so downstream meal rows land
@@ -1263,6 +1280,11 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
         // read again; the next scan offers it.
         halt(asset);
         tally?.unread++;
+        continue;
+      }
+      if (givenUp != null &&
+          !_seenAssetIds.contains(asset.id) &&
+          givenUp(asset)) {
         continue;
       }
       if (passOver != null &&

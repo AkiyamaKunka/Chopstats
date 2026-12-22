@@ -63,6 +63,14 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
             return 'The server cannot use the selected model, so it '
                 'cannot analyze right now: $reason.';
           }
+          // No "retry" and a reason the server gives for a plan it cannot
+          // run at all (telegram_bot.py _backend_unavailable): the same for
+          // every photo until that is fixed on the server. Said apart for
+          // the same pause.
+          if (!decoded.containsKey('retry') && serverSetupGap(reason) != null) {
+            return 'The server cannot run its AI, so it cannot analyze right '
+                'now: $reason.';
+          }
           return 'The server cannot analyze right now: $reason.';
         }
       }
@@ -145,6 +153,11 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// single-flight lock, turning a slow success into a hard failure.
   @override
   Duration get deadline => const Duration(minutes: 5);
+
+  /// The server keeps the answer of a run whose phone has stopped waiting,
+  /// for 10 minutes (claude_analyzer.py's answer memo).
+  @override
+  bool get resendsAfterDeadline => true;
 
   /// The server composes the prompt: it gets `lang` and appends the
   /// directive itself (an old server ignores the field).
@@ -339,7 +352,8 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
 
   @override
   Future<LeftoverOutcome> leftoverOutcome(
-      Uint8List originalBytes, String originalCompact) async {
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted}) async {
     // Server path: ship the COMPACT ORIGINAL ANALYSIS, never a prompt —
     // the server re-sanitizes it and composes the leftover prompt from
     // its own shared/ copy (same posture as analyze_photo).
@@ -351,6 +365,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     final key = (apiKey ?? '').trim();
     // The plan as the call starts, before the decode ([_callPlan]).
     final sentBackend = settings.serverBackend;
+    final consent = ConsentWatch(settings);
     final sendBytes = await _normalize(originalBytes) ??
         unprocessedFallback(originalBytes,
             maxBytes: _HttpVisionAnalyzer.maxOriginalFallbackBytes);
@@ -364,6 +379,10 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       'backend': sentBackend,
       ..._planChoice(sentBackend),
     });
+    // Left, or stopped in Settings, while the photo was decoded.
+    if (stillWanted?.call() == false || !await consent.stillGiven()) {
+      return const LeftoverOutcome(null);
+    }
     try {
       http.Response resp;
       for (var attempt = 1;; attempt++) {
@@ -386,7 +405,9 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
             unavailableRetry(resp.body) == true &&
             attempt < _HttpVisionAnalyzer.textBusyAttempts) {
           await _sleep(Duration(seconds: 5 * attempt));
-          continue;
+          if (stillWanted?.call() != false && await consent.stillGiven()) {
+            continue;
+          }
         }
         break;
       }
@@ -487,6 +508,10 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
               // 'glm' (coding plan) or 'doubao' (agent plan). The plan
               // keys live in the SERVER's .env — never on the phone.
               'backend': backend,
+              // Nobody waits for this one ([forScanPhoto]): while the plan's
+              // usage window is closed the server may answer it without a
+              // run. Not the first photo of a look the user asked for.
+              if (isScanPhoto && !settings.autoScanAsked) 'automatic': true,
               if (recentMeals.isNotEmpty) 'recent_meals': recentMeals,
               ..._planChoice(backend),
               ..._replyLanguage(),
@@ -847,25 +872,28 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
         // The server reports per-backend readiness — surface a chosen
         // backend whose plan key is missing NOW, at test time, instead of
         // as a 503 on tonight's dinner photo.
+        // Claude's is 'enabled', which older servers send too, so only a
+        // known gap counts there.
         final backend = settings.serverBackend;
-        if (backend != 'claude') {
-          if (decoded is Map) {
-            final backends = decoded['backends'];
-            if (backends is Map) {
-              final readiness = backends[backend]?.toString();
-              if (readiness != null && readiness != 'ready') {
-                return notTheKey('$kServerKeyCheckedLead its $backend '
-                    'backend is not ready: $readiness.');
-              }
-            } else {
-              // A real auth_check reply WITHOUT a backends map is the
-              // pre-upgrade server — which ignores the backend field and
-              // silently analyzes on the CLAUDE plan. The user chose a
-              // different payer; say so here, not never.
-              return notTheKey('$kServerKeyCheckedLead it predates backend '
-                  'selection — update the server, or analyses will use '
-                  'the Claude plan instead of $backend.');
+        if (decoded is Map) {
+          final backends = decoded['backends'];
+          if (backends is Map) {
+            final readiness = backends[backend]?.toString();
+            if (readiness != null &&
+                (backend == 'claude'
+                    ? serverSetupGap(readiness) != null
+                    : readiness != 'ready')) {
+              return notTheKey('$kServerKeyCheckedLead its $backend '
+                  'backend is not ready: $readiness.');
             }
+          } else if (backend != 'claude') {
+            // A real auth_check reply WITHOUT a backends map is the
+            // pre-upgrade server — which ignores the backend field and
+            // silently analyzes on the CLAUDE plan. The user chose a
+            // different payer; say so here, not never.
+            return notTheKey('$kServerKeyCheckedLead it predates backend '
+                'selection — update the server, or analyses will use '
+                'the Claude plan instead of $backend.');
           }
         }
         return notTheKey(null);

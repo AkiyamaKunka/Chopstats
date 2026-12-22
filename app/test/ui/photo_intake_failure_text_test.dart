@@ -63,6 +63,7 @@ class _ReserveFailsDao extends FakeDao {
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
           {required String source,
           bool reclaimDeliberate = false,
+          bool separateMeal = false,
           String assetId = '',
           DateTime? capturedAt}) =>
       Future.error(error ?? _WriteFailed());

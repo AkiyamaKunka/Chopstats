@@ -70,7 +70,8 @@ class MealCheckPanel extends StatelessWidget {
   final bool enabled;
 
   /// The form has unsaved changes: the answers wait for a save, and the card
-  /// says so.
+  /// says so in its second line. It keeps its height: the form under it would
+  /// move with the first letter typed.
   final bool editFirst;
 
   /// Around the card; nothing is drawn, and no room taken, when there is
@@ -235,8 +236,17 @@ class _CardState extends State<_Card> {
                 style: text.titleMedium?.copyWith(color: colors.label)),
           ),
           const SizedBox(height: AppSpace.s2),
-          Semantics(
-              container: true, child: Text(l.mealCheckHint, style: muted)),
+          IndexedStack(
+            index: panel.editFirst ? 1 : 0,
+            children: [
+              Semantics(
+                  container: true, child: Text(l.mealCheckHint, style: muted)),
+              Semantics(
+                  container: true,
+                  child: Text(l.assistEditFirst,
+                      key: const Key('mealCheckEditFirst'), style: muted)),
+            ],
+          ),
           _Questions(
             [
               if (check.canShare)
@@ -274,11 +284,6 @@ class _CardState extends State<_Card> {
             ],
             onAnswer: panel.enabled && !panel.editFirst ? _tap : null,
           ),
-          if (panel.editFirst) ...[
-            const SizedBox(height: AppSpace.s12),
-            Text(l.assistEditFirst,
-                key: const Key('mealCheckEditFirst'), style: muted),
-          ],
           if (line != null) ...[
             const SizedBox(height: AppSpace.s12),
             // Drawn here too: the meal's own total may be scrolled off the

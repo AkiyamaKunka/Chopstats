@@ -13,13 +13,21 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:calorie_tracker/core/app_channel.dart';
+import 'package:calorie_tracker/core/meal_country.dart' show utcOffsetInUs;
 import 'package:calorie_tracker/main.dart' as app;
+import 'package:calorie_tracker/services/local_store.dart'
+    show localStoreDirName;
 import 'package:calorie_tracker/services/photo/background.dart';
 import 'package:calorie_tracker/services/photo/background_schedule.dart';
+import 'package:calorie_tracker/services/photo/photo_hash_memory.dart'
+    show photoHashesDocument;
+import 'package:calorie_tracker/services/settings/app_language_sync.dart'
+    show PhoneSettings;
 import 'package:calorie_tracker/ui/app.dart' show HomeShell, StartupErrorApp;
 import 'package:calorie_tracker/ui/di.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show SizedBox;
+import 'package:flutter/material.dart' show AppLifecycleState, SizedBox;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -188,6 +196,19 @@ void main() {
     expect(phone.calls, isEmpty);
   });
 
+  // app_settings_test has the rule; this is the start handing it the phone's
+  // own region and clock. The clock is the one of the machine the test runs
+  // on: kilograms at UTC, as in CI, pounds in Chicago.
+  test('a first launch on a phone in English (United States) starts in '
+      'pounds only on US time', () async {
+    SharedPreferences.setMockInitialValues({});
+    PhoneSettings.locales = const ['en-US', 'zh-Hans-CN'];
+    addTearDown(PhoneSettings.reset);
+    final services = await start();
+    expect(services.settings.units,
+        utcOffsetInUs(DateTime.now().timeZoneOffset) ? 'imperial' : 'metric');
+  });
+
   group('startWatching', () {
     late List<String> logged;
     late DebugPrintCallback savedPrint;
@@ -247,6 +268,64 @@ void main() {
         'ios pending',
       ]);
     });
+
+    // docs/PRIVACY.md: up to 31 days. The scans and Photo Coverage take an
+    // older photo out of the file only as they write one they read, and
+    // with the switch off none may ever do so again. The Play build never
+    // scans, and can be installed over one that did.
+    for (final build in AppChannel.values) {
+      test('the ${build.name} build, Watch Camera Roll off: what the phone '
+          'remembers of photos taken more than 31 days ago goes at the '
+          'start, and at each return to the app', () async {
+        debugAppChannelOverride = build;
+        addTearDown(() => debugAppChannelOverride = null);
+        SharedPreferences.setMockInitialValues({});
+        final file =
+            File('${dir.path}/$localStoreDirName/$photoHashesDocument.json');
+        List<Object> takenDaysAgo(int days) {
+          final second = DateTime.now()
+                  .subtract(Duration(days: days))
+                  .millisecondsSinceEpoch ~/
+              1000;
+          return [second, second, '0' * 32];
+        }
+
+        void write() => file
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(jsonEncode({
+            'v': 1,
+            'photos': {'old': takenDaysAgo(32), 'recent': takenDaysAgo(30)},
+          }));
+        Iterable<Object?> remembered() =>
+            ((jsonDecode(file.readAsStringSync()) as Map)['photos'] as Map)
+                .keys;
+        Future<void> oldIsGone() => phone.until(
+            () => !remembered().contains('old'),
+            limit: const Duration(seconds: 5));
+
+        write();
+        final services = await start();
+        await services.startWatching();
+        await oldIsGone();
+        expect(remembered(), ['recent']);
+
+        // An iPhone can hold an app that was left for weeks.
+        write();
+        for (final state in const [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          TestWidgetsFlutterBinding.instance
+              .handleAppLifecycleStateChanged(state);
+        }
+        await oldIsGone();
+        expect(remembered(), ['recent']);
+      });
+    }
 
     test('runs once per start', () async {
       final services = await start();

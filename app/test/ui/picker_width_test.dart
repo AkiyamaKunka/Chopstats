@@ -3,13 +3,16 @@
 // largest Display size takes a phone to 320 dp, where at font scale 2.0
 // the selected '13' drew as '1' and the month as 'Novembe…' (UX run
 // screenshots 46 and 46zoom). The date dialog's clamp now follows the
-// screen width; the time picker, fine at those settings, keeps 1.6.
+// screen width; the time dialog keeps 1.6, with smaller numbers on its
+// 24-hour dial and, on a narrow screen, less padding beside its form.
 //
 // Measured with Roboto, Android's own font, from the Flutter SDK's
 // material_fonts (the test font's square glyphs are wider than any real
 // font: without Roboto the checks run on it, which is stricter).
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui show Paragraph;
 
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/settings/app_language_sync.dart'
@@ -92,10 +95,24 @@ class _Android14FontSize2 extends TextScaler {
   int get hashCode => textScaleFactor.hashCode;
 }
 
+/// Adds the same to every size, so a smaller one grows by more, as on
+/// Android 14 and later. At 17 sp it stays under the pickers' clamp, where
+/// [_Android14FontSize2] is cut to a plain 1.6x.
+class _SixMore extends TextScaler {
+  const _SixMore();
+
+  @override
+  double scale(double fontSize) => fontSize + 6;
+
+  @override
+  double get textScaleFactor => 23 / 17;
+}
+
 Future<void> _pump(WidgetTester tester, Size size, double scale,
     {Locale locale = const Locale('en'),
     bool cjkFont = false,
     TextScaler? textScaler,
+    bool clock24 = false,
     required Future<void> Function(BuildContext) open}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -109,8 +126,9 @@ Future<void> _pump(WidgetTester tester, Size size, double scale,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context)
-          .copyWith(textScaler: textScaler ?? TextScaler.linear(scale)),
+      data: MediaQuery.of(context).copyWith(
+          textScaler: textScaler ?? TextScaler.linear(scale),
+          alwaysUse24HourFormat: clock24),
       child: child!,
     ),
     home: Scaffold(
@@ -160,6 +178,55 @@ RenderParagraph? _paragraphIn(RenderObject r) {
   r.visitChildren((c) => found ??= _paragraphIn(c));
   return found;
 }
+
+/// A number on the time picker's dial: the size of its text, and the box of
+/// its digits.
+typedef _DialNumber = ({String text, double size, Rect box});
+
+/// The numbers on the dial, as it paints them (no widget stands for one).
+/// The box is as wide as the text and as high as a digit, 0.72 of its size
+/// in Roboto.
+List<_DialNumber> _dialNumbers(WidgetTester tester) {
+  final dial = find.byWidgetPredicate((w) =>
+      w is CustomPaint && '${w.painter.runtimeType}' == '_DialPainter');
+  final painter = tester.widget<CustomPaint>(dial).painter!;
+  final canvas = TestRecordingCanvas();
+  painter.paint(canvas, tester.getSize(dial));
+  final drawn = [
+    for (final call in canvas.invocations)
+      if (call.invocation.memberName == #drawParagraph)
+        call.invocation.positionalArguments,
+  ];
+  // Each number once, and after them those under the hand's circle again.
+  final labels = (painter as dynamic).primaryLabels as List<dynamic>;
+  return [
+    for (final (i, label) in labels.indexed)
+      () {
+        final text = label.painter as TextPainter;
+        final size = text.textScaler.scale(text.text!.style!.fontSize!);
+        final paragraph = drawn[i][0] as ui.Paragraph;
+        final at = drawn[i][1] as Offset;
+        final baseline = at.dy + paragraph.alphabeticBaseline;
+        return (
+          text: text.text!.toPlainText(),
+          size: size,
+          box: Rect.fromLTRB(at.dx, baseline - 0.72 * size,
+              at.dx + paragraph.longestLine, baseline),
+        );
+      }(),
+  ];
+}
+
+/// The pairs of [numbers] whose boxes are less than 1 dp apart.
+List<String> _tooClose(List<_DialNumber> numbers) => [
+      for (final (i, a) in numbers.indexed)
+        for (final b in numbers.skip(i + 1))
+          if (math.max(
+                  math.max(a.box.left - b.box.right, b.box.left - a.box.right),
+                  math.max(a.box.top - b.box.bottom, b.box.top - a.box.bottom)) <
+              1)
+            '${a.text}/${b.text}',
+    ];
 
 /// The month header ('November 2026' / '2026年11月') is not cut short.
 void _expectMonthWhole(WidgetTester tester, String month) {
@@ -487,5 +554,200 @@ void main() {
     final dialog = tester.element(find.byType(TimePickerDialog));
     expect(MediaQuery.textScalerOf(dialog).scale(1), kPickerMaxTextScale);
     expect(tester.takeException(), isNull);
+  });
+
+  // The picker opens from a row that reads '21:30' in Chinese on every
+  // phone (AppFormats.time), so it is on the same clock: Chinese always
+  // 24-hour, English as the phone's 24-Hour Time switch.
+  group('the time picker is on the clock of the row it opens from', () {
+    Future<void> open(WidgetTester tester, String lang,
+            {required bool clock24}) =>
+        _pump(tester, const Size(390, 760), 1.0,
+            locale: Locale(lang),
+            cjkFont: true,
+            clock24: clock24,
+            open: (c) => showAppTimePicker(
+                context: c, initialTime: const TimeOfDay(hour: 21, minute: 30)));
+
+    for (final (lang, clock24, hour, halves) in [
+      ('zh', false, '21', false),
+      ('zh', true, '21', false),
+      ('en', false, '9', true),
+      ('en', true, '21', false),
+    ]) {
+      testWidgets('$lang on a ${clock24 ? 24 : 12}-hour phone', (tester) async {
+        await open(tester, lang, clock24: clock24);
+        final dialog = find.byType(TimePickerDialog);
+        final l = MaterialLocalizations.of(tester.element(dialog));
+        for (final half in [
+          l.anteMeridiemAbbreviation,
+          l.postMeridiemAbbreviation,
+        ]) {
+          expect(find.descendant(of: dialog, matching: find.text(half)),
+              halves ? findsOneWidget : findsNothing,
+              reason: half);
+        }
+        expect(find.descendant(of: dialog, matching: find.text(hour)),
+            findsWidgets);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+  });
+
+  // The 24-hour dial draws its hours on two rings, 28 dp apart at every
+  // size. At the dialog's 1.6x, 10 ran into 22 on every phone, and 12, 13
+  // and 23 into each other at 320 dp. The dial paints its numbers itself,
+  // so nothing throws when they do.
+  group('the numbers on the dial stand apart', () {
+    final hours24 = ['00', for (var hour = 1; hour < 24; hour++) '$hour'];
+
+    Future<void> open(WidgetTester tester, Size size, double scale,
+            {required String lang,
+            required bool clock24,
+            TextScaler? textScaler,
+            TransitionBuilder? builder}) =>
+        _pump(tester, size, scale,
+            locale: Locale(lang),
+            cjkFont: true,
+            clock24: clock24,
+            textScaler: textScaler,
+            open: (c) => showAppTimePicker(
+                context: c,
+                initialTime: const TimeOfDay(hour: 21, minute: 30),
+                builder: builder));
+
+    for (final (lang, clock24) in const [('zh', false), ('en', true)]) {
+      for (final size in const [Size(320, 568), Size(411, 760)]) {
+        for (final (font, scaler) in const [
+          ('1.0', TextScaler.linear(1.0)),
+          ('1.2', TextScaler.linear(1.2)),
+          ('1.3', TextScaler.linear(1.3)),
+          ('17 sp as 23', _SixMore()),
+          ('2.0', TextScaler.linear(2.0)),
+          ("Android 14's 2.0", _Android14FontSize2()),
+        ]) {
+          testWidgets('$lang, two rings at ${size.width} dp, font $font',
+              (tester) async {
+            await open(tester, size, 1.0,
+                lang: lang, clock24: clock24, textScaler: scaler);
+            final numbers = _dialNumbers(tester);
+            expect(numbers.map((n) => n.text), hours24);
+            expect(_tooClose(numbers), isEmpty);
+            expect(numbers.map((n) => n.size).toSet().single,
+                inInclusiveRange(17, 17 * kDial24MaxTextScale),
+                reason: 'as large as fits, and never under the default size');
+            expect(tester.takeException(), isNull);
+          }, skip: !_haveRoboto);
+        }
+      }
+    }
+
+    for (final width in const [320.0, 411.0]) {
+      testWidgets('en, one ring at $width dp, font 2.0: the dialog\'s 1.6x',
+          (tester) async {
+        await open(tester, Size(width, 760), 2.0, lang: 'en', clock24: false);
+        final numbers = _dialNumbers(tester);
+        expect(numbers.map((n) => n.text),
+            ['12', for (var hour = 1; hour < 12; hour++) '$hour']);
+        expect(_tooClose(numbers), isEmpty);
+        expect(numbers.first.size, closeTo(17 * kPickerMaxTextScale, 1e-9));
+      }, skip: !_haveRoboto);
+    }
+
+    testWidgets('two rings by a caller\'s own builder', (tester) async {
+      await open(tester, const Size(411, 760), 2.0,
+          lang: 'en',
+          clock24: false,
+          builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(alwaysUse24HourFormat: true),
+              child: child!));
+      final numbers = _dialNumbers(tester);
+      expect(numbers.map((n) => n.text), hours24);
+      expect(_tooClose(numbers), isEmpty);
+    }, skip: !_haveRoboto);
+  });
+
+  // The form in which a time is typed is 280 dp wide on the 12-hour clock.
+  // On a 320-dp phone Material's padding left it 240: OK and most of AM/PM
+  // were cut off, with nothing to show that the form can be dragged.
+  group('a time can be typed on a narrow phone', () {
+    test('the form has Material\'s 24 dp beside it, less where it is short',
+        () {
+      double at(double width, {bool use24Hour = false}) =>
+          timeFormSidePadding(width, use24Hour: use24Hour);
+      expect([411.0, 360.0, 340.0, 320.0, 280.0].map(at), [24, 24, 14, 4, 4]);
+      expect([360.0, 340.0, 320.0, 280.0].map((w) => at(w, use24Hour: true)),
+          [24, 24, 20, 4],
+          reason: 'no AM/PM: 32 dp narrower');
+    });
+
+    testWidgets('the dial keeps its 24 dp at 320 dp', (tester) async {
+      final modes = <TimePickerEntryMode>[];
+      await _pump(tester, const Size(320, 568), 1.0,
+          open: (c) => showAppTimePicker(
+              context: c,
+              initialTime: const TimeOfDay(hour: 9, minute: 5),
+              onEntryModeChanged: modes.add));
+      double beside(String title) =>
+          tester.getRect(find.text(title)).left -
+          tester
+              .getRect(find
+                  .descendant(
+                      of: find.byType(Dialog), matching: find.byType(Material))
+                  .first)
+              .left;
+      expect(beside('Select time'), 24);
+      await tester.tap(find.byIcon(Icons.keyboard_outlined));
+      await tester.pumpAndSettle();
+      expect(beside('Enter time'), 4);
+      await tester.tap(find.byIcon(Icons.access_time));
+      await tester.pumpAndSettle();
+      expect(beside('Select time'), 24);
+      expect(modes, [TimePickerEntryMode.input, TimePickerEntryMode.dial],
+          reason: 'a caller still hears of it');
+    });
+
+    for (final (lang, clock24) in const [
+      ('en', false),
+      ('en', true),
+      ('zh', false),
+    ]) {
+      for (final width in const [320.0, 340.0, 360.0]) {
+        for (final scale in const [1.0, 2.0]) {
+          testWidgets('$lang on a ${clock24 ? 24 : 12}-hour phone at $width '
+              'dp, font $scale', (tester) async {
+            late Future<TimeOfDay?> picked;
+            await _pump(tester, Size(width, 568), scale,
+                locale: Locale(lang),
+                cjkFont: true,
+                clock24: clock24,
+                open: (c) => picked = showAppTimePicker(
+                    context: c,
+                    initialTime: const TimeOfDay(hour: 9, minute: 5)));
+            await tester.tap(find.byIcon(Icons.keyboard_outlined));
+            await tester.pumpAndSettle();
+            final l = MaterialLocalizations.of(
+                tester.element(find.byType(TimePickerDialog)));
+            final ok = find.text(l.okButtonLabel);
+            expect(
+                Scrollable.of(tester.element(ok), axis: Axis.horizontal)
+                    .position
+                    .maxScrollExtent,
+                0,
+                reason: 'the form is wider than its dialog');
+            final halves = lang == 'en' && !clock24;
+            await tester.enterText(
+                find.byType(TextField).first, halves ? '9' : '21');
+            if (halves) await tester.tap(find.text('PM'));
+            await tester.tap(ok);
+            await tester.pumpAndSettle();
+            expect(await picked, const TimeOfDay(hour: 21, minute: 5));
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+    }
   });
 }

@@ -218,6 +218,7 @@ Future<RestaurantConsentChoice?> showRestaurantConsentSheet(
       // instead of putting its title under it.
       useSafeArea: true,
       showDragHandle: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (_) => RestaurantConsentSheet(
         key: const Key('restaurantConsentSheet'),
         kind: kind,

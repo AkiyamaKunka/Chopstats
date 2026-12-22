@@ -312,6 +312,11 @@ String isoDate(DateTime d) =>
     '${d.month.toString().padLeft(2, '0')}-'
     '${d.day.toString().padLeft(2, '0')}';
 
+/// [day], an [isoDate], when it is another day than the one [now] is in. Null
+/// when it is that day, or when none is named: what is logged is logged now.
+String? otherDay(String? day, DateTime now) =>
+    day == isoDate(now) ? null : day;
+
 /// The user-local calendar day [days] after [d] (negative: before), at local
 /// midnight — the one way to step a DATE. The DateTime CONSTRUCTOR normalises
 /// day 0, -3 or 32 into the neighbouring month. Never

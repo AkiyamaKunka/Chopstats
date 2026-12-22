@@ -52,6 +52,7 @@ const _wrapped = <String, List<String>>{
     'lib/ui/diagnostics.dart',
     'lib/ui/outcome_text.dart',
   ],
+  'lookbackSheetHintSends': ['lib/ui/screens/settings_screen.dart'],
   'mealNoteAsking': ['lib/ui/screens/meal_editor_screen.dart'],
   'mealNoteFooter': ['lib/ui/screens/meal_editor_screen.dart'],
   'nlMissingKey': ['lib/services/nl/executor.dart'],

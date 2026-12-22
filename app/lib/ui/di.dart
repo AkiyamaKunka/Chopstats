@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/contracts.dart';
 import '../core/near_copy.dart' show NearCopyStore;
+import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../data/meals_dao_impl.dart';
 import '../l10n/app_localizations.dart' show AppLocalizations;
 import '../services/analysis_keep_alive.dart';
@@ -30,10 +31,14 @@ import '../services/assist/assist_places_store.dart';
 import '../services/assist/meal_assist.dart';
 import '../services/backup/backup_coordinator.dart';
 import '../services/backup/cloud_backup_channel.dart';
+import '../services/backup/file_pick_channel.dart' show takeLatePick;
 import '../services/backup/save_file_channel.dart' show takeLateSaveResult;
+import '../services/describe_draft.dart';
 import '../services/nl/executor.dart';
 import '../services/garmin_client.dart';
 import '../services/local_store.dart' show LocalNoBackupStore;
+import '../services/meal_checks_done.dart' show MealChecksDone;
+import '../services/photo/app_open.dart' show watchAppOpen;
 import '../services/photo/background.dart' show backgroundRunIsIOS;
 import '../services/photo/background_restriction.dart'
     show androidBackgroundAllowed;
@@ -49,11 +54,13 @@ import '../services/photo/glasses.dart' show captureMetaFor;
 import '../services/photo/glasses_check.dart' show recordGlassesCheckLocally;
 import '../services/photo/photo_changes.dart' show platformPhotoChangeSource;
 import '../services/photo/photo_hash.dart' show originalBytesMd5;
+import '../services/photo/origin_cache.dart'
+    show pruneAndroidOriginCacheAtLaunch, pruneOriginCacheAtLaunch;
 import '../services/photo/photo_hash_memory.dart' show PhotoHashMemory;
-import '../services/photo/origin_cache.dart' show pruneOriginCacheAtLaunch;
 import '../services/photo/photo_library.dart';
 import '../services/photo/photo_location.dart';
-import '../services/photo/scan_status.dart' show PhotoScanStatus;
+import '../services/photo/scan_status.dart' show PhotoScanStatus, ScanVerdict;
+import '../services/photo/scan_wait.dart' show LookAgainTimer;
 import '../services/photo/share_intake.dart';
 import '../services/places/places.dart' show MapKitPlaces;
 import '../services/photo/watcher.dart';
@@ -113,7 +120,8 @@ class AppServices {
 
   /// Starts what looks for photos, in this order: the live watcher and the
   /// launch's catch-up, the restaurant assist's look, and the job that
-  /// scans while the app is closed.
+  /// scans while the app is closed. Last, what is remembered of photos past
+  /// their 31 days goes (PhotoHashMemory.pruneWhileOpen).
   ///
   /// main.dart calls it right behind runApp and does not wait: Photos may
   /// ask its permission question first, and the phone's scheduler may be
@@ -131,6 +139,9 @@ class AppServices {
           notifyView}) async {
     if (_instance != null) return _instance!;
 
+    // Android: first of all, as the scan that is overdue may start with
+    // the app (app_open.dart).
+    if (Platform.isAndroid) watchAppOpen();
     final settings = await AppSettings.load();
     // Android: an install from before in-context asking counts as asked —
     // read before anything this launch writes (notification_permission).
@@ -158,7 +169,11 @@ class AppServices {
     // A new install starts in pounds and inches on an American phone. It
     // asks for the app's language and the phone's region, which the step
     // above settles on Android, and it writes a preference too.
-    await settings.startUnits(phoneRegionNow());
+    await settings.startUnits(phoneRegionNow(), DateTime.now().timeZoneOffset);
+    if (Platform.isAndroid) {
+      // Android 10: the same copies of originals as on the iPhone below.
+      unawaited(pruneAndroidOriginCacheAtLaunch(settings.lookbackDays));
+    }
     if (Platform.isIOS) {
       // This engine's GPU goes off whenever the app is in the background:
       // no dart:ui decode may start there (platform_decode.dart).
@@ -210,7 +225,8 @@ class AppServices {
     // this engine last read or wrote it (cachedBackgroundWatermark). A
     // photo it let go waiting is looked up in the ledger again (below).
     final scanStatus = PhotoScanStatus(
-        ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status);
+        ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status,
+        resting: () => settings.autoScanRestKind);
     // A photo that was read before and has its verdict in the ledger is not
     // read again only to find that out: not by the scans, not by Photo
     // Coverage below.
@@ -225,9 +241,10 @@ class AppServices {
     final shareIntake = createShareIntake(settings);
     // "Show me that meal" (meal_reveal.dart): a tap on a Logged meals card
     // goes to its meal on both phones (iPhone since its app delegate hands
-    // the plugin the taps, AppDelegate.swift), and on Android the View on
-    // a shared photo's snackbar too (iPhone keeps the plain line). The
-    // shell goes there, only over itself.
+    // the plugin the taps, AppDelegate.swift), and one on the daily
+    // summary's card to the day it describes; on Android the View on a
+    // shared photo's snackbar goes to its meal too (iPhone keeps the plain
+    // line). The shell goes there, only over itself.
     final mealReveals = MealReveals();
     final cardTaps = MealCardTaps(mealReveals);
 
@@ -270,9 +287,10 @@ class AppServices {
       // The Play build posts no meal cards: no channel for them.
       mealCards: photoLibraryInBuild,
       // A tap on a Logged meals card while the app runs goes to its meal
-      // (the background run names it in the card's payload), and on
-      // Android one on the cards' group summary to the day of their newest
-      // meal (PR80-B2).
+      // (the background run names it in the card's payload), one on the
+      // daily summary's card to the day it describes, and on Android one
+      // on the cards' group summary to the day of their newest meal
+      // (PR80-B2).
       onTap: cardTaps.onTap,
       dailyBody: (slotDate) async {
         await postSummary();
@@ -317,8 +335,9 @@ class AppServices {
     // visit's until then.
     final scanAsked = Completer<void>();
     // A tap on a Logged meals card that started the app goes to its meal
-    // too, and on Android one on their group summary to the day of their
-    // newest meal (the shell takes the request once it is up).
+    // too, one on the daily summary's card to its day, and on Android one
+    // on the cards' group summary to the day of their newest meal (the
+    // shell takes the request once it is up).
     unawaited(() async {
       try {
         await notifier.init();
@@ -360,6 +379,12 @@ class AppServices {
     final otherEngineMeals =
         OtherEngineMeals(store: LocalNoBackupStore.platform());
     await otherEngineMeals.prime();
+
+    // The words typed in Describe while the user is in another app
+    // (describe_draft.dart). The look deletes those of an earlier day.
+    final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
+        meals: dao.mealsLoggedByUser);
+    unawaited(describeDraft.read());
 
     // Photo pipeline glue (spec §2.3/§3/§6): intake streams → md5 → reserve
     // → analyze → save/skip/fail, notification-style snackbar on save.
@@ -610,11 +635,25 @@ class AppServices {
 
     // Retry on Today's row (photos a scan let go unchecked): the same
     // catch-up again, under the resume's conditions. Nothing while iCloud
-    // Backup holds it; that one is caught up when the hold ends.
+    // Backup holds it; that one is caught up when the hold ends. The user
+    // asked: a scan that rests (scan_wait.dart) starts over.
     Future<void> retryPhotoScan() async {
+      await settings.endScanWait();
       if (await cloudBackup?.holdsCatchUp() ?? false) return;
       await catchUpAfterHold();
     }
+
+    // The scan rests because the AI service could not answer: when that is
+    // over, the open app looks for the waiting photos by itself, as if the
+    // user had just come back to it.
+    final lookAgain = LookAgainTimer(
+        at: () => settings.autoScanLookAt,
+        look: () async {
+          await settings.startScanVisit();
+          if (await cloudBackup?.holdsCatchUp() ?? false) return;
+          await catchUpAfterHold();
+        });
+    settings.addListener(lookAgain.sync);
 
     // iCloud Backup (iPhone, 1.7.0): the user's own iCloud Drive, ON by
     // default, nothing uploaded before the notice is answered. The shell
@@ -742,6 +781,7 @@ class AppServices {
       mealInUse: mealInUse,
       restaurantAssist: restaurantAssist,
       usualFoods: usualFoods,
+      mealChecksDone: MealChecksDone(prefs),
       cloudBackup: cloudBackup,
       // The Play build's one notice after it turned a GitHub install's
       // Watch Camera Roll off (play_channel.dart); none elsewhere.
@@ -752,6 +792,8 @@ class AppServices {
               shown: () => watchRetiredNoticeShown(prefs)),
       // A Save to Device that outlived its engine (MainActivity).
       lateSaveResult: Platform.isAndroid ? takeLateSaveResult : null,
+      latePick: Platform.isAndroid ? takeLatePick : null,
+      describeDraft: describeDraft,
       mealReveals: mealReveals,
       // Today's "Checking photos" row and its Retry. Not in the Play
       // build, which scans nothing (core/app_channel.dart).
@@ -784,6 +826,17 @@ class AppServices {
     // could not see, then the assist's look.
     Future<void> watchPhotos() async {
       var catchingUp = false;
+      // Opening the app ends the scan's rest, unless the AI service named a
+      // time to come back: that is waited out here.
+      await settings.startScanVisit();
+      lookAgain.sync();
+      if (settings.watcherEnabled) {
+        // Today says that they wait, as it did before the app was closed.
+        for (final assetId in settings.autoScanRefused) {
+          scanStatus.finished(assetId, ScanVerdict.waiting,
+              kind: settings.autoScanRestKind);
+        }
+      }
       // Never in the Play build, whatever the setting (core/app_channel.dart).
       if (settings.watcherEnabled && photoLibraryInBuild) {
         await _contained('the photo watcher', photoIntake.start);
@@ -856,6 +909,10 @@ class AppServices {
       // may have landed behind the switch's own, so once more, as it is now.
       if (settings.watcherEnabled != watching) await syncJob();
       scanAsked.complete();
+      // What is remembered of photos past their 31 days goes, also when
+      // nothing scans any more: Watch Camera Roll is off, or this is the
+      // Play build, installed over one that had it.
+      photoHashes.pruneWhileOpen();
     }
 
     return _instance = AppServices._(
@@ -985,7 +1042,17 @@ class _AppSettingsStore implements SettingsStore {
   @override
   DateTime? get autoScanBlockedUntil => _s.analysisBlockedUntil;
   @override
-  Future<void> reloadAutoScanBlock() => _s.reloadAnalysisBlock();
+  Future<void> reloadAutoScanBlock() async {
+    await _s.reloadAnalysisBlock();
+    await _s.startScanVisit();
+  }
+
+  @override
+  AnalysisErrorKind? get autoScanRestKind => _s.autoScanRestKind;
+  @override
+  DateTime? get autoScanRestUntil => _s.autoScanRestUntil;
+  @override
+  Future<void> endAutoScanRest() => _s.endScanWait();
   @override
   Future<void> credentialsProven({required bool reachedGeneration}) =>
       _s.credentialsProven(reachedGeneration: reachedGeneration);

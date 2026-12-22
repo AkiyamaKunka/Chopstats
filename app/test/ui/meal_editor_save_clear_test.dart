@@ -32,14 +32,16 @@ Map<String, dynamic> _item(String name, num kcal, num p, num c, num f) => {
 
 const _bowl = 'Chicken rice bowl with broccoli';
 
-/// A meal of [items] foods: with eight, taller than a phone's screen.
-Meal _meal({int items = 2, String description = _bowl}) => Meal(
+/// A meal of [items] foods: with eight, taller than a phone's screen. One
+/// not from a [photo] has no Quick check card over its description.
+Meal _meal({int items = 2, String description = _bowl, bool photo = true}) =>
+    Meal(
       id: 1,
       date: '2026-12-04',
       time: '10:04 AM',
       timestamp: '2026-12-04T10:04:00.000',
-      source: MealSource.appPhoto,
-      imageHash: 'h1',
+      source: photo ? MealSource.appPhoto : MealSource.manualText,
+      imageHash: photo ? 'h1' : '',
       analysis: {
         'is_food': true,
         'meal_description': description,
@@ -67,8 +69,10 @@ Future<void> _open(
   double scale = 1.0,
   EdgeInsets padding = EdgeInsets.zero,
   String description = _bowl,
+  bool photo = true,
 }) async {
-  final dao = FakeDao()..seed(_meal(items: items, description: description));
+  final dao = FakeDao()
+    ..seed(_meal(items: items, description: description, photo: photo));
   await pumpApp(
     tester,
     MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
@@ -196,7 +200,7 @@ void main() {
 
   testWidgets("on a small phone the totals' last field clears Save too",
       (tester) async {
-    await _open(tester, size: small);
+    await _open(tester, size: small, photo: false);
     // The keyboard is up already, on the description: Save floats over
     // the totals' Fat.
     await tester.showKeyboard(_key('editorDescription'));
@@ -292,7 +296,7 @@ void main() {
   testWidgets('at 2.00x on a small phone the total Calories clears Save',
       (tester) async {
     const keys = 260.0;
-    await _open(tester, scale: 2.0, size: small);
+    await _open(tester, scale: 2.0, size: small, photo: false);
     await tester.showKeyboard(_key('editorCalories'));
     await tester.pumpAndSettle();
     final before = _rect(tester, 'editorCalories');
@@ -313,6 +317,7 @@ void main() {
     await _open(tester,
         scale: 2.0,
         size: small,
+        photo: false,
         description: 'Grilled chicken over steamed rice with broccoli, a '
             'fried egg, pickled radish and a spoon of chili oil on the '
             'side, from the canteen');

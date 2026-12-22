@@ -23,7 +23,8 @@ import '../core/server_transport.dart'
     show
         isServerKeyCheckedMessage,
         serverAddressRefused,
-        serverAddressUnusable;
+        serverAddressUnusable,
+        serverSetupGap;
 import '../l10n/app_localizations.dart';
 import '../services/analyzer/api_key_chars.dart'
     show apiKeySendable, apiKeySites;
@@ -37,7 +38,8 @@ import '../services/server_http_client.dart'
         ServerNotHttpsException;
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
-import 'outcome_text.dart' show accountBlockedText, isBadServerAddress;
+import 'outcome_text.dart'
+    show accountBlockedText, isBadServerAddress, serverNotReadyText;
 import 'provider_names.dart';
 import 'services.dart';
 
@@ -264,6 +266,17 @@ class ProviderDiagnostics {
         // key works, but the provider is rate-limiting" claimed what nobody
         // checked (review of the settings lane). A server that accepted
         // the key but is not ready for the plan keeps the line it had.
+        if (isServer &&
+            isServerKeyCheckedMessage(probe.message) &&
+            serverSetupGap(probe.message) != null) {
+          // The key is fine, but the server cannot run its AI on the plan
+          // picked: the text and photo stages would only be refused for the
+          // same reason, so stop here with that reason.
+          yield DiagResult(l.diagStageAuth, DiagStatus.fail,
+              serverNotReadyText(l, probe.message!),
+              detail: probe.message);
+          return;
+        }
         if (isServer && !isServerKeyCheckedMessage(probe.message)) {
           yield DiagResult(
               l.diagStageAuth, DiagStatus.warn, l.diagServerKeyNotChecked,

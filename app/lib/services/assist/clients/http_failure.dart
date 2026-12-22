@@ -29,10 +29,11 @@ import 'lookup_client.dart';
 /// limits"), and the one of the customer's usage tier a 429 with the error
 /// code `enforced_spend_limit_reached`.
 ///
-/// And three 403s that name the account, not the key: OpenRouter's for a
+/// And four 403s that name the account, not the key: OpenRouter's for a
 /// spending limit of the key or the workspace (`error.metadata.limit_source`),
-/// Qwen's for a free quota used up (`AllocationQuota.FreeTierOnly`) and
-/// Ark's `OperationDenied.ServiceOverdue`.
+/// Qwen's for a free quota used up (`AllocationQuota.FreeTierOnly`) and for
+/// an unpaid bill (Arrearage's sentence under `access_denied`), and Ark's
+/// `OperationDenied.ServiceOverdue`.
 ///
 /// [providerLabel] tells Qwen from OpenAI, whose words for an empty balance
 /// (429 `insufficient_quota`) Qwen sends for its limits per second and per
@@ -49,6 +50,7 @@ bool isBillingExhausted(int status, String body, {String? providerLabel}) =>
         (body.contains('AccountOverdue') ||
             body.contains('OperationDenied.ServiceOverdue') ||
             body.contains('AllocationQuota.FreeTierOnly') ||
+            body.contains('make sure your account is in good standing') ||
             _errorMetadata(body).containsKey('limit_source'))) ||
     (status == 402 && !isRateLimit(status, body)) ||
     (status == 400 &&
@@ -80,12 +82,21 @@ Map<String, dynamic> _errorMetadata(String body) {
   return const {};
 }
 
-/// One request was declined for its content, not the key: OpenRouter answers
-/// 403, a rejected key's status, when a content filter or the model behind it
-/// declines (`error_type`), or its own moderation does (`flagged_input`).
-/// openrouter.ai/docs/api_reference/errors-and-debugging. The next photo may
+/// One request was declined for its content, not the key. The next photo may
 /// well be answered.
+///
+/// OpenRouter answers 403, a rejected key's status, when a content filter or
+/// the model behind it declines (`error_type`), or its own moderation does
+/// (`flagged_input`): openrouter.ai/docs/api_reference/errors-and-debugging.
+///
+/// The providers in mainland China check what is sent and what is answered,
+/// and refuse with a 400: Qwen's `data_inspection_failed`
+/// (help.aliyun.com/zh/model-studio/error-code), Ark's codes that end in
+/// `SensitiveContentDetected` or `RiskDetection`, some with the kind of
+/// content after a dot (docs.volcengine.com/docs/82379/1299023), and GLM's
+/// "1301" (docs.bigmodel.cn/cn/faq/api-code).
 bool isContentDeclined(int status, String body) {
+  if (status == 400) return _declinedContent.hasMatch(body);
   if (status != 403) return false;
   final metadata = _errorMetadata(body);
   return metadata.containsKey('flagged_input') ||
@@ -93,10 +104,37 @@ bool isContentDeclined(int status, String body) {
       metadata['error_type'] == 'refusal';
 }
 
-/// Ark's 403 for a model service the account has not activated in the
-/// console (开通管理): the key was accepted, and no other key helps.
-bool isServiceNotOpen(int status, String body) =>
-    status == 403 && body.contains('OperationDenied.ServiceNotOpen');
+final _declinedContent = RegExp('data_inspection_failed|DataInspectionFailed|'
+    r'SensitiveContentDetected|(Input|Output)(Text|Image)RiskDetection|"1301"');
+
+/// The provider has the model and accepted the key, but the key may not use
+/// the model until something is done in the provider's console. Matched on
+/// each provider's documented words only.
+///
+/// Doubao: the account has not activated the model (开通管理), a 403
+/// `OperationDenied.ServiceNotOpen` or a 404 `ModelNotOpen`.
+///
+/// Qwen, each a 403: Model Studio itself is not activated
+/// (`AccessDenied.Unpurchased`), the workspace of the key has no permission
+/// for the model (`Model.AccessDenied`, `Workspace.AccessDenied`), or the key
+/// is limited to other models ("Access denied by API-Key restrictions.").
+/// The last comes with the code of a model that is gone ([isModelClosed]),
+/// so this is asked first.
+bool isServiceNotOpen(int status, String body,
+        {required String providerLabel}) =>
+    switch (providerLabel) {
+      'Doubao' => (status == 403 &&
+              body.contains('OperationDenied.ServiceNotOpen')) ||
+          (status == 404 && body.contains('"ModelNotOpen"')),
+      'Qwen' => status == 403 &&
+          const [
+            '"AccessDenied.Unpurchased"',
+            '"Model.AccessDenied"',
+            '"Workspace.AccessDenied"',
+            'API-Key restrictions',
+          ].any(body.contains),
+      _ => false,
+    };
 
 /// The provider does not serve the network's region (OpenAI's documented
 /// code `unsupported_country_region_territory`, at any status): the key was
@@ -159,12 +197,13 @@ bool isKeyRejected(int status, String body) =>
 bool isModelMissingCode(String body) => body.contains('"1211"');
 
 /// Qwen's 403 for a model the key cannot use, because Alibaba switched it
-/// off or it is not open to the key or its workspace
+/// off, or opens it on request or with another plan only
 /// (help.aliyun.com/zh/model-studio/error-code). The key itself was
 /// accepted: a wrong one is a 401 there. Matched on the documented codes
-/// only; an account without the service (`AccessDenied.Unpurchased`) is
-/// not one of them. Read by the photo analyzers alone, as there is no
-/// restaurant lookup through Qwen.
+/// only. Two other refusals come with the same codes and other words, an
+/// unpaid bill ([isBillingExhausted]) and a key limited to other models
+/// ([isServiceNotOpen]); ask those first. Read by the photo analyzers alone,
+/// as there is no restaurant lookup through Qwen.
 bool isModelClosed(int status, String body, {required String providerLabel}) =>
     providerLabel == 'Qwen' &&
     status == 403 &&
@@ -172,7 +211,6 @@ bool isModelClosed(int status, String body, {required String providerLabel}) =>
       '"access_denied"',
       '"AccessDenied"',
       '"Endpoint.AccessDenied"',
-      '"Model.AccessDenied"',
     ].any(body.contains);
 
 /// A non-200 answer from [providerLabel], classified.

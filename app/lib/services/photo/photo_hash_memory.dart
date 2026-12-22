@@ -31,7 +31,11 @@
 /// same moment, one's additions are lost and those photos read once more.
 library;
 
+import 'dart:async' show unawaited;
+
 import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 
 import '../local_store.dart';
 import 'photo_library.dart';
@@ -47,7 +51,8 @@ const int photoHashesKept = 2000;
 
 /// How long ago a remembered photo was taken at most: the longest look-back
 /// window (30 days, watcher.dart clampLookbackDays) and a day, whatever the
-/// window is set to now, since Photo Coverage has one of its own.
+/// window is set to now, since Photo Coverage has one of its own. It is what
+/// docs/PRIVACY.md promises ([PhotoHashMemory.prune]).
 const Duration photoHashesMaxAge = Duration(days: 31);
 
 /// How far ahead of the clock a remembered photo may be dated. One dated by
@@ -118,10 +123,24 @@ class PhotoHashMemory {
   /// Writes what [remember] added, at the end of a scan: once, whatever the
   /// number of photos, and not at all when the document holds it already. A
   /// write that fails is tried again by the next scan. Never throws.
-  Future<void> save() => _saving = _saving.then((_) => _save());
+  Future<void> save() => _saving = _saving.then((_) async {
+        if (_added.isNotEmpty) await _write();
+      });
 
-  Future<void> _save() async {
-    if (_added.isEmpty) return;
+  /// Takes the photos past [photoHashesMaxAge] out of the document. [save]
+  /// does so only when a photo was read, and none may ever be again: with
+  /// Watch Camera Roll switched off, or Photo Coverage opened just once.
+  /// Writes nothing when none has to go. Never throws.
+  Future<void> prune() => _saving = _saving.then((_) => _write());
+
+  /// [prune] now and at each return to the app, which an iPhone can hold
+  /// for weeks. Called once, by the app's own engine (di.dart).
+  void pruneWhileOpen() {
+    WidgetsBinding.instance.addObserver(_PruneAtReturn(this));
+    unawaited(prune());
+  }
+
+  Future<void> _write() async {
     final added = Map.of(_added);
     // Over what is there now, not over this engine's older copy of it.
     final stored = await _read();
@@ -172,5 +191,15 @@ class PhotoHashMemory {
                 when created > 0 && changed > 0 && _md5Shape.hasMatch(md5))
               id: (created: created, changed: changed, md5: md5),
     };
+  }
+}
+
+class _PruneAtReturn with WidgetsBindingObserver {
+  _PruneAtReturn(this._memory);
+  final PhotoHashMemory _memory;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_memory.prune());
   }
 }

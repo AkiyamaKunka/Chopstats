@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/editor_rows.dart';
 import 'fakes.dart';
 import 'meal_editor_screen_test.dart' show meal, useTallSurface;
 
@@ -119,20 +120,21 @@ void _expectSaid(WidgetTester tester, String sentence, String log,
   expect(log, isNot(contains('UPDATE')), reason: 'nor the statement: $log');
 }
 
-/// A meal of eight foods: on a phone the form runs well past the screen.
-Meal _longMeal() => meal(analysis: {
+/// A meal of eight foods, or [foods]: on a phone the form runs well past
+/// the screen.
+Meal _longMeal({int foods = 8, num protein = 6}) => meal(analysis: {
       'is_food': true,
       'meal_description': 'Chicken salad',
-      'total_calories': 400,
+      'total_calories': 50 * foods,
       'total_protein_g': 48,
-      'total_carbs_g': 8,
-      'total_fat_g': 24,
+      'total_carbs_g': foods,
+      'total_fat_g': 3 * foods,
       'food_items': [
-        for (var i = 1; i <= 8; i++)
+        for (var i = 1; i <= foods; i++)
           {
             'name': 'Side dish $i',
             'estimated_calories': 50,
-            'protein_g': 6,
+            'protein_g': protein,
             'carbs_g': 1,
             'fat_g': 3,
           },
@@ -163,6 +165,66 @@ void _usePhone(WidgetTester tester) {
 /// The form's scroll position.
 ScrollPosition _form(WidgetTester tester) =>
     tester.widget<ListView>(find.byType(ListView).first).controller!.position;
+
+/// Scrolls the form to its end. How long it is, the list knows only once
+/// it has laid the last rows out.
+Future<void> _toFormEnd(WidgetTester tester) async {
+  for (var i = 0; i < 10 && _form(tester).extentAfter > 0; i++) {
+    _form(tester).jumpTo(_form(tester).maxScrollExtent);
+    await tester.pump();
+  }
+  expect(_form(tester).extentAfter, 0);
+}
+
+/// Types [protein] into food [index] (from 0) of the form, whose row is
+/// opened for it and closed again.
+Future<void> _typeProtein(
+    WidgetTester tester, int index, String protein) async {
+  final list = find.byType(Scrollable).first;
+  await tester.scrollUntilVisible(
+      find.byKey(Key('itemToggle$index')), 150, scrollable: list);
+  await openItemRow(tester, index);
+  final field = find.byKey(Key('itemPro$index'));
+  await tester.scrollUntilVisible(field, 150, scrollable: list);
+  await tester.enterText(field, protein);
+  await tester.pump();
+  await closeItemRow(tester, index);
+}
+
+/// The form is at its top, and the error card starts right there.
+void _expectAtTop(WidgetTester tester) {
+  expect(_form(tester).pixels, 0, reason: 'the form is at its top');
+  final card = tester.getRect(find.byKey(const Key('editorErrors')));
+  expect(card.top,
+      greaterThanOrEqualTo(tester.getRect(find.byType(AppBar)).bottom));
+  expect(card.top, lessThan(_phone.height / 4));
+}
+
+/// Each platform with its motion on, and with its own switch for it off.
+const _phones = [
+  ('Android', TargetPlatform.android, FakeAccessibilityFeatures()),
+  (
+    'Android, Remove animations',
+    TargetPlatform.android,
+    FakeAccessibilityFeatures(disableAnimations: true)
+  ),
+  ('iPhone', TargetPlatform.iOS, FakeAccessibilityFeatures()),
+  (
+    'iPhone, Reduce Motion',
+    TargetPlatform.iOS,
+    FakeAccessibilityFeatures(reduceMotion: true)
+  ),
+];
+
+/// The phone's motion setting, and its text at [scale] times the usual size.
+void _setPhone(WidgetTester tester, FakeAccessibilityFeatures motion,
+    {required double scale}) {
+  final platform = tester.platformDispatcher
+    ..accessibilityFeaturesTestValue = motion
+    ..textScaleFactorTestValue = scale;
+  addTearDown(platform.clearAccessibilityFeaturesTestValue);
+  addTearDown(platform.clearTextScaleFactorTestValue);
+}
 
 /// What each live region on screen says, its own label and those of the
 /// nodes inside it: a screen reader reads a live region as it appears.
@@ -502,6 +564,30 @@ void main() {
         semantics.dispose();
       });
 
+      for (final (name, phone) in const [
+        ("Android's Remove animations",
+            FakeAccessibilityFeatures(disableAnimations: true)),
+        ("the iPhone's Reduce Motion",
+            FakeAccessibilityFeatures(reduceMotion: true)),
+      ]) {
+        testWidgets('under $name the form is at its top at once',
+            (tester) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue = phone;
+          addTearDown(
+              tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+          final dao = await openScrolled(tester);
+          dao.failWrites = true;
+          await tester.tap(find.byKey(const Key('saveMealButton')));
+          for (var frame = 0; frame < 3; frame++) {
+            await tester.pump(); // no time passes
+          }
+          expect(_form(tester).pixels, 0);
+          expect(find.byKey(const Key('editorErrors')), findsOneWidget);
+          await tester.pumpAndSettle();
+          expect(_form(tester).pixels, 0);
+        });
+      }
+
       testWidgets('a meal changed meanwhile that cannot be read again',
           (tester) async {
         final semantics = tester.ensureSemantics();
@@ -533,6 +619,79 @@ void main() {
         semantics.dispose();
       });
     });
+
+    // A refused Save opens each closed food with an error in its protein,
+    // carbs or fat. Above the screen the list lays them out only as it gets
+    // to them, and each moves the form down by what it has grown: at large
+    // text one scroll ended hundreds of points below the top, under a
+    // snackbar that says to look there.
+    group('[$lang] a refused Save, the foods in error closed above the screen',
+        () {
+      for (final (name, platform, motion) in _phones) {
+        testWidgets('$name: the form ends at its top', (tester) async {
+          _usePhone(tester);
+          _setPhone(tester, motion, scale: 1.94);
+          final dao = _FailingDao()..seed(_longMeal());
+          await tester.pumpWidget(_host(
+              MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
+              lang));
+          await tester.pumpAndSettle();
+          await _typeProtein(tester, 0, '25000');
+          await _typeProtein(tester, 1, '25000');
+          await _toFormEnd(tester);
+          await tester.tap(find.byKey(const Key('saveMealButton')));
+          await tester.pumpAndSettle();
+          _expectAtTop(tester);
+          expect(dao.fieldUpdates, isEmpty);
+        }, variant: TargetPlatformVariant.only(platform));
+      }
+
+      // One jump takes in one more row or a few: this form needs many.
+      testWidgets('twenty foods, all in error, at the largest text',
+          (tester) async {
+        _usePhone(tester);
+        _setPhone(tester, const FakeAccessibilityFeatures(reduceMotion: true),
+            scale: 53 / 17);
+        final dao = _FailingDao()..seed(_longMeal(foods: 20, protein: 25000));
+        await tester.pumpWidget(_host(
+            MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
+            lang));
+        await tester.pumpAndSettle();
+        await _toFormEnd(tester);
+        await tester.tap(find.byKey(const Key('saveMealButton')));
+        await tester.pumpAndSettle();
+        _expectAtTop(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    });
+
+    testWidgets('[$lang] a finger on the form stops its scroll to the errors',
+        (tester) async {
+      _usePhone(tester);
+      final dao = _FailingDao()
+        ..seed(_longMeal())
+        ..failWrites = true;
+      await tester.pumpWidget(_host(
+          MealEditorScreen(dao: dao, meal: dao.meals.first, now: _clock),
+          lang));
+      await tester.pumpAndSettle();
+      await _toFormEnd(tester);
+      final end = _form(tester).pixels;
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      for (var i = 0; i < 10 && _form(tester).pixels >= end; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(_form(tester).pixels, inExclusiveRange(0, end),
+          reason: 'on its way');
+      final finger = await tester
+          .startGesture(tester.getCenter(find.byType(ListView).first));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(_form(tester).pixels, greaterThan(0));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(_form(tester).pixels, greaterThan(0));
+    }, variant: const TargetPlatformVariant(
+        {TargetPlatform.android, TargetPlatform.iOS}));
 
     // The failure's snackbar is the app's (one messenger): it outlived the
     // editor, and a Save or a Delete that worked on a second try closed

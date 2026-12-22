@@ -75,7 +75,8 @@ const Duration kMealCountryUsOffsetEast = Duration(hours: -4);
 /// True when [offset], the phone's offset from UTC, is one the US keeps
 /// (standard or daylight time): from [kMealCountryUsOffsetWest] to
 /// [kMealCountryUsOffsetEast], both included. Shanghai's +08:00, London's
-/// +00:00 or +01:00, Newfoundland's −03:30 are not.
+/// +00:00 or +01:00, Newfoundland's −03:30 are not. A new install's units
+/// ask it too (AppSettings.startUnits).
 bool utcOffsetInUs(Duration offset) =>
     offset >= kMealCountryUsOffsetWest && offset <= kMealCountryUsOffsetEast;
 

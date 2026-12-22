@@ -460,7 +460,8 @@ void main() {
         init(),
         _wired(
           r'final scanStatus = PhotoScanStatus\( ledgerStatus: \(hash\) '
-          r'async => \(await dao\.photoStatus\(hash\)\)\?\.status\);',
+          r'async => \(await dao\.photoStatus\(hash\)\)\?\.status, '
+          r'resting: \(\) => settings\.autoScanRestKind\);',
         ),
       );
       expect(
@@ -497,6 +498,7 @@ void main() {
       expect(
         retry,
         _wired(
+          r'await settings\.endScanWait\(\); '
           r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
           r'await catchUpAfterHold\(\);',
         ),
@@ -515,6 +517,45 @@ void main() {
       final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
       expect(today, _wired(r'scanStatus: s\.photoScanStatus,'));
       expect(today, _wired(r'onRetryScan: s\.retryPhotoScan,'));
+    });
+
+    // The rule and the timer are behaviour-tested (scan_wait_test,
+    // scan_rest_test); these lines hand them to the app.
+    test('a scan that rests while the AI service cannot answer: the open app '
+        'looks again when the rest is over, and a launch and a return are new '
+        'visits', () {
+      expect(
+        init(),
+        _wired(
+          r'final lookAgain = LookAgainTimer\( '
+          r'at: \(\) => settings\.autoScanLookAt, look: \(\) async \{ '
+          r'await settings\.startScanVisit\(\); '
+          r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'await catchUpAfterHold\(\); \}\); '
+          r'settings\.addListener\(lookAgain\.sync\);',
+        ),
+      );
+      expect(
+        init(),
+        _wired(
+          r'await settings\.startScanVisit\(\); lookAgain\.sync\(\);',
+        ),
+      );
+      // After a launch Today still says that the refused photos wait.
+      expect(
+        init(),
+        _wired(
+          r'for \(final assetId in settings\.autoScanRefused\) \{ '
+          r'scanStatus\.finished\(assetId, ScanVerdict\.waiting, '
+          r'kind: settings\.autoScanRestKind\); \}',
+        ),
+      );
+      expect(
+        _source('lib/ui/di.dart'),
+        _wired(
+          r'await _s\.reloadAnalysisBlock\(\); await _s\.startScanVisit\(\);',
+        ),
+      );
     });
 
     // The catch-up holds one round over the window scan and the late-import
@@ -599,10 +640,12 @@ void main() {
     // app_settings_test covers which installs start in pounds. It asks for
     // the app's language, so it comes after the step above, which also
     // reads the phone's own region; and it writes a preference, so it too
-    // comes after the notification ask's settling.
+    // comes after the notification ask's settling. The phone's own clock
+    // is the second word on where the phone is.
     test("a new install takes its region's units at launch", () {
       final body = init();
-      const start = 'await settings.startUnits(phoneRegionNow());';
+      const start = 'await settings.startUnits('
+          'phoneRegionNow(), DateTime.now().timeZoneOffset);';
       expect(start.allMatches(body), hasLength(1));
       expect(body.indexOf(start),
           greaterThan(body.indexOf('await AppLanguageSync.startForApp(')));
@@ -985,6 +1028,24 @@ void main() {
     });
   });
 
+  // Quick check's chip on Today shows only with both halves: which meals
+  // the user is done with, and what opens the sheet.
+  test('Quick check: Today gets the one record of the meals done with, and '
+      'the sheet its chip opens; the background run knows nothing of it', () {
+    final di = _source('lib/ui/di.dart');
+    expect('MealChecksDone('.allMatches(di), hasLength(1));
+    expect(_body(di, 'static Future<AppServices> init(', indent: '  '),
+        _wired(r'mealChecksDone: MealChecksDone\(prefs\),'));
+    final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
+    expect(today, _wired(r'mealChecksDone: s\.mealChecksDone,'));
+    expect(
+        today,
+        _wired(r'onMealCheck: \(context, stored\) => showMealCheckSheet\('
+            r'context, services: s, stored: stored\),'));
+    expect(_source('lib/ui/background_glue.dart').toLowerCase(),
+        isNot(contains('mealcheck')));
+  });
+
   // Edit meal's note (Correct with a note, owner 2026-11-24): the shell
   // hands the app engine's executor — the kept-alive one on Android
   // (di.dart) — to Today and to History, whose editors offer the note
@@ -1035,16 +1096,37 @@ void main() {
         _wired(r'Function\(\) access = photoLibraryAccess\}'));
   });
 
-  // h4 review: the switch's sweep stops at a photo that pauses the scan,
-  // as every catch-up does.
-  test('the Watch Camera Roll switch sweep stops at a photo that pauses '
-      'the scan', () {
+  // The scan that Settings starts (Watch Camera Roll switched on, a longer
+  // look-back) asks what the catch-ups below ask, and one thing more: the
+  // switch is within reach while it runs.
+  test('the scan Settings starts begins and stops where the catch-ups do', () {
+    final settings = _source('lib/ui/screens/settings_screen.dart');
+    final scan = _body(
+      settings,
+      'Future<void> _scanLookbackNow() async {',
+      indent: '  ',
+    );
     expect(
-      _source('lib/ui/screens/settings_screen.dart'),
+      scan,
       _wired(
-        r'\?\.backfillScan\(shouldContinue: \(\) => '
-        r'settings\.canAutoAnalyze\)',
+        r'bool goOn\(\) => settings\.watcherEnabled && '
+        r'settings\.canAutoAnalyze && '
+        r'\(!iPhone \|\| appEngineInForeground\(\)\) && '
+        r'!\(backup\?\.holdsCatchUpNow \?\? false\);',
       ),
+    );
+    expect(
+      scan,
+      _wired(
+        r'if \(await backup\?\.holdsCatchUp\(\) \?\? false\) return; '
+        r'if \(goOn\(\)\) await '
+        r'intake\.backfillScan\(shouldContinue: goOn\);',
+      ),
+    );
+    expect('.backfillScan('.allMatches(settings), hasLength(1));
+    expect(
+      _call(_source('lib/ui/app.dart'), 'SettingsScreen('),
+      _wired(r'cloudBackup: s\.cloudBackup,'),
     );
   });
 
@@ -1623,9 +1705,10 @@ void main() {
       expect(
         drain,
         _wired(
-          r'scanCompleted = true;[^}]*if \(lateImports && roomLeft\(\)\) \{\s*'
+          r'scanCompleted = true;[^}]*if \(lateImports && roomLeft\(\) && '
+          r'!\(resting\?\.call\(\) \?\? false\)\) \{\s*'
           r'try \{\s*await intake\.lateImportScan\('
-          r'shouldContinue: timed \? budgetLeft : null\);',
+          r'shouldContinue: asks \? readsNext : null\);',
         ),
       );
       final catchUp = _body(glue(), 'Future<DateTime?> foregroundCatchUp(');
@@ -1787,8 +1870,17 @@ void main() {
         _body(glue(), 'Future<BackfillDrain> drainBackfill('),
         _wired(
           r'frontier = await intake\.backfillScan\( lookbackDays: lookbackDays, '
-          r'since: since, shouldContinue: timed \? budgetLeft : null, '
+          r'since: since, shouldContinue: asks \? readsNext : null, '
           r'recentFirst: recentFirst\);',
+        ),
+      );
+      // What is asked before each photo: the scan's rest, then the budget.
+      expect(
+        _body(glue(), 'Future<BackfillDrain> drainBackfill('),
+        _wired(
+          r'bool readsNext\(\) \{ if \(resting\?\.call\(\) \?\? false\) \{ '
+          r'restReleases\+\+; return false; \} return budgetLeft\(\); \} '
+          r'final asks = timed \|\| resting != null;',
         ),
       );
     });
@@ -1825,8 +1917,8 @@ void main() {
       expect(
         headless,
         _wired(
-          r'released: o\.retryable, '
-          r'left: o\.retryable \? backgroundLeftFor\(o\) : null\);',
+          r'final left = o\.retryable \? backgroundLeftFor\(o\) : null;'
+          r'[^}]*released: o\.retryable, left: left\);',
         ),
       );
       // Review, 2026-11-28: said only for a photo the record shows in
@@ -2235,21 +2327,23 @@ void main() {
     );
   });
 
-  // Review 171, C5: on Android, share intake reads and deletes only the
-  // copies MainActivity makes in the cache's share folder (share_intake
-  // _test pins the folder). Without this argument a path of the sender's
-  // making (a '..' name, a share's text) was read and deleted again: the
-  // meal database, the settings.
-  test('createShareIntake keeps Android\'s share intake to the share '
-      'folder', () {
+  // Review 171, C5: share intake reads and deletes only the copies in the
+  // share folder: MainActivity's in the cache on Android (share_intake_test
+  // pins the folder), the share extension's in the App Group on iPhone
+  // (share_iphone_test). Without this argument a path of the sender's
+  // making (a '..' name, a share's text) was read and deleted again on
+  // Android: the meal database, the settings. On iPhone the photos of one
+  // share were all read at once, and a photo whose analysis was cut off was
+  // lost.
+  test('createShareIntake keeps share intake to the share folder', () {
     expect(
       _call(
         _source('lib/services/photo/share_intake.dart'),
         'createShareIntake(AppSettings settings) => ShareIntake(',
       ),
       _wired(
-        r'sharedFolder: Platform\.isAndroid \? androidSharedPhotoFolder '
-        r': null\)$',
+        r'sharedFolder: Platform\.isIOS \? iosSharedPhotoFolder '
+        r': androidSharedPhotoFolder\)$',
       ),
     );
   });

@@ -11,11 +11,15 @@ import 'package:flutter/foundation.dart'
     show Listenable, ValueListenable, compute;
 
 import '../core/contracts.dart';
+import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../core/server_transport.dart' show serverKeyForOtherHost;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../services/backup/backup_coordinator.dart';
+import '../services/backup/file_pick_channel.dart' show LatePick;
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
+import '../services/describe_draft.dart';
 import '../services/garmin_client.dart';
+import '../services/meal_checks_done.dart' show MealChecksDone;
 import '../services/photo/background_schedule.dart'
     show BackgroundSchedule;
 import '../services/photo/coverage.dart';
@@ -66,15 +70,26 @@ abstract class SettingsStore {
 
   /// 'badModel' (a model the provider does not have) |
   /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
-  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' while that latch
-  /// is armed,
+  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' |
+  /// 'serverNotReady' while that latch is armed,
   /// else null; with [autoScanBlockedUntil] it tells Settings why nothing
   /// is scanned.
   String? get autoScanBlockedKind;
   DateTime? get autoScanBlockedUntil;
 
-  /// Re-read the latch from disk (the background run may have armed it).
+  /// The user is back in the app: re-read the latch from disk (the
+  /// background run may have armed it), and end a rest of the scan that
+  /// the AI service named no time for (AppSettings.startScanVisit).
   Future<void> reloadAutoScanBlock();
+
+  /// Why the automatic scan rests while the AI service cannot answer, and
+  /// until when (AppSettings.autoScanRests); null while it does not. The
+  /// photos wait, and Settings says so.
+  AnalysisErrorKind? get autoScanRestKind;
+  DateTime? get autoScanRestUntil;
+
+  /// The user asks for the photos to be looked at now: no rest any more.
+  Future<void> endAutoScanRest();
 
   /// 测试 AI 服务 proved the active provider's credentials work: lift a
   /// rejected-key pause, and a blocked-region one only when the probe
@@ -498,6 +513,10 @@ class UiServices {
   /// Null hides both (most tests).
   final UsualFoods? usualFoods;
 
+  /// The meals the user is done with Quick check on today, which Today's
+  /// chip asks about no more. Null (most tests) shows no chip.
+  final MealChecksDone? mealChecksDone;
+
   /// iCloud Backup (iPhone, 1.7.0): Settings › Your Data's rows, and the
   /// notice and restore offer the shell raises. Null on Android and in
   /// most tests.
@@ -514,6 +533,17 @@ class UiServices {
   /// (save_file_channel.dart takeLateSaveResult). Null elsewhere and in
   /// most tests.
   final Future<SaveFileStatus?> Function()? lateSaveResult;
+
+  /// Android: what was chosen in a picker while the app was closed behind
+  /// it and has to be chosen again, once; the shell says so
+  /// (file_pick_channel.dart takeLatePick). Null elsewhere and in most
+  /// tests.
+  final Future<LatePick?> Function()? latePick;
+
+  /// The words typed in Describe a meal, kept while the user is in another
+  /// app (services/describe_draft.dart). Null in most tests: nothing is
+  /// kept.
+  final DescribeDraft? describeDraft;
 
   /// "Show me that meal", from a tap on a Logged meals card, from the
   /// answer to a picked photo as it closes (the result sheet, or the
@@ -578,9 +608,12 @@ class UiServices {
     this.mealInUse,
     this.restaurantAssist,
     this.usualFoods,
+    this.mealChecksDone,
     this.cloudBackup,
     this.watchRetiredNotice,
     this.lateSaveResult,
+    this.latePick,
+    this.describeDraft,
     this.mealReveals,
     this.photoScanStatus,
     this.retryPhotoScan,

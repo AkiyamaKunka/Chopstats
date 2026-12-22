@@ -352,6 +352,75 @@ void main() {
       return (s, analyzer, uploads);
     }
 
+    // The pause lasts two hours, and a top-up edits nothing here: each run
+    // after it tries a photo and is refused again. Twelve cards a day, each
+    // with its sound, for one account to top up.
+    test('tried again every two hours in the background: one card a day, and '
+        'one at once when it comes back after a top-up', () async {
+      var broke = true;
+      final (s, analyzer, uploads) = await setup(broke: () => broke);
+      await s.setWatcherEnabled(true);
+      final prefs = await SharedPreferences.getInstance();
+      final l = localizationsFor(s.appLanguage);
+      final intake = EmittingIntake()..batch = [photo(1)];
+      final dao = FakeDao();
+      final cards = <String>[];
+      Future<String?> run() async {
+        final recorder = BackgroundRunRecorder(prefs, platform: 'android');
+        await recorder.begin();
+        await headlessBackfillWith(
+          settings: s,
+          prefs: prefs,
+          intake: intake,
+          pipeline: () async => PhotoPipeline(
+              dao: dao, analyzer: analyzer, latch: autoScanLatchFor(s)),
+          showMealCard: (t, b, {payload}) async => cards.add(t),
+          recorder: recorder,
+        );
+        return recorder.current?.stopReason;
+      }
+
+      /// As if the two hours had passed. (Each real run loads the settings
+      /// from disk.)
+      Future<void> pauseEnds() async {
+        await prefs.setString(
+            'settings.analysis_blocked_until',
+            DateTime.now()
+                .toUtc()
+                .subtract(const Duration(minutes: 1))
+                .toIso8601String());
+        await s.reloadAnalysisBlock();
+      }
+
+      expect(await run(), BackgroundStop.paused);
+      expect(cards, [l.autoScanPausedTitle]);
+      for (var hour = 2; hour <= 6; hour += 2) {
+        await pauseEnds();
+        expect(await run(), BackgroundStop.paused, reason: 'hour $hour');
+      }
+      expect(uploads[0], 4, reason: 'one try after each pause');
+      expect(cards, hasLength(1), reason: 'was 4: a card for each try');
+
+      // A day later it is said once more.
+      await s.markAnalysisBlockCard(
+          now: DateTime.now().subtract(const Duration(hours: 23)));
+      await pauseEnds();
+      expect(await run(), BackgroundStop.paused);
+      expect(cards, hasLength(2));
+
+      // Topped up: the photo is logged. Empty again: another matter.
+      broke = false;
+      await pauseEnds();
+      expect(await run(), BackgroundStop.done);
+      expect(dao.meals, hasLength(1));
+      expect(cards.last, l.mealCardAutoTitle);
+      broke = true;
+      intake.batch = [photo(2)];
+      expect(await run(), BackgroundStop.paused);
+      expect(cards.last, l.autoScanPausedTitle);
+      expect(cards, hasLength(4));
+    });
+
     test('one upload, one notice, then the scan is parked; photos kept',
         () async {
       final (s, analyzer, uploads) = await setup(broke: () => true);
@@ -666,6 +735,8 @@ void main() {
         ('profileTooLong', false),
         ('rejectedKey', true),
         ('billing', true),
+        // The own server's key check says whether its AI can run.
+        ('serverNotReady', true),
       ]) {
         await s.blockAutomaticAnalysis(kind, revision: s.credentialRevision);
         await s.credentialsProven(reachedGeneration: false);

@@ -181,6 +181,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  ) {
+    return '$from到$to的体重走势图：最高 $highest，最低 $lowest';
+  }
+
+  @override
   String get bodyWaist => '腰围';
 
   @override
@@ -512,6 +522,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundScanStuck => '后台扫描卡住了 —— 打开筷拍一次即可补上。';
 
   @override
+  String backgroundScanHeldBack(String date) {
+    return '$date以来没有后台扫描，可能是手机限制了筷拍在后台运行。请在应用信息里把电池用量设为「无限制」；如果有「自启动」开关，也请打开。';
+  }
+
+  @override
   String get backgroundScanNotScheduled => '未安排';
 
   @override
@@ -556,6 +571,20 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get settingsRowHelp => '帮助与反馈';
+
+  @override
+  String get settingsRowVersion => '版本';
+
+  @override
+  String get versionNewOnGitHub => '新版本在 GitHub 上发布';
+
+  @override
+  String pageOpenFailed(String url) {
+    return '无法打开网页，网址：$url';
+  }
+
+  @override
   String get settingsRowLanguage => '语言';
 
   @override
@@ -569,6 +598,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lookbackSheetHint => '补扫时往回检查多少天的照片。';
+
+  @override
+  String lookbackSheetHintSends(String provider) {
+    return '天数调多后，新增那几天里还没检查过的照片也会发送给 $provider，每张一次 AI 请求。';
+  }
 
   @override
   String lookbackSet(int count) {
@@ -821,6 +855,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addSheetTitle => '记录一餐';
 
   @override
+  String addSheetDayTitle(String date) {
+    return '记录一餐 · $date';
+  }
+
+  @override
   String get addFromPhotos => '从最近照片选择';
 
   @override
@@ -851,13 +890,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addPhotosLimited => '只显示你允许访问的照片，之后拍的照片不会出现在这里。请在系统设置里允许访问所有照片。';
 
   @override
+  String get addPhotosChooseMore => '选择更多照片';
+
+  @override
   String get analyzing => '分析中…';
 
   @override
   String get analyzingLeaveNote => '可以先返回，分析完成后会提示结果。';
 
   @override
-  String get reportTitle => '今日饮食';
+  String get reportTitle => '饮食记录';
 
   @override
   String reportMeals(int count) {
@@ -910,7 +952,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String bodySince(String date) {
-    return '自 $date';
+    return '较 $date';
   }
 
   @override
@@ -1241,7 +1283,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagOutOfCredit => 'Key 有效，但账户当前无法扣费。';
 
   @override
-  String get diagFixTopUp => '给服务账户充值，或改用免费额度（智谱 GLM 的默认视觉模型免费，在中国大陆也无需 VPN）。';
+  String get diagFixTopUp =>
+      '到服务商控制台充值、开通付费或调高消费上限；用免费额度时，等每天的额度重置后再试。也可以改用智谱 GLM（默认视觉模型免费，在中国大陆无需 VPN）。';
 
   @override
   String get diagRateLimited => 'Key 有效，但服务正在限流。';
@@ -1595,6 +1638,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get photoPermissionDenied => '筷拍没有获得访问照片的权限。';
 
   @override
+  String get photoPermissionShareInstead => '你仍然可以在「照片」里把照片分享给筷拍。';
+
+  @override
   String get openSystemSettings => '打开系统设置';
 
   @override
@@ -1756,14 +1802,19 @@ class AppLocalizationsZh extends AppLocalizations {
       '豆包找不到这个模型 —— 方舟需要模型列表里带版本号的完整 ID，并要先在火山引擎控制台的「开通管理」里开通。';
 
   @override
+  String get errBadModelQwen =>
+      'Key 有效，但阿里云不允许它使用这个模型。请到百炼控制台确认服务已开通，并且这个 Key 有权使用该模型；也可以在设置里换一个模型。';
+
+  @override
   String get errBadModelOpenRouter =>
       'OpenRouter 找不到这个模型 —— 请用 openrouter.ai/models 上的完整模型 ID（厂商/模型），并选择支持图片的模型。';
 
   @override
-  String get errBilling => '账户余额或额度已用完 —— 请到服务商控制台充值。充值后可以重新分析这张照片。';
+  String get errBilling =>
+      '账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限，然后可以重新分析这张照片。';
 
   @override
-  String get errBillingText => '账户余额或额度已用完 —— 请到服务商控制台充值。';
+  String get errBillingText => '账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。';
 
   @override
   String get errBadResponse => 'AI 返回的内容应用无法使用。';
@@ -2320,6 +2371,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get setupLinkAnother => '又收到一个配置链接。这里问的仍是第一个。要用另一个，请取消后重新打开它。';
+
+  @override
   String get setupLinkConfirm => '使用这台服务器';
 
   @override
@@ -2400,7 +2454,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reasonQuotaPaused => '今天的额度已用完';
 
   @override
-  String get reasonBilling => '账户余额或额度已用完，请先充值';
+  String get reasonBilling => '服务账户需要充值或调高消费上限';
 
   @override
   String get reasonNetwork => '网络或服务问题';
@@ -2437,7 +2491,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errProjectBlocked =>
-      'Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费；在同一个项目里新建 Key 没有用。';
+      'Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费，或到 Google Cloud 启用这个 API；在同一个项目里新建 Key 没有用。';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -2472,6 +2526,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String autoScanPausedModelMissing(String time) {
+    return '监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型、或「测试当前服务」通过后立即恢复（$time 自动再试）。';
+  }
+
+  @override
   String autoScanPausedKeyUnsendable(String time) {
     return '监控相册已暂停：保存的 Key 含有无法发送的字符，所以没有用它发送任何内容。照片都会保留 —— 重新复制 Key 并粘贴到 AI 服务里即可立即恢复（$time 自动再试）。';
   }
@@ -2483,7 +2542,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String autoScanPausedBilling(String provider, String time) {
-    return '监控相册已暂停：$provider 账户的余额或额度已用完。照片都会保留 —— 充值后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+    return '监控相册已暂停：$provider 账户的余额或额度已用完，或已达到消费上限。照片都会保留 —— 充值或调高上限后「测试当前服务」通过，或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
   }
 
   @override
@@ -3048,7 +3107,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，会被重复计算。';
+  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，可能会被重复计算。';
 
   @override
   String get assistWhyDeclined => '你之前拒绝过这些数值，所以没有自动采用。';
@@ -3213,6 +3272,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get usualScreenHint => '点一下，就按这些数值现在记一餐。不用拍照，也不用 AI。';
+
+  @override
+  String usualScreenHintDay(String day) {
+    return '点一下，就按这些数值记到$day，时间沿用上次的。不用拍照，也不用 AI。';
+  }
 
   @override
   String usualLoggedSnack(String name, String kcal) {
@@ -3399,7 +3463,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get backupRestoreNotIncluded => '目标、单位和 API Key 不在备份里。';
+  String get backupRestoreNotIncluded =>
+      '目标、饮食偏好、单位、API Key 和其他设置不在备份里，需要在「设置」里重新填写。';
 
   @override
   String get backupRestoreTakesOver =>
@@ -3613,6 +3678,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get exportSaveFailed => '导出文件没能保存。可以改用「分享…」。';
+
+  @override
+  String get latePickPhoto => '选择时系统关闭了筷拍。请重新选择照片。';
+
+  @override
+  String get latePickFile => '选择时系统关闭了筷拍。请重新选择文件。';
 
   @override
   String get settingsHealthReminder => '筷拍不提供医疗建议。涉及健康或饮食的决定，请咨询医疗专业人士。';
@@ -4157,6 +4228,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistWhyLeftover => '这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。';
 
   @override
+  String get assistWhyShare => '这餐你只吃了一部分 — 公布的数值是一整份，按整餐计算时才能采用。';
+
+  @override
   String get errServerKeyUnsendable => '设置里的上传密钥含有无法发送的字符 —— 请重新复制密钥。';
 
   @override
@@ -4256,6 +4330,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mealNoteReloadFailed => '没能读取更新后的这一餐，备注没有发送，请再试一次。';
+
+  @override
+  String errServerNotReady(String gap, String setting) {
+    String _temp0 = intl.Intl.selectLogic(gap, {
+      'off': '服务器上的 AI 分析已关闭',
+      'cli': '服务器上没有 claude 命令',
+      'npx': '服务器上没有 npx 命令（随 Node.js 安装）',
+      'other': '服务器上没有设置 $setting',
+    });
+    return '你的服务器无法运行 AI：$_temp0。';
+  }
+
+  @override
+  String autoScanPausedServer(String time) {
+    return '监控相册已暂停：你的服务器无法运行 AI。照片都会保留 —— 在服务器上解决后，「测试当前服务」通过即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanWaiting(String reason, String time) {
+    return '监控相册正在等待（$reason）。照片都会保留，$time 自动再试。';
+  }
 
   @override
   String get mealCheckTitle => '快速核对';

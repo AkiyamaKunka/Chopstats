@@ -50,6 +50,30 @@ PickedFiles pickedFilesFromCloud(CloudResult r) => switch (r.kind) {
       _ => const PickedFiles([], unavailable: true),
     };
 
+/// What was chosen in a picker whose call is gone: Android closed the app
+/// while the picker was up, to free memory, and has started it again. It
+/// has to be chosen again: a photo for Leftovers (one for the log is
+/// logged: system_photo_picker.dart), or a file for Import.
+enum LatePick { photo, file }
+
+/// The method that tells the restarted app of a [LatePick], by its name,
+/// once; null when there is nothing to tell (MainActivity.kt).
+const String takeLatePickMethod = 'takeLatePick';
+
+/// The [LatePick] to tell the user of, once; null when there is none, and
+/// on a build or phone that cannot say. Never throws.
+Future<LatePick?> takeLatePick(
+    {MethodChannel channel = const MethodChannel(filesChannelName)}) async {
+  try {
+    final name = await channel.invokeMethod<Object?>(takeLatePickMethod);
+    return LatePick.values.where((p) => p.name == name).firstOrNull;
+  } on MissingPluginException {
+    return null;
+  } on PlatformException {
+    return null;
+  }
+}
+
 abstract class FilePicker {
   Future<PickedFiles> pickJsonFiles();
 }

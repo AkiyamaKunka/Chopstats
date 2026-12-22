@@ -813,6 +813,133 @@ void main() {
     });
   });
 
+  // The + of a past day in History.
+  group('My usual foods on another day than today', () {
+    /// Oatmeal on two mornings, the last one at [last].
+    Future<UsualMeal> oatmeal({String last = '07:45 AM'}) async {
+      seed([item('Oatmeal', 320)],
+          date: '2026-11-03', time: '07:40 AM', desc: 'Oatmeal');
+      seed([item('Oatmeal', 320)],
+          date: '2026-11-05', time: last, desc: 'Oatmeal');
+      return (await usual.frequentMeals()).more.single;
+    }
+
+    Future<(String, String)> loggedOn(UsualMeal m, String? day) async {
+      final r = (await usual.logAgain(m, day: day))!;
+      final meal = dao.byId(r.mealId);
+      return (meal.date, meal.time);
+    }
+
+    test('a log goes on that day, at the clock the food was last eaten; '
+        'Undo takes it back', () async {
+      final m = await oatmeal();
+      clock = DateTime(2026, 11, 7, 20, 41, 4);
+      final before = signal.value;
+      final r = (await usual.logAgain(m, day: '2026-11-06'))!;
+      final saved = dao.byId(r.mealId);
+      expect((saved.date, saved.time), ('2026-11-06', '07:45 AM'));
+      expect(saved.timestamp, clock.toIso8601String(),
+          reason: 'when it was entered');
+      expect(saved.source, MealSource.appRepeat);
+      expect((saved.imageHash, saved.fileId, saved.corrected), ('', '', false));
+      expect(saved.analysis['logged_again'], usualStamp(clock));
+      expect(saved.analysis['total_calories'], 320);
+      expect(signal.value, before + 1);
+      expect(await usual.undoLog(r), isTrue);
+      expect(dao.deletedIds, [r.mealId]);
+      expect(signal.value, before + 2);
+    });
+
+    test('a last clock that cannot be read: the time it is now; one written '
+        'another way is stored as the app writes it', () async {
+      clock = DateTime(2026, 11, 7, 20, 41);
+      final m = await oatmeal(last: 'breakfast');
+      expect(m.lastTime, 'breakfast');
+      expect(await loggedOn(m, '2026-11-06'), ('2026-11-06', '08:41 PM'));
+      dao.meals.clear();
+      signal.value++;
+      final n = await oatmeal(last: '7:05 a.m.');
+      expect(await loggedOn(n, '2026-11-06'), ('2026-11-06', '07:05 AM'));
+    });
+
+    test('today, named or not, is now; past midnight the day named is '
+        'yesterday', () async {
+      final m = await oatmeal();
+      clock = DateTime(2026, 11, 7, 23, 58);
+      expect(await loggedOn(m, null), (today, '11:58 PM'));
+      expect(await loggedOn(m, today), (today, '11:58 PM'));
+      clock = DateTime(2026, 11, 8, 0, 2);
+      expect(await loggedOn(m, null), ('2026-11-08', '12:02 AM'));
+      expect(await loggedOn(m, today), (today, '07:45 AM'));
+    });
+
+    test('tomorrow is a day of its own', () async {
+      final m = await oatmeal();
+      expect(await loggedOn(m, '2026-11-08'), ('2026-11-08', '07:45 AM'));
+    });
+
+    test('loggedRecently looks at that whole day, and at no other', () async {
+      final oats = await oatmeal();
+      final before = dao.betweenCalls.length;
+      seed([item('Oatmeal', 320)], time: '12:20 PM'); // today, just now
+      expect(await usual.loggedRecently(oats, day: '2026-11-06'), isNull);
+      expect(dao.betweenCalls.skip(before), [('2026-11-06', '2026-11-06')]);
+      seed([item('Tomato soup', 200)], date: '2026-11-06', time: '12:00 PM');
+      expect(await usual.loggedRecently(oats, day: '2026-11-06'), isNull);
+      seed([item('Oatmeal', 320)], date: '2026-11-06', time: 'breakfast');
+      expect((await usual.loggedRecently(oats, day: '2026-11-06'))?.time,
+          'breakfast',
+          reason: 'a time that cannot be read is still that day');
+      seed([item('Blueberry oatmeal', 300)],
+          date: '2026-11-06', time: '12:10 AM');
+      seed([item('Oatmeal', 320)], date: '2026-11-06', time: '09:15 PM');
+      seed([item('Oatmeal', 320)], date: '2026-11-06', time: '07:30 AM');
+      expect((await usual.loggedRecently(oats, day: '2026-11-06'))?.time,
+          '09:15 PM',
+          reason: 'the latest of them');
+    });
+
+    test('loggedRecently for today keeps the 3 hours', () async {
+      final oats = await oatmeal();
+      seed([item('Oatmeal', 320)], time: '09:29 AM');
+      expect(await usual.loggedRecently(oats, day: today), isNull);
+      seed([item('Oatmeal', 320)], time: '09:31 AM');
+      expect(await usual.loggedRecently(oats, day: today), isNotNull);
+    });
+
+    test('the list has no "Around this time": that is about now', () async {
+      for (final date in ['2026-11-04', '2026-11-05', '2026-11-06']) {
+        seed([item('Oatmeal', 320)],
+            date: date, time: '07:45 AM', desc: 'Oatmeal');
+      }
+      for (final date in ['2026-11-05', '2026-11-06']) {
+        seed([item('Tomato soup', 200)],
+            date: date, time: '12:15 PM', desc: 'Tomato soup');
+      }
+      Future<List<List<String>>> listed(String? day) async {
+        final list = await usual.frequentMeals(day: day);
+        return [
+          for (final rows in [list.around, list.more])
+            [for (final m in rows) m.title],
+        ];
+      }
+
+      const now = [
+        ['Tomato soup'],
+        ['Oatmeal'],
+      ];
+      const otherDay = [
+        <String>[],
+        ['Oatmeal', 'Tomato soup'],
+      ];
+      expect(await listed(null), now);
+      expect(await listed(today), now);
+      expect(await listed('2026-11-02'), otherDay);
+      clock = DateTime(2026, 11, 8, 12, 30);
+      expect(await listed(today), otherDay, reason: 'yesterday by now');
+    });
+  });
+
   group('usualLookupTakesIt (T47, B part)', () {
     const support = LookupSupport(
         supported: true,

@@ -1,6 +1,8 @@
 // The weight card over a long log: how far back its chart goes (7, 30 or 90
-// days, or All), the average of the last 7 days, and the day the change
-// counts from. The painter's own rules are in weight_trend_painter_test.dart.
+// days, or All) and how that is read out, the average of the last 7 days, and
+// the day the change counts from. The painter's own rules are in
+// weight_trend_painter_test.dart, a page left open into another day in
+// body_new_day_test.dart.
 import 'dart:ui' show Tristate;
 
 import 'package:calorie_tracker/core/coerce.dart' show isoDate;
@@ -202,13 +204,18 @@ void main() {
     });
 
     testWidgets('VoiceOver: the card is read first, then the ranges, one of '
-        'them selected', (tester) async {
+        'them selected, then what the chart shows', (tester) async {
       final handle = tester.ensureSemantics();
       await _pump(tester, _dao(_daily(120)));
       final spoken = spokenLabels(tester);
       final card = spoken.indexWhere((s) => s.startsWith('Weight | '));
-      expect(spoken.sublist(card + 1, card + 5),
-          ['7 days', '30 days', '90 days', 'All']);
+      expect(spoken.sublist(card + 1, card + 6), [
+        '7 days',
+        '30 days',
+        '90 days',
+        'All',
+        'Weight chart from Sep 23 to Dec 21: highest 80.0 kg, lowest 78.0 kg',
+      ]);
       bool selected(Object range) =>
           tester
               .getSemantics(_tab(range))
@@ -221,6 +228,78 @@ void main() {
       await _pick(tester, 'All');
       expect([for (final r in const [7, 30, 90, 'All']) selected(r)],
           [false, false, false, true]);
+      handle.dispose();
+    });
+
+    // Without it the page is read word for word the same after a tap on
+    // another range: the chart is a picture, and the History list stays.
+    testWidgets('VoiceOver: the chart is read as it is drawn, whichever range '
+        'is chosen', (tester) async {
+      final handle = tester.ensureSemantics();
+      for (final (lang, units, spoken) in const [
+        (
+          'en',
+          'metric',
+          {
+            7: 'Weight chart from Dec 15 to Dec 21: '
+                'highest 78.3 kg, lowest 78.0 kg',
+            30: 'Weight chart from Nov 22 to Dec 21: '
+                'highest 78.8 kg, lowest 78.0 kg',
+            'All': 'Weight chart from Aug 24 to Dec 21: '
+                'highest 80.6 kg, lowest 78.0 kg',
+          }
+        ),
+        (
+          'en',
+          'imperial',
+          {
+            7: 'Weight chart from Dec 15 to Dec 21: '
+                'highest 172.6 lb, lowest 172.0 lb',
+          }
+        ),
+        (
+          'zh',
+          'metric',
+          {30: '11月22日到12月21日的体重走势图：最高 78.8 kg，最低 78.0 kg'}
+        ),
+      ]) {
+        await _pump(tester, _dao(_daily(120)),
+            locale: Locale(lang), units: units);
+        for (final MapEntry(key: range, value: label) in spoken.entries) {
+          await _pick(tester, range);
+          final stops = spokenLabels(tester);
+          expect(stops[stops.lastIndexOf(lang == 'zh' ? '全部' : 'All') + 1],
+              label);
+        }
+      }
+      // A log without the control has the same stop, right after the card.
+      await _pump(tester, _dao(const {0: 78.4, 9: 79}));
+      final stops = spokenLabels(tester);
+      expect(stops[stops.indexWhere((s) => s.startsWith('Weight | ')) + 1],
+          'Weight chart from Dec 12 to Dec 21: '
+          'highest 79.0 kg, lowest 78.4 kg');
+      handle.dispose();
+    });
+
+    testWidgets('VoiceOver: a range with too few weigh-ins says so by itself, '
+        'and its note is read after the ranges', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pump(
+          tester, _dao(_daily(60)..removeWhere((days, _) => days < 10)));
+      await _pick(tester, 7);
+      final stops = spokenLabels(tester);
+      expect(stops[stops.lastIndexOf('All') + 1],
+          'No weight logged in the past 7 days.');
+      expect(
+          stops.where((s) => s.contains('No weight logged')), hasLength(1),
+          reason: 'not a part of the card, which is read before the ranges');
+      expect(
+          tester
+              .getSemantics(find.byKey(const Key('bodyRangeFew')))
+              .getSemanticsData()
+              .flagsCollection
+              .isLiveRegion,
+          isTrue);
       handle.dispose();
     });
   });
@@ -288,6 +367,7 @@ void main() {
       }
       await _pump(tester, _dao(const {0: 78.4, 1: 78.4, 2: 78.4}), locale: zh);
       expect(_average(tester), '最近 7 天平均 78.4 kg');
+      expect(_text(tester, 'bodyWeightSince'), '较 12月20日');
     });
 
     testWidgets('it is of the last 7 days up to today, not up to the last '
@@ -314,6 +394,54 @@ void main() {
     expect(find.byKey(const Key('bodyWeightSince')), findsNothing);
     handle.dispose();
   });
+
+  // Beside the number the change and its day end at the card's right edge;
+  // under it, where the two do not fit on one line, they start at its left
+  // edge like everything else in the card. The rule holds in any font. The
+  // wide number needs the iPhone's: without them every character is as wide
+  // as it is high, and '102.4 kg' alone is wider than a narrow card.
+  for (final kg in const [78.0, 102.4]) {
+    testWidgets('the change lines up with an edge of the card at every width '
+        'and text size, beside or under $kg kg', (tester) async {
+      final placed = <String>{};
+      for (final lang in const ['en', 'zh']) {
+        for (final before in const [1, 380]) {
+          for (final width in const [320.0, 360.0, 375.0, 393.0, 700.0]) {
+            for (final scale in const [1.0, 1.15, 1.3, 1.353, 1.5, 2.353]) {
+              await _pump(
+                tester,
+                _dao({0: kg, before: kg - 0.8}),
+                size: Size(width, 2000),
+                locale: Locale(lang),
+                scale: scale,
+              );
+              final why = '$lang, $before days before, $width pt, ${scale}x';
+              expect(tester.takeException(), isNull, reason: why);
+              Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
+              final inside = tester
+                  .getRect(find
+                      .descendant(
+                          of: find.byKey(const Key('bodyWeightCard')),
+                          matching: find.byType(Material))
+                      .first)
+                  .deflate(AppSpace.cardPadding);
+              final chip = rect('bodyWeightDelta');
+              final since = rect('bodyWeightSince');
+              final under = chip.top >= rect('bodyWeightDate').bottom;
+              for (final r in [chip, since]) {
+                expect(under ? r.left : r.right,
+                    closeTo(under ? inside.left : inside.right, 0.5),
+                    reason: '$why, ${under ? 'under' : 'beside'} the number');
+              }
+              placed.add('$lang ${under ? 'under' : 'beside'}');
+            }
+          }
+        }
+      }
+      expect(placed, {'en under', 'en beside', 'zh under', 'zh beside'},
+          reason: 'both layouts were looked at');
+    }, skip: kg > 100 && !haveIphoneFonts);
+  }
 
   // The iOS body-size ratios: L 1.0, xxxL 1.353, AX3 2.353, AX5 3.118.
   for (final lang in const ['en', 'zh']) {

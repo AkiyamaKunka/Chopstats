@@ -36,7 +36,8 @@ import '../../core/server_transport.dart'
         serverAddressRefused,
         serverAddressUnusable,
         serverKeyForOtherHost,
-        serverKeySendable;
+        serverKeySendable,
+        serverSetupGap;
 import '../server_http_client.dart'
     show
         HttpsOnlyServerClient,
@@ -63,6 +64,7 @@ import '../assist/clients/server_lookup_client.dart';
 import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
+import 'consent_watch.dart';
 import 'gemini_analyzer.dart' show createAnalyzer;
 import 'model_reply.dart';
 import 'platform_decode.dart';
@@ -107,14 +109,25 @@ abstract class _HttpVisionAnalyzer
   /// allow more, or the client gives up while the server is still working
   /// and the retry only meets its own busy lock.
   Duration get deadline => httpDeadline;
+
+  /// Whether a photo is sent again in the same call after [deadline] passed
+  /// with no answer. Not to a direct model API: what took longer than
+  /// [deadline] once does so again, and each try uploads the whole photo
+  /// and may be billed. The photo is kept, and a later scan sends it once
+  /// more. ServerAnalyzer overrides this: the server finishes the run and
+  /// gives its answer to the next try.
+  bool get resendsAfterDeadline => false;
   static const int maxOriginalFallbackBytes = 5 * 1024 * 1024; // spec §3.1
 
   /// The most tokens one answer may take, the model's thinking included:
   /// Claude, GPT and most models on OpenRouter think first, inside this
   /// cap. A meal of many foods needs about 160 tokens a food; the rest is
   /// for the thinking. Tokens that are not written are not billed. The
-  /// restaurant lookup allows as many (clients/lookup_cost.dart); a much
-  /// longer answer would not arrive within [httpDeadline].
+  /// restaurant lookup allows as many (clients/lookup_cost.dart). Not more:
+  /// the whole answer has [httpDeadline] to arrive, and 6,000 tokens already
+  /// need a model that writes about 67 a second. A slower one that thinks
+  /// for that long ends at the deadline, before this cap, and the photo is
+  /// not sent again in that scan ([resendsAfterDeadline]).
   static const int maxAnswerTokens = 6000;
 
   /// Provider hooks.
@@ -237,12 +250,12 @@ abstract class _HttpVisionAnalyzer
     // pipeline behind it. One deadline covers headers + body.
     final http.Response resp;
     try {
-      resp = await client
-          .send(req)
-          .then(readReply)
-          .timeout(deadline);
+      resp = await (resendsAfterDeadline
+          ? client.send(req).then(readReply).timeout(deadline)
+          : sendWithin(client, req, deadline));
     } on TimeoutException {
-      throw const _ProviderException('client deadline hit', transient: true);
+      throw _ProviderException('client deadline hit',
+          transient: true, retryInPlace: resendsAfterDeadline);
     } on ServerHandshakeException catch (e) {
       // The own server's certificate failed verification (settings-5), or
       // what answers at its address is not https at all (an http port): it
@@ -263,7 +276,8 @@ abstract class _HttpVisionAnalyzer
       if (extract && _capUsedUp(resp.statusCode, resp.body)) {
         throw _answerCutOff;
       }
-      _throwHttpFailure(resp.statusCode, resp.body);
+      _throwHttpFailure(resp.statusCode, resp.body,
+          retryAfter: retryAfterOf(resp));
     }
     // A 200 whose body is not JSON never came from the provider — every
     // vendor answers JSON, and so does the owner's server. It is the same
@@ -312,7 +326,7 @@ abstract class _HttpVisionAnalyzer
   /// later scan, retried in place, or failed for good. A failure reported
   /// INSIDE a 200 ([_ErrorInReply]) comes here too, with the status it
   /// names, so it gets that status's verdict.
-  Never _throwHttpFailure(int status, String body) {
+  Never _throwHttpFailure(int status, String body, {Duration? retryAfter}) {
     // Exhausted-billing signatures ([isBillingExhausted]), checked
     // BEFORE the auth classification because the providers disagree on
     // the status code: Ark/Doubao's 403 AccountOverdueError is NOT auth
@@ -346,6 +360,19 @@ abstract class _HttpVisionAnalyzer
           regionBlocked: true,
           verbatimMessage: true);
     }
+    // The key works and the model exists, but the account has not activated
+    // it, or keeps it from this key: every photo is refused until that is
+    // settled in the provider's console. Before the next rule, whose codes
+    // one of these shares, and before a rejected key and a 404's "no such
+    // model", whose statuses they come with.
+    if (isServiceNotOpen(status, body, providerLabel: providerLabel)) {
+      throw _ProviderException(
+          '$providerLabel does not let this account use the model yet: '
+          "activate it in the provider's console.",
+          transient: false,
+          accountBlocked: true,
+          verbatimMessage: true);
+    }
     // A model the key cannot use, answered with a rejected key's status.
     // Another key does not help, another model does.
     if (isModelClosed(status, body, providerLabel: providerLabel)) {
@@ -367,21 +394,11 @@ abstract class _HttpVisionAnalyzer
           transient: true,
           retryInPlace: false);
     }
-    // Two refusals with a rejected key's status that are not about the key:
-    // this one photo was declined, and the next may be answered; or the
-    // account has not activated the model, which refuses every photo until
-    // it is done in the console.
+    // This one photo was declined, sometimes with a rejected key's status;
+    // the next may be answered.
     if (isContentDeclined(status, body)) {
       throw _ProviderException('$providerLabel declined to analyze this photo.',
           transient: false, verbatimMessage: true);
-    }
-    if (isServiceNotOpen(status, body)) {
-      throw _ProviderException(
-          '$providerLabel does not let this account use the model yet: '
-          "activate it in the provider's console.",
-          transient: false,
-          accountBlocked: true,
-          verbatimMessage: true);
     }
     if (isKeyRejected(status, body)) {
       throw const _ProviderException('key rejected',
@@ -408,6 +425,7 @@ abstract class _HttpVisionAnalyzer
             transient: verdict != false,
             retryInPlace: verdict == true,
             serverBusy: verdict == true,
+            retryAfter: retryAfter,
             verbatimMessage: true);
       }
     }
@@ -464,6 +482,7 @@ abstract class _HttpVisionAnalyzer
     throw _ProviderException('HTTP $status',
         transient: rateLimited || _isTransientStatus(status),
         quotaClass: rateLimited,
+        retryAfter: retryAfter,
         // Every analyzer the app builds explains its 404 via
         // notFoundMessage above: a direct provider's names the model, and
         // ServerAnalyzer's the address (7e7864be). A bare 404 reaches here
@@ -478,6 +497,7 @@ abstract class _HttpVisionAnalyzer
   Future<AnalysisOutcome> analyzePhoto(Uint8List originalBytes,
       {List<Map<String, dynamic>>? recentMeals}) async {
     final sw = Stopwatch()..start();
+    final consent = ConsentWatch(settings);
     final recent = recentMeals ?? const <Map<String, dynamic>>[];
     if (settings.isQuotaPaused) {
       return AnalysisOutcome(
@@ -502,6 +522,10 @@ abstract class _HttpVisionAnalyzer
     final prompt = _withReplyLanguage(
         withDietaryProfile(foodDetectionPrompt, settings.dietaryProfile) +
             formatRecentMealsBlock(recent));
+    if (!await consent.stillGiven()) {
+      return AnalysisOutcome(
+          error: sendNotAllowedMessage, retryable: true, wall: sw.elapsed);
+    }
     for (var attempt = 1;; attempt++) {
       String text;
       try {
@@ -513,10 +537,13 @@ abstract class _HttpVisionAnalyzer
             e.retryInPlace &&
             !e.quotaClass) {
           await _sleep(Duration(seconds: 5 * attempt));
-          continue;
+          if (await consent.stillGiven()) continue;
         }
         return AnalysisOutcome(
-            error: e.userMessage, retryable: e.transient, wall: sw.elapsed);
+            error: e.userMessage,
+            retryable: e.transient,
+            retryAfter: e.retryAfter,
+            wall: sw.elapsed);
       }
       return photoOutcomeFromReply(text, sw);
     }
@@ -536,6 +563,7 @@ abstract class _HttpVisionAnalyzer
   @override
   Future<TextIntentOutcome> textIntentOutcome(String prompt) async {
     String text;
+    final consent = ConsentWatch(settings);
     final sent = _withReplyLanguage(prompt);
     for (var attempt = 1;; attempt++) {
       try {
@@ -550,7 +578,7 @@ abstract class _HttpVisionAnalyzer
         // step 4: the text handler surfaces errors directly).
         if (e.serverBusy && attempt < textBusyAttempts) {
           await _sleep(Duration(seconds: 5 * attempt));
-          continue;
+          if (await consent.stillGiven()) continue;
         }
         return TextIntentOutcome(null, error: e.userMessage);
       }
@@ -564,10 +592,13 @@ abstract class _HttpVisionAnalyzer
       (await leftoverOutcome(originalBytes, originalCompact)).json;
 
   /// [leftoverIntent] plus the failure's [_ProviderException.userMessage],
-  /// with the tries [analyzePhoto] gives a busy service.
+  /// with the tries [analyzePhoto] gives a busy service, for as long as
+  /// [stillWanted] says so.
   @override
   Future<LeftoverOutcome> leftoverOutcome(
-      Uint8List originalBytes, String originalCompact) async {
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted}) async {
+    final consent = ConsentWatch(settings);
     // Direct-API path: the leftover prompt is composed HERE from the
     // shared template — the server provider overrides this and ships the
     // compact analysis instead (its prompt is composed server-side).
@@ -578,6 +609,10 @@ abstract class _HttpVisionAnalyzer
           error: undecodablePhotoOutcome(originalBytes, Stopwatch()).error);
     }
     final prompt = sharedLeftoverPrompt(originalAnalysis: originalCompact);
+    // Left, or stopped in Settings, while the photo was decoded.
+    if (stillWanted?.call() == false || !await consent.stillGiven()) {
+      return const LeftoverOutcome(null);
+    }
     for (var attempt = 1;; attempt++) {
       try {
         return LeftoverOutcome(leftoverFromReply(
@@ -591,7 +626,9 @@ abstract class _HttpVisionAnalyzer
             // screen, and has done so for a minute and a half.
             e.message != 'client deadline hit') {
           await _sleep(Duration(seconds: 5 * attempt));
-          continue;
+          if (stillWanted?.call() != false && await consent.stillGiven()) {
+            continue;
+          }
         }
         // An answer without any text is an answer that cannot be used.
         if (e.message == 'unexpected response shape') {
@@ -701,10 +738,14 @@ class _ProviderException implements Exception {
       this.regionBlocked = false,
       this.accountBlocked = false,
       this.serverBusy = false,
+      this.retryAfter,
       this.keyUnsendable = false,
       this.reply});
   final String message;
   final bool transient;
+
+  /// How long the service asked to wait ([retryAfterOf]).
+  final Duration? retryAfter;
   final bool auth;
   final bool quotaClass;
 
@@ -991,8 +1032,10 @@ class MultiProviderAnalyzer
   /// Forwarded, as [textIntentOutcome].
   @override
   Future<LeftoverOutcome> leftoverOutcome(
-          Uint8List originalBytes, String originalCompact) =>
-      _counted(() => askLeftover(_active, originalBytes, originalCompact));
+          Uint8List originalBytes, String originalCompact,
+          {bool Function()? stillWanted}) =>
+      _counted(() => askLeftover(_active, originalBytes, originalCompact,
+          stillWanted: stillWanted));
 
   @override
   Future<String?> validateKey(String apiKey) => _active.validateKey(apiKey);

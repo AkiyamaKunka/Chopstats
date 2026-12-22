@@ -477,9 +477,7 @@ class _ItemLines extends StatelessWidget {
       if (item.option.isNotEmpty) item.option,
       if (item.serving.isNotEmpty) item.serving,
     ].join(' · ');
-    final qty = item.qty == 1
-        ? ''
-        : ' × ${item.qty == item.qty.roundToDouble() ? item.qty.round() : item.qty}';
+    final qty = item.qty == 1 ? '' : ' × ${assistCount(item.qty)}';
     final sizes = showSizes ? assistSizesText(l, item) : null;
     final line =
         unitText(l, '$numbers$qty', style: theme.textTheme.bodyMedium);

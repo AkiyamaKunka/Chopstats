@@ -27,6 +27,7 @@ import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
+import 'package:calorie_tracker/ui/screens/meal_photo_screen.dart';
 import 'package:calorie_tracker/ui/services.dart';
 import 'package:calorie_tracker/ui/theme/tokens.dart' show AppColors;
 import 'package:calorie_tracker/ui/widgets/meal_result_sheet.dart';
@@ -64,6 +65,11 @@ final _bowlFoods = [
   foodItem('Fried egg', 90, p: 3, c: 1, f: 7),
   foodItem('Stir-fried greens (~60 g)', 27, p: 1, c: 6, f: 6),
 ];
+
+final _smallCopy = Uint8List.fromList([1, 2, 3]);
+
+/// Starts as a JPEG does.
+final _pickedJpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
 
 /// The meal the picked photo was logged as.
 Meal _meal({
@@ -179,6 +185,16 @@ class _Thumbs extends MealThumbResolver {
   final List<int> asked;
   final List<int> dropped = [];
 
+  /// Each read of a meal's photo itself, answered with [view].
+  final List<int> viewed = [];
+  Uint8List? view;
+
+  @override
+  Future<Uint8List?> viewFor(Meal meal) async {
+    viewed.add(meal.id);
+    return view;
+  }
+
   @override
   void evict(int mealId) {
     dropped.add(mealId);
@@ -225,7 +241,7 @@ class _SystemPicker implements SystemPhotoPicker {
   Future<bool> hasBroadAccess() async => false;
 
   @override
-  Future<SystemPick> pick({int max = 1}) async =>
+  Future<SystemPick> pick({int max = 1, bool forLog = false}) async =>
       SystemPick(SystemPickStatus.ok, photos: [photo]);
 }
 
@@ -286,6 +302,15 @@ List<String> _spokenFrom(WidgetTester tester, String first,
   return spoken.sublist(a, b + 1);
 }
 
+/// What a screen reader is told without a stop at it: the live regions.
+List<String> _saidByItself(WidgetTester tester) => [
+      for (final node in spokenNodes(tester))
+        if (node.getSemanticsData().flagsCollection.isLiveRegion) node.label,
+    ];
+
+Meal _ramen({String? date}) =>
+    _meal(date: date, name: 'Ramen', foods: [foodItem('Ramen', 620)]);
+
 void main() {
   setUpAll(loadIphoneFonts);
 
@@ -303,18 +328,24 @@ void main() {
     for (final macro in ['P: 38g', 'C: 52g', 'F: 18g']) {
       expect(find.text(macro), findsOneWidget);
     }
-    // Each food as it is stored, its portion in the name.
-    for (final (i, name, kcal) in [
-      (0, 'Grilled chicken breast (~140 g)', '~230 kcal'),
-      (1, 'White rice (~160 g)', '~205 kcal'),
-      (2, 'Fried egg', '~90 kcal'),
-      (3, 'Stir-fried greens (~60 g)', '~27 kcal'),
+    // Each food, and the portion its stored name states under it.
+    for (final (i, food, portion, kcal) in [
+      (0, 'Grilled chicken breast', '~140 g', '~230 kcal'),
+      (1, 'White rice', '~160 g', '~205 kcal'),
+      (2, 'Fried egg', null, '~90 kcal'),
+      (3, 'Stir-fried greens', '~60 g', '~27 kcal'),
     ]) {
       final row = find.byKey(Key('mealResultItem$i'));
-      expect(find.descendant(of: row, matching: find.text(name)),
-          findsOneWidget);
-      expect(find.descendant(of: row, matching: find.text(kcal)),
-          findsOneWidget);
+      Finder text(String text) =>
+          find.descendant(of: row, matching: find.text(text));
+      expect(text(food), findsOneWidget);
+      expect(text(kcal), findsOneWidget);
+      expect(tester.getRect(text(kcal)).top, tester.getRect(text(food)).top);
+      if (portion == null) continue;
+      expect(tester.getRect(text(portion)).top,
+          greaterThanOrEqualTo(tester.getRect(text(food)).bottom));
+      expect(tester.getRect(text(portion)).left,
+          tester.getRect(text(food)).left);
     }
     expect(find.byKey(const Key('mealResultItem4')), findsNothing);
     expect(_done, findsOneWidget);
@@ -497,6 +528,115 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(_sheet, findsOneWidget);
+    });
+  });
+
+  testWidgets('a tap on a food opens Edit meal at that food, with the '
+      "meal's photo beside the description", (tester) async {
+    final w = _World();
+    w.dao.thumbs[7] = _smallCopy;
+    await _pick(tester, w);
+    await tester.tap(find.byKey(const Key('mealResultItem1')));
+    await tester.pumpAndSettle();
+    final editor =
+        tester.widget<MealEditorScreen>(find.byType(MealEditorScreen));
+    expect(editor.openItem, 1);
+    final portion = tester.widget<TextField>(find.byKey(const Key('itemPortion1')));
+    expect(portion.controller!.text, '160');
+
+    // Edit meal opens it at the top, where the photo is.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(_edit);
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<MealEditorScreen>(find.byType(MealEditorScreen))
+            .openItem,
+        isNull);
+    expect(find.byKey(const Key('editorPhoto')), findsOneWidget);
+  });
+
+  group('a tap on the photo shows it full screen:', () {
+    Future<_World> open(WidgetTester tester, Uint8List picked,
+        {Uint8List? small}) async {
+      final w = _World(
+          photo: IntakePhoto(picked, 'a0', 'a0.jpg',
+              capturedAt: DateTime.now()));
+      w.thumbs.view = Uint8List.fromList([4, 5, 6]);
+      if (small != null) w.dao.thumbs[7] = small;
+      await _pick(tester, w);
+      return w;
+    }
+
+    final photo = find.byKey(const Key('mealResultPhoto'));
+
+    testWidgets('a JPEG is the picked file itself', (tester) async {
+      final w = await open(tester, _pickedJpeg);
+      await tester.tap(photo);
+      await tester.pumpAndSettle();
+      final full =
+          tester.widget<MealPhotoScreen>(find.byType(MealPhotoScreen));
+      expect(await full.photo(), _pickedJpeg);
+      expect(w.thumbs.viewed, isEmpty);
+      await tester.tap(find.byKey(const Key('mealPhotoClose')));
+      await tester.pumpAndSettle();
+      expect(_sheet, findsOneWidget);
+    });
+
+    testWidgets("any other format is the library's copy: decoded whole, an "
+        'iPhone original takes 190 MB', (tester) async {
+      final w = await open(tester, Uint8List.fromList(List.filled(16, 3)),
+          small: _smallCopy);
+      await tester.tap(photo);
+      await tester.pumpAndSettle();
+      final full =
+          tester.widget<MealPhotoScreen>(find.byType(MealPhotoScreen));
+      expect(full.small, _smallCopy);
+      expect(await full.photo(), w.thumbs.view);
+      expect(w.thumbs.viewed, contains(7));
+    });
+
+    testWidgets('activated twice in one frame, it opens once', (tester) async {
+      await open(tester, _pickedJpeg);
+      final show = tester
+          .widget<InkWell>(
+              find.descendant(of: photo, matching: find.byType(InkWell)))
+          .onTap!;
+      show();
+      show();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mealPhotoClose')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MealPhotoScreen), findsNothing);
+      expect(_sheet, findsOneWidget);
+    });
+
+    testWidgets('with no copy of it there is nothing to open, and no button',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester, Uint8List.fromList(List.filled(16, 3)));
+      expect(find.byKey(const Key('pickedPhotoTile')), findsOneWidget);
+      await tester.tap(photo, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(MealPhotoScreen), findsNothing);
+      expect(find.bySemanticsLabel(_en.mealPhotoLabel), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('a screen reader hears it as a button, after the time',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester, _pickedJpeg);
+      expect(_spokenFrom(tester, 'Meal logged', to: _bowlName),
+          ['Meal logged', 'Today 12:42 PM', _en.mealPhotoLabel, _bowlName]);
+      expect(
+          tester
+              .getSemantics(find.bySemanticsLabel(_en.mealPhotoLabel))
+              .flagsCollection
+              .isButton,
+          isTrue);
+      handle.dispose();
     });
   });
 
@@ -855,11 +995,11 @@ void main() {
       expect(await waitForPicture(tester, large), const Size(1200, 900));
     });
 
-    testWidgets('under a third of the screen, between 120 and 260, and 120 '
+    testWidgets('a fifth of the screen, between 120 and 180, and 120 '
         'where the text needs the room', (tester) async {
       for (final (size, scale, height) in const [
-        (Size(390, 844), 1.0, 844 * 0.3),
-        (Size(820, 1180), 1.0, 260.0),
+        (Size(390, 844), 1.0, 844 * 0.2),
+        (Size(820, 1180), 1.0, 180.0),
         (Size(844, 390), 1.0, 120.0),
         (Size(390, 844), 2.0, 120.0),
       ]) {
@@ -1009,8 +1149,11 @@ void main() {
     testWidgets('a long name is shown to its end on a 320 pt phone, and its '
         'calories stay beside it', (tester) async {
       const long = 'Slow-roasted free-range chicken thigh with rosemary, '
-          'garlic and lemon, skin on (~180 g, 1.5 pieces)';
-      final w = _World(meal: _meal(name: long, foods: [foodItem(long, 415)]));
+          'garlic and lemon, skin on';
+      final w = _World(
+          meal: _meal(
+              name: long,
+              foods: [foodItem('$long (~180 g, 1.5 pieces)', 415)]));
       await _pick(tester, w, size: const Size(320, 568));
       for (final name in [
         find.byKey(const Key('mealResultName')),
@@ -1035,7 +1178,7 @@ void main() {
       final row = find.byKey(const Key('mealResultItem0'));
       Rect of(String text) => tester.getRect(
           find.descendant(of: row, matching: find.text(text)));
-      final name = of('Grilled chicken breast (~140 g)');
+      final name = of('Grilled chicken breast');
       final kcal = of('~230 kcal');
       if (below) {
         expect(kcal.top, greaterThanOrEqualTo(name.bottom));
@@ -1051,13 +1194,15 @@ void main() {
 
   group('for a screen reader', () {
     testWidgets('it reads in order: what happened, when, the meal, each food '
-        'as one stop, then the two buttons', (tester) async {
+        'as one stop, the Quick check, then the two buttons', (tester) async {
       final handle = tester.ensureSemantics();
       final w = _World();
       // Tall enough for all of it in any font: a food scrolled out of view
       // is not among the stops.
       await _pick(tester, w, size: const Size(390, 1600));
-      expect(_spokenFrom(tester, 'Meal logged', to: 'Done'), [
+      // The first stop is the handle: it says how to close the sheet.
+      expect(_spokenFrom(tester, 'Dismiss', to: 'Done'), [
+        'Dismiss',
         'Meal logged',
         'Today 12:42 PM',
         _bowlName,
@@ -1066,10 +1211,15 @@ void main() {
         'Carbs 52 g',
         'Fat 18 g',
         'Items',
-        'Grilled chicken breast (~140 g) | ~230 kcal',
-        'White rice (~160 g) | ~205 kcal',
+        'Grilled chicken breast | ~140 g | ~230 kcal',
+        'White rice | ~160 g | ~205 kcal',
         'Fried egg | ~90 kcal',
-        'Stir-fried greens (~60 g) | ~27 kcal',
+        'Stir-fried greens | ~60 g | ~27 kcal',
+        _en.mealCheckTitle,
+        _en.mealCheckHint,
+        'I ate',
+        for (final share in ['a quarter', 'half', 'three quarters', 'all'])
+          'I ate, $share',
         'Edit meal',
         'Done',
       ]);
@@ -1088,7 +1238,8 @@ void main() {
           meal: _meal(
               name: '鸡肉饭', foods: [foodItem('香煎鸡胸肉（约 140 克）', 230)]));
       await _pick(tester, w, locale: const Locale('zh'));
-      expect(_spokenFrom(tester, _zh.outcomeSaved, to: _zh.resultDone), [
+      expect(_spokenFrom(tester, '关闭', to: _zh.resultDone), [
+        '关闭',
         '已记录一餐',
         '今天 12:42',
         '鸡肉饭',
@@ -1097,11 +1248,127 @@ void main() {
         '碳水 50 g',
         '脂肪 6 g',
         '食物',
-        '香煎鸡胸肉（约 140 克） | ~230 千卡',
+        '香煎鸡胸肉 | 约 140 克 | ~230 千卡',
+        _zh.mealCheckTitle,
+        _zh.mealCheckHint,
+        '我吃了',
+        for (final share in ['四分之一', '一半', '四分之三', '全部']) '我吃了，$share',
         '编辑这一餐',
         '完成',
       ]);
       handle.dispose();
+    });
+
+    group('says by itself what was logged:', () {
+      for (final (locale, line) in const [
+        (Locale('en'), 'Meal logged: Ramen — ~620 kcal'),
+        (Locale('zh'), '已记录：Ramen —— 约 620 千卡'),
+      ]) {
+        testWidgets('which meal and how many calories, once, a second after '
+            'the sheet opened, in ${locale.languageCode}', (tester) async {
+          final handle = tester.ensureSemantics();
+          await _pick(tester, _World(meal: _ramen()), locale: locale);
+          expect(_saidByItself(tester), isEmpty,
+              reason: 'the screen changing would cut it off');
+
+          await tester.pump(const Duration(seconds: 1));
+          expect(_saidByItself(tester), [line]);
+          expect(
+              spokenNodes(tester)
+                  .singleWhere((n) => n.label == line)
+                  .getSemanticsData()
+                  .flagsCollection
+                  .isAccessibilityFocusBlocked,
+              isTrue,
+              reason: 'no stop between the ones the sheet shows');
+
+          await tester.pump(const Duration(seconds: 10));
+          expect(_saidByItself(tester), isEmpty);
+          await tester.pump(const Duration(minutes: 1));
+          expect(_saidByItself(tester), isEmpty, reason: 'once');
+          handle.dispose();
+        });
+      }
+
+      testWidgets('with its day, when that is not today', (tester) async {
+        final handle = tester.ensureSemantics();
+        await _pick(tester, _World(meal: _ramen(date: _yesterday)));
+        await tester.pump(const Duration(seconds: 1));
+        final day = friendlyHistoryDay(_yesterday,
+            localeName: 'en',
+            pattern: _en.historyDayPattern,
+            todayLabel: _en.tabToday);
+        expect(_saidByItself(tester),
+            ['Meal logged for $day: Ramen — ~620 kcal']);
+        handle.dispose();
+      });
+
+      testWidgets('the numbers of the moment it speaks; what a restaurant '
+          'adds later is not said over it', (tester) async {
+        final handle = tester.ensureSemantics();
+        final w = _World(meal: _ramen());
+        await _pick(tester, w);
+        Future<void> becomes(num kcal) async {
+          final meal = w.dao.byId(7);
+          await w.dao.applyAssist(7,
+              expectedRaw: w.dao.rawOf(meal),
+              analysis: {...meal.analysis, 'total_calories': kcal});
+          signalMealsChanged();
+          await tester.pump();
+          await tester.pump();
+          expect(find.text('~$kcal kcal'), findsWidgets);
+        }
+
+        await becomes(700);
+        await tester.pump(const Duration(seconds: 1));
+        const line = 'Meal logged: Ramen — ~700 kcal';
+        expect(_saidByItself(tester), [line]);
+        await becomes(810);
+        expect(_saidByItself(tester), [line]);
+        handle.dispose();
+      });
+
+      for (final (name, leave) in [
+        ('Done', _done),
+        ('Edit meal', _edit),
+      ]) {
+        testWidgets('not once $name was tapped: not over the next screen, '
+            'and not on the way back', (tester) async {
+          final handle = tester.ensureSemantics();
+          await _pick(tester, _World(meal: _ramen()));
+          await tester.tap(leave);
+          for (var t = 0; t < 30; t++) {
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(_saidByItself(tester), isEmpty);
+          }
+          if (leave == _edit) {
+            await tester.pageBack();
+            for (var t = 0; t < 30; t++) {
+              await tester.pump(const Duration(milliseconds: 100));
+              expect(_saidByItself(tester), isEmpty);
+            }
+            expect(_sheet, findsOneWidget);
+          }
+          handle.dispose();
+        });
+      }
+
+      testWidgets('nothing on a sheet with a title of its own: no meal was '
+          'just logged', (tester) async {
+        final handle = tester.ensureSemantics();
+        final dao = _Dao()..seed(_ramen());
+        await pumpApp(
+            tester, const Scaffold(body: Center(child: Text('home'))));
+        final stored = await dao.mealSnapshot(7);
+        unawaited(showMealResultSheet(tester.element(find.text('home')),
+            services: makeServices(dao: dao),
+            stored: stored!,
+            title: _en.outcomeAlreadyTracked));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        expect(_saidByItself(tester), isEmpty);
+        handle.dispose();
+      });
     });
 
     testWidgets('a restaurant\'s chip is a button, as its "tap to review" '
@@ -1135,8 +1402,10 @@ void main() {
             await tester.pumpWidget(const SizedBox());
             await tester.pumpAndSettle();
             // Without the chip: the guideline takes the outline round its
-            // small text for the text.
-            await _pick(tester, _World(), brightness: brightness);
+            // small text for the text. On a screen that shows all of the
+            // sheet, or it takes the buttons' edge over a line for the line.
+            await _pick(tester, _World(),
+                brightness: brightness, size: const Size(390, 1200));
             await expectLater(tester, meetsGuideline(textContrastGuideline));
             await tester.pumpWidget(const SizedBox());
             await tester.pumpAndSettle();
@@ -1190,7 +1459,9 @@ void main() {
       final dao = _Dao()..seed(_meal());
       final stored = await dao.mealSnapshot(7);
       unawaited(showMealResultSheet(tester.element(find.text('home')),
-          services: makeServices(dao: dao), stored: stored!));
+          services: makeServices(dao: dao),
+          stored: stored!,
+          accuracySlot: null));
       await tester.pumpAndSettle();
       expect(sheetTop(tester), top);
     });
@@ -1241,7 +1512,7 @@ void main() {
       expect(told, 1);
       expect(dao.byId(7).analysis['total_calories'], 410);
       expect(find.text('~410 kcal'), findsNWidgets(2));
-      expect(find.text('White rice (~320 g)'), findsOneWidget);
+      expect(find.text('~320 g'), findsOneWidget);
       expect(find.text('Fried egg'), findsNothing);
       expect(find.text('asks about 410'), findsOneWidget,
           reason: 'built again from the meal as it is now');
@@ -1376,22 +1647,26 @@ void main() {
       expect(find.text('home'), findsOneWidget);
     });
 
-    testWidgets("its picture comes from the library by the meal's own id, "
-        'but never by an id that can name another photo (Android)',
+    testWidgets('its picture is the one Edit meal looks at too '
+        '(MealThumbResolver.viewFor), read once, over the small copy',
         (tester) async {
-      await open(tester, logged(fileId: 'ABC/L0/001'));
-      expect(photo(tester).assetId, 'ABC/L0/001');
-      expect(photo(tester).bytes, isNull);
-      _nav(tester).pop();
-      await tester.pumpAndSettle();
-
-      final resolved = <int>[];
+      late _Thumbs thumbs;
       await open(tester, logged(fileId: '1000004321'), thumbs: (dao) {
-        dao.thumbs[7] = Uint8List.fromList([1, 2, 3]);
-        return _Thumbs(dao, resolved);
+        dao.thumbs[7] = _smallCopy;
+        return thumbs = _Thumbs(dao, [])..view = _pickedJpeg;
       });
-      expect(photo(tester).assetId, '');
-      expect(resolved, [7], reason: 'the small copy, which is checked');
+      expect(photo(tester).assetId, '',
+          reason: "an Android id can name another phone's photo: only "
+              'viewFor checks it');
+      expect(await photo(tester).small, _smallCopy);
+      expect(await photo(tester).large, _pickedJpeg);
+
+      await tester.tap(find.byKey(const Key('mealResultPhoto')));
+      await tester.pumpAndSettle();
+      final full = tester.widget<MealPhotoScreen>(find.byType(MealPhotoScreen));
+      expect(full.small, _pickedJpeg, reason: 'what was on the sheet, at once');
+      expect(await full.photo(), _pickedJpeg);
+      expect(thumbs.viewed, [7]);
     });
 
     testWidgets('one with no photo has no picture', (tester) async {

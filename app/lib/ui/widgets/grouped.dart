@@ -241,6 +241,7 @@ class SliverGroupedSection extends StatelessWidget {
     required this.itemBuilder,
     this.findItemIndex,
     this.semanticIndexOffset = 0,
+    this.rowsKey,
   });
 
   final String? header;
@@ -266,6 +267,11 @@ class SliverGroupedSection extends StatelessWidget {
   /// The rows' first semantic index: the list items before the section.
   final int semanticIndexOffset;
 
+  /// Which list of rows this is. The rows of another list start where the
+  /// page is scrolled to; the same list would first build each row between
+  /// there and where it was.
+  final Key? rowsKey;
+
   @override
   Widget build(BuildContext context) {
     final find = findItemIndex;
@@ -287,6 +293,7 @@ class SliverGroupedSection extends StatelessWidget {
                 borderRadius: BorderRadius.circular(kCellRadius),
               ),
               sliver: SliverList(
+                key: rowsKey,
                 delegate: SliverChildBuilderDelegate(
                   _cell,
                   childCount: itemCount,
@@ -889,6 +896,9 @@ Future<T?> showGroupedSheet<T>(
       isScrollControlled: isScrollControlled,
       useSafeArea: true,
       routeSettings: routeSettings,
+      // What a tap on the area around the sheet does, for a screen reader:
+      // without it Material reads out its own name for that area, "Scrim".
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (context) => GroupedSheet(
         title: title,
         subtitle: subtitle,

@@ -45,6 +45,11 @@ flutter test
 flutter run
 ```
 
+CI installs exactly the packages in `app/pubspec.lock`, with the Flutter
+version that `.github/workflows/python-tests.yml` names. Another version can
+rewrite that file: leave the change out of your pull request, or CI stops at
+*Pub get*. To change a dependency, run `flutter pub get` with CI's version.
+
 **Server** (Python 3.9+):
 
 ```bash

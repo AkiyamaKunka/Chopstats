@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/cjk_spacing.dart';
+import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart';
 import '../../core/server_transport.dart'
     show serverAddressRefused, serverAddressUnusable;
@@ -25,13 +26,15 @@ import '../../services/backup/backup_coordinator.dart';
 import '../../services/analyzer/platform_decode.dart';
 import '../../services/photo/background_schedule.dart'
     show BackgroundRefusal, BackgroundSchedule;
+import '../../services/photo/background_time.dart' show appEngineInForeground;
 import '../../services/photo/coverage.dart';
 import '../../services/photo/photo_library.dart';
 import '../../services/report/notification_permission.dart';
 import '../ai_consent.dart';
 import '../ai_setup.dart' show aiKeyMissing;
 import '../photo_pipeline.dart';
-import '../outcome_text.dart' show autoScanPausedLine, dayTimeLabel;
+import '../outcome_text.dart'
+    show autoScanPausedLine, dayTimeLabel, retryReason;
 import '../refresh_signal.dart' show signalMealsChanged;
 import '../restaurant_assist_controls.dart';
 import '../widgets/restaurant_consent_sheet.dart'
@@ -51,6 +54,8 @@ import '../widgets/pickers.dart';
 import 'settings/settings_kit.dart' show showChoiceSheet;
 import 'coverage_screen.dart';
 import 'meal_editor_screen.dart';
+import 'settings/about_section.dart';
+import 'settings/background_scan_page.dart';
 import 'settings/data_section.dart';
 import 'settings/profile_page.dart';
 import 'settings/provider_page.dart';
@@ -297,6 +302,30 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (mounted) setState(() => _backgroundSchedule = schedule);
   }
 
+  /// Android: when the last background scan started, if that was more than
+  /// a day ago; null otherwise. The job is due every 30 minutes, so the
+  /// phone is likely holding it back: a maker's own launch switch, or
+  /// Android's limits on an app that is seldom opened. Neither can be
+  /// asked for. A scan that opening the app started does not move the time
+  /// (background_glue.dart). No scan at all is not counted: it may just
+  /// have been switched on.
+  DateTime? get _backgroundHeldSince {
+    final last = _lastBackgroundScan;
+    return defaultTargetPlatform == TargetPlatform.android &&
+            _watcherEnabled &&
+            !_backgroundRefreshOff &&
+            last != null &&
+            DateTime.now().difference(last) > const Duration(days: 1)
+        ? last
+        : null;
+  }
+
+  /// Whether the background scan row leads to the phone's settings, where
+  /// what stops the scan is changed (Android: App info).
+  bool get _backgroundFixInSettings =>
+      widget.openSystemSettings != null &&
+      (_backgroundRefreshOff || _backgroundHeldSince != null);
+
   /// "Next summary: today 21:30" — or "not scheduled", which is the whole
   /// point: on iOS the card is armed ahead of time, and a phone that shows
   /// nothing at the slot should be able to say WHY in Settings.
@@ -499,24 +528,48 @@ class _SettingsScreenState extends State<SettingsScreen>
                 : SnackBarAction(
                     label: l10n.fixAction, onPressed: _fixPhotoAccess)));
       }
-      // Instant feedback on enable: sweep the lookback window right away
-      // instead of waiting for the next change event / background run.
-      // Only when analyses can actually succeed (key present, no quota
-      // pause, no rejected-key/region latch) — otherwise the sweep reads
-      // bytes for nothing.
-      // A photo of it that pauses the scan ends it too.
-      final settings = widget.settings;
-      if (settings.canAutoAnalyze) {
-        unawaited(widget.photoIntake
-            ?.backfillScan(shouldContinue: () => settings.canAutoAnalyze)
-            .then((_) {}, onError: (Object _) {}));
-      }
     } else {
       await widget.photoIntake?.stop();
     }
     if (!mounted) return;
     setState(() => _watcherEnabled = enable);
     await widget.settings.update(watcherEnabled: enable);
+    if (!enable) return;
+    unawaited(_scanLookbackNow()); // instant feedback on enable
+    // The time of the last scan from before it was off is gone now.
+    await _probeBackgroundScan();
+  }
+
+  /// Scans the lookback window right away, instead of waiting for the next
+  /// change event / background run / return to the app: when the watcher
+  /// goes on, and when its window gets longer. The user asks for it, so a
+  /// scan that rests because the AI service could not answer starts over.
+  ///
+  /// Before each photo it asks what the catch-ups of the launch and the
+  /// return to the app ask (di.dart, app.dart), and reads no bytes for
+  /// nothing: the watcher is still on; an analysis can succeed (a key, no
+  /// quota pause, no rejected-key/region latch); on an iPhone the app is
+  /// open, for nothing is sent from the background; and iCloud Backup does
+  /// not hold the photos for a restore. What it leaves is caught up at the
+  /// next return to the app, or as that hold ends.
+  Future<void> _scanLookbackNow() async {
+    final settings = widget.settings;
+    final intake = widget.photoIntake;
+    final backup = widget.cloudBackup;
+    final iPhone = defaultTargetPlatform == TargetPlatform.iOS;
+    bool goOn() =>
+        settings.watcherEnabled &&
+        settings.canAutoAnalyze &&
+        (!iPhone || appEngineInForeground()) &&
+        !(backup?.holdsCatchUpNow ?? false);
+    if (intake == null || !settings.watcherEnabled) return;
+    try {
+      await settings.endAutoScanRest();
+      if (await backup?.holdsCatchUp() ?? false) return;
+      if (goOn()) await intake.backfillScan(shouldContinue: goOn);
+    } catch (_) {
+      // The next return to the app scans the window again.
+    }
   }
 
   /// Android: partial photo access is fixed in place, with Android 14+'s
@@ -698,6 +751,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                     : 'ios',
                 androidBackupNote: widget.androidBackupNote,
                 onImported: widget.onImported),
+            AboutSection(
+                onOpenPage: (page) =>
+                    _openPage(page, context.l10n.pageOpenFailed)),
             const SizedBox(height: 32),
           ]),
         ],
@@ -868,7 +924,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     // A rejected key / blocked region latched the automatic scan (perhaps
     // in a background run, which has no snackbar): without this line the
     // scan just stops, silently, for up to a day.
-    final paused = _watcherEnabled ? _autoScanPausedText() : null;
+    final paused = _watcherEnabled
+        ? _autoScanPausedText() ?? _autoScanRestingText()
+        : null;
     // The runs keep starting but log nothing (backgroundScanLooksStuck):
     // the launch time alone looked healthy through the Oct 11 and Oct 15
     // stalls. Not over the Off remedy, which says what to do already.
@@ -885,6 +943,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     final notScheduled = _showBackgroundScanRow && _backgroundNotScheduled
         ? backgroundNotScheduledLine(l10n, _backgroundSchedule?.refusal)
         : null;
+    // Android: no scan has started for a day. In place of the line above,
+    // which only says to open the app.
+    final heldSince = _backgroundHeldSince;
+    final scan = heldSince == null
+        ? stuck
+        : l10n.backgroundScanHeldBack(
+            AppFormats.shortDate(context, isoDate(heldSince)));
     // Not full access: the switch is on, but photos taken from now on are
     // outside what the app may read, so they are never logged.
     // Android: the link under the footer fixes it in place, so the line
@@ -899,7 +964,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final glasses = defaultTargetPlatform == TargetPlatform.android
         ? l10n.watchGlassesAndroidNote
         : null;
-    return [?limited, ?paused, ?notScheduled, ?stuck, footer, ?glasses]
+    return [?limited, ?paused, ?notScheduled, ?scan, footer, ?glasses]
         .join('\n');
   }
 
@@ -944,6 +1009,22 @@ class _SettingsScreenState extends State<SettingsScreen>
         until: until,
         provider: s.provider,
         serverBackend: s.serverBackend);
+  }
+
+  /// The AI service could not answer about a few photos in a row, and the
+  /// scan rests (services/photo/scan_wait.dart): why, and when it looks
+  /// again.
+  String? _autoScanRestingText() {
+    final kind = widget.settings.autoScanRestKind;
+    final until = widget.settings.autoScanRestUntil;
+    if (kind == null || until == null) return null;
+    final l10n = context.l10n;
+    final reason = retryReason(
+        l10n,
+        PhotoOutcome(PhotoOutcomeKind.failed, '',
+            retryable: true, errorKind: kind));
+    return l10n.autoScanWaiting(
+        reason ?? l10n.reasonServerFailed, dayTimeLabel(l10n, until));
   }
 
   /// Camera-roll watching, coverage audit, backfill window. The Google Play
@@ -1031,6 +1112,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 // Stuck only while the watcher is on, like its footer line.
                 iconColor: _backgroundRefreshOff ||
                         _backgroundNotScheduled ||
+                        _backgroundHeldSince != null ||
                         (_watcherEnabled && _backgroundStuck)
                     ? theme.colorScheme.error
                     : theme.colorScheme.secondary,
@@ -1056,11 +1138,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                             ? _lastBackgroundLabel(_lastBackgroundScan)
                             : '…',
                 valueWraps: true,
-                onTap: _backgroundRefreshOff && widget.openSystemSettings != null
+                // What stops the scans first; else what they did.
+                onTap: _backgroundFixInSettings
                     ? () => widget.openSystemSettings!()
-                    : null,
-                showChevron: _backgroundRefreshOff &&
-                    widget.openSystemSettings != null,
+                    : _openBackgroundScans,
               ),
             if (widget.coverage != null && widget.processPhoto != null)
               GroupedRow(
@@ -1108,16 +1189,33 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
   ];
 
+  /// What the background scans did and why they left a photo for later,
+  /// where the row says only when the last one ran. Read from this phone,
+  /// so it asks for no permission.
+  void _openBackgroundScans() => Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => const BackgroundScanPage()));
+
   /// Apple's compact-value pattern: the row shows the state; a sheet
   /// adjusts it (the old always-visible slider gave a rarely-touched
   /// setting permanent screen space).
+  ///
+  /// While the watcher is on, the sheet says before Set what more days
+  /// send and to whom, and Set then scans the longer window at once
+  /// ([_scanLookbackNow]). With the watcher off nothing is scanned or sent.
   Future<void> _pickLookback() async {
     const minDays = 1, maxDays = 30; // spec §6.4 clamp 1–30
+    final settings = widget.settings;
+    final l = context.l10n;
     var days = _lookbackDays;
     final picked = await showGroupedSheet<int>(
       context,
-      title: context.l10n.lookbackSheetTitle,
-      subtitle: context.l10n.lookbackSheetHint,
+      title: l.lookbackSheetTitle,
+      subtitle: [
+        l.lookbackSheetHint,
+        if (settings.watcherEnabled)
+          joinCjkSpaces(l.lookbackSheetHintSends(providerDisplayLabel(
+              l, settings.provider, settings.serverBackend))),
+      ].join('\n'),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => Column(
           mainAxisSize: MainAxisSize.min,
@@ -1181,8 +1279,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       ),
     );
     if (picked == null || !mounted) return;
+    final before = settings.lookbackDays;
     setState(() => _lookbackDays = picked);
-    await widget.settings.update(lookbackDays: picked);
+    await settings.update(lookbackDays: picked);
+    if (picked > before) unawaited(_scanLookbackNow());
   }
 
   /// Daily summary on/off, its time, the goal.
@@ -1433,28 +1533,35 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (mounted) setState(() {});
   }
 
-  Future<void> _openPrivacyPolicy() async {
+  Future<void> _openPrivacyPolicy() =>
+      _openPage(privacyPolicyUri, context.l10n.privacyOpenFailed);
+
+  /// Opens [page] in the browser.
+  ///
+  /// No browser, or the launch was refused: the address itself, in the
+  /// words of [failed], keeps the page reachable — and copyable, since a
+  /// snackbar's text cannot be selected. It leaves after its duration,
+  /// except under VoiceOver.
+  Future<void> _openPage(Uri page, String Function(String url) failed) async {
     final open = widget.openUrl ??
         (uri) => launcher.launchUrl(uri,
             mode: launcher.LaunchMode.externalApplication);
     var opened = false;
     try {
-      opened = await open(privacyPolicyUri);
+      opened = await open(page);
     } catch (_) {}
     if (opened || !mounted) return;
-    // No browser, or the launch was refused: the address itself keeps the
-    // policy reachable — and copyable, since a snackbar's text cannot be
-    // selected. It leaves after its duration, except under VoiceOver.
+    final address = page.toString();
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         persist: _holdForScreenReader(context, hasAction: true),
         duration: _actionSnackBarDuration,
-        content: Text(
-            context.l10n.privacyOpenFailed(privacyPolicyUri.toString())),
+        // Shown decoded: a Chinese heading in it is not '%E4%B8%AD…'.
+        content: Text(failed(Uri.decodeFull(address))),
         action: SnackBarAction(
             key: const Key('privacyCopyAction'),
             label: context.l10n.privacyCopyAction,
-            onPressed: () => Clipboard.setData(
-                ClipboardData(text: privacyPolicyUri.toString())))));
+            onPressed: () =>
+                Clipboard.setData(ClipboardData(text: address)))));
   }
 }
 
