@@ -1,5 +1,5 @@
 /// Android lists photos by when they joined the library, not when they were
-/// taken (review 171, C4). photo_manager 3.10.0's Android side filters a
+/// taken (review 171, C4). photo_manager 3.12.0's Android side filters a
 /// createDate window on MediaStore DATE_ADDED (CommonFilterOption.kt) and
 /// orders by it (ConvertUtils.kt), but reports each photo's createDateTime
 /// from DATE_TAKEN, or DATE_ADDED when there is none (CursorExtensions.kt).
