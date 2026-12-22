@@ -65,7 +65,8 @@ abstract class SettingsStore {
   bool get canAutoAnalyze;
 
   /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
-  /// 'profileTooLong' | 'modelRefused' while that latch is armed,
+  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' while that latch
+  /// is armed,
   /// else null; with [autoScanBlockedUntil] it tells Settings why nothing
   /// is scanned.
   String? get autoScanBlockedKind;

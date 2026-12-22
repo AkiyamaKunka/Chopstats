@@ -509,6 +509,12 @@ Port `analyze_food_photo_with_retries` (`telegram_bot.py:1286-1380`) in simplifi
 - Error classification (`_classify_gemini_error`, `telegram_bot.py:886-903`) by matching the
   upper-cased error text:
   - JSON parse failure → `parse_error` (do **not** retry: `telegram_bot.py:1338-1346`).
+  - HTTP 402, or a text with "prepayment credits are depleted" or "exceeded its monthly spending
+    cap" at any status (`_is_gemini_billing_stop`) → `billing`: the account cannot pay, and no
+    retry gets past it.
+  - `FREE_TIER_VERIFICATION_REQUIRED`, "project has been denied access" or "free tier is not
+    available for this project" (`_is_gemini_project_blocked`) → `project_blocked`: Google refuses
+    the key's project, so a new key in it does not help.
   - daily free-tier quota (`_is_daily_free_tier_quota_error`, `telegram_bot.py:906-915`: text
     contains `GENERATEREQUESTSPERDAYPERPROJECTPERMODEL-FREETIER`, or
     `GENERATE_CONTENT_FREE_TIER_REQUESTS` together with `PERDAY`/`PER DAY`/`LIMIT: 20`) →
@@ -517,14 +523,18 @@ Port `analyze_food_photo_with_retries` (`telegram_bot.py:1286-1380`) in simplifi
     `API_KEY`/`UNAUTHENTICATED`/`PERMISSION_DENIED`/`401`/`403` → `auth`;
     `UNAVAILABLE`/`DEADLINE`/`TIMEOUT`/`CONNECTION`/`503` → `network_service`;
     `INVALID_ARGUMENT`/`MODEL_NOT_FOUND`/`NOT_FOUND` → `model_error`; else `unknown`.
-- **Retryable** = `RESOURCE_EXHAUSTED`/`429`/`UNAVAILABLE`/`503` and not daily-quota
-  (`telegram_bot.py:872-883`). Retry delay: parse the server's `retryDelay: "Ns"` / `retry in Ns` /
+- **Retryable** = `RESOURCE_EXHAUSTED`/`429`/`UNAVAILABLE`/`503` and neither daily-quota,
+  billing nor project-blocked (`_is_retryable_gemini_error`). Retry delay: parse the server's `retryDelay: "Ns"` / `retry in Ns` /
   `retry in Nms` hint from the error body, ceil to int, clamp to
   [1, `GEMINI_RETRY_MAX_DELAY_SECONDS`=60]; default `GEMINI_RETRY_BASE_DELAY_SECONDS`=5
   (`telegram_bot.py:852-869`, `123-124`).
 - **Daily-quota pause UX** (worth porting): on `daily_quota_exhausted`, record a pause-until
-  timestamp = now + `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS` (default 12 h, `telegram_bot.py:125`,
-  `978-988`). While paused: skip photo analysis entirely (`telegram_bot.py:1316-1319`) and refuse
+  timestamp (`_gemini_quota_pause_end`): five minutes after the next midnight Pacific time, when
+  Google's daily count starts again, or an hour from now in the first two hours after it (the
+  count can start late), and never later than now + `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS`
+  (default 12 h, `telegram_bot.py:125`, `978-988`). `shared/vectors/gemini_errors.json` pins both
+  sides. In the app another Gemini model ends the pause, because Google counts each model on its
+  own; on the server a model change is a restart, which clears it. While paused: skip photo analysis entirely (`telegram_bot.py:1316-1319`) and refuse
   NL text requests with an explanation showing pause-until and time remaining
   (`telegram_bot.py:4253-4261`, summary format `951-966`). Photos arriving during a pause are kept
   with status `failed` and the user is offered keep-for-retry vs discard
@@ -1103,7 +1113,7 @@ plan questions (`_maybe_answer_fitness_query`, `telegram_bot.py:3812-3839`). Pha
 | Analysis max attempts (auto intake) | 3 (clamp 1–10) | `telegram_bot.py:122` | §3.3 |
 | Retry base delay | 5 s | `telegram_bot.py:123` | §3.3 |
 | Retry max delay | 60 s | `telegram_bot.py:124` | §3.3 |
-| Daily-quota pause cooldown | 12 h (clamp 60 s–7 d) | `telegram_bot.py:125` | §3.3 |
+| Daily-quota pause, longest | 12 h (clamp 60 s–7 d) | `telegram_bot.py:125` | §3.3 |
 | Gemini HTTP deadline | 90 s (clamp 15–600) | `telegram_bot.py:154` | §3.2 |
 | Photo long-side / JPEG quality | 1568 px / q85 | `telegram_bot.py:1151-1157` | §3.1 (not user-editable) |
 | NL edit window (`TEXT_EDIT_WINDOW_DAYS`) | 7 d (clamp 1–31) | `telegram_bot.py:161` | §1.2 snapshot |

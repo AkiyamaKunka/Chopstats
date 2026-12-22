@@ -185,6 +185,43 @@ void main() {
       });
     });
 
+    // The default model thinks before it answers. With room for one token
+    // OpenAI is reported to refuse such a model's request: the body is the
+    // one posted in github.com/nesszer/Win-CodexBar issue 524, where 16
+    // tokens were enough. Test AI provider then called a good key "not
+    // accepted".
+    group('the key check of a thinking model', () {
+      http.Response thinking(http.Request r) =>
+          ((jsonDecode(r.body) as Map)['max_completion_tokens'] as int) < 16
+              ? http.Response(
+                  '{ "error": { "message": "Could not finish the message '
+                  'because max_tokens or model output limit was reached. '
+                  'Please try again with higher max_tokens.", "type": '
+                  '"invalid_request_error", "param": null, "code": null } }',
+                  400)
+              : _openaiOk('pong');
+
+      test('leaves it room to answer', () async {
+        final a = OpenAiAnalyzer(await settingsWith(),
+            client: MockClient((r) async => thinking(r)));
+        expect((await a.probeKey('sk-oa')).result, KeyProbeResult.ok);
+        expect(await a.validateKey('sk-oa'), isNull);
+      });
+
+      test('a refusal that is not about the key says what OpenAI answered, '
+          'without the key', () async {
+        final a = OpenAiAnalyzer(await settingsWith(),
+            client: MockClient((r) async => http.Response(
+                '{"error": {"message": "Unsupported value for sk-oa", '
+                '"type": "invalid_request_error"}}',
+                400)));
+        final probe = await a.probeKey('sk-oa');
+        expect(probe.result, KeyProbeResult.unclear);
+        expect(probe.message, 'Provider request failed: HTTP 400 — '
+            'Unsupported value for …');
+      });
+    });
+
     test('429 insufficient_quota surfaces a billing message, stays retryable',
         () async {
       final s = await settingsWith();

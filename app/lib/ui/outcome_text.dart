@@ -141,6 +141,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
         AnalysisErrorKind.quotaPaused => l.errQuotaPaused,
         AnalysisErrorKind.billing => l.errBilling,
+        AnalysisErrorKind.accountBlocked => accountBlockedText(l, o.message),
         // The own server's failed handshake is kept like any request that
         // did not get through, but it is not the network's doing.
         AnalysisErrorKind.network => isServerCertificateMessage(o.message)
@@ -425,6 +426,34 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
   };
 }
 
+/// Why Leftovers has no estimate for a photo, in the words the same photo
+/// added as a meal fails with. Nothing sends a leftover photo again and Photo
+/// Coverage does not list it, so no line here says that it is kept or points
+/// there: after a failure that passes, the user picks the photo again.
+/// [error] is LeftoverOutcome.error. Without one, or when the AI's answer
+/// cannot be read, it is the photo that gave no estimate.
+String leftoverFailureText(AppLocalizations l, String? error) {
+  final o = PhotoOutcome(PhotoOutcomeKind.failed, error ?? '',
+      errorKind: classifyAnalysisError(error));
+  return switch (o.errorKind) {
+    AnalysisErrorKind.none ||
+    AnalysisErrorKind.badResponse =>
+      l.leftoverFailed,
+    AnalysisErrorKind.quotaPaused => l.leftoverQuotaPaused,
+    // These lines promise nothing and name the fix.
+    AnalysisErrorKind.noApiKey ||
+    AnalysisErrorKind.noServerKey ||
+    AnalysisErrorKind.regionBlocked =>
+      outcomeBody(l, o),
+    AnalysisErrorKind.serverRejected =>
+      l.errServerRejectedPlay(rejectionCode(o.message)),
+    _ => switch (retryReason(l, o)) {
+        final reason? => l.outcomePickRetryMsg(reason),
+        null => outcomeBody(l, o),
+      },
+  };
+}
+
 /// ServerAnalyzer's "Check your server address … not a valid web address":
 /// the address IS set, so "no server address or upload key is set" would
 /// send the user looking for a missing field (run 7, B2).
@@ -538,6 +567,14 @@ String badModelText(AppLocalizations l, String? message) {
   return l.errBadModel;
 }
 
+/// The line for a key whose account or project may not use the service
+/// ([AnalysisErrorKind.accountBlocked]): Google's project, or a Doubao model
+/// that is not activated, which its bad-model line explains.
+String accountBlockedText(AppLocalizations l, String? message) =>
+    (message ?? '').startsWith('Doubao')
+        ? l.errBadModelDoubao
+        : l.errProjectBlocked;
+
 /// Calendar days from [from]'s date to [to]'s date (1 = the next day): the
 /// core's [calendarDaysBetween], under the name run 7's callers and tests
 /// use. Two LOCAL midnights are 23 h apart across a spring-forward change,
@@ -597,6 +634,9 @@ String? autoScanPausedLine(AppLocalizations l,
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),
       'billing' => joinCjkSpaces(l.autoScanPausedBilling(
+          providerDisplayLabel(l, provider, serverBackend),
+          dayTimeLabel(l, until, now: now))),
+      'accountBlocked' => joinCjkSpaces(l.autoScanPausedAccount(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),
       // A dietary profile too long for the own server (r171 C22).

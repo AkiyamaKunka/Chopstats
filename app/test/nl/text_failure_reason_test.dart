@@ -208,6 +208,27 @@ void main() {
           "in the provider's console.");
     });
 
+    test('a project or an account the provider keeps out says what to do '
+        'there, never "请重试" or a new key', () async {
+      analyzer
+        ..next = null
+        ..nextError = 'Gemini does not let this project use the API: verify '
+            'it or turn on billing in Google AI Studio. A new key in the '
+            'same project does not help.';
+      for (final line in [
+        (await zh().handleText('x')).single.text,
+        (await zh().describeMeal('一碗米饭')).error,
+      ]) {
+        expect(line, '❌ ${AppLocalizationsZh().errProjectBlocked}');
+      }
+      expect((await en().handleText('x')).single.text,
+          '❌ ${AppLocalizationsEn().errProjectBlocked}');
+      analyzer.nextError = 'Doubao does not let this account use the model '
+          "yet: activate it in the provider's console.";
+      expect((await zh().handleText('x')).single.text,
+          '❌ ${AppLocalizationsZh().errBadModelDoubao}');
+    });
+
     test('the plan refusing the model for credits says "switch model"',
         () async {
       // retry:false from the Claude Plan server: the selected model needs

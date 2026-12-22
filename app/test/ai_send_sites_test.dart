@@ -19,12 +19,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/source_code.dart';
 
 /// The calls (and tear-offs) that hand meal data, a photo or a key to an
-/// AI service: the AnalyzerService and TextIntentExplainer methods, the NL
-/// executor's entry points, the meal-note corrector, and the restaurant
-/// assist's LookupClient submit and poll.
+/// AI service: the AnalyzerService, TextIntentExplainer and LeftoverExplainer
+/// methods, the NL executor's entry points, the meal-note corrector, and the
+/// restaurant assist's LookupClient submit and poll.
 final _send = RegExp(r'\.(analyzePhoto|textIntent|textIntentOutcome|'
-    r'leftoverIntent|probeKey|validateKey|describeMeal|handleText|'
-    r'correctMeal|submit|poll)\b|\b(askTextIntent)\b');
+    r'leftoverIntent|leftoverOutcome|probeKey|validateKey|describeMeal|'
+    r'handleText|correctMeal|submit|poll)\b|'
+    r'\b(askTextIntent|askLeftover)\b');
 
 /// The transports and the contracts themselves: what they do is the send.
 const _transports = [
@@ -47,7 +48,7 @@ const _expectedSends = {
   // Fix meals: ensureAiConsent first (below).
   'lib/ui/screens/fix_meal_screen.dart': ['handleText'],
   // Leftovers: ensureAiConsent first (below).
-  'lib/ui/screens/leftover_flow.dart': ['leftoverIntent'],
+  'lib/ui/screens/leftover_flow.dart': ['askLeftover'],
   // Edit meal's note: ensureMealNoteConsent first (below).
   'lib/ui/screens/meal_editor_screen.dart': ['correctMeal'],
   // The NL executor's three prompts (describe, fix, note): reached only
@@ -186,8 +187,7 @@ void main() {
     final lib = _libCode();
     _expectGated(lib, 'lib/ui/screens/add_flow.dart', '.describeMeal');
     _expectGated(lib, 'lib/ui/screens/fix_meal_screen.dart', '.handleText');
-    _expectGated(
-        lib, 'lib/ui/screens/leftover_flow.dart', '.leftoverIntent');
+    _expectGated(lib, 'lib/ui/screens/leftover_flow.dart', 'askLeftover(');
     _expectGated(lib, 'lib/ui/screens/meal_editor_screen.dart', '.correctMeal',
         gate: 'ensureMealNoteConsent');
   });

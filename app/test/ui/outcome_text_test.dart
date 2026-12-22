@@ -4,6 +4,7 @@
 // unrecognised falls back to the raw line rather than a wrong guess.
 import 'dart:io' show HandshakeException, OSError;
 
+import 'package:calorie_tracker/core/cjk_spacing.dart' show joinCjkSpaces;
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart'
     show
@@ -77,9 +78,11 @@ void main() {
         expect(body, startsWith('你的服务器无法使用所选模型：raw english line'));
         body = body.replaceAll('raw english line', '');
       }
-      // A provider's NAME is not English leaking (Gemini's region and
-      // withheld-answer lines are about Gemini specifically).
-      expect(RegExp(r'[a-z]{4,}').hasMatch(body.replaceAll('Gemini', '')),
+      // A provider's NAME is not English leaking (Gemini's region line and
+      // the one about its project are about Google's service specifically).
+      expect(
+          RegExp(r'[a-z]{4,}').hasMatch(
+              body.replaceAll(RegExp('Gemini|Google|AI Studio'), '')),
           isFalse,
           reason: '$kind -> $body');
     }
@@ -90,6 +93,92 @@ void main() {
         errorKind: AnalysisErrorKind.unknown, detail: 'Provider request failed: 418');
     expect(outcomeBody(zh, o), o.message);
     expect(outcomeBody(en, o), o.message);
+  });
+
+  // A leftover photo is not a meal photo: nothing keeps it or sends it again,
+  // and Photo Coverage does not list it.
+  group('why Leftovers has no estimate', () {
+    String pickAgain(AppLocalizations l, String reason) =>
+        l.outcomePickRetryMsg(reason);
+    final lines = <(String?, String Function(AppLocalizations))>[
+      (null, (l) => l.leftoverFailed),
+      ('The AI returned an unusable analysis.', (l) => l.leftoverFailed),
+      (
+        'Gemini daily free-tier quota exhausted — analysis paused until '
+            '2026-12-22T02:05:00.000 (~5h 54m left). Photos are kept as '
+            'failed and can be retried later.',
+        (l) => l.leftoverQuotaPaused
+      ),
+      ('Gemini rate limit hit — please try again shortly.',
+          (l) => pickAgain(l, l.reasonRateLimited)),
+      ('Provider rate/spend limit hit — will retry later.',
+          (l) => pickAgain(l, l.reasonRateLimited)),
+      (
+        'Provider balance or credits exhausted — check your OpenAI billing.',
+        (l) => pickAgain(l, l.reasonBilling)
+      ),
+      ('Error contacting the provider (network or service issue).',
+          (l) => pickAgain(l, l.reasonNetwork)),
+      (
+        serverCertificateMessage('chop.example'),
+        (l) => pickAgain(l, l.reasonServerCertificate)
+      ),
+      (serverNotHttpsMessage('chop.example'),
+          (l) => pickAgain(l, l.reasonServerNotHttps)),
+      (
+        'The server cannot analyze right now: the analyzer is busy with '
+            'another photo.',
+        (l) => pickAgain(l, l.reasonServerBusy)
+      ),
+      (
+        'The server cannot analyze right now: You have hit your usage limit.',
+        (l) => pickAgain(l, l.reasonServerFailed)
+      ),
+      ('No OpenAI API key — add one in Settings.', (l) => l.errNoApiKey),
+      ('No server address or upload key is set — add them in Settings.',
+          (l) => l.errNoServerKey),
+      (kServerNeedsHttpsMessage, (l) => l.errServerNeedsHttps),
+      (kServerKeyOtherHostMessage, (l) => l.errServerKeyOtherHost),
+      ('The provider rejected the API key. Check Settings.',
+          (l) => l.errRejectedKey),
+      (
+        'OpenAI is not available from your current network region (check the '
+            'VPN).',
+        (l) => joinCjkSpaces(l.errRegionBlocked('OpenAI'))
+      ),
+      ('OpenRouter declined to analyze this photo.',
+          (l) => l.errContentBlocked),
+      (
+        'Gemini does not let this project use the API: verify it or turn on '
+            'billing in Google AI Studio. A new key in the same project does '
+            'not help.',
+        (l) => l.errProjectBlocked
+      ),
+      ('Gemini model error — check the model name in Settings.',
+          (l) => l.errBadModel),
+      ('Gemini could not process this photo.', (l) => l.errBadPhoto),
+      ('The server rejected this request (bad_model).',
+          (l) => l.errServerRejectedPlay('bad_model')),
+      ('Provider request failed: HTTP 418',
+          (l) => 'Provider request failed: HTTP 418'),
+    ];
+
+    for (final (error, line) in lines) {
+      test(error ?? '(no reason)', () {
+        for (final l in <AppLocalizations>[en, zh]) {
+          final said = leftoverFailureText(l, error);
+          expect(said, line(l));
+          expect(
+              said,
+              isNot(anyOf(
+                  contains('kept'),
+                  contains('Photo Coverage'),
+                  contains('已保留'),
+                  contains('自动重试'),
+                  contains('照片覆盖检查'))));
+        }
+      });
+    }
   });
 
   test('a saved outcome without detail (older callers) keeps its message', () {
@@ -433,7 +522,34 @@ void main() {
       const withheld = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
           errorKind: AnalysisErrorKind.contentBlocked, detail: 'x');
       expect(outcomeBody(zh, withheld, deliberate: true),
-          'Gemini 拒绝分析这张照片 —— 可以手动记录。');
+          '服务拒绝分析这张照片 —— 可以手动记录。');
+    });
+
+    test('an account or project the provider keeps out: the line says the '
+        'key is fine and where to go, for a photo, a share and the chat',
+        () {
+      const gemini = 'Gemini does not let this project use the API: verify '
+          'it or turn on billing in Google AI Studio. A new key in the same '
+          'project does not help.';
+      const doubao = 'Doubao does not let this account use the model yet: '
+          "activate it in the provider's console.";
+      for (final l in [en, zh]) {
+        PhotoOutcome failed(String line, {bool shared = false}) =>
+            PhotoOutcome(PhotoOutcomeKind.failed, line,
+                errorKind: AnalysisErrorKind.accountBlocked,
+                detail: line,
+                shared: shared);
+        expect(outcomeBody(l, failed(gemini)), l.errProjectBlocked);
+        expect(outcomeBody(l, failed(gemini), deliberate: true),
+            l.errProjectBlocked);
+        expect(outcomeSnackbar(l, failed(gemini, shared: true)),
+            l.outcomeFailedKeptMsg(l.errProjectBlocked));
+        expect(outcomeBody(l, failed(doubao)), l.errBadModelDoubao);
+        // Never the words for a bad key.
+        expect(l.errProjectBlocked, isNot(contains(l.errRejectedKey)));
+      }
+      expect(en.errProjectBlocked, startsWith('The key is fine'));
+      expect(zh.errProjectBlocked, startsWith('Key 有效'));
     });
 
     test('a region refusal names the provider that refused, not always '

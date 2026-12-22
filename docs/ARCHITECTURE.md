@@ -44,8 +44,8 @@ Dart app, with no shared runtime code.
    [shared/](../shared/) holds 22 behavior constants (normalization size,
    dedup windows, validation bounds and more) and the prompts verbatim.
    `scripts/sync_shared.py --check` is a drift gate run in CI.
-3. **379 golden vectors, replayed by both suites.** Python is the oracle. Its
-   real functions generate the 8 files in [shared/vectors/](../shared/vectors/)
+3. **469 golden vectors, replayed by both suites.** Python is the oracle. Its
+   real functions generate the 9 files in [shared/vectors/](../shared/vectors/)
    (coercion of hostile model output, capture-time dating, NL normalization,
    report formulas and more), and the Dart suite must match byte for byte,
    including NaN, Infinity and expected-throw cases. Cross-language drift is a
@@ -56,7 +56,7 @@ flowchart TB
     Spec["docs/APP_PORT_SPEC.md<br/>every rule cites file:line · §9 lists deliberate divergences"]
     Shared["shared/<br/>22 constants · prompts verbatim"]
     Oracle["Python reference implementation"]
-    Vectors["shared/vectors/: 379 golden cases<br/>generated FROM the real Python functions"]
+    Vectors["shared/vectors/: 469 golden cases<br/>generated FROM the real Python functions"]
     GenPy["shared_generated.py"]
     GenDart["shared_generated.dart"]
     PyTests["pytest suite<br/>replays vectors + rebuilds them to diff"]
@@ -551,7 +551,8 @@ degrades without losing data.
   are quarantined in `~/.offline_queue/rejected/` instead of wedging the
   queue.
 - **Gemini quota circuit breaker:** a daily free-tier quota error pauses
-  Gemini for `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS` (12h), persisted to
+  Gemini until Google's daily count starts again (midnight Pacific time), at
+  most `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS` (12h), persisted to
   `service_health.json` until the next start of the bot; quota-paused photos
   are kept with keep/discard buttons rather than dropped.
 - **Stale-heartbeat warning:** if the phone stops pinging for
@@ -623,6 +624,6 @@ and the checks.
 | No daily report | Machine asleep at 23:30 (catches up next run), or `TELEGRAM_CHAT_ID` non-numeric. Check `/report_status`. |
 | Photos not arriving | Watcher dead or phone offline — the bot warns after 2h; check `~/watcher.log` and `/android`. |
 | Photos taken during a watcher outage | Recovered automatically: the watcher runs a catch-up `--sync` 30s after every start (with Termux:Boot, right after reboot) plus the nightly 23:00 sync. The window is `SYNC_LOOKBACK_DAYS` (default 2, up to 30 for long outages). |
-| "Gemini paused" replies | Daily free-tier quota hit; 12h circuit breaker. Kept photos recover via `/retry_failed` after it clears; a restart clears it. |
+| "Gemini paused" replies | Daily free-tier quota hit; paused until midnight Pacific time, at most 12h. Kept photos recover via `/retry_failed` after it clears; a restart clears it. |
 | Uploads rejected on cellular | Carrier blocks port 5000 — clients try port 80 first (needs the VM's 80→5000 redirect, not in the repo). |
 | Duplicate meals | Should not happen via one path; if seen, check `photo_ingestions` for a missing/`deleted` row and the reconcile suppression.
