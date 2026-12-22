@@ -181,6 +181,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  ) {
+    return '$from到$to的体重走势图：最高 $highest，最低 $lowest';
+  }
+
+  @override
   String get bodyWaist => '腰围';
 
   @override
@@ -904,7 +914,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String bodySince(String date) {
-    return '自 $date';
+    return '较 $date';
   }
 
   @override

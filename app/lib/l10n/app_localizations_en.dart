@@ -188,6 +188,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  ) {
+    return 'Weight chart from $from to $to: highest $highest, lowest $lowest';
+  }
+
+  @override
   String get bodyWaist => 'Waist';
 
   @override

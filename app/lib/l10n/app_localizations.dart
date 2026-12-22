@@ -354,6 +354,17 @@ abstract class AppLocalizations {
   /// **'{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}'**
   String bodyRangeFew(int count, int days);
 
+  /// Body: what a screen reader says for the weight chart, a picture. The first and the last date drawn, and the two weights that have their number on it. Not shown on screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Weight chart from {from} to {to}: highest {highest}, lowest {lowest}'**
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  );
+
   /// No description provided for @bodyWaist.
   ///
   /// In en, this message translates to:
@@ -1560,7 +1571,7 @@ abstract class AppLocalizations {
   /// **'How body weight and measurements are shown and entered. Food stays in grams and kcal either way.'**
   String get unitsFooter;
 
-  /// No description provided for @bodySince.
+  /// Body: on the weight card, under the change ('▼ 0.4 kg' or bodyNoChange), the day of the weigh-in it counts from. It stands alone, so it must read as a whole without the change.
   ///
   /// In en, this message translates to:
   /// **'since {date}'**
