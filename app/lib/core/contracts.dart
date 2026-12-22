@@ -863,6 +863,13 @@ class IntakePhoto {
   /// before it was hashed. A throw changes nothing. Null: nobody asks.
   final void Function(String hash)? onHashed;
 
+  /// Asked right before the photo is sent: no lets it go unsent, to be
+  /// offered again. The camera-roll scans set it, because a photo can take
+  /// seconds to read, and the user can meanwhile agree to another AI service
+  /// or choose to look back less (services/photo/catch_up_reach.dart). Null:
+  /// nothing to ask.
+  final bool Function()? mayStillGo;
+
   /// Not a photo: the files of share [shareDelivery] that gave none
   /// ([IntakePhoto.refusedNote]). Null for every photo.
   final RefusedShareFiles? refused;
@@ -908,6 +915,7 @@ class IntakePhoto {
       this.shareDelivery,
       this.onSettled,
       this.onHashed,
+      this.mayStillGo,
       this.screenshot = false,
       this.separateMeal = false,
       this.callerAnnounces = false})
@@ -931,6 +939,7 @@ class IntakePhoto {
         glassesQuota = null,
         onSettled = null,
         onHashed = null,
+        mayStillGo = null,
         screenshot = false,
         separateMeal = false,
         callerAnnounces = false;
@@ -957,6 +966,7 @@ class IntakePhoto {
           glassesQuota: glassesQuota,
           shareDelivery: shareDelivery,
           onSettled: onSettled,
+          mayStillGo: mayStillGo,
           screenshot: screenshot,
           separateMeal: separateMeal ?? this.separateMeal,
           callerAnnounces: callerAnnounces ?? this.callerAnnounces);
@@ -1340,6 +1350,10 @@ abstract class PhotoIntake {
   /// taken in the same second share a createDate: the frontier stands on
   /// that second only once every one of them is handled. Null = nothing
   /// covered.
+  ///
+  /// A [since] EARLIER than the window cutoff starts the scan there, at
+  /// most 30 days back: photos had to wait since before the window
+  /// (services/photo/catch_up_reach.dart decides it).
   ///
   /// [shouldContinue] (the iOS background run's time budget) is asked
   /// before each photo's original bytes are read. False leaves that photo

@@ -98,11 +98,14 @@ class _Phone implements BackgroundScheduler, BackgroundRequests {
     return (refusal: null);
   }
 
-  /// [calls] without the library's listings, which the catch-up makes in
-  /// its own time.
+  /// [calls] without the library's listings and the question before them,
+  /// which the catch-up makes in its own time.
   List<String> get steps => [
         for (final c in calls)
-          if (!c.startsWith('photos getAsset') && c != 'photos getAlbum') c,
+          if (!c.startsWith('photos getAsset') &&
+              c != 'photos getAlbum' &&
+              c != 'photos getPermissionState')
+            c,
       ];
 
   Future<void> until(bool Function() seen,

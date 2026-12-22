@@ -338,7 +338,7 @@ class AppLocalizationsEn extends AppLocalizations {
       other: '$days days',
       one: 'day',
     );
-    return 'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last $_temp0 — are sent to the AI service you chose.';
+    return 'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last $_temp0 — are sent to the AI service you chose.';
   }
 
   @override
@@ -618,7 +618,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lookbackSheetTitle => 'Backfill lookback';
 
   @override
-  String get lookbackSheetHint => 'How many days catch-up scans look back.';
+  String get lookbackSheetHint =>
+      'How many days catch-up scans look back. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.';
 
   @override
   String lookbackSheetHintSends(String provider) {
@@ -2035,6 +2036,17 @@ class AppLocalizationsEn extends AppLocalizations {
       locale: localeName,
       other: '$count photos are not checked yet ($reason).',
       one: '1 photo is not checked yet ($reason).',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String todayScanUnchecked(int count, String date) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Up to $count photos taken before $date are not checked yet.',
+      one: '1 photo taken before $date is not checked yet.',
     );
     return '$_temp0';
   }

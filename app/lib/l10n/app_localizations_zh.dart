@@ -322,7 +322,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String settingsPhotosFooter(int days) {
-    return '监控会自动记录新的食物照片；回溯窗口决定补扫时往回看多少天。开启监控相册时，之后的新照片，以及最近 $days 天内的照片，都会发送给你选择的 AI 服务。';
+    return '监控会自动记录新的食物照片；回溯窗口决定补扫时往回看多少天（暂停期间漏掉的照片最多往回 30 天）。开启监控相册时，之后的新照片，以及最近 $days 天内的照片，都会发送给你选择的 AI 服务。';
   }
 
   @override
@@ -586,7 +586,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lookbackSheetTitle => '补扫天数';
 
   @override
-  String get lookbackSheetHint => '补扫时往回检查多少天的照片。';
+  String get lookbackSheetHint =>
+      '补扫时往回检查多少天的照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 30 天；如果超过 20 张，会改为在「今天」提示你。';
 
   @override
   String lookbackSheetHintSends(String provider) {
@@ -1900,6 +1901,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String todayScanWaitingReason(int count, String reason) {
     return '还有 $count 张照片没有检查（$reason）。';
+  }
+
+  @override
+  String todayScanUnchecked(int count, String date) {
+    return '$date之前拍的照片，最多有 $count 张还没有检查。';
   }
 
   @override
