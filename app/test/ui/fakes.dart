@@ -25,9 +25,9 @@ import 'package:calorie_tracker/services/analysis_keep_alive.dart'
     show AnalysisKeepAlive;
 import 'package:calorie_tracker/services/backup/save_file_channel.dart'
     show SaveFileStatus;
+import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart'
     show originalBytesMd5;
-import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart'
     show PhotoScanStatus;
 import 'package:calorie_tracker/services/usual/usual_foods.dart'
