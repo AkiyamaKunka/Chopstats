@@ -3168,9 +3168,9 @@
       }
     }
   },
-  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it would count twice.",
+  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it may count twice.",
   "@assistWhyOverlap": {
-    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap)."
+    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap). Only the names are compared (chips and guacamole match the bowl's guacamole), so it says 'may'."
   },
   "assistWhyDeclined": "You turned these numbers down before, so they were not used by themselves.",
   "@assistWhyDeclined": {

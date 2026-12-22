@@ -3403,7 +3403,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get assistWhyOverlap =>
-      'Part of a dish here is also listed as its own food, so it would count twice.';
+      'Part of a dish here is also listed as its own food, so it may count twice.';
 
   @override
   String get assistWhyDeclined =>
