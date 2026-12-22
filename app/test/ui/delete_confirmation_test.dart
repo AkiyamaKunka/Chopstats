@@ -89,7 +89,7 @@ void main() {
     expect(executor.confirmedDeletes, isEmpty);
   });
 
-  // "Applied this session" (本次已应用) used to list EVERY request, written
+  // "Applied this session" (本次的改动) used to list EVERY request, written
   // before the replies were read — a cancelled delete or a refusal showed
   // as applied while the meal was still on Today (loop find 2026-10-07).
   group('Applied this session lists only requests that changed something',
@@ -166,7 +166,7 @@ void main() {
       expect(find.text('• fix lunch, drop the cola'), findsOneWidget);
     });
 
-    testWidgets('zh: a cancelled delete never shows 本次已应用', (tester) async {
+    testWidgets('zh: a cancelled delete never shows 本次的改动', (tester) async {
       final executor = FakeExecutor()..nextReplies = [stagedReply];
 
       await tester.pumpWidget(MaterialApp(
@@ -183,7 +183,7 @@ void main() {
       await tester.tap(find.byKey(const Key('nlDeleteCancel')));
       await tester.pumpAndSettle();
 
-      expect(find.text('本次已应用'), findsNothing);
+      expect(find.text('本次的改动'), findsNothing);
       expect(find.text('• 删除披萨这一餐'), findsNothing);
 
       // The same request confirmed IS applied.
@@ -194,7 +194,7 @@ void main() {
       await tester.tap(find.byKey(const Key('nlDeleteConfirm')));
       await tester.pumpAndSettle();
 
-      expect(find.text('本次已应用'), findsOneWidget);
+      expect(find.text('本次的改动'), findsOneWidget);
       expect(find.text('• 删除披萨这一餐'), findsOneWidget);
     });
   });
@@ -281,7 +281,7 @@ void main() {
 
       expect(find.text('❌ 联系 AI 失败，请重试。'), findsOneWidget);
       expect(fieldText(tester), '午饭的米饭只吃了一半');
-      expect(find.text('本次已应用'), findsNothing);
+      expect(find.text('本次的改动'), findsNothing);
     });
   });
 }

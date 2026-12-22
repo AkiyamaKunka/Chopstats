@@ -34,9 +34,9 @@ String serverPlanName(AppLocalizations l, String serverBackend) =>
 /// Row-value display: the concrete plan name, never an opaque 'My server'.
 /// Since R-F5 (2026-10-29) 'Claude (server)' / 你服务器上的 Claude,
 /// never 'Claude Plan' or 'Subscription'.
-/// Short ('Doubao Plan', not 'Doubao Agent Plan'): beside the check and
-/// chevron of the AI provider page's Subscription row the full names cut
-/// the TITLE to 'Subscri…' in English at 375/390 pt (loop find
+/// Short ('Doubao Plan', not 'Doubao Agent Plan'): with the check and
+/// chevron of the AI provider page's Subscription row, the full names do
+/// not fit on the title's line in English at 375/390 pt (loop find
 /// 2026-10-08); the picker one tap further keeps the full names. Pinned
 /// with the iPhone's own font by test/ui/row_fit_layout_test.dart.
 /// Localized: the Chinese Settings showed 'Claude Plan' as the row value

@@ -1134,7 +1134,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                         : _lastBackgroundProbed
                             ? _lastBackgroundLabel(_lastBackgroundScan)
                             : '…',
-                valueWraps: true,
                 // What stops the scans first; else what they did.
                 onTap: _backgroundFixInSettings
                     ? () => widget.openSystemSettings!()
@@ -1304,7 +1303,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                   title: context.l10n.settingsRowNextSummary,
                   value:
                       _nextSummaryProbed ? _nextSummaryLabel(_nextSummary) : '…',
-                  valueWraps: true,
                   showChevron: false,
                 ),
             ],

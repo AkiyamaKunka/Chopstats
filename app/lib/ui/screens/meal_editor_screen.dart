@@ -169,6 +169,7 @@ import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart' show AppMotion, AppThemeContext;
 import '../widgets/discard_guard.dart';
 import '../widgets/pickers.dart';
+import '../widgets/portion_eaten.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/save_room.dart';
 import 'package:flutter/services.dart'
@@ -4423,12 +4424,16 @@ class _NumberFieldState extends State<_NumberField> {
         decoration: InputDecoration(
           labelText: widget.semanticsLabel == null ? widget.label : null,
           // The Text InputDecorator draws for a labelText, with the name a
-          // screen reader hears.
+          // screen reader hears. Where the field cannot hold it, it is drawn
+          // smaller: at a larger text size a third of the row cut '蛋白 g'
+          // to '蛋白…', and on a 320 pt phone an empty field did at any.
           label: widget.semanticsLabel == null
               ? null
-              : Text(widget.label,
-                  overflow: TextOverflow.ellipsis,
-                  semanticsLabel: widget.semanticsLabel),
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(widget.label,
+                      semanticsLabel: widget.semanticsLabel),
+                ),
           suffixText: widget.suffixText,
           suffix: widget.suffix,
           border: const OutlineInputBorder(),
@@ -4533,6 +4538,12 @@ class _ItemFields {
   /// The food whose numbers the row still shows under another food's name
   /// ([oldFoodOf]).
   String? get oldFood => oldFoodOf(item, texts);
+
+  /// The part of the amount in the name the row's numbers are for
+  /// ([MealItemDraft.eaten]); null for all of it, and once a number is the
+  /// user's.
+  EatenPart? get eaten =>
+      item.scaleOf(_LinkEdit._numbersOf(numbers)) == null ? null : item.eaten;
 
   /// Whether the row is an item of the meal as it shows now: it holds
   /// something, or it came with the meal ([MealItemDraft.isItem]). A row
@@ -4809,7 +4820,7 @@ class _ItemRow extends StatelessWidget {
     // A screen reader hears which item the row's fields and Remove change,
     // by its name as it is typed or, with no name yet, by its place (as
     // _ItemToggle does): each row's were 'kcal', 'P g' … and 'Remove item'
-    // alike (C33), and zh 蛋 alone is 'egg' (C31).
+    // alike (C33).
     final n = index + 1;
     Widget named(Widget Function(String item) build) =>
         ValueListenableBuilder<TextEditingValue>(
@@ -4897,6 +4908,14 @@ class _ItemRow extends StatelessWidget {
               padding: EdgeInsetsDirectional.only(
                   end: large ? 0 : kMinInteractiveDimension),
               child: portion,
+            ),
+            PortionEaten(
+              key: Key('itemEaten$index'),
+              eaten: () => ctrls.eaten,
+              numbers: Listenable.merge(
+                  [ctrls.cal, ctrls.pro, ctrls.carb, ctrls.fat]),
+              padding: const EdgeInsetsDirectional.only(
+                  start: _OldNumbers._textStart, top: 4),
             ),
             SizedBox(height: gap),
             if (large) ...[
