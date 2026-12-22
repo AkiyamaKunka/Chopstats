@@ -504,13 +504,15 @@ bool isUnusableServerAddress(String message) =>
 
 /// Who refused the network region, out of the analyzers' "`Provider` is
 /// not available from your current network region …" (Gemini's region
-/// 400, OpenAI's `unsupported_country_region_territory` 403) — the zh line
-/// used to say Gemini for every provider.
+/// 400, OpenAI's `unsupported_country_region_territory` 403, Anthropic's
+/// `forbidden` 403) — the zh line used to say Gemini for every provider.
+/// Anthropic is Claude on every screen, the pause's line among them.
 String regionProvider(AppLocalizations l, String? message) {
   const marker = ' is not available from your current network region';
   final m = message ?? '';
   final at = m.indexOf(marker);
   final name = at > 0 ? m.substring(0, at).trim() : '';
+  if (name == 'Anthropic') return providerLabel('anthropic');
   return name.isEmpty || name.length > 40 ? l.regionProviderFallback : name;
 }
 

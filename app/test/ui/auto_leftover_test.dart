@@ -457,7 +457,7 @@ void main() {
       expect(out.detail, 'Cafeteria tray 1 — +150 kcal, now ~815 kcal');
       expect(outcomeSnackbar(en, out), out.message);
       expect(outcomeBody(zh, out),
-          '已更新剩菜：Cafeteria tray 1 —— 加 150 千卡，现约 815 千卡');
+          '剩菜扣除已更新：Cafeteria tray 1 —— 加 150 千卡，现约 815 千卡');
       expect(mealCardBody(en, out), out.detail);
       expect(mealCardBody(zh, out), 'Cafeteria tray 1 —— 加 150 千卡，现约 815 千卡');
       expect(notifications.last.message, out.message);
@@ -470,7 +470,7 @@ void main() {
       expect(out.message,
           'Leftovers updated: Cafeteria tray 1 — no change, still ~665 kcal');
       expect(outcomeSnackbar(en, out), out.message);
-      expect(outcomeBody(zh, out), '已更新剩菜：Cafeteria tray 1 —— 没有变化，仍约 665 千卡');
+      expect(outcomeBody(zh, out), '剩菜扣除已更新：Cafeteria tray 1 —— 没有变化，仍约 665 千卡');
       expect(mealCardBody(zh, out), 'Cafeteria tray 1 —— 没有变化，仍约 665 千卡');
     });
 
@@ -513,7 +513,7 @@ void main() {
       expect(out.message,
           'Leftovers updated: Cafeteria tray 1 — no change, still ~265 kcal');
       expect(outcomeBody(AppLocalizationsZh(), out),
-          '已更新剩菜：Cafeteria tray 1 —— 没有变化，仍约 265 千卡');
+          '剩菜扣除已更新：Cafeteria tray 1 —— 没有变化，仍约 265 千卡');
     });
 
     test('is as it was once the photo was not leftovers after all', () async {
@@ -1305,7 +1305,7 @@ void main() {
       expect(out.message, en.errLeftoverUnsure);
       expect(outcomeSnackbar(zh, out),
           zh.outcomeFailedKeptMsg(zh.errLeftoverUnsure));
-      expect(outcomeSnackbar(zh, out), contains('记录剩菜'));
+      expect(outcomeSnackbar(zh, out), contains('「扣除剩菜」'));
       expect(RegExp(r'[a-z]{4,}').hasMatch(outcomeSnackbar(zh, out)), isFalse,
           reason: 'no English leaking into the Chinese UI');
     });

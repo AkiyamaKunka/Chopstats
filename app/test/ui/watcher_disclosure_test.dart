@@ -75,7 +75,7 @@ void main() {
               matching: find.textContaining(provider)),
           findsOneWidget,
           reason: 'the body names where the photos go');
-      // Enabling sweeps the 补扫回溯 window right away, so photos taken
+      // Enabling sweeps the 补扫天数 window right away, so photos taken
       // BEFORE the user agreed are sent too — the notice must say so.
       expect(
           find.descendant(

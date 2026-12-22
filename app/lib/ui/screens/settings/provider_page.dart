@@ -45,9 +45,29 @@ const String kCustomModelSentinel = '__custom__';
 /// 2026-10-29: no Chinese text in the English UI). See [modelChoiceLabel].
 const String kFreeMarkToken = '{free}';
 
-/// A [kKnownModels] label as the model picker shows it.
-String modelChoiceLabel(AppLocalizations l, String label) =>
-    label.replaceAll(kFreeMarkToken, l.modelFreeMark);
+/// Between a model's name and its notes in a [kKnownModels] label.
+const String _noteDash = ' — ';
+
+/// A [kKnownModels] label as the model picker's open list shows it: the
+/// name, then its notes in the app's language.
+String modelChoiceLabel(AppLocalizations l, String label) {
+  final name = modelChoiceName(label);
+  if (name == label) return label;
+  final notes = label.substring(name.length + _noteDash.length).split(', ');
+  final comma = l.localeName.startsWith('zh') ? '，' : ', ';
+  return name +
+      _noteDash +
+      [
+        for (final note in notes)
+          note == kFreeMarkToken
+              ? l.modelFreeMark
+              : l.modelNote(note.replaceAll(RegExp('[^A-Za-z0-9]'), '_'), note),
+      ].join(comma);
+}
+
+/// A [kKnownModels] label without its notes: what the closed picker shows.
+/// With them, its one line cut the name of the model in use.
+String modelChoiceName(String label) => label.split(_noteDash).first;
 
 /// Curated vision-capable models per provider (verified 2026-07 research),
 /// with the tradeoff IN the label — users pick, they don't memorize vendor

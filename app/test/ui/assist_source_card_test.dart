@@ -158,7 +158,7 @@ void main() {
         'The photo looked shared or partly eaten — the published number is '
         'one whole serving.',
       );
-      expect(_why(shared, _zh), '照片看起来是分享的或没吃完 — 公布的数值是一整份。');
+      expect(_why(shared, _zh), '从照片看，这餐像是几个人合吃的，或者没吃完 — 公布的数值是一整份。');
       expect(shared.chipText(_en), "McDonald's: 590 kcal for a whole serving");
       expect(shared.chipText(_zh), '麦当劳：整份 590 千卡');
 
@@ -674,7 +674,7 @@ void main() {
       );
       expect(find.text('麦当劳'), findsOneWidget);
       expect(find.text('已采用公布的数值'), findsOneWidget);
-      expect(find.text('590 千卡 · 蛋 25 g · 碳 46 g · 脂 34 g'), findsOneWidget);
+      expect(find.text('590 千卡 · 蛋白 25 g · 碳水 46 g · 脂肪 34 g'), findsOneWidget);
       expect(find.text('来源：mcdonalds.com'), findsOneWidget);
       expect(find.text('通过 Claude · 10月24日'), findsOneWidget);
       expect(find.text('数值见于来源页面'), findsOneWidget);
@@ -1057,7 +1057,7 @@ void main() {
         expect(
           find.descendant(
             of: button,
-            matching: find.text(lang == 'en' ? 'Search again' : '重新查找'),
+            matching: find.text(lang == 'en' ? 'Search again' : '重新查询'),
           ),
           findsOneWidget,
         );

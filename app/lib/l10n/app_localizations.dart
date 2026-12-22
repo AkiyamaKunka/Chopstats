@@ -590,7 +590,7 @@ abstract class AppLocalizations {
   /// Photos section footer. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.
   ///
   /// In en, this message translates to:
-  /// **'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.'**
+  /// **'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.'**
   String settingsPhotosFooter(int days);
 
   /// No description provided for @settingsRowWatch.
@@ -992,7 +992,7 @@ abstract class AppLocalizations {
   /// No description provided for @lookbackSheetHint.
   ///
   /// In en, this message translates to:
-  /// **'How many days catch-up scans look back.'**
+  /// **'How many days catch-up scans look back. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.'**
   String get lookbackSheetHint;
 
   /// A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.
@@ -1222,6 +1222,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'FREE'**
   String get modelFreeMark;
+
+  /// One note of a model in the model picker's open list (provider_page.dart kKnownModels, modelChoiceLabel): what follows the dash in "gemini-3.5-flash-lite — cheapest, free tier", split at its commas. {words} is the note as the list has it, in English; {note} is the same with _ for every other character, to choose the translation. A note with no translation is shown as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'{note, select, other{{words}}}'**
+  String modelNote(String note, String words);
 
   /// No description provided for @modelHelperDeepseek.
   ///
@@ -1553,7 +1559,7 @@ abstract class AppLocalizations {
   /// **'Logged with Chopstats'**
   String get reportFooter;
 
-  /// intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: "Friday, Dec 4"; zh: "12月4日 星期五".
+  /// intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: "Friday, Dec 4"; zh: "12月4日周五".
   ///
   /// In en, this message translates to:
   /// **'EEEE, MMM d'**
@@ -2189,6 +2195,12 @@ abstract class AppLocalizations {
   /// **'The key works, but the account cannot pay right now.'**
   String get diagOutOfCredit;
 
+  /// No description provided for @diagDailyQuotaUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'The key works, but today\'s quota is used up.'**
+  String get diagDailyQuotaUsed;
+
   /// No description provided for @diagFixTopUp.
   ///
   /// In en, this message translates to:
@@ -2206,6 +2218,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Wait a minute and re-run; photos are kept and retried automatically meanwhile.'**
   String get diagFixWaitRateLimit;
+
+  /// The key row of Test AI provider (a warning; the checks go on) when the short check request got no verdict on the key: the connection dropped, no answer came in time, or the provider failed (HTTP 408 or 5xx). Must not say that the key works or that anything is rate-limited. diagServerKeyNotChecked is the same for the own server.
+  ///
+  /// In en, this message translates to:
+  /// **'The key could not be checked: no usable answer came from the provider.'**
+  String get diagKeyNotChecked;
 
   /// No description provided for @diagKeyRejected.
   ///
@@ -2951,7 +2969,7 @@ abstract class AppLocalizations {
   /// **'Meal logged: {summary}'**
   String outcomeSavedMsg(String summary);
 
-  /// Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.
+  /// Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日周日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.
   ///
   /// In en, this message translates to:
   /// **'Meal logged for {day}: {summary}'**
@@ -3095,6 +3113,12 @@ abstract class AppLocalizations {
   /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.'**
   String get errBillingText;
 
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. {time} names the day and the clock, such as Tomorrow 2:05 AM.
+  ///
+  /// In en, this message translates to:
+  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.'**
+  String errQuotaPausedText(String time);
+
   /// No description provided for @errBadResponse.
   ///
   /// In en, this message translates to:
@@ -3208,6 +3232,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 photo is not checked yet ({reason}).} other{{count} photos are not checked yet ({reason}).}}'**
   String todayScanWaitingReason(int count, String reason);
+
+  /// Today, the status row when photos had to wait longer than the lookback window (a refused key, no network, the app not opened) and are not sent by themselves, because there are many or the user has changed the AI service since. date is a short date (Dec 16 / 12月16日): the photos from that day on are checked as usual. Up to: a few of the {count} may have been checked and were not food. The Photo Coverage button (settingsRowCoverage) follows.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo taken before {date} is not checked yet.} other{Up to {count} photos taken before {date} are not checked yet.}}'**
+  String todayScanUnchecked(int count, String date);
 
   /// History tab error state when the query fails; shown with a Retry button.
   ///
@@ -4401,7 +4431,7 @@ abstract class AppLocalizations {
   /// **'📊 This meal: ~{kcal}'**
   String nlThisMeal(String kcal);
 
-  /// One macro, e.g. 'P: 25g' (Chinese '蛋 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.
+  /// One macro, e.g. 'P: 25g' (Chinese '蛋白 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.
   ///
   /// In en, this message translates to:
   /// **'{label}: {grams}g'**

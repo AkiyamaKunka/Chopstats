@@ -19,6 +19,8 @@ import 'package:calorie_tracker/services/local_store.dart'
     show LocalNoBackupStore;
 import 'package:calorie_tracker/services/photo/photo_changes.dart'
     show recordLateImportPass;
+import 'package:calorie_tracker/services/photo/photo_library.dart'
+    show fullPhotoLibraryAccess;
 import 'package:calorie_tracker/services/photo/photo_hash_memory.dart'
     show PhotoHashMemory;
 import 'package:calorie_tracker/services/photo/scan_status.dart'
@@ -514,9 +516,38 @@ void main() {
           r'retryPhotoScan: photoLibraryInBuild \? retryPhotoScan : null,',
         ),
       );
+      // A new Claude sign-in starts the same look (scan_rest_test), on every
+      // page that offers Connect Claude.
+      expect(
+        services,
+        _wired(
+          r'completeClaudeAuth: connectClaudeThenLook\( '
+          r'serverAnalyzer\.completeClaudeAuth, settings: settings, '
+          r'look: retryPhotoScan\),',
+        ),
+      );
       final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
       expect(today, _wired(r'scanStatus: s\.photoScanStatus,'));
       expect(today, _wired(r'onRetryScan: s\.retryPhotoScan,'));
+      // Its line about photos no scan sends by itself is counted anew when
+      // a meal was saved or the look-back window made longer, and goes with
+      // a shorter one
+      // (catch_up_reach_test tests both on a rig that calls them the same
+      // way).
+      expect(
+        init(),
+        _wired(
+          r'mealsChangedSignal\.addListener\( \(\) => unawaited\('
+          r'recountForToday\(photoIntake, scanStatus, prefs\)\)\);',
+        ),
+      );
+      expect(
+        _call(init(), 'final store = _AppSettingsStore('),
+        _wired(
+          r'scanStatus: scanStatus, recountOlderPhotos: \(\) => '
+          r'recountForToday\(photoIntake, scanStatus, prefs\)\)',
+        ),
+      );
     });
 
     // The rule and the timer are behaviour-tested (scan_wait_test,
@@ -1400,7 +1431,7 @@ void main() {
       expect(
         init,
         _wired(
-          r'onReportTimeChanged: osSchedulesSummary \? armOsSummary : null\);',
+          r'onReportTimeChanged: osSchedulesSummary \? armOsSummary : null,',
         ),
       );
     });
@@ -2442,6 +2473,9 @@ void main() {
               as LibraryPhotoIntake;
       expect(intake.scanStatus, same(status));
       expect(intake.checkedThrough, same(through));
+      // Both engines' intakes ask the phone about its photo access
+      // (catch_up_reach.dart).
+      expect(intake.fullAccess, same(fullPhotoLibraryAccess));
       // The background run's intake reports nothing.
       final headless = createPhotoIntake(settings) as LibraryPhotoIntake;
       expect(headless.scanStatus, isNull);
