@@ -15,6 +15,8 @@
 import 'dart:io';
 
 import 'package:calorie_tracker/core/contracts.dart' show IngestionStatus;
+import 'package:calorie_tracker/core/photo_marks.dart' show PhotoMarkStore;
+import 'package:calorie_tracker/data/meals_dao_impl.dart' show SqfliteMealsDao;
 import 'package:calorie_tracker/services/local_store.dart'
     show LocalNoBackupStore;
 import 'package:calorie_tracker/services/photo/photo_changes.dart'
@@ -167,6 +169,45 @@ void main() {
             reason: screen);
       }
     });
+  });
+
+  // The photos picked on Recent photos go on when that screen is closed
+  // (picked_photo_queue_test): with the app's one line, over the picker that
+  // knows the listed photos' names and through the pipeline's FIFO. Without
+  // these lines the screen makes a line of its own: opened again, it would
+  // not show the photos that are still checked, and a second line would run
+  // beside the first.
+  test("the photos picked on Recent photos: the app's one line", () {
+    final init = _body(_source('lib/ui/di.dart'),
+        'static Future<AppServices> init(',
+        indent: '  ');
+    final line = _call(init, 'PickedPhotoQueue(');
+    for (final wire in [
+      r'loadOriginal: picker\.loadOriginal,',
+      r'process: \(photo\) => processPicked\(photo,\s*'
+          r'process: pipeline\.enqueue,\s*dao: dao,',
+      r'settings: store,',
+      r'announce: announcePicked,',
+      r'keepAlive: keepAlive\)',
+    ]) {
+      expect(line, _wired(wire), reason: wire);
+    }
+    expect(init, _wired(r'final picker = _ShareIntakePicker\(photoLibrary\);'));
+    expect('_ShareIntakePicker('.allMatches(init), hasLength(1),
+        reason: 'one picker: it remembers what it listed');
+    final services = _call(init, 'UiServices(');
+    expect(services, _wired(r'\n\s*picker: picker,'));
+    expect(services, _wired(r'announceOutcome: announcePicked,'));
+    expect(services, _wired(r'pickedPhotos: pickedPhotos,'));
+  });
+
+  // The photo grid asks its store whether it knows the photos' marks
+  // (core/photo_marks.dart). One that is no PhotoMarkStore leaves the grid
+  // without them, and no error says so.
+  test("the app's store tells the photo grid its marks", () {
+    expect(<SqfliteMealsDao>[], isA<List<PhotoMarkStore>>());
+    expect(_source('lib/data/meals_dao_impl.dart'),
+        _wired(r'createMealsDao\(\) async => SqfliteMealsDao\('));
   });
 
   group('lib/ui/di.dart (the app engine)', () {

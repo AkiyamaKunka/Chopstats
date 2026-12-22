@@ -113,7 +113,10 @@ The md5 of a photo's original bytes drives a five-state reservation ledger:
 - There is a strict path and a deliberate path. The automated watcher never
   reclaims a failed row. A person who adds the photo again may.
 - All intake is serialized through one FIFO tail, so one photo's bytes are in
-  memory at a time and the app does not rate-limit itself.
+  memory at a time and the app does not rate-limit itself. Photos picked one
+  after another on Recent photos wait in a line in front of it
+  (`app/lib/ui/picked_photo_queue.dart`), and each original is read at its
+  own turn.
 - A photo is read once to learn its md5. The phone remembers it with the
   photo's library id and the two dates the library gives (creation and last
   change, both must match), in a file that no backup carries
@@ -199,7 +202,9 @@ transaction that reads the neighbours again. A neighbour that another
 engine claimed after the thumbnails were compared makes the photo wait,
 so two engines that meet two near-copies at the same moment send one of
 them. The rows go 45 days after their photo was taken: at each claim, and
-at each launch whatever the switch says.
+at each launch whatever the switch says. The add screen's photo grid reads
+them too, for the marks of the photos that did not become a meal
+(`core/photo_marks.dart`).
 
 **How two photos are compared.** The photo's small library thumbnail
 (160 px) is read when it is checked, and each neighbour's. For a neighbour

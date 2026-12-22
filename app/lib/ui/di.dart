@@ -84,6 +84,7 @@ import 'meal_reveal.dart';
 import 'meal_thumbs.dart';
 import 'phone_region.dart';
 import 'photo_pipeline.dart';
+import 'picked_photo_queue.dart';
 import 'play_channel.dart';
 import 'refresh_signal.dart';
 import 'restaurant_assist_controls.dart';
@@ -615,6 +616,19 @@ class AppServices {
     // A shared photo waits for the AI consent (App Store 5.1.2(i)) until
     // the app shell can ask; an allowed recipient passes straight through.
     final shareConsent = SharedPhotoConsentGate(store);
+    // The photos picked on Recent photos, one after another through the
+    // pipeline's FIFO. One line for the app: it goes on when the screen is
+    // closed, and its answers are then said as those of any picked photo.
+    final picker = _ShareIntakePicker(photoLibrary);
+    final pickedPhotos = PickedPhotoQueue(
+        loadOriginal: picker.loadOriginal,
+        process: (photo) => processPicked(photo,
+            process: pipeline.enqueue,
+            dao: dao,
+            hashPhoto: (bytes) => compute(originalBytesMd5, bytes)),
+        settings: store,
+        announce: announcePicked,
+        keepAlive: keepAlive);
     // The Play build reads no photo library (core/app_channel.dart): a meal
     // logged without a thumbnail keeps its placeholder there.
     final thumbs = MealThumbResolver(
@@ -694,7 +708,7 @@ class AppServices {
       settingsChanges: settings,
       refreshDailyNotification: osSchedulesSummary ? armOsSummary : null,
       garminDaily: makeGarminDailyFetch(settings),
-      picker: _ShareIntakePicker(photoLibrary),
+      picker: picker,
       requestPhotoPermission: requestPhotos,
       thumbs: thumbs,
       // None in the Play build, which has no Photo Coverage.
@@ -823,6 +837,7 @@ class AppServices {
               ensureConsent: (context) => ensureAiConsent(context, store),
               announce: announce)
           : null,
+      pickedPhotos: pickedPhotos,
     );
     pipeline.bind(photoIntake); // automated watch (deliberate=false)
     // Share sheet (deliberate), each photo held until its AI recipient is
@@ -1363,7 +1378,7 @@ class _ShareIntakePicker implements RecentPhotoPicker {
 
   /// What the last listings returned, by id, so the one picked photo can
   /// get its name. Never cleared: the add and leftover screens share this
-  /// picker, and a listing is 30 entries.
+  /// picker, and a listing is 600 entries at most.
   final Map<String, LibraryAsset> _listed = {};
 
   /// [id]'s file name, '' when it is unknown or the look-up fails; the

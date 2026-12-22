@@ -4,8 +4,7 @@ import 'dart:io' show OSError, PathNotFoundException;
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
-import 'package:calorie_tracker/core/leftover_logic.dart'
-    show applyFoundLeftover;
+import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/meal_check_logic.dart' show withMealCheck;
 import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
@@ -208,6 +207,31 @@ void main() {
       expect(report.leftoverApplied, 1, reason: '$kcal kcal');
       expect(report.skippedNonFood, isEmpty, reason: '$kcal kcal');
     }
+  });
+
+  test('each photo of the leftovers of one meal is counted as leftovers',
+      () async {
+    library.assets = [asset(2), asset(3)];
+    dao.ledger['h2'] = IngestionStatus.skipped;
+    dao.ledger['h3'] = IngestionStatus.skipped;
+    final once = applyLeftover(
+        const {'is_food': true, 'total_calories': 600},
+        {'leftover_fraction': 0.5},
+        leftoverPhotoMd5: 'h2', appliedAtIso: 't1')!;
+    final twice = applyLeftover(once.adjusted, {'leftover_fraction': 0.25},
+        leftoverPhotoMd5: 'h3', appliedAtIso: 't2')!;
+    dao.seed(Meal(
+        id: 7,
+        date: '2026-07-26',
+        time: '12:00 PM',
+        timestamp: 'x',
+        source: 'app_watch',
+        analysis: twice.adjusted));
+
+    final report = await auditor.audit(lookbackDays: 2);
+    expect(report.leftoverApplied, 2);
+    expect(report.skippedNonFood, isEmpty,
+        reason: 'Analyze again would log the remains as a meal of their own');
   });
 
   test('a near-copy is counted as the photo it copies is: with its meal, '

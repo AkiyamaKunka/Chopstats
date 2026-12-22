@@ -1,0 +1,326 @@
+/// The photos picked on Recent photos (ui/screens/add_flow.dart), checked one
+/// after another.
+///
+/// The app has one such line (ui/di.dart). It goes on when the screen is
+/// closed, and a screen opened again finds it as it stands. A photo goes
+/// through the app's one pipeline once the photo before it has its answer,
+/// and its original is read only then: one original is in memory at a time.
+///
+/// The AI consent is the screen's question, asked before it adds a photo or
+/// retries (ui/ai_consent.dart ensureAiConsent); the pipeline reads the
+/// answer again at each photo's turn (photo_pipeline.dart AiSendGate).
+library;
+
+import 'dart:async' show Completer, Timer, unawaited;
+
+import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
+
+import '../core/contracts.dart' show IntakePhoto;
+import '../core/outcome_kind.dart' show AnalysisErrorKind;
+import '../services/analysis_keep_alive.dart';
+import '../services/photo/filename_dates.dart' show datedForPage;
+import 'meal_reveal.dart' show MealReveal, revealForMeal;
+import 'photo_pipeline.dart';
+import 'services.dart' show RecentAsset, SettingsStore;
+
+/// What one picked photo came to.
+class PickedPhotoAnswer {
+  const PickedPhotoAnswer(this.asset, this.outcome, {this.photo});
+
+  final RecentAsset asset;
+  final PhotoOutcome outcome;
+
+  /// The photo as it was handed in. Null when it was not even read, because
+  /// nothing could be sent ([PickedPhotoQueue.settings]).
+  final IntakePhoto? photo;
+}
+
+/// Where a photo of the line is.
+enum PickedPhotoState {
+  /// It has its turn.
+  checking,
+
+  /// It has its turn, but its original has not arrived yet, which takes long
+  /// for one that is still in iCloud. Nothing of it has been sent, so it can
+  /// be taken out of the line like one that waits.
+  arriving,
+
+  /// Its turn is still to come.
+  waiting,
+
+  /// The line ended at it ([PickedPhotoQueue.stopped]).
+  stopped,
+}
+
+class _Picked {
+  _Picked(this.asset,
+      {required this.apart, required this.day, required this.onUnreadable});
+
+  final RecentAsset asset;
+  final bool apart;
+  final String? day;
+  final VoidCallback onUnreadable;
+
+  /// The photo of its last turn, kept while the line stands still: Retry
+  /// hands in the very same one and reads nothing again.
+  IntakePhoto? photo;
+}
+
+class PickedPhotoQueue extends ChangeNotifier {
+  PickedPhotoQueue({
+    required this.loadOriginal,
+    required this.process,
+    required this.settings,
+    this.announce,
+    this.keepAlive,
+  });
+
+  final Future<IntakePhoto?> Function(RecentAsset asset) loadOriginal;
+
+  /// The app's one pipeline (UiServices.processPhoto).
+  final Future<PhotoOutcome> Function(IntakePhoto photo) process;
+
+  /// Read before each photo: whether anything can be sent at all.
+  final SettingsStore settings;
+
+  /// Says an answer that no screen has taken (UiServices.announceOutcome).
+  final void Function(PhotoOutcome outcome)? announce;
+
+  /// How long the read of an original goes on before its photo can be taken
+  /// out of the line ([PickedPhotoState.arriving]). An original that is on
+  /// the phone is read sooner, and the second tap of a double tap does not
+  /// take out what the first one picked.
+  static const slowRead = Duration(seconds: 2);
+
+  /// How long the line waits for an original. A download from iCloud that has
+  /// stalled may never end, and the photos behind it wait as well: after this
+  /// the line goes on without that photo, as when it cannot be read. It is
+  /// enough for a photo of several MB on a slow connection.
+  static const longestRead = Duration(minutes: 2);
+
+  /// Android: a run is one request kept alive from its first photo to its
+  /// last, as Photo Coverage's is (coverage_screen.dart). Between two photos,
+  /// while the next original is read, nothing else would be in flight.
+  final AnalysisKeepAlive? keepAlive;
+
+  /// The photos without an answer, in the order they were picked.
+  final List<_Picked> _line = [];
+  bool _running = false;
+  int _checked = 0;
+  PhotoOutcome? _last;
+  MealReveal? _lastMeal;
+  PickedPhotoAnswer? _stopped;
+  bool Function(PickedPhotoAnswer answer)? _screen;
+
+  /// Set while the original of the first photo in line is read; completing it
+  /// ends the wait ([remove]). [_slow]: it takes longer than [slowRead].
+  Completer<IntakePhoto?>? _reading;
+  bool _slow = false;
+
+  /// A photo has its turn: number [current] of [total].
+  bool get checking => _line.isNotEmpty && _stopped == null;
+  int get current => _checked + 1;
+  int get total => _checked + _line.length;
+
+  /// How many photos of this line have an answer, the last answer among
+  /// them, and the last meal that was logged or changed.
+  int get checked => _checked;
+  PhotoOutcome? get last => _last;
+  MealReveal? get lastMeal => _lastMeal;
+
+  /// The photo the line ended at, and why. The photos behind it are still in
+  /// line: [retry] goes on. Null while it goes on, or when it is over.
+  PickedPhotoAnswer? get stopped => _stopped;
+
+  /// Null for a photo that is not in the line.
+  PickedPhotoState? stateOf(String assetId) {
+    final at = _placeInLine(assetId);
+    if (at < 0) return null;
+    if (_stopped == null && at == 0) {
+      return _slow ? PickedPhotoState.arriving : PickedPhotoState.checking;
+    }
+    return _stopped?.asset.id == assetId
+        ? PickedPhotoState.stopped
+        : PickedPhotoState.waiting;
+  }
+
+  /// The number of a photo that is in the line, counted as [current] is.
+  int placeOf(String assetId) => _checked + _placeInLine(assetId) + 1;
+
+  int _placeInLine(String assetId) =>
+      _line.indexWhere((p) => p.asset.id == assetId);
+
+  /// Puts [asset] at the end of the line, and starts or restarts it.
+  /// [apart]: as a meal of its own (IntakePhoto.separateMeal). [day]: the
+  /// History page it was picked on, which can date it ([datedForPage]).
+  /// [onUnreadable] is called at its turn when its original cannot be read;
+  /// it is out of the line then.
+  ///
+  /// A line that had ended goes on without the photo it ended at: that one
+  /// had its turn, and only [retry] gives it another. One that was not even
+  /// read is still the first.
+  void add(RecentAsset asset,
+      {bool apart = false, String? day, required VoidCallback onUnreadable}) {
+    if (_placeInLine(asset.id) >= 0) return;
+    final ended = _stopped;
+    if (ended == null) {
+      if (_line.isEmpty) _forget(); // the last one was over
+    } else if (ended.photo != null) {
+      _line.removeWhere((p) => p.asset.id == ended.asset.id);
+    }
+    _line.add(
+        _Picked(asset, apart: apart, day: day, onUnreadable: onUnreadable));
+    retry();
+  }
+
+  /// Takes a photo out of the line: one that is waiting, the one the line
+  /// ended at, or one whose original takes long to arrive. Any other that has
+  /// its turn stays.
+  void remove(String assetId) {
+    final state = stateOf(assetId);
+    if (state == PickedPhotoState.checking) return;
+    _line.removeWhere((p) => p.asset.id == assetId);
+    if (_line.isEmpty) _stopped = null;
+    if (state == PickedPhotoState.arriving) {
+      _slow = false;
+      _reading?.complete(); // the line goes on without it
+    }
+    notifyListeners();
+  }
+
+  /// Goes on after [stopped], with the photo that is first in line.
+  void retry() {
+    _stopped = null;
+    notifyListeners();
+    if (_running || _line.isEmpty) return;
+    _running = true;
+    final keepAlive = this.keepAlive;
+    unawaited(keepAlive == null ? _run() : keepAlive.guard(_run));
+  }
+
+  /// Forgets a line that does not go on: the photos left in it, its count
+  /// and its last answer.
+  void clear() {
+    if (checking) return;
+    _line.clear();
+    _forget();
+    notifyListeners();
+  }
+
+  void _forget() {
+    _checked = 0;
+    _last = null;
+    _lastMeal = null;
+    _stopped = null;
+  }
+
+  /// [screen] takes the answers from now on. It returns false when its user
+  /// has left: the answer is then said in the app's snackbar ([announce]).
+  void enter(bool Function(PickedPhotoAnswer answer) screen) =>
+      _screen = screen;
+
+  /// [screen] is closed. A line that is going on does so; anything else was
+  /// on the screen for its user, and is dropped with it.
+  void leave(bool Function(PickedPhotoAnswer answer) screen) {
+    if (_screen != screen) return; // another one has come since
+    _screen = null;
+    clear();
+  }
+
+  Future<void> _run() async {
+    // The first photo goes to the pipeline whatever the settings say: when
+    // nothing can be sent, its answer names what is missing.
+    var first = true;
+    try {
+      while (checking) {
+        final picked = _line.first;
+        final answer = first || settings.canAnalyze
+            ? await _turnOf(picked)
+            : PickedPhotoAnswer(picked.asset, _notSendable());
+        // Taken out while its original was on the way.
+        if (!_line.contains(picked)) continue;
+        first = false;
+        if (answer == null) {
+          _line.remove(picked);
+          picked.onUnreadable();
+        } else if (endsPhotoRun(answer.outcome)) {
+          _stopped = answer;
+          if (!_tell(answer, unsent: _line.length - 1)) {
+            _line.clear();
+            _forget();
+          }
+        } else {
+          _line.remove(picked);
+          _checked++;
+          _last = answer.outcome;
+          _lastMeal = revealForMeal(answer.outcome) ?? _lastMeal;
+          _tell(answer);
+        }
+        notifyListeners();
+      }
+    } finally {
+      // Together with the last look at the line: a photo added after it
+      // starts a run of its own.
+      _running = false;
+    }
+    if (_screen == null) clear();
+    notifyListeners();
+  }
+
+  /// Null when the original cannot be read, and for a photo that was taken
+  /// out of the line meanwhile: it is not sent.
+  Future<PickedPhotoAnswer?> _turnOf(_Picked picked) async {
+    var photo = picked.photo;
+    if (photo == null) {
+      photo = await _originalOf(picked.asset);
+      if (photo == null || !_line.contains(picked)) return null;
+      if (picked.apart) photo = photo.asSeparateMeal();
+      // Its answer is given here, so the pipeline does not say it as well.
+      photo = picked.photo =
+          datedForPage(photo, picked.day).withCallerAnnouncing();
+    }
+    return PickedPhotoAnswer(picked.asset, await process(photo), photo: photo);
+  }
+
+  /// Null when it cannot be read, does not arrive within [longestRead], or
+  /// is not wanted any more ([remove]).
+  Future<IntakePhoto?> _originalOf(RecentAsset asset) async {
+    final unwanted = _reading = Completer<IntakePhoto?>();
+    final slow = Timer(slowRead, () {
+      _slow = true;
+      notifyListeners();
+    });
+    try {
+      return await Future.any([loadOriginal(asset), unwanted.future])
+          .timeout(longestRead);
+    } catch (_) {
+      return null;
+    } finally {
+      slow.cancel();
+      _slow = false;
+      _reading = null;
+    }
+  }
+
+  /// What the pipeline would answer a photo while nothing can be sent (no
+  /// key, or the day's quota used up). It is not asked: it would take the
+  /// photo's row in the ledger and let it go again, and an earlier verdict
+  /// in that row would be gone.
+  PhotoOutcome _notSendable() => PhotoOutcome(PhotoOutcomeKind.failed, '',
+      retryable: true,
+      errorKind: settings.apiKey.trim().isNotEmpty
+          ? AnalysisErrorKind.quotaPaused
+          : settings.provider == 'server'
+              ? AnalysisErrorKind.noServerKey
+              : AnalysisErrorKind.noApiKey);
+
+  /// Gives [answer] to the screen, or says it where the user is now: false
+  /// then. [unsent]: how many photos behind it are dropped with it.
+  bool _tell(PickedPhotoAnswer answer, {int unsent = 0}) {
+    if (_screen?.call(answer) ?? false) return true;
+    try {
+      announce?.call(pickedOutcomeToSay(answer.outcome, unsent: unsent));
+    } catch (_) {}
+    return false;
+  }
+}

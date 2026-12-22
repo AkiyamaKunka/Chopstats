@@ -1473,6 +1473,10 @@
       }
     }
   },
+  "pickedPhotoWaiting": "Waiting",
+  "@pickedPhotoWaiting": {
+    "description": "Screen-reader words for a photo picked on Recent photos whose turn to be checked is still to come, said after its place and time (photoCellLabel): 'Photo 2 of 30, Today 08:05 PM, Waiting'. On the screen the photo has its number in the line instead."
+  },
   "photoPermissionDenied": "Chopstats isn't allowed to see your photos.",
   "photoPermissionShareInstead": "You can still share a photo to Chopstats from the Photos app.",
   "@photoPermissionShareInstead": {
@@ -2383,6 +2387,18 @@
     "placeholders": {
       "reason": {
         "type": "String"
+      }
+    }
+  },
+  "pickedPhotosNotSent": "{line} {count, plural, =1{The photo picked after it was not sent.} other{The {count} photos picked after it were not sent.}}",
+  "@pickedPhotosNotSent": {
+    "description": "Snackbar for several photos picked on Recent photos, when the user has left the screen and the checking ended early. {line} is the snackbar of the photo it ended at, a whole sentence (outcomePickRetryMsg or outcomeFailedKeptMsg); {count} is how many photos behind it were dropped without being sent.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
       }
     }
   },

@@ -451,6 +451,7 @@ LeftoverResult? applyLeftover(
       'applied_rows': [for (final row in adjustedItems) _rowStamp(row)],
       'applied_macros': Map<String, dynamic>.from(macros),
       'leftover_photo_md5': leftoverPhotoMd5,
+      ..._earlierPhotos(current, leftoverPhotoMd5),
       'eaten_fraction': double.parse(eatenFraction.toStringAsFixed(2)),
       // The rows' protein / carbs / fat are the eaten part. Meals written
       // before this (1.5.0) kept them whole; the editor scales those rows
@@ -584,6 +585,7 @@ Map<String, dynamic> withEatenShare(Map<String, dynamic> meal, double share,
         for (final k in _totalToItemMacro.keys) k: rowNumber(part[k]) ?? 0,
       },
       'leftover_photo_md5': photoMd5,
+      ..._earlierPhotos(meal, photoMd5),
       'eaten_fraction': share,
       kEatenShareKey: share,
       kLeftoverItemMacrosScaled: true,
@@ -931,6 +933,7 @@ LeftoverResult? applyFoundLeftover(
         ...block,
         'applied_at': appliedAtIso,
         'leftover_photo_md5': leftoverPhotoMd5,
+        ..._earlierPhotos(current, leftoverPhotoMd5),
       },
     },
     eatenFraction: _clamp01(safeNumber(block[kEatenShareKey])),
@@ -939,6 +942,42 @@ LeftoverResult? applyFoundLeftover(
     confidence: cut.confidence,
     note: cut.note,
   );
+}
+
+/// Key in the `leftover` block: the photos that cut the meal before the one
+/// the block names (`leftover_photo_md5`). Each cut is worked out from the
+/// whole meal, so only the last one's numbers are kept, but what an earlier
+/// photo shows is this meal's leftovers all the same.
+const String kEarlierLeftoverPhotosKey = 'earlier_photo_md5s';
+
+/// Every leftovers photo the block of a stored [analysis] names, normalized;
+/// none for any other shape, since stored analyses are untrusted. Such a
+/// photo is not a meal of its own and not a photo without food, and it goes
+/// with its meal when that is deleted.
+Set<String> allLeftoverPhotosOf(Map<String, dynamic> analysis) {
+  final block = analysis['leftover'];
+  if (block is! Map) return const {};
+  final earlier = block[kEarlierLeftoverPhotosKey];
+  return {
+    for (final md5 in [
+      if (earlier is List) ...earlier,
+      block['leftover_photo_md5'],
+    ])
+      if (md5 is String && normalizeImageHash(md5).isNotEmpty)
+        normalizeImageHash(md5),
+  };
+}
+
+/// [kEarlierLeftoverPhotosKey] for the block that [photoMd5] gets on [meal];
+/// nothing when no other photo cut it.
+Map<String, dynamic> _earlierPhotos(
+    Map<String, dynamic> meal, String photoMd5) {
+  final photo = normalizeImageHash(photoMd5);
+  final earlier = [
+    for (final md5 in allLeftoverPhotosOf(meal))
+      if (md5 != photo) md5,
+  ];
+  return {if (earlier.isNotEmpty) kEarlierLeftoverPhotosKey: earlier};
 }
 
 /// UNDO of one AUTOMATIC deduction (2026-10-09): the analysis to write

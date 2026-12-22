@@ -15,7 +15,7 @@ import 'package:image/image.dart'
         decodeJpgExif;
 
 import '../../core/coerce.dart' show isoDate;
-import '../../core/contracts.dart' show ExifCapture;
+import '../../core/contracts.dart' show ExifCapture, IntakePhoto;
 import '../../core/picture_header.dart';
 import '../../core/shared_generated.dart';
 
@@ -191,6 +191,19 @@ DateTime? capturedAtForDay(String day,
     if (isoDate(captureWallClock(at, shot)) == day) return at;
   }
   return null;
+}
+
+/// [photo], picked on the page of [day], with the date that page gives it
+/// ([capturedAtForDay]). As it is when it has one already, and when [day] is
+/// null: Today's button.
+IntakePhoto datedForPage(IntakePhoto photo, String? day) {
+  if (day == null || photo.capturedAt != null) return photo;
+  final at = capturedAtForDay(day,
+      fileName: photo.fileName,
+      assetCreateDate: photo.capture?.createDate,
+      bytes: photo.bytes,
+      now: DateTime.now());
+  return at == null ? photo : photo.withCapturedAt(at);
 }
 
 /// EXIF 'YYYY:MM:DD HH:MM:SS' — colons in the DATE part, per spec. A
