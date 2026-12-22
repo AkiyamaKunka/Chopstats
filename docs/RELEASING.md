@@ -834,23 +834,25 @@ step. Revisit if the app is ever published with a developer-run service.
   > and, when the AI counted enough of it, "Oil & sauces" or "Sugar in the
   > drink". A tap changes the numbers on the phone; nothing is sent.
   >
-  > Edit meal (tap a meal on Today): "Portion" scales a food's numbers on the
-  > phone. After a food is renamed, "Estimate again" sends its old and new
-  > name with that meal's text, foods, numbers and earlier notes to the chosen
-  > provider; no photo.
+  > Edit meal (tap a meal on Today, then a food): "Portion" scales its numbers
+  > on the phone. After a food is renamed, "Estimate again" sends its old and
+  > new name with that meal's text, foods, numbers and earlier notes to the
+  > chosen provider; no photo.
   >
   > History: a search (nothing typed is stored or sent), 7, 30, 90 days or
-  > All, and + on a day adds a meal to it.
+  > All, and the "Log" choices behind + on a past day.
   >
   > Up to 10 photos can be shared into the app at once.
+  >
+  > Also in the app
   >
   > Settings › Watch Camera Roll (optional) shows the same consent with a
   > notice and needs full Photos access (limited access only shows a hint).
   > Once on, it sends the photos from the last 2 days, then new ones, to the
   > selected provider, using Background App Refresh while the app is closed.
-  > New: photos that could not be checked for longer, e.g. without a network,
-  > are checked later, up to 30 days back; if more than 20 wait, Today shows
-  > their number instead.
+  > New: photos that had to wait longer, e.g. without a network, are checked
+  > later, up to 30 days back; if more than 20 wait, Today shows their number
+  > instead.
   >
   > AI Provider › Your own server is for people who run the open-source server
   > from the same repository; it cannot be tested without one, and choosing an
@@ -2317,8 +2319,8 @@ names the app's controls as `app_en.arb` spells them, that its export list
 names every table an export holds, and that its iCloud Backup bullet says
 the backup copies everything an export holds.
 
-Waiting now, for 1.10.0, the first App Store version after 1.9.0: **Edit
-meal** names the × beside each note kept on a meal by how the note starts,
+Waiting now, for the first App Store version after 1.9.0: **Edit meal**
+names the × beside each note kept on a meal by how the note starts,
 *Remove note: …* (删除说明「…」, `mealNoteRemoveNamed`), where 1.9.0 says
 **Remove this note** beside every note (`mealNoteRemoveLabel`). On the
 day that version is live, the page's *Delete a meal* bullet says VoiceOver
@@ -2339,10 +2341,6 @@ scans* itself, which 1.9.0 shows only on the test page (it stays there
 too). On that day the page's *Watch Camera Roll misses photos* bullet
 names that row instead of the way through **Test This Provider**, and the
 second bullet of its Chinese part adds 「设置 › 照片 › 后台扫描」.
-
-The page's list of what the app does still says *a 30-day history*. On
-that day it says that History covers 7, 30 or 90 days or the whole log
-and has a search, and it gets a line for **Quick check** (快速核对).
 
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides

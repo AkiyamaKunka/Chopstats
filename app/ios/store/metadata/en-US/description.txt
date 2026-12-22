@@ -18,7 +18,7 @@ SEE YOUR DAY AND YOUR TREND
 • Today: calories, protein, carbs and fat, next to your typical day
 • History: 7, 30 or 90 days or your whole log, your average, and a search over your meals
 • Body: a weight trend chart plus waist, chest and hip measurements, in metric or imperial units
-• An optional daily summary notification at a time you choose, next to your typical day or your calorie goal
+• An optional daily summary notification at a time you choose, measured against your typical day or calorie goal
 • Share your whole day as one image
 
 BRING YOUR OWN AI
