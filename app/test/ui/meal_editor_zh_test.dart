@@ -207,7 +207,7 @@ void main() {
       expect(find.text('麦当劳'), findsOneWidget);
       expect(find.text('已采用公布的数值'), findsOneWidget);
       expect(find.text('来源：mcdonalds.com'), findsOneWidget);
-      expect(find.text('通过 Claude · 2026-10-24'), findsOneWidget);
+      expect(find.text('通过 Claude · 10月24日'), findsOneWidget);
       expect(find.text('数值见于来源页面'), findsOneWidget);
       for (final t in ['改用 AI 估算', '不是这家', '不是餐厅的', '没错']) {
         expect(find.text(t), findsOneWidget, reason: t);

@@ -1,12 +1,13 @@
 // Body's weight card reads weigh-ins on calendar days only (C17). An import
-// stores any date text, so a weigh-in can be dated '2026-11-1', and as text
-// that sorts after '2026-10-26' and before '2026-11-10'. The chart skips a
-// date that is not a calendar day (WeightTrendPainter, C17's chart half),
-// but the card read the stored list as it came: such a weigh-in became the
-// headline and its date line, the earlier weigh-in the chip measured from,
-// a chart date label, and a second point that drew a chart box with nothing
-// in it. The card now reads what the chart reads, by the painter's rule;
-// the weigh-in keeps its History row, where it can be opened and deleted.
+// of 1.9.0 or before stored any date text, so a weigh-in can be dated
+// '2026-11-1', and as text that sorts after '2026-10-26' and before
+// '2026-11-10'. The chart skips a date that is not a calendar day
+// (WeightTrendPainter, C17's chart half), but the card read the stored list
+// as it came: such a weigh-in became the headline and its date line, the
+// earlier weigh-in the chip measured from, a chart date label, and a second
+// point that drew a chart box with nothing in it. The card now reads what
+// the chart reads, by the painter's rule; the weigh-in keeps its History
+// row, where it can be opened and deleted.
 // The measurements card reads the same days (its group below), and a date
 // needs a four-digit year: DateTime takes five and six.
 import 'package:calorie_tracker/core/contracts.dart';

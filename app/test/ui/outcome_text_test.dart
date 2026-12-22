@@ -6,7 +6,11 @@ import 'dart:io' show HandshakeException, OSError;
 
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart'
-    show kServerKeyOtherHostMessage, kServerNeedsHttpsMessage;
+    show
+        kServerKeyOtherHostMessage,
+        kServerNeedsHttpsMessage,
+        serverCertificateMessage,
+        serverNotHttpsMessage;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
@@ -521,6 +525,39 @@ void main() {
     });
   });
 
+  // Photo Coverage words a stop differently with Watch Camera Roll off,
+  // when nothing retries a photo (coverage_screen.dart), so promisesRetry
+  // has to know every line that says "retried later".
+  test('promisesRetry is true of exactly the lines that say so', () {
+    const host = 'my.server.example';
+    final outcomes = [
+      for (final kind in AnalysisErrorKind.values)
+        PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+            retryable: true, errorKind: kind),
+      // The own server's failed handshakes, each with words of its own.
+      for (final line in [
+        serverCertificateMessage(host),
+        serverNotHttpsMessage(host),
+      ])
+        PhotoOutcome(PhotoOutcomeKind.failed, line,
+            retryable: true, errorKind: classifyAnalysisError(line)),
+      // Its final refusal, which no scan offers again.
+      const PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.serverError),
+      const PhotoOutcome(PhotoOutcomeKind.saved, 'ok'),
+    ];
+    for (final o in outcomes) {
+      final promises = promisesRetry(o);
+      final why = '${o.errorKind} retryable ${o.retryable}: ${o.message}';
+      expect(outcomeBody(en, o).contains('retried later'), promises,
+          reason: why);
+      expect(outcomeBody(zh, o).contains('自动重试'), promises, reason: why);
+      // The short reason the other wording needs.
+      if (promises) expect(retryReason(en, o), isNotNull, reason: why);
+    }
+    expect(outcomes.where(promisesRetry), hasLength(7));
+  });
+
   test('a server rejection shows the CODE in both languages', () {
     const o = PhotoOutcome(
         PhotoOutcomeKind.failed, 'The server rejected this request (bad_model).',
@@ -790,7 +827,7 @@ void main() {
       expect(label24(en, DateTime(2027, 3, 14, 14, 2), now: DateTime(2027, 3, 15, 10)),
           en.timeYesterday('14:02'));
       expect(label24(en, DateTime(2027, 3, 15, 1), now: DateTime(2027, 3, 13, 23)),
-          '03-15 01:00');
+          'Mar 15 01:00');
       expect(label24(en, DateTime(2027, 3, 14, 9, 5), now: DateTime(2027, 3, 14, 23)),
           en.timeToday('09:05'));
     });
@@ -810,8 +847,8 @@ void main() {
     expect(label24(en, DateTime(2026, 7, 16, 14, 2), now: now),
         'Yesterday 14:02');
     expect(label24(en, DateTime(2026, 7, 15, 14, 2), now: now),
-        '07-15 14:02');
-    expect(label24(en, DateTime(2026, 7, 19, 7), now: now), '07-19 07:00');
+        'Jul 15 14:02');
+    expect(label24(en, DateTime(2026, 7, 19, 7), now: now), 'Jul 19 07:00');
     expect(label24(zh, DateTime(2026, 7, 18, 7), now: now), '明天 07:00');
     // 23:59 to 00:01 is tomorrow, two minutes away.
     expect(

@@ -7,8 +7,11 @@
 library;
 
 import 'package:calorie_tracker/core/coerce.dart' show formatClock;
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import 'executor_test.dart' show roastDuckAnalysis;
 import 'fakes.dart';
@@ -33,6 +36,8 @@ void main() {
   late FakeDao dao;
   late FakeAnalyzer analyzer;
   late DefaultNlExecutor exec;
+
+  setUpAll(() => initializeDateFormatting('zh')); // the zh clock: 23:59
 
   setUp(() async {
     clock = sent;
@@ -67,6 +72,30 @@ void main() {
     // identity keys on it, so two meals from one reply must not share one.
     expect(saved.timestamp, landed.toIso8601String());
   });
+
+  // A day named in the request does not move a new meal: it is logged on the
+  // day the request was sent. The reply says so, as a correction's names the
+  // day of the meal it rewrote; without it "yesterday I had…" read as done.
+  for (final (l10n, request, logged) in [
+    (AppLocalizationsEn(), 'yesterday I had roast duck rice',
+        '2026-12-12 11:59 PM'),
+    (AppLocalizationsEn(), 'last Tuesday: roast duck rice',
+        '2026-12-12 11:59 PM'),
+    (AppLocalizationsZh(), '昨天吃了烧鸭饭', '2026-12-12 23:59'),
+  ]) {
+    test('the reply to "$request" shows the day and clock it was logged at',
+        () async {
+      exec = DefaultNlExecutor(dao, analyzer, await testSettings(),
+          l10n: l10n, clock: () => clock);
+      analyzer.next = {'intent': 'new_meal', 'analysis': roastDuckAnalysis};
+      final replies = await exec.handleText(request);
+      expect(dao.savedMeals.single.date, '2026-12-12');
+      expect(replies.single.applied, isTrue);
+      // Under the headline: a long card opens in a dialog that scrolls.
+      expect(replies.single.text,
+          startsWith('${l10n.nlAddedManualMeal}\n📅 $logged\n\n🍽️ 烧鸭饭\n'));
+    });
+  }
 
   test('a workout is logged on that day', () async {
     analyzer.next = {'intent': 'log_activity', 'active_calories': 450};

@@ -104,6 +104,15 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get historyRangeAll => '全部';
+
+  @override
+  String get historyBarsWeekly => '每根柱子代表一周的日均值。';
+
+  @override
+  String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
+
+  @override
   String get retry => '重试';
 
   @override
@@ -939,11 +948,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get planModelFable => 'Fable — 旗舰';
 
   @override
-  String typicalDayOnly(String typical) {
-    return '日常：~$typical 千卡';
-  }
-
-  @override
   String get garminIdleLine => 'Garmin 已连接 · 今天还没有活动数据';
 
   @override
@@ -1661,6 +1665,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errRejectedKey => '服务拒绝了 API Key，请在设置里检查。';
 
   @override
+  String get errKeyUnsendable => '设置里的 API Key 含有无法发送的字符 —— 请重新复制 Key。';
+
+  @override
   String get errRateLimited => '服务正在限流 —— 照片已保留，稍后会自动重试。';
 
   @override
@@ -2103,6 +2110,30 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  ) {
+    return '$label在第 $attempted/$total 张后停止（$reason）。监控相册已关闭，不会自动重试 —— 稍后再运行一次。';
+  }
+
+  @override
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(problem, {
+      'certificate': '服务器的 https 证书无法验证（可能已过期，或不是手机信任的机构签发的，也可能是手机的日期不对）',
+      'other': '服务器没有用 https 回应（地址可能指向了它的 http 端口，也可能是 Wi-Fi 登录页面在回应）',
+    });
+    return '$label在第 $attempted/$total 张后停止：$_temp0。监控相册已关闭，不会自动重试 —— 解决后再运行一次。';
+  }
+
+  @override
   String covSummaryFailed(int scanned, int failed) {
     return '已检查 $scanned 张 —— $failed 张失败：可以重试，或在下方手动录入。';
   }
@@ -2335,6 +2366,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String autoScanPausedKeyUnsendable(String time) {
+    return '监控相册已暂停：保存的 Key 含有无法发送的字符，所以没有用它发送任何内容。照片都会保留 —— 重新复制 Key 并粘贴到 AI 服务里即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
   String autoScanPausedRegion(String provider, String time) {
     return '监控相册已暂停：$provider 在当前网络地区不可用。照片都会保留 —— 换好 VPN 节点后「测试当前服务」或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
   }
@@ -2415,7 +2451,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get importClipboardEmpty => '剪贴板里没有文本。';
+  String get importClipboardEmpty => '没有从剪贴板读到文本。请先复制导出内容，再试一次。如果手机询问，请允许粘贴。';
 
   @override
   String get nlSomethingWrong => '❌ 处理这条消息时出了点问题，请重试。';
@@ -2936,12 +2972,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String assistViaSaved(String provider, String date) {
-    return '通过 $provider · $date 保存的结果';
+    return '通过 $provider · $date保存的结果';
   }
 
   @override
   String assistContextSaved(String date) {
-    return '$date 保存的结果。';
+    return '$date保存的结果。';
   }
 
   @override
@@ -2949,7 +2985,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String assistFoundSaved(String date) {
-    return '找到了 $date 保存的结果。要重新查找，请点按「重新查找」。';
+    return '找到了 $date保存的结果。要重新查找，请点按「重新查找」。';
   }
 
   @override
@@ -3009,7 +3045,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String usualCardFrom(String name, String date) {
-    return '来自你 $date 记录的「$name」。';
+    return '来自你 $date记录的「$name」。';
   }
 
   @override
@@ -3781,6 +3817,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String mealNoteItemRemoved(String name, String kcal) {
     return '去掉$name，$kcal 千卡';
+  }
+
+  @override
+  String mealNoteUnnamedFood(int n) {
+    return '第 $n 项食物';
   }
 
   @override

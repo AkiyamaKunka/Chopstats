@@ -1,5 +1,5 @@
-/// Today: running totals header (spec §5.1), typical-day line, today's meal
-/// cards, pull-to-refresh, and the one Meals button (add + fix, spec §4
+/// Today: running totals header with the typical day (spec §5.1), today's
+/// meal cards, pull-to-refresh, and the one Meals button (add + fix, spec §4
 /// corrections now live in its sheet — the pinned chat bar is gone,
 /// 2026-07-31).
 library;
@@ -666,14 +666,6 @@ class TodayScreenState extends State<TodayScreen>
     final typical = typicalDayKcal(_priorDayTotals);
     final garmin = _burnOfDay;
     final burn = garmin?.activeCalories ?? 0;
-    String? typicalLine;
-    if (typical != null) {
-      // Context only: what a normal day looks like for you. The old
-      // "· ~N kcal headroom / above typical" tail went with the rest of
-      // the remaining framing (owner decision 2026-08-06) — this screen
-      // reports intake, it does not run a countdown.
-      typicalLine = l.typicalDayOnly(formatKcal(typical));
-    }
     final footnote = theme.textTheme.bodySmall
         ?.copyWith(color: colors.secondaryLabel);
     // MFP's transparent arithmetic — and it RECONCILES: typical + burn
@@ -682,6 +674,9 @@ class TodayScreenState extends State<TodayScreen>
     // would only repeat the centre ('0 kcal today' / 'Eaten 0').
     final rows = [
       if (typical != null) ...[
+        // Context only: what a normal day looks like for you, printed once.
+        // No headroom, no "above typical" (owner decision 2026-08-06): this
+        // screen reports intake, it does not run a countdown.
         ArithmeticRow(
             label: l.rowTypical,
             value: '~${formatKcal(typical)}',
@@ -766,13 +761,8 @@ class TodayScreenState extends State<TodayScreen>
             carbsColor: palette.carbs,
             fatColor: palette.fat,
           ),
-          if (typicalLine != null) ...[
-            const SizedBox(height: AppSpace.cardGap),
-            unitText(l, typicalLine,
-                key: const Key('typicalDayLine'), style: footnote),
-          ],
           if (garmin != null && garmin.activeCalories <= 0) ...[
-            const SizedBox(height: AppSpace.s4),
+            const SizedBox(height: AppSpace.cardGap),
             Text(
               l.garminIdleLine,
               key: const Key('garminIdleLine'),
@@ -780,7 +770,7 @@ class TodayScreenState extends State<TodayScreen>
             ),
           ],
           if (garmin != null && garmin.activeCalories > 0) ...[
-            const SizedBox(height: AppSpace.s4),
+            const SizedBox(height: AppSpace.cardGap),
             unitText(
               l,
               _garminLine(context, totals.cal, garmin.activeCalories),

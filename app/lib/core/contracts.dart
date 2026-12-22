@@ -141,6 +141,31 @@ typedef MealSaveResult = ({int id, bool inserted});
 /// jsonEncode, and its writers would fail forever.
 typedef MealSnapshot = ({Meal meal, String rawAnalysis, bool corrected});
 
+/// One day's food meals added up ([MealsDao.dayIntakes]). Each meal's numbers
+/// are coerced and count from zero up, as everywhere else in the app.
+final class DayIntake {
+  const DayIntake({
+    required this.date,
+    this.kcal = 0,
+    this.proteinG = 0,
+    this.carbsG = 0,
+    this.fatG = 0,
+    this.kcalWithMacros = 0,
+  });
+
+  /// As stored: an import can leave text here that is not a date.
+  final String date;
+  final num kcal;
+  final num proteinG;
+  final num carbsG;
+  final num fatG;
+
+  /// The part of [kcal] from meals stored with any protein, carbs or fat. A
+  /// meal typed in with calories only has none, and a day full of those
+  /// would read as a day without protein.
+  final num kcalWithMacros;
+}
+
 /// Persistence seam (spec §2, §5 read shapes).
 abstract class MealsDao {
   /// [ownerStamp]: the [PhotoReservationResult.stamp] this save settles —
@@ -195,6 +220,12 @@ abstract class MealsDao {
       String? time});
   Future<void> deleteMeal(int mealId); // tombstones the ledger row (spec §2)
   Future<List<Meal>> mealsBetween(String startDate, String endDate);
+
+  /// The food meals of each day from [from] to [to] (both included, null: no
+  /// bound), added up, oldest day first. A day without any is not in the
+  /// list. For the screens that show many days at once: it never builds a
+  /// [Meal], and a long log is read in pages.
+  Future<List<DayIntake>> dayIntakes({String? from, String? to});
   Future<List<Meal>> recentMeals({int days = 7}); // food-only, oldest-first
   Future<bool> isDuplicatePhoto(String imageHash); // 5-min same-hash window
   /// Reserve the hash before analysis (see [PhotoReservation]). Set
@@ -324,13 +355,20 @@ abstract class MealsDao {
   /// Merge a previously exported envelope into THIS database (§9 app-only).
   /// Never destructive: existing rows win, new rows are added, and the
   /// result reports what happened. Throws [FormatException] on a payload
-  /// that is not a CalorieTracker export.
+  /// that is not a CalorieTracker export. A row's date is stored as
+  /// YYYY-MM-DD ('2026-9-3' gets its zeros, and so does a row that 1.9.0 or
+  /// before stored here without them); a row whose date names no calendar
+  /// day is skipped.
   ///
   /// Since 1.7.0 a `meal_thumbs` table (iCloud Backup and full exports:
   /// `{chat_id, image_hash, jpeg_b64}` rows) is imported too, each picture
   /// onto the local meal of the same photo, never replacing one; and a
   /// photo meal deleted on this phone (its ledger row says deleted, no meal
-  /// is left) is not brought back.
+  /// is left) is not brought back. Nor is one whose photo this phone set
+  /// aside as a near-copy of a photo that has a meal here: the other phone
+  /// logged another shot of a plate already logged. One the user logged
+  /// there beside another meal of the plate (Log as a separate meal, a
+  /// second helping) comes in.
   Future<ImportSummary> importJson(String json);
 
   // ------------------------------------------------- iCloud Backup (1.7.0)
@@ -436,6 +474,10 @@ class ImportSummary {
       this.mealsSkippedDeleted = 0,
       this.noMatchingMeals = false});
   final Map<String, int> added;
+
+  /// The rows not added, for whatever reason: already here, left out (a
+  /// meal deleted here, or another shot of a plate logged here), or not a
+  /// row this schema can store.
   final Map<String, int> skipped;
   final String? exportedAt;
 
@@ -445,7 +487,7 @@ class ImportSummary {
   final int thumbsSkipped;
 
   /// Photo meals in the file that were deleted on this phone and so not
-  /// brought back.
+  /// brought back; counted in [skipped] too.
   final int mealsSkippedDeleted;
 
   /// A file that held pictures only, none of which belongs to a meal on

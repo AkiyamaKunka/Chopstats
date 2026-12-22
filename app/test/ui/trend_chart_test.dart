@@ -14,6 +14,7 @@
 // - The rows are grouped cells (buttons to VoiceOver), the empty and error
 //   states are the shared ones, and the average reads as the card's
 //   headline with its pinned plain text unchanged.
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:calorie_tracker/core/coerce.dart' show addCalendarDays, isoDate;
@@ -72,9 +73,12 @@ class _FailingDao extends FakeDao {
 
 /// What the trend chart painted, read back from a recording canvas.
 class _Painted {
-  _Painted(this.size, this.bars, this.labels, this.backings);
+  _Painted(this.size, this.bars, this.labels, this.backings, this.average);
   final Size size;
   final List<Rect> bars;
+
+  /// How far down the dashed average line is; null without one.
+  final double? average;
 
   /// Every paragraph (value labels above the baseline, axis labels below).
   final List<Rect> labels;
@@ -108,8 +112,15 @@ _Painted _paintedChart(WidgetTester tester) {
   final bars = <Rect>[];
   final backings = <Rect>[];
   final labels = <Rect>[];
+  double? average;
   for (final call in canvas.invocations) {
     final inv = call.invocation;
+    if (inv.memberName == #drawLine) {
+      final paint = inv.positionalArguments[2] as Paint;
+      if (paint.color.toARGB32() == AppColors.light.tertiaryLabel.toARGB32()) {
+        average = (inv.positionalArguments[0] as Offset).dy;
+      }
+    }
     if (inv.memberName == #drawRRect) {
       final rect = (inv.positionalArguments[0] as RRect).outerRect;
       final paint = inv.positionalArguments[1] as Paint;
@@ -119,7 +130,7 @@ _Painted _paintedChart(WidgetTester tester) {
     }
   }
   labels.addAll(canvas.paragraphs);
-  return _Painted(size, bars, labels, backings);
+  return _Painted(size, bars, labels, backings, average);
 }
 
 Future<void> _pumpChart(WidgetTester tester, Map<String, num> totals,
@@ -266,6 +277,35 @@ void main() {
     });
   });
 
+  group('the average line', () {
+    testWidgets('crosses the bars at their own scale', (tester) async {
+      await _pumpChart(tester, const {'2026-10-01': 1000, '2026-10-02': 3000});
+      final p = _paintedChart(tester);
+      expect(p.baseline - p.average!, moreOrLessEquals(132 * 2 / 3));
+    });
+
+    testWidgets('stays in the chart when it is above every bar: months before '
+        'the last 36 count in it and have none', (tester) async {
+      final now = DateTime(2026, 12, 21, 15);
+      final dao = FakeDao();
+      for (var back = 0; back < 60; back++) {
+        dao.meals.add(_meal(isoDate(DateTime(2026, 12 - back, 5)),
+            cal: back < 36 ? 1800 : 2700, id: back + 1));
+      }
+      await pumpApp(tester, Scaffold(body: _history(dao, now)));
+      await tester.tap(find.byKey(const Key('historyRangeAll')));
+      await tester.pumpAndSettle();
+      expect(find.text('Average: ~2,160 kcal / day'), findsOneWidget);
+
+      final p = _paintedChart(tester);
+      expect(p.bars, hasLength(36));
+      expect(p.baseline - p.average!, moreOrLessEquals(132, epsilon: 0.01),
+          reason: 'at the top of the plot, not over the text above the chart');
+      expect(p.bars.first.height,
+          moreOrLessEquals(132 * 1800 / 2160, epsilon: 0.01));
+    });
+  });
+
   group('the band under the bars holds the date axis and nothing else', () {
     testWidgets('first day at the left, Today at the right', (tester) async {
       final totals = {_daysAgo(6): 900, _daysAgo(3): 1200, _daysAgo(0): 400};
@@ -301,7 +341,7 @@ void main() {
       expect(
           find.ancestor(
               of: find.byKey(Key('historyDay${_daysAgo(0, now)}')),
-              matching: find.byType(GroupedSection)),
+              matching: find.byType(SliverGroupedSection)),
           findsOneWidget);
       expect(find.byType(ListTile), findsNothing);
       for (final ago in const [0, 1, 2]) {
@@ -381,11 +421,12 @@ void main() {
       // and far from any real run: on the real clock the window would hold
       // none of these meals.
       final now = DateTime(2025, 11, 2, 23, 30);
+      // Rows are built as they near the screen: this one has room for 31.
       await pumpApp(
           tester,
           Scaffold(
               body: _history(_dao({0: 1900, 1: 1918, 30: 5000}, now), now)),
-          size: const Size(390, 1400));
+          size: const Size(390, 2800));
       final today = find.byKey(const Key('historyDay2025-11-02'));
       final todayTitle =
           find.descendant(of: today, matching: find.text('Today'));
@@ -518,16 +559,71 @@ void main() {
     expect(find.byKey(const Key('macroBarEmpty')), findsOneWidget);
   });
 
-  testWidgets('the macro legend prints whole grams bare, else to 0.1 g',
-      (tester) async {
+  testWidgets('the macro legend prints whole grams from 10 g up, else to '
+      '0.1 g', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
-        body: MacroBreakdownBar(proteinG: 25, carbsG: 12.54, fatG: 10.0),
+        body: MacroBreakdownBar(proteinG: 25.0, carbsG: 12.54, fatG: 9.4),
       ),
     ));
-    // 100 + 50.16 + 90 kcal: 42%, 21%, 37%.
-    expect(find.text('Protein 25 g · 42%'), findsOneWidget);
-    expect(find.text('Carbs 12.5 g · 21%'), findsOneWidget);
-    expect(find.text('Fat 10 g · 37%'), findsOneWidget);
+    // 100 + 50.16 + 84.6 kcal: 42.6%, 21.4%, 36.0%.
+    expect(find.text('Protein 25 g · 43%'), findsOneWidget);
+    expect(find.text('Carbs 13 g · 21%'), findsOneWidget);
+    expect(find.text('Fat 9.4 g · 36%'), findsOneWidget);
+  });
+
+  // Each share rounded on its own printed 33 + 33 + 33 and 17 + 17 + 67.
+  group('the macro legend adds up to 100%', () {
+    test('macroPercents: any meal adds up to 100, each share within a point '
+        'of its exact value, no kcal 0%', () {
+      final random = math.Random(7);
+      // 0 to 200 g to a tenth, with a zero now and then.
+      num grams() =>
+          random.nextInt(5) == 0 ? 0 : random.nextInt(2001) / 10;
+      for (var i = 0; i < 5000; i++) {
+        final kcal = [grams() * 4, grams() * 4, grams() * 9];
+        final total = kcal[0] + kcal[1] + kcal[2];
+        final percents = macroPercents(kcal);
+        if (total == 0) {
+          expect(percents, [0, 0, 0]);
+          continue;
+        }
+        expect(percents[0] + percents[1] + percents[2], 100, reason: '$kcal');
+        for (var j = 0; j < 3; j++) {
+          expect((percents[j] - kcal[j] / total * 100).abs(), lessThan(1),
+              reason: '$kcal');
+          if (kcal[j] == 0) expect(percents[j], 0, reason: '$kcal');
+        }
+      }
+    });
+
+    for (final (name, protein, carbs, fat, shares) in const [
+      ('three equal shares', 9, 9, 4, [34, 33, 33]),
+      ('shares that each round up', 9, 9, 16, [17, 17, 66]),
+      ('no protein', 0, 25.25, 11, [0, 51, 49]),
+      ('fat only', 0, 0, 14, [0, 0, 100]),
+    ]) {
+      testWidgets(name, (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: MacroBreakdownBar(
+                proteinG: protein,
+                carbsG: carbs,
+                fatG: fat,
+                gramsInLegend: false),
+          ),
+        ));
+        expect([
+          for (final t in tester.widgetList<Text>(find.descendant(
+              of: find.byKey(const Key('macroLegend')),
+              matching: find.byType(Text))))
+            t.data,
+        ], [
+          'Protein ${shares[0]}%',
+          'Carbs ${shares[1]}%',
+          'Fat ${shares[2]}%',
+        ]);
+      });
+    }
   });
 }

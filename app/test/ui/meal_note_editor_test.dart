@@ -905,6 +905,79 @@ void main() {
         }
       });
     }
+
+    // A food saved with no name is called by its place in the meal; its
+    // line read ': 200 → 300 kcal' (zh '：200 → 300 千卡').
+    for (final (lang, lines) in const [
+      (
+        'en',
+        [
+          'Food 2: 200 → 300 kcal',
+          'Food 3 → Fried egg: 150 → 90 kcal',
+          'Removed Food 4, 50 kcal',
+        ]
+      ),
+      (
+        'zh',
+        [
+          '第 2 项食物：200 → 300 千卡',
+          '第 3 项食物 → Fried egg：150 → 90 千卡',
+          '去掉第 4 项食物，50 千卡',
+        ]
+      ),
+    ]) {
+      testWidgets('$lang: a food with no name is called by its place in the '
+          'meal', (tester) async {
+        Map<String, Object?> food(String name, num kcal) => {
+              'name': name,
+              'estimated_calories': kcal,
+              'protein_g': 0,
+              'carbs_g': 0,
+              'fat_g': 0,
+            };
+        final rig = await _open(tester,
+            locale: Locale(lang),
+            meal: Meal(
+              id: 1,
+              date: '2026-11-24',
+              time: '12:30 PM',
+              timestamp: '2026-11-24T12:30:00.000',
+              source: MealSource.appManual,
+              analysis: {
+                'is_food': true,
+                'meal_description': 'Lunch',
+                'total_calories': 660,
+                'food_items': [
+                  food('Steamed rice', 260),
+                  food('', 200),
+                  food('  ', 150),
+                  food('', 50),
+                ],
+              },
+            ));
+        MealCorrectionItem item(String name, num kcal) => MealCorrectionItem(
+            name: name, calories: kcal, protein: 0, carbs: 0, fat: 0);
+        rig.executor.nextNoteOutcome = _corrected(MealCorrectionProposal(
+          changed: {
+            0: item('Steamed rice', 130),
+            1: item('', 300),
+            2: item('Fried egg', 90),
+          },
+          removed: const {3},
+        ));
+        await _type(tester, 'an egg, and more of the second one');
+        await _send(tester);
+        for (final line in lines) {
+          expect(find.text(line), findsOneWidget, reason: line);
+        }
+        expect(
+            find.text(lang == 'zh'
+                ? 'Steamed rice：260 → 130 千卡'
+                : 'Steamed rice: 260 → 130 kcal'),
+            findsOneWidget,
+            reason: 'a named food keeps its name');
+      });
+    }
   });
 
   group('Undo', () {

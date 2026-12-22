@@ -420,9 +420,9 @@ class AutoScanLatch {
   final Future<void> Function()? refresh;
 
   /// The armed latch's kind ([AnalysisErrorKind.rejectedKey],
-  /// [AnalysisErrorKind.regionBlocked], [AnalysisErrorKind.billing], or
-  /// [AnalysisErrorKind.profileTooLong] or [AnalysisErrorKind.modelRefused]
-  /// once the store knows it); null
+  /// [AnalysisErrorKind.unsendableKey], [AnalysisErrorKind.regionBlocked],
+  /// [AnalysisErrorKind.billing], or [AnalysisErrorKind.profileTooLong] or
+  /// [AnalysisErrorKind.modelRefused] once the store knows it); null
   /// while automatic analysis may run. Read right after [block] to learn
   /// whether the arm held.
   final AnalysisErrorKind? Function() blockedKind;
@@ -775,9 +775,12 @@ class PhotoPipeline {
   /// automatic photo was uploaded, burned to 'failed' and announced, one
   /// by one, until the profile was shortened. And a model the own
   /// server's plan refuses for good (it needs usage credits, r4contract-1):
-  /// the same, and a closed-app run burned the backlog in silence.
+  /// the same, and a closed-app run burned the backlog in silence. And a
+  /// key with a character no request can carry, which the app itself
+  /// refuses: nothing is sent for any photo until the key is changed.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
+      k == AnalysisErrorKind.unsendableKey ||
       k == AnalysisErrorKind.regionBlocked ||
       k == AnalysisErrorKind.billing ||
       k == AnalysisErrorKind.profileTooLong ||

@@ -220,7 +220,7 @@ void main() {
       expect(friendlyHistoryDay('2026-02-29', now: now), '2026-02-29');
       expect(friendlyHistoryDay('2026-13-45', now: now), '2026-13-45');
       expect(friendlyHistoryDay('2026-02-30', now: now), '2026-02-30');
-      expect(friendlyHistoryDay('2026-08-01', now: now), 'Saturday, Aug 01');
+      expect(friendlyHistoryDay('2026-08-01', now: now), 'Saturday, Aug 1');
     });
   });
 }

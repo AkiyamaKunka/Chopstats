@@ -110,6 +110,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get historyRangeAll => 'All';
+
+  @override
+  String get historyBarsWeekly => 'Each bar is one week\'s daily average.';
+
+  @override
+  String get historyBarsMonthly => 'Each bar is one month\'s daily average.';
+
+  @override
   String get retry => 'Retry';
 
   @override
@@ -862,7 +871,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reportFooter => 'Logged with Chopstats';
 
   @override
-  String get historyDayPattern => 'EEEE, MMM dd';
+  String get historyDayPattern => 'EEEE, MMM d';
 
   @override
   String garminBurnLine(String burn, String net) {
@@ -1000,11 +1009,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planModelFable => 'Fable — frontier';
-
-  @override
-  String typicalDayOnly(String typical) {
-    return 'Typical day: ~$typical kcal';
-  }
 
   @override
   String get garminIdleLine =>
@@ -1778,6 +1782,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider rejected the API key. Check the key in Settings.';
 
   @override
+  String get errKeyUnsendable =>
+      'The API key in Settings has a character that can\'t be sent — copy the key again.';
+
+  @override
   String get errRateLimited =>
       'The provider is rate-limiting right now — the photo is kept and retried later.';
 
@@ -2281,6 +2289,32 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  ) {
+    return '$label stopped after $attempted of $total ($reason). Watch Camera Roll is off, so nothing is retried automatically — run this again later.';
+  }
+
+  @override
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(problem, {
+      'certificate':
+          'the server\'s https certificate could not be verified (it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong)',
+      'other':
+          'no https answer came from the server (the address may lead to its http port, or a Wi-Fi sign-in page may be answering)',
+    });
+    return '$label stopped after $attempted of $total: $_temp0. Watch Camera Roll is off, so nothing is retried automatically — run this again once that is fixed.';
+  }
+
+  @override
   String covSummaryFailed(int scanned, int failed) {
     String _temp0 = intl.Intl.pluralLogic(
       scanned,
@@ -2558,6 +2592,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String autoScanPausedKeyUnsendable(String time) {
+    return 'Watch Camera Roll is paused: the saved key has a character that can\'t be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: $time).';
+  }
+
+  @override
   String autoScanPausedRegion(String provider, String time) {
     return 'Watch Camera Roll is paused: $provider is not available from this network region. Photos are kept — once it is reachable again, Test This Provider or add one photo via Log › From recent photos to resume now (next try: $time).';
   }
@@ -2666,7 +2705,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get importClipboardEmpty => 'There is no text on the clipboard.';
+  String get importClipboardEmpty =>
+      'No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.';
 
   @override
   String get nlSomethingWrong =>
@@ -2714,7 +2754,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlDeleteAsk(int count) {
-    return '🗑️ Delete $count meal(s)?';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count meals',
+      one: '1 meal',
+    );
+    return '🗑️ Delete $_temp0?';
   }
 
   @override
@@ -2722,7 +2768,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlDeletedMeals(int count) {
-    return '🗑️ Deleted $count meal(s):';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count meals',
+      one: '1 meal',
+    );
+    return '🗑️ Deleted $_temp0:';
   }
 
   @override
@@ -2790,7 +2842,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlSomeActionsFailed(int failed, int total) {
-    return '⚠️ $failed of $total requested action(s) failed — the rest were applied.';
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$total requested actions',
+      one: '1 requested action',
+    );
+    return '⚠️ $failed of $_temp0 failed — the rest were applied.';
   }
 
   @override
@@ -3039,7 +3097,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String assistChipApplied(String brand, int count) {
-    return '$brand numbers used for $count item(s)';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return '$brand numbers used for $_temp0';
   }
 
   @override
@@ -4262,6 +4326,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String mealNoteItemRemoved(String name, String kcal) {
     return 'Removed $name, $kcal kcal';
+  }
+
+  @override
+  String mealNoteUnnamedFood(int n) {
+    return 'Food $n';
   }
 
   @override

@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -967,30 +968,69 @@ void importExportTests() {
     });
   }
 
-  testWidgets('import: an empty clipboard says so and keeps the field',
-      (tester) async {
-    tester.view.physicalSize = const Size(800, 3000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform, (call) async => null);
-    addTearDown(() => tester.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, null));
-    final dao = FakeDao();
-    await tester.pumpWidget(_wrap(SettingsScreen(
-      settings: FakeSettings(apiKey: 'k'),
-      analyzer: FakeAnalyzer(),
-      dao: dao,
-      requestPhotoPermission: () async => true,
-    )));
-    await tester.tap(find.byKey(const Key('importButton')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('importFromClipboard')));
-    await tester.pumpAndSettle();
-    expect(find.text('There is no text on the clipboard.'), findsOneWidget);
-    expect(find.byKey(const Key('importField')), findsOneWidget);
-    expect(dao.imported, isEmpty);
-  });
+  // iOS answers an empty clipboard and a paste the user did not allow the
+  // same way: with nothing. The line under the button is true of both, says
+  // what to do, and doing it works in the dialog that is still open.
+  for (final (locale, line, read) in [
+    (
+      const Locale('en'),
+      'No text came from the clipboard. Copy the export and try again. If '
+          'your phone asks, allow the paste.',
+      'Read 1 KB from the clipboard',
+    ),
+    (
+      const Locale('zh'),
+      '没有从剪贴板读到文本。请先复制导出内容，再试一次。如果手机询问，请允许粘贴。',
+      '已读取 1 KB',
+    ),
+  ]) {
+    testWidgets('import [${locale.languageCode}]: no text from the clipboard '
+        'says what to do and keeps the field', (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      Map<String, dynamic>? clipboard;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async =>
+              call.method == 'Clipboard.getData' ? clipboard : null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      final dao = FakeDao();
+      await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SettingsScreen(
+            settings: FakeSettings(apiKey: 'k'),
+            analyzer: FakeAnalyzer(),
+            dao: dao,
+            requestPhotoPermission: () async => true,
+          ),
+        ),
+      ));
+      await tester.tap(find.byKey(const Key('importButton')));
+      await tester.pumpAndSettle();
+      for (final nothing in [
+        null, // empty, or a paste that was not allowed
+        <String, dynamic>{'text': ' \n'},
+      ]) {
+        clipboard = nothing;
+        await tester.tap(find.byKey(const Key('importFromClipboard')));
+        await tester.pumpAndSettle();
+        expect(find.text(line), findsOneWidget, reason: '$nothing');
+        expect(find.byKey(const Key('importField')), findsOneWidget);
+      }
+
+      clipboard = <String, dynamic>{'text': '{"tables":{}}'};
+      await tester.tap(find.byKey(const Key('importFromClipboard')));
+      await tester.pumpAndSettle();
+      expect(find.text(line), findsNothing);
+      expect(find.text(read), findsOneWidget);
+      expect(dao.imported, isEmpty, reason: 'nothing before Import is tapped');
+    });
+  }
 }
 
 // ─── Claude-plan model & effort choice (2026-08-05) ──────────────────
@@ -1183,6 +1223,41 @@ void planTuningTests() {
       await tester.pumpWidget(bg(null));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('backgroundScanRow')), findsNothing);
+    });
+
+    // True in any font, so a computer without the iPhone's checks it too;
+    // row_fit_layout_test measures the widths a phone has.
+    testWidgets('a day and a time too long for the line go under the title, '
+        'and neither is cut', (tester) async {
+      tester.view.physicalSize = const Size(375, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final now = DateTime.now();
+      DateTime at(int days) =>
+          DateTime(now.year, now.month, now.day + days, 22, 45);
+      await tester.pumpWidget(_wrap(SettingsScreen(
+        settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
+        analyzer: FakeAnalyzer(),
+        dao: FakeDao(),
+        requestPhotoPermission: () async => true,
+        lastBackgroundScan: () async => at(-1),
+        nextSummaryAt: () async => at(1),
+      )));
+      await tester.pumpAndSettle();
+      for (final (key, title, value) in const [
+        ('backgroundScanRow', 'Background scan', 'Yesterday 10:45 PM'),
+        ('nextSummaryRow', 'Next summary', 'Tomorrow 10:45 PM'),
+      ]) {
+        Finder shown(String text) => find.descendant(
+            of: find.byKey(Key(key)), matching: find.text(text));
+        for (final text in [title, value]) {
+          final drawn = tester.renderObject<RenderParagraph>(shown(text));
+          expect(drawn.didExceedMaxLines, isFalse, reason: text);
+        }
+        expect(tester.getTopLeft(shown(value)).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(shown(title)).dy),
+            reason: value);
+      }
     });
 
     // 2026-10-19: the launch time kept advancing through the Oct 11 and
