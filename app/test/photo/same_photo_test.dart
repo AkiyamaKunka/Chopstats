@@ -6,6 +6,7 @@
 // Real SQLite, pipeline, intakes and picture comparison over generated
 // photos. Stand-ins: the model, and the decoder of a HEIC (ImageIO on a
 // phone), which is told what each HEIC here shows.
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/coerce.dart' show isoDate;
@@ -14,12 +15,14 @@ import 'package:calorie_tracker/data/db.dart';
 import 'package:calorie_tracker/data/meals_dao_impl.dart';
 import 'package:calorie_tracker/services/analyzer/normalize.dart'
     show makeMealThumb;
+import 'package:calorie_tracker/services/local_store.dart';
 import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/services/photo/glasses.dart'
     show captureMetaFor;
 import 'package:calorie_tracker/services/photo/near_print.dart'
     show LibraryNearLooks;
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
+import 'package:calorie_tracker/services/photo/photo_hash_memory.dart';
 import 'package:calorie_tracker/services/photo/share_intake.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
@@ -27,6 +30,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../support/dated_asset.dart';
 import '../support/near_copy_corpus.dart';
 import '../ui/fakes.dart' show FakeAnalyzer;
 import 'exif_capture_test.dart' show fillCapture, heic;
@@ -100,20 +104,23 @@ void main() {
   });
   tearDown(() => db.close());
 
+  const lunchReply = AnalysisOutcome(analysis: {
+    'is_food': true,
+    'meal_description': 'Lunch',
+    'total_calories': 800,
+  }, isFood: true, wall: Duration.zero);
+
   PhotoPipeline pipeline(
           {MealsDao? store,
           NearCopyGuard? nearCopies,
           Future<Uint8List?> Function(Uint8List original)? thumbnailer,
+          AnalysisOutcome reply = lunchReply,
           List<PhotoOutcome>? said}) =>
       PhotoPipeline(
           dao: store ?? dao,
           analyzer: FakeAnalyzer()
             ..onAnalyze = (() async => sent++)
-            ..nextPhotoOutcome = const AnalysisOutcome(analysis: {
-              'is_food': true,
-              'meal_description': 'Lunch',
-              'total_calories': 800,
-            }, isFood: true, wall: Duration.zero),
+            ..nextPhotoOutcome = reply,
           nearCopies: nearCopies,
           onOutcome: (_, o) => said?.add(o),
           hasher: (b) async => originalBytesMd5(b),
@@ -131,6 +138,22 @@ void main() {
       IntakePhoto(bytes, id, 'IMG_4321.HEIC',
           capturedAt: shot,
           capture: captureMetaFor(bytes, 'IMG_4321.HEIC', createDate: shot));
+
+  /// A photo of the library as the user picks it inside the app.
+  IntakePhoto picked(Uint8List bytes, {String id = 'A1/L0/001'}) =>
+      IntakePhoto(bytes, id, 'IMG_4321.HEIC',
+          capturedAt: shot,
+          deliberate: true,
+          capture: captureMetaFor(bytes, 'IMG_4321.HEIC', createDate: shot));
+
+  CoverageAuditor auditor(FakePhotoLibrary library,
+          {PhotoHashMemory? photoHashes}) =>
+      CoverageAuditor(
+          library: library,
+          dao: dao,
+          hasher: (b) async => originalBytesMd5(b),
+          photoHashes: photoHashes,
+          thumbnailer: thumbnail);
 
   final lunch = cameraJpeg(CorpusScene(1), firstShot);
 
@@ -238,16 +261,203 @@ void main() {
           FakeAsset('A2/L0/001', 'IMG_4322.HEIC', shot, other),
           FakeAsset('A1/L0/001', 'IMG_4321.HEIC', shot, original),
         ];
-      final report = await CoverageAuditor(
-              library: library,
-              dao: dao,
-              hasher: (b) async => originalBytesMd5(b),
-              thumbnailer: thumbnail)
-          .audit(lookbackDays: 3);
+      final report = await auditor(library).audit(lookbackDays: 3);
       expect(report.logged.single.assetId, 'A1/L0/001');
       expect(report.logged.single.mealId, (await meals()).single.id);
       expect(report.missing.single.assetId, 'A2/L0/001',
           reason: 'another picture with the same tags is another photo');
+    });
+
+    // Its Retry and Analyze again send the photo as one the user chose, so
+    // listed there it was logged a second time.
+    for (final (reply, name) in const [
+      (
+        AnalysisOutcome(
+            error: 'The reply could not be read.', wall: Duration.zero),
+        'failed',
+      ),
+      (
+        AnalysisOutcome(
+            analysis: {'is_food': false}, isFood: false, wall: Duration.zero),
+        'found no food in it',
+      ),
+    ]) {
+      test('Photo Coverage counts it as logged when the scan $name and it was '
+          'then shared', () async {
+        final other = heicOf(cameraJpeg(CorpusScene(1001), firstShot), tags());
+        final scan = pipeline(reply: reply);
+        await scan.process(scanned(original));
+        await scan.process(scanned(other, id: 'A2/L0/001'));
+        await pipeline().process(shared(copy));
+        final meal = (await meals()).single;
+        final library = FakePhotoLibrary()
+          ..assets = [
+            FakeAsset('A1/L0/001', 'IMG_4321.HEIC', shot, original),
+            FakeAsset('A2/L0/001', 'IMG_4322.HEIC', shot, other),
+          ];
+        final report = await auditor(library).audit(lookbackDays: 3);
+        expect([for (final i in report.logged) (i.assetId, i.mealId)],
+            [('A1/L0/001', meal.id)]);
+        expect([
+          for (final i in [...report.failed, ...report.skippedNonFood])
+            i.assetId
+        ], ['A2/L0/001'], reason: 'the other photo has no meal');
+      });
+    }
+
+    test('Photo Coverage reads a photo it knows again only when a photo '
+        'shared around then may be the same one', () async {
+      final root = Directory.systemTemp.createTempSync('same_photo_test');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final memory = PhotoHashMemory(
+          store: LocalNoBackupStore(
+              root: () async => root, createMissingDirectory: true));
+      final reads = <String>[];
+      final weekBefore = DateTime(shot.year, shot.month, shot.day - 7, 12, 30);
+      final earlier = heicOf(lunch, tags(at: weekBefore));
+      final library = FakePhotoLibrary()
+        ..assets = [
+          DatedAsset('A1/L0/001', 'IMG_4321.HEIC', shot, original,
+              onRead: () => reads.add('lunch')),
+          DatedAsset('A2/L0/001', 'IMG_4200.HEIC', weekBefore, earlier,
+              onRead: () => reads.add('a week before')),
+        ];
+      for (final file in [original, earlier]) {
+        await dao.markPhotoHash(
+            originalBytesMd5(file), IngestionStatus.failed);
+      }
+      final audits = auditor(library, photoHashes: memory);
+      expect((await audits.audit(lookbackDays: 10)).failed, hasLength(2));
+      expect(reads, ['lunch', 'a week before']);
+      reads.clear();
+      expect((await audits.audit(lookbackDays: 10)).failed, hasLength(2));
+      expect(reads, isEmpty);
+
+      await pipeline().process(shared(copy));
+      final report = await audits.audit(lookbackDays: 10);
+      expect(report.logged.single.assetId, 'A1/L0/001');
+      expect(report.failed.single.assetId, 'A2/L0/001');
+      expect(reads, ['lunch']);
+
+      // Its original in iCloud now, and the phone offline.
+      library.assets = [
+        DatedAsset('A1/L0/001', 'IMG_4321.HEIC', shot, null, throwOnRead: true),
+      ];
+      expect((await audits.audit(lookbackDays: 10)).failed, hasLength(1),
+          reason: 'it still has the verdict it got');
+    });
+
+    // The two are compared for a moment, and the meal can go meanwhile.
+    test('its meal deleted while the two files are compared: the scan leaves '
+        'the photo alone, and picked it is logged', () async {
+      await pipeline().process(shared(copy));
+      final meal = (await meals()).single;
+      final scan = pipeline(thumbnailer: (b) async {
+        await dao.deleteMeal(meal.id);
+        return thumbnail(b);
+      });
+      expect((await scan.process(scanned(original))).retryable, isFalse);
+      expect(await dao.photoStatus(originalBytesMd5(original)),
+          (status: IngestionStatus.deleted, mealId: null),
+          reason: 'as the shared file\'s row: its meal is gone');
+      expect((await pipeline().process(scanned(original))).kind,
+          PhotoOutcomeKind.alreadyTracked);
+      expect(sent, 1);
+      expect((await pipeline().process(picked(original))).kind,
+          PhotoOutcomeKind.saved);
+      expect(await meals(), hasLength(1));
+    });
+  });
+
+  // The log counts a file as the meal of another one. The user can still
+  // want a meal of it: a second serving, or two photos that were never one.
+  group('"already logged" by the meal of another file:', () {
+    final original = heicOf(lunch, tags());
+    final copy = jpegOf(lunch, tags());
+
+    /// [again] is told so, and logged once it is sent as a meal of its own.
+    Future<void> expectWayOut(PhotoPipeline p, IntakePhoto again) async {
+      final before = await meals();
+      final requests = sent;
+      final told = await p.process(again);
+      expect((told.kind, told.reason),
+          (PhotoOutcomeKind.alreadyTracked, otherFileReason));
+      expect(sent, requests);
+
+      final own = await p.process(again.asSeparateMeal());
+      expect(own.kind, PhotoOutcomeKind.saved);
+      expect(sent, requests + 1);
+      final after = await meals();
+      expect(after, hasLength(before.length + 1));
+      expect(await dao.photoStatus(originalBytesMd5(again.bytes)),
+          (status: IngestionStatus.saved, mealId: own.mealId));
+      for (final meal in after) {
+        expect((await dao.photoStatus(meal.imageHash))?.mealId, meal.id,
+            reason: 'each file is its own meal\'s now');
+      }
+
+      // One meal of its own is all a file can have.
+      final twice = await p.process(again.asSeparateMeal());
+      expect((twice.kind, twice.reason),
+          (PhotoOutcomeKind.alreadyTracked, null));
+      expect(await meals(), hasLength(after.length));
+    }
+
+    test('shared, found by the scan, then picked in the app', () async {
+      final p = pipeline();
+      await p.process(shared(copy));
+      await p.process(scanned(original));
+      await expectWayOut(p, picked(original));
+    });
+
+    test('found by the scan, shared, then shared again or chosen in the '
+        'system picker', () async {
+      final p = pipeline();
+      await p.process(scanned(original));
+      await p.process(shared(copy));
+      await expectWayOut(p, shared(copy));
+    });
+
+    test('two bowls that look alike, cut out of one photo and shared one '
+        'after the other: the second one, picked in the app', () async {
+      final p = pipeline();
+      final second = jpegOf(
+          cameraJpeg(CorpusScene(1), duplicateShots[7]), tags());
+      await p.process(shared(copy));
+      final told = await p.process(shared(second));
+      expect((told.kind, told.reason),
+          (PhotoOutcomeKind.alreadyTracked, otherFileReason));
+      await expectWayOut(p, picked(second, id: 'A3/L0/001'));
+    });
+
+    test('no answer to the photo sent as a meal of its own: the scan counts '
+        'it with the other file again, and one more try logs it', () async {
+      final p = pipeline();
+      await p.process(shared(copy));
+      await p.process(scanned(original));
+      final own = picked(original).asSeparateMeal();
+      final failed = await pipeline(
+              reply: const AnalysisOutcome(
+                  error: 'Network error',
+                  retryable: true,
+                  wall: Duration.zero))
+          .process(own);
+      expect((failed.kind, failed.retryable), (PhotoOutcomeKind.failed, true));
+      expect((await p.process(scanned(original))).kind,
+          PhotoOutcomeKind.alreadyTracked);
+      final meal = (await meals()).single;
+      expect((await dao.photoStatus(originalBytesMd5(original)))?.mealId,
+          meal.id);
+      expect((await p.process(own)).kind, PhotoOutcomeKind.saved);
+      expect(await meals(), hasLength(2));
+    });
+
+    test('not said of a photo whose own meal is in the log', () async {
+      final p = pipeline();
+      await p.process(scanned(original));
+      final told = await p.process(picked(original));
+      expect((told.kind, told.reason),
+          (PhotoOutcomeKind.alreadyTracked, null));
     });
   });
 
@@ -389,11 +599,7 @@ void main() {
       final p = pipeline();
       final original = heicOf(lunch, tags());
       await p.process(shared(jpegOf(lunch, tags())));
-      final picked = IntakePhoto(original, 'A1/L0/001', 'IMG_4321.HEIC',
-          capturedAt: shot,
-          deliberate: true,
-          capture: captureMetaFor(original, 'IMG_4321.HEIC'));
-      expect((await p.process(picked)).kind, PhotoOutcomeKind.saved);
+      expect((await p.process(picked(original))).kind, PhotoOutcomeKind.saved);
       expect(await meals(), hasLength(2));
     });
 

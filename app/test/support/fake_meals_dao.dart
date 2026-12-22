@@ -292,6 +292,7 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt}) async {
     if (imageHash.isEmpty) {

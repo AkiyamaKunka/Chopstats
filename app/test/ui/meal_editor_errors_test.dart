@@ -502,6 +502,30 @@ void main() {
         semantics.dispose();
       });
 
+      for (final (name, phone) in const [
+        ("Android's Remove animations",
+            FakeAccessibilityFeatures(disableAnimations: true)),
+        ("the iPhone's Reduce Motion",
+            FakeAccessibilityFeatures(reduceMotion: true)),
+      ]) {
+        testWidgets('under $name the form is at its top at once',
+            (tester) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue = phone;
+          addTearDown(
+              tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+          final dao = await openScrolled(tester);
+          dao.failWrites = true;
+          await tester.tap(find.byKey(const Key('saveMealButton')));
+          for (var frame = 0; frame < 3; frame++) {
+            await tester.pump(); // no time passes
+          }
+          expect(_form(tester).pixels, 0);
+          expect(find.byKey(const Key('editorErrors')), findsOneWidget);
+          await tester.pumpAndSettle();
+          expect(_form(tester).pixels, 0);
+        });
+      }
+
       testWidgets('a meal changed meanwhile that cannot be read again',
           (tester) async {
         final semantics = tester.ensureSemantics();

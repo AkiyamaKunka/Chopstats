@@ -286,6 +286,15 @@ List<String> _spokenFrom(WidgetTester tester, String first,
   return spoken.sublist(a, b + 1);
 }
 
+/// What a screen reader is told without a stop at it: the live regions.
+List<String> _saidByItself(WidgetTester tester) => [
+      for (final node in spokenNodes(tester))
+        if (node.getSemanticsData().flagsCollection.isLiveRegion) node.label,
+    ];
+
+Meal _ramen({String? date}) =>
+    _meal(date: date, name: 'Ramen', foods: [foodItem('Ramen', 620)]);
+
 void main() {
   setUpAll(loadIphoneFonts);
 
@@ -1057,7 +1066,9 @@ void main() {
       // Tall enough for all of it in any font: a food scrolled out of view
       // is not among the stops.
       await _pick(tester, w, size: const Size(390, 1600));
-      expect(_spokenFrom(tester, 'Meal logged', to: 'Done'), [
+      // The first stop is the handle: it says how to close the sheet.
+      expect(_spokenFrom(tester, 'Dismiss', to: 'Done'), [
+        'Dismiss',
         'Meal logged',
         'Today 12:42 PM',
         _bowlName,
@@ -1088,7 +1099,8 @@ void main() {
           meal: _meal(
               name: '鸡肉饭', foods: [foodItem('香煎鸡胸肉（约 140 克）', 230)]));
       await _pick(tester, w, locale: const Locale('zh'));
-      expect(_spokenFrom(tester, _zh.outcomeSaved, to: _zh.resultDone), [
+      expect(_spokenFrom(tester, '关闭', to: _zh.resultDone), [
+        '关闭',
         '已记录一餐',
         '今天 12:42',
         '鸡肉饭',
@@ -1102,6 +1114,118 @@ void main() {
         '完成',
       ]);
       handle.dispose();
+    });
+
+    group('says by itself what was logged:', () {
+      for (final (locale, line) in const [
+        (Locale('en'), 'Meal logged: Ramen — ~620 kcal'),
+        (Locale('zh'), '已记录：Ramen —— 约 620 千卡'),
+      ]) {
+        testWidgets('which meal and how many calories, once, a second after '
+            'the sheet opened, in ${locale.languageCode}', (tester) async {
+          final handle = tester.ensureSemantics();
+          await _pick(tester, _World(meal: _ramen()), locale: locale);
+          expect(_saidByItself(tester), isEmpty,
+              reason: 'the screen changing would cut it off');
+
+          await tester.pump(const Duration(seconds: 1));
+          expect(_saidByItself(tester), [line]);
+          expect(
+              spokenNodes(tester)
+                  .singleWhere((n) => n.label == line)
+                  .getSemanticsData()
+                  .flagsCollection
+                  .isAccessibilityFocusBlocked,
+              isTrue,
+              reason: 'no stop between the ones the sheet shows');
+
+          await tester.pump(const Duration(seconds: 10));
+          expect(_saidByItself(tester), isEmpty);
+          await tester.pump(const Duration(minutes: 1));
+          expect(_saidByItself(tester), isEmpty, reason: 'once');
+          handle.dispose();
+        });
+      }
+
+      testWidgets('with its day, when that is not today', (tester) async {
+        final handle = tester.ensureSemantics();
+        await _pick(tester, _World(meal: _ramen(date: _yesterday)));
+        await tester.pump(const Duration(seconds: 1));
+        final day = friendlyHistoryDay(_yesterday,
+            localeName: 'en',
+            pattern: _en.historyDayPattern,
+            todayLabel: _en.tabToday);
+        expect(_saidByItself(tester),
+            ['Meal logged for $day: Ramen — ~620 kcal']);
+        handle.dispose();
+      });
+
+      testWidgets('the numbers of the moment it speaks; what a restaurant '
+          'adds later is not said over it', (tester) async {
+        final handle = tester.ensureSemantics();
+        final w = _World(meal: _ramen());
+        await _pick(tester, w);
+        Future<void> becomes(num kcal) async {
+          final meal = w.dao.byId(7);
+          await w.dao.applyAssist(7,
+              expectedRaw: w.dao.rawOf(meal),
+              analysis: {...meal.analysis, 'total_calories': kcal});
+          signalMealsChanged();
+          await tester.pump();
+          await tester.pump();
+          expect(find.text('~$kcal kcal'), findsWidgets);
+        }
+
+        await becomes(700);
+        await tester.pump(const Duration(seconds: 1));
+        const line = 'Meal logged: Ramen — ~700 kcal';
+        expect(_saidByItself(tester), [line]);
+        await becomes(810);
+        expect(_saidByItself(tester), [line]);
+        handle.dispose();
+      });
+
+      for (final (name, leave) in [
+        ('Done', _done),
+        ('Edit meal', _edit),
+      ]) {
+        testWidgets('not once $name was tapped: not over the next screen, '
+            'and not on the way back', (tester) async {
+          final handle = tester.ensureSemantics();
+          await _pick(tester, _World(meal: _ramen()));
+          await tester.tap(leave);
+          for (var t = 0; t < 30; t++) {
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(_saidByItself(tester), isEmpty);
+          }
+          if (leave == _edit) {
+            await tester.pageBack();
+            for (var t = 0; t < 30; t++) {
+              await tester.pump(const Duration(milliseconds: 100));
+              expect(_saidByItself(tester), isEmpty);
+            }
+            expect(_sheet, findsOneWidget);
+          }
+          handle.dispose();
+        });
+      }
+
+      testWidgets('nothing on a sheet with a title of its own: no meal was '
+          'just logged', (tester) async {
+        final handle = tester.ensureSemantics();
+        final dao = _Dao()..seed(_ramen());
+        await pumpApp(
+            tester, const Scaffold(body: Center(child: Text('home'))));
+        final stored = await dao.mealSnapshot(7);
+        unawaited(showMealResultSheet(tester.element(find.text('home')),
+            services: makeServices(dao: dao),
+            stored: stored!,
+            title: _en.outcomeAlreadyTracked));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        expect(_saidByItself(tester), isEmpty);
+        handle.dispose();
+      });
     });
 
     testWidgets('a restaurant\'s chip is a button, as its "tap to review" '

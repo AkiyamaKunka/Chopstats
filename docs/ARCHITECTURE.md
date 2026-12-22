@@ -44,7 +44,7 @@ Dart app, with no shared runtime code.
    [shared/](../shared/) holds 22 behavior constants (normalization size,
    dedup windows, validation bounds and more) and the prompts verbatim.
    `scripts/sync_shared.py --check` is a drift gate run in CI.
-3. **469 golden vectors, replayed by both suites.** Python is the oracle. Its
+3. **470 golden vectors, replayed by both suites.** Python is the oracle. Its
    real functions generate the 9 files in [shared/vectors/](../shared/vectors/)
    (coercion of hostile model output, capture-time dating, NL normalization,
    report formulas and more), and the Dart suite must match byte for byte,
@@ -56,7 +56,7 @@ flowchart TB
     Spec["docs/APP_PORT_SPEC.md<br/>every rule cites file:line · §9 lists deliberate divergences"]
     Shared["shared/<br/>22 constants · prompts verbatim"]
     Oracle["Python reference implementation"]
-    Vectors["shared/vectors/: 469 golden cases<br/>generated FROM the real Python functions"]
+    Vectors["shared/vectors/: 470 golden cases<br/>generated FROM the real Python functions"]
     GenPy["shared_generated.py"]
     GenDart["shared_generated.dart"]
     PyTests["pytest suite<br/>replays vectors + rebuilds them to diff"]
@@ -92,7 +92,7 @@ weighed food.
 tests ten analyzers (the nine key providers and the self-hosted server)
 against a shared vocabulary of eight failure classes: auth, rate limit,
 billing, model not found, overloaded, content filter, junk reply and daily
-quota. It holds 57 fixtures, with bodies taken verbatim from provider docs or
+quota. It holds 60 fixtures, with bodies taken verbatim from provider docs or
 live probes.
 
 "Out of money" alone arrives in seven shapes: OpenAI `429 insufficient_quota`,
@@ -369,14 +369,26 @@ photo when all of this holds:
 
 The photo is then not sent. Its ledger row says `saved` and names the meal, as
 an edited copy's does, so Photo Coverage counts it as logged and deleting the
-meal settles both files. A share is told that the photo was already logged.
+meal settles both files. A meal deleted while the two were being compared
+leaves the row `deleted`. A share is told that the photo was already logged.
 
 The tags alone are not enough: one dish cropped out of a photo, a collage, and
 the photos of a camera whose clock stands still carry the tags of another
 meal's photo, and a photo wrongly taken for a logged one is a meal lost.
 Whatever cannot be told (no kept thumbnail, a picture that cannot be read or
 laid over the other, a store that fails) is logged. The rule never applies to
-a photo logged as a separate meal, or picked from the library inside the app.
+a photo logged as a separate meal, or picked from the library inside the app
+before a scan has settled it.
+
+The user has the last word. A photo picked inside the app whose row names the
+meal of another file (this rule's, or an edited copy's) is answered *Already
+logged*, with **Log as a separate meal** beside OK. That sends the photo as a
+meal of its own and frees its row in the reservation's own transaction. A
+photo that has a meal of its own gets no such button: one file is one meal.
+
+Photo Coverage asks the rule about every photo no meal came of: one with no
+row, one that failed and one found to be no food. For the last two it reads a
+photo again only while a meal of a shared photo is dated within those 2 days.
 
 Known limits: a copy that lost its EXIF on the way (most chat apps remove it),
 one cropped, or edited until it looks different, is still a second meal. So is
@@ -394,7 +406,9 @@ old is rejected, because EXIF is untrusted input until it passes.
 
 This is what puts a 23:50 dinner that was shared after midnight on yesterday's
 total. Meta glasses photos have an extra dating guard in
-`app/lib/services/photo/capture_dating.dart`.
+`app/lib/services/photo/capture_dating.dart`. A photo picked on the page of a
+past day in the app may be older than the window if it was taken on that very
+day, which the user has named; one with no date goes on that day as well.
 
 ### Leftover arithmetic stays in code
 
@@ -476,24 +490,29 @@ is not food is a photo checked and says nothing. The row is fed by
 `app/lib/services/photo/scan_status.dart`.
 
 When the AI service cannot answer one photo it will hardly answer the next,
-and each costs its own upload, up to three times. So two automatic photos in a
-row that end in "not now" (service busy, over its limit, failing or out of
-reach) end the round (`app/lib/services/photo/scan_wait.dart`). The others stay
-unread and unmarked, and the next round takes them in the same order. It waits
-5 minutes, then 10, 20 and at most 30 while nothing is answered, or as long as
-the service's `Retry-After` header says (1 to 30 minutes).
+and each costs its own upload, up to three times. So three automatic photos in
+a row that end in "not now" (service busy, over its limit, failing or out of
+reach) end the round, or two when the service names a time of a minute or more
+for both with a `Retry-After` header (`app/lib/services/photo/scan_wait.dart`).
+The others stay unread and unmarked, and the next round takes them in the same
+order.
 
-- With the app open, the app looks again by itself when the wait is over.
-- Opening the app shortens a wait that the service did not name to 5 minutes
-  after the last refusal, and such a wait never holds a background run: that
-  may be the last one for hours, and it asks about two photos. Runs are half
-  an hour apart as it is.
-- An answer about any photo, a change of the AI settings, Retry on Today and
-  switching Watch Camera Roll on end the wait. Photos added by hand, shared or
+- With the app open, the app looks again by itself: after 1 minute, then 5, 10,
+  20 and at most 30 while nothing is answered, but not before the time the
+  service named (30 minutes at most).
+- Opening the app, a return to it and a background run always start a round.
+  The connection may be back, and the next visit or run can be hours away. Only
+  a time the service named holds them too, 30 minutes at most.
+- An answer about any photo, Retry on Today and switching Watch Camera Roll on
+  end the wait. A change of the AI settings ends it too, and the look that was
+  planned comes a minute after the last edit. Photos added by hand, shared or
   sent from Photo Coverage never ask for it.
-- Two photos that the service can never answer for do not block the ones behind
-  them: each round asks about the oldest photo and then about one not asked
-  about before.
+- Photos that the service can never answer for do not block the ones behind
+  them. The last try of a round goes to the oldest photo not refused in two
+  rounds yet, the tries before it to the oldest ones; once it is answered, the
+  scan goes on. So the order can change only when the oldest photos are refused
+  and a later one is answered in the same round. Leftovers checked before their
+  meal are then logged as a meal of their own.
 
 Today counts the photos that wait, and Settings says why and until when. Both
 engines read the same record.

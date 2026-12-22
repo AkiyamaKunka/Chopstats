@@ -20,9 +20,11 @@
 /// loading, failure and empty states, and the app's alert dialog.
 library;
 
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 
-import '../../core/coerce.dart' show otherDay;
+import '../../core/coerce.dart' show isoDate, otherDay;
 import '../../core/contracts.dart';
 import '../../services/usual/usual_foods.dart';
 import '../format.dart' show formatGrams, formatKcal;
@@ -137,6 +139,14 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
 
   DateTime _now() => (widget.now ?? DateTime.now)();
 
+  /// The day [m] was last logged, as it is said inside a line ('today').
+  String _lastDay(UsualMeal m) {
+    final now = _now();
+    return m.lastDate == isoDate(now)
+        ? context.l10n.tabToday.toLowerCase()
+        : context.friendlyDay(m.lastDate, now: now);
+  }
+
   /// The day a tap logs on, in the app's words; null while that is now.
   String? _dayName() {
     final now = _now();
@@ -170,8 +180,6 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
       }
       if (!mounted) return;
       final day = _dayName();
-      // Beside Undo, large text has room for a few letters a line, and a
-      // message with a day is then taller than a small phone.
       final undoBelow = isLargeText(context);
       final UsualLogResult? done;
       try {
@@ -187,14 +195,12 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
       if (done == null) return; // another log was still running
       widget.onLogged?.call(done.mealId);
       if (mounted) setState(() => _logged.add(m.key));
-      final said = unitText(
-          l,
-          day == null
-              ? l.usualLoggedSnack(done.title, formatKcal(done.kcal))
-              : l.outcomeSavedOnDayMsg(
-                  day,
-                  '${done.title} · '
-                  '${l.kcalAmount(formatKcal(done.kcal))}'));
+      final said = day == null
+          ? l.usualLoggedSnack(done.title, formatKcal(done.kcal))
+          : l.outcomeSavedOnDayMsg(
+              day,
+              '${done.title} · '
+              '${l.kcalAmount(formatKcal(done.kcal))}');
       final undo = SnackBarAction(
         label: l.assistUndo,
         onPressed: () async {
@@ -218,16 +224,11 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
         duration: kUsualUndoSnackDuration,
         persist: usualUndoPersists(messenger),
         content: undoBelow
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  said,
-                  Align(
-                      alignment: AlignmentDirectional.centerEnd, child: undo),
-                ],
-              )
-            : said,
+            ? _UndoBelow(
+                words: (lines) => unitText(l, said,
+                    maxLines: lines, overflow: TextOverflow.ellipsis),
+                undo: undo)
+            : unitText(l, said),
         action: undoBelow ? null : undo,
       ));
     } finally {
@@ -322,6 +323,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (_) => StatefulBuilder(
         builder: (ctx, setSheet) => GroupedSheet(
           key: const Key('usualHiddenSheet'),
@@ -442,10 +444,11 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
                 meal: m,
                 enabled: !_saving,
                 logged: _logged.contains(m.key),
-                stats: m.loggedTodayTime != null
+                // In another day's list, "Logged today" would read as if
+                // the food were on that day.
+                stats: day == null && m.loggedTodayTime != null
                     ? l.usualLoggedToday(context.clock(m.loggedTodayTime!))
-                    : l.usualRowStats(
-                        m.days90, context.friendlyDay(m.lastDate, now: _now())),
+                    : l.usualRowStats(m.days90, _lastDay(m)),
                 onTap: () => _log(m),
                 onHide: () => _hide(m),
               ),
@@ -458,6 +461,52 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
         if (more.isNotEmpty) rows(more),
         ?hiddenRow,
       ],
+    );
+  }
+}
+
+/// The message on a logged meal at large text, where a line beside Undo
+/// holds a few letters: [undo] stands below the words.
+///
+/// A message taller than the screen loses its end, and Undo is there. So the
+/// words get the lines there is room for on the page of a day, above its +,
+/// where the message goes along when the user goes back. A longer food name
+/// ends in '…'; a screen reader still says all of it.
+class _UndoBelow extends StatelessWidget {
+  const _UndoBelow({required this.words, required this.undo});
+
+  /// The words, in at most this many lines.
+  final Widget Function(int maxLines) words;
+  final Widget undo;
+
+  /// What else takes height there: the + and its margin, the message's
+  /// margin and its padding.
+  static const double _rest = 56 + kFloatingActionButtonMargin + 12 + 2 * 14;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style;
+    final line = MediaQuery.textScalerOf(context).scale(style.fontSize!) *
+        style.height!;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+          maxHeight: max(
+              0,
+              MediaQuery.sizeOf(context).height -
+                  MediaQuery.viewPaddingOf(context).bottom -
+                  _rest)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Flexible(
+            child: LayoutBuilder(
+                builder: (context, box) =>
+                    words(max(1, box.maxHeight ~/ line))),
+          ),
+          Align(alignment: AlignmentDirectional.centerEnd, child: undo),
+        ],
+      ),
     );
   }
 }

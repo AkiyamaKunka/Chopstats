@@ -106,7 +106,11 @@ people who run the open-source server from the app's GitHub repository
   sent. Open that meal: **Edit meal** shows *+1 similar photo, not
   counted*, and **Log as a separate meal** logs it too, for a real second
   serving. Settings › Photos › **Skip near-copy photos** turns this off.
-  Photos you pick or share are never held back.
+  Photos you pick or share are never held back as near-copies.
+- **A new photo is "already logged".** A photo you shared and the same
+  photo in your library count as one meal. If the app took two photos for
+  one, pick the photo in the app, and tap **Log as a separate meal** when
+  it says *Already logged*.
 - **A number looks wrong.** Open the meal and edit it, or use *Fix or
   delete a meal*.
 

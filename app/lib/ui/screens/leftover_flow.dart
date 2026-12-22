@@ -325,8 +325,11 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // Android: the estimate keeps the app running until it answers,
       // should the user leave meanwhile (owner decision 9).
       final bytes = photo.bytes;
+      // A busy service is asked again after a wait, but not for a screen the
+      // user has left: Today shows no sign of an estimate that goes on.
       Future<LeftoverOutcome> estimate() =>
-          askLeftover(services.analyzer, bytes, compact);
+          askLeftover(services.analyzer, bytes, compact,
+              stillWanted: () => mounted && !_popped);
       final keepAlive = services.analysisKeepAlive;
       final outcome = keepAlive == null
           ? await estimate()
@@ -1069,6 +1072,10 @@ class _MealPickRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // At large text two lines do not hold the calories, by which two meals
+    // of one name are told apart: every line is shown then.
+    final lines = isLargeText(context) ? null : 2;
+    final cut = lines == null ? null : TextOverflow.ellipsis;
     // A bare InkWell only adds a tap action: VoiceOver read the row as
     // text, never 'button' (the A11 class GroupedRow and GroupedCard
     // fixed), and with one meal it took the section header into the
@@ -1092,8 +1099,8 @@ class _MealPickRow extends StatelessWidget {
                 Text(
                   title,
                   style: theme.textTheme.bodyLarge,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: lines,
+                  overflow: cut,
                 ),
                 const SizedBox(height: 2),
                 unitText(
@@ -1101,8 +1108,8 @@ class _MealPickRow extends StatelessWidget {
                   detail,
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: lines,
+                  overflow: cut,
                 ),
               ],
             ),

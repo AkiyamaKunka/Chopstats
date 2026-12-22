@@ -130,6 +130,61 @@ void main() {
     });
   });
 
+  group('capturedAtForDay (a photo picked on the page of a past day)', () {
+    DateTime? taken(String day,
+            {String name = 'meal.jpg', DateTime? library, String? exif}) =>
+        capturedAtForDay(day,
+            fileName: name,
+            assetCreateDate: library,
+            bytes: jpegWithExif(dateTimeOriginal: exif),
+            now: DateTime(2026, 12, 21, 15, 4, 30));
+
+    test('a date on that day counts, however old: the first one, in the '
+        "rule's order", () {
+      final library = DateTime(2024, 10, 23, 12, 30);
+      expect(taken('2024-10-23', library: library), library);
+      expect(
+          taken('2024-10-23',
+              name: 'IMG_20241023_193000.jpg',
+              library: library,
+              exif: '2024:10:23 08:05:00'),
+          DateTime(2024, 10, 23, 19, 30));
+      expect(
+          taken('2024-10-23',
+              name: 'IMG_20241022_193000.jpg',
+              library: DateTime(2025, 1, 2, 9),
+              exif: '2024:10:23 08:05:00'),
+          DateTime(2024, 10, 23, 8, 5));
+    });
+
+    test('taken on other days only: null, the rule alone decides', () {
+      expect(
+          taken('2024-10-23',
+              name: 'IMG_20241022_193000.jpg',
+              library: DateTime(2024, 10, 24, 0, 10),
+              exif: '2026:12:20 08:05:00'),
+          isNull);
+    });
+
+    test('with no date at all: that day, at the time it is now', () {
+      expect(taken('2024-10-23'), DateTime(2024, 10, 23, 15, 4));
+    });
+
+    test('the day is the one where the photo was taken', () {
+      // 19:30 in Chicago (CDT, −05:00) on Oct 8 is 00:30Z on Oct 9.
+      final dinner = assetInstant(DateTime.utc(2024, 10, 9, 0, 30));
+      final shot = jpegWithExif(
+          dateTimeOriginal: '2024:10:08 19:30:00', offset: '-05:00');
+      DateTime? on(String day) => capturedAtForDay(day,
+          fileName: 'IMG_1234.HEIC',
+          assetCreateDate: dinner,
+          bytes: shot,
+          now: DateTime(2026, 12, 21, 15, 4));
+      expect(on('2024-10-08'), dinner);
+      expect(on('2024-10-09'), isNull);
+    });
+  });
+
   // Travel (2026-10-08): an iPhone photo's capturedAt is the asset's
   // createDateTime — an INSTANT shown in the phone's CURRENT zone. A dinner
   // shot at 19:10 in Chicago and first scanned after landing in Shanghai

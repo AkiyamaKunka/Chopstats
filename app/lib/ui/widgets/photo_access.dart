@@ -53,8 +53,7 @@ class _LimitedPhotosNoteState extends State<LimitedPhotosNote> {
   Widget build(BuildContext context) {
     final open = widget.openSystemSettings;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    final style = TextButton.styleFrom(
-        padding: EdgeInsets.zero, visualDensity: VisualDensity.compact);
+    final style = TextButton.styleFrom(padding: EdgeInsets.zero);
     return Padding(
       padding: widget.padding,
       child: Row(

@@ -46,7 +46,7 @@ class RangeTabs extends StatelessWidget {
       final oneLine = !isLargeText(context) &&
           ranges.every((r) => textWidth(context, label(r), style) <= room);
       return Material(
-        // Whichever stands off the page and is darker than the segment on it.
+        // Whichever stands off the page.
         color: colors.isDark ? colors.fill : colors.track,
         borderRadius: BorderRadius.circular(AppRadius.m),
         clipBehavior: Clip.antiAlias,
@@ -84,7 +84,9 @@ class RangeTabs extends StatelessWidget {
       selected: on,
       inMutuallyExclusiveGroup: true,
       child: Material(
-        color: on ? colors.accentSoft : Colors.transparent,
+        // The full accent: a tint of it is hardly another colour than the
+        // control's own, and with Bold Text on every name is bold.
+        color: on ? colors.accent : Colors.transparent,
         borderRadius: BorderRadius.circular(AppRadius.m),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -100,7 +102,7 @@ class RangeTabs extends StatelessWidget {
                   label,
                   textAlign: TextAlign.center,
                   style: style?.copyWith(
-                    color: on ? colors.onAccentSoft : colors.label,
+                    color: on ? colors.onAccent : colors.label,
                     fontWeight: on ? null : FontWeight.w400,
                   ),
                 ),

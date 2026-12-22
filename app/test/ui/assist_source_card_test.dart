@@ -330,6 +330,65 @@ void main() {
       }
     });
 
+    test('several of a food: each size to choose says how many of it count '
+        'and their number', () {
+      List<String> rows(Map<String, dynamic> a, AppLocalizations l) {
+        final item = AssistView.of(a).items.single;
+        return [
+          for (final z in item.choices.values) assistChoiceText(l, item, z),
+        ];
+      }
+
+      expect(rows(suggestedFriesSizes(), _en), [
+        'Small 230 kcal',
+        'Medium 320 kcal',
+        'Large 480 kcal',
+      ]);
+      // Two servings, published by the serving.
+      final two = suggestedFriesSizes(qty: 2, kcal: 640);
+      expect(rows(two, _en), [
+        '2 × Small · 460 kcal',
+        '2 × Medium · 640 kcal',
+        '2 × Large · 960 kcal',
+      ]);
+      expect(rows(two, _zh).first, '2 × Small · 460 千卡');
+      // Two cartons offered as one Large: that only one counts is said.
+      expect(rows(suggestedFriesSizes(qty: 2, kcal: 474, unit: 'carton'), _en), [
+        '2 × Small · 460 kcal',
+        '2 × Medium · 640 kcal',
+        '1 × Large · 480 kcal',
+      ]);
+      // Each size counted once for the two of them.
+      expect(rows(suggestedFriesSizes(qty: 2, kcal: 300, unit: 'carton'), _en), [
+        '1 × Small · 230 kcal',
+        '1 × Medium · 320 kcal',
+        '1 × Large · 480 kcal',
+      ]);
+      // A size with neither a label nor a serving, and half of it.
+      final bare = suggestedFriesSizes(qty: 0.5, kcal: 160);
+      final match = ((bare['assist'] as Map)['matches'] as List).single as Map;
+      for (final z in match['sizes'] as List) {
+        (z as Map)
+          ..remove('label')
+          ..remove('serving');
+      }
+      expect(rows(bare, _en).first, '0.5 × 230 kcal');
+    });
+
+    test('a size the name says, far from the estimate, can be changed too', () {
+      final v = AssistView.of(
+        suggestedFriesSizes(name: 'Small French Fries', kcal: 450),
+      );
+      final fries = v.items.single;
+      expect(fries.checks, [AssistReason.ratioOutOfBand]);
+      expect(fries.option, 'Small');
+      expect(fries.choices.keys, [0, 1, 2]);
+      expect(fries.offered, 0);
+      // The photo did show a size, so only the distance is said.
+      expect(v.confirmLines(_en, fries), v.whyLines(_en, fries));
+      expect(v.confirmLines(_en, fries).single, startsWith("Far from the AI's"));
+    });
+
     test('a number far from the estimate says so and asks first', () {
       final v = AssistView.of(farBigMac(1300));
       expect(v.whyLines(_en, v.items.single), [
@@ -363,9 +422,11 @@ void main() {
         ),
         (
           bowlWithCreamTwice(),
-          'Part of a dish here is also listed as its own food, so it would '
+          // "May": chips and guacamole is another food than the guacamole of
+          // the bowl beside it, and only the names are compared.
+          'Part of a dish here is also listed as its own food, so it may '
               'count twice.',
-          '有道菜的一部分也单独列成了一种食物，会被重复计算。',
+          '有道菜的一部分也单独列成了一种食物，可能会被重复计算。',
         ),
       ]) {
         final v = AssistView.of(analysis);

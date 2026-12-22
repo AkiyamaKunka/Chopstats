@@ -209,14 +209,14 @@ Everything here is in the App Store version.
 - **The photo's own date.** A meal lands on the day its photo was taken, if that day is within the last 45 days. A photo from Saturday that you log on Monday lands on Saturday.
 - **Thumbnails that stay.** Each meal logged from a photo keeps a small thumbnail in the app, even after you delete the photo from your photo library.
 - **Photo Coverage.** A screen that lists recent photos, shows which were logged, and can retry the rest.
-- **Near-identical photos.** When Watch Camera Roll leaves out a near-copy of a meal's photo, **Edit meal** shows "+1 similar photo, not counted". If it was a second serving, **Log as a separate meal** logs it too. Photos you pick or share are never held back.
+- **Near-identical photos.** When Watch Camera Roll leaves out a near-copy of a meal's photo, **Edit meal** shows "+1 similar photo, not counted". If it was a second serving, **Log as a separate meal** logs it too. Photos you pick or share are never held back as near-copies.
 
 **Your day and your trend**
 
 - **Empty days.** History labels a day with nothing logged as "no meals logged".
 - **Protein, carbs and fat shares.** Each meal shows how its calories divide between protein, carbs and fat.
 - **Calorie goal and daily summary.** One notification a day, at the time you set, compares the day with your calorie goal. If you set no goal, it compares the day with your typical day, which the app works out from your previous 7 days. You can turn it off.
-- **Metric or imperial units.** The English interface can show weight and body measurements in pounds and inches. A new install on a phone set to the United States starts with them.
+- **Metric or imperial units.** The English interface can show weight and body measurements in pounds and inches. A new install starts with them when the phone's region and time zone are those of the United States.
 - **Your day as one image.** The app turns today into one image that you can share.
 - **A native iOS look.** Every screen uses Apple's system colors and text styles, and the app follows Increase Contrast.
 - **Light and dark mode.** The app follows your phone's setting.
