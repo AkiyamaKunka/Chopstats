@@ -50,9 +50,14 @@ GroupedRow usualFoodsRow(BuildContext ctx) => GroupedRow(
     );
 
 class UsualFoodsScreen extends StatefulWidget {
-  const UsualFoodsScreen({super.key, required this.usual, this.now});
+  const UsualFoodsScreen(
+      {super.key, required this.usual, this.now, this.onLogged});
 
   final UsualFoods usual;
+
+  /// Told the id of each meal logged here. Undo takes that meal out of the
+  /// log again and tells nobody.
+  final void Function(int mealId)? onLogged;
 
   /// The clock the day labels read; null is the device's (tests inject).
   final DateTime Function()? now;
@@ -159,6 +164,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
         return;
       }
       if (done == null) return; // another log was still running
+      widget.onLogged?.call(done.mealId);
       if (mounted) setState(() => _logged.add(m.key));
       showUsualSnack(messenger, SnackBar(
         key: const Key('usualLoggedSnack'),

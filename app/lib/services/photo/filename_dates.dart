@@ -166,17 +166,18 @@ DateTime? deriveCapturedAt(
 final RegExp _exifDateTimeRe =
     RegExp(r'^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})');
 
-/// The camera's own shutter timestamp from the JPEG's EXIF block
-/// (DateTimeOriginal, else the IFD0 DateTime), or null. App-only §9
-/// addition (2026-07-31): the LAST dating resort before intake-time — it
-/// is the only truth left for share-sheet photos whose filename carries no
-/// timestamp and which have no library asset (WeChat saves, downloads).
+/// The camera's own shutter timestamp from the photo's EXIF block, a
+/// JPEG's or a HEIC/HEIF's (DateTimeOriginal, else the IFD0 DateTime), or
+/// null. App-only §9 addition (2026-07-31): the LAST dating resort before
+/// intake-time — it is the only truth left for share-sheet photos whose
+/// filename carries no timestamp and which have no library asset (WeChat
+/// saves, downloads, an iPhone's IMG_1234.HEIC).
 /// EXIF carries no timezone; the value is the camera's local wall clock,
 /// which is exactly what meal dating wants. UNVALIDATED — callers apply
 /// [validateCapturedAt]. Never throws: hostile bytes return null.
-DateTime? exifCapturedAt(Uint8List jpegBytes) {
+DateTime? exifCapturedAt(Uint8List bytes) {
   try {
-    final exif = _jpegExif(jpegBytes);
+    final exif = _exifOf(bytes);
     if (exif == null) return null;
     return _parseExifDateTime(
         (exif.exifIfd['DateTimeOriginal'] ?? exif.imageIfd['DateTime'])
@@ -211,8 +212,7 @@ final RegExp _exifOffsetRe = RegExp(r'^([+-])(\d{2}):(\d{2})');
 /// null.
 ({DateTime wall, Duration offset})? exifWallAndOffset(Uint8List bytes) {
   try {
-    final isJpeg = bytes.length >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8;
-    final exif = isJpeg ? _jpegExif(bytes) : _embeddedExif(bytes);
+    final exif = _exifOf(bytes);
     if (exif == null) return null;
     final wall =
         _parseExifDateTime(exif.exifIfd['DateTimeOriginal']?.toString());
@@ -256,10 +256,9 @@ const int _maxPixelDimension = 100000;
 /// Null when none of it is there. Never throws: hostile bytes return null.
 ExifCapture? exifCapture(Uint8List bytes) {
   try {
-    final isJpeg = bytes.length >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8;
     ExifData? exif;
     try {
-      exif = isJpeg ? _jpegExif(bytes) : _embeddedExif(bytes);
+      exif = _exifOf(bytes);
     } catch (_) {
       exif = null; // a broken EXIF block still leaves the frame size
     }
@@ -271,7 +270,7 @@ ExifCapture? exifCapture(Uint8List bytes) {
     final exifIfd = sub('exif');
     final gps = sub('gps');
 
-    var size = isJpeg ? jpegSize(bytes) : heifSize(bytes);
+    var size = _isJpeg(bytes) ? jpegSize(bytes) : heifSize(bytes);
     if (size != null &&
         (size.$1 > _maxPixelDimension || size.$2 > _maxPixelDimension)) {
       size = null;
@@ -401,10 +400,14 @@ DateTime? _gpsFixUtc(IfdValue? date, IfdValue? time) {
   return fix;
 }
 
+bool _isJpeg(Uint8List b) => b.length >= 2 && b[0] == 0xff && b[1] == 0xd8;
+
+/// A photo's own EXIF block: a JPEG's, or the one a HEIC/HEIF carries.
+ExifData? _exifOf(Uint8List b) => _isJpeg(b) ? _jpegExif(b) : _embeddedExif(b);
+
 /// A JPEG's EXIF block, read no further than [kMaxExifBytes]: decodeJpgExif
 /// follows what the block names to any place in the file it is given.
 ExifData? _jpegExif(Uint8List b) {
-  if (b.length < 2 || b[0] != 0xff || b[1] != 0xd8) return null;
   final name = _exifName(b, 0);
   if (name < 0) return null;
   final end = min(b.length, name + 6 + kMaxExifBytes);

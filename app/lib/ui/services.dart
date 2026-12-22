@@ -64,6 +64,7 @@ abstract class SettingsStore {
   /// coverage screen included — keep [canAnalyze].
   bool get canAutoAnalyze;
 
+  /// 'badModel' (a model the provider does not have) |
   /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
   /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' while that latch
   /// is armed,

@@ -688,7 +688,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String modelHelperQwen(String model) {
-    return 'Default: $model. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.';
+    return 'Default: $model. It is the cheap one — qwen3.7-plus is stronger and costs more.';
   }
 
   @override
@@ -1855,6 +1855,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get errBadResponse =>
       'The AI answered in a form the app could not use.';
+
+  @override
+  String get errAnswerCutOff =>
+      'The AI\'s answer was too long and was cut off. Try fewer foods at a time.';
+
+  @override
+  String get errDeclinedText =>
+      'The provider declined to answer. Try other words.';
 
   @override
   String get errBadPhoto =>
@@ -3245,6 +3253,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No published nutrition found — AI estimate kept';
 
   @override
+  String get assistContextFar =>
+      'Published numbers found, but too far from the AI\'s estimate to use — AI estimate kept';
+
+  @override
   String get assistPickerTitle => 'Which restaurant?';
 
   @override
@@ -3309,6 +3321,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get assistWhyUnits =>
       'The published serving may not match the amount in the photo.';
+
+  @override
+  String get assistWhySizeChoose =>
+      'The photo doesn\'t show which size. Choose the one you had.';
+
+  @override
+  String get assistWhyFar =>
+      'Far from the AI\'s estimate for this food. Check that it is the same dish and amount.';
+
+  @override
+  String get assistWhyForeign =>
+      'This is the chain\'s page for another country. Portions and recipes may differ.';
+
+  @override
+  String assistWhyOld(String year) {
+    return 'This page is from $year. The numbers may have changed.';
+  }
+
+  @override
+  String get assistWhyOverlap =>
+      'Part of a dish here is also listed as its own food, so it would count twice.';
 
   @override
   String get assistWhyDeclined =>
@@ -4470,7 +4503,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiConsentUpdateLeadMealNote =>
-      'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.';
+      'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.';
 
   @override
   String editorRemoveItemNamed(String item) {
@@ -4491,6 +4524,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'other': 'fat',
     });
     return '$label, $_temp0 for $item';
+  }
+
+  @override
+  String editorOldNumbers(String name) {
+    return 'Still the numbers for $name.';
+  }
+
+  @override
+  String get editorEstimateAgain => 'Estimate again';
+
+  @override
+  String editorRenamedNote(String before, String after) {
+    return '$before was actually $after';
   }
 
   @override
@@ -4520,7 +4566,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String autoScanPausedModel(String time) {
-    return 'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: $time).';
+    return 'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: $time).';
   }
 
   @override

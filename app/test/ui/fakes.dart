@@ -407,7 +407,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
               'gemini': model,
               'openai': 'gpt-6-luna',
               'anthropic': 'claude-sonnet-5-5',
-              'qwen': 'qwen3-vl-flash',
+              'qwen': 'qwen3.8-flash',
               'doubao': 'doubao-seed-2-0-mini-260428',
               'glm': 'glm-4.6v-flash',
               'server': 'server',

@@ -287,6 +287,38 @@ void main() {
         reason: 'the watcher must never log the leftover photo as food');
   });
 
+  testWidgets('onDeducted: told the meal once it is cut, and nothing when '
+      'the user answers Cancel', (tester) async {
+    dao.put(_meal(1, '13:34', 965));
+    dao.put(_meal(7, '12:00', 700, desc: 'Noodles'));
+    final told = <(int, num)>[];
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+        navigatorKey: navigator, home: const Scaffold(body: Text('Today'))));
+    navigator.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => LeftoverScreen(
+            services:
+                makeServices(dao: dao, analyzer: analyzer, picker: picker),
+            onDeducted: (id) =>
+                told.add((id, dao.byId(id).analysis['total_calories'] as num)))));
+    await tester.pumpAndSettle();
+    await runToConfirm(tester);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(told, isEmpty);
+    expect(find.byType(LeftoverScreen), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('leftoverConfirm')));
+    await tester.pumpAndSettle();
+    expect(told, [(1, 665)]);
+    expect(find.text('Today'), findsOneWidget, reason: 'the screen is closed');
+  });
+
   // An unsure automatic leftover verdict leaves the photo 'failed' and
   // tells the user to use Leftovers (B4). Doing so must settle the row,
   // or Photo Coverage keeps listing it as failed and Retry all sends it

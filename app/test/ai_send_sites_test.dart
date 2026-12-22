@@ -279,8 +279,8 @@ void main() {
     ], reason: 'a new pipeline sends photos: give it the AiSendGate '
         '(aiSendGateFor), or run it only after ensureAiConsent');
     // add_flow's fallback has no gate of its own: it runs in _analyze,
-    // and every _analyze (the pick, the system picker, Retry) follows
-    // the question.
+    // and every _analyze (the pick, the system picker, Retry, "Not
+    // leftovers") follows the question.
     final addFlow = lib['lib/ui/screens/add_flow.dart']!;
     final fallback = addFlow.indexOf('PhotoPipeline(');
     final analyze = addFlow.indexOf('Future<void> _analyze(');

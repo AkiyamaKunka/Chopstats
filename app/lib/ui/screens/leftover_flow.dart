@@ -62,9 +62,14 @@ class LeftoverScreen extends StatefulWidget {
   const LeftoverScreen(
       {super.key,
       required this.services,
+      this.onDeducted,
       this.systemPicker,
       this.onChangedAfterClose});
   final UiServices services;
+
+  /// Told the id of the meal the leftovers were deducted from, before this
+  /// screen closes by itself.
+  final void Function(int mealId)? onDeducted;
 
   /// The reload of the screen below (openAddFlow's onChanged), for a
   /// deduction that lands after the user went back: Back completes the
@@ -459,6 +464,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       if (changedAfterClose != null) await changedAfterClose();
       return;
     }
+    widget.onDeducted?.call(meal.id);
     // What the write did, re-based on the meal Save read: a later photo
     // of a meal already cut can put calories back or change nothing, and
     // was still called deducted (h1212 r2reports-1 review).

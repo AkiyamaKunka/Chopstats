@@ -107,6 +107,46 @@ String rewriteNamePortion(String name, num to) {
   return (out..write(name.substring(kept))).toString();
 }
 
+/// [name] as a list shows it, the food on one line and its portion on the
+/// next: "Grilled chicken" and "~140 g" for "Grilled chicken (~140 g)".
+///
+/// The portion is the bracket the amount stands in, whole and as it is
+/// written ("1 large, ~50 g"), or the amount at the end of a name without
+/// one ("330ml"). Together the two say all the name says. The name stays
+/// whole, with no portion, when it states no amount, when a bare number is
+/// all there is ("Dumplings (10)": a "10" alone says nothing), and when
+/// nothing would be left of the food.
+({String food, String portion}) splitNamePortion(String name) {
+  final whole = (food: name, portion: '');
+  final read = _read(name);
+  if (read == null) return whole;
+  final text = _folded(name);
+  final amount = read.shown;
+  var food = '', portion = '';
+  for (final (start, end) in _brackets(text)) {
+    if (amount.start < start || amount.start >= end) continue;
+    if (num.tryParse(text.substring(start, end).trim()) != null) return whole;
+    portion = name.substring(start, end);
+    food = name.substring(0, start - 1).trimRight() + name.substring(end + 1);
+  }
+  if (portion.isEmpty) {
+    // "~", "约" and a bracket cut short belong to the amount after them.
+    var start = amount.start;
+    while (start > 0 && _beforeAmount.contains(text[start - 1])) {
+      start--;
+    }
+    if (start > 0 && text.startsWith('大约', start - 1)) start--;
+    food = name.substring(0, start);
+    portion = name.substring(start).replaceFirst(_opened, '');
+  }
+  food = food.trim();
+  return food.isEmpty ? whole : (food: food, portion: portion.trim());
+}
+
+/// What may stand between a food and the amount at the end of its name.
+const String _beforeAmount = ' ~≈约([【';
+final RegExp _opened = RegExp(r'^[\s(\[【（]+');
+
 /// One serving, for a name that states no amount. Stored with the meal, so
 /// in the name's language and not the app's.
 const String _serving = 'serving';

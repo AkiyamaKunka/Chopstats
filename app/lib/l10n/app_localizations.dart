@@ -1131,7 +1131,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelHelperQwen.
   ///
   /// In en, this message translates to:
-  /// **'Default: {model}. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.'**
+  /// **'Default: {model}. It is the cheap one — qwen3.7-plus is stronger and costs more.'**
   String modelHelperQwen(String model);
 
   /// No description provided for @modelHelperDoubao.
@@ -3006,6 +3006,18 @@ abstract class AppLocalizations {
   /// **'The AI answered in a form the app could not use.'**
   String get errBadResponse;
 
+  /// A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedKeptMsg, in a snackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI\'s answer was too long and was cut off. Try fewer foods at a time.'**
+  String get errAnswerCutOff;
+
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that the AI provider refused to answer, in place of nlErrorContactingAi. errContentBlocked is the same for a photo.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider declined to answer. Try other words.'**
+  String get errDeclinedText;
+
   /// No description provided for @errBadPhoto.
   ///
   /// In en, this message translates to:
@@ -4839,6 +4851,12 @@ abstract class AppLocalizations {
   /// **'No published nutrition found — AI estimate kept'**
   String get assistContextOnly;
 
+  /// Shown in place of assistContextOnly when a lookup did find published numbers, all under 0.4 or over 2.5 times the AI's estimate (reason ratio_implausible), so none is offered. Names no restaurant.
+  ///
+  /// In en, this message translates to:
+  /// **'Published numbers found, but too far from the AI\'s estimate to use — AI estimate kept'**
+  String get assistContextFar;
+
   /// Title of the chain search after 'Wrong restaurant'. Lists only chains from the app's own table.
   ///
   /// In en, this message translates to:
@@ -4946,6 +4964,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The published serving may not match the amount in the photo.'**
   String get assistWhyUnits;
+
+  /// Line in the confirmation of 'Use published numbers' above the chain's published sizes of one food, each to choose with its kcal, the app's guess chosen first. In place of assistWhySize, which the source card shows.
+  ///
+  /// In en, this message translates to:
+  /// **'The photo doesn\'t show which size. Choose the one you had.'**
+  String get assistWhySizeChoose;
+
+  /// Source card and confirmation line about one food of a restaurant suggestion whose published number is under 0.6 or over 1.7 times the AI's estimate (reason ratio_out_of_band).
+  ///
+  /// In en, this message translates to:
+  /// **'Far from the AI\'s estimate for this food. Check that it is the same dish and amount.'**
+  String get assistWhyFar;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is the chain's own page or file for a country other than the US (reason source_foreign).
+  ///
+  /// In en, this message translates to:
+  /// **'This is the chain\'s page for another country. Portions and recipes may differ.'**
+  String get assistWhyForeign;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is more than two years old (reason source_old). {year} is the oldest year the page shows, such as 2016.
+  ///
+  /// In en, this message translates to:
+  /// **'This page is from {year}. The numbers may have changed.'**
+  String assistWhyOld(String year);
+
+  /// Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap).
+  ///
+  /// In en, this message translates to:
+  /// **'Part of a dish here is also listed as its own food, so it would count twice.'**
+  String get assistWhyOverlap;
 
   /// Source card line under a suggestion not applied because the user undid or rejected the same published numbers for the same items before (reason declined_before).
   ///
@@ -6479,7 +6527,7 @@ abstract class AppLocalizations {
   /// First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing.
   ///
   /// In en, this message translates to:
-  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
+  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
 
   /// Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.
@@ -6499,6 +6547,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}'**
   String editorItemFieldNamed(String label, String field, String item);
+
+  /// Edit meal, under a food whose name was changed to another food's while its numbers were not: whose numbers they still are. {name} is the old name without its portion (Grilled chicken breast). Gone once a number is typed, the old name is put back or the AI's answer fills the row.
+  ///
+  /// In en, this message translates to:
+  /// **'Still the numbers for {name}.'**
+  String editorOldNumbers(String name);
+
+  /// Edit meal, the button under editorOldNumbers: asks the AI for the numbers of the food the row now names, by the path of a note (mealNoteSend), with editorRenamedNote as the note. A screen reader hears the new name after it. Named in aiConsentUpdateLeadMealNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimate again'**
+  String get editorEstimateAgain;
+
+  /// The note editorEstimateAgain sends to the AI, also kept with the meal like a note the user typed and shown on the changes card (mealNoteYourNote). {before} is the food's old name (Grilled chicken breast), {after} the name typed over it, with its portion (Roast duck (~140 g)).
+  ///
+  /// In en, this message translates to:
+  /// **'{before} was actually {after}'**
+  String editorRenamedNote(String before, String after);
 
   /// Edit meal, an item row's Portion field: what a screen reader calls it (never drawn). It starts with the field's visible label (editorPortionLabel), because Voice Control users say what they see, then says for which item, by its name as the form shows it, as editorItemFieldNamed does. With no name yet, editorItemFieldPortion.
   ///
@@ -6524,10 +6590,10 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedProfile(String time);
 
-  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected Claude-plan model for good (it needs usage credits the plan does not include: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider's key check is not offered: it never runs the model.
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.
   ///
   /// In en, this message translates to:
-  /// **'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
+  /// **'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
   String autoScanPausedModel(String time);
 
   /// Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit the field refuses, which is not saved (core/server_transport.dart serverAddressFieldRefuses: a path naming the API such as /api or /api/auth_check — the docs' curl URL pasted —, a query ?…, a fragment #…, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under such an address saved before. The example is the field's hint text, not translated.

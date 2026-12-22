@@ -158,6 +158,23 @@ bool isKeyRejected(int status, String body) =>
 /// it answers as a 400. Matched on the documented code only.
 bool isModelMissingCode(String body) => body.contains('"1211"');
 
+/// Qwen's 403 for a model the key cannot use, because Alibaba switched it
+/// off or it is not open to the key or its workspace
+/// (help.aliyun.com/zh/model-studio/error-code). The key itself was
+/// accepted: a wrong one is a 401 there. Matched on the documented codes
+/// only; an account without the service (`AccessDenied.Unpurchased`) is
+/// not one of them. Read by the photo analyzers alone, as there is no
+/// restaurant lookup through Qwen.
+bool isModelClosed(int status, String body, {required String providerLabel}) =>
+    providerLabel == 'Qwen' &&
+    status == 403 &&
+    const [
+      '"access_denied"',
+      '"AccessDenied"',
+      '"Endpoint.AccessDenied"',
+      '"Model.AccessDenied"',
+    ].any(body.contains);
+
 /// A non-200 answer from [providerLabel], classified.
 LookupFailure classifyHttpFailure(int status, String body,
     {required String providerLabel}) {

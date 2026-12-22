@@ -110,12 +110,14 @@ class _GatedReadsUsual extends UsualFoods {
 }
 
 void main() {
-  Future<void> pump(WidgetTester tester, UsualFoods usual) async {
+  Future<void> pump(WidgetTester tester, UsualFoods usual,
+      {void Function(int mealId)? onLogged}) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
-      home: UsualFoodsScreen(key: UniqueKey(), usual: usual, now: clock),
+      home: UsualFoodsScreen(
+          key: UniqueKey(), usual: usual, now: clock, onLogged: onLogged),
     ));
     await tester.pumpAndSettle();
   }
@@ -257,6 +259,36 @@ void main() {
     expect(relogs(dao), isEmpty);
     expect(dao.meals, hasLength(before));
     expect(find.byKey(const Key('usualLoggedCheck')), findsNothing);
+  });
+
+  testWidgets('onLogged: told each meal once it is in the log, and nothing '
+      'else', (tester) async {
+    final dao = usualDao();
+    final told = <int>[];
+    await pump(tester, await makeUsualFoods(dao, clock: clock), onLogged: (id) {
+      expect(dao.meals.map((m) => m.id), contains(id),
+          reason: 'in the log already');
+      told.add(id);
+    });
+    await tester.tap(row('Oatmeal with blueberries'));
+    await tester.pumpAndSettle();
+    final first = relogs(dao).single.id;
+    expect(told, [first]);
+
+    // "Log it again?", answered with Cancel, then with Log again.
+    for (final answer in ['usualAgainCancel', 'usualAgainConfirm']) {
+      await tester.tap(row('Oatmeal with blueberries'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(answer)));
+      await tester.pumpAndSettle();
+    }
+    expect(relogs(dao), hasLength(2));
+    expect(told, [first, relogs(dao).last.id]);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(relogs(dao), hasLength(1));
+    expect(told, hasLength(2), reason: 'Undo is no log');
   });
 
   testWidgets('the newest result is the snackbar on screen, with its own '

@@ -48,6 +48,7 @@ import '../assist/clients/http_failure.dart'
         isContentDeclined,
         isJsonObjectBody,
         isKeyRejected,
+        isModelClosed,
         isModelMissingCode,
         isOutputLimitReached,
         isRateLimit,
@@ -107,6 +108,14 @@ abstract class _HttpVisionAnalyzer
   /// and the retry only meets its own busy lock.
   Duration get deadline => httpDeadline;
   static const int maxOriginalFallbackBytes = 5 * 1024 * 1024; // spec §3.1
+
+  /// The most tokens one answer may take, the model's thinking included:
+  /// Claude, GPT and most models on OpenRouter think first, inside this
+  /// cap. A meal of many foods needs about 160 tokens a food; the rest is
+  /// for the thinking. Tokens that are not written are not billed. The
+  /// restaurant lookup allows as many (clients/lookup_cost.dart); a much
+  /// longer answer would not arrive within [httpDeadline].
+  static const int maxAnswerTokens = 6000;
 
   /// Provider hooks.
   String? get apiKey;
@@ -188,7 +197,7 @@ abstract class _HttpVisionAnalyzer
       {required String prompt,
       Uint8List? jpegBytes,
       String? apiKeyOverride,
-      int maxTokens = 2048,
+      int maxTokens = maxAnswerTokens,
       bool extract = true,
       List<Map<String, dynamic>> recentMeals = const []}) async {
     final key = (apiKeyOverride ?? apiKey ?? '').trim();
@@ -248,7 +257,14 @@ abstract class _HttpVisionAnalyzer
       throw _ProviderException('connection error: ${e.runtimeType}',
           transient: true);
     }
-    if (resp.statusCode != 200) _throwHttpFailure(resp.statusCode, resp.body);
+    if (resp.statusCode != 200) {
+      // Not for a key check (extract: false), which asks for next to no
+      // answer: there it says that the key and the model work.
+      if (extract && _capUsedUp(resp.statusCode, resp.body)) {
+        throw _answerCutOff;
+      }
+      _throwHttpFailure(resp.statusCode, resp.body);
+    }
     // A 200 whose body is not JSON never came from the provider — every
     // vendor answers JSON, and so does the owner's server. It is the same
     // interception as a 3xx ([_throwHttpFailure]: a portal's login page, a
@@ -276,7 +292,16 @@ abstract class _HttpVisionAnalyzer
     } on _ErrorInReply catch (e) {
       // Not the reply's shape: the provider took the request, then failed
       // (an upstream rate limit, overload or 5xx), and said so in the 200.
-      _throwHttpFailure(e.status, jsonEncode({'error': e.error}));
+      final body = jsonEncode({'error': e.error});
+      if (_capUsedUp(e.status, body)) throw _answerCutOff;
+      _throwHttpFailure(e.status, body);
+    } on _NoWholeAnswer catch (e) {
+      if (!e.declined) throw _answerCutOff;
+      throw _ProviderException(
+          '$providerLabel declined to analyze this '
+          '${jpegBytes == null ? 'text' : 'photo'}.',
+          transient: false,
+          verbatimMessage: true);
     } catch (_) {
       throw const _ProviderException('unexpected response shape',
           transient: false);
@@ -320,6 +345,15 @@ abstract class _HttpVisionAnalyzer
           retryInPlace: false,
           regionBlocked: true,
           verbatimMessage: true);
+    }
+    // A model the key cannot use, answered with a rejected key's status.
+    // Another key does not help, another model does.
+    if (isModelClosed(status, body, providerLabel: providerLabel)) {
+      throw _ProviderException(
+          notFoundMessage ?? '$providerLabel model not found.',
+          transient: false,
+          verbatimMessage: true,
+          modelError: true);
     }
     // Every provider — and the owner's server ({"error":"Unauthorized"})
     // — answers its 401/403 as JSON. An HTML or text 401/403 is a web
@@ -758,6 +792,10 @@ List<Map<String, Object?>> _chatContent(String prompt, Uint8List? jpegBytes) =>
 /// throws [_ErrorInReply]. Read as the reply's shape, one upstream hiccup
 /// was a permanent 'unexpected response shape' and the automatic photo
 /// was burned for good (review 171, C21).
+///
+/// An answer cut off or declined throws [_NoWholeAnswer]: finish_reason
+/// "length", or "content_filter" (GLM: "sensitive") or a `refusal` in the
+/// message.
 String _chatReplyText(Map<String, dynamic> body) {
   final error = body['error'];
   if (error is Map) throw _ErrorInReply.of(error);
@@ -765,7 +803,54 @@ String _chatReplyText(Map<String, dynamic> body) {
   final choiceError = choice['error'];
   if (choiceError is Map) throw _ErrorInReply.of(choiceError);
   if (choice['finish_reason'] == 'error') throw _ErrorInReply.of(const {});
-  return choice['message']['content'] as String;
+  final message = choice['message'];
+  final text = message['content'];
+  final refusal = message['refusal'];
+  _requireWholeAnswer(text, choice['finish_reason'],
+      declined: refusal is String && refusal.trim().isNotEmpty);
+  return text as String;
+}
+
+/// Throws [_NoWholeAnswer] when the provider's [stop] reason says that it
+/// cut the answer off or declined to give one ([declined]: it said so in
+/// another field) and [text], what there is of it, is not JSON the app can
+/// read. A readable answer is used whatever the reason: a model can also
+/// be cut in the words it adds after the JSON.
+void _requireWholeAnswer(Object? text, Object? stop, {bool declined = false}) {
+  final refused = declined ||
+      // Claude; OpenAI, OpenRouter, DeepSeek and Doubao; GLM.
+      const {'refusal', 'content_filter', 'sensitive'}.contains(stop);
+  final cut = // Claude; every chat-completions provider; Claude and GLM.
+      const {'max_tokens', 'length', 'model_context_window_exceeded'}
+          .contains(stop);
+  if ((refused || cut) && !replyIsReadable(text)) {
+    throw _NoWholeAnswer(declined: refused);
+  }
+}
+
+/// A 400 for a request whose model used up the cap before its answer was
+/// there: OpenRouter's `max_tokens_exceeded`
+/// (openrouter.ai/docs/api_reference/errors-and-debugging), and OpenAI's
+/// "Could not finish the message because max_tokens or model output limit
+/// was reached.", a sentence people posted; OpenAI's pages do not have it.
+bool _capUsedUp(int status, String body) =>
+    status == 400 &&
+    (body.contains('"max_tokens_exceeded"') ||
+        body.contains('max_tokens or model output limit was reached'));
+
+/// The answer reached the cap before it was whole. Never retried: the same
+/// request most likely ends the same way, and every try is billed.
+const _answerCutOff = _ProviderException(
+    "The AI's answer was too long and was cut off.",
+    transient: false,
+    verbatimMessage: true);
+
+/// A 200 without a usable answer, for a reason the provider names: the
+/// answer reached the token cap ([_HttpVisionAnalyzer.maxAnswerTokens]),
+/// or the model [declined] to give one.
+class _NoWholeAnswer implements Exception {
+  const _NoWholeAnswer({required this.declined});
+  final bool declined;
 }
 
 /// A failure the provider reported inside an HTTP 200, with the HTTP

@@ -4,7 +4,8 @@ Every action is pinned to a full commit, not a tag that can be moved; one
 action runs the same commit in every workflow; and the three workflows
 name one Flutter version, which RELEASING.md § 10 says to move together
 (review 2026-11-12, C51: the Tests workflow still ran checkout@v4 and
-setup-python@v5).
+setup-python@v5). The app's packages are the versions pubspec.lock names,
+and the Gradle download is checked against its checksum.
 
 They also run once per change: on its pull request and again on main, not
 on every push of a working branch as well. The tests run on the push of a
@@ -112,6 +113,29 @@ def test_each_action_runs_the_same_commit_in_every_workflow():
     for name, action, ref, _ in _uses():
         refs.setdefault(action, {}).setdefault(ref, []).append(name)
     assert {a: r for a, r in refs.items() if len(r) > 1} == {}
+
+
+def test_every_job_with_flutter_installs_the_versions_in_the_lockfile():
+    # Plain `flutter pub get` picks other versions when pubspec.lock no
+    # longer fits, rewrites it on the runner and succeeds. `flutter build`
+    # runs that plain form too, so every job needs this step before it.
+    for workflow in WORKFLOWS:
+        code = [line.split("#")[0] for line in workflow.read_text().splitlines()]
+        jobs = sum("uses: subosito/flutter-action@" in line for line in code)
+        installs = [match.group(0).strip() for match in
+                    (re.search(r"\b(?:flutter|dart) pub .*", line)
+                     for line in code) if match]
+        assert installs == ["flutter pub get --enforce-lockfile"] * jobs, (
+            workflow.name)
+
+
+def test_the_gradle_download_is_checked_against_its_checksum():
+    # Gradle's wrapper compares the two before it unpacks a download, and
+    # stops the build when they differ. A new Gradle version needs its own
+    # value from https://gradle.org/release-checksums/.
+    wrapper = ROOT / "app/android/gradle/wrapper/gradle-wrapper.properties"
+    assert re.search(r"^distributionSha256Sum=[0-9a-f]{64}$",
+                     wrapper.read_text(), re.M)
 
 
 def test_the_three_workflows_name_one_flutter_version():

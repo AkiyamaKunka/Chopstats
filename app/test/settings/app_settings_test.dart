@@ -573,6 +573,158 @@ void main() {
     });
   });
 
+  // Every request for a model its maker has switched off is refused, so a
+  // phone that stored one is moved to the provider's default, once.
+  group('a stored model its maker has switched off', () {
+    final today = DateTime(2026, 12, 21);
+
+    /// The settings as a launch of the app (or, [background], a background
+    /// run) reads them at [now] from what [prefs] and [keys] hold.
+    Future<AppSettings> loadAt(DateTime now, SharedPreferences prefs,
+            {bool background = false, MemoryKeyStore? keys}) =>
+        AppSettings.load(
+            prefs: prefs,
+            keyStore: keys ?? MemoryKeyStore(),
+            readOnlyKeys: background,
+            now: now);
+
+    Future<SharedPreferences> stored(Map<String, Object> values) {
+      SharedPreferences.setMockInitialValues(values);
+      return SharedPreferences.getInstance();
+    }
+
+    test('gives way to the default in both engines; only the app changes '
+        'what is stored', () async {
+      for (final name in [
+        'qwen3-vl-flash',
+        'qwen-vl-max',
+        ' qwen-vl-max-latest ',
+      ]) {
+        final prefs = await stored(
+            {'settings.provider': 'qwen', 'settings.qwen_model': name});
+        final before = {for (final k in prefs.getKeys()) k: prefs.get(k)};
+        final run = await loadAt(today, prefs, background: true);
+        expect(run.activeModel, AppSettings.defaultQwenModel, reason: name);
+        expect({for (final k in prefs.getKeys()) k: prefs.get(k)}, before,
+            reason: 'the background engine writes nothing');
+
+        final app = await loadAt(today, prefs);
+        expect(app.activeModel, AppSettings.defaultQwenModel, reason: name);
+        expect(prefs.containsKey('settings.qwen_model'), isFalse,
+            reason: "a later version's default reaches this phone too");
+        final revision = prefs.getInt('settings.credential_revision');
+        final again = await loadAt(today, prefs);
+        expect(again.activeModel, AppSettings.defaultQwenModel, reason: name);
+        expect(prefs.getInt('settings.credential_revision'), revision,
+            reason: 'moved once');
+      }
+    });
+
+    test('a model that still answers stays, picked or typed', () async {
+      for (final (key, name) in [
+        ('settings.qwen_model', 'qwen3.7-plus'),
+        ('settings.qwen_model', 'my-own-deployment'),
+        // Exact names only: this one is a user's own deployment.
+        ('settings.qwen_model', 'qwen3-vl-flash-2026-01-22-9439a8e1eafa'),
+        ('settings.openai_model', 'gpt-6.1-sol'),
+        ('settings.openrouter_model', 'openai/gpt-4o-mini'),
+      ]) {
+        final prefs = await stored({key: name});
+        await loadAt(DateTime(2027, 6), prefs, background: true);
+        await loadAt(DateTime(2027, 6), prefs);
+        expect(prefs.getString(key), name);
+        expect(prefs.containsKey('settings.retired_models_left'), isFalse);
+      }
+    });
+
+    test('an announced end moves nobody before its day', () async {
+      for (final (key, name, lastMinute, get, fallback) in [
+        ('settings.qwen_model', 'qwen3-vl-plus', DateTime(2027, 2, 28, 23, 59),
+            (AppSettings s) => s.qwenModel, AppSettings.defaultQwenModel),
+        ('settings.openai_model', 'gpt-4o', DateTime(2027, 1, 13, 23, 59),
+            (AppSettings s) => s.openaiModel, AppSettings.defaultOpenaiModel),
+        ('settings.openai_model', 'gpt-4o-mini', DateTime(2027, 1, 13, 23, 59),
+            (AppSettings s) => s.openaiModel, AppSettings.defaultOpenaiModel),
+      ]) {
+        final prefs = await stored({key: name});
+        for (final background in [true, false]) {
+          expect(
+              get(await loadAt(lastMinute, prefs, background: background)),
+              name);
+        }
+        expect(prefs.getString(key), name);
+        final day = lastMinute.add(const Duration(minutes: 1));
+        for (final background in [true, false]) {
+          expect(get(await loadAt(day, prefs, background: background)),
+              fallback, reason: name);
+        }
+        expect(prefs.containsKey(key), isFalse);
+      }
+    });
+
+    test('one typed again after the move stays', () async {
+      final prefs = await stored({'settings.qwen_model': 'qwen3-vl-flash'});
+      final app = await loadAt(today, prefs);
+      expect(app.qwenModel, AppSettings.defaultQwenModel);
+      await app.setQwenModel('qwen3-vl-flash');
+      for (final background in [true, false]) {
+        final next = await loadAt(today, prefs, background: background);
+        expect(next.qwenModel, 'qwen3-vl-flash');
+      }
+      expect(prefs.getString('settings.qwen_model'), 'qwen3-vl-flash');
+    });
+
+    test('the scan pause its refusals left ends with it, also on a phone '
+        'that never chose a model; a later refusal holds', () async {
+      for (final model in ['qwen3-vl-flash', 'qwen-vl-max', null]) {
+        final prefs = await stored({
+          'settings.provider': 'qwen',
+          'settings.qwen_model': ?model,
+          'settings.analysis_blocked_provider': 'qwen',
+          'settings.analysis_blocked_kind': 'rejectedKey',
+          'settings.analysis_blocked_until': DateTime.now()
+              .add(const Duration(hours: 20))
+              .toUtc()
+              .toIso8601String(),
+        });
+        final keys = MemoryKeyStore()..data['qwen_api_key'] = 'sk-qw';
+        final run =
+            await loadAt(today, prefs, background: true, keys: keys);
+        expect(run.isAnalysisBlocked, isTrue, reason: 'nothing written');
+        final app = await loadAt(today, prefs, keys: keys);
+        expect(app.isAnalysisBlocked, isFalse, reason: '$model');
+        expect(
+            prefs
+                .getKeys()
+                .where((k) => k.startsWith('settings.analysis_blocked')),
+            isEmpty);
+
+        await app.blockAutomaticAnalysis('rejectedKey',
+            revision: app.credentialRevision);
+        final again = await loadAt(today, prefs, keys: keys);
+        expect(again.isAnalysisBlocked, isTrue,
+            reason: 'refused with a model that exists: this is the key');
+      }
+    });
+
+    test("the move leaves another provider's pause alone", () async {
+      final prefs = await stored({
+        'settings.provider': 'openai',
+        'settings.qwen_model': 'qwen-vl-max',
+        'settings.analysis_blocked_provider': 'openai',
+        'settings.analysis_blocked_kind': 'billing',
+        'settings.analysis_blocked_until': DateTime.now()
+            .add(const Duration(minutes: 30))
+            .toUtc()
+            .toIso8601String(),
+      });
+      final app = await loadAt(today, prefs);
+      expect(app.qwenModel, AppSettings.defaultQwenModel);
+      expect(app.analysisBlockedKind, 'billing');
+      expect(prefs.containsKey('settings.credential_revision'), isFalse);
+    });
+  });
+
   test('blank dietary profile reads back as null', () async {
     final (s, prefs, keys) = await freshSettings();
     await s.setDietaryProfile('  ');

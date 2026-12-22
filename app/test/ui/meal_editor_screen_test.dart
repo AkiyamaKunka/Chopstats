@@ -1330,6 +1330,147 @@ void main() {
       expect(assist.acts.single.action, AssistUserAction.acceptSuggestion);
     });
 
+    testWidgets('an unclear size is chosen in the confirmation: the new '
+        'total follows, and that size is what is written', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final (dao, assist) = await open(tester, suggestedFriesSizes());
+      Finder size(int i) => find.byKey(Key('assistSize0-$i'));
+      Finder total(int kcal) =>
+          find.text("This meal's total will be $kcal kcal.");
+      Matcher said(String label, {required bool chosen}) => isSemantics(
+            label: label,
+            isInMutuallyExclusiveGroup: true,
+            hasCheckedState: true,
+            isChecked: chosen,
+            hasTapAction: true,
+          );
+      Future<void> ask() async {
+        await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+        await tester.tap(find.byKey(const Key('assistUsePublished')));
+        await tester.pumpAndSettle();
+      }
+
+      await ask();
+      expect(
+        find.text("The photo doesn't show which size. Choose the one you had."),
+        findsOneWidget,
+      );
+      // The one offered is chosen until the user says otherwise.
+      expect(total(320), findsOneWidget);
+      expect(tester.getSemantics(size(0)),
+          said('Small 230 kcal', chosen: false));
+      expect(tester.getSemantics(size(1)),
+          said('Medium 320 kcal', chosen: true));
+      await tester.tap(size(2));
+      await tester.pumpAndSettle();
+      expect(total(480), findsOneWidget);
+      expect(tester.getSemantics(size(1)),
+          said('Medium 320 kcal', chosen: false));
+      expect(tester.getSemantics(size(2)),
+          said('Large 480 kcal', chosen: true));
+
+      // Cancel forgets the choice and writes nothing.
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(assist.acts, isEmpty);
+      expect(dao.meals.first.analysis['total_calories'], 320);
+      await ask();
+      expect(total(320), findsOneWidget);
+
+      await tester.tap(size(2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('assistAcceptConfirmOk')));
+      await tester.pumpAndSettle();
+      expect(assist.acts.single.sizes, {0: 2});
+      final saved = dao.meals.first.analysis;
+      expect(saved['total_calories'], 480);
+      expect(saved['total_protein_g'], 7);
+      expect(saved['total_carbs_g'], 65);
+      expect(saved['total_fat_g'], 23);
+      expect(fieldText(tester, 'editorCalories'), '480');
+      semantics.dispose();
+    });
+
+    testWidgets('a Big Mac listed before fries of an unclear size: Use '
+        'published numbers still asks first, and says which food to check', (
+      tester,
+    ) async {
+      const why =
+          "The photo doesn't show which size. Check the published sizes "
+          'before using these numbers.';
+      const choose =
+          "The photo doesn't show which size. Choose the one you had.";
+      for (final friesFirst in [false, true]) {
+        final (dao, assist) = await open(
+          tester,
+          suggestedBigMacAndFries(friesFirst: friesFirst),
+        );
+        expect(find.text(why), findsOneWidget);
+        await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+        await tester.tap(find.byKey(const Key('assistUsePublished')));
+        await tester.pumpAndSettle();
+        final dialog = find.byKey(const Key('assistAcceptConfirm'));
+        expect(dialog, findsOneWidget, reason: 'fries first: $friesFirst');
+        Finder inDialog(String text) =>
+            find.descendant(of: dialog, matching: find.text(text));
+        expect(inDialog('World Famous Fries'), findsOneWidget);
+        expect(inDialog('Big Mac'), findsNothing);
+        expect(inDialog(choose), findsOneWidget);
+        expect(inDialog("This meal's total will be 910 kcal."), findsOneWidget);
+        // The fries alone follow their size.
+        await tester.tap(inDialog('Small 230 kcal'));
+        await tester.pumpAndSettle();
+        expect(inDialog("This meal's total will be 820 kcal."), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(assist.acts, isEmpty);
+        expect(dao.meals.first.analysis['total_calories'], 860);
+      }
+    });
+
+    testWidgets('a number far from the estimate asks first, with the new '
+        'total', (tester) async {
+      final (dao, assist) = await open(tester, farBigMac(1300));
+      await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      final dialog = find.byKey(const Key('assistAcceptConfirm'));
+      for (final line in [
+        "Far from the AI's estimate for this food. Check that it is the same "
+            'dish and amount.',
+        "This meal's total will be 1,300 kcal.",
+      ]) {
+        expect(find.descendant(of: dialog, matching: find.text(line)),
+            findsOneWidget);
+      }
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(assist.acts, isEmpty);
+      expect(dao.meals.first.analysis['total_calories'], 540);
+    });
+
+    testWidgets('a part listed twice asks first, with the new total', (
+      tester,
+    ) async {
+      final (dao, assist) = await open(tester, bowlWithCreamTwice());
+      await tester.ensureVisible(find.byKey(const Key('assistUsePublished')));
+      await tester.tap(find.byKey(const Key('assistUsePublished')));
+      await tester.pumpAndSettle();
+      final dialog = find.byKey(const Key('assistAcceptConfirm'));
+      for (final line in [
+        'Part of a dish here is also listed as its own food, so it would '
+            'count twice.',
+        "This meal's total will be 850 kcal.",
+      ]) {
+        expect(find.descendant(of: dialog, matching: find.text(line)),
+            findsOneWidget);
+      }
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(assist.acts, isEmpty);
+      expect(dao.meals.first.analysis['total_calories'], 910);
+    });
+
     testWidgets('Wrong restaurant with the owner\'s server on http: no chain '
         'picker (a pick could not be sent there)', (tester) async {
       final (_, assist) = await open(

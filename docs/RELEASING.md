@@ -421,7 +421,7 @@ All done; this is what each one is and where it lives.
    is asked:
    - before a picked photo's bytes are read, before Describe/Fix a meal,
      Leftovers, *Test This Provider*, Photo Coverage *Log all / Retry* and
-     a note in *Edit meal* (*Correct with AI*);
+     a note in *Edit meal* (*Correct with AI*, *Estimate again*);
    - for a photo shared into the app, which is held until answered (Not
      now drops it and says so);
    - when *Watch Camera Roll* is turned on (with the camera-roll notice),
@@ -925,7 +925,10 @@ step. Revisit if the app is ever published with a developer-run service.
   `2000 + N`, the two channels could then never upgrade into each other, and
   going back would be a downgrade for every friend. `app/build.gradle.kts`
   (`arm64OnlyApk`) keeps the plugins' other-ABI libraries out of it, and the
-  Release workflow checks the APK's `versionCode`, ABI and signer.
+  Release workflow checks the APK's `versionCode`, ABI and signer. The same
+  switch compresses this APK's libraries, which halves the download (about
+  11 MB, not 23); Android unpacks them at install, so the app takes about
+  9 MB more on the phone. The bundle's stay uncompressed.
 - A `vX.Y.Z+N` tag must carry an `N` above `BUILD_NUMBER_OFFSET`; the plan
   job refuses pubspec's own small `+N`. Tag plain `vX.Y.Z` normally.
 - On a tag push that `N` must also be at least `BUILD_NUMBER_OFFSET` + the
@@ -1757,7 +1760,11 @@ different signatures"; make that definitive after the check.
   ```
 
   Every LOAD line's last column must be `0x4000` or more; `zipalign` must
-  end with "Verification successful". The emulator check (an image whose
+  end with "Verification successful". The GitHub APK's libraries are
+  compressed (§ 5), so it has nothing to align there. What Play makes from
+  the bundle is aligned when
+  `bundletool dump config --bundle=app-release.aab | grep alignment` says
+  `PAGE_ALIGNMENT_16K`. The emulator check (an image whose
   `adb shell getconf PAGE_SIZE` prints 16384) belongs to the QA step.
 - **Advisory Play warnings to expect** (not blockers): the "debug
   symbols" note (§ 9; check with `unzip -l app-release.aab | grep
@@ -2121,7 +2128,8 @@ raw file instead of its base64 text. Re-create it with `base64 -i <file>`.
 | Every year (Apple emails 30 days ahead) | New Apple Distribution certificate → new `.p12` → regenerate both profiles → update the four `IOS_*` secrets. The expired certificate does not affect the published app. |
 | Every year | Apple Developer Program renewal (auto-renew is available). |
 | When GitHub rotates the macOS image | `XCODE_VERSION` in both workflows; pin a new one or float. |
-| When Flutter is upgraded on the Mac | `FLUTTER_VERSION` in `mobile-build.yml` and `release.yml`, and `flutter-version` in `python-tests.yml`, all in the same PR as the `pubspec.lock` change (`tests/test_workflow_pins.py` fails while they differ). |
+| When Flutter is upgraded on the Mac | `FLUTTER_VERSION` in `mobile-build.yml` and `release.yml`, and `flutter-version` in `python-tests.yml`, all in the same PR as the `pubspec.lock` change (`tests/test_workflow_pins.py` fails while they differ, and CI stops at *Pub get* while the lockfile does not fit). |
+| When Gradle is upgraded | `distributionUrl` and `distributionSha256Sum` in `app/android/gradle/wrapper/gradle-wrapper.properties` together. The sum is the version's *Complete (-all) ZIP* value on <https://gradle.org/release-checksums/>; a wrong one stops every build that downloads Gradle. |
 | Never, unless compromised | The ASC API key, the Play service account key, the upload keystore (if lost: Play takes updates again after *Request upload key reset*, § 6.3; GitHub APKs can no longer update in place). |
 
 ---

@@ -35,6 +35,18 @@ AnalysisOutcome undecodablePhotoOutcome(
                 'not a JPEG).',
         wall: sw.elapsed);
 
+/// Whether [text], a model's reply or as much of one as arrived, is JSON the
+/// functions below can read.
+bool replyIsReadable(Object? text) {
+  if (text is! String) return false;
+  try {
+    parseAiJson(text);
+    return true;
+  } on FormatException {
+    return false;
+  }
+}
+
 /// A photo's outcome from the model's reply [text]: the analysis when the
 /// reply is a JSON object whose is_food coerces, else a failure that is
 /// never retried. [sw] is the analysis's stopwatch, read as the outcome

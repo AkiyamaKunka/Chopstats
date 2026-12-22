@@ -647,7 +647,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String modelHelperQwen(String model) {
-    return '默认：$model。它也是便宜档 — qwen3-vl-plus 是更强的付费模型。';
+    return '默认：$model。它是便宜档 — qwen3.7-plus 更强，价格也更高。';
   }
 
   @override
@@ -1727,6 +1727,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errBadResponse => 'AI 返回的内容应用无法使用。';
+
+  @override
+  String get errAnswerCutOff => 'AI 的回答太长，被截断了。请一次少记几样食物。';
+
+  @override
+  String get errDeclinedText => '服务拒绝回答，请换个说法。';
 
   @override
   String get errBadPhoto => '无法处理这张照片（解码失败）。';
@@ -2927,6 +2933,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistContextOnly => '未找到公布的营养信息 — 保留 AI 估算';
 
   @override
+  String get assistContextFar => '找到了公布的数值，但与 AI 估算相差太大，没有采用 — 保留 AI 估算';
+
+  @override
   String get assistPickerTitle => '是哪家餐厅？';
 
   @override
@@ -2983,6 +2992,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get assistWhyUnits => '公布的份量可能和照片里的量不一致。';
+
+  @override
+  String get assistWhySizeChoose => '照片看不出是哪种份量，请选择你点的那一种。';
+
+  @override
+  String get assistWhyFar => '与 AI 对这份食物的估算相差很大，请确认是同一道菜、同样的份量。';
+
+  @override
+  String get assistWhyForeign => '这是该品牌其他国家的页面，份量和配方可能不同。';
+
+  @override
+  String assistWhyOld(String year) {
+    return '这个页面是 $year 年的，数值可能已经变了。';
+  }
+
+  @override
+  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，会被重复计算。';
 
   @override
   String get assistWhyDeclined => '你之前拒绝过这些数值，所以没有自动采用。';
@@ -3940,7 +3966,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aiConsentUpdateLeadMealNote =>
-      '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
+      '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」或「重新估算」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
 
   @override
   String editorRemoveItemNamed(String item) {
@@ -3961,6 +3987,19 @@ class AppLocalizationsZh extends AppLocalizations {
       'other': '脂肪',
     });
     return '$label，「$item」的$_temp0';
+  }
+
+  @override
+  String editorOldNumbers(String name) {
+    return '数值仍是「$name」的。';
+  }
+
+  @override
+  String get editorEstimateAgain => '重新估算';
+
+  @override
+  String editorRenamedNote(String before, String after) {
+    return '「$before」其实是「$after」';
   }
 
   @override
@@ -3990,7 +4029,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String autoScanPausedModel(String time) {
-    return '监控相册已暂停：你的服务器无法使用所选模型。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
+    return '监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
   }
 
   @override
