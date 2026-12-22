@@ -19,6 +19,7 @@ import '../core/leftover_logic.dart';
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
 import '../data/db.dart' show isStorageFull;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
+import '../services/analyzer/consent_watch.dart' show sendNotAllowedMessage;
 import '../services/analyzer/platform_decode.dart';
 import '../services/photo/background_time.dart';
 import '../services/photo/capture_dating.dart'
@@ -468,13 +469,13 @@ class AutoScanLatch {
 
   /// The AI service could not answer about an automatic photo
   /// ([couldNotBeHad]), sent with the credentials revision given; the time
-  /// is how long it asked to wait, when it did. Two in a row and the scan
-  /// rests: [blockedKind] says why, and the rest stay unread.
+  /// is how long it asked to wait, when it did. After a few in a row the
+  /// scan rests: [blockedKind] says why, and the others stay unread.
   final Future<void> Function(String assetId, AnalysisErrorKind kind,
       int revision, Duration? retryAfter)? notNow;
 
-  /// Why an automatic photo leaves its turn to one the service was not
-  /// asked about yet; null: it takes its turn.
+  /// Why an automatic photo leaves its turn to one the service was asked
+  /// about less often; null: it takes its turn.
   final AnalysisErrorKind? Function(String assetId)? passesOver;
 }
 
@@ -1326,13 +1327,14 @@ class PhotoPipeline {
       _foodChecked = null;
       _hashed = null;
       final time = backgroundTime;
+      Future<PhotoOutcome> run() => time == null
+          ? _process(photo)
+          : time.guard('photo', () => _process(photo));
       final outcome = !photo.deliberate && _inBackground()
           ? _waitsForForeground
           : !photo.deliberate && _intakeIsHeld()
               ? _heldForBackup
-              : await (time == null
-                  ? _process(photo)
-                  : time.guard('photo', () => _process(photo)));
+              : await (photo.deliberate ? run() : forScanPhoto(run));
       // Settled or released by now: no reservation is held past process().
       _held = null;
       final checked = _foodChecked;
@@ -1809,6 +1811,11 @@ class PhotoPipeline {
     required int? revision,
     required int gpuOffSkips,
   }) async {
+    // The consent went while the analyzer decoded the photo: as at the gate.
+    if (outcome.error == sendNotAllowedMessage) {
+      await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      return _notAllowed;
+    }
     final why = outcome.error ?? 'Analysis failed.';
     final errorKind = classifyAnalysisError(outcome.error);
     // A model the provider does not have refuses every automatic photo, as
@@ -2307,9 +2314,8 @@ class PhotoPipeline {
   /// picked one is announced by its caller (unannouncedOutcome,
   /// pickedOutcomeToSay), which asks for it again — and adding it again
   /// asks for the consent first.
-  static const _notAllowed = PhotoOutcome(PhotoOutcomeKind.failed,
-      'Nothing was sent: this AI service is not allowed to receive your '
-      'photos. Chopstats asks first the next time you add one.',
+  static const _notAllowed = PhotoOutcome(
+      PhotoOutcomeKind.failed, sendNotAllowedMessage,
       retryable: true,
       errorKind: AnalysisErrorKind.unknown,
       detail: 'not allowed',

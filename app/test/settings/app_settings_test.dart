@@ -281,6 +281,7 @@ void main() {
   group('the units a new install starts in', () {
     const zhHansUS = Locale.fromSubtags(
         languageCode: 'zh', scriptCode: 'Hans', countryCode: 'US');
+    const chicago = Duration(hours: -6);
     late List<Locale> phone;
     late List<Locale> Function() real;
 
@@ -302,7 +303,7 @@ void main() {
       await prefs.setBool('notifications.ask_scheme', true);
       var told = 0;
       s.addListener(() => told++);
-      await s.startUnits('US');
+      await s.startUnits('US', chicago);
       expect(s.units, 'imperial');
       expect(prefs.getString('settings.units'), 'imperial');
       expect(told, 1);
@@ -310,10 +311,10 @@ void main() {
 
     test('later launches keep what the user has', () async {
       final (s, prefs, keys) = await freshSettings();
-      await s.startUnits('US');
+      await s.startUnits('US', chicago);
       Future<AppSettings> relaunch() async {
         final next = await AppSettings.load(prefs: prefs, keyStore: keys);
-        await next.startUnits('US');
+        await next.startUnits('US', chicago);
         return next;
       }
 
@@ -326,9 +327,32 @@ void main() {
     test('kilograms outside the US, and with no region', () async {
       for (final region in ['GB', 'CA', 'AU', 'DE', 'CN', null]) {
         final (s, prefs, _) = await freshSettings();
-        await s.startUnits(region);
+        await s.startUnits(region, chicago);
         expect(s.units, 'metric', reason: '$region');
         expect(prefs.getKeys(), isEmpty, reason: '$region');
+      }
+    });
+
+    // On Android the region is that of the language picked: a phone in
+    // English (United States) reads US in Shanghai and Berlin too, where a
+    // typed 75 is kilograms. The unit is chosen once, so a wrong one stays.
+    test('kilograms where the clock is not on US time, whatever region the '
+        'language names', () async {
+      for (final (utcOffset, units) in const [
+        (Duration(hours: 8), 'metric'), // Shanghai
+        (Duration(hours: 5, minutes: 30), 'metric'), // Delhi
+        (Duration(hours: 1), 'metric'), // Berlin
+        (Duration.zero, 'metric'), // London
+        (Duration(hours: -3), 'metric'), // Sao Paulo
+        (Duration(hours: -4), 'imperial'), // New York in summer
+        (Duration(hours: -10), 'imperial'), // Honolulu
+      ]) {
+        final (s, prefs, _) = await freshSettings();
+        await s.startUnits('US', utcOffset);
+        expect(s.units, units, reason: '$utcOffset');
+        expect(prefs.getKeys(),
+            units == 'metric' ? isEmpty : {'settings.units'},
+            reason: '$utcOffset');
       }
     });
 
@@ -339,7 +363,7 @@ void main() {
         {'settings.meal_logged': true},
       ]) {
         final (s, prefs, _) = await freshSettings(initial: initial);
-        await s.startUnits('US');
+        await s.startUnits('US', chicago);
         expect(s.units, 'metric', reason: '$initial');
         expect(prefs.getString('settings.units'), initial['settings.units'],
             reason: '$initial');
@@ -349,7 +373,7 @@ void main() {
     test('kilograms in the Chinese app, which shows no pounds', () async {
       phone = const [zhHansUS, Locale('en', 'US')];
       final (s, prefs, _) = await freshSettings();
-      await s.startUnits('US');
+      await s.startUnits('US', chicago);
       expect(s.units, 'metric');
       expect(prefs.getKeys(), isEmpty);
     });
@@ -1000,6 +1024,49 @@ void main() {
       expect(s.analysisBlockSaid, isFalse);
     });
 
+    test("a pause's card: one a day for the same thing, and none is held "
+        'back by a pause that is gone', () async {
+      final (s, prefs, keys) = await freshSettings();
+      final now = DateTime.now();
+      expect(s.analysisBlockCardDue(now: now), isFalse, reason: 'no pause');
+      await s.blockAutomaticAnalysis('billing', now: now);
+      expect(s.analysisBlockCardDue(now: now), isTrue);
+      await s.markAnalysisBlockCard(now: now);
+      expect(s.analysisBlockCardDue(now: now), isFalse);
+      final almost =
+          now.add(AppSettings.analysisBlockCardEvery - const Duration(minutes: 1));
+      expect(s.analysisBlockCardDue(now: almost), isFalse);
+      expect(
+          s.analysisBlockCardDue(
+              now: now.add(AppSettings.analysisBlockCardEvery)),
+          isTrue);
+      expect(
+          s.analysisBlockCardDue(now: now.subtract(const Duration(days: 1))),
+          isTrue,
+          reason: 'the clock was set back');
+
+      // Another thing to fix is said at once.
+      await s.blockAutomaticAnalysis('regionBlocked', now: now);
+      expect(s.analysisBlockCardDue(now: now), isTrue);
+      await s.blockAutomaticAnalysis('billing', now: now);
+      expect(s.analysisBlockCardDue(now: now), isFalse);
+
+      // The pauses that last a day are said once a day, as ever.
+      expect(AppSettings.analysisBlockCardEvery,
+          lessThan(AppSettings.rejectedKeyBlockTtl));
+
+      // The card is the background engine's; the key is edited in the open
+      // app, whose copy of the store has never seen it.
+      SharedPreferences.resetStatic();
+      final openPrefs = await SharedPreferences.getInstance();
+      final open = await AppSettings.load(prefs: openPrefs, keyStore: keys);
+      await s.markAnalysisBlockCard(now: now);
+      await open.setGeminiApiKey('another-key');
+      await prefs.reload();
+      await s.blockAutomaticAnalysis('billing', now: now);
+      expect(s.analysisBlockCardDue(now: now), isTrue);
+    });
+
     // A key with a character no request can carry is refused on the phone
     // (services/analyzer/api_key_chars.dart), so its pause has a kind of its
     // own. On disk it is a rejected key's: a kind a reader does not know is
@@ -1426,7 +1493,7 @@ void main() {
     });
 
     test('clearAnalysisBlock writes nothing when no pause is set', () async {
-      // Every successful photo calls it: three removes per meal for nothing.
+      // Every successful photo calls it: four removes per meal for nothing.
       final store = _CountingStore();
       SharedPreferencesStorePlatform.instance = store;
       SharedPreferences.resetStatic();
@@ -1438,7 +1505,8 @@ void main() {
       await s.blockAutomaticAnalysis('rejectedKey');
       store.writes = 0;
       await s.clearAnalysisBlock();
-      expect(store.writes, 3, reason: 'a set pause is removed');
+      expect(store.writes, 4,
+          reason: 'a set pause is removed, and its last card');
       expect(s.isAnalysisBlocked, isFalse);
     });
 

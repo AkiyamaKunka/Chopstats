@@ -23,6 +23,7 @@ import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/diagnostics.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/screens/add_flow.dart' show AddPhotoScreen;
 import 'package:calorie_tracker/ui/screens/body_screen.dart';
 import 'package:calorie_tracker/ui/screens/coverage_screen.dart';
 import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
@@ -173,6 +174,61 @@ void main() {
       expect(find.text('Lunch'), findsWidgets, reason: 'meal cards drawn');
       await expectGuidelines(tester);
       expectTapSize(tester, const Key('shareDayButton'));
+      handle.dispose();
+    });
+
+    // One food has Use, several have Review.
+    for (final button in const ['usualChipUse', 'usualChipReview']) {
+      testWidgets('$lang: Today with an offer of the usual numbers, $button',
+          (tester) async {
+        final handle = tester.ensureSemantics();
+        final now = DateTime.now();
+        String day(int ago) =>
+            isoDate(DateTime(now.year, now.month, now.day - ago));
+        final dao = FakeDao()
+          ..seed(foodMeal(
+            id: 2,
+            date: day(2),
+            source: MealSource.appManual,
+            items: [
+              foodItem('Oatmeal', 350, p: 12, c: 50, f: 14),
+              foodItem('Latte', 190, p: 4, c: 24, f: 8),
+            ],
+          ))
+          ..seed(foodMeal(id: 1, date: day(0), source: MealSource.appWatch, items: [
+            foodItem('Oatmeal', 300, p: 10, c: 45, f: 8),
+            if (button == 'usualChipReview')
+              foodItem('Latte', 150, p: 3, c: 18, f: 6),
+          ]));
+        final usual = await makeUsualFoods(dao, clock: DateTime.now);
+        await pumpScreen(tester, lang,
+            Scaffold(body: TodayScreen(dao: dao, usual: usual)));
+        expect(find.byKey(Key(button)), findsOneWidget);
+        await expectGuidelines(tester);
+        handle.dispose();
+      });
+    }
+
+    testWidgets('$lang: the photo grid, with access to selected photos only',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        lang,
+        AddPhotoScreen(
+          services: makeServices(
+            picker: FakePicker()
+              ..photos = [
+                IntakePhoto(bytesOf(1), 'a0', 'a0.jpg',
+                    capturedAt: DateTime.now()),
+              ],
+            photoLibrary: FakePhotoLibrary()..fullAccess = false,
+            openSystemSettings: () async {},
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('addPhotosLimitedSettings')), findsOneWidget);
+      await expectGuidelines(tester);
       handle.dispose();
     });
 

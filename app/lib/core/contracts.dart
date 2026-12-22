@@ -6,6 +6,7 @@
 /// section references below are load-bearing.
 library;
 
+import 'dart:async' show Zone, runZoned;
 import 'dart:typed_data';
 
 import 'meal_correction.dart' show MealCorrectionInput, MealCorrectionReply;
@@ -549,6 +550,22 @@ class AnalysisOutcome {
       required this.wall});
 }
 
+/// Runs [analyze] for a photo that the automatic scan found, so that nobody
+/// waits for the answer. The own server is told ([isScanPhoto]) and may
+/// answer such a photo out of what it remembers of a closed usage window; a
+/// photo the user added always makes its run there.
+///
+/// A zone value, not a parameter of [AnalyzerService.analyzePhoto]: only
+/// the own server's analyzer reads it, and it holds for this photo alone
+/// while the user's own requests run beside it.
+T forScanPhoto<T>(T Function() analyze) =>
+    runZoned(analyze, zoneValues: {_scanPhoto: true});
+
+/// Whether the analysis this runs in is a [forScanPhoto] one.
+bool get isScanPhoto => Zone.current[_scanPhoto] == true;
+
+final Object _scanPhoto = Object();
+
 /// The analysis seam (spec §3). FOUR implementations satisfy it — Gemini
 /// REST, OpenAI, Anthropic, and the user's own server running Claude Code —
 /// so the contract is deliberately transport-agnostic: callers hand ORIGINAL
@@ -642,18 +659,27 @@ class LeftoverOutcome {
 /// [TextIntentExplainer] is to textIntent: leftoverIntent folds every failure
 /// into null, and Leftovers blamed the photo for a missing network or a
 /// refused key.
+///
+/// [stillWanted] is asked before each send, the first one included: a busy
+/// service is asked again after waits that add up to a minute or more, and a
+/// photo is not sent for a screen the user has left. False ends the call with
+/// the failure it has so far.
 abstract interface class LeftoverExplainer {
   Future<LeftoverOutcome> leftoverOutcome(
-      Uint8List originalBytes, String originalCompact);
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted});
 }
 
 /// [AnalyzerService.leftoverIntent] with its failure reason when [analyzer]
-/// can give one; otherwise the plain reply with no reason.
+/// can give one; otherwise the plain reply with no reason. [stillWanted]: see
+/// [LeftoverExplainer].
 Future<LeftoverOutcome> askLeftover(AnalyzerService analyzer,
-    Uint8List originalBytes, String originalCompact) async {
+    Uint8List originalBytes, String originalCompact,
+    {bool Function()? stillWanted}) async {
   if (analyzer is LeftoverExplainer) {
-    return (analyzer as LeftoverExplainer)
-        .leftoverOutcome(originalBytes, originalCompact);
+    return (analyzer as LeftoverExplainer).leftoverOutcome(
+        originalBytes, originalCompact,
+        stillWanted: stillWanted);
   }
   return LeftoverOutcome(
       await analyzer.leftoverIntent(originalBytes, originalCompact));
@@ -916,9 +942,13 @@ class IntakePhoto {
   IntakePhoto asSeparateMeal() =>
       separateMeal ? this : _with(separateMeal: true);
 
-  IntakePhoto _with({bool? separateMeal, bool? callerAnnounces}) =>
+  /// This photo with [at] as its [capturedAt], over the same bytes.
+  IntakePhoto withCapturedAt(DateTime at) => _with(capturedAt: at);
+
+  IntakePhoto _with(
+          {DateTime? capturedAt, bool? separateMeal, bool? callerAnnounces}) =>
       IntakePhoto(bytes, assetId, fileName,
-          capturedAt: capturedAt,
+          capturedAt: capturedAt ?? this.capturedAt,
           deliberate: deliberate,
           capture: capture,
           glassesQuota: glassesQuota,

@@ -1236,6 +1236,58 @@ void main() {
       expect(row['estimated_calories'], 300);
     });
 
+    // An answer gives only the numbers the note changes; the others stay
+    // the meal's own. Calories stored with exactly three decimals must come
+    // out of it as a number the form takes, or Save names a text nobody
+    // typed.
+    group('an answer that leaves out calories stored with three decimals',
+        () {
+      MealDraft corrected(
+          Map<String, dynamic> analysis, Map<String, dynamic> answer) {
+        final d = MealDraft.fromMeal(mealWith(analysis));
+        final reply = parseMealCorrectionReply(answer, d.correctionInput());
+        return d.withCorrection((reply as MealCorrected).proposal, step: 1);
+      }
+
+      test('can be saved, a food\'s number as it was', () {
+        final d = corrected({
+          'is_food': true,
+          'meal_description': 'Soup',
+          'total_calories': 482.125,
+          'food_items': [
+            {'name': 'Broth', 'estimated_calories': 482.125, 'fat_g': 20},
+          ],
+        }, {
+          'status': 'corrected',
+          'changed': [
+            {'id': 0, 'fat_g': 12},
+          ],
+        });
+        expect(d.validate(), isEmpty);
+        final item =
+            (d.toAnalysis(now: at)['food_items'] as List).single as Map;
+        expect(item['estimated_calories'], 482.125);
+        expect(item['fat_g'], 12);
+        expect(item.containsKey('user'), isFalse, reason: 'nothing was typed');
+      });
+
+      test('can be saved, the total of a meal without foods as it was', () {
+        final d = corrected({
+          'is_food': true,
+          'meal_description': 'Soup',
+          'total_calories': 482.125,
+          'total_fat_g': 20,
+        }, {
+          'status': 'corrected',
+          'totals': {'total_fat_g': 12},
+        });
+        expect(d.validate(), isEmpty);
+        final saved = d.toAnalysis(now: at);
+        expect(saved['total_calories'], 482.125);
+        expect(saved['total_fat_g'], 12);
+      });
+    });
+
     test('copy is apart, and a copied untouched row is still untouched', () {
       final d = MealDraft.fromMeal(mealWith(stored))..expectedRaw = 'RAW';
       final c = d.copy();

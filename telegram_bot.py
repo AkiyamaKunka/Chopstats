@@ -996,13 +996,15 @@ def _is_gemini_project_blocked(error: Exception) -> bool:
 
     Google wants the project verified, does not offer it the free tier, or
     denied it access: the code and the sentence of its troubleshooting page,
-    and a sentence users post in its developer forum. A new key in the same
-    project is refused the same way. The app's twin is
+    and a sentence users post in its developer forum. Or the Gemini API is
+    not turned on for the project: the reason every Google API gives for it.
+    A new key in the same project is refused the same way. The app's twin is
     isGeminiProjectBlocked; shared/vectors/gemini_errors.json holds the
     replies for both."""
     error_text = str(error).upper()
     return (
-        "FREE_TIER_VERIFICATION_REQUIRED" in error_text
+        "SERVICE_DISABLED" in error_text
+        or "FREE_TIER_VERIFICATION_REQUIRED" in error_text
         or "PROJECT HAS BEEN DENIED ACCESS" in error_text
         or "FREE TIER IS NOT AVAILABLE FOR THIS PROJECT" in error_text
     )
@@ -5708,8 +5710,8 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         """503 for a TEMPORARY refusal: the plan's closed usage window, a
         CLI timeout, a run that no model answered (AnalyzerUnavailable).
         "retry": "later" is deliberately NOT a bool. [retry_after], when
-        known, goes out as the Retry-After header: until then the same
-        photo gets the same answer, without a run.
+        known, goes out as the Retry-After header: until then the app's
+        automatic photos get the same answer, without a run.
 
         The installed app's ServerAnalyzer.unavailableRetry accepts bools
         only, so a non-bool lands on its "no verdict" branch: the photo
@@ -5870,8 +5872,10 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         """
         prompt = None
         backend = "claude"
+        automatic = False
         if request.is_json:
-            # The app's shape: {image_b64, dietary_profile, backend?}. The
+            # The app's shape: {image_b64, dietary_profile, backend?,
+            # automatic?: true for a photo that its scan found}. The
             # caller may NOT supply a whole prompt: the analysis prompt is
             # composed HERE from the server's own shared/ copy plus a
             # bounded profile appendix. A caller-authored prompt would be
@@ -5906,6 +5910,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             if localized is not base_prompt:
                 prompt = localized
             backend = payload.get("backend") or "claude"
+            automatic = payload.get("automatic") is True
             model, effort, bad = _plan_model_effort(payload, backend)
             if bad:
                 return bad
@@ -5939,7 +5944,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             lambda: claude_analyzer.analyze_food_photo(
                 data, prompt, allow_file_fallback=False, backend=backend,
                 raise_on_busy=True, model=model, effort=effort,
-                memo_scope=memo_scope),
+                memo_scope=memo_scope, automatic=automatic),
             busy_reason="the analyzer is busy with another photo",
             empty_reason="the analysis ran but produced no usable result")
         if refused is not None:

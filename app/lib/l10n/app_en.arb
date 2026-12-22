@@ -207,6 +207,28 @@
       }
     }
   },
+  "bodyChartSemantics": "Weight chart from {from} to {to}: highest {highest}, lowest {lowest}",
+  "@bodyChartSemantics": {
+    "description": "Body: what a screen reader says for the weight chart, a picture. The first and the last date drawn, and the two weights that have their number on it. Not shown on screen.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Sep 23"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 21"
+      },
+      "highest": {
+        "type": "String",
+        "example": "80.0 kg"
+      },
+      "lowest": {
+        "type": "String",
+        "example": "78.0 kg"
+      }
+    }
+  },
   "bodyWaist": "Waist",
   "bodyChest": "Chest",
   "bodyHip": "Hip",
@@ -785,6 +807,7 @@
   "unitsFooter": "How body weight and measurements are shown and entered. Food stays in grams and kcal either way.",
   "bodySince": "since {date}",
   "@bodySince": {
+    "description": "Body: on the weight card, under the change ('▼ 0.4 kg' or bodyNoChange), the day of the weigh-in it counts from. It stands alone, so it must read as a whole without the change.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -1022,7 +1045,7 @@
   "diagFixNetwork": "Check your network connection and try again.",
   "diagKeyAccepted": "The provider accepted your key.",
   "diagOutOfCredit": "The key works, but the account cannot pay right now.",
-  "diagFixTopUp": "Add credit or turn on billing at the provider. On a free tier, wait for the daily limit to reset.",
+  "diagFixTopUp": "Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.",
   "diagRateLimited": "The key works, but the provider is rate-limiting right now.",
   "diagFixWaitRateLimit": "Wait a minute and re-run; photos are kept and retried automatically meanwhile.",
   "diagKeyRejected": "The key was not accepted.",
@@ -1524,8 +1547,8 @@
     "description": "The failure line for a photo or a chat message, and the key row of Test AI provider, when Qwen accepts the key but does not let it use the selected model: Alibaba Cloud Model Studio is not activated yet, the key's workspace has no permission for the model, or the key is limited to other models. Never says the key was rejected or that the model does not exist."
   },
   "errBadModelOpenRouter": "OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.",
-  "errBilling": "The provider account is out of balance or credits — top it up in the provider's console. After topping up you can analyze this photo again.",
-  "errBillingText": "The provider account is out of balance or credits — top it up in the provider's console.",
+  "errBilling": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console, then you can analyze this photo again.",
+  "errBillingText": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console.",
   "errBadResponse": "The AI answered in a form the app could not use.",
   "errAnswerCutOff": "The AI's answer was too long and was cut off. Try fewer foods at a time.",
   "@errAnswerCutOff": {
@@ -2277,7 +2300,7 @@
   },
   "reasonRateLimited": "the provider is rate-limiting",
   "reasonQuotaPaused": "the daily quota was hit",
-  "reasonBilling": "the provider account is out of balance — top it up first",
+  "reasonBilling": "the provider account needs credit or a higher spending limit",
   "reasonNetwork": "network or service issue",
   "reasonServerBusy": "your server is busy with another analysis",
   "reasonServerFailed": "your server could not analyze it",
@@ -2295,9 +2318,9 @@
     }
   },
   "errContentBlocked": "The provider declined to analyze this photo — you can log it manually.",
-  "errProjectBlocked": "The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.",
+  "errProjectBlocked": "The key is fine, but Google does not let this project use the API. Verify it or turn on billing in AI Studio, or enable the API in Google Cloud; a new key in the same project does not help.",
   "@errProjectBlocked": {
-    "description": "The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing."
+    "description": "The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, denied it access, or the Gemini API is not enabled for it. Never says the key was rejected: re-copying or replacing it changes nothing."
   },
   "reasonRegionBlocked": "{provider} is not available from this network region",
   "@reasonRegionBlocked": {
@@ -2364,7 +2387,7 @@
       }
     }
   },
-  "autoScanPausedBilling": "Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
+  "autoScanPausedBilling": "Watch Camera Roll is paused: the {provider} account is out of credit or at a spending limit. Photos are kept — once you add credit or raise the limit, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
   "@autoScanPausedBilling": {
     "placeholders": {
       "provider": {
@@ -3145,9 +3168,9 @@
       }
     }
   },
-  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it would count twice.",
+  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it may count twice.",
   "@assistWhyOverlap": {
-    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap)."
+    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap). Only the names are compared (chips and guacamole match the bowl's guacamole), so it says 'may'."
   },
   "assistWhyDeclined": "You turned these numbers down before, so they were not used by themselves.",
   "@assistWhyDeclined": {
@@ -5078,7 +5101,7 @@
   },
   "autoScanWaiting": "Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.",
   "@autoScanWaiting": {
-    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take two of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
+    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
     "placeholders": {
       "reason": {
         "type": "String"

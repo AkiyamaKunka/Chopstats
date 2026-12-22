@@ -190,6 +190,7 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
       useSafeArea: true,
       isScrollControlled: true,
       backgroundColor: groupedBackground(Theme.of(context).colorScheme),
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (ctx) => SafeArea(
         top: false,
         child: SingleChildScrollView(

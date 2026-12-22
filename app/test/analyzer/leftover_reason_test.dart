@@ -9,9 +9,13 @@ import 'dart:typed_data';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart' show leftoverFailureText;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -305,13 +309,33 @@ void main() {
       (AiProvider.openai, '{"choices":[{"message":{"content":null}}]}'),
       (AiProvider.gemini, geminiOk('I see an empty plate.')),
       (AiProvider.gemini, '{"candidates":[{"finishReason":"OTHER"}]}'),
-      (AiProvider.server, '{"ok": true}'),
     ]) {
       final analyzer = await _analyzer(
           provider, MockClient((_) async => http.Response(body, 200)));
       final left = await askLeftover(analyzer, _photo, '{}');
       expect(left.json, isNull, reason: provider.name);
       expect(left.error, isNull, reason: provider.name);
+    }
+  });
+
+  // telegram_bot.py answers a run without a usable estimate with a 503. "Pick
+  // it again later" had the user pay for the same run once more.
+  test("the own server's run without an estimate: sent once, and the line is "
+      "the photo's, as with any other service", () async {
+    var sent = 0;
+    final analyzer = await _analyzer(AiProvider.server, MockClient((_) async {
+      sent++;
+      return _refusal(
+          'the estimation ran but produced no usable result', false);
+    }));
+    final left = await askLeftover(analyzer, _photo, '{}');
+    expect(left.json, isNull);
+    expect(sent, 1);
+    for (final l in <AppLocalizations>[
+      AppLocalizationsEn(),
+      AppLocalizationsZh(),
+    ]) {
+      expect(leftoverFailureText(l, left.error), l.leftoverFailed);
     }
   });
 
