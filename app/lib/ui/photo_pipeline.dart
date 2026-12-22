@@ -123,12 +123,12 @@ class PhotoOutcome {
   /// may not list a shared photo.
   final bool shared;
 
-  /// [shared]'s twin for a photo PICKED in the add flow whose screen was
-  /// closed before the verdict came back (pickedOutcomeToSay): the
-  /// snackbar asks the user to pick it again. After a failure for good it
-  /// does not send the user to Photo Coverage either: the add flow offers
-  /// photos older than the days that page looks back, and Android's system
-  /// picker gives no library photo at all.
+  /// [shared]'s twin for a photo PICKED in the add flow (pickedOutcomeToSay):
+  /// once that screen is closed, the snackbar asks the user to pick it again.
+  /// After a failure for good neither the snackbar nor the screen's dialog
+  /// sends the user to Photo Coverage: the add flow offers photos older than
+  /// the days that page looks back, and Android's system picker gives no
+  /// library photo at all.
   final bool picked;
 
   /// Why the automatic intake skipped or held a photo back without asking
@@ -401,11 +401,11 @@ PhotoOutcome _failedAs(PhotoOutcome o,
         shared: shared,
         picked: picked);
 
-/// What the add flow announces for a photo it handed in itself
-/// ([IntakePhoto.callerAnnounces]) when its screen was closed before the
-/// verdict came back: every kind, since process() said none of them. A
-/// failure, a transient one or one for good, is flagged
-/// [PhotoOutcome.picked].
+/// The verdict [o] as the add flow words it for a photo it handed in itself
+/// ([IntakePhoto.callerAnnounces]): in its dialog, or on the snackbar when
+/// its screen was closed before the verdict came back. Every kind, since
+/// process() said none of them. A failure, a transient one or one for good,
+/// is flagged [PhotoOutcome.picked].
 PhotoOutcome pickedOutcomeToSay(PhotoOutcome o) =>
     o.kind == PhotoOutcomeKind.failed ? _failedAs(o, picked: true) : o;
 

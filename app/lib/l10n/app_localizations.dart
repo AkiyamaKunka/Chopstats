@@ -6189,13 +6189,13 @@ abstract class AppLocalizations {
   /// **'Chopstats stops sending photos, meal text and restaurant lookups to {provider}. Restaurant lookups turn off, and pending lookups are cancelled. Meals already logged stay on this phone. Chopstats asks again before it sends anything to {provider}.'**
   String aiStopSharingBodyWithLookupsPlay(String provider);
 
-  /// Google Play build: errServerFailedFinal without Settings › Photo Coverage, which the Play version does not have. A photo picked or shared again is analyzed again.
+  /// errServerFailedFinal without Settings › Photo Coverage, for a photo that page may not list: every photo in the Google Play build, which has no such page; in the other build a shared photo, or one picked in Log. A photo picked or shared again is analyzed again.
   ///
   /// In en, this message translates to:
   /// **'Your server could not analyze this photo: {reason}. To try again, log the photo again from \"Log\" or share it once more.'**
   String errServerFailedFinalPlay(String reason);
 
-  /// Google Play build: errServerRejected without Settings › Photo Coverage, which the Play version does not have.
+  /// errServerRejected without Settings › Photo Coverage, for the same photos as errServerFailedFinalPlay.
   ///
   /// In en, this message translates to:
   /// **'Your server rejected this request ({code}). Update the app and the server to matching versions, then log the photo again.'**

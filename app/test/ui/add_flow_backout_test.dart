@@ -301,6 +301,34 @@ void main() {
     });
   }
 
+  // As once the screen is closed: Photo Coverage may not go back to the day
+  // of a photo picked here.
+  for (final (error, line) in [
+    (
+      'The server cannot analyze right now: the CLI exited 1.',
+      zh.errServerFailedFinalPlay('the CLI exited 1')
+    ),
+    (
+      'The server rejected this request (bad_model).',
+      zh.errServerRejectedPlay('bad_model')
+    ),
+  ]) {
+    testWidgets('staying on the screen: the dialog does not send the photo to '
+        'Photo Coverage: $error', (tester) async {
+      final h = _Harness(_Case('server', PhotoOutcomeKind.failed,
+          analysis: AnalysisOutcome(error: error, wall: Duration.zero)));
+      await h.open(tester);
+      await h.finish(tester);
+
+      expect(h.outcome!.retryable, isFalse, reason: 'premise: for good');
+      expect(
+          find.descendant(
+              of: find.byType(AlertDialog), matching: find.textContaining(line)),
+          findsOneWidget);
+      expect(find.textContaining(zh.settingsRowCoverage), findsNothing);
+    });
+  }
+
   testWidgets('staying on the screen: a save says nothing on the snackbar',
       (tester) async {
     final h = _Harness(const _Case('saved', PhotoOutcomeKind.saved));

@@ -689,7 +689,9 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     } else if (outcome.kind == PhotoOutcomeKind.saved) {
       body = outcomeSavedLine(l, outcome);
     } else {
-      body = outcomeBody(l, outcome, deliberate: true);
+      // As a photo picked here: the own server's final lines name Photo
+      // Coverage for other photos, and that page may not list this one.
+      body = outcomeBody(l, pickedOutcomeToSay(outcome), deliberate: true);
     }
     // "If this IS food" answers a not-food verdict only. A failed photo
     // had no verdict (no key, network, rate limit…), and an in-flight one

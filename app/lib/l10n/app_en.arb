@@ -4188,7 +4188,7 @@
   },
   "errServerFailedFinalPlay": "Your server could not analyze this photo: {reason}. To try again, log the photo again from \"Log\" or share it once more.",
   "@errServerFailedFinalPlay": {
-    "description": "Google Play build: errServerFailedFinal without Settings › Photo Coverage, which the Play version does not have. A photo picked or shared again is analyzed again.",
+    "description": "errServerFailedFinal without Settings › Photo Coverage, for a photo that page may not list: every photo in the Google Play build, which has no such page; in the other build a shared photo, or one picked in Log. A photo picked or shared again is analyzed again.",
     "placeholders": {
       "reason": {
         "type": "String"
@@ -4197,7 +4197,7 @@
   },
   "errServerRejectedPlay": "Your server rejected this request ({code}). Update the app and the server to matching versions, then log the photo again.",
   "@errServerRejectedPlay": {
-    "description": "Google Play build: errServerRejected without Settings › Photo Coverage, which the Play version does not have.",
+    "description": "errServerRejected without Settings › Photo Coverage, for the same photos as errServerFailedFinalPlay.",
     "placeholders": {
       "code": {
         "type": "String"
