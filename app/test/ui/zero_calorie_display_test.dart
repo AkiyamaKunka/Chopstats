@@ -81,6 +81,58 @@ void main() {
     });
   });
 
+  // A food's calories stand right under the meal's total: on the cards, on
+  // the shared day image and on the result sheet.
+  group('displayItemCalories', () {
+    test('a number reads as the total above it does', () {
+      for (final v in [0, 0.0, 90, 187.5, 66.66666666666667, 1200, -40]) {
+        expect(displayItemCalories(v),
+            displayTotalCalories({'total_calories': v}),
+            reason: '$v');
+      }
+      expect(displayItemCalories(1200), '1,200');
+      expect(displayItemCalories(187.5), '188');
+      expect(displayItemCalories(66.66666666666667), '67');
+    });
+
+    test('nothing to show is "?"; other text is shown as it is stored', () {
+      for (final v in [null, '', false, <dynamic>[], <String, dynamic>{}]) {
+        expect(displayItemCalories(v), '?', reason: '$v');
+      }
+      expect(displayItemCalories('about 200'), 'about 200');
+    });
+
+    test('a number no food can have is 0, as in every sum', () {
+      for (final v in [double.nan, double.infinity, 1e18]) {
+        expect(displayItemCalories(v), '0', reason: '$v');
+      }
+    });
+  });
+
+  testWidgets("a meal card's food line and its total print one number one "
+      'way', (tester) async {
+    await tester.pumpWidget(
+      _zhHost(
+        Scaffold(
+          body: MealCard(
+            meal: _meal({
+              'is_food': true,
+              'meal_description': '烤鸭',
+              'total_calories': 1200.4,
+              'food_items': [
+                {'name': '烤鸭', 'estimated_calories': 1200.4},
+              ],
+            }, corrected: false),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('~1,200 千卡'), findsOneWidget);
+    expect(find.text('• 烤鸭：~1,200 千卡'), findsOneWidget);
+  });
+
   testWidgets('zh day detail: header and the meal row both read ~0 千卡', (
     tester,
   ) async {

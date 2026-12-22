@@ -12,6 +12,11 @@
 // The pin is the query plan of every per-row SELECT on meals, recorded
 // through sqflite's logger: deterministic, unlike a stopwatch on a shared
 // machine.
+//
+// The photo ledger (a row for every photo ever looked at) and the body
+// tables go to the database in batches: each call to it is a round trip to
+// another thread, and two calls for each of their rows took more than half
+// of the time of a restore. They are counted in calls, by the same logger.
 import 'dart:convert';
 import 'dart:io';
 
@@ -56,17 +61,67 @@ String history(int n, {int photoEvery = 0}) {
   });
 }
 
+/// An export of [n] photo ledger rows, [n] weigh-ins and [n] days of
+/// measurements.
+String ledgerAndBody(int n) {
+  String day(int i) => isoDate(DateTime.utc(2020).add(Duration(days: i)));
+  return jsonEncode({
+    'format': kExportFormat,
+    'version': kExportVersion,
+    'exported_at': '2026-12-13T09:00:00',
+    'tables': {
+      'photo_ingestions': [
+        for (var i = 0; i < n; i++)
+          {
+            'chat_id': localChatId,
+            'image_hash': i.toRadixString(16).padLeft(32, '0'),
+            'first_seen_at': '${day(i)}T12:00:00.000',
+            'last_seen_at': '${day(i)}T12:00:05.000',
+            'source': 'app_watch',
+            'status': 'skipped',
+            'meal_id': null,
+          }
+      ],
+      'body_weight': [
+        for (var i = 0; i < n; i++)
+          {
+            'id': i + 1,
+            'chat_id': localChatId,
+            'date': day(i),
+            'weight_kg': 72.4,
+            'source': 'manual',
+            'note': '',
+            'logged_at': '${day(i)}T07:00:00.000',
+          }
+      ],
+      'body_measurements': [
+        for (var i = 0; i < n; i++)
+          {
+            'id': i + 1,
+            'chat_id': localChatId,
+            'date': day(i),
+            'waist_cm': 80.5,
+            'logged_at': '${day(i)}T07:00:00.000',
+          }
+      ],
+    },
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   final statements = <(String, Object?)>[];
+  var calls = 0;
   var recording = false;
   // ignore: experimental_member_use
   databaseFactory = SqfliteDatabaseFactoryLogger(databaseFactoryFfi,
       options: SqfliteLoggerOptions(
           type: SqfliteDatabaseFactoryLoggerType.all,
           log: (event) {
-            if (recording && event is SqfliteLoggerSqlEvent) {
+            if (!recording) return;
+            calls++;
+            if (event is SqfliteLoggerSqlEvent) {
               statements.add((event.sql, event.arguments));
             }
           }));
@@ -136,4 +191,31 @@ void main() {
       expect(count, n, reason: 'the re-import added nothing');
     });
   }
+
+  test('the photo ledger and the body rows go to the database in batches, '
+      'not a row at a time', () async {
+    const n = 600;
+    final db = await openAppDatabase(path: '${tmp.path}/batches.db');
+    addTearDown(db.close);
+    final dao = SqfliteMealsDao(db, clock: () => DateTime(2026, 12, 13, 9));
+    final file = ledgerAndBody(n);
+    // Into an empty phone, then again: every row is new, then every row is
+    // here already.
+    for (final (pass, added) in [('first import', n), ('re-import', 0)]) {
+      calls = 0;
+      recording = true;
+      final summary = await dao.importJson(file);
+      recording = false;
+      for (final table in [
+        'photo_ingestions',
+        'body_weight',
+        'body_measurements',
+      ]) {
+        expect(summary.added[table], added, reason: '$pass: $table');
+        expect(summary.skipped[table], n - added, reason: '$pass: $table');
+      }
+      expect(calls, lessThan(3 * n ~/ 50),
+          reason: '$pass: ${3 * n} rows took $calls calls to the database');
+    }
+  });
 }

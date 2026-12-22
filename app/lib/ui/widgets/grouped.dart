@@ -165,7 +165,8 @@ class GroupedSection extends StatelessWidget {
 
 /// A section's header, as [GroupedSection] and [SliverGroupedSection]
 /// draw it.
-Widget _sectionHeader(BuildContext context, String header) {
+Widget _sectionHeader(BuildContext context, String header,
+    {bool live = false}) {
   final theme = Theme.of(context);
   final colors = AppColors.of(context);
   return Padding(
@@ -176,6 +177,7 @@ Widget _sectionHeader(BuildContext context, String header) {
     child: Semantics(
       header: true,
       container: true,
+      liveRegion: live ? true : null,
       child: Text(
         header,
         style: theme.textTheme.titleSmall
@@ -232,6 +234,7 @@ class SliverGroupedSection extends StatelessWidget {
   const SliverGroupedSection({
     super.key,
     this.header,
+    this.headerIsLive = false,
     this.footer,
     this.separatorInset = AppSpace.separatorInsetBadge,
     required this.itemCount,
@@ -241,6 +244,10 @@ class SliverGroupedSection extends StatelessWidget {
   });
 
   final String? header;
+
+  /// Whether a screen reader says [header] again when it changes: it counts
+  /// rows that change with what is typed elsewhere.
+  final bool headerIsLive;
   final String? footer;
 
   /// As [GroupedSection.separatorInset].
@@ -271,7 +278,8 @@ class SliverGroupedSection extends StatelessWidget {
           kGroupInset, AppSpace.sectionTop, kGroupInset, 0),
       sliver: SliverMainAxisGroup(
         slivers: [
-          if (header != null) atStart(_sectionHeader(context, header!)),
+          if (header != null)
+            atStart(_sectionHeader(context, header!, live: headerIsLive)),
           if (itemCount > 0)
             DecoratedSliver(
               decoration: BoxDecoration(
@@ -800,10 +808,15 @@ class GroupedPage extends StatelessWidget {
 /// plain text, the Headings rotor found no page title until the bar had
 /// collapsed, and TalkBack named a pushed page with nothing (C32). Once
 /// collapsed, the large copy is clipped away and the toolbar's reads.
+///
+/// [collapsedNote] follows the title in the toolbar's copy alone ("Today ·
+/// 2,546 kcal"): a figure the top of the page shows, which has scrolled
+/// away by the time that copy shows.
 Widget appLargeTitleBar(
   BuildContext context, {
   Key? key,
   required String title,
+  String? collapsedNote,
   List<Widget>? actions,
   Widget? leading,
 }) {
@@ -826,8 +839,7 @@ Widget appLargeTitleBar(
         TargetPlatform.iOS || TargetPlatform.macOS => null,
       },
       child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(title, maxLines: 1, softWrap: false)),
+          fit: BoxFit.scaleDown, child: _BarTitle(title, collapsedNote)),
     ),
     leading: leading,
     actions: actions,
@@ -841,6 +853,23 @@ Widget appLargeTitleBar(
     surfaceTintColor: Colors.transparent,
     scrolledUnderElevation: 0,
   );
+}
+
+/// The title of a large-title bar. The bar builds it twice: in its toolbar,
+/// with the [note] after it, and large, without.
+class _BarTitle extends StatelessWidget {
+  const _BarTitle(this.title, this.note);
+
+  final String title;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final inToolbar =
+        context.findAncestorWidgetOfExactType<NavigationToolbar>() != null;
+    return Text(note != null && inToolbar ? '$title · $note' : title,
+        maxLines: 1, softWrap: false);
+  }
 }
 
 /// A modal sheet in the grouped style: the theme's handle and sheet

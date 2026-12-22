@@ -1,7 +1,7 @@
 // OpenAI and xAI Responses-API lookups (design L2) against documented
 // shapes. Neither provider returns page text, so their evidence is the
 // model's own span and can never ground an APPLY.
-import 'package:calorie_tracker/services/assist/clients/citation_check.dart';
+import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_cost.dart';
 import 'package:calorie_tracker/services/assist/clients/responses_lookup_client.dart';
@@ -49,7 +49,7 @@ void main() {
       final o = await client(s).submit(bigMacRequest);
       expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
       expect(o.provider, LookupRecipient.openai);
-      expect(o.result!.matches.single.publishedCalories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
       expect(o.citedUrls, contains(_bigMac));
       expect(o.citedUrls, contains('$_bigMac?utm_source=openai'));
       expect(o.evidence, hasLength(1));
@@ -58,15 +58,13 @@ void main() {
       expect(o.searches, 1);
       expect(o.cost.usd,
           closeTo(0.01 + 8721 * 0.40 / 1e6 + 412 * 1.60 / 1e6, 1e-9));
-      final c = checkSource(
-          sourceUrl: o.result!.sourceUrl,
-          citedUrls: o.citedUrls,
-          evidence: o.evidence,
-          chainDomains: mcdDomains,
-          figures: o.result!.matches.single.allFigures);
-      expect(c.cited, isTrue);
-      expect(c.official, isTrue);
-      expect(c.passes, isFalse, reason: 'no page text → suggestion at most');
+      final d = decide(o);
+      expect(d.source!.cited, isTrue);
+      expect(d.source!.official, isTrue);
+      expect(d.grounded, isFalse);
+      expect(d.outcome, AssistOutcome.suggest,
+          reason: 'no page text → suggestion at most');
+      expect(d.reason, AssistReason.notGrounded);
     });
 
     test('an annotation URL the search never returned is not cited',
@@ -90,15 +88,11 @@ void main() {
         _bigMac,
         'https://www.fastfoodnutrition.org/mcdonalds/big-mac'
       ]);
-      final c = checkSource(
-          sourceUrl: o.result!.sourceUrl,
-          citedUrls: o.citedUrls,
-          evidence: o.evidence,
-          chainDomains: mcdDomains,
-          figures: o.result!.matches.single.allFigures);
-      expect(c.official, isTrue);
-      expect(c.cited, isFalse);
-      expect(c.reason, 'source_not_cited');
+      final d = decide(o);
+      expect(d.source!.official, isTrue);
+      expect(d.source!.cited, isFalse);
+      expect(d.outcome, AssistOutcome.suggest);
+      expect(d.reason, AssistReason.sourceNotCited);
     });
 
     test('a citation link before or after the JSON still parses', () async {
@@ -116,7 +110,8 @@ void main() {
         final o = await client(ScriptedClient([(_) => json200(body)]))
             .submit(bigMacRequest);
         expect(o.kind, LookupOutcomeKind.done, reason: '$label: ${o.failure}');
-        expect(o.result!.matches.single.publishedCalories, 590, reason: label);
+        expect(onlyOption(o.result!)['calories'], 590,
+            reason: label);
       }
     });
 
@@ -136,7 +131,7 @@ void main() {
       final o = await client(ScriptedClient([(_) => json200(body)]))
           .submit(bigMacRequest);
       expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
-      expect(o.result!.matches.single.publishedCalories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
     });
 
     test('no sources in the reply → nothing is cited', () async {
@@ -259,7 +254,7 @@ void main() {
       final o = await client(s).submit(bigMacRequest);
       expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
       expect(o.provider, LookupRecipient.xai);
-      expect(o.result!.matches.single.publishedCalories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
       expect(o.rawText, contains('[[1]]'), reason: 'raw text kept as sent');
       expect(o.citedUrls, [
         _bigMac,
@@ -288,15 +283,11 @@ void main() {
       expect(o.result!.sourceUrl, invented);
       expect(o.citedUrls, isNot(contains(invented)));
       expect(o.evidence.single.url, invented);
-      final c = checkSource(
-          sourceUrl: o.result!.sourceUrl,
-          citedUrls: o.citedUrls,
-          evidence: o.evidence,
-          chainDomains: mcdDomains,
-          figures: o.result!.matches.single.allFigures);
-      expect(c.official, isTrue);
-      expect(c.cited, isFalse, reason: 'never a suggestion\'s source');
-      expect(c.reason, 'source_not_cited');
+      final d = decide(o);
+      expect(d.source!.official, isTrue);
+      expect(d.source!.cited, isFalse);
+      expect(d.outcome, AssistOutcome.suggest);
+      expect(d.reason, AssistReason.sourceNotCited);
     });
 
     test('without the top-level citations list nothing is cited', () async {

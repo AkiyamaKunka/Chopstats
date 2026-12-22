@@ -119,6 +119,35 @@ void main() {
       }
     });
 
+    // Where a point groups thousands, 1.200 is 1,200. Read as 1.2 kcal, it
+    // scales the rest of the meal down to nothing, and Save takes it.
+    test('calories with a point and exactly three digits are no number '
+        'either; grams keep their thousandths', () {
+      FieldParse kcal(String s) => parseNumberField(s,
+          label: 'Calories', max: maxMealCalories, calories: true);
+      for (final s in [
+        '1.200', ' 1.200 ', '12.000', '482.125', '1．200', '١.٢٠٠', '١٫٢٠٠', //
+      ]) {
+        expect(kcal(s).error, 'Calories must be a number.', reason: s);
+      }
+      for (final (s, value) in [
+        ('1200', 1200),
+        ('1.2', 1.2),
+        ('1.20', 1.2),
+        ('1,2', 1.2),
+        ('1.2005', 1.2005),
+        ('0.200', 0.2),
+        ('1200.000', 1200),
+      ]) {
+        expect(kcal(s).value, value, reason: s);
+      }
+      expect(kcal('').ok, isTrue);
+      expect(
+          parseNumberField('1.200', label: 'Protein', max: maxMacroGrams)
+              .value,
+          1.2);
+    });
+
     // Only a comma followed by exactly three digits may be a thousands
     // separator (bug hunt 2026-12-12, mut-8).
     test('a comma followed by four or more digits is a decimal comma', () {
@@ -142,6 +171,47 @@ void main() {
       final a = d.toAnalysis(now: DateTime.utc(2026, 7, 24));
       expect(a['total_protein_g'], 12.5);
       expect(((a['food_items'] as List)[0] as Map)['protein_g'], 2.5);
+    });
+
+    test('Save names calories typed as 1.200, the total and an item\'s', () {
+      final d = MealDraft.fromMeal(mealWith({
+        'meal_description': 'Lunch',
+        'total_calories': 800,
+        'food_items': [
+          {'name': 'Rice', 'estimated_calories': 800},
+        ],
+      }))
+        ..calories = '1.200'
+        ..protein = '1.200';
+      d.items[0]
+        ..calories = '1.200'
+        ..fat = '1.200';
+      expect(d.validate(), [
+        'Calories must be a number.',
+        'Item 1 calories must be a number.',
+      ]);
+      expect(d.itemTotals().calories, 0,
+          reason: 'a text that is no number adds nothing');
+    });
+
+    test('calories stored with three decimals open as a number and are saved '
+        'as they were', () {
+      final d = MealDraft.fromMeal(mealWith({
+        'meal_description': 'Soup',
+        'total_calories': 482.125,
+        'food_items': [
+          {'name': 'Broth', 'estimated_calories': 482.125, 'protein_g': 1.125},
+        ],
+      }));
+      expect(d.validate(), isEmpty);
+      expect(num.parse(d.calories), 482.125);
+      expect(d.items[0].protein, '1.125');
+      final a = d.toAnalysis(now: DateTime.utc(2026, 7, 24));
+      expect(a['total_calories'], 482.125);
+      final item = (a['food_items'] as List)[0] as Map;
+      expect(item['estimated_calories'], 482.125);
+      expect(item['protein_g'], 1.125);
+      expect(item.containsKey('user'), isFalse, reason: 'nothing was typed');
     });
 
     test('rejects NaN/Infinity spellings', () {

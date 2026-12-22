@@ -1,8 +1,9 @@
 /// History: the calories of each day (spec §5.3 — the past 30 days up to
-/// today, days sorted descending, average over days WITH data), and of
-/// tomorrow too when it has meals. A control above them picks 7 days, 30
-/// days (what the app opens on), 90 days or All; what a bar and a row stand
-/// for is core/history_logic.dart's.
+/// today, days sorted descending, average over the days WITH data before
+/// today), and of tomorrow too when it has meals. A control above them
+/// picks 7 days, 30 days (what the app opens on), 90 days or All; what a
+/// bar and a row stand for is core/history_logic.dart's. Its title bar opens
+/// Search (meal_search_page.dart).
 library;
 
 import 'dart:async' show Timer;
@@ -25,6 +26,7 @@ import '../widgets/range_tabs.dart';
 import '../widgets/states.dart';
 import 'day_detail_screen.dart';
 import 'history_period_screen.dart';
+import 'meal_search_page.dart';
 import '../similar_photos.dart' show SimilarPhotos;
 
 class HistoryScreen extends StatefulWidget {
@@ -85,8 +87,8 @@ class HistoryScreenState extends State<HistoryScreen> {
   final ValueNotifier<HistoryRead?> _read = ValueNotifier(null);
   bool _failed = false;
 
-  /// Whether to show the range control: not before the first read, nor over
-  /// a log without a single meal.
+  /// Whether to show the range control and the way to Search: not before the
+  /// first read, nor over a log without a single meal.
   bool _hasLog = false;
 
   /// The week or month whose page is open.
@@ -227,6 +229,11 @@ class HistoryScreenState extends State<HistoryScreen> {
     _period = null;
   }
 
+  Future<void> _openSearch() => Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => MealSearchPage(
+            mealNames: widget.dao.mealNames, openDay: openDay, now: _now),
+      ));
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -241,7 +248,19 @@ class HistoryScreenState extends State<HistoryScreen> {
             ? const NeverScrollableScrollPhysics()
             : const AlwaysScrollableScrollPhysics(),
         slivers: [
-          appLargeTitleBar(context, title: l.tabHistory),
+          appLargeTitleBar(
+            context,
+            title: l.tabHistory,
+            actions: [
+              if (_hasLog)
+                IconButton(
+                  key: const Key('historySearchButton'),
+                  icon: const Icon(Icons.search),
+                  tooltip: l.historySearch,
+                  onPressed: _openSearch,
+                ),
+            ],
+          ),
           if (_hasLog)
             SliverToBoxAdapter(
               child: Padding(

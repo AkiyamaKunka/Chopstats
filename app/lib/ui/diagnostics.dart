@@ -28,6 +28,7 @@ import '../l10n/app_localizations.dart';
 import '../services/analyzer/api_key_chars.dart'
     show apiKeySendable, apiKeySites;
 import '../services/assist/assist_local_state.dart' show AssistDecisionEntry;
+import '../services/http_reply.dart';
 import '../services/photo/glasses_check.dart';
 import '../services/server_http_client.dart'
     show
@@ -36,7 +37,7 @@ import '../services/server_http_client.dart'
         ServerNotHttpsException;
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
-import 'outcome_text.dart' show isBadServerAddress;
+import 'outcome_text.dart' show accountBlockedText, isBadServerAddress;
 import 'provider_names.dart';
 import 'services.dart';
 
@@ -189,7 +190,8 @@ class ProviderDiagnostics {
         // (Android review 2026-11-19).
         await HttpsOnlyServerClient.wrap(client,
                 keyFor: settings.serverKeyFor)
-            .get(Uri.parse(probeUrl))
+            .send(http.Request('GET', Uri.parse(probeUrl)))
+            .then(readReply)
             .timeout(const Duration(seconds: 10));
         yield DiagResult(
             l.diagStageEndpoint,
@@ -289,6 +291,18 @@ class ProviderDiagnostics {
             detail: probe.message,
             fix: joinCjkSpaces(l.diagFixVpnRegion(providerLabel(provider))));
         return;
+      case KeyProbeResult.accountBlocked:
+        // Nor would a new key help here: the line itself says what to do in
+        // the provider's console, and the later stages are refused as well.
+        yield DiagResult(l.diagStageAuth, DiagStatus.fail,
+            accountBlockedText(l, probe.message));
+        return;
+      case KeyProbeResult.unclear:
+        // The key was not judged, so the page goes on: the text and photo
+        // checks show whether it works.
+        yield DiagResult(
+            l.diagStageAuth, DiagStatus.warn, l.diagKeyCheckUnclear,
+            detail: probe.message);
       case KeyProbeResult.rejected:
         // The own server's address, not the key: a 404 (no auth_check
         // there: '…/api' saved by an older app, or another web server),

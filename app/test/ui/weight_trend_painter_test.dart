@@ -1,9 +1,11 @@
 // WeightTrendPainter (run 7). B11: shouldRepaint compared only the count
 // and the LAST point, so editing an older weigh-in left the old line on
 // screen. It now compares every (date, kg) pair and everything it paints
-// with. Also the label bands and the first/last date ticks (U18).
+// with. Also the label bands and the first/last date ticks (U18), which
+// weigh-ins get a dot, and which a number.
 import 'dart:ui' as ui;
 
+import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/widgets/weight_trend_painter.dart';
 import 'package:flutter/material.dart';
@@ -14,7 +16,14 @@ import 'package:flutter_test/flutter_test.dart';
 class _Recorder implements Canvas {
   final labels = <Rect>[];
   final lines = <(Offset, Offset)>[];
-  final circles = <Offset>[];
+
+  /// The weight line.
+  final paths = <Path>[];
+
+  /// The centres of the dots, and of those that a ring drawn later covers,
+  /// if only in part.
+  final dots = <Offset>[];
+  final covered = <Offset>[];
 
   @override
   void drawParagraph(ui.Paragraph paragraph, Offset offset) =>
@@ -24,7 +33,17 @@ class _Recorder implements Canvas {
   void drawLine(Offset p1, Offset p2, Paint paint) => lines.add((p1, p2));
 
   @override
-  void drawCircle(Offset c, double radius, Paint paint) => circles.add(c);
+  void drawPath(Path path, Paint paint) => paths.add(path);
+
+  @override
+  void drawCircle(Offset c, double radius, Paint paint) {
+    const dot = 3.0;
+    if (radius == dot) {
+      dots.add(c);
+    } else {
+      covered.addAll(dots.where((d) => (d - c).distance < radius + dot));
+    }
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -67,6 +86,75 @@ void main() {
       );
 
   List<WeightEntry> withSecond(WeightEntry e) => [four[0], e, four[2], four[3]];
+
+  /// Weigh-ins [backs] days before 21 December 2026, the oldest first: a
+  /// slow fall with a few hundred grams up or down each day. Today's is
+  /// 100.2 kg; the lowest, 99.8 kg, is four days before it.
+  List<WeightEntry> log(Iterable<int> backs) => [
+        for (final back in backs)
+          WeightEntry(
+              isoDate(DateTime.utc(2026, 12, 21 - back)),
+              100.2 +
+                  back * 0.03 +
+                  const [0.0, 0.4, -0.3, 0.2, -0.5][back % 5],
+              source: 'manual'),
+      ];
+
+  List<WeightEntry> daily(int days) =>
+      log([for (var back = days - 1; back >= 0; back--) back]);
+
+  const labelStyle = TextStyle(fontSize: 11);
+
+  /// [entries] as drawn in the card of a phone 393 pt wide, or [width].
+  _Recorder draw(List<WeightEntry> entries,
+      {double width = 329, TextScaler scaler = TextScaler.noScaling}) {
+    final canvas = _Recorder();
+    painter(entries: entries, textScaler: scaler).paint(canvas,
+        Size(width, WeightTrendPainter.preferredHeight(labelStyle, scaler)));
+    return canvas;
+  }
+
+  // Each ring wiped the line and the dots before it once the weigh-ins stood
+  // closer than a ring is wide: past a month and a half of daily weigh-ins
+  // the chart rubbed itself out, and after a year only scallops were left.
+  group('dots', () {
+    test('30 daily weigh-ins have one each', () {
+      final chart = draw(daily(30));
+      expect(chart.dots, hasLength(30));
+      expect(chart.covered, isEmpty);
+    });
+
+    for (final days in const [60, 90, 365, 730]) {
+      test('$days daily weigh-ins: only the highest, the lowest and the '
+          'latest, and none under a ring', () {
+        final chart = draw(daily(days));
+        expect(chart.dots, hasLength(3));
+        expect(chart.covered, isEmpty);
+        final line = chart.paths.single.getBounds();
+        expect(chart.dots.map((d) => d.dx), contains(closeTo(329 - 4.5, 0.01)),
+            reason: 'the latest');
+        expect(chart.dots.map((d) => d.dy),
+            containsAll([closeTo(line.top, 0.01), closeTo(line.bottom, 0.01)]),
+            reason: 'the highest and the lowest');
+      });
+    }
+
+    test('weekly weigh-ins before a week of daily ones keep theirs', () {
+      // 11 weekly ones, 27 pt apart, then 7 daily ones 4 pt apart.
+      final chart = draw(log([
+        for (var week = 12; week >= 2; week--) week * 7,
+        for (var back = 6; back >= 0; back--) back,
+      ]));
+      final weekly = [
+        for (var week = 0; week < 11; week++) 4.5 + week * 7 / 84 * 320,
+      ];
+      expect(chart.dots.map((d) => d.dx),
+          containsAll([for (final x in weekly) closeTo(x, 0.01)]));
+      expect(chart.dots, hasLength(11 + 2),
+          reason: 'of the daily ones the lowest and the latest');
+      expect(chart.covered, isEmpty);
+    });
+  });
 
   group('shouldRepaint', () {
     test('false for an equal copy (a reload with the same data)', () {
@@ -209,24 +297,69 @@ void main() {
         });
       }
 
-      test('labels never overlap; the latest wins', () {
-        // The min (71.0) right before the latest (71.1): their labels
-        // meet in the band under the baseline on a narrow chart.
-        final close = [
-          const WeightEntry('2026-10-24', 72.0, source: 'manual'),
-          const WeightEntry('2026-10-29', 71.0, source: 'manual'),
-          const WeightEntry('2026-10-30', 71.1, source: 'manual'),
-        ];
-        final r = record(close, scaler: const TextScaler.linear(2), width: 160);
-        for (var i = 0; i < r.values.length; i++) {
-          for (var j = i + 1; j < r.values.length; j++) {
-            expect(r.values[i].overlaps(r.values[j]), isFalse,
-                reason: '${r.values[i]} vs ${r.values[j]}');
+      /// The numbers [chart] draws, the top one first.
+      List<Rect> numbers(_Recorder chart,
+              [TextScaler scaler = TextScaler.noScaling]) =>
+          chart.labels
+              .where((l) =>
+                  l.top <
+                  WeightTrendPainter.preferredHeight(style, scaler) -
+                      WeightTrendPainter.labelBand(style, scaler))
+              .toList()
+            ..sort((a, b) => a.top.compareTo(b.top));
+
+      // Today's number was always drawn, under its dot: across the line, or
+      // below the baseline right under the lowest dot, whose own number then
+      // had no room.
+      for (final (days, width, scale) in const [
+        (30, 329.0, 1.0),
+        (30, 329.0, 2.0),
+        (30, 256.0, 1.0),
+        (90, 329.0, 1.0),
+        (90, 256.0, 2.0),
+        (365, 329.0, 1.0),
+      ]) {
+        test('$days days, $width pt wide, ${scale}x text: the highest has its '
+            'number above it, the lowest its own under it, and none stands on '
+            'the line', () {
+          final scaler = TextScaler.linear(scale);
+          final chart = draw(daily(days), width: width, scaler: scaler);
+          final values = numbers(chart, scaler);
+          final byHeight = [...chart.dots]
+            ..sort((a, b) => a.dy.compareTo(b.dy));
+          expect(values, hasLength(2),
+              reason: "the latest is the card's big number");
+
+          // The test font draws every glyph one em wide: '99.8', the
+          // lowest, is four, today's '100.2' five.
+          double widthOf(String text) => text.length * 11 * scale;
+          Matcher at(double x, String text) => closeTo(
+              (x - widthOf(text) / 2).clamp(0.0, width - widthOf(text)), 0.01);
+          final [highest, lowest] = values;
+          expect(highest.width, closeTo(widthOf('100.0'), 0.01));
+          expect(highest.left, at(byHeight.first.dx, '100.0'));
+          expect(highest.bottom, lessThan(byHeight.first.dy));
+          expect(lowest.width, closeTo(widthOf('99.8'), 0.01));
+          expect(lowest.left, at(byHeight.last.dx, '99.8'));
+          expect(lowest.top, greaterThan(byHeight.last.dy));
+
+          final line = chart.paths.single.computeMetrics().first;
+          for (var along = 0.0; along < line.length; along += 0.5) {
+            final point = line.getTangentForOffset(along)!.position;
+            expect(values.any((l) => l.contains(point)), isFalse,
+                reason: 'the line at $point');
           }
-        }
-        expect(r.values.map((l) => l.right).reduce((a, b) => a > b ? a : b),
-            closeTo(160, 0.01),
-            reason: 'the latest, at the right edge, is the one kept');
+        });
+      }
+
+      test('of two equal lows the later one has the number', () {
+        final chart = draw(const [
+          WeightEntry('2026-12-15', 99.8, source: 'manual'),
+          WeightEntry('2026-12-18', 101, source: 'manual'),
+          WeightEntry('2026-12-21', 99.8, source: 'manual'),
+        ]);
+        expect(numbers(chart).last.right, closeTo(329, 0.01),
+            reason: "today's, at the right edge");
       });
     });
 
@@ -251,11 +384,11 @@ void main() {
     const left = 4.5;
     final right = size.width - 4.5;
 
-    /// The dots' centres, once each (the ring and the dot share one).
+    /// The dots' centres, left to right.
     List<Offset> dots(List<WeightEntry> entries) {
       final canvas = _Recorder();
       painter(entries: entries).paint(canvas, size);
-      return canvas.circles.toSet().toList()
+      return canvas.dots
         ..sort((a, b) => a.dx.compareTo(b.dx));
     }
 
@@ -294,7 +427,7 @@ void main() {
         WeightEntry('2026-11-1', 72.0, source: 'manual'),
         WeightEntry('2026-11-05', 71.0, source: 'manual'),
       ]).paint(canvas, size);
-      expect(canvas.circles, isEmpty);
+      expect(canvas.dots, isEmpty);
       expect(canvas.lines, isEmpty);
     });
   });

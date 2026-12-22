@@ -234,6 +234,16 @@ void main() {
       }
     }
 
+    testWidgets('with insets at the sides (a camera cutout, a bar) Save '
+        'stands between them', (tester) async {
+      await _open(tester,
+          size: const Size(844, 390),
+          padding: const EdgeInsets.only(left: 47, right: 59, bottom: 21));
+      final save = _rect(tester, 'saveMealButton');
+      expect(save.left, closeTo(47 + 16, 0.01));
+      expect(save.right, closeTo(844 - 59 - 16, 0.01));
+    });
+
     testWidgets('Save is pressed at either end', (tester) async {
       for (final atStart in [true, false]) {
         final dao = await _open(tester);
@@ -300,6 +310,11 @@ void main() {
       expect(save.right, closeTo(_phone.width - 16, 0.01));
       expect(save.bottom, closeTo(_phone.height - _keyboard - 16, 0.01));
       expect(_list(tester).bottom, closeTo(_phone.height - _keyboard, 0.01));
+      // The form's end still scrolls clear of it.
+      await _toEnd(tester);
+      final end = _rect(tester, 'mealNoteSaved1').bottom;
+      expect(end, lessThanOrEqualTo(save.top));
+      expect(save.top - end, lessThan(40));
     });
 
     testWidgets('coming up, it covers the room under the form before it '

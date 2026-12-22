@@ -23,9 +23,20 @@ enum AnalysisErrorKind {
   unsendableKey,
   regionBlocked,
   contentBlocked,
+
+  /// The AI's answer reached the token cap before it was whole. The
+  /// request was billed, so nothing sends it again by itself.
+  answerCutOff,
   rateLimited,
   quotaPaused,
   billing,
+
+  /// The key works, but the provider does not let its account or project use
+  /// the API or the model: Google for a project it wants verified or billed,
+  /// Volcengine for a model that is not activated. Every photo is refused the
+  /// same way until that is done in the provider's console, and another key
+  /// changes nothing.
+  accountBlocked,
   network,
   badModel,
   badResponse,
@@ -80,12 +91,16 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
     return AnalysisErrorKind.unsendableKey;
   }
   if (e.contains('rejected the api key')) return AnalysisErrorKind.rejectedKey;
+  if (e.contains('does not let this')) return AnalysisErrorKind.accountBlocked;
   // Gemini's region refusal (a Hong Kong VPN exit) and its withheld answer
   // (finishReason SAFETY …): neither is the key, nor worth "请重试" (2026-10-12).
   if (e.contains('not available from your current network region')) {
     return AnalysisErrorKind.regionBlocked;
   }
   if (e.contains('declined to analyze')) return AnalysisErrorKind.contentBlocked;
+  if (e.contains('answer was too long and was cut off')) {
+    return AnalysisErrorKind.answerCutOff;
+  }
   // The provider's out-of-money line (402 / insufficient_quota / Arrearage
   // …): a retry cannot refill a balance, so it gets its own words rather
   // than the raw English line or the chat's "请重试" (2026-10-12).
@@ -125,3 +140,12 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
   if (e.contains('cannot analyze right now')) return AnalysisErrorKind.serverError;
   return AnalysisErrorKind.unknown;
 }
+
+/// Whether [error] says that the provider does not have the chosen model (a
+/// wrong name, or one it switched off), which it says of every photo. Not
+/// every [AnalysisErrorKind.badModel] line does: Gemini's "model error" is
+/// each request Google calls invalid, one about a single photo among them.
+bool isModelMissing(String? error) =>
+    classifyAnalysisError(error) == AnalysisErrorKind.badModel &&
+    // OpenAI's and Anthropic's lines quote the model's name in between.
+    RegExp(r'model (".*" )?not found').hasMatch(error!);

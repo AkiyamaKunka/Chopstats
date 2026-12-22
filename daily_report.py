@@ -40,6 +40,7 @@ from utils import (
     safe_food_items,
     safe_number,
     telegram_message_chunks as _telegram_chunks,
+    telegram_polling_enabled,
 )
 
 # ─── Config ────────────────────────────────────────────────────────
@@ -169,6 +170,39 @@ def _weekly_weight_slope(weights):
     if denominator == 0:
         return None
     return round((numerator / denominator) * 7, 2)
+
+
+def prior_day_totals(meals) -> dict:
+    """Food-meal calories per day, for the 7-day average. A meal whose total
+    is no number, zero, negative or absurd is left out, and a day with only
+    such meals does not count."""
+    totals = {}
+    for m in meals:
+        analysis = m.get("analysis", {})
+        if not analysis.get("is_food"):
+            continue
+        # Bounds-check before accumulating: hallucinated totals like a
+        # 400-digit int or 1e400 (json.loads -> inf) would blow up the
+        # average arithmetic (OverflowError) or poison it. Note: not
+        # math.isfinite — that itself raises OverflowError on huge ints.
+        cal = analysis.get("total_calories") or 0
+        if not (
+            isinstance(cal, (int, float))
+            and not isinstance(cal, bool)
+            and 0 < cal < 1e9
+        ):
+            continue
+        day = m.get("date")
+        totals[day] = totals.get(day, 0) + cal
+    return totals
+
+
+def seven_day_average(day_totals: dict) -> Optional[int]:
+    """The mean of the day totals, rounded (a half goes to the even number),
+    or None under two logged days."""
+    if len(day_totals) < 2:
+        return None
+    return round(sum(day_totals.values()) / len(day_totals))
 
 
 def _section_diet_targets(lines, chat_id, target_date, profile, anchor_weight):
@@ -344,6 +378,12 @@ def _fitness_sections(chat_id, target_date, grand_cal):
     return lines
 
 
+def _food_meals(chat_id: int, target_date: str) -> list:
+    """The day's meals, without a photo that held no food."""
+    return [m for m in database.get_meals(chat_id, target_date, target_date)
+            if m.get("analysis", {}).get("is_food")]
+
+
 def generate_report(target_date: str) -> str:
     """Generate a detailed daily report."""
     if not CHAT_ID:
@@ -356,8 +396,7 @@ def generate_report(target_date: str) -> str:
         print(f"[ERROR] TELEGRAM_CHAT_ID is not a valid integer: {CHAT_ID!r}")
         return ""
 
-    meals = database.get_meals(chat_id, target_date, target_date)
-    food_meals = [m for m in meals if m.get("analysis", {}).get("is_food")]
+    food_meals = _food_meals(chat_id, target_date)
 
     # Header
     dt = datetime.strptime(target_date, "%Y-%m-%d")
@@ -371,7 +410,7 @@ def generate_report(target_date: str) -> str:
     if not food_meals:
         lines.append("No meals logged today. 🍽️")
         lines.append("")
-        lines.append("<i>Send food photos to @junjia_calorie_bot to start tracking!</i>")
+        lines.append("<i>Send a food photo to your own Telegram bot to start tracking.</i>")
         lines.extend(_fitness_sections(chat_id, target_date, 0))
         return "\n".join(lines)
 
@@ -455,26 +494,9 @@ def generate_report(target_date: str) -> str:
     # ─── 7-day average comparison ──────────────────────────────
     prior_start = (dt - timedelta(days=7)).date().isoformat()
     prior_end = (dt - timedelta(days=1)).date().isoformat()
-    prior_day_totals = {}
-    for m in database.get_meals(chat_id, prior_start, prior_end):
-        prior_analysis = m.get("analysis", {})
-        if not prior_analysis.get("is_food"):
-            continue
-        # Bounds-check before accumulating: hallucinated totals like a
-        # 400-digit int or 1e400 (json.loads -> inf) would blow up the
-        # average arithmetic (OverflowError) or poison it. Note: not
-        # math.isfinite — that itself raises OverflowError on huge ints.
-        cal = prior_analysis.get("total_calories") or 0
-        if not (
-            isinstance(cal, (int, float))
-            and not isinstance(cal, bool)
-            and 0 < cal < 1e9
-        ):
-            continue
-        day = m.get("date")
-        prior_day_totals[day] = prior_day_totals.get(day, 0) + cal
-    if len(prior_day_totals) >= 2:
-        avg = round(sum(prior_day_totals.values()) / len(prior_day_totals))
+    avg = seven_day_average(
+        prior_day_totals(database.get_meals(chat_id, prior_start, prior_end)))
+    if avg is not None:
         lines.append(f"📈 <b>7-day avg:</b> ~{avg:,} kcal")
         delta = grand_cal - avg
         delta_line = f"    Today vs avg: {report_number(delta):+,} kcal"
@@ -657,6 +679,22 @@ def _sync_garmin_activity(target_date: str):
         pass
 
 
+def _nothing_to_report(target_date: str) -> bool:
+    """Whether the server serves the app only (TELEGRAM_POLLING=0) and has
+    no meal and no activity of the day. The app keeps its meals on the
+    phone, so "No meals logged today" would come every night, whatever was
+    eaten."""
+    if telegram_polling_enabled():
+        return False
+    try:
+        chat_id = int(CHAT_ID)
+    except ValueError:
+        return False  # generate_report says what is wrong
+    return not (_food_meals(chat_id, target_date)
+                or database.get_activities(chat_id, target_date, target_date)
+                or database.get_workouts(chat_id, target_date, target_date))
+
+
 def main():
     is_auto = len(sys.argv) == 1
     source = "cron" if is_auto else "manual"
@@ -678,6 +716,11 @@ def main():
     _sync_garmin_activity(target_date)
 
     try:
+        if is_auto and _nothing_to_report(target_date):
+            print(f"[SKIP] nothing to report for {target_date}, and the chat bot is off")
+            _record_daily_report_health(True, target_date, source=source)
+            return 0
+
         # Generate report
         report = generate_report(target_date)
         if not report:

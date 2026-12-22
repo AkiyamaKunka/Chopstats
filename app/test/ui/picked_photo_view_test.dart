@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
 import '../support/app_theme_harness.dart';
+import '../support/drawn_picture.dart';
 import '../support/spoken_order.dart';
 
 /// A photo library that answers with [copy], and notes what it was asked.
@@ -56,27 +57,8 @@ Future<void> _show(WidgetTester tester, Widget view) => pumpApp(
 
 /// Whether [picture] hides everything under it, the camera tile too.
 bool _covers(WidgetTester tester, Finder picture) =>
-    _decoded(tester, picture) != null &&
+    drawnPixels(tester, picture) != null &&
     tester.getRect(picture) == tester.getRect(find.byType(PickedPhotoView));
-
-/// Lets the engine decode, then draws.
-Future<void> _decode(WidgetTester tester) async {
-  for (var i = 0; i < 5; i++) {
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)));
-    await tester.pump();
-  }
-}
-
-/// The pixels [picture] was decoded to; null when it drew nothing.
-Size? _decoded(WidgetTester tester, Finder picture) {
-  final raw = find.descendant(of: picture, matching: find.byType(RawImage));
-  if (raw.evaluate().isEmpty) return null;
-  final image = tester.widget<RawImage>(raw).image;
-  return image == null
-      ? null
-      : Size(image.width.toDouble(), image.height.toDouble());
-}
 
 void main() {
   final small = _jpeg(160, 120);
@@ -93,14 +75,13 @@ void main() {
             small: Future.value(small),
             height: 200));
     final under = tester.getTopLeft(find.text('under it'));
-    await _decode(tester);
-    expect(_decoded(tester, _small), const Size(160, 120));
+    expect(await waitForPicture(tester, _small), const Size(160, 120));
     expect(_large, findsNothing);
     expect(library.asked, [('a0', kPickedPhotoPx)]);
 
     answer.complete(_jpeg(1200, 900));
-    await _decode(tester);
-    expect(_decoded(tester, _large), const Size(1200, 900));
+    await tester.pump();
+    expect(await waitForPicture(tester, _large), const Size(1200, 900));
     expect(_covers(tester, _large), isTrue);
     expect(tester.getTopLeft(find.text('under it')), under);
     expect(tester.getSize(find.byType(PickedPhotoView)).height, 200);
@@ -117,8 +98,8 @@ void main() {
           tester,
           PickedPhotoView(
               key: UniqueKey(), bytes: _jpeg(width, height), height: 200));
-      await _decode(tester);
-      expect(_decoded(tester, _large), expected, reason: '$width x $height');
+      expect(await waitForPicture(tester, _large), expected,
+          reason: '$width x $height');
     }
   });
 
@@ -130,8 +111,7 @@ void main() {
             assetId: '42',
             library: _Library(() => _jpeg(2016, 1512)),
             height: 200));
-    await _decode(tester);
-    expect(_decoded(tester, _large), const Size(1200, 900));
+    expect(await waitForPicture(tester, _large), const Size(1200, 900));
   });
 
   testWidgets('no other format is decoded here (the engine would decode it '
@@ -146,9 +126,8 @@ void main() {
               bytes: original,
               small: Future.value(small),
               height: 200));
-      await _decode(tester);
+      expect(await waitForPicture(tester, _small), const Size(160, 120));
       expect(_large, findsNothing);
-      expect(_decoded(tester, _small), const Size(160, 120));
       expect(_covers(tester, _small), isTrue);
     }
   });
@@ -165,8 +144,7 @@ void main() {
               library: library,
               small: Future.value(small),
               height: 200));
-      await _decode(tester);
-      expect(_decoded(tester, _large), const Size(1200, 900));
+      expect(await waitForPicture(tester, _large), const Size(1200, 900));
 
       await _show(
           tester,
@@ -176,9 +154,8 @@ void main() {
               library: library,
               small: Future.value(small),
               height: 200));
-      await _decode(tester);
+      expect(await waitForPicture(tester, _small), const Size(160, 120));
       expect(_large, findsNothing);
-      expect(_decoded(tester, _small), const Size(160, 120));
       expect(tester.takeException(), isNull);
     }
   });
@@ -203,10 +180,12 @@ void main() {
             small: Future.delayed(
                 Duration.zero, () => throw StateError('gone')),
             height: 200));
-    await _decode(tester);
+    for (var turn = 0; turn < 10; turn++) {
+      await letEngineWork(tester);
+    }
     expect(_tile, findsOneWidget);
     expect(_small, findsNothing);
-    expect(_decoded(tester, _large), isNull);
+    expect(drawnPixels(tester, _large), isNull);
     expect(tester.takeException(), isNull);
   });
 
@@ -226,7 +205,7 @@ void main() {
     final handle = tester.ensureSemantics();
     await _show(tester,
         PickedPhotoView(bytes: _jpeg(800, 600), height: 200));
-    await _decode(tester);
+    expect(await waitForPicture(tester, _large), const Size(800, 600));
     expect(spokenLabels(tester), ['under it']);
     handle.dispose();
   });

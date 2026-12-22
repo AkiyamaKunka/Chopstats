@@ -71,6 +71,7 @@ void main() {
       final calls = <String, Future<Object?> Function()>{
         'photo': () => analyzer.analyzePhoto(_jpeg()),
         'leftover': () => analyzer.leftoverIntent(_jpeg(), '{}'),
+        'leftover with reason': () => analyzer.leftoverOutcome(_jpeg(), '{}'),
         'text': () => analyzer.textIntent('what did I eat'),
         'text with reason': () => analyzer.textIntentOutcome('what did I eat'),
       };
@@ -112,6 +113,8 @@ void main() {
       await expectLater(analyzer.textIntentOutcome('x'), throwsStateError);
       await expectLater(
           analyzer.leftoverIntent(_jpeg(), '{}'), throwsStateError);
+      await expectLater(
+          analyzer.leftoverOutcome(_jpeg(), '{}'), throwsStateError);
       expect(analyzer.analyzerBusy.value, 0);
     });
 

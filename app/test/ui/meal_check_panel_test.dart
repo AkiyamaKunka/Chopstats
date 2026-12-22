@@ -207,11 +207,14 @@ void main() {
     EdgeInsets margin = EdgeInsets.zero,
     TargetPlatform platform = TargetPlatform.android,
     bool inList = false,
+    bool bold = false,
+    GlobalKey<_OwnerState>? sameCard,
   }) async {
     tester.view.physicalSize = Size(width, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final key = GlobalKey<_OwnerState>();
+    // A new card, unless it is one that is on screen already.
+    final key = sameCard ?? GlobalKey<_OwnerState>();
     final card = Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.gutter),
       child: _Owner(
@@ -229,7 +232,7 @@ void main() {
       supportedLocales: AppLocalizations.supportedLocales,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context)
-            .copyWith(textScaler: TextScaler.linear(scale)),
+            .copyWith(textScaler: TextScaler.linear(scale), boldText: bold),
         child: child!,
       ),
       home: Scaffold(
@@ -408,6 +411,33 @@ void main() {
       }
       expect(tester.widget<Text>(find.byKey(_line)).data,
           _en.mealNoteTotalChange('844', '732'));
+    });
+
+    for (final l in [_en, _zh]) {
+      testWidgets('says the old total also where it is stored as text '
+          '(${l.localeName})', (tester) async {
+        await pump(tester, _dinner()..['total_calories'] = '700',
+            lang: l.localeName);
+        await tester.tap(answer(MealCheckRow.oil, l.mealCheckOilLight));
+        await tester.pumpAndSettle();
+        final line = tester.widget<Text>(find.byKey(_line));
+        // In Chinese a span, which reads as the plain sentence.
+        expect(line.data ?? line.textSpan!.toPlainText(),
+            l.mealNoteTotalChange('700', '592'));
+        // How much was eaten is asked where the app reads a total.
+        expect(row(MealCheckRow.share), findsNothing);
+      });
+    }
+
+    testWidgets('says no old total where there was none', (tester) async {
+      for (final none in [null, 'many']) {
+        final owner =
+            await pump(tester, _dinner()..['total_calories'] = none);
+        await tester.tap(answer(MealCheckRow.oil, _en.mealCheckOilLight));
+        await tester.pumpAndSettle();
+        expect(owner.analysis['total_calories'], 592, reason: '$none');
+        expect(find.byKey(_line), findsNothing, reason: '$none');
+      }
     });
 
     testWidgets('on the answer in use writes nothing', (tester) async {
@@ -913,6 +943,134 @@ void main() {
           }
         });
       }
+    }
+
+    /// Where each control stands in its card.
+    Map<String, Rect> controls(WidgetTester tester) {
+      final card = tester.getTopLeft(find.byKey(_card));
+      return {
+        for (final r in MealCheckRow.values)
+          if (row(r).evaluate().isNotEmpty)
+            r.name: tester.getRect(row(r)).shift(-card),
+      };
+    }
+
+    void expectSamePlaces(
+        Map<String, Rect> now, Map<String, Rect> before, String at) {
+      expect(now.keys, before.keys, reason: at);
+      for (final MapEntry(key: name, value: r) in now.entries) {
+        final was = before[name]!;
+        expect(
+            [r.left, r.top, r.width, r.height],
+            [
+              for (final v in [was.left, was.top, was.width, was.height])
+                closeTo(v, 0.01)
+            ],
+            reason: '$name, $at');
+      }
+    }
+
+    for (final lang in ['en', 'zh']) {
+      testWidgets('the text size changes while the card is on screen: it is '
+          'laid out as one opened at that size ($lang)', (tester) async {
+        const sizes = [0.82, 1.0, 1.24, 1.35, 1.64, 1.94, 2.35, 2.76, largest];
+        final turned = <Axis>{};
+        for (final width in [320.0, 360.0, 390.0, 440.0]) {
+          final opened = <double, Map<String, Rect>>{};
+          for (final scale in sizes) {
+            await pump(tester, _dinnerWithTea(),
+                lang: lang, width: width, scale: scale);
+            opened[scale] = controls(tester);
+          }
+          final card = GlobalKey<_OwnerState>();
+          for (final scale in [...sizes, ...sizes.reversed]) {
+            final at = '$width pt, now ${scale}x';
+            await pump(tester, _dinnerWithTea(),
+                lang: lang, width: width, scale: scale, sameCard: card);
+            expect(tester.takeException(), isNull, reason: at);
+            expectSamePlaces(controls(tester), opened[scale]!, at);
+            for (final r in MealCheckRow.values) {
+              expectWhole(tester, r, at);
+              turned.add(tester
+                  .widget<SegmentedButton<double>>(row(r))
+                  .direction);
+            }
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+        expect(turned, Axis.values.toSet(),
+            reason: 'the answers went under each other, and back');
+      });
+
+      testWidgets('no answer moves another: every control stays where it is, '
+          'whatever is tapped ($lang)', (tester) async {
+        for (final (width, scale, bold) in [
+          for (final width in [
+            320.0, 340.0, 360.0, 375.0, 384.0, 390.0, 393.0, 402.0, 412.0, //
+            430.0, 440.0, 560.0,
+          ])
+            (width, 1.0, false),
+          for (final scale in [1.35, 1.64, 1.94, 2.35, largest]) ...[
+            (320.0, scale, false),
+            (390.0, scale, false),
+          ],
+          (320.0, 1.0, true),
+          (390.0, 1.0, true),
+        ]) {
+          for (final meal in [_dinner(), _dinnerWithTea()]) {
+            await pump(tester, meal,
+                lang: lang,
+                width: width,
+                scale: scale,
+                bold: bold,
+                platform: TargetPlatform.iOS);
+            final before = controls(tester);
+            for (final r in before.keys) {
+              final answers = find.descendant(
+                  of: find.byKey(Key('mealCheck_$r')),
+                  matching: find.byType(TextButton));
+              for (var i = 0; i < answers.evaluate().length; i++) {
+                await tester.ensureVisible(answers.at(i));
+                await tester.pump();
+                await tester.tap(answers.at(i));
+                await tester.pump();
+                await tester.pump(const Duration(milliseconds: 400));
+                expectSamePlaces(
+                    controls(tester),
+                    before,
+                    'after answer $i of $r, ${before.length} questions, '
+                    '$width pt, ${scale}x${bold ? ', bold' : ''}');
+              }
+            }
+            await tester.pumpWidget(const SizedBox());
+          }
+        }
+      });
+
+      testWidgets('nor does the most there can be, which is not the widest: '
+          '14 g, 129 kcal takes more room than 19 g, 171 kcal ($lang)',
+          (tester) async {
+        final meal = _dinner();
+        (meal['food_items'] as List)[0][kAddedFatKey] = 12.7;
+        for (var width = 380.0; width <= 540; width += 20) {
+          await pump(tester, meal, lang: lang, width: width);
+          final before = controls(tester);
+          for (final (r, i) in [
+            (MealCheckRow.oil, 3), // Heavy: the most, 19 g
+            (MealCheckRow.share, 2), // of three quarters: 14 g
+            (MealCheckRow.oil, 2),
+            (MealCheckRow.share, 0),
+          ]) {
+            await tester.tap(find
+                .descendant(of: row(r), matching: find.byType(TextButton))
+                .at(i));
+            await tester.pumpAndSettle();
+            expectSamePlaces(controls(tester), before,
+                'answer $i of ${r.name}, $width pt');
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
     }
 
     testWidgets('one question fits on one line, on the smallest phone',

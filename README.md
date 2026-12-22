@@ -36,15 +36,12 @@ Lines tied to a release. Re-read them when a new App Store version ships:
    because the policy on main may already describe the next version.
 5. "Android" names the newest Android version's GitHub release, its APK
    file and its size. Update them with each release (docs/RELEASING.md
-   § 6.6, step 5). Today that is v1.9.0 (2026-12-06, build 218): the tag
-   that built the iPhone 1.9.0 built Android 1.9.0 with it, and no
-   Android-only release of 1.9.0 went first. Its Meta glasses sentence is
-   true from 1.7.1, the first version in which the switch starts off on
-   Android. It also says how that release compares with the App Store
-   version: the same version since iPhone 1.9.0 went live (2026-12-07).
-   When an Android version is out before the App Store has it, say it is
-   newer and name what it adds, as on 2026-12-06. Its list of differences
-   names iCloud Backup, which Android lacks.
+   § 6.6, step 5). Its Meta glasses sentence is true from 1.7.1, the first
+   version in which the switch starts off on Android. It also says how
+   that release compares with the App Store version: the same version, or,
+   when an Android version is out before the App Store has it, newer, with
+   what it adds. Its list of differences names iCloud Backup, which
+   Android lacks.
 6. "For developers" names the tag the App Store version was built from. Its
    two test counts are dated lower bounds.
 7. "What it costs": the sentence about Gemini's free tier and what Google may
@@ -219,7 +216,7 @@ Everything here is in the App Store version.
 - **Empty days.** History labels a day with nothing logged as "no meals logged".
 - **Protein, carbs and fat shares.** Each meal shows how its calories divide between protein, carbs and fat.
 - **Calorie goal and daily summary.** One notification a day, at the time you set, compares the day with your calorie goal. If you set no goal, it compares the day with your typical day, which the app works out from your previous 7 days. You can turn it off.
-- **Metric or imperial units.** The English interface can show weight and body measurements in pounds and inches.
+- **Metric or imperial units.** The English interface can show weight and body measurements in pounds and inches. A new install on a phone set to the United States starts with them.
 - **Your day as one image.** The app turns today into one image that you can share.
 - **A native iOS look.** Every screen uses Apple's system colors and text styles, and the app follows Increase Contrast.
 - **Light and dark mode.** The app follows your phone's setting.
@@ -368,7 +365,7 @@ You need Flutter with Dart SDK 3.12.2 or later. Then add a key in the app, as in
 - **One vocabulary for provider errors.** A [conformance test](app/test/analyzer/provider_feedback_matrix_test.dart) checks each provider's error replies against eight failure classes. A user whose account is out of credit is told to recharge, not to make a new key.
 - **A ledger for every photo.** A photo is identified by the md5 of its original bytes and tracked through five states. The same file is not analyzed twice, and the watcher does not log a meal again after you delete it.
 
-Both suites run in CI on every push. Measured on `main` on 2026-11-10, they held more than 3,500 Dart tests and more than 2,300 Python tests. The diagrams and the detail are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the photo pipeline, capture dating, leftover arithmetic and the server runbook.
+Both suites run in CI on every pull request and on every push to `main`. Measured on `main` on 2026-11-10, they held more than 3,500 Dart tests and more than 2,300 Python tests. The diagrams and the detail are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the photo pipeline, capture dating, leftover arithmetic and the server runbook.
 
 </details>
 
@@ -430,7 +427,7 @@ python3 scripts/sync_shared.py --check
 bash scripts/check_public_safety.sh
 ```
 
-CI runs all four on every push. The Python suite runs on 3.9 and 3.10, with `ruff` and a coverage floor. With `PUBLIC_SAFETY_SCAN_HISTORY=1` the safety gate also scans the full git history.
+CI runs all four on every pull request and on every push to `main`. The Python suite runs on 3.9 and 3.10, with `ruff` and a coverage floor. With `PUBLIC_SAFETY_SCAN_HISTORY=1` the safety gate also scans the full git history.
 
 </details>
 

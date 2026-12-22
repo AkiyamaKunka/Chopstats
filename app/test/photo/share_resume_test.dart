@@ -36,7 +36,6 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../ui/fakes.dart' show FakeAnalyzer, FakeDao, FakeSettings;
 import 'share_intake_test.dart' show FakeShareSource;
-import 'watcher_test.dart' show FakePhotoLibrary;
 
 const _meal = AnalysisOutcome(
     analysis: {
@@ -74,7 +73,6 @@ class _Run {
     final source = FakeShareSource()..initial = launch;
     final intake = ShareIntake(
         source: source,
-        library: FakePhotoLibrary(),
         readBytes: (path) async {
           try {
             return await File(path).readAsBytes();

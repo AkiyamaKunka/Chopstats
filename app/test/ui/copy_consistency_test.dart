@@ -4,8 +4,10 @@
 ///   across the last 7 days, so "meal 2" can rewrite yesterday's lunch;
 /// - the API Key page's footer does not say every photo is billed right
 ///   under the free-tier rows;
+/// - no footer says that a key is only on this phone: an iPhone's own
+///   backups hold it too;
 /// - the Today empty state names Watch Camera Roll exactly as Settings
-///   does, and offers the no-AI path too;
+///   does, and offers the no-AI path too, also with no AI service set up;
 /// - plain emphasis instead of ALL CAPS in the strings that shouted;
 /// - Chinese quotes a button name or an example in corner brackets 「」,
 ///   never ASCII straight quotes (L7) nor curly ones (review r171);
@@ -52,7 +54,7 @@ void main() {
     expect(en.apiProviderFooter, isNot(contains('every photo')));
     expect(en.apiProviderFooter, isNot(contains('billed')));
     expect(en.apiProviderFooter, contains('free tier'));
-    expect(en.apiProviderFooter, contains('stays on this phone'));
+    expect(en.apiProviderFooter, contains('stored on this phone'));
     expect(zh.apiProviderFooter, isNot(contains('每张照片都是')));
     expect(zh.apiProviderFooter, isNot(contains('按张计费')));
     expect(zh.apiProviderFooter, contains('免费额度'));
@@ -73,7 +75,7 @@ void main() {
       expect(text, isNot(contains('按张计费')), reason: text);
     }
     expect(en.connectionTypeFooter,
-        startsWith('An API key stays on this phone. Some providers have a '
+        startsWith('An API key is stored on this phone. Some providers have a '
             'free tier; others charge your account for each request.'));
     expect(zh.connectionTypeFooter,
         startsWith('API Key 保存在这台手机上。有的服务商提供免费额度，有的按次向你的账户计费。'));
@@ -89,6 +91,36 @@ void main() {
     expect(zh.apiInactiveFooter, '当前使用的是你自己的服务器。在上方选择一家服务商即可切换为 API Key。');
   });
 
+  // The keys are in the Keychain class that an iPhone's own backups carry
+  // (keystore_migration_test: never a this-device class), as
+  // docs/PRIVACY.md says. Where a key is stored and who gets it is true on
+  // both phones; that it is nowhere else is not.
+  test('no footer says that a key is only on this phone', () {
+    final onlyHere = RegExp(r'\bonly on this\b|\b(?:phone|device) only\b|'
+        r'\bstays on this\b|\bnever leaves\b|'
+        '[仅只][^，。]{0,6}(?:本机|手机)|不会离开');
+    for (final MapEntry(key: tag, value: l) in locales.entries) {
+      for (final text in [
+        l.settingsAiFooter,
+        l.connectionTypeFooter,
+        l.apiProviderFooter,
+        l.apiKeyFooterDefault,
+        l.apiKeyFooterGemini,
+        l.apiKeyFooterOpenai,
+        l.apiKeyFooterAnthropic,
+        l.apiKeyFooterQwen,
+        l.apiKeyFooterDoubao,
+        l.apiKeyFooterGlm,
+        l.apiKeyFooterDeepseek,
+        l.apiKeyFooterXai,
+        l.apiKeyFooterOpenrouter,
+      ]) {
+        expect(text, isNot(matches(onlyHere)), reason: tag);
+        expect(text, matches(RegExp('on this phone|本机|这台手机')), reason: tag);
+      }
+    }
+  });
+
   test('the Today empty state names Watch Camera Roll as Settings does', () {
     for (final MapEntry(key: tag, value: l) in locales.entries) {
       expect(l.todayEmptyHint, contains(l.settingsRowWatch), reason: tag);
@@ -96,6 +128,27 @@ void main() {
     }
     expect(en.todayEmptyHint, contains('by hand'));
     expect(zh.todayEmptyHint, contains('手动输入'));
+  });
+
+  test('with no AI service set up, the Today empty state still offers Log, '
+      'by hand, and nothing that needs the AI', () {
+    for (final MapEntry(key: tag, value: l) in locales.entries) {
+      expect(l.todayEmptyHintNoAi, contains(l.fabLog), reason: tag);
+      // Watch Camera Roll logs nothing without an AI service, and the Play
+      // build, which shows this text too, has no such switch.
+      expect(l.todayEmptyHintNoAi, isNot(contains(l.settingsRowWatch)),
+          reason: tag);
+    }
+    expect(en.todayEmptyHintNoAi, contains('by hand'));
+    expect(zh.todayEmptyHintNoAi, contains('手动输入'));
+  });
+
+  // It is shown while no own server is chosen, which a phone with no AI
+  // service set up is too: it said an API key was in use.
+  test('the own-server footer does not say what is in use', () {
+    expect(en.subInactiveFooter, isNot(contains('active')));
+    expect(en.subInactiveFooter, isNot(contains('current')));
+    expect(zh.subInactiveFooter, isNot(contains('当前')));
   });
 
   // Review r171: Log all on one never-scanned photo asked "Log 1 photo?",
@@ -262,6 +315,7 @@ void main() {
     for (final text in [
       zh.autoScanPausedRegion('OpenAI', '9:00'),
       zh.autoScanPausedBilling('OpenAI', '9:00'),
+      zh.autoScanPausedAccount('OpenAI', '9:00'),
     ]) {
       expect(text, contains('「${zh.testProvider}」'));
       expect(text, contains(fromPhotos));
@@ -451,12 +505,9 @@ void main() {
       expect(backup, contains('It copies everything an export holds'));
     });
 
-    // Review r171, second pass: § 12 sent the releaser to "items 1–4" of
-    // the README's release-tied lines. That list had more, and the Android
-    // release (5) and the tag under For developers (6) changed with 1.8.0
-    // too, so § 12 names each list by its heading, not by numbers. Since
-    // 1.8.0 is in the App Store, § 12 says what that day put on the page
-    // and waits for no version.
+    // § 12 names the README's and the slides' lists by their headings, not
+    // by item numbers, so that a releaser goes through all of each list,
+    // however long it gets.
     test("§ 12 points to the README's and the slides' whole lists", () {
       expect(releasing, contains(heading));
       expect(releasing, isNot(contains('When 1.7.0 ships')));

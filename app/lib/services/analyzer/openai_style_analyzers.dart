@@ -70,6 +70,7 @@ class OpenAiAnalyzer extends _HttpVisionAnalyzer {
 /// - [extraBody] for provider extension fields — Doubao and GLM vision
 ///   models THINK by default; `thinking: {type: disabled}` cuts the cost
 ///   and latency of a fixed-schema extraction task (researched 2026-07-29).
+///   Qwen's models do too; its switch is `enable_thinking: false`.
 class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
   OpenAiCompatAnalyzer(
     super.settings, {
@@ -129,6 +130,7 @@ class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
     // and sending {type: disabled} to one is a hard 400 on every call.
     final extras = Map<String, Object?>.of(extraBody);
     if (model.contains('thinking')) extras.remove('thinking');
+    if (!_qwenThinkingCanBeOff(model)) extras.remove('enable_thinking');
     return http.Request('POST', endpoint)
       ..headers.addAll(extraHeaders)
       ..headers['Authorization'] = 'Bearer $key'
@@ -213,11 +215,15 @@ class AnthropicAnalyzer extends _HttpVisionAnalyzer {
   String extractText(Map<String, dynamic> body) {
     // Content may lead with thinking blocks (claude-sonnet-5's adaptive
     // thinking) — the answer is the FIRST TEXT block, not content.first.
+    String? text;
     for (final block in body['content'] as List) {
       if (block is Map && block['type'] == 'text') {
-        return block['text'] as String;
+        text = block['text'] as String;
+        break;
       }
     }
+    _requireWholeAnswer(text, body['stop_reason']);
+    if (text != null) return text;
     throw const FormatException('no text block in reply');
   }
 }
@@ -239,13 +245,27 @@ OpenAiCompatAnalyzer createQwenAnalyzer(AppSettings settings,
         keyOf: (s) => s.qwenApiKey,
         keySite: apiKeySites['qwen']!,
         modelOf: (s) => s.qwenModel,
-        // json_object works on the stable qwen3-vl/qwen-vl IDs and needs
-        // the word "json" in a message — both shared prompts say JSON.
-        // qwen3-vl defaults to thinking OFF in compat mode: send nothing.
+        // json_object needs the word "json" in a message — both shared
+        // prompts say JSON. Over plain HTTP enable_thinking is a top-level
+        // field; buildRequest sends it only to a model that has the switch.
+        extraBody: const {'enable_thinking': false},
         notFoundHint: 'Qwen model not found — check the model name in '
-            'Settings (stable IDs like qwen3-vl-flash; -latest snapshots '
-            'lack JSON mode).',
+            'Settings (for example qwen3.8-flash).',
         client: client);
+
+/// Whether Alibaba documents that thinking can be switched off for the Qwen
+/// model named [model] (help.aliyun.com/zh/model-studio/deep-thinking): the
+/// 3.5 to 4 generations think by default and take the switch, except the
+/// few that always think, where `enable_thinking: false` is a 400. No other
+/// name, all typed by the user, gets the field: an unknown model may refuse
+/// it.
+bool _qwenThinkingCanBeOff(String model) =>
+    RegExp(r'^qwen(3\.[5-8]|4)-').hasMatch(model) &&
+    !const {
+      'qwen3.7-max-preview',
+      'qwen3.7-max-2026-05-17',
+      'qwen3.8-2.4t-a95b',
+    }.contains(model);
 
 OpenAiCompatAnalyzer createDoubaoAnalyzer(AppSettings settings,
         {http.Client? client}) =>

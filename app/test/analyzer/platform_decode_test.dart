@@ -3,13 +3,19 @@
 // which makes iPhone (HEIC) photos analyzable, and the rule for what may
 // be sent when every decoder fails.
 import 'dart:async';
+import 'dart:io' show sleep;
+import 'dart:isolate';
 
 import 'package:calorie_tracker/services/analyzer/normalize.dart';
 import 'package:calorie_tracker/services/analyzer/platform_decode.dart';
+import 'package:calorie_tracker/ui/background_glue.dart'
+    show iosBackgroundBudget;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+
+import '../support/declared_pictures.dart';
 
 /// A real JPEG carrying an APP1 (EXIF) segment, like ImageIO's encoder
 /// writes for some inputs.
@@ -104,6 +110,14 @@ Future<Uint8List?> _noDecoder(Uint8List original,
         {required int longSidePx, required int jpegQuality}) async =>
     null;
 
+/// A decoder that never comes to an end, and says so on [port] all the time.
+Uint8List? Function(Uint8List) _endless(SendPort port) => (_) {
+      while (true) {
+        port.send(null);
+        sleep(const Duration(milliseconds: 5));
+      }
+    };
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -163,6 +177,89 @@ void main() {
           longSidePx: 64,
           jpegQuality: 80));
       expect(out, isNull);
+    });
+
+    // The codec holds every pixel of a picture before it makes it small, and
+    // a file of a few KB can say it has any number of them. ImageIO and pure
+    // Dart refuse such a picture from its header.
+    group('a picture over the size limit', () {
+      Future<Uint8List?> decode(WidgetTester tester, Uint8List photo) =>
+          tester.runAsync<Uint8List?>(() => decodeViaPlatform(photo,
+              longSidePx: kAnalysisLongSidePx,
+              jpegQuality: kAnalysisJpegQuality));
+
+      testWidgets('a PNG gives nothing, and one under the limit still decodes',
+          (tester) async {
+        expect(await decode(tester, flatPng(12000, 12000)), isNull);
+        final under = await decode(tester, flatPng(7000, 7000));
+        final small = img.decodeJpg(under!)!;
+        expect((small.width, small.height),
+            (kAnalysisLongSidePx, kAnalysisLongSidePx));
+      });
+
+      testWidgets('no step of either phone takes it', (tester) async {
+        final photo = flatPng(12000, 12000);
+        for (final ios in [true, false]) {
+          final out = await tester.runAsync(() => decodeForUpload(photo,
+              pureDart: normalizeForAnalysis,
+              longSidePx: kAnalysisLongSidePx,
+              jpegQuality: kAnalysisJpegQuality,
+              native: _noDecoder, // ImageIO has a limit of its own
+              ios: ios,
+              headless: false,
+              backgrounded: false));
+          expect(out, isNull, reason: 'ios: $ios');
+        }
+      });
+
+      testWidgets("a camera's 108 MP JPEG still decodes: the codec makes it "
+          'small while it reads it', (tester) async {
+        final out = await decode(tester, declaredJpeg(12000, 9000));
+        final small = img.decodeJpg(out!)!;
+        expect((small.width, small.height), (kAnalysisLongSidePx, 1176));
+      });
+
+      testWidgets('a JPEG the codec has to hold whole gives nothing: a '
+          'progressive one, and one with a scan for each colour',
+          (tester) async {
+        for (final scans in [JpegScans.progressive, JpegScans.onePerColour]) {
+          expect(await decode(tester, declaredJpeg(12000, 9000, scans: scans)),
+              isNull,
+              reason: '$scans');
+          expect(await decode(tester, declaredJpeg(4000, 3000, scans: scans)),
+              isNotNull,
+              reason: '$scans, under the limit');
+        }
+      });
+
+      // A HEIC only the phone's own decoder reads, so this asks the rule.
+      test('a HEIC has a limit of its own, over what a camera writes', () {
+        bool refused(int w, int h) =>
+            tooLargeForCodec(declaredHeic(w, h), w, h);
+        expect(refused(4032, 3024), isFalse);
+        expect(refused(8160, 6144), isFalse, reason: '50.1 MP');
+        expect(refused(12000, 9000), isFalse, reason: '108 MP');
+        expect(refused(12000, 12000), isTrue);
+        expect(refused(0xffffffff, 0xffffffff), isTrue);
+      });
+
+      // Android decodes the whole of a HEIC as soon as the codec has the
+      // file, before anyone can ask the codec for the size.
+      test('a HEIC over its limit is never handed to the codec', () async {
+        Future<int> timesOpened(Uint8List photo) async {
+          var opened = 0;
+          await decodeViaPlatform(photo,
+              longSidePx: kAnalysisLongSidePx,
+              jpegQuality: kAnalysisJpegQuality, open: (_) {
+            opened++;
+            throw StateError('this is as far as the test goes');
+          });
+          return opened;
+        }
+
+        expect(await timesOpened(declaredHeic(12000, 9000)), 1);
+        expect(await timesOpened(declaredHeic(12000, 12000)), 0);
+      });
     });
   });
 
@@ -454,6 +551,50 @@ void main() {
         await tester.pump(kNativeDecodeTimeout - kHeadlessNativeDecodeTimeout);
         expect(result, same(jpeg));
       });
+    });
+
+    // A crafted file of 1 MB can send its reader to the same part of the file
+    // thousands of times.
+    test('pure Dart that comes to no end is stopped at its deadline, and the '
+        'chain goes on', () async {
+      final port = ReceivePort();
+      addTearDown(port.close);
+      var signs = 0;
+      port.listen((_) => signs++);
+      final out = await decodeForUpload(Uint8List.fromList([1, 2, 3]),
+              pureDart: _endless(port.sendPort),
+              longSidePx: kAnalysisLongSidePx,
+              jpegQuality: kAnalysisJpegQuality,
+              native: _noDecoder,
+              engine: (_, {required longSidePx, required jpegQuality}) async =>
+                  jpeg,
+              ios: true,
+              headless: false,
+              backgrounded: false,
+              dartTimeout: const Duration(seconds: 1))
+          .timeout(const Duration(seconds: 20),
+              onTimeout: () => fail('still waiting for pure Dart'));
+      expect(out, same(jpeg));
+      expect(signs, greaterThan(0), reason: 'pure Dart had its turn');
+      // Given up is not enough: it would go on taking memory and time.
+      var before = -1;
+      for (var i = 0; i < 50 && signs != before; i++) {
+        before = signs;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      expect(signs, before, reason: 'its isolate still runs');
+    });
+
+    test('pure Dart has less time in the iOS background engine, whose whole '
+        'run has about 30 s', () {
+      expect(dartDecodeTimeoutFor(headless: false), kDartDecodeTimeout);
+      expect(dartDecodeTimeoutFor(headless: true), kHeadlessDartDecodeTimeout);
+      // A photo is taken up until the budget is spent; ImageIO comes first.
+      expect(
+          iosBackgroundBudget +
+              kHeadlessNativeDecodeTimeout +
+              kHeadlessDartDecodeTimeout,
+          lessThan(const Duration(seconds: 30)));
     });
 
     test('a step that throws is a step that failed — never a throw',

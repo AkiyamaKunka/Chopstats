@@ -624,8 +624,9 @@ void main() {
       expect(w.reveals.waiting, const MealReveal(11));
     });
 
-    testWidgets('"Not leftovers" from a tile: the form has the photo, and the '
-        'answer that was taken back is not shown again', (tester) async {
+    /// Two photos, the first taken for leftovers of the ramen; its tile's
+    /// dialog is open.
+    Future<_World> leftoversOnTile(WidgetTester tester) async {
       final w = _World();
       await _open(tester, w);
       await _tap(tester, _tile(0));
@@ -640,7 +641,31 @@ void main() {
               mealDate: _today));
       await w.answer(tester, 1, _notFood);
       await _tap(tester, _tile(0));
+      return w;
+    }
+
+    testWidgets('"Not leftovers" from a tile: the photo is sent once more, as '
+        'a meal of its own', (tester) async {
+      final w = await leftoversOnTile(tester);
       await _tap(tester, find.byKey(const Key('undoLeftoverButton')));
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(w.sentIds, ['a0', 'a1', 'a0']);
+      expect([for (final p in w.sent) p.separateMeal], [false, false, true]);
+      expect(_on(tester, 0), 'checking');
+      await w.answer(tester, 0, _toast);
+      expect(_sheet, findsOneWidget, reason: 'it was the only one in line');
+      expect(_on(tester, 0), Icons.check_rounded);
+    });
+
+    testWidgets('"Not leftovers" from a tile, with the consent withdrawn: '
+        'asked first; Not now opens the form with the photo, and the answer '
+        'that was taken back is not shown again', (tester) async {
+      final w = await leftoversOnTile(tester);
+      w.settings.aiConsent = {};
+      await _tap(tester, find.byKey(const Key('undoLeftoverButton')));
+      expect(_consent, findsOneWidget);
+      await _tap(tester, find.byKey(const Key('aiConsentNotNow')));
+      expect(w.sentIds, ['a0', 'a1']);
       expect(
           tester
               .widget<MealEditorScreen>(find.byType(MealEditorScreen))
@@ -652,9 +677,7 @@ void main() {
       expect(find.byType(AddPhotoScreen), findsOneWidget);
       expect(_on(tester, 0), isNull);
       await _tap(tester, _tile(0));
-      expect(_dialog, findsNothing);
-      expect(w.sentIds, ['a0', 'a1', 'a0'], reason: 'picked again');
-      await w.answer(tester, 0, _notFood);
+      expect(_consent, findsOneWidget, reason: 'picked, so asked again');
     });
 
     testWidgets('its meal was deleted: the photo is picked again, and has no '

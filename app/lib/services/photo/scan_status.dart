@@ -29,12 +29,13 @@
 /// as each scan begins (h1212 race-3).
 ///
 /// The count is honest rather than exact. Which photos have no verdict is
-/// only known for sure once each is read and looked up in the ledger, so
-/// the watcher's list is an estimate (LibraryPhotoIntake.checkedThrough)
-/// and the row waits for the pipeline to find the first one: a scan that
-/// only walks photos already logged shows nothing, as before. A photo the
-/// estimate missed joins the count when its analysis starts, and one it
-/// counted for nothing leaves it when the scan has passed it.
+/// only known for sure as the scan gets to each one and looks it up in the
+/// ledger, so the watcher's list is an estimate
+/// (LibraryPhotoIntake.checkedThrough) and the row waits for the pipeline
+/// to find the first one: a scan that only walks photos already logged
+/// shows nothing, as before. A photo the estimate missed joins the count
+/// when its analysis starts, and one it counted for nothing leaves it when
+/// the scan has passed it.
 library;
 
 import 'dart:async' show unawaited;

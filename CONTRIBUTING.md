@@ -68,7 +68,8 @@ python3 scripts/sync_shared.py --check       # parity bindings unchanged or rege
 bash scripts/check_public_safety.sh          # no secrets/PII
 ```
 
-CI runs the same gates on every push. A few more expectations:
+CI runs the same gates on every pull request and on `main`. A few more
+expectations:
 
 - Match the surrounding code's style and comment density; comments explain
   constraints the code can't show, not what the next line does.

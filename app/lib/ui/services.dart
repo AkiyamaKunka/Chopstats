@@ -7,7 +7,8 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show Listenable, ValueListenable;
+import 'package:flutter/foundation.dart'
+    show Listenable, ValueListenable, compute;
 
 import '../core/contracts.dart';
 import '../core/server_transport.dart' show serverKeyForOtherHost;
@@ -18,6 +19,7 @@ import '../services/garmin_client.dart';
 import '../services/photo/background_schedule.dart'
     show BackgroundSchedule;
 import '../services/photo/coverage.dart';
+import '../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../services/photo/photo_library.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../services/usual/usual_foods.dart' show UsualFoods;
@@ -63,8 +65,10 @@ abstract class SettingsStore {
   /// coverage screen included — keep [canAnalyze].
   bool get canAutoAnalyze;
 
+  /// 'badModel' (a model the provider does not have) |
   /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
-  /// 'profileTooLong' | 'modelRefused' while that latch is armed,
+  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' while that latch
+  /// is armed,
   /// else null; with [autoScanBlockedUntil] it tells Settings why nothing
   /// is scanned.
   String? get autoScanBlockedKind;
@@ -260,10 +264,9 @@ bool serverKeyForOtherAddress(SettingsStore s) =>
     s.apiKey.trim().isNotEmpty &&
     serverKeyForOtherHost(s.serverKeyHost, s.serverBaseUrl);
 
-/// Recent-photo picking for the Add flow grid. The photo module exposes
-/// pickFromRecent; di.dart adapts it here. Returned photos MUST carry
-/// deliberate=true (user-picked → reclaims failed/skipped/deleted ledger
-/// rows, spec §2.3 caller policies).
+/// Recent-photo picking for the Add flow grid (di.dart reads the library).
+/// Returned photos MUST carry deliberate=true (user-picked → reclaims
+/// failed/skipped/deleted ledger rows, spec §2.3 caller policies).
 abstract class RecentPhotoPicker {
   /// LIST the recent assets without reading their bytes, plus a per-asset
   /// thumbnail fetch and an on-demand original. The eager recentPhotos()
@@ -296,7 +299,7 @@ class RecentAsset {
 /// calling [read], also while the first is still pending and after it
 /// failed (LINK-1, 2026-11-22). di.dart reads app_links' initial link
 /// through it for [UiServices.initialSetupLink], which each HomeShell
-/// reads in initState. app_links 7.2.1 answers that read with the same
+/// reads in initState. app_links 7.2.2 answers that read with the same
 /// link for as long as the plugin lives, so a second shell or a rebuilt
 /// one asked about that setup link again, as the second shell of
 /// RCREL-V-1 did.
@@ -306,10 +309,10 @@ class RecentAsset {
 /// when there was none, the first one that came while the app ran, which
 /// its stream delivers too (Android AppLinksPlugin.handleIntent, for
 /// onNewIntent as well; iPhone AppLinksIosPlugin.handleLink, for every
-/// URL the app is opened with). The stream sends each link once: a
-/// listener that comes later is sent the initial link only if no link was
-/// sent yet. So the one read left in an engine is its first shell's, as
-/// the app starts.
+/// URL the app is opened with). The stream sends each link once: an
+/// engine's first listener is also sent the links that came before it and
+/// went to no one yet, a later one only those that come after it. So the
+/// one read left in an engine is its first shell's, as the app starts.
 ///
 /// The one the shells read is built once per app engine
 /// (AppServices.init), so it answers once per engine. On Android that is
@@ -323,12 +326,11 @@ class RecentAsset {
 /// runs again in a new isolate, with a new wrapper. Its first read gets
 /// the process's first link, whose sheet comes back: stopping that takes
 /// a guard that lives as long as the process, which this one does not.
-/// And when the process had a link before, a link that connects the
-/// scene this time reaches only the plugin's latest link: neither this
-/// read nor the stream hands it on. iPhone only, rare, and older than
-/// this wrapper, as every shell read the plugin before it (LINK-1
-/// review, 2026-11-23; read from app_links 7.2.1's and Flutter 3.44.2's
-/// sources, not seen on a device).
+/// A link that connects the scene this time comes through the new
+/// engine's own stream, whether the process had a link before or not.
+/// iPhone only, rare, and older than this wrapper, as every shell read the
+/// plugin before it (LINK-1 review, 2026-11-23; read from app_links
+/// 7.2.2's and Flutter 3.44.2's sources, not seen on a device).
 ///
 /// A throw from [read] fails the first call's future, which HomeShell
 /// handles, instead of escaping the call.
@@ -340,6 +342,9 @@ Future<Uri?> Function() launchLinkOnce(Future<Uri?> Function() read) {
     return read();
   };
 }
+
+Future<String> _md5OffTheUiIsolate(Uint8List original) =>
+    compute(originalBytesMd5, original);
 
 /// Everything a screen may need, built once at startup (di.dart) or from
 /// fakes in widget tests.
@@ -522,6 +527,13 @@ class UiServices {
   final PhotoScanStatus? photoScanStatus;
   final Future<void> Function()? retryPhotoScan;
 
+  /// md5 of a photo's ORIGINAL bytes (spec §6.2), its key in the photo
+  /// ledger. An original is up to 25 MB, and hashing 12 MB takes several
+  /// frames, so it is done on a worker isolate, and fails when none can
+  /// start (a phone low on memory). Widget tests, which never get that
+  /// isolate's answer, pass their own.
+  final Future<String> Function(Uint8List original) hashPhoto;
+
   /// Edit meal's "+1 similar photo, not counted" and Log as a separate
   /// meal (the near-copy rule, similar_photos.dart). Null in the Google
   /// Play build, which reads no photo library, and in most tests: none.
@@ -575,6 +587,7 @@ class UiServices {
     this.mealReveals,
     this.photoScanStatus,
     this.retryPhotoScan,
+    this.hashPhoto = _md5OffTheUiIsolate,
     this.similarPhotos,
     this.pickedPhotos,
   });

@@ -497,6 +497,45 @@ void main() {
     expect(AppLocalizationsZh().errRegionBlocked('OpenAI'), contains('VPN'));
   });
 
+  test('a Google project that may not use the API stops at Authentication '
+      'and names the project, never "re-copy the key"', () async {
+    final blocked = _okAnalyzer()
+      ..onProbeKey = (_) async => const KeyProbe(
+          KeyProbeResult.accountBlocked,
+          message: 'Gemini does not let this project use the API: verify it '
+              'or turn on billing in Google AI Studio. A new key in the same '
+              'project does not help.');
+    for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
+      final results = await _diag(analyzer: blocked, l10n: l).run().toList();
+      expect(results.last.stage, l.diagStageAuth);
+      expect(results.last.status, DiagStatus.fail);
+      expect(results.last.summary, l.errProjectBlocked);
+      expect(results.last.fix, isNull, reason: 'the line says what to do');
+      expect(results.last.detail, isNull, reason: 'it would say it twice');
+    }
+  });
+
+  test('a key check refused for another reason is no verdict on the key: '
+      'the row warns with the answer, and the other checks run', () async {
+    const said = 'Provider request failed: HTTP 400 — Unsupported parameter';
+    final unclear = _okAnalyzer()
+      ..onProbeKey = (_) async =>
+          const KeyProbe(KeyProbeResult.unclear, message: said);
+    final settings = FakeSettings();
+    final results =
+        await _diag(settings: settings, analyzer: unclear).run().toList();
+    final auth = results.firstWhere((r) => r.stage == 'Authentication');
+    expect(auth.status, DiagStatus.warn);
+    expect(auth.summary, AppLocalizationsEn().diagKeyCheckUnclear);
+    expect(auth.detail, said);
+    expect(auth.fix, isNull, reason: 'never "re-copy the key"');
+    expect(results, hasLength(6));
+    expect([for (final r in results.skip(3)) r.status],
+        everyElement(DiagStatus.pass));
+    expect(settings.credentialsProvenCalls, [true],
+        reason: 'the photo round-trip proves the key, the check did not');
+  });
+
   testWidgets('a stage that THROWS is reported, never silently green',
       (tester) async {
     tester.view.physicalSize = const Size(800, 2400);
@@ -977,10 +1016,11 @@ void main() {
       expect(find.textContaining('未完成'), findsOneWidget);
     });
 
-    // 2026-11-28 (iOS): the scan no longer reads a photo a meal already
-    // names, so "listed" and "read" drift apart; the card says where the
-    // difference went, and says nothing when there is none.
-    testWidgets('photos already logged and not read again get their own '
+    // 2026-11-28: the scan does not read a photo again that has its
+    // verdict (a meal, not food, …), so "listed" and "read" drift apart;
+    // the card says where the difference went, and says nothing when there
+    // is none.
+    testWidgets('photos already checked and not read again get their own '
         'line, only when there are any', (tester) async {
       final skipped = BackgroundRunRecord(
           start: t0,
@@ -998,11 +1038,11 @@ void main() {
           find.text('Photos: 5 listed, 1 read, 1 processed, 1 logged, '
               '0 left for later'),
           findsOneWidget);
-      expect(find.text('Already logged, not read again: 4'), findsOneWidget);
-      expect(find.textContaining('Already logged'), findsOneWidget,
+      expect(find.text('Already checked, not read again: 4'), findsOneWidget);
+      expect(find.textContaining('Already checked'), findsOneWidget,
           reason: 'not under the run that skipped none');
       await pump(tester, [skipped], locale: const Locale('zh'));
-      expect(find.text('之前已记录，不再读取：4'), findsOneWidget);
+      expect(find.text('之前已检查，不再读取：4'), findsOneWidget);
     });
 
     // 2026-11-28: "3 left for later" said nothing about why. On

@@ -335,16 +335,14 @@ class ArithmeticRow extends StatelessWidget {
           style: _valueStyle(context)),
     );
     return LayoutBuilder(builder: (context, constraints) {
-      if (isLargeText(context) ||
-          oneLineWidth(context) > constraints.maxWidth) {
-        // At accessibility sizes the one-line label was cut to '已…', and
-        // with three rows (日常 / 消耗 / 已摄入) the numbers lost their
-        // meaning: the label gets the full width and wraps, the number
-        // sits under it. The same wherever the row is too narrow for
-        // both on one line (beside the ring on a 320-pt phone every
-        // label read 'Ty…' / '日…', hunt 2026-12-12): Today moves its
-        // rows under the ring first, and this keeps a label whole
-        // wherever a row still lands too narrow.
+      if (oneLineWidth(context) > constraints.maxWidth) {
+        // A row too narrow for both on one line puts the number under its
+        // label, which gets the full width and wraps: with the labels cut
+        // to 'Ty…' or '已…' the three numbers lose their meaning. Room
+        // alone decides, at every text size: a second line the row does
+        // not need only pushes the meals off the first screen. The number
+        // ends at the right edge here too, so the numbers stay in one
+        // column when only some of the rows take two lines.
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Column(
@@ -357,9 +355,12 @@ class ArithmeticRow extends StatelessWidget {
                   Flexible(child: Text(label, style: labelStyle)),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.only(left: AppSpace.s16),
-                child: valueBox,
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: AppSpace.s16),
+                  child: valueBox,
+                ),
               ),
             ],
           ),

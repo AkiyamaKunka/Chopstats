@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async' show Timer;
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import 'dart:ui' as ui show Image;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../ai_setup.dart' show aiSetUp;
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../widgets/calorie_ring.dart';
@@ -64,8 +66,14 @@ class TodayScreen extends StatefulWidget {
   /// editor's source card. Null (tests) shows neither.
   final RestaurantAssistControls? restaurantAssist;
 
-  /// The assist's mode and consent, for the editor's lookup.
+  /// The assist's mode and consent, for the editor's lookup; and whether an
+  /// AI service is set up, for [onSetUpAi].
   final SettingsStore? settings;
+
+  /// Opens the page that sets up an AI service (ui/ai_setup.dart): the
+  /// button Today shows when it has no meal and none is set up. Null shows
+  /// no button, and the usual hint.
+  final VoidCallback? onSetUpAi;
 
   /// Usual foods: a chip on a photo meal of today offering the numbers
   /// the user set for a food before (Use / Review), and the editor's card.
@@ -100,6 +108,7 @@ class TodayScreen extends StatefulWidget {
       this.mealInUse,
       this.restaurantAssist,
       this.settings,
+      this.onSetUpAi,
       this.noteCorrector,
       this.usual,
       this.now,
@@ -168,6 +177,17 @@ class TodayScreenState extends State<TodayScreen>
   @override
   BuildContext? get revealAnchor => _listKey.currentContext;
 
+  /// The app shell's + Log button floats over the end of the list, as tall
+  /// as its label needs at the user's text size.
+  @override
+  double get coveredBelow {
+    final label =
+        Theme.of(context).floatingActionButtonTheme.extendedTextStyle;
+    final size = MediaQuery.textScalerOf(context).scale(label?.fontSize ?? 0);
+    return kFloatingActionButtonMargin +
+        max(AppSpace.fabMinHeight, size * (label?.height ?? 1));
+  }
+
   /// Shows the meal [mealId] (the shared photo's View, a tap on a Logged
   /// meals card: ui/meal_reveal.dart): the list re-read, the meal's card
   /// brought on screen and briefly ringed. Nothing more when it is not on
@@ -184,14 +204,17 @@ class TodayScreenState extends State<TodayScreen>
   DateTime _now() => (widget.now ?? DateTime.now)();
 
   /// Fire-and-forget: a cosmetic line must never delay the meal list. The
-  /// date guard drops a reply that arrives after midnight rolled the day.
+  /// date guard drops a reply that arrives after midnight rolled the day,
+  /// and one to an earlier reload than the last is dropped too: a request
+  /// cut off when the app was left can fail after the next one answered.
   /// The reply is kept with its day ([_burnOfDay]): one for the new day
   /// can land before the list it belongs to.
   void _refreshGarmin(String today) {
     final fetch = widget.garminDaily;
     if (fetch == null) return;
+    final gen = _reloadGen;
     fetch(today).then((daily) {
-      if (!mounted || isoDate(_now()) != today) return;
+      if (!mounted || gen != _reloadGen || isoDate(_now()) != today) return;
       setState(() {
         _garmin = daily;
         _garminDay = today;
@@ -435,8 +458,10 @@ class TodayScreenState extends State<TodayScreen>
   }
 
   /// iOS-style collapsing large title above whatever [child] slivers show.
+  /// Once it has collapsed it also says [eaten], the kcal of the day so far:
+  /// the ring that shows them is off the screen by then.
   Widget _withTitle(BuildContext context, List<Widget> slivers,
-      {bool scrollable = true}) {
+      {bool scrollable = true, num? eaten}) {
     return CustomScrollView(
       physics: scrollable
           ? const AlwaysScrollableScrollPhysics()
@@ -445,6 +470,9 @@ class TodayScreenState extends State<TodayScreen>
         appLargeTitleBar(
           context,
           title: context.l10n.tabToday,
+          collapsedNote: eaten == null
+              ? null
+              : context.l10n.kcalAmount(formatKcal(eaten.round())),
           actions: [
             // Report-to-my-coach (user request 2026-08-02): the whole day
             // as ONE tall image, straight into the share sheet.
@@ -470,7 +498,7 @@ class TodayScreenState extends State<TodayScreen>
   /// image holds the day's meal photos, names and kcal, so it is not left
   /// in the cache (h1212 priv-2), as an export is not
   /// (settings/data_section.dart): older ones go before it is written. On
-  /// Android, share_plus (13.2.1, Share.kt) shares a copy it makes in its
+  /// Android, share_plus (13.3.1, Share.kt) shares a copy it makes in its
   /// share_plus/ folder before the sheet opens (and empties that folder at
   /// the next share), so this one goes once the sheet closes. iOS shares
   /// the file itself, which the app it goes to may read after the sheet
@@ -605,7 +633,8 @@ class TodayScreenState extends State<TodayScreen>
     final foodMeals = _todayMeals.where(isFoodMeal).toList();
     return RefreshIndicator(
       onRefresh: reload,
-      child: _withTitle(context, [
+      child: _withTitle(context,
+          eaten: foodMeals.isEmpty ? null : todayTotals(foodMeals).cal, [
         // Room under the last meal for the shell's + 记录 button.
         SliverPadding(
           key: _listKey,
@@ -618,19 +647,7 @@ class TodayScreenState extends State<TodayScreen>
                 status: widget.scanStatus!,
                 onRetry: widget.onRetryScan == null ? null : _retryScan),
           if (foodMeals.isEmpty)
-            // Empty copy per spec §5.1; the hint below is app-only (§9) —
-            // the bare sentence was a dead-ish end for a user who just
-            // finished setup.
-            EmptyState(
-              key: const Key('todayEmpty'),
-              icon: Icons.restaurant_rounded,
-              title: context.l10n.todayEmptyTitle,
-              // The Play build has no Watch Camera Roll to point to
-              // (core/app_channel.dart).
-              message: photoLibraryInBuild
-                  ? context.l10n.todayEmptyHint
-                  : context.l10n.todayEmptyHintPlay,
-            )
+            _empty(context)
           else
             for (final meal in foodMeals)
               // Under its reveal key (RevealsCards): the card's identity
@@ -654,6 +671,40 @@ class TodayScreenState extends State<TodayScreen>
           ]),
         ),
       ]),
+    );
+  }
+
+  /// No meal yet. Empty copy per spec §5.1; the hint below is app-only (§9)
+  /// — the bare sentence was a dead-ish end for a user who just finished
+  /// setup.
+  ///
+  /// With no AI service set up, the photo and the description the usual hint
+  /// offers lead nowhere: this one says so, with the way to set one up. It
+  /// follows the settings, so it is right from the moment the user is back.
+  Widget _empty(BuildContext context) {
+    EmptyState hint({required bool noAi}) {
+      final l = context.l10n;
+      return EmptyState(
+        key: const Key('todayEmpty'),
+        icon: Icons.restaurant_rounded,
+        title: l.todayEmptyTitle,
+        message: noAi
+            ? l.todayEmptyHintNoAi
+            // The Play build has no Watch Camera Roll to point to
+            // (core/app_channel.dart).
+            : photoLibraryInBuild
+                ? l.todayEmptyHint
+                : l.todayEmptyHintPlay,
+        actionLabel: noAi ? l.setUpAi : null,
+        onAction: noAi ? widget.onSetUpAi : null,
+      );
+    }
+
+    final settings = widget.settings;
+    if (settings == null || widget.onSetUpAi == null) return hint(noAi: false);
+    return ListenableBuilder(
+      listenable: settings.changes,
+      builder: (_, _) => hint(noAi: !aiSetUp(settings)),
     );
   }
 
