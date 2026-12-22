@@ -454,7 +454,9 @@ on 30 days and also shows 7, 90 or all of them. Its average is over the days
 with meals, without today, which would pull it down until dinner. A long log
 is drawn in weeks or months, by the same average, and a tap on one opens its
 days. A day with nothing logged is shown dimmed as "no meals logged" and does
-not vanish, so a broken watcher looks broken. The search button in History's
+not vanish, so a broken watcher looks broken. The + on a day's page opens the
+Log sheet for that day: a usual food, a description and typed numbers go on
+it, and a photo goes on the day it was taken. The search button in History's
 title bar finds a meal in the whole log by its name, a food in it or its
 restaurant. It reads the names of every meal once, in pages, and compares them
 in memory, so a letter typed reads nothing, and what is typed stays on that

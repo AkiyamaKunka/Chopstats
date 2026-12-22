@@ -4,10 +4,13 @@
 /// user's own where they set them): zero AI calls, nothing sent, so no AI
 /// consent is asked, as for Enter manually. The snackbar has Undo.
 ///
+/// Opened for another day (the + of a day in History), the list is headed
+/// by that day and a tap logs on it, at the clock the food was last eaten.
+///
 /// Before a log, a similar meal logged in the last 3 h (say the watcher
-/// saved a photo of it) asks "Log it again?" first; that check reads the
-/// meals fresh at the tap. Hide from this list takes a meal off it (with
-/// Undo), and Hidden foods (n) shows it again.
+/// saved a photo of it), or on that other day, asks "Log it again?" first;
+/// that check reads the meals fresh at the tap. Hide from this list takes
+/// a meal off it (with Undo), and Hidden foods (n) shows it again.
 ///
 /// The list is worked out once on open (UsualFoods.invalidate: a
 /// background save bumps no signal) and does not reorder while open.
@@ -19,6 +22,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/coerce.dart' show otherDay;
 import '../../core/contracts.dart';
 import '../../services/usual/usual_foods.dart';
 import '../format.dart' show formatGrams, formatKcal;
@@ -36,6 +40,7 @@ import '../widgets/usual_offer_card.dart'
         usualMacrosSpoken,
         usualUndoPersists;
 import '../write_failure_text.dart';
+import 'day_detail_screen.dart' show dayTitle;
 
 /// The Log sheet's row for this screen (in the first section, right after
 /// Add from photos); the sheet pops 'usual'. Its badge is the neutral grey
@@ -52,13 +57,17 @@ GroupedRow usualFoodsRow(BuildContext ctx) => GroupedRow(
 
 class UsualFoodsScreen extends StatefulWidget {
   const UsualFoodsScreen(
-      {super.key, required this.usual, this.now, this.onLogged});
+      {super.key, required this.usual, this.day, this.now, this.onLogged});
 
   final UsualFoods usual;
 
   /// Told the id of each meal logged here. Undo takes that meal out of the
   /// log again and tells nobody.
   final void Function(int mealId)? onLogged;
+
+  /// The day a tap logs on ('YYYY-MM-DD'). Null, or the day it is at the
+  /// tap: now.
+  final String? day;
 
   /// The clock the day labels read; null is the device's (tests inject).
   final DateTime Function()? now;
@@ -100,7 +109,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
 
   Future<void> _load() async {
     try {
-      final list = await widget.usual.frequentMeals();
+      final list = await widget.usual.frequentMeals(day: widget.day);
       if (!mounted) return;
       setState(() {
         _list = list;
@@ -128,6 +137,13 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
 
   DateTime _now() => (widget.now ?? DateTime.now)();
 
+  /// The day a tap logs on, in the app's words; null while that is now.
+  String? _dayName() {
+    final now = _now();
+    final day = otherDay(widget.day, now);
+    return day == null ? null : dayTitle(context, day, now);
+  }
+
   // ── One tap ──
 
   Future<void> _log(UsualMeal m) async {
@@ -139,7 +155,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
     try {
       Meal? recent;
       try {
-        recent = await usual.loggedRecently(m);
+        recent = await usual.loggedRecently(m, day: widget.day);
       } catch (_) {
         recent = null; // unsure: a failed read never blocks the log
       }
@@ -153,9 +169,13 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
         return;
       }
       if (!mounted) return;
+      final day = _dayName();
+      // Beside Undo, large text has room for a few letters a line, and a
+      // message with a day is then taller than a small phone.
+      final undoBelow = isLargeText(context);
       final UsualLogResult? done;
       try {
-        done = await usual.logAgain(m);
+        done = await usual.logAgain(m, day: widget.day);
       } catch (e) {
         showUsualSnack(
             messenger,
@@ -167,56 +187,82 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
       if (done == null) return; // another log was still running
       widget.onLogged?.call(done.mealId);
       if (mounted) setState(() => _logged.add(m.key));
+      final said = unitText(
+          l,
+          day == null
+              ? l.usualLoggedSnack(done.title, formatKcal(done.kcal))
+              : l.outcomeSavedOnDayMsg(
+                  day,
+                  '${done.title} · '
+                  '${l.kcalAmount(formatKcal(done.kcal))}'));
+      final undo = SnackBarAction(
+        label: l.assistUndo,
+        onPressed: () async {
+          var undone = false;
+          try {
+            undone = await usual.undoLog(done!);
+          } catch (_) {}
+          if (undone) {
+            if (mounted) setState(() => _logged.remove(m.key));
+          } else {
+            showUsualSnack(
+                messenger,
+                SnackBar(
+                    key: const Key('usualUndoStale'),
+                    content: Text(l.usualUndoStale)));
+          }
+        },
+      );
       showUsualSnack(messenger, SnackBar(
         key: const Key('usualLoggedSnack'),
         duration: kUsualUndoSnackDuration,
         persist: usualUndoPersists(messenger),
-        content:
-            unitText(l, l.usualLoggedSnack(done.title, formatKcal(done.kcal))),
-        action: SnackBarAction(
-          label: l.assistUndo,
-          onPressed: () async {
-            var undone = false;
-            try {
-              undone = await usual.undoLog(done!);
-            } catch (_) {}
-            if (undone) {
-              if (mounted) setState(() => _logged.remove(m.key));
-            } else {
-              showUsualSnack(
-                  messenger,
-                  SnackBar(
-                      key: const Key('usualUndoStale'),
-                      content: Text(l.usualUndoStale)));
-            }
-          },
-        ),
+        content: undoBelow
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  said,
+                  Align(
+                      alignment: AlignmentDirectional.centerEnd, child: undo),
+                ],
+              )
+            : said,
+        action: undoBelow ? null : undo,
       ));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  /// "Log it again?" over [recent], a similar meal of the last 3 h.
-  Future<bool?> _confirmAgain(Meal recent) => showDialog<bool>(
-        context: context,
-        builder: (ctx) => appAlertDialog(
-          key: const Key('usualAgainDialog'),
-          title: Text(ctx.l10n.usualAgainTitle),
-          content: Text(ctx.l10n.usualAgainBody(
-              usualMealTitle(recent.analysis), ctx.clock(recent.time))),
-          actions: [
-            TextButton(
-                key: const Key('usualAgainCancel'),
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: Text(ctx.l10n.cancel)),
-            FilledButton(
-                key: const Key('usualAgainConfirm'),
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: Text(ctx.l10n.usualAgainConfirm)),
-          ],
-        ),
-      );
+  /// "Log it again?" over [recent], a similar meal of the last 3 h, or of
+  /// the other day a tap logs on. That day stands above it then: the clock
+  /// alone reads as today's.
+  Future<bool?> _confirmAgain(Meal recent) {
+    final day = _dayName();
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => appAlertDialog(
+        key: const Key('usualAgainDialog'),
+        title: Text(ctx.l10n.usualAgainTitle),
+        content: Text([
+          ?day,
+          ctx.l10n.usualAgainBody(
+              usualMealTitle(recent.analysis), ctx.clock(recent.time)),
+        ].join('\n')),
+        actions: [
+          TextButton(
+              key: const Key('usualAgainCancel'),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(ctx.l10n.cancel)),
+          FilledButton(
+              key: const Key('usualAgainConfirm'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(ctx.l10n.usualAgainConfirm)),
+        ],
+      ),
+    );
+  }
 
   // ── Hiding ──
 
@@ -380,12 +426,13 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
         ],
       );
     }
+    final day = _dayName();
     Widget rows(List<UsualMeal> meals) => GroupedSection(
           header: identical(meals, around)
               ? l.usualNowHeader
-              : (around.isNotEmpty ? l.usualMoreHeader : null),
+              : (around.isNotEmpty ? l.usualMoreHeader : day),
           footer: identical(meals, more) || more.isEmpty
-              ? l.usualScreenHint
+              ? (day == null ? l.usualScreenHint : l.usualScreenHintDay(day))
               : null,
           separatorInset: AppSpace.separatorInset,
           children: [

@@ -1531,16 +1531,20 @@ List<UsualMeal> _listable(UsualIndex index, DateTime now) {
 /// ([UsualMeal.hiddenIn]) left out, then at most [kUsualListMax].
 /// "Around this time" (within ±2 h of now's clock, circular, on 2 or more
 /// of the last 30 days) comes first, by that day count; the rest by days
-/// in 30, days in 90, recency and title.
+/// in 30, days in 90, recency and title. [aroundNow] false: the list is
+/// for another day, of which now's clock says nothing, so all of it comes
+/// in that second order.
 UsualList usualMealList(UsualIndex index,
-    {required DateTime now, required UsualChoicesView choices}) {
+    {required DateTime now,
+    required UsualChoicesView choices,
+    bool aroundNow = true}) {
   var hidden = 0;
   final around = <UsualMeal>[];
   final more = <UsualMeal>[];
   for (final m in _listable(index, now)) {
     if (m.hiddenIn(choices)) {
       hidden++;
-    } else if (m.aroundDays >= kUsualAroundMinDays) {
+    } else if (aroundNow && m.aroundDays >= kUsualAroundMinDays) {
       around.add(m);
     } else {
       more.add(m);
