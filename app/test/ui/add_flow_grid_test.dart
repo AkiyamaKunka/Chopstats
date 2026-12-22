@@ -16,6 +16,7 @@ import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
+import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
@@ -254,7 +255,7 @@ void main() {
       FakePicker picker,
       UiServices services,
       PhotoPipeline pipeline
-    }) setUpFlow({Meal? meal, double riceLeft = 1.0}) {
+    }) setUpFlow({Meal? meal, double riceLeft = 1.0, MealReveals? reveals}) {
       final dao = FakeDao()..seed(meal ?? tray());
       final analyzer = FakeAnalyzer()
         ..nextPhotoOutcome = AnalysisOutcome(analysis: {
@@ -276,10 +277,91 @@ void main() {
         dao: dao,
         picker: picker,
         services: makeServices(
-            dao: dao, picker: picker, processPhoto: pipeline.process),
+            dao: dao,
+            picker: picker,
+            mealReveals: reveals,
+            processPhoto: pipeline.process),
         pipeline: pipeline,
       );
     }
+
+    // OK left the user on the photo grid, with the meal that had just been
+    // cut nowhere on screen.
+    group('when it was right,', () {
+      Future<MealReveals> cut(WidgetTester tester) async {
+        final reveals = MealReveals();
+        final f = setUpFlow(reveals: reveals);
+        await tester.pumpWidget(const MaterialApp(home: Text('home')));
+        unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+            MaterialPageRoute<void>(
+                builder: (_) => AddPhotoScreen(services: f.services))));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('recentPhoto0')));
+        await tester.pumpAndSettle();
+        expect(find.text('Leftovers deducted'), findsOneWidget);
+        expect(reveals.waiting, isNull);
+        return reveals;
+      }
+
+      for (final (name, leave)
+          in <(String, Future<void> Function(WidgetTester))>[
+        ('OK', (t) => t.tap(find.text('OK'))),
+        ('a tap outside the dialog', (t) => t.tapAt(const Offset(5, 5))),
+      ]) {
+        testWidgets('$name closes the photo screen and goes to the meal that '
+            'was cut', (tester) async {
+          final reveals = await cut(tester);
+          await leave(tester);
+          await tester.pumpAndSettle();
+          expect(find.byType(AddPhotoScreen), findsNothing);
+          expect(find.text('home'), findsOneWidget);
+          expect(reveals.waiting, const MealReveal(1));
+        });
+      }
+
+      testWidgets('OK twice in one frame closes the dialog and the photo '
+          'screen, and nothing under them', (tester) async {
+        await cut(tester);
+        // A screen reader's activation is no touch: the navigator lets no
+        // second touch through before the next frame.
+        final ok = tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'OK'))
+            .onPressed!;
+        ok();
+        ok();
+        await tester.pumpAndSettle();
+        expect(find.byType(AddPhotoScreen), findsNothing);
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('a card tapped meanwhile wins over it', (tester) async {
+        final reveals = await cut(tester);
+        reveals.request(const MealReveal(3));
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(find.text('home'), findsOneWidget);
+        expect(reveals.waiting, const MealReveal(3));
+      });
+    });
+
+    testWidgets('"not leftovers", then Back from the new meal: the photo is '
+        'not logged yet, so its screen stays', (tester) async {
+      final reveals = MealReveals();
+      final f = setUpFlow(reveals: reveals);
+      await tester.pumpWidget(
+          MaterialApp(home: AddPhotoScreen(services: f.services)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('undoLeftoverButton')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(const Key('recentPhoto0')), findsOneWidget);
+      expect(reveals.waiting, isNull);
+    });
 
     testWidgets('"not leftovers" puts the meal back and logs the photo as '
         'its own meal', (tester) async {

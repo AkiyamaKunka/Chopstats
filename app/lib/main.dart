@@ -59,7 +59,8 @@ void showAppSnackbarWithAction(
         action: SnackBarAction(label: action, onPressed: onAction)));
 
 /// [showAppSnackbar] with a View that goes to a meal: the one a shared
-/// photo logged (Android, di.dart `notifyView`). Offered only while
+/// photo logged (Android), or a photo picked in the app and left before its
+/// answer (both phones; di.dart `notifyView`). Offered only while
 /// [available] says that the app could go there at once (meal_reveal.dart:
 /// no unsaved changes or question open over its tabs, nobody typing):
 /// asked as the message is shown, and again each time [changes] notifies

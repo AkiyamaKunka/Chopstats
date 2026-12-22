@@ -962,6 +962,45 @@ void main() {
     expect(title.style?.fontSize, 22);
   });
 
+  testWidgets("a grouped sheet's footer stays in view under its scrolling "
+      'content, below a line as wide as the sheet; without one there is no '
+      'line', (tester) async {
+    const footerKey = Key('footer');
+    Widget sheet({Widget? footer}) => Scaffold(
+          body: GroupedSheet(
+            title: 'Meal logged',
+            footer: footer,
+            children: [
+              for (var i = 0; i < 40; i++)
+                SizedBox(height: 40, child: Text('line $i')),
+            ],
+          ),
+        );
+    await pumpApp(
+        tester, sheet(footer: const SizedBox(key: footerKey, height: 60)));
+    final line = find.byType(Divider);
+    void expectInPlace() {
+      final at = tester.getRect(find.byKey(footerKey));
+      expect(at, const Rect.fromLTWH(0, 844 - 60, 390, 60));
+      final drawn = tester.getRect(line);
+      expect((drawn.left, drawn.right, drawn.bottom), (0, 390, at.top));
+      expect(drawn.height, hairlineWidth(tester.element(line)));
+      expect(tester.widget<Divider>(line).color, AppColors.light.separator);
+    }
+
+    expectInPlace();
+    expect(find.text('line 0').hitTestable(), findsOneWidget);
+    await tester.drag(find.byType(SingleChildScrollView),
+        const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(find.text('line 39').hitTestable(), findsOneWidget,
+        reason: 'the end of the content scrolls clear of the footer');
+    expectInPlace();
+
+    await pumpApp(tester, sheet());
+    expect(line, findsNothing);
+  });
+
   group('states', () {
     testWidgets('EmptyState.sliver scrolls at 3.1x on a 375x667 phone',
         (tester) async {

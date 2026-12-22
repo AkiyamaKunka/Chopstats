@@ -14,19 +14,25 @@ import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/report/notifications.dart'
     show ReportNotifier;
 import 'package:calorie_tracker/ui/di.dart' show outcomeAnnouncer;
+import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter/foundation.dart' show Listenable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart' show initializeDateFormatting;
 
-const _saved = PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: Ramen — ~600 kcal',
-    detail: 'Ramen — ~600 kcal',
-    mealName: 'Ramen',
-    kcal: '600',
-    mealId: 42,
-    mealDate: '2026-11-21',
-    analysis: {'is_food': true, 'meal_description': 'Ramen'},
-    shared: true);
+/// A shared photo logged as ramen on [date], or today.
+PhotoOutcome _savedOn([String? date]) =>
+    PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: Ramen — ~600 kcal',
+        detail: 'Ramen — ~600 kcal',
+        mealName: 'Ramen',
+        kcal: '600',
+        mealId: 42,
+        mealDate: date ?? isoDate(DateTime.now()),
+        analysis: const {'is_food': true, 'meal_description': 'Ramen'},
+        shared: true);
+
+final _saved = _savedOn();
 
 const _leftover = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
     'Leftovers deducted: Noodles — −300 kcal, now ~300 kcal',
@@ -297,6 +303,9 @@ void main() {
   });
 
   group("di.dart's snackbar sink (outcomeAnnouncer)", () {
+    // As the app's first frame does, for the day a line names.
+    setUpAll(() => initializeDateFormatting('en'));
+
     test("Android: a shared photo's save gets View, in the app language",
         () {
       for (final (l, label, line) in [
@@ -332,6 +341,22 @@ void main() {
       }
     });
 
+    test('a meal of another day: the line names the day, and View goes to '
+        'the meal there', () {
+      final views = <(String, void Function())>[];
+      final reveals = MealReveals();
+      outcomeAnnouncer(
+          l10n: AppLocalizationsEn.new,
+          notify: (_) => fail('it has View'),
+          reveals: reveals,
+          notifyView: (m, _, onAction, _, _) =>
+              views.add((m, onAction)))(_savedOn('2026-11-21'));
+      expect(views.single.$1,
+          'Meal logged for Saturday, Nov 21: Ramen — ~600 kcal');
+      views.single.$2();
+      expect(reveals.waiting, const MealReveal(42));
+    });
+
     test('everything else is the plain line it was', () {
       final plain = <String>[];
       var views = 0;
@@ -352,6 +377,41 @@ void main() {
         isNotEmpty,
         "One shared file was skipped: Chopstats can't read AVIF photos yet.",
       ]);
+    });
+
+    test('a photo picked in the app and left (revealForMeal): View for a '
+        'meal logged or cut, no View without one', () {
+      final plain = <String>[];
+      final views = <(String, void Function())>[];
+      final reveals = MealReveals();
+      final announce = outcomeAnnouncer(
+          l10n: AppLocalizationsEn.new,
+          notify: plain.add,
+          reveals: reveals,
+          revealFor: revealForMeal,
+          notifyView: (m, _, onAction, _, _) => views.add((m, onAction)));
+      announce(_notShared(_saved));
+      expect(plain, isEmpty);
+      expect(views.single.$1, 'Meal logged: Ramen — ~600 kcal');
+      views.single.$2();
+      expect(reveals.take(), const MealReveal(42));
+
+      views.clear();
+      announce(const PhotoOutcome(PhotoOutcomeKind.leftoverApplied, 'Cut.',
+          mealId: 41));
+      views.single.$2();
+      expect(reveals.take(), const MealReveal(41));
+
+      views.clear();
+      for (final o in const [
+        PhotoOutcome(PhotoOutcomeKind.skipped, 'No food'),
+        PhotoOutcome(PhotoOutcomeKind.failed, 'Offline', retryable: true),
+        PhotoOutcome(PhotoOutcomeKind.saved, 'No meal id'),
+      ]) {
+        announce(o);
+      }
+      expect(views, isEmpty);
+      expect(plain, hasLength(3));
     });
 
     test('iPhone (no reveals): no View, a shared save included', () {
