@@ -1313,6 +1313,32 @@ def _raise_unanswered(proc, backend: str, envelope=None) -> None:
         raise unanswered
 
 
+def _service_gave_no_answer(proc, backend: str, envelope=None) -> bool:
+    """Whether the failed run [proc] reached no AI service that would
+    answer: down, overloaded, or the sign-in refused. The run's result says
+    so, with the API's status, or with "API Error" when nothing could be
+    reached. Logs why. A second run would ask the same service again.
+
+    False when the CLI itself failed, or when the API refused the request
+    (_REQUEST_REFUSED_STATUSES): a run made in another way can still work.
+
+    [envelope] is as in _raise_unanswered."""
+    if envelope is None:
+        envelope = _parse_stream_result(proc.stdout)
+    if envelope is None:
+        return False
+    unanswered = _unanswered(envelope, proc.returncode, backend)
+    if unanswered is None:
+        return False
+    status = envelope.get("api_error_status")
+    has_status = isinstance(status, int) and not isinstance(status, bool)
+    if not has_status and not str(
+            envelope.get("result")).startswith("API Error"):
+        return False
+    log.warning(f"No model answered the run: {unanswered.reason}")
+    return True
+
+
 def _could_not_start(error: OSError) -> AnalyzerUnavailable:
     """An OSError before any CLI answer (the run's folder could not be
     made, the CLI could not be started) as an AnalyzerUnavailable. Its
@@ -1460,9 +1486,12 @@ def _attempt_stream(
 
     Returns (analysis, retry_via_file). retry_via_file is True only for
     CLI-shape failures — nonzero exit, no result line, unusable envelope —
-    the cases an older CLI without stream-json support produces. A model
-    that answered junk is terminal (None, False): retrying would
-    double-spend the subscription for the same photo. A timeout raises
+    the cases an older CLI without stream-json support produces, and for a
+    request that the API refused. A model that answered junk is terminal
+    (None, False): retrying would double-spend the subscription for the
+    same photo. So is a service that gave no answer
+    (_service_gave_no_answer): the CLI has tried it again by itself, and
+    the photo's next analyzer (Gemini) need not wait. A timeout raises
     AnalyzerTimeout — never a file-path retry either (it would double the
     wall clock for one photo), but the photo is fine to try again LATER.
 
@@ -1510,7 +1539,7 @@ def _attempt_stream(
             _log_cli_exit(proc)
             if no_answer_raises:
                 _raise_unanswered(proc, backend)
-            return None, True
+            return None, not _service_gave_no_answer(proc, backend)
         envelope = _parse_stream_result(proc.stdout)
         if envelope is None:
             log.warning("Claude CLI stream output had no result line.")
@@ -1522,7 +1551,7 @@ def _attempt_stream(
             log.warning("Claude CLI stream result envelope was unusable.")
             if no_answer_raises:
                 _raise_unanswered(proc, backend, envelope)
-            return None, True
+            return None, not _service_gave_no_answer(proc, backend, envelope)
         return _finish_analysis(
             envelope, text, start, backend, require_is_food=require_is_food,
             effort=_plan_choice(backend, model, effort)[1],

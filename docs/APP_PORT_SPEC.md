@@ -923,7 +923,9 @@ Generated per target date, by the server only (the app's daily reminder has a sh
 own, `services/report/coach_summary.dart`). Structure, in order:
 
 1. **Header**: `📊 Daily Calorie Report`, date as `strftime("%A, %B %d, %Y")`.
-2. No food meals → "No meals logged today." (+ fitness sections) and stop.
+2. No food meals → "No meals logged today." (+ fitness sections) and stop. A server without the
+   chat bot (`TELEGRAM_POLLING=0`) does not know what was eaten: it says "Meals logged in the app
+   are not on this server." instead, and leaves out *Diet Targets* and the Net line.
 3. **Meals section** — for each food meal (1-based):
    `{i}. {desc} — {time}[ ✏️]`; every item (via `safe_food_items`, each field `safe_number`):
    `• {name}: {cal} kcal` + `P|C|F`; `📊 Subtotal: ~{cal} kcal | P:{p}g C:{c}g F:{f}g`.

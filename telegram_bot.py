@@ -18,6 +18,7 @@ Usage:
 
 import base64
 import binascii
+import errno
 import functools
 import io
 import ipaddress
@@ -29,6 +30,7 @@ import logging
 import os
 import random
 import re
+import shutil
 import signal
 import socket
 import statistics
@@ -6573,6 +6575,60 @@ def _if_chat_answers(sentence: str) -> str:
     return sentence if telegram_polling_enabled() else ""
 
 
+# How often a chat bot looks whether its database opens again.
+DATABASE_RETRY_SECONDS = 60
+
+
+def _wait_for_database(bot: TelegramBot, why: str):
+    """Return once the meal database can be opened. The chat bot can do
+    nothing without it, and tells its owner once [why] it does not answer.
+
+    It waits here instead of ending. systemd would start it again every few
+    seconds, and on a full disk nobody would be told: the crash alert counts
+    those starts in a file."""
+    told = False
+    while database.init_error:
+        if not told:
+            told = bot.send_message(
+                ALLOWED_CHAT_ID,
+                "⚠️ <b>I cannot open my meal database.</b>\n\n"
+                f"<code>{escape(why)}</code>\n\n"
+                "Until it opens, this chat and the app get no answer. "
+                "I try again every minute.",
+            ) is not None
+        _sleep_with_progress_stamps(DATABASE_RETRY_SECONDS)
+        database.open_or_keep_error()
+    log.info("The meal database is open.")
+    if told:
+        bot.send_message(ALLOWED_CHAT_ID, "✅ My meal database is open again.")
+
+
+def _why_no_database(error: Exception) -> str:
+    """Why the meal database does not open. SQLite says "unable to open
+    database file" on a full disk, so a full disk is named here."""
+    why = f"{type(error).__name__}: {error}"
+    try:
+        full = shutil.disk_usage(database.DB_PATH.parent).free < 1024 * 1024
+    except OSError:
+        full = False
+    return f"the disk is full ({why})" if full else why
+
+
+def _why_no_port(stopped: SystemExit) -> str:
+    """Why the API's port could not be opened. werkzeug prints the error and
+    ends the program from inside its handler, so the error is the context of
+    that exit, [stopped]."""
+    error = stopped.__context__
+    if isinstance(error, OSError):
+        if error.errno == errno.EADDRINUSE:
+            return "another program uses it" + (
+                ", on a Mac often AirPlay Receiver"
+                if sys.platform == "darwin" else "")
+        if error.strerror:
+            return error.strerror
+    return "the server's log says why"
+
+
 def _sweep_stranded_pending_uploads(bot: TelegramBot):
     """Recover uploads stranded mid-processing by a previous shutdown.
 
@@ -7192,9 +7248,10 @@ def main():
     # forever without ever feeding the alert.
     _record_boot_and_maybe_alert(bot)
     if database.init_error:
-        log.error(f"The meal database cannot be opened: {database.init_error}")
+        why = _why_no_database(database.init_error)
+        log.error(f"The meal database cannot be opened: {why}")
         if polling_enabled:
-            sys.exit(1)
+            _wait_for_database(bot, why)
     # The pause belonged to the key the last process used; this start may
     # run on a new one (#186). The bot process only, never daily_report.
     _clear_gemini_quota_pause_at_start()
@@ -7211,33 +7268,25 @@ def main():
 
     if not database.init_error:
         _sweep_stranded_pending_uploads(bot)
-    # Parked (slot-denied) photos survive a restart only as failed-dir files;
-    # the in-memory drain queue does not. One boot notice keeps the "queued —
-    # will analyze automatically" promise from becoming silent meal loss.
+    # Counted before the API can add one that fails from now on.
     leftover_failed = len(_failed_upload_items())
-    if leftover_failed:
-        bot.send_message(
-            ALLOWED_CHAT_ID,
-            f"📂 <b>{leftover_failed} saved upload(s) on disk from before the restart</b> "
-            "(including any photos that were queued for auto-analysis)."
-            + _if_chat_answers("\n\nDrain them with <code>/retry_all_failed 3</code>."),
-        )
 
     app = _build_api_app(bot, gemini_client)
 
     bind_host = _api_bind_host()
     try:
         _serve_api(app, bind_host, 5000)
-    except SystemExit:
+    except SystemExit as stopped:
+        why = _why_no_port(stopped)
         log.error(f"The phone API is not running: port 5000 on {bind_host} "
-                  "could not be opened (the reason is printed above).")
+                  f"could not be opened ({why}).")
         if not polling_enabled:
             raise
         bot.send_message(
             ALLOWED_CHAT_ID,
             "⚠️ <b>The app cannot reach this server.</b>\n\n"
-            "Port 5000 could not be opened, so only this chat works. "
-            "<code>/logs 20</code> says why; restart the server afterwards.",
+            f"Port 5000 could not be opened ({escape(why)}), so only this chat "
+            "works. Put that right, then restart the server.",
         )
     else:
         log.info("🚀 Flask REST API started on port 5000"
@@ -7245,6 +7294,19 @@ def main():
     # A photo after a quiet hour must not wait for the CLI's program to be
     # read back from the disk.
     claude_analyzer.start_cli_keep_warm()
+
+    # Parked (slot-denied) photos survive a restart only as failed-dir files;
+    # the in-memory drain queue does not. One boot notice keeps the "queued —
+    # will analyze automatically" promise from becoming silent meal loss.
+    # Only once the server runs: systemd starts one that ends again every few
+    # seconds, and each start would send it.
+    if leftover_failed:
+        bot.send_message(
+            ALLOWED_CHAT_ID,
+            f"📂 <b>{leftover_failed} saved upload(s) on disk from before the restart</b> "
+            "(including any photos that were queued for auto-analysis)."
+            + _if_chat_answers("\n\nDrain them with <code>/retry_all_failed 3</code>."),
+        )
 
     # API-ONLY mode: the phone app's /api/* endpoints and the Telegram
     # chat bot share ONE process, so `systemctl stop` would take the app's

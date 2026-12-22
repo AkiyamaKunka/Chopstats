@@ -6,6 +6,8 @@ the sign-in lives in Garmin.client, whose dump() writes one file,
 garmin_tokens.json. login() takes a sign-in saved earlier, from the folder
 it is given or from GARMINTOKENS, before it asks Garmin with the password,
 and it hides a save that fails. Two-step sign-in asks through prompt_mfa.
+When Garmin does not give it the token that lasts, login() still succeeds,
+with a cookie of the web page, which dump() leaves out of the file.
 Nothing here has a "garth" attribute: the package dropped it in 0.3.0.
 """
 import builtins
@@ -47,7 +49,7 @@ class _Client:
         self.di_token = json.loads(_token_file(folder).read_text())["di_token"]
 
 
-def _garmin(two_step, made):
+def _garmin(two_step, lasts, made):
     class Garmin:
         def __init__(self, email=None, password=None, is_cn=False,
                      prompt_mfa=None, return_on_mfa=False):
@@ -70,7 +72,7 @@ def _garmin(two_step, made):
                             "MFA Required but no prompt_mfa mechanism supplied")
                     if self.prompt_mfa() != CODE:
                         raise SignInRefused("MFA verification failed")
-                self.client.di_token = "fresh"
+                self.client.di_token = "fresh" if lasts else None
                 if tokenstore:
                     with contextlib.suppress(Exception):
                         self.client.dump(tokenstore)
@@ -88,10 +90,10 @@ def mint(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("GARMINTOKENS", raising=False)
 
-    def run(*arguments, two_step=False, password=PASSWORD):
+    def run(*arguments, two_step=False, lasts=True, password=PASSWORD):
         made = []
         package = ModuleType("garminconnect")
-        package.Garmin = _garmin(two_step, made)
+        package.Garmin = _garmin(two_step, lasts, made)
         monkeypatch.setitem(sys.modules, "garminconnect", package)
         monkeypatch.setattr(sys, "argv", [str(SCRIPT), *arguments])
         monkeypatch.setattr(
@@ -165,4 +167,17 @@ def test_a_sign_in_that_cannot_be_saved_is_not_called_saved(
     (tmp_path / ".garminconnect").write_text("a file where the folder goes")
     with pytest.raises(OSError):
         mint()
+    assert "Token saved" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("two_step", [False, True])
+def test_a_sign_in_without_a_token_that_lasts_is_not_saved(
+        mint, tmp_path, capsys, two_step):
+    """The server cannot use a file without that token, and the file that
+    is there could still work."""
+    _save_dead_sign_in(tmp_path / ".garminconnect")
+    with pytest.raises(SystemExit) as stopped:
+        mint(lasts=False, two_step=two_step)
+    assert "nothing was saved" in str(stopped.value.code)
+    assert _saved(tmp_path / ".garminconnect") == DEAD
     assert "Token saved" not in capsys.readouterr().out
