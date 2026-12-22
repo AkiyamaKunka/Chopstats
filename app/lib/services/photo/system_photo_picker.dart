@@ -18,6 +18,13 @@
 /// photo logged here is "already logged" when Watch Camera Roll later
 /// reads the same bytes from the library.
 ///
+/// Android may close the app while the picker is up, to free memory, and
+/// start it again for the photo the user chose; the call that opened the
+/// picker is gone then. `forLog` tells MainActivity what to do with such a
+/// photo: one to log arrives as a photo shared to the app
+/// (share_intake.dart), any other has to be chosen again
+/// (file_pick_channel.dart LatePick).
+///
 /// iOS keeps its grid ([platformSystemPhotoPicker] is null there).
 library;
 
@@ -118,12 +125,16 @@ class SystemPhotoPicker {
 
   /// Opens the picker for up to [max] photos. Never throws. Every copy the
   /// native side reports is deleted before this returns, read or not.
-  Future<SystemPick> pick({int max = 1}) async {
+  /// [forLog]: the photos are meals to log, and are logged even when
+  /// Android closes the app behind the picker. Leave it false for any
+  /// other use: a photo of leftovers is no meal.
+  Future<SystemPick> pick({int max = 1, bool forLog = false}) async {
     final limit = max < 1 ? 1 : max;
     final Object? reply;
     try {
       reply = await _channel
-          .invokeMethod<Object?>(pickImagesMethod, {'max': limit});
+          .invokeMethod<Object?>(
+              pickImagesMethod, {'max': limit, 'forLog': forLog});
     } on MissingPluginException {
       return const SystemPick(SystemPickStatus.unavailable);
     } on PlatformException {

@@ -102,6 +102,13 @@ children.
   meal's next note (see "What is sent, and to whom"), and included in your
   exports and your phone's backups (and in iCloud Backup on iPhone), until
   you remove them in Edit meal or delete the meal.
+- Words you typed in **Describe a meal** and have not saved are kept for up
+  to a day while you are in another app, so that they are still there if
+  the phone closes Chopstats meanwhile. They are deleted when you save the
+  meal or leave that screen. After a day, or once you have logged another
+  meal, they are not put back, and the app deletes them the next time it
+  starts. They are kept outside your phone's backups and are never
+  exported.
 
 The app contains no analytics, no crash reporting, no advertising and no
 tracking SDK, and it does not use your data to track you across apps or
@@ -476,6 +483,7 @@ date. Questions: see *Who we are* above, or open an issue at
 - 仅当你开启「**餐厅营养**」查询时：你确认过或标记为不对的餐厅，以及你用「不是餐厅的」标记过的地点（每个都按约 100 米的范围保存，最长 180 天；只在会使用照片位置的 iPhone 上才有）、还在等待结果的查询、保存的查询结果（找到连锁店公布数值的最长保存一年，其他的最长 30 天；每条都记录最后一次使用的时间，空间不够时先删除最久没用的；你拒绝过的会被标记，之后只作为建议）、哪些被更新的餐你还没有打开过，以及最近 20 次查询决定的记录（只有结果代码和热量数字）。这些不会进入手机的备份，也不会被导出。设置中的「**清除已记住的地点**」会删除这些地点、保存的查询结果和还在等待的查询。在不保存地点的 Android 上，「**清除保存的查询结果**」会删除保存的查询结果和还在等待的查询。
 - 「**我常吃的**」和「**你平时的数值**」都是在手机上根据你最近 90 天记录的餐食算出来的：哪些食物你常吃，以及你自己为某种食物设定的数值（在编辑页里，或点按「**采用**」）。这一餐会在该食物上保存一个小标记，说明数值是你设定的，以及你改过名的食物最初由 AI 给出的名称。算出这些内容不会发送任何东西：不调用 AI，也不查询。用它们记录或修改的餐食之后和其他餐食一样：当天你再记录照片时（第二天凌晨 4 点前拍的照片也一样），它的简短摘要会一起发送，见「发送了什么、发给谁」。你在「我常吃的」里隐藏了哪些食物、拒绝过哪些建议，会以简短代码（不是食物名称）和设置一起保存。
 - 你在「**编辑这一餐**」里用说明修正过的餐食（「**用一句话修正**」），会保存你为它发送过的说明，以及每条的发送时间。这些说明是餐食的一部分：会显示在编辑页里，在这一餐下一次发送说明时一起发送（见「发送了什么、发给谁」），并包含在导出文件和手机的备份中（iPhone 上也包括「iCloud 备份」），直到你在编辑页里删除它们，或删除这一餐。
+- 你在「**文字描述一餐**」里输入、还没有保存的文字：你切换到其他应用时，会在手机上保留最长一天，这样即使手机在此期间关闭了应用，这些文字也还在。你保存这一餐或离开那个页面时，它们会被删除。超过一天，或者你又记录了别的餐食之后，它们不会再放回输入框，应用会在下次启动时删除它们。这些文字不会进入手机的备份，也不会被导出。
 
 应用不包含任何统计分析、崩溃上报、广告或追踪 SDK，也不会利用你的数据在其他应用或网站之间追踪你。
 

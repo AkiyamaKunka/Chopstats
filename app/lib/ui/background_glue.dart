@@ -1528,6 +1528,13 @@ Future<void> syncBackgroundScan(AppSettings settings) async {
   } finally {
     await keepBackgroundScanScheduled(settings, fresh: true);
   }
+  // Android with the watcher off: no run is due, and the time of the last
+  // one is not held against the phone once the watcher is on again
+  // (Settings: no background scan for a day).
+  if (!backgroundJobWanted(watcherEnabled: settings.watcherEnabled)) {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(backgroundLastRunPrefsKey);
+  }
 }
 
 /// iOS: the request for the next background scan, made again when iOS

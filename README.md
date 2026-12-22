@@ -313,9 +313,11 @@ The preference for printed numbers is an [instruction to the AI](shared/prompts/
 <details>
 <summary><b>Can it log meals without me opening the app?</b></summary>
 
-Yes, with Watch Camera Roll on. It needs an API key, full access to your photos, and Background App Refresh switched on.
+Yes, with Watch Camera Roll on. It needs an API key, full access to your photos and, on iPhone, Background App Refresh switched on.
 
 On iPhone, iOS decides when the app may scan for new photos in the background, so a new photo is not always logged right away. Each background scan checks the photos you just took first. If you swipe the app away, scanning stops until you open it again. Opening it catches up on the photos you took in between. If **Settings › Photos › Background scan** says *Not scheduled*, iOS has no background scan scheduled for the app; the app asks again each time you open or leave it. If you allow notifications, one tells you when the app logged a meal in the background, and tapping it opens that meal.
+
+On Android, the phone decides when the scan runs, and hours can pass between two scans. Some phones hold it back until you open App info, set the app's battery use to Unrestricted and, if there is such a switch, allow the app to start by itself. Opening the app catches up here too.
 
 </details>
 

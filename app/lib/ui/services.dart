@@ -14,7 +14,9 @@ import '../core/contracts.dart';
 import '../core/server_transport.dart' show serverKeyForOtherHost;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../services/backup/backup_coordinator.dart';
+import '../services/backup/file_pick_channel.dart' show LatePick;
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
+import '../services/describe_draft.dart';
 import '../services/garmin_client.dart';
 import '../services/photo/background_schedule.dart'
     show BackgroundSchedule;
@@ -510,6 +512,17 @@ class UiServices {
   /// most tests.
   final Future<SaveFileStatus?> Function()? lateSaveResult;
 
+  /// Android: what was chosen in a picker while the app was closed behind
+  /// it and has to be chosen again, once; the shell says so
+  /// (file_pick_channel.dart takeLatePick). Null elsewhere and in most
+  /// tests.
+  final Future<LatePick?> Function()? latePick;
+
+  /// The words typed in Describe a meal, kept while the user is in another
+  /// app (services/describe_draft.dart). Null in most tests: nothing is
+  /// kept.
+  final DescribeDraft? describeDraft;
+
   /// "Show me that meal", from a tap on a Logged meals card, from the
   /// answer to a picked photo as it closes (the result sheet, or the
   /// dialog on its leftovers), from the View on the snackbar of one whose
@@ -576,6 +589,8 @@ class UiServices {
     this.cloudBackup,
     this.watchRetiredNotice,
     this.lateSaveResult,
+    this.latePick,
+    this.describeDraft,
     this.mealReveals,
     this.photoScanStatus,
     this.retryPhotoScan,

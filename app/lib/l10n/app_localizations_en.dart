@@ -503,6 +503,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Background scan is stuck — opening Chopstats once catches up.';
 
   @override
+  String backgroundScanHeldBack(String date) {
+    return 'No background scan since $date. Your phone may be holding Chopstats back: in App info, set battery use to Unrestricted, and allow auto-start if your phone has that switch.';
+  }
+
+  @override
   String get backgroundScanNotScheduled => 'Not scheduled';
 
   @override
@@ -3993,6 +3998,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get exportSaveFailed =>
       'The export could not be saved. Try Share… instead.';
+
+  @override
+  String get latePickPhoto =>
+      'Android closed Chopstats while you were choosing. Choose the photo again.';
+
+  @override
+  String get latePickFile =>
+      'Android closed Chopstats while you were choosing. Choose the file again.';
 
   @override
   String get settingsHealthReminder =>

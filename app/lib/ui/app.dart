@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel, SystemUiOverlayStyle;
 
 import '../services/backup/backup_coordinator.dart';
+import '../services/backup/file_pick_channel.dart' show LatePick;
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
 import '../services/photo/background_time.dart' show appEngineInForeground;
 import 'ai_consent.dart'
@@ -488,6 +489,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // this one (the activity was recreated while the save screen was up)
     // still saved the file; said here, once (Android QA Q4).
     _tellLateSaveResult();
+    _tellLatePick();
     // iCloud Backup (iPhone, 1.7.0): starts after the first frame (the
     // database is open by then: init opened it); its notice and restore
     // offer are asked here, one question at a time.
@@ -664,6 +666,32 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (line == null) return;
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(line)));
+    });
+    // A post-frame callback alone waits for SOME frame; ask for one.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Android: a photo for Leftovers or a file for Import that was chosen
+  /// while Android had the app closed behind the picker has to be chosen
+  /// again ([LatePick]). Asked once, after the first frame, as
+  /// [_tellLateSaveResult].
+  void _tellLatePick() {
+    final take = widget.services.latePick;
+    if (take == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      LatePick? pick;
+      try {
+        pick = await take();
+      } catch (_) {
+        return; // nothing said
+      }
+      if (pick == null || !mounted) return;
+      final l = context.l10n;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+          content: Text(switch (pick) {
+        LatePick.photo => l.latePickPhoto,
+        LatePick.file => l.latePickFile,
+      })));
     });
     // A post-frame callback alone waits for SOME frame; ask for one.
     WidgetsBinding.instance.ensureVisualUpdate();

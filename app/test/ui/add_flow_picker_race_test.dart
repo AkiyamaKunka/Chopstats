@@ -22,7 +22,7 @@ class _HeldPicker implements SystemPhotoPicker {
   @override
   Future<bool> hasBroadAccess() async => true;
   @override
-  Future<SystemPick> pick({int max = 1}) {
+  Future<SystemPick> pick({int max = 1, bool forLog = false}) {
     picks++;
     return held.future;
   }
