@@ -1619,7 +1619,7 @@ READMEs' APK and their App Store version must agree with it.
 | 1.8.0+12 | 213 | 2026-11-25 | `android-v1.8.0` | no |
 | 1.8.0+12 | 215 | 2026-11-27 | `v1.8.0` | 2026-11-30 |
 | 1.9.0+13 | 218 | 2026-12-06 | `v1.9.0` | 2026-12-07 |
-| 1.10.0+14 | @@BUILD@@ | @@DAY@@ | `v1.10.0` | @@DAY@@ |
+| 1.10.0+14 | @@BUILD@@ | @@DAY@@ | `v1.10.0` | @@LIVE@@ |
 
 A version in the table is not built again under its name (the one
 exception is under *A `v*` tag from `main`*, below). So the next release,
@@ -1895,17 +1895,20 @@ starts allowing Android and Google Play):
    phone" becomes "on iPhone it is kept in the iOS Keychain; on Android in
    encrypted storage protected by the Android Keystore, which Android's
    backup and device transfer leave out". <!-- gated: release_decisions_test (the FlutterSecureStorage exclusions in res/xml) -->
-5. **Troubleshooting › Watch Camera Roll misses photos:** add that the
+5. **Troubleshooting › Qwen stopped working in October 2026:** add "(iPhone;
+   not in the Google Play version)" where it turns to Watch Camera Roll and
+   Photo Coverage: the Google Play version has neither.
+6. **Troubleshooting › Watch Camera Roll misses photos:** add that the
    Google Play version has no Watch Camera Roll.
-6. **Troubleshooting › Two photos became one meal:** add "(iPhone; not
+7. **Troubleshooting › Two photos became one meal:** add "(iPhone; not
    in the Google Play version)", as step 3 does for Watch Camera Roll:
    only Watch Camera Roll holds back a near-copy.
-7. **Your data:** under **Export Data…**, add "on Android, **Save to
+8. **Your data:** under **Export Data…**, add "on Android, **Save to
    Device…** saves the file to a folder you pick"; under Delete
    everything, add that on Android uninstalling removes the API keys too
    (unlike the iOS Keychain), and that Android may offer to keep the
    app's data.
-8. **Contact:** keep GitHub issues; add "or the developer email shown on
+9. **Contact:** keep GitHub issues; add "or the developer email shown on
    Chopstats' Google Play page".
 
 Check every label against `app_en.arb` on the day; the zh labels are for

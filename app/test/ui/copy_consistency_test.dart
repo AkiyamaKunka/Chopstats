@@ -21,15 +21,18 @@
 ///   docs/RELEASING.md § 12 names the README's and the slides' release
 ///   lists by their headings;
 /// - the limits the support page and the READMEs give (History's ranges,
-///   photos in one share, how long a photo waits) are the app's own.
+///   photos in one share, how long a photo waits, how far back a scan goes,
+///   from how much oil and sugar Quick check asks) are the app's own.
 library;
 
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:calorie_tracker/core/history_logic.dart' show HistoryRange;
+import 'package:calorie_tracker/core/meal_check_logic.dart'
+    show MealCheck, readMealCheck;
 import 'package:calorie_tracker/core/shared_generated.dart'
-    show sharedFoodDetectionPrompt;
+    show SharedConstants, sharedFoodDetectionPrompt;
 import 'package:calorie_tracker/data/db.dart' show kExportTables;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -37,7 +40,7 @@ import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/catch_up_reach.dart'
     show catchUpSendLimit;
 import 'package:calorie_tracker/services/photo/watcher.dart'
-    show widestLookbackDays;
+    show lookbackCutoff, widestLookbackDays;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -522,7 +525,10 @@ void main() {
     // What a user of 1.10.0 may ask about: the card after a photo, a
     // food's Portion and Estimate again, a tap on Background scan, which
     // opens what the last scans did, the app's words for an account that is
-    // out of credit, and the version at the bottom of Settings.
+    // out of credit, and the version at the bottom of Settings. Also where
+    // the photos from before the update are: its first scan keeps to the
+    // look-back window (catch_up_reach_test), and Today says nothing of the
+    // older ones.
     test("names 1.10.0's controls as the app does", () {
       for (final label in [
         '**${en.mealCheckTitle}**',
@@ -532,6 +538,10 @@ void main() {
         'A tap on that row opens *${en.diagBgRunsTitle}*',
         'Please include the version shown at the bottom of '
             '${en.tabSettings}.',
+        'Settings › ${en.settingsSectionPhotos} › '
+            '**${en.settingsRowLookback}**',
+        'Settings › **${en.settingsRowCoverage}**, choose up to '
+            '$widestLookbackDays days and tap **${en.covRun}**',
       ]) {
         expect(support, contains(label), reason: label);
       }
@@ -543,6 +553,14 @@ void main() {
           contains('「${zh.tabSettings} › ${zh.settingsSectionPhotos} › '
               '${zh.settingsRowBackgroundScan}」'));
       expect(chinese, contains('「${zh.tabSettings}」页底部的版本号'));
+      expect(
+          chinese,
+          contains('「${zh.tabSettings} › ${zh.settingsSectionPhotos} › '
+              '${zh.settingsRowLookback}」'));
+      expect(
+          chinese,
+          contains('「${zh.tabSettings} › ${zh.settingsRowCoverage}」，把天数调大'
+              '（最多 $widestLookbackDays 天），点「${zh.covRun}」'));
     });
 
     test('the limits on the page and in the READMEs are the app\'s', () {
@@ -572,6 +590,42 @@ void main() {
           readmeZh,
           contains('最多往回 $widestLookbackDays 天。如果超过 '
               '$catchUpSendLimit 张'));
+      // How far back a scan goes unless the user sets more days. The days
+      // are the calendar's, and the first one is today (lookbackCutoff).
+      const window = SharedConstants.syncLookbackDaysDefault;
+      expect(lookbackCutoff(DateTime(2026, 12, 22, 9), window),
+          DateTime(2026, 12, 21));
+      expect(support,
+          contains('only the last $window days by itself, today and yesterday'));
+      expect(support, contains('只会自动补扫最近 $window 天（今天和昨天）的照片'));
+      // From how many grams Quick check asks about oil, and about sugar.
+      MealCheck dish({int oil = 0, int sugar = 0}) => readMealCheck({
+            'is_food': true,
+            'total_calories': 900,
+            'total_protein_g': 10,
+            'total_carbs_g': 90,
+            'total_fat_g': 55,
+            'food_items': [
+              {
+                'name': 'Dish',
+                'added_fat_g': oil,
+                'added_sugar_g': sugar,
+                'estimated_calories': 900,
+                'protein_g': 10,
+                'carbs_g': 90,
+                'fat_g': 55,
+              },
+            ],
+          }, now: DateTime(2026, 12, 22));
+      final grams = [for (var g = 1; g <= 50; g++) g];
+      final oil = grams.firstWhere((g) => dish(oil: g).oil != null);
+      final sugar = grams.firstWhere((g) => dish(sugar: g).sugar != null);
+      for (final page in [support, readme]) {
+        expect(page, contains('at least $oil g of added oil'));
+        expect(page, contains('at least $sugar g of sugar added to a drink'));
+      }
+      expect(readmeZh, contains('$oil 克以上的油'));
+      expect(readmeZh, contains('$sugar 克以上的糖'));
     });
 
     // Review r171, second pass: § 12's iCloud Backup bullet said the backup

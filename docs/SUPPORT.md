@@ -15,10 +15,11 @@ iCloud Drive). Privacy details are in the [privacy policy](PRIVACY.md).
   once), by describing it (*Describe a meal*), or by typing the numbers
   yourself.
 - **Quick check**: after you pick a photo, a card asks how much of the
-  meal you ate and, where your AI counted some, how much oil and sauce
-  went in and how sweet the drink was. A tap changes the numbers on your
-  phone, and nothing is sent. **Edit meal** has the same card for a meal
-  logged from a photo.
+  meal you ate. If your AI counted at least 8 g of added oil, the card
+  also asks how much oil and sauce went in; with at least 10 g of sugar
+  added to a drink, it asks how sweet the drink was. A tap changes the
+  numbers on your phone, and nothing is sent. **Edit meal** has the same
+  card for a meal logged from a photo.
 - **Watch Camera Roll** (Settings, optional): new food photos are logged
   for you. Every new photo, including ones that are not food, is sent to
   your AI provider so it can tell whether it is a meal. When two photos
@@ -98,7 +99,11 @@ people who run the open-source server from the app's GitHub repository
   changes the model for you. An older version may say that the API key was
   rejected, although the key is fine; there, in Settings › AI Provider ›
   API Key, under **Model**, choose *Custom — type a model name…* and enter
-  `qwen3.8-flash`.
+  `qwen3.8-flash`. Once Qwen works again, Watch Camera Roll checks only
+  the last 2 days by itself, today and yesterday, or as many as you set
+  under Settings › Photos › **Backfill Lookback**. For older photos it
+  missed, open Settings › **Photo Coverage**, choose up to 30 days and tap
+  **Run check**: it lists them, and you can log them there.
 - **"Out of credit or at a spending limit", or a daily limit.** Add credit
   or raise the limit in the provider's console, or wait for a free tier's
   daily limit to reset. Photos are kept and can be analyzed again.
@@ -114,10 +119,10 @@ people who run the open-source server from the app's GitHub repository
   *Recent background scans*, which says why a scan left photos for later,
   or iOS Settings when a setting there stops the scans. Photos that a
   network or service problem left unchecked are counted on Today, with
-  **Retry**. Photos missed during a pause or without a network are checked
-  later, up to 30 days back; if more than 20 wait, the older ones are left
-  to you, and Today says so. Settings › **Photo Coverage** shows which
-  recent photos were logged and can retry the rest.
+  **Retry**. From 1.10.0 on, photos missed during a pause or without a
+  network are checked later, up to 30 days back; if more than 20 wait, the
+  older ones are left to you, and Today says so. Settings › **Photo
+  Coverage** shows which recent photos were logged and can retry the rest.
 - **Two photos became one meal.** With Watch Camera Roll on, a photo that
   looks the same as one taken within 3 minutes of it is normally not
   sent. Open that meal: **Edit meal** shows *+1 similar photo, not
@@ -187,4 +192,5 @@ people who run the open-source server from the app's GitHub repository
 
 - **出了问题**：打开「设置 › AI 服务」，点「测试当前服务」。它会逐项检查，指出具体哪里有问题、该怎么解决。
 - **照片没有自动记录**：打开「设置 › 照片覆盖检查」，看最近的照片哪些已经记录，没有记录上的可以在那里重试。想知道后台扫描为什么没有记录，点「设置 › 照片 › 后台扫描」，可以看到最近几次扫描的情况。
+- **Qwen 通义千问从 2026 年 10 月起用不了**：阿里云在 10 月 10 日下线了 `qwen3-vl-flash`，筷拍 1.9.0 和更早的版本默认用的就是这个模型。更新到 1.10.0 或更高版本，筷拍会自动换成可用的模型。更新后，「监控相册」默认只会自动补扫最近 2 天（今天和昨天）的照片，天数可以在「设置 › 照片 › 补扫天数」里改。更早漏掉的，打开「设置 › 照片覆盖检查」，把天数调大（最多 30 天），点「开始检查」，就能看到是哪些照片，并在那里补记。
 - **还没解决**：请到 <https://github.com/AkiyamaKunka/Chopstats/issues> 提交 issue，并写上「设置」页底部的版本号。issue 是公开的，不要贴出 API Key、照片或个人信息；不想公开的内容，请发邮件到 <junjia.wang.me@gmail.com>。
