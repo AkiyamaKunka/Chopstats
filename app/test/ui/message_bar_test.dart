@@ -121,6 +121,28 @@ void main() {
     }
   });
 
+  // VoiceOver and TalkBack read out the bar's live region as it comes up. A
+  // scroll view has a node of its own, which would take the words out of it.
+  testWidgets('a screen reader is told the whole message at every text size',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    for (final lang in ['en', 'zh']) {
+      final l = lookupAppLocalizations(Locale(lang));
+      final line = l.outcomeFailedFinalMsg(l.errProjectBlocked);
+      for (final scale in [1.0, _largest]) {
+        await _pumpShell(tester, _iphoneSe, lang: lang, scale: scale);
+        await _say(tester, line);
+        expect(
+            tester.getSemantics(find.descendant(
+                of: find.byType(SnackBar), matching: find.byType(MessageText))),
+            isSemantics(label: line, isLiveRegion: true),
+            reason: '$lang, scale $scale');
+        await _untilGone(tester);
+      }
+    }
+    handle.dispose();
+  });
+
   test('a message bar stays up for as long as its message takes to read', () {
     for (final message in ['Saved.', List.filled(40, 'word').join(' ')]) {
       final bar = messageBar(message);

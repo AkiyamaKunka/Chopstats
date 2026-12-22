@@ -40,10 +40,17 @@ class MessageText extends StatelessWidget {
     final line = MediaQuery.textScalerOf(context).scale(style.fontSize ?? 14) *
         (style.height ?? 1.4);
     final lines = MediaQuery.sizeOf(context).height * tallest / line;
-    return ConstrainedBox(
-      constraints:
-          BoxConstraints(maxHeight: ((lines - 0.5).floor() + 0.5) * line),
-      child: SingleChildScrollView(primary: false, child: text),
+    // The bar is a live region, which a screen reader reads out as it comes
+    // up. A scroll view has a node of its own and would take the words out
+    // of the bar's: the whole message is that node's label instead.
+    return Semantics(
+      label: message,
+      excludeSemantics: true,
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: ((lines - 0.5).floor() + 0.5) * line),
+        child: SingleChildScrollView(primary: false, child: text),
+      ),
     );
   }
 }
