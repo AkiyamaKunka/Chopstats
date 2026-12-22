@@ -17,7 +17,9 @@
 /// It counts only while the item's four numbers still equal `n`
 /// ([usualMarkValid]), so any writer that changes the numbers under a kept
 /// mark (a restaurant lookup, a leftover deduction, an older build's edit)
-/// voids it without knowing about it.
+/// voids it without knowing about it. A `by` in it says that the numbers
+/// are the AI's, for an amount the user gave ([kMarkByPortion]): Quick check,
+/// which works out new ones for that amount, moves such a mark along.
 library;
 
 import 'dart:convert';
@@ -27,6 +29,14 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'chain_match.dart' show chainTokens;
 import 'coerce.dart';
 import 'contracts.dart';
+import 'name_portion.dart'
+    show
+        NamePortion,
+        PortionKind,
+        readNamePortion,
+        readNamePortions,
+        rewriteNamePortion,
+        splitNamePortion;
 import 'restaurant_assist_logic.dart'
     show assistMeasureRe, assistSingular, assistStampValid, AssistStatus;
 import 'restaurant_lookup_contract.dart'
@@ -311,6 +321,43 @@ bool usualPortionsCompatible(UsualPortion? a, UsualPortion? b) {
   return hi / lo <= kUsualPortionTolerance;
 }
 
+/// Whether the amount in [name] is the user's own: another than the one in
+/// [aiName], the name the AI gave the food (null: the user changed none), or
+/// the same again for the same food, as after two edits, or a Use where the
+/// AI guessed the user's amount. "0.5 cup" is the same as "1/2 cup".
+bool _ownAmount(String name, String? aiName) {
+  if (aiName == null) return false;
+  final own = readNamePortion(name);
+  if (own.implied) return false;
+  final ai = readNamePortion(aiName);
+  if (_inUnitOf(ai, own) != ai.value) return true;
+  String food(String s) => splitNamePortion(cleanShortText(s, 80)).food;
+  return food(name) == food(aiName);
+}
+
+/// The amount [p] in the unit of [like]: 200 for "(~200 g)" beside a
+/// "(~140 g)", 7.05 beside a "(5 oz)". Null when one is not the other's
+/// kind: a weight and "2 slices", slices and cups.
+double? _inUnitOf(NamePortion like, NamePortion p) {
+  if (p.kind != like.kind) return null;
+  String unit(NamePortion n) => assistSingular(nfkcLite(n.unit).toLowerCase());
+  if (unit(p) == unit(like)) return p.value;
+  final from = _unitSize(p), to = _unitSize(like);
+  if (from == null || to == null) return null;
+  return from == to
+      ? p.value
+      : double.parse((p.value * from / to).toStringAsPrecision(3));
+}
+
+/// [p]'s unit in grams or millilitres; null for one that is neither, or is
+/// not in the tables above.
+double? _unitSize(NamePortion p) {
+  if (p.kind == PortionKind.count) return null;
+  final unit = nfkcLite(p.unit).toLowerCase();
+  final (kind, size) = _cjkUnits[unit] ?? _latinUnit(unit);
+  return kind.name == p.kind.name ? size : null;
+}
+
 // ─── Marks (spec §3.1, D23, D27) ───────────────────────────────────────
 
 /// A mark's `at`: UTC ISO 8601 with milliseconds.
@@ -336,6 +383,19 @@ UsualNumbers usualItemNumbers(Object? item) {
     c: safeNumber(m['carbs_g']),
     f: safeNumber(m['fat_g']),
   );
+}
+
+/// A mark's `by`: the user gave the food another amount in Edit meal's
+/// Portion field, which scaled the AI's numbers, and typed none of them. They
+/// are the user's to be offered next time, and still the AI's for Quick
+/// check, which can ask about the oil and the sugar in them.
+const String kMarkByPortion = 'portion';
+
+/// Whether [food]'s mark is for numbers of the user's own (typed, or their
+/// usual ones), not for the AI's at another amount ([kMarkByPortion]).
+bool marksOwnNumbers(Map food) {
+  final user = food['user'];
+  return user is Map && user['set'] == true && user['by'] != kMarkByPortion;
 }
 
 /// True while [item]'s `user` mark vouches for the numbers the item holds
@@ -504,6 +564,7 @@ final class UsualRecord {
     required this.kcalOnly,
     required this.portion,
     required this.legacyKey,
+    this.amountFrom,
   });
 
   /// [usualNameKey] of the item's current name.
@@ -538,6 +599,38 @@ final class UsualRecord {
   /// The AI's portion guess ([usualPortion] of [aiName], else [name]):
   /// compared AI name to AI name.
   final UsualPortion? portion;
+
+  /// The record that says for how much of the food the user gave [numbers],
+  /// where [name] does not: Use and Log again also write them for a food the
+  /// AI names by the piece or without an amount, and 321 kcal for 200 g are
+  /// for 200 g there as well. Null where [name] says it, or nobody did.
+  final UsualRecord? amountFrom;
+
+  UsualRecord _withAmountOf(UsualRecord from) => UsualRecord(
+        key: key,
+        name: name,
+        aiName: aiName,
+        mealId: mealId,
+        itemIndex: itemIndex,
+        date: date,
+        time: time,
+        at: at,
+        atRaw: atRaw,
+        numbers: numbers,
+        kcalOnly: kcalOnly,
+        portion: portion,
+        legacyKey: legacyKey,
+        amountFrom: from,
+      );
+
+  /// Whether [numbers] can be for a food the AI calls [name]: it takes the
+  /// portion for about the one it took the user's for
+  /// ([usualPortionsCompatible]), also where the user gave the amount.
+  bool _fits(Object? name) {
+    final there = usualPortion(name);
+    return usualPortionsCompatible(there, portion) &&
+        usualPortionsCompatible(there, amountFrom?.portion);
+  }
 }
 
 /// [UsualIndex.recordFor]'s answer.
@@ -711,7 +804,8 @@ UsualRecord? _recordOf(Meal m, Map<String, dynamic> item, int index,
 /// Builds the index from [meals] (spec §3.2): the food meals dated in the
 /// last [kUsualWindowDays] calendar days, today included. Pass 1 learns
 /// the records (the latest per key wins: by `at`, then the meal's date
-/// and time, then id) and the confirmed aliases (renames counted on
+/// and time, then id), the amounts the user gave with their numbers
+/// ([UsualRecord.amountFrom]) and the confirmed aliases (renames counted on
 /// meals other than re-logs); pass 2 groups the meals for My usual
 /// foods.
 UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
@@ -725,6 +819,8 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
         m,
   ];
   final records = <String, UsualRecord>{};
+  // The latest record with an amount of the user's, by food and numbers.
+  final amounts = <(String?, UsualNumbers), UsualRecord>{};
   final renames = <String, Map<String, Set<int>>>{};
   // The same renames under the keys 1.9.0 gave the names: its aliases,
   // which its Hide read a row's key through (r2usual-4).
@@ -737,6 +833,12 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
       if (r == null) continue;
       final held = records[r.key];
       if (held == null || _isLatestOver(r, held)) records[r.key] = r;
+      if (_ownAmount(r.name, r.aiName)) {
+        final same = amounts[(r.key, r.numbers)];
+        if (same == null || _isLatestOver(r, same)) {
+          amounts[(r.key, r.numbers)] = r;
+        }
+      }
       // A re-log copies the rename it was logged from; it is not a second
       // rename, so it never helps confirm an alias (P4).
       if (r.aiName == null || m.source == MealSource.appRepeat) continue;
@@ -746,6 +848,12 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
     }
   }
   final aliases = _confirmedAliases(renames);
+  for (final r in records.values.toList()) {
+    if (_ownAmount(r.name, r.aiName)) continue;
+    final from = amounts[(r.key, r.numbers)] ??
+        amounts[(aliases[r.key], r.numbers)];
+    if (from != null) records[r.key] = r._withAmountOf(from);
+  }
   return UsualIndex._(
     today: today,
     records: records,
@@ -792,10 +900,12 @@ String? _canonicalKey(Object? item, Map<String, String> aliases,
   final k = keyOf(m['name']);
   if (k == null) return null;
   final user = m['user'];
-  // A row the user renamed: its name is the user's own, never an alias.
+  // A row the user renamed: its name is the user's own, never an alias. One
+  // whose amount alone changed still has the AI's name.
   if (user is Map &&
       user['ai_name'] is String &&
-      (user['ai_name'] as String).trim().isNotEmpty) {
+      (user['ai_name'] as String).trim().isNotEmpty &&
+      keyOf(user['ai_name']) != k) {
     return k;
   }
   return aliases[k] ?? k;
@@ -895,6 +1005,7 @@ final class UsualOfferItem {
     required this.mineAt,
     required this.fromMealId,
     required this.fromDate,
+    this.nameAtMine,
   });
 
   /// Position in safeFoodItems(meal.analysis).
@@ -920,6 +1031,11 @@ final class UsualOfferItem {
   final DateTime mineAt;
   final int fromMealId;
   final String fromDate;
+
+  /// The item's name with the amount [mine] is for, which Use writes: "Rice
+  /// (~260 g)" for the AI's "Rice (~180 g)". Null when the user gave the
+  /// food no amount of their own, or one the name cannot take.
+  final String? nameAtMine;
 
   /// Offered for a macro difference alone: [mine]'s kcal is within the
   /// offer's kcal threshold of [ai]'s (the same rule the offer gate uses),
@@ -1046,9 +1162,7 @@ UsualOffer? usualOfferFor(Meal meal, UsualIndex index,
     if ((composeLookupItem(item)['brand'] as String).isNotEmpty) continue;
     if (item['published'] == true) continue;
     if (usualItemQty(item) != 1) continue;
-    if (!usualPortionsCompatible(usualPortion(item['name']), r.portion)) {
-      continue;
-    }
+    if (!r._fits(item['name'])) continue;
     final ai = usualItemNumbers(item);
     final mine = r.kcalOnly
         ? (kcal: r.numbers.kcal, p: ai.p, c: ai.c, f: ai.f)
@@ -1074,6 +1188,7 @@ UsualOffer? usualOfferFor(Meal meal, UsualIndex index,
       mineAt: r.at,
       fromMealId: r.mealId,
       fromDate: r.date,
+      nameAtMine: _atAmountOf(r, item['name'], null, ai),
     ));
     dk += mine.kcal - ai.kcal;
   }
@@ -1086,6 +1201,38 @@ UsualOffer? usualOfferFor(Meal meal, UsualIndex index,
     beforeKcal: before,
     afterKcal: (before + dk).round(),
   );
+}
+
+/// [name], a food's name, with the amount the user's numbers of [r] are for;
+/// null when they are for no amount of the user's, or for one of another
+/// kind than the name's.
+///
+/// The user's own numbers go with the user's own amount: 321 kcal for 200 g
+/// under a "(~140 g)" would make the next amount typed there scale numbers
+/// that are not for 140 g. So the amount moves along where the user gave
+/// one, to the food they taught ([UsualRecord.amountFrom] where its name
+/// does not say it) or to this one ([aiName]: its name before). With calories
+/// typed for the AI's own amount, every name keeps its own.
+///
+/// [here]: the food's numbers. Those of a kcal-only record are the user's
+/// calories beside the AI's protein, carbs and fat, and so for no one
+/// amount, unless these are all 0.
+String? _atAmountOf(
+    UsualRecord r, Object? name, String? aiName, UsualNumbers here) {
+  final from = r.amountFrom ?? r;
+  if (name is! String ||
+      (r.kcalOnly && (here.p != 0 || here.c != 0 || here.f != 0)) ||
+      !(_ownAmount(from.name, from.aiName) || _ownAmount(name, aiName))) {
+    return null;
+  }
+  final to = _inUnitOf(readNamePortion(name), readNamePortion(from.name));
+  if (to == null) return null;
+  // Two eggs of 100 g are two, whatever this photo's one weighs.
+  final each = readNamePortions(name), theirs = readNamePortions(from.name);
+  return rewriteNamePortion(name, to,
+      each: each.length != theirs.length
+          ? null
+          : [for (final (i, p) in each.indexed) ?_inUnitOf(p, theirs[i])]);
 }
 
 // ─── Use and its undo (spec §3.5) ──────────────────────────────────────
@@ -1148,12 +1295,15 @@ void moveTotals(
 /// name. The totals move by what the items' numbers moved, each read as
 /// stored ([_storedNum]: the reply's totals count a quoted "12" as 12,
 /// so writing 12 over it moves nothing); a missing total moves from its
-/// items' sum, and none goes below 0 ([moveTotals]). Names, the
-/// description and every other key stay, but for the item's added oil and
-/// sugar (kAddedFatKey, kAddedSugarKey): they are part of the AI's numbers,
-/// and Quick check would move the user's by them. Null — write nothing — on a
-/// meal with a leftover block, or unless every offered item still holds
-/// the AI numbers shown.
+/// items' sum, and none goes below 0 ([moveTotals]). Where the user's
+/// numbers are for an amount they gave, it is written into the item's name
+/// ([UsualOfferItem.nameAtMine]) and the AI's name is kept as `ai_name`, so
+/// that the next offer still compares the AI's amounts. The rest of the
+/// name, the description and every other key stay, but for the item's added
+/// oil and sugar (kAddedFatKey, kAddedSugarKey): they are part of the AI's
+/// numbers, and Quick check would move the user's by them. Null — write
+/// nothing — on a meal with a leftover block, or unless every offered item
+/// still holds the AI numbers shown.
 Map<String, dynamic>? applyUsualOffer(
     Map<String, dynamic> analysis, UsualOffer offer,
     {required DateTime now}) {
@@ -1184,14 +1334,14 @@ Map<String, dynamic>? applyUsualOffer(
       item['carbs_g'] = written.c;
       item['fat_g'] = written.f;
     }
-    final old = item['user'];
-    final aiName = old is Map ? old['ai_name'] : null;
-    final keepName = aiName is String && aiName.trim().isNotEmpty;
+    final aiName = _aiNameOf(item) ??
+        (it.nameAtMine == null ? null : cleanShortText(item['name'], 80));
+    if (it.nameAtMine != null) item['name'] = it.nameAtMine;
     if (it.kcalOnly) {
       // Mixed numbers (the user's kcal, the AI's macros): no `set` mark
       // vouches for them, as for the kcal-only re-log. Only the parts that
       // vouch for no number stay.
-      if (keepName) {
+      if (aiName != null) {
         item['user'] = {'qty': 1, 'ai_name': aiName};
       } else {
         item.remove('user');
@@ -1202,7 +1352,7 @@ Map<String, dynamic>? applyUsualOffer(
         'at': usualStamp(now),
         'n': [written.kcal, written.p, written.c, written.f],
         'qty': 1,
-        if (keepName) 'ai_name': aiName,
+        'ai_name': ?aiName,
       };
     }
     final moved = _storedItemNumbers(item);
@@ -1248,11 +1398,11 @@ bool _deepEq(Object? a, Object? b) {
 }
 
 /// [current] with one Use undone (spec §3.5 step 6), or null — write
-/// nothing — unless every changed item still holds exactly the numbers
-/// and the mark Use wrote. The items get their previous numbers, added oil
-/// and sugar, and `user` (or none) back; the totals get their previous values
-/// back while they still read what Use wrote, else they move back by the
-/// delta, read as Use read it ([_storedNum]).
+/// nothing — unless every changed item still holds exactly the numbers,
+/// the amount and the mark Use wrote. The items get their previous numbers,
+/// name, added oil and sugar, and `user` (or none) back; the totals get
+/// their previous values back while they still read what Use wrote, else
+/// they move back by the delta, read as Use read it ([_storedNum]).
 ///
 /// Null too when the revert would break a restaurant lookup's stamp that
 /// holds now (assistStampValid): a lookup applied after the Use stamped
@@ -1278,11 +1428,14 @@ Map<String, dynamic>? revertUsualOffer(
     }
     final item = items[positions[i]] as Map<String, dynamic>;
     final wrote = afterItems[i];
+    final prev = beforeItems[i];
+    // A name Use left alone may have been typed over since.
+    final renamed = !_deepEq(wrote['name'], prev['name']);
     if (usualItemNumbers(item) != usualItemNumbers(wrote) ||
-        !_deepEq(item['user'], wrote['user'])) {
+        !_deepEq(item['user'], wrote['user']) ||
+        (renamed && !_deepEq(item['name'], wrote['name']))) {
       return null;
     }
-    final prev = beforeItems[i];
     // Read as Use read them to move the totals ([_storedNum]).
     final a = _storedItemNumbers(wrote);
     final b = _storedItemNumbers(prev);
@@ -1290,7 +1443,8 @@ Map<String, dynamic>? revertUsualOffer(
     delta[1] += b.p - a.p;
     delta[2] += b.c - a.c;
     delta[3] += b.f - a.f;
-    for (final k in const [
+    for (final k in [
+      if (renamed) 'name',
       ...kFoodNumberKeys,
       'user',
       kAddedFatKey,
@@ -1697,13 +1851,17 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
     // it hid the numbers the user set on the AI's name since the rename.
     final k = usualNameKey(item['name']);
     final r = k == null ? null : index.recordFor(k, excludeMealId: -1)?.record;
-    final ownAiName = _aiNameOf(item);
+    var ownAiName = _aiNameOf(item);
+    Object? name = item['name'];
     UsualNumbers numbers = own;
     Map<String, dynamic>? user;
-    if (r != null &&
-        q == 1 &&
-        usualPortionsCompatible(
-            usualPortion(ownAiName ?? item['name']), r.portion)) {
+    if (r != null && q == 1 && r._fits(ownAiName ?? item['name'])) {
+      // The user's numbers with the user's amount, as Use writes them.
+      final atMine = _atAmountOf(r, name, ownAiName, own);
+      if (atMine != null) {
+        ownAiName ??= cleanShortText(name, 80);
+        name = atMine;
+      }
       if (r.kcalOnly) {
         // Mixed numbers (the user's kcal, the template's macros): no
         // `set` mark vouches for them.
@@ -1716,8 +1874,12 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
         // A row still named by the AI keeps no ai_name, so its key still
         // reads through the alias and the copy stays in its row: another
         // food's old name would make it a renamed row, in another group.
+        // Nor does it get one beside which its amount would pass for the
+        // user's: here the AI gave it, and it is not the one of [numbers].
         final aiName = ownAiName ??
-            (k == r.key && _canonicalKey(item, index.aliases) == k
+            (k == r.key &&
+                    _canonicalKey(item, index.aliases) == k &&
+                    !_ownAmount('$name', r.aiName)
                 ? r.aiName
                 : null);
         user = {
@@ -1756,7 +1918,7 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
     items.add({
       // The name as the template has it: a copy keeps full-width
       // punctuation (（约250克）), it does not fold it to ASCII.
-      'name': cleanShortText(item['name'], 300, keepWidth: true),
+      'name': cleanShortText(name, 300, keepWidth: true),
       ..._logNumbers(numbers),
       if (q != 1) 'qty': q,
       if (unit.isNotEmpty) 'unit': unit,
@@ -1802,15 +1964,16 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
 /// import). An item whose name key has a record ([UsualIndex.recordFor]:
 /// the newer of its own and its confirmed alias target's, as an offer
 /// reads it) takes the user's numbers when its count is 1 and the
-/// portions agree; otherwise it keeps the template's, read as Edit meal
-/// reads them (a numeric string is its number, never 0), with its own
-/// mark only from a trusted meal and only while the mark vouches for the
-/// numbers as written (the editor's bounds may move them). A row whose
-/// name reads through an alias is given no AI name, so the copy stays in
-/// its row. Of a row's `user` map only a mark's own parts are
-/// copied (set, at, n, qty, ai_name), whatever else it held. Never a
-/// photo hash, a capture, an assist block, a published flag, a leftover
-/// block, a brand or any other key.
+/// portions agree, with the amount they are for in its name, as Use writes
+/// it ([UsualOfferItem.nameAtMine]); otherwise it keeps the template's,
+/// read as Edit meal reads them (a numeric string is its number, never 0),
+/// with its own mark only from a trusted meal and only while the mark
+/// vouches for the numbers as written (the editor's bounds may move them).
+/// A row whose name reads through an alias is given no other food's AI
+/// name, so the copy stays in its row. Of a row's `user` map only a mark's
+/// own parts are copied (set, at, n, qty, ai_name), whatever else it held.
+/// Never a photo hash, a capture, an assist block, a published flag, a
+/// leftover block, a brand or any other key.
 Map<String, dynamic> usualLogAnalysis(UsualMeal m, UsualIndex index,
         {required DateTime now}) =>
     _logAnalysis(m.template, index, now);

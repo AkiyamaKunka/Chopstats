@@ -3365,6 +3365,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String usualItemLineAmount(String line, String amount) {
+    return '$line（$amount）';
+  }
+
+  @override
   String get usualUsedSnackSame => '已采用你平时的数值。';
 
   @override

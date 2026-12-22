@@ -5486,6 +5486,12 @@ abstract class AppLocalizations {
   /// **'{name}: AI {ai} → your usual {mine}'**
   String usualItemLineMacros(String name, String ai, String mine);
 
+  /// usualItemLine or usualItemLineMacros when your usual numbers are for an amount of the food you typed: Oatmeal: AI 300 → your usual 350 kcal (250 g). line is that text; amount is written as in the food's name (200 g, 2 slices, 200 克).
+  ///
+  /// In en, this message translates to:
+  /// **'{line} ({amount})'**
+  String usualItemLineAmount(String line, String amount);
+
   /// Snackbar after Use, with Undo, when the meal's total kcal is the same before and after (your numbers changed only its protein, carbs or fat).
   ///
   /// In en, this message translates to:
