@@ -4833,6 +4833,12 @@ abstract class AppLocalizations {
   /// **'No published nutrition found — AI estimate kept'**
   String get assistContextOnly;
 
+  /// Shown in place of assistContextOnly when a lookup did find published numbers, all under 0.4 or over 2.5 times the AI's estimate (reason ratio_implausible), so none is offered. Names no restaurant.
+  ///
+  /// In en, this message translates to:
+  /// **'Published numbers found, but too far from the AI\'s estimate to use — AI estimate kept'**
+  String get assistContextFar;
+
   /// Title of the chain search after 'Wrong restaurant'. Lists only chains from the app's own table.
   ///
   /// In en, this message translates to:
@@ -4940,6 +4946,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The published serving may not match the amount in the photo.'**
   String get assistWhyUnits;
+
+  /// Line in the confirmation of 'Use published numbers' above the chain's published sizes of one food, each to choose with its kcal, the app's guess chosen first. In place of assistWhySize, which the source card shows.
+  ///
+  /// In en, this message translates to:
+  /// **'The photo doesn\'t show which size. Choose the one you had.'**
+  String get assistWhySizeChoose;
+
+  /// Source card and confirmation line about one food of a restaurant suggestion whose published number is under 0.6 or over 1.7 times the AI's estimate (reason ratio_out_of_band).
+  ///
+  /// In en, this message translates to:
+  /// **'Far from the AI\'s estimate for this food. Check that it is the same dish and amount.'**
+  String get assistWhyFar;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is the chain's own page or file for a country other than the US (reason source_foreign).
+  ///
+  /// In en, this message translates to:
+  /// **'This is the chain\'s page for another country. Portions and recipes may differ.'**
+  String get assistWhyForeign;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is more than two years old (reason source_old). {year} is the oldest year the page shows, such as 2016.
+  ///
+  /// In en, this message translates to:
+  /// **'This page is from {year}. The numbers may have changed.'**
+  String assistWhyOld(String year);
+
+  /// Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap).
+  ///
+  /// In en, this message translates to:
+  /// **'Part of a dish here is also listed as its own food, so it would count twice.'**
+  String get assistWhyOverlap;
 
   /// Source card line under a suggestion not applied because the user undid or rejected the same published numbers for the same items before (reason declined_before).
   ///

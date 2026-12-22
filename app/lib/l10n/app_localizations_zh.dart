@@ -2921,6 +2921,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistContextOnly => '未找到公布的营养信息 — 保留 AI 估算';
 
   @override
+  String get assistContextFar => '找到了公布的数值，但与 AI 估算相差太大，没有采用 — 保留 AI 估算';
+
+  @override
   String get assistPickerTitle => '是哪家餐厅？';
 
   @override
@@ -2977,6 +2980,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get assistWhyUnits => '公布的份量可能和照片里的量不一致。';
+
+  @override
+  String get assistWhySizeChoose => '照片看不出是哪种份量，请选择你点的那一种。';
+
+  @override
+  String get assistWhyFar => '与 AI 对这份食物的估算相差很大，请确认是同一道菜、同样的份量。';
+
+  @override
+  String get assistWhyForeign => '这是该品牌其他国家的页面，份量和配方可能不同。';
+
+  @override
+  String assistWhyOld(String year) {
+    return '这个页面是 $year 年的，数值可能已经变了。';
+  }
+
+  @override
+  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，会被重复计算。';
 
   @override
   String get assistWhyDeclined => '你之前拒绝过这些数值，所以没有自动采用。';
