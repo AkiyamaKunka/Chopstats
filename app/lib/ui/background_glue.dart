@@ -37,6 +37,7 @@ import '../services/analyzer/provider_analyzers.dart';
 import '../services/backup/backup_coordinator.dart';
 import '../services/backup/backup_prefs.dart' show backupHoldsCatchUp;
 import '../services/local_store.dart' show LocalNoBackupStore;
+import '../services/photo/app_open.dart' show appIsOpen;
 import '../services/photo/background.dart';
 import '../services/photo/background_runs.dart';
 import '../services/photo/background_schedule.dart';
@@ -71,7 +72,9 @@ const String backgroundWatermarkPrefsKey = 'background.last_scan_iso';
 /// When the OS last LAUNCHED a background run (before any guard) — the
 /// Settings "background scan" row. On iOS this is the only visible proof
 /// that BGAppRefresh fires on a given phone; the OS decides the cadence
-/// and no debugger is needed to read this (2026-09-30).
+/// and no debugger is needed to read this (2026-09-30). On Android a run
+/// that began while the app was open does not move it, once there is a
+/// time ([runHeadlessBackfill]).
 const String backgroundLastRunPrefsKey = 'background.last_run_iso';
 
 /// Reads an instant stored by this file. Both keys are WRITTEN as UTC
@@ -951,7 +954,16 @@ Future<bool> runHeadlessBackfill({
       ? backgroundRunStart(
           prefs.getString(backgroundNativeLaunchPrefsKey), enteredDart)
       : enteredDart;
-  await recordBackgroundLaunch(prefs, clock);
+  // Android starts an overdue run as soon as the app is opened, on a phone
+  // too that starts none while the app is closed. Settings knows such a
+  // phone by this time (no background scan for a day), so a run that begins
+  // while the app is open does not move it. The first one is written all
+  // the same: the day is counted from there.
+  if (ios ||
+      !appIsOpen() ||
+      prefs.getString(backgroundLastRunPrefsKey) == null) {
+    await recordBackgroundLaunch(prefs, clock);
+  }
   // This run's diagnostics entry, rewritten at every step so a run iOS
   // kills still shows how far it got (background_runs.dart).
   final recorder = BackgroundRunRecorder(prefs,

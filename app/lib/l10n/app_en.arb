@@ -4013,7 +4013,7 @@
   },
   "latePickPhoto": "Android closed Chopstats while you were choosing. Choose the photo again.",
   "@latePickPhoto": {
-    "description": "Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
+    "description": "Android: snackbar, as the user comes back from the photo picker. Android closed the app while that picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
   },
   "latePickFile": "Android closed Chopstats while you were choosing. Choose the file again.",
   "@latePickFile": {
