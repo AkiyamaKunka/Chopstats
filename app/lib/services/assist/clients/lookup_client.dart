@@ -393,11 +393,6 @@ class LookupOutcome {
           ],
         )
       : null;
-
-  /// Every [evidence] text for [url] (exact string match after the
-  /// caller's normalization is the caller's business; this is raw).
-  Iterable<LookupEvidence> evidenceFor(String url) =>
-      evidence.where((e) => e.url == url);
 }
 
 /// The client interface (data_contracts §7, direct-provider subset).

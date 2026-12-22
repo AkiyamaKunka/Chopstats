@@ -7,7 +7,8 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show Listenable, ValueListenable;
+import 'package:flutter/foundation.dart'
+    show Listenable, ValueListenable, compute;
 
 import '../core/contracts.dart';
 import '../core/server_transport.dart' show serverKeyForOtherHost;
@@ -18,6 +19,7 @@ import '../services/garmin_client.dart';
 import '../services/photo/background_schedule.dart'
     show BackgroundSchedule;
 import '../services/photo/coverage.dart';
+import '../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../services/photo/photo_library.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../services/usual/usual_foods.dart' show UsualFoods;
@@ -62,8 +64,8 @@ abstract class SettingsStore {
   /// coverage screen included — keep [canAnalyze].
   bool get canAutoAnalyze;
 
-  /// 'rejectedKey' | 'regionBlocked' | 'billing' | 'profileTooLong' |
-  /// 'modelRefused' while that latch is armed,
+  /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
+  /// 'profileTooLong' | 'modelRefused' while that latch is armed,
   /// else null; with [autoScanBlockedUntil] it tells Settings why nothing
   /// is scanned.
   String? get autoScanBlockedKind;
@@ -259,10 +261,9 @@ bool serverKeyForOtherAddress(SettingsStore s) =>
     s.apiKey.trim().isNotEmpty &&
     serverKeyForOtherHost(s.serverKeyHost, s.serverBaseUrl);
 
-/// Recent-photo picking for the Add flow grid. The photo module exposes
-/// pickFromRecent; di.dart adapts it here. Returned photos MUST carry
-/// deliberate=true (user-picked → reclaims failed/skipped/deleted ledger
-/// rows, spec §2.3 caller policies).
+/// Recent-photo picking for the Add flow grid (di.dart reads the library).
+/// Returned photos MUST carry deliberate=true (user-picked → reclaims
+/// failed/skipped/deleted ledger rows, spec §2.3 caller policies).
 abstract class RecentPhotoPicker {
   /// LIST the recent assets without reading their bytes, plus a per-asset
   /// thumbnail fetch and an on-demand original. The eager recentPhotos()
@@ -340,6 +341,9 @@ Future<Uri?> Function() launchLinkOnce(Future<Uri?> Function() read) {
   };
 }
 
+Future<String> _md5OffTheUiIsolate(Uint8List original) =>
+    compute(originalBytesMd5, original);
+
 /// Everything a screen may need, built once at startup (di.dart) or from
 /// fakes in widget tests.
 class UiServices {
@@ -371,10 +375,10 @@ class UiServices {
   /// here so they share the global FIFO with the watcher and share sheet.
   final Future<PhotoOutcome> Function(IntakePhoto photo)? processPhoto;
 
-  /// The pipeline's own snackbar sink (di.dart words the outcome in the
-  /// app language): for a verdict whose screen is gone — the add flow
-  /// closed mid-analysis — so it is still said once (unannouncedOutcome).
-  /// Null in tests that never back out.
+  /// Says a verdict on the app's snackbar, in the app language, with View
+  /// for a meal (di.dart outcomeAnnouncer): for a photo whose screen is
+  /// gone — the add flow closed mid-analysis — so it is still said once
+  /// (pickedOutcomeToSay). Null in tests that never back out.
   final void Function(PhotoOutcome outcome)? announceOutcome;
 
   /// Holds a shared photo until the user allows AI sharing for the current
@@ -506,10 +510,12 @@ class UiServices {
   /// most tests.
   final Future<SaveFileStatus?> Function()? lateSaveResult;
 
-  /// "Show me that meal", from a tap on a Logged meals card (both phones)
-  /// and, on Android, the View on a shared photo's snackbar. The shell
-  /// attaches and goes to the meal, only over itself (meal_reveal.dart).
-  /// Null in most tests.
+  /// "Show me that meal", from a tap on a Logged meals card, from the
+  /// answer to a picked photo as it closes (the result sheet, or the
+  /// dialog on its leftovers), from the View on the snackbar of one whose
+  /// screen was closed (all on both phones) and, on Android, from the View
+  /// on a shared photo's. The shell attaches and goes to the meal, only
+  /// over itself (meal_reveal.dart). Null in most tests.
   final MealReveals? mealReveals;
 
   /// What the automatic photo scan is doing now, for Today's "Checking
@@ -518,6 +524,13 @@ class UiServices {
   /// Google Play build and in most tests: no row.
   final PhotoScanStatus? photoScanStatus;
   final Future<void> Function()? retryPhotoScan;
+
+  /// md5 of a photo's ORIGINAL bytes (spec §6.2), its key in the photo
+  /// ledger. An original is up to 25 MB, and hashing 12 MB takes several
+  /// frames, so it is done on a worker isolate, and fails when none can
+  /// start (a phone low on memory). Widget tests, which never get that
+  /// isolate's answer, pass their own.
+  final Future<String> Function(Uint8List original) hashPhoto;
 
   /// Edit meal's "+1 similar photo, not counted" and Log as a separate
   /// meal (the near-copy rule, similar_photos.dart). Null in the Google
@@ -566,6 +579,7 @@ class UiServices {
     this.mealReveals,
     this.photoScanStatus,
     this.retryPhotoScan,
+    this.hashPhoto = _md5OffTheUiIsolate,
     this.similarPhotos,
   });
 }

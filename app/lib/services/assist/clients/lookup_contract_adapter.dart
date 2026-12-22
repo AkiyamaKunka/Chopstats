@@ -425,26 +425,6 @@ class LookupMatch {
   final List<LookupComponent> components;
   final List<LookupOption> options;
 
-  /// THE figure, when the match states exactly one: a single option with a
-  /// plain calorie number (no range). Anything else (several sizes, a
-  /// range, components only) is for lane B's pickOption, so null here.
-  int? get publishedCalories {
-    if (options.length != 1) return null;
-    final o = options.single;
-    return o.caloriesRange == null ? o.calories : null;
-  }
-
-  /// Every calorie number this match publishes (options, ranges and
-  /// components) — the numbers a grounding check must find in evidence.
-  List<int> get allFigures => [
-        for (final o in options) ...[
-          if (o.calories != null) o.calories!,
-          ...?o.caloriesRange,
-        ],
-        for (final c in components)
-          if (c.calories != null) c.calories!,
-      ];
-
   /// [itemCount] bounds item_index (a match for an item we never sent is
   /// dropped, not trusted). Reads the first 12 options and 20 components,
   /// as lane B does.
@@ -500,8 +480,8 @@ class LookupResult {
   final String restaurantName;
   final List<LookupMatch> matches;
 
-  /// The model's CLAIMED source, raw (trimmed). Never trusted: the
-  /// citation check compares it with what the search actually returned.
+  /// The model's CLAIMED source, raw (trimmed). Never trusted: decideAssist
+  /// compares it with what the search actually returned.
   final String? sourceUrl;
   final String? sourceTitle;
   final String sourceType;

@@ -40,6 +40,9 @@ Configuration (env / .env):
                                     leftover analysis is kept in memory for
                                     the same request sent again (default:
                                     600, 0 = off; see answer_memo_seconds)
+  CLAUDE_CLI_KEEP_WARM_SECONDS      how often the CLI's program file is read
+                                    to keep it in memory (default: 30,
+                                    0 = off; see start_cli_keep_warm)
   CLAUDE_CODE_OAUTH_TOKEN           subscription token (read by the CLI itself)
   GLM_PLAN_KEY                      Zhipu GLM Coding Plan key → 'glm' backend
   DOUBAO_PLAN_KEY                   Volcengine Agent Plan key → 'doubao' backend
@@ -228,13 +231,15 @@ _LOOKUP_STATE: Dict[str, object] = {
     "fg_waiting": 0}
 
 
-# Values of the two app-request knobs that were not a number and that the
-# journal has been told about (_warn_knob_junk), one set for each knob:
-# CLAUDE_API_BUSY_WAIT_SECONDS and CLAUDE_API_ANSWER_MEMO_SECONDS. Both
-# are read for every app request, and nothing sets them while the server
-# runs: one line for the value, not one for each request.
+# Values of three knobs that were not a number and that the journal has
+# been told about (_warn_knob_junk), one set for each knob:
+# CLAUDE_API_BUSY_WAIT_SECONDS, CLAUDE_API_ANSWER_MEMO_SECONDS and
+# CLAUDE_CLI_KEEP_WARM_SECONDS. The first two are read for every app
+# request, and nothing sets them while the server runs: one line for the
+# value, not one for each request.
 _BUSY_WAIT_JUNK_SEEN: set = set()
 _ANSWER_MEMO_JUNK_SEEN: set = set()
+_KEEP_WARM_JUNK_SEEN: set = set()
 _KNOB_JUNK_LOCK = threading.Lock()
 
 
@@ -867,10 +872,18 @@ def _cli_env(backend: str = "claude") -> Dict[str, str]:
     # folder: one for CLI_RUNS_DIR/run, and one more for each folder that
     # _cli_run_dir gives a run of its own. The lookup's --safe-mode turns
     # auto memory off by itself.
+    #
+    # Attachments go off as well (CLAUDE_CODE_DISABLE_ATTACHMENTS). A prompt
+    # holds text from outside (a text request is its caller's, a meal has a
+    # name), and with them on the CLI gives "@" and a path in it a meaning of
+    # its own, also with --tools "". Off, all of it is plain text. The photo
+    # itself is no such attachment: the stream run sends it as an image, and
+    # the Read-file and vision runs read it with their tool.
     env = dict(os.environ)
     env["DISABLE_AUTOUPDATER"] = "1"
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+    env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] = "1"
     if backend in _BACKEND_BASE_URLS:
         env["ANTHROPIC_BASE_URL"] = _BACKEND_BASE_URLS[backend]
         env["ANTHROPIC_AUTH_TOKEN"] = _backend_key(backend) or ""
@@ -883,6 +896,158 @@ def _cli_env(backend: str = "claude") -> Dict[str, str]:
         # harmless for Ark. Never override an operator's explicit value.
         env.setdefault("API_TIMEOUT_MS", "3000000")
     return env
+
+
+# ─── Keeping the CLI's program file in memory ─────────────────────────
+# The CLI is one program file of about 250 MB, and a run reads most of it
+# while it starts. From memory that takes under a second. From the disk of
+# a small VM it takes 6 to 12: in a month of the production VM's journal a
+# run within a minute of the one before needed 0.7 s to start, and one
+# after ten quiet minutes or more needed 6 to 10 s (medians), which is
+# about as long as the model itself needs for a meal. Meals are mostly
+# photographed one at a time, hours apart, so most of them paid it. An
+# iPhone's background scan gives up on its request after 22 s, so those
+# seconds could also cost the answer.
+#
+# What empties the memory on that VM, a Google E2 machine, is its host.
+# It takes up to 320 MB for a moment (the memory balloon; every ten
+# minutes in the hour the VM was watched), and the kernel drops what it
+# holds of files to make room (docs/SERVER_DEPLOY.md, "The first photo
+# after a quiet while").
+#
+# So a thread reads the file from start to end again and again and throws
+# the bytes away. About half of a file in use that often outlasts such a
+# moment (measured on an emulated VM), and the next read brings the rest
+# back. The pause between two reads is therefore about the longest time a
+# photo can find the file gone: with a moment like that every ten minutes,
+# 4 % of the time at 30 s, and 20 % at 240 s. While the file is in memory
+# a read takes about 0.05 s on that VM. The memory is the kernel's file
+# cache, which it takes back whenever a program needs it. The thread
+# starts no process, makes no request and needs no sign-in.
+CLI_KEEP_WARM_SECONDS_DEFAULT = 30
+CLI_KEEP_WARM_SECONDS_MIN = 10
+CLI_KEEP_WARM_SECONDS_MAX = 3600
+CLI_WARM_CHUNK_BYTES = 1024 * 1024
+# After a read the thread rests at least this many times as long as the
+# read took. A read from memory is over at once, and this changes nothing.
+# One from the disk takes about 6 s on that VM, and where the memory has
+# no room for the file every read is one: twice a minute, they would take
+# a sixth of the disk's time for nothing. This makes it a fortieth. The
+# limit is for a read that seems to take hours because the machine was
+# stopped in the middle of it.
+_CLI_WARM_REST_TIMES = 40
+_CLI_WARM_REST_SECONDS_MAX = 600
+# A read this slow came from the disk, or a good part of it did.
+_CLI_WARM_FROM_DISK_SECONDS = 2.0
+# At most one journal line about reads from the disk in this time.
+_CLI_WARM_TELL_SECONDS = 3600
+
+
+def cli_keep_warm_seconds() -> int:
+    """CLAUDE_CLI_KEEP_WARM_SECONDS: the pause between two reads of the
+    CLI's program file (default 30, clamp 10..3600). 0 = never read. Junk
+    reads as the default, and the journal says so once (_warn_knob_junk).
+    An empty value is a knob left unset."""
+    raw = os.environ.get("CLAUDE_CLI_KEEP_WARM_SECONDS",
+                         str(CLI_KEEP_WARM_SECONDS_DEFAULT))
+    try:
+        value = int(raw)
+    except ValueError:
+        if raw.strip():
+            _warn_knob_junk(
+                "CLAUDE_CLI_KEEP_WARM_SECONDS", raw, _KEEP_WARM_JUNK_SEEN,
+                "The CLI's program file is still read every "
+                f"{CLI_KEEP_WARM_SECONDS_DEFAULT} s, the default.")
+        return CLI_KEEP_WARM_SECONDS_DEFAULT
+    if value <= 0:
+        return 0
+    return min(max(value, CLI_KEEP_WARM_SECONDS_MIN),
+               CLI_KEEP_WARM_SECONDS_MAX)
+
+
+def read_cli_program() -> Optional[int]:
+    """Read the CLI's program file from start to end and throw the bytes
+    away. Its size, or None when no CLI is installed. Raises OSError when
+    the file cannot be read.
+
+    The path is looked up each time, so a CLI that was updated meanwhile
+    (the installer points a link at the new version) is the one read."""
+    path = _cli_path()
+    if path is None:
+        return None
+    total = 0
+    chunk = bytearray(CLI_WARM_CHUNK_BYTES)
+    with open(path, "rb", buffering=0) as program:
+        while True:
+            count = program.readinto(chunk)
+            if not count:
+                return total
+            total += count
+
+
+def _cli_keep_warm_loop(seconds: int, stop) -> None:
+    """Read the program file now and every [seconds] until [stop] is set,
+    less often while reads are slow (_CLI_WARM_REST_TIMES).
+
+    Not while a run holds _CLI_LOCK: the program is in use then, and
+    memory is at its tightest. The lock is only looked at, never taken, so
+    a request that arrives during a read starts its run at once."""
+    from_disk = 0  # reads from the disk since the last journal line
+    told_at = None
+    failure_told = False
+    while True:
+        pause = seconds
+        if not _CLI_LOCK.locked():
+            begin = time.monotonic()
+            try:
+                size = read_cli_program()
+            except Exception as e:
+                if not failure_told:
+                    failure_told = True
+                    log.warning("Could not keep the Claude CLI's program "
+                                f"in memory: {type(e).__name__}.")
+            else:
+                now = time.monotonic()
+                took = now - begin
+                pause = max(seconds, min(_CLI_WARM_REST_TIMES * took,
+                                         _CLI_WARM_REST_SECONDS_MAX))
+                if size is not None and took >= _CLI_WARM_FROM_DISK_SECONDS:
+                    from_disk += 1
+                    if told_at is None or \
+                            now - told_at >= _CLI_WARM_TELL_SECONDS:
+                        times = "" if from_disk == 1 else \
+                            f", {from_disk} times since the last such line"
+                        log.info("The Claude CLI's program "
+                                 f"({round(size / 1e6)} MB) was read back "
+                                 f"from the disk in {took:.1f} s{times}.")
+                        told_at = now
+                        from_disk = 0
+        if stop.wait(pause):
+            return
+
+
+def start_cli_keep_warm() -> Optional[threading.Event]:
+    """Start the thread that keeps the CLI's program file in memory, and
+    return the event that stops it; None when there is nothing to keep
+    (the analyzer is off, no CLI is installed, or the knob is 0) or when
+    the thread cannot start: the server works without it, only slower.
+
+    A daemon thread: a stopping server does not wait for a read."""
+    # The knob last: a server that has no CLI to keep is not told that its
+    # program file is still read.
+    if not is_configured():
+        return None
+    seconds = cli_keep_warm_seconds()
+    if not seconds:
+        return None
+    stop = threading.Event()
+    try:
+        threading.Thread(target=_cli_keep_warm_loop, args=(seconds, stop),
+                         name="cli-keep-warm", daemon=True).start()
+    except RuntimeError as e:  # no room for one more thread
+        log.warning(f"Could not start the cli-keep-warm thread: {e}")
+        return None
+    return stop
 
 
 def _stream_stdin(image_bytes: bytes, prompt: Optional[str] = None) -> str:
@@ -1135,10 +1300,89 @@ def _could_not_start(error: OSError) -> AnalyzerUnavailable:
         f"the server could not start the Claude CLI ({why})")
 
 
+# Larger than any number of milliseconds or tokens a run can have.
+_RUN_NUMBER_LIMIT = 10 ** 15
+
+
+def _whole(value) -> Optional[int]:
+    """[value] as a whole number, or None for anything that is no number
+    of a run: text, a list, NaN, or one past _RUN_NUMBER_LIMIT (JSON may
+    hold a number of thousands of digits)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(round(value)) if abs(value) < _RUN_NUMBER_LIMIT else None
+
+
+def _run_numbers(envelope: Dict, wall: float, effort: Optional[str] = None,
+                 image_bytes: Optional[int] = None) -> str:
+    """Where one run's time and tokens went, for its journal line.
+
+    start is the time outside the CLI's own count: the process start, and
+    on a small VM the reading of the program file from the disk (see
+    start_cli_keep_warm). cli and api are the CLI's own times, and turns=1
+    is one model turn. ttft is the time to the first token; out, think,
+    cached and wrote are tokens. A number this CLI did not send, or sent
+    as something else, is "None" in cli, api and turns and "-" in the
+    others. Numbers and the model's name only, never the prompt or the
+    answer.
+
+    The line is a report, and a report must not cost an answer: whatever
+    goes wrong here, the line names the kind of error and the caller goes
+    on."""
+    try:
+        return " ".join(_run_number_parts(envelope, wall, effort,
+                                          image_bytes))
+    except Exception as e:
+        return f"no numbers: {type(e).__name__}"
+
+
+def _run_number_parts(envelope: Dict, wall: float, effort: Optional[str],
+                      image_bytes: Optional[int]) -> List[str]:
+    """The name=value pairs of _run_numbers."""
+    def ms(value) -> str:
+        number = _whole(value)
+        return "-" if number is None else f"{number}ms"
+
+    def count(value) -> str:
+        number = _whole(value)
+        return "-" if number is None else str(number)
+
+    def mapping(value) -> Dict:
+        return value if isinstance(value, dict) else {}
+
+    cli_ms = _whole(envelope.get("duration_ms"))
+    start_ms = None if cli_ms is None else max(0, wall * 1000 - cli_ms)
+    usage = mapping(envelope.get("usage"))
+    models = mapping(envelope.get("modelUsage"))
+    model = max(models, default="", key=lambda name: _whole(
+        mapping(models[name]).get("outputTokens")) or 0)
+    if not re.fullmatch(r"[A-Za-z0-9._:/\[\]-]{1,80}", str(model)):
+        model = "-"
+    thinking = mapping(usage.get("output_tokens_details"))
+    parts = [
+        f"start={ms(start_ms)}",
+        f"cli={cli_ms}ms",
+        f"api={_whole(envelope.get('duration_api_ms'))}ms",
+        f"turns={_whole(envelope.get('num_turns'))}",
+        f"ttft={ms(envelope.get('ttft_ms'))}",
+        f"out={count(usage.get('output_tokens'))}",
+        f"think={count(thinking.get('thinking_tokens'))}",
+        f"cached={count(usage.get('cache_read_input_tokens'))}",
+        f"wrote={count(usage.get('cache_creation_input_tokens'))}",
+        f"model={model}",
+        f"effort={effort or '-'}",
+    ]
+    if image_bytes is not None:
+        parts.append(f"image={round(image_bytes / 1000)}KB")
+    return parts
+
+
 def _finish_analysis(
     envelope: Dict, result_text: str, start: float,
     backend: str = "claude",
     require_is_food: bool = True,
+    effort: Optional[str] = None,
+    image_bytes: Optional[int] = None,
 ) -> Optional[Dict]:
     """is_food-contract validation + success instrumentation, shared by all
     dispatch paths. None here means the MODEL answered junk — callers must
@@ -1172,16 +1416,13 @@ def _finish_analysis(
             log.warning("Claude analysis is_food was not boolean-like.")
             return None
         analysis["is_food"] = coerced
-    # Envelope timings split CLI overhead from API time, and num_turns
-    # proves which dispatch actually answered (1 = single-turn stream) —
-    # the evidence trail for tuning without touching the model choice.
+    # The evidence trail for tuning without touching the model choice;
+    # scripts/journal_latency_report.py reads this line.
     wall = time.time() - start
     label = _BACKEND_LABELS.get(backend, backend)
     log.info(
         f"✅ Photo analyzed by {label} in {wall:.1f}s "
-        f"(cli={envelope.get('duration_ms')}ms "
-        f"api={envelope.get('duration_api_ms')}ms "
-        f"turns={envelope.get('num_turns')})."
+        f"({_run_numbers(envelope, wall, effort, image_bytes)})."
     )
     return analysis
 
@@ -1260,8 +1501,10 @@ def _attempt_stream(
             if no_answer_raises:
                 _raise_unanswered(proc, backend, envelope)
             return None, True
-        return _finish_analysis(envelope, text, start, backend,
-                                require_is_food=require_is_food), False
+        return _finish_analysis(
+            envelope, text, start, backend, require_is_food=require_is_food,
+            effort=_plan_choice(backend, model, effort)[1],
+            image_bytes=len(image_bytes)), False
     except subprocess.TimeoutExpired:
         log.warning(f"Claude CLI timed out after {_timeout_seconds()}s.")
         # Raised from inside the handler, so the catch-all below does not
@@ -1284,6 +1527,13 @@ def _attempt_stream(
         return None, False
 
 
+# The vision server a GLM photo runs, which npx fetches from the npm
+# registry. One exact version: the name alone would run whatever was
+# published last, as the server's user. Raise it on purpose, and try one
+# GLM photo.
+ZAI_MCP_PACKAGE = "@z_ai/mcp-server@0.1.6"
+
+
 def _zai_mcp_config(key: str) -> str:
     """Inline --mcp-config JSON for Zhipu's OFFICIAL vision MCP server
     (docs.bigmodel.cn coding-plan vision-mcp doc): the coding-plan key IS
@@ -1292,11 +1542,38 @@ def _zai_mcp_config(key: str) -> str:
         "mcpServers": {
             "zai": {
                 "command": "npx",
-                "args": ["-y", "@z_ai/mcp-server"],
+                "args": ["-y", ZAI_MCP_PACKAGE],
                 "env": {"Z_AI_API_KEY": key, "Z_AI_MODE": "ZHIPU"},
             }
         }
     })
+
+
+# What a GLM photo run gets of its environment, by name. The CLI hands all
+# it has to the vision server, an npm package, and the bot's token, the
+# upload key and the other providers' keys are none of its business.
+_GLM_VISION_ENV_KEYS = frozenset((
+    "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR",
+    # From _cli_env: the plan's address and key, and the CLI's switches.
+    "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "API_TIMEOUT_MS",
+    "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CODE_DISABLE_ATTACHMENTS",
+    # An owner's own: how long the CLI waits for the vision server, and
+    # what node needs on this machine.
+    "MCP_TIMEOUT", "MCP_TOOL_TIMEOUT", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS",
+))
+
+
+def _glm_vision_env(env: Dict[str, str]) -> Dict[str, str]:
+    """The variables of [env] that a GLM photo run needs: the ones named
+    above, and the proxy and npm settings, by which npx reaches the
+    registry (both are read in capitals and in small letters)."""
+    return {
+        name: value for name, value in env.items()
+        if name in _GLM_VISION_ENV_KEYS
+        or name.lower() in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")
+        or name.lower().startswith("npm_config_")
+    }
 
 
 # A blind GLM run (the zai vision tool did not start, so no model saw the
@@ -1368,10 +1645,15 @@ def _attempt_glm_vision(
     block never reaches a vision model there. Zhipu's sanctioned photo path
     for plan users is their first-party vision MCP server (GLM-4.6V) reading
     a LOCAL file, so this dispatch mirrors _attempt_file's temp-file shape
-    but allows ONLY the zai MCP tools — never Read. A steered prompt could
-    at worst point the vision tool at another IMAGE on this machine; it
-    cannot read .env or any text secret, which is the exfiltration class the
+    but offers ONLY the zai MCP tools — never Read — and attaches no file
+    that the prompt names with "@" (_cli_env). A steered prompt could at
+    worst point the vision tool at another IMAGE on this machine; it cannot
+    read .env or any text secret, which is the exfiltration class the
     allow_file_fallback rule exists to stop.
+
+    The vision server is an npm package: one fixed version of it runs
+    (ZAI_MCP_PACKAGE), and of [env] the run gets what it needs
+    (_glm_vision_env), not the server's other keys.
     """
     key = _backend_key("glm")
     if key is None:
@@ -1424,12 +1706,11 @@ def _attempt_glm_vision(
                 "--mcp-config", cfg_path,
                 "--allowedTools", "mcp__zai",
                 # --allowedTools is an AUTO-APPROVE list, not a disable
-                # list: the built-in read-only tools stay available to a
-                # prompt that carries caller-influenced text (the app's
-                # dietary profile). Name them explicitly forbidden, and
-                # run in a scratch cwd — the previous cwd held the temp MCP
-                # CONFIG with the plan key.
-                "--disallowedTools", "Read,Glob,Grep,LS,Bash,Write,Edit,WebFetch",
+                # list: the CLI's own tools stay available to a prompt that
+                # carries caller-influenced text (the app's dietary
+                # profile). This turns all of them off, also those that a
+                # later CLI brings, and leaves the vision tool.
+                "--tools", "",
                 "--strict-mcp-config",
             ]
             _append_model_and_extra_flags(cmd, "glm")
@@ -1443,7 +1724,7 @@ def _attempt_glm_vision(
                 text=True,
                 timeout=_timeout_seconds(),
                 cwd=work_dir,
-                env=env,
+                env=_glm_vision_env(env),
             )
         if proc.returncode != 0:
             _log_cli_exit(proc)
@@ -1484,7 +1765,8 @@ def _attempt_glm_vision(
         # The tool ran: whatever cool-down a blind run started is over.
         clear_glm_blind_cooldown()
         return _finish_analysis(envelope, text, start, "glm",
-                                require_is_food=require_is_food)
+                                require_is_food=require_is_food,
+                                image_bytes=len(image_bytes))
     except subprocess.TimeoutExpired:
         log.warning(f"GLM CLI timed out after {_timeout_seconds()}s.")
         raise AnalyzerTimeout(_timeout_seconds())
@@ -1527,6 +1809,19 @@ def _attempt_file(
     compatibility fallback for CLIs without stream-json support, and the
     forced path under CLAUDE_ANALYZER_DISPATCH=file.
 
+    The model that sees the photo, and any text in it, has a tool here, so
+    the argv leaves it nothing on this server but the photo: Read is the
+    only tool offered, it is approved for that one file, and dontAsk
+    refuses what is not approved. No MCP server is started, and no settings
+    file is read but an administrator's: a permission rule the server's
+    user saved for their own sessions could approve every path. By itself
+    the CLI also allows the run's folder, which holds nothing but the
+    photo, and its own folder for this run under ~/.claude/projects, where
+    no run saves anything. Checked offline with claude 2.1.233: the photo
+    was read; .env (by its full path, ../, ~ and a link in the run's
+    folder), the CLI's credentials file, the user's other sessions and
+    /etc/hosts were refused.
+
     The run works in the photo, leftover and text runs' private folder,
     made anew for it (_cli_run_dir), which holds the image and goes with
     it at the end of the with block (CLI_RUNS_DIR). Until 2026-11-28 it
@@ -1549,12 +1844,18 @@ def _attempt_file(
             cmd = [
                 cli, "-p",
                 "--output-format", "json",
-                "--allowedTools", "Read",
+                "--tools", "Read",
+                "--allowedTools", f"Read(./{os.path.basename(tmp_path)})",
+                "--permission-mode", "dontAsk",
+                "--strict-mcp-config",
+                "--setting-sources", "",
             ]
             _append_model_and_extra_flags(cmd, model=model, effort=effort)
             proc = subprocess.run(
                 cmd,
-                input=_build_prompt(tmp_path, prompt),
+                # By its real path: the CLI refuses the photo when a link
+                # leads to the folder (a data folder on another disk).
+                input=_build_prompt(os.path.realpath(tmp_path), prompt),
                 capture_output=True,
                 text=True,
                 timeout=_timeout_seconds(),
@@ -1571,7 +1872,10 @@ def _attempt_file(
         if text is None:
             log.warning("Claude CLI returned an unusable result envelope.")
             return None
-        return _finish_analysis(envelope, text, start)
+        return _finish_analysis(
+            envelope, text, start,
+            effort=_plan_choice("claude", model, effort)[1],
+            image_bytes=len(image_bytes))
     except subprocess.TimeoutExpired:
         log.warning(f"Claude CLI timed out after {_timeout_seconds()}s.")
         raise AnalyzerTimeout(_timeout_seconds())
@@ -1858,7 +2162,11 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         return None
     start = time.time()
     try:
-        cmd = [cli, "-p", "--output-format", "json", "--tools", ""]
+        # The CLI takes a prompt that begins with "/" as one of its own
+        # commands, also with -p. Only this run's prompt begins with its
+        # caller's words, so this run has the commands off.
+        cmd = [cli, "-p", "--output-format", "json", "--tools", "",
+               "--disable-slash-commands"]
         _append_model_and_extra_flags(cmd, backend, model=model,
                                       effort=effort)
         # The photo, leftover and text runs' folder (see CLI_RUNS_DIR): it
@@ -1912,10 +2220,10 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         if not isinstance(parsed, (dict, list)):
             log.warning("Claude text reply was not a JSON object/array.")
             return None
+        wall = time.time() - start
         log.info(
-            "Claude text intent ok in %.1fs (turns=%s)",
-            time.time() - start,
-            envelope.get("num_turns"),
+            f"Claude text intent ok in {wall:.1f}s "
+            f"({_run_numbers(envelope, wall, _plan_choice(backend, model, effort)[1])})."
         )
         return {"result": parsed}
     except (PlanRefused, AnalyzerUnavailable):
@@ -2101,11 +2409,11 @@ def analyze_food_photo(
     [allow_file_fallback] MUST be False whenever any part of the prompt came
     from a network caller. The stream dispatch runs with `--tools ""`, but
     the file fallback necessarily enables the Read tool to load the temp
-    image — and a caller who can steer that prompt could read arbitrary
-    files (e.g. the .env holding the subscription token) and have the
-    content returned inside the analysis JSON. Reaching the fallback does
-    not even need the rollback knob: a prompt that produces no output makes
-    the stream attempt look like a CLI-shape failure.
+    image. That run may read the image alone (_attempt_file), but only the
+    CLI's own permission check keeps it to that; text from the network
+    gets no tool at all. Reaching the fallback does not even need the
+    rollback knob: a prompt that produces no output makes the stream
+    attempt look like a CLI-shape failure.
 
     [backend] selects whose subscription pays: 'claude' (default, the
     existing path), 'glm' (coding plan; photos via the official vision MCP),
@@ -2178,8 +2486,9 @@ def analyze_food_photo(
 # pinned here rather than shared with the photo/text paths:
 #   * argv: build_lookup_argv — one builder, never CLAUDE_ANALYZER_EXTRA_FLAGS
 #     or a caller-chosen flag; the prompt goes in on stdin;
-#   * env: exactly LOOKUP_ENV_KEYS plus two fixed knobs — no upload key,
-#     plan key or API key reaches a process that reads web pages;
+#   * env: exactly LOOKUP_ENV_KEYS plus three fixed switches — no upload
+#     key, plan key or API key reaches a process that reads web pages, and
+#     "@" and a path in a dish name attach no file (_cli_env says why);
 #   * the FIRST stdout line must be the system/init event and match
 #     LOOKUP_INIT_EXPECT, or the process group is SIGKILLed before another
 #     line is read. Verified on 2026-10-23 against the installed
@@ -2293,6 +2602,7 @@ def lookup_env() -> Dict[str, str]:
     env.setdefault("LANG", "C.UTF-8")
     env["DISABLE_AUTOUPDATER"] = "1"
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+    env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] = "1"
     return env
 
 

@@ -83,7 +83,6 @@ BANNED_ZH = [
     r"chipotle", r"大陆", r"vpn", r"深度求索", r"通义", r"豆包", r"智谱",
 ]
 ALLOW = [
-    "only on this phone",   # the app's own wording for where the key is stored
     "asks first",           # "first" in time (it asks before sending), not a ranking claim
 ]
 

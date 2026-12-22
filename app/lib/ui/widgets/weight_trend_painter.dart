@@ -92,10 +92,10 @@ class WeightTrendPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     // Only calendar days are charted (C17). Body passes every stored
-    // weigh-in, and an import stores any date text: a hand-edited
-    // '2026-11-1' threw here on every paint, and '2026-11-00' rolled over
-    // to Oct 31 and was drawn there. Such a row keeps its place in Body's
-    // list; the chart skips it, value and all.
+    // weigh-in, and an import of 1.9.0 or before stored any date text: a
+    // hand-edited '2026-11-1' threw here on every paint, and '2026-11-00'
+    // rolled over to Oct 31 and was drawn there. Such a row keeps its
+    // place in Body's list; the chart skips it, value and all.
     final charted = <WeightEntry>[];
     final days = <int>[];
     for (final e in entries) {

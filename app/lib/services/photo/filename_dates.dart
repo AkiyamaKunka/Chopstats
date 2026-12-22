@@ -7,6 +7,7 @@
 /// test_parse_captured_at_age_boundary_inclusive_at_max_age.
 library;
 
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:image/image.dart'
@@ -14,6 +15,7 @@ import 'package:image/image.dart'
         decodeJpgExif;
 
 import '../../core/contracts.dart' show ExifCapture;
+import '../../core/picture_header.dart';
 import '../../core/shared_generated.dart';
 
 /// Port of `_FILENAME_TS_RE` (upload_photo.py): 8 digits, '_', 6 digits,
@@ -174,7 +176,7 @@ final RegExp _exifDateTimeRe =
 /// [validateCapturedAt]. Never throws: hostile bytes return null.
 DateTime? exifCapturedAt(Uint8List jpegBytes) {
   try {
-    final exif = decodeJpgExif(jpegBytes);
+    final exif = _jpegExif(jpegBytes);
     if (exif == null) return null;
     return _parseExifDateTime(
         (exif.exifIfd['DateTimeOriginal'] ?? exif.imageIfd['DateTime'])
@@ -210,7 +212,7 @@ final RegExp _exifOffsetRe = RegExp(r'^([+-])(\d{2}):(\d{2})');
 ({DateTime wall, Duration offset})? exifWallAndOffset(Uint8List bytes) {
   try {
     final isJpeg = bytes.length >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8;
-    final exif = isJpeg ? decodeJpgExif(bytes) : _embeddedExif(bytes);
+    final exif = isJpeg ? _jpegExif(bytes) : _embeddedExif(bytes);
     if (exif == null) return null;
     final wall =
         _parseExifDateTime(exif.exifIfd['DateTimeOriginal']?.toString());
@@ -257,7 +259,7 @@ ExifCapture? exifCapture(Uint8List bytes) {
     final isJpeg = bytes.length >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8;
     ExifData? exif;
     try {
-      exif = isJpeg ? decodeJpgExif(bytes) : _embeddedExif(bytes);
+      exif = isJpeg ? _jpegExif(bytes) : _embeddedExif(bytes);
     } catch (_) {
       exif = null; // a broken EXIF block still leaves the frame size
     }
@@ -269,7 +271,11 @@ ExifCapture? exifCapture(Uint8List bytes) {
     final exifIfd = sub('exif');
     final gps = sub('gps');
 
-    var size = isJpeg ? _jpegFrameSize(bytes) : _heifImageSize(bytes);
+    var size = isJpeg ? jpegSize(bytes) : heifSize(bytes);
+    if (size != null &&
+        (size.$1 > _maxPixelDimension || size.$2 > _maxPixelDimension)) {
+      size = null;
+    }
     size ??= _dimensions(exifIfd?[0xa002], exifIfd?[0xa003]); // PixelX/Y
     size ??= _dimensions(ifd0?[0x100], ifd0?[0x101]); // ImageWidth/Length
 
@@ -395,85 +401,14 @@ DateTime? _gpsFixUtc(IfdValue? date, IfdValue? time) {
   return fix;
 }
 
-/// The JPEG frame header's (width, height): the first SOFn segment, met
-/// by walking the segments from the start (an EXIF thumbnail's own frame
-/// sits inside APP1 and is skipped with it). Null at the first scan or
-/// anything malformed.
-(int, int)? _jpegFrameSize(Uint8List b) {
-  var i = 2;
-  while (i + 3 < b.length) {
-    if (b[i] != 0xff) return null;
-    final marker = b[i + 1];
-    if (marker == 0xff) {
-      i++; // fill byte
-      continue;
-    }
-    if (marker == 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
-      i += 2; // standalone markers carry no length
-      continue;
-    }
-    if (marker == 0xd9 || marker == 0xda) return null; // EOI / SOS first
-    final length = (b[i + 2] << 8) | b[i + 3];
-    if (length < 2) return null;
-    final frame = marker >= 0xc0 &&
-        marker <= 0xcf &&
-        marker != 0xc4 && // DHT
-        marker != 0xc8 && // JPG extension
-        marker != 0xcc; // DAC
-    if (frame) {
-      if (i + 8 >= b.length || length < 7) return null;
-      final h = (b[i + 5] << 8) | b[i + 6];
-      final w = (b[i + 7] << 8) | b[i + 8];
-      return (w >= 1 && h >= 1) ? (w, h) : null;
-    }
-    i += 2 + length;
-  }
-  return null;
-}
-
-int _u32(Uint8List b, int i) =>
-    (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3];
-
-bool _fourCc(Uint8List b, int i, String type) =>
-    i + 4 <= b.length &&
-    b[i] == type.codeUnitAt(0) &&
-    b[i + 1] == type.codeUnitAt(1) &&
-    b[i + 2] == type.codeUnitAt(2) &&
-    b[i + 3] == type.codeUnitAt(3);
-
-/// A HEIF's full image size: the largest 'ispe' (image spatial extents)
-/// property inside its top-level 'meta' box. Every image item has one —
-/// the 512-px grid tiles and the thumbnail too — and the full image is the
-/// largest. Null without a well-formed meta box.
-(int, int)? _heifImageSize(Uint8List b) {
-  var i = 0;
-  while (i + 8 <= b.length) {
-    var size = _u32(b, i);
-    var header = 8;
-    if (size == 1) {
-      if (i + 16 > b.length || _u32(b, i + 8) != 0) return null;
-      size = _u32(b, i + 12);
-      header = 16;
-    } else if (size == 0) {
-      size = b.length - i;
-    }
-    if (size < header) return null;
-    if (_fourCc(b, i + 4, 'meta')) {
-      final end = i + size < b.length ? i + size : b.length;
-      (int, int)? best;
-      for (var j = i + header + 4; j + 16 <= end; j++) {
-        // size 20 = header 8 + version/flags 4 + width 4 + height 4.
-        if (!_fourCc(b, j, 'ispe') || _u32(b, j - 4) != 20) continue;
-        final w = _u32(b, j + 8), h = _u32(b, j + 12);
-        if (w < 1 || h < 1) continue;
-        if (w > _maxPixelDimension || h > _maxPixelDimension) continue;
-        if (best == null || w * h > best.$1 * best.$2) best = (w, h);
-      }
-      return best;
-    }
-    i += size;
-  }
-  return null;
+/// A JPEG's EXIF block, read no further than [kMaxExifBytes]: decodeJpgExif
+/// follows what the block names to any place in the file it is given.
+ExifData? _jpegExif(Uint8List b) {
+  if (b.length < 2 || b[0] != 0xff || b[1] != 0xd8) return null;
+  final name = _exifName(b, 0);
+  if (name < 0) return null;
+  final end = min(b.length, name + 6 + kMaxExifBytes);
+  return decodeJpgExif(Uint8List.sublistView(b, 0, end));
 }
 
 /// The EXIF block of a non-JPEG original (HEIC/HEIF): decodeJpgExif
@@ -482,27 +417,36 @@ bool _fourCc(Uint8List b, int i, String type) =>
 /// TIFF header skips the iinf box's 'Exif' item-type name, which is followed
 /// by the next box header instead. The whole buffer is scanned: where the
 /// writer puts the Exif item inside mdat is not fixed, and a few MB is
-/// cheap.
+/// cheap. The block is read no further than [kMaxExifBytes].
 ExifData? _embeddedExif(Uint8List b) {
-  for (var i = 0; i + 10 <= b.length; i++) {
-    if (b[i] != 0x45 || // E
-        b[i + 1] != 0x78 || // x
-        b[i + 2] != 0x69 || // i
-        b[i + 3] != 0x66 || // f
-        b[i + 4] != 0 ||
-        b[i + 5] != 0) {
-      continue;
-    }
+  for (var i = _exifName(b, 0); i >= 0; i = _exifName(b, i + 1)) {
     final t = i + 6;
     final bigEndianTiff =
         b[t] == 0x4d && b[t + 1] == 0x4d && b[t + 2] == 0 && b[t + 3] == 0x2a;
     final littleEndianTiff =
         b[t] == 0x49 && b[t + 1] == 0x49 && b[t + 2] == 0x2a && b[t + 3] == 0;
     if (!bigEndianTiff && !littleEndianTiff) continue;
+    final end = min(b.length, t + kMaxExifBytes);
     return ExifData.fromInputBuffer(
-        InputBuffer(Uint8List.sublistView(b, t), bigEndian: true));
+        InputBuffer(Uint8List.sublistView(b, t, end), bigEndian: true));
   }
   return null;
+}
+
+/// Where 'Exif\0\0', the name in front of an EXIF block, is next in [b],
+/// from [from] on and with room for a TIFF header behind it; else -1.
+int _exifName(Uint8List b, int from) {
+  for (var i = from; i + 10 <= b.length; i++) {
+    if (b[i] == 0x45 && // E
+        b[i + 1] == 0x78 && // x
+        b[i + 2] == 0x69 && // i
+        b[i + 3] == 0x66 && // f
+        b[i + 4] == 0 &&
+        b[i + 5] == 0) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 /// The meal-dating clock for a photo whose [capturedAt] is an INSTANT shown

@@ -567,11 +567,12 @@ double _asPrinted(double v) => double.parse(v.toStringAsFixed(1));
 
 /// Whether [date] is a calendar day in isoDate's own form, with a
 /// four-digit year: the cards read what the weight chart draws (C17). An
-/// import stores any date text. The parse must round-trip: DateTime takes
-/// '20261105' and rolls '2026-11-00' over to Oct 31, and '2026-11-1' does
-/// not parse at all. The shape comes first because DateTime also takes 5-
-/// and 6-digit years and isoDate prints them back: '20026-11-05' sorts
-/// before '2026-10-24' as text, and the cards' first and last are by text.
+/// import of 1.9.0 or before stored any date text. The parse must
+/// round-trip: DateTime takes '20261105' and rolls '2026-11-00' over to
+/// Oct 31, and '2026-11-1' does not parse at all. The shape comes first
+/// because DateTime also takes 5- and 6-digit years and isoDate prints
+/// them back: '20026-11-05' sorts before '2026-10-24' as text, and the
+/// cards' first and last are by text.
 bool _onCalendarDay(String date) {
   if (!_isoDayShape.hasMatch(date)) return false;
   final d = DateTime.tryParse('${date}T00:00:00Z');

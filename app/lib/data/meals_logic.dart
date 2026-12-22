@@ -177,6 +177,34 @@ Meal mealFromRow(Map<String, Object?> row) => Meal(
       },
     );
 
+/// Adds a meal's stored [analysis] to its [date]'s sums in [days]
+/// ([MealsDao.dayIntakes]). Food only, and each number coerced and never
+/// below zero: the calories are those `dailyCalorieTotals` (ui/format.dart)
+/// gives for the same meals, the grams those `safeMacro` charts.
+void addToDayIntakes(
+    Map<String, DayIntake> days, String date, Map<String, dynamic> analysis) {
+  if (!isFoodTruthy(analysis['is_food'])) return;
+  num counted(String key) {
+    final v = safeNumber(analysis[key]);
+    return v > 0 ? v : 0;
+  }
+
+  final kcal = counted('total_calories');
+  final protein = counted('total_protein_g');
+  final carbs = counted('total_carbs_g');
+  final fat = counted('total_fat_g');
+  final day = days[date] ?? DayIntake(date: date);
+  days[date] = DayIntake(
+    date: date,
+    kcal: day.kcal + kcal,
+    proteinG: day.proteinG + protein,
+    carbsG: day.carbsG + carbs,
+    fatG: day.fatG + fat,
+    kcalWithMacros:
+        day.kcalWithMacros + (protein + carbs + fat > 0 ? kcal : 0),
+  );
+}
+
 /// Versioned full-export envelope (MealsDao.exportJson, spec §8): every
 /// table's raw rows under a stable version so a future importer can migrate.
 Map<String, dynamic> buildExportEnvelope(
@@ -255,6 +283,23 @@ Map<String, Object?>? importableRow(
   }
   return kept;
 }
+
+/// The calendar day [value] names, a row's `date` in an import file, as
+/// this schema stores a day (YYYY-MM-DD), or null when it names none and
+/// the row is skipped. A month or day written without its zero
+/// ('2026-9-3', a file edited by hand or made by another program) gets
+/// it: every read of a day compares this text, so without it the row is
+/// on no day.
+String? importedDate(Object? value) {
+  final m = value is String ? _yearMonthDay.firstMatch(value.trim()) : null;
+  if (m == null) return null;
+  final month = int.parse(m[2]!), day = int.parse(m[3]!);
+  // DateTime rolls 2026-02-30 over into March; a real day stays itself.
+  final date = DateTime.utc(int.parse(m[1]!), month, day);
+  return date.month == month && date.day == day ? isoDate(date) : null;
+}
+
+final RegExp _yearMonthDay = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$');
 
 /// Whether SQLite gives a column declared as [type] a number affinity
 /// (INTEGER, REAL or NUMERIC: sqlite.org/datatype3.html §3.1). This

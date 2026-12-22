@@ -16,6 +16,13 @@ void main() {
         AnalysisErrorKind.rejectedKey,
     'The provider rejected the API key. Check Settings.':
         AnalysisErrorKind.rejectedKey,
+    // apiKeyUnsendableMessage (services/analyzer/api_key_chars.dart): the
+    // app refused the key, nothing was sent.
+    'The app rejected the API key before sending it to OpenAI: it has a '
+            'character no request can carry (an invisible space or a letter '
+            'picked up by a copy, perhaps). Copy the key again from '
+            'platform.openai.com/api-keys into Settings.':
+        AnalysisErrorKind.unsendableKey,
     'Gemini is not available from your current network region (check the '
             'VPN).':
         AnalysisErrorKind.regionBlocked,

@@ -53,8 +53,11 @@ SERVER_URLS = (
     _split_urls(os.environ.get("CALORIE_TRACKER_SERVER_URLS"))
     or _split_urls(LOCAL_CONFIG.get("SERVER_URLS") or LOCAL_CONFIG.get("server_urls"))
     or _split_urls(LOCAL_CONFIG.get("SERVER_URL") or LOCAL_CONFIG.get("server_url"))
-    or ["http://YOUR_GCP_IP"]
+    or ["https://your-domain.example"]
 )
+# Without https the upload key and the photos travel unencrypted. Only
+# "allow_http": true in the config file permits it.
+ALLOW_HTTP = LOCAL_CONFIG.get("allow_http") is True
 QUEUE_DIR = Path.home() / ".offline_queue"
 # Heartbeats arrive every PING_INTERVAL_SECONDS (default 15 min, up from 5 —
 # see android_watcher.sh), so each ping drains up to 10 queued photos instead
@@ -183,6 +186,36 @@ def get_headers(status_payload=None):
         "X-VPN-Check-Reliable": "true" if status_payload["vpn_check_reliable"] else "false",
     }
 
+
+class AddressRefused(requests.exceptions.RequestException):
+    """The upload key does not go to this address."""
+
+
+def _post(url, *, timeout, **kwargs):
+    """requests.post for every request this script makes: each one carries
+    the upload key.
+
+    Raises AddressRefused, which its callers treat like an address that does
+    not answer, for an address without https (unless the config allows it)
+    and for a redirect. requests would follow one to any host with the key,
+    and the server never sends one.
+    """
+    if not ALLOW_HTTP and not url.lower().startswith("https://"):
+        raise AddressRefused(
+            f"Not sent to {url}: without https the upload key and the photos "
+            "travel unencrypted. Use the server's https address, or, for one "
+            f'inside your own VPN, add "allow_http": true to {CONFIG_PATH}.'
+        )
+    response = requests.post(url, timeout=timeout, allow_redirects=False,
+                             **kwargs)
+    if response.status_code in (301, 302, 303, 307, 308):
+        raise AddressRefused(
+            f"{url} answered with a redirect (HTTP {response.status_code}), "
+            "which is not followed. Write the final address in SERVER_URLS."
+        )
+    return response
+
+
 def get_server_url():
     """Try URLs and return the first reachable one."""
     if not API_KEY:
@@ -192,7 +225,7 @@ def get_server_url():
         try:
             payload = get_status_payload()
             # Increased timeout to 5s because Cellular networks can be slow to wake up
-            resp = requests.post(
+            resp = _post(
                 f"{url}/ping",
                 headers=get_headers(payload),
                 json=payload,
@@ -200,9 +233,11 @@ def get_server_url():
             )
             if resp.status_code == 200:
                 return url
+        except AddressRefused as e:
+            print(f"[{time.strftime('%X')}] {e}")
         except requests.exceptions.RequestException:
             pass
-    # If both fail (e.g. offline), default to Port 80 since Port 5000 is likely blocked anyway
+    # None answered (offline, for example): stay with the first one.
     return SERVER_URLS[0]
 
 
@@ -458,7 +493,7 @@ def _upload_photo_status(file_path):
             # Backfilled photos (nightly sync, offline-queue drain) must land
             # on the day they were TAKEN, not the day the upload succeeded.
             form_data["captured_at"] = captured_at
-        response = requests.post(
+        response = _post(
             f"{SERVER_URL}/upload",
             headers=get_headers(),
             files={"photo": (upload_name, upload_bytes)},
@@ -497,17 +532,17 @@ def ping_server():
         print(f"[{time.strftime('%X')}] Ping failed. Offline or misconfigured: {e}")
         return
 
-    last_error = "no server URLs configured"
+    errors = []
     for url in SERVER_URLS:
         try:
-            response = requests.post(
+            response = _post(
                 f"{url}/ping",
                 headers=get_headers(payload),
                 json=payload,
                 timeout=10,
             )
         except requests.exceptions.RequestException as e:
-            last_error = str(e)
+            errors.append(str(e))
             continue
         if response.status_code == 200:
             SERVER_URL = url
@@ -515,8 +550,8 @@ def ping_server():
             print(f"[{time.strftime('%X')}] Ping successful. VPN: {vpn_label} ({payload['vpn_check']}).")
             process_queue()  # If we're online, try to empty the queue!
             return
-        last_error = f"HTTP {response.status_code}"
-    print(f"[{time.strftime('%X')}] Ping failed. Offline or misconfigured: {last_error}")
+        errors.append(f"HTTP {response.status_code}")
+    print(f"[{time.strftime('%X')}] Ping failed. Offline or misconfigured: {'; '.join(errors)}")
 
 def sync_photos():
     """Daily sync: Scan recent photos, hash them, and upload missing ones."""
@@ -560,7 +595,7 @@ def sync_photos():
         _require_api_key()
         refresh_server_url()
         payload = get_status_payload()
-        response = requests.post(
+        response = _post(
             f"{SERVER_URL}/reconcile",
             json={**payload, "hashes": list(photo_hashes.keys())},
             headers=get_headers(payload),

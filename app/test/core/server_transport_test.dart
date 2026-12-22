@@ -417,4 +417,56 @@ void main() {
       expect(parseSetupLink(link('https://h.example')), isNotNull);
     });
   });
+
+  // Connect Claude opens the address and says the page that opened is
+  // Anthropic's.
+  group('the sign-in address a server sends for Connect Claude', () {
+    test('an https address of Anthropic is opened', () {
+      for (final link in [
+        'https://claude.ai/oauth/authorize?code=true&client_id=1#x',
+        'https://claude.com/cai/oauth/authorize',
+        'https://platform.claude.com/oauth/authorize',
+        'https://console.anthropic.com/oauth/authorize',
+        'HTTPS://Claude.AI/oauth/authorize',
+        'https://claude.ai:443/oauth/authorize',
+      ]) {
+        expect(claudeSignInLink(link), Uri.parse(link), reason: link);
+      }
+    });
+
+    test('no other address is', () {
+      for (final link in [
+        'https://claude-login.example/oauth/authorize',
+        'https://claude.ai.login.example/oauth/authorize',
+        'https://notclaude.ai/oauth/authorize',
+        'https://claude-ai/oauth/authorize',
+        'http://claude.ai/oauth/authorize',
+        'http://claude.ai.example/oauth/authorize',
+        // What stands before the @ is a user name.
+        'https://claude.ai@login.example/oauth/authorize',
+        'https://claude.ai%2f@login.example/oauth/authorize',
+        'https://user:word@claude.ai/oauth/authorize',
+        'https://claude.ai:8443/oauth/authorize',
+        'https://login.example%2f.claude.ai/oauth/authorize',
+        r'https://login.example\.claude.ai/oauth/authorize',
+        'https://login.example#.claude.ai/oauth/authorize',
+        'https://login.example?.claude.ai/oauth/authorize',
+        'https://claude\u3002ai/oauth/authorize',
+        'https://cl\u0430ude.ai/oauth/authorize', // a Cyrillic letter
+        'https://.claude.ai/oauth/authorize',
+        'https:claude.ai/oauth/authorize',
+        '//claude.ai/oauth/authorize',
+        'claude.ai/oauth/authorize',
+        'intent://claude.ai/#Intent;scheme=https;package=app.example;end',
+        'tel:+15550100',
+        'sms:+15550100?body=hi',
+        // These two do not parse.
+        'https://claude.ai:oauth',
+        'http://[',
+        '',
+      ]) {
+        expect(claudeSignInLink(link), isNull, reason: link);
+      }
+    });
+  });
 }

@@ -385,6 +385,7 @@ class GroupedRow extends StatelessWidget {
     this.iconColor,
     required this.title,
     this.value,
+    this.valueWraps = false,
     this.trailing,
     this.onTap,
     this.showChevron,
@@ -414,6 +415,7 @@ class GroupedRow extends StatelessWidget {
         iconColor = null,
         title = '',
         value = null,
+        valueWraps = false,
         destructive = false,
         linkUrl = null,
         subtitle = null;
@@ -424,6 +426,12 @@ class GroupedRow extends StatelessWidget {
 
   /// The current state, shown where iOS shows it: right side, secondary.
   final String? value;
+
+  /// Puts [value] under the title when one line cannot hold both, as an
+  /// iOS value cell does, instead of cutting the title. For a day with its
+  /// time: beside 'Yesterday 10:45 PM', 'Background scan' does not fit on a
+  /// 393 pt iPhone.
+  final bool valueWraps;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -502,6 +510,21 @@ class GroupedRow extends StatelessWidget {
                 // Two lines may hold it here: the number keeps its unit.
                 child: unitText(context.l10n, value!, style: valueStyle),
               ),
+          ],
+        );
+      } else if (valueWraps && value != null) {
+        // The row below while both fit in it, else the two lines above.
+        body = OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          spacing: 12,
+          overflowSpacing: 2,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(title, style: titleStyle), ?sub],
+            ),
+            unitText(context.l10n, value!, style: valueStyle),
           ],
         );
       } else {
@@ -911,18 +934,21 @@ class _SheetDragHandleState extends State<SheetDragHandle> {
 /// the in-sheet colours ([AppColors.inSheet]), so GroupedSection and
 /// GroupedCard draw sheet cells inside it. [dragHandle] draws a
 /// [SheetDragHandle] above the scrolling content, for a sheet opened
-/// without Material's own handle.
+/// without Material's own handle. [footer] stays in view under the
+/// scrolling content (the result sheet's buttons), with a hairline above it.
 class GroupedSheet extends StatelessWidget {
   const GroupedSheet({
     super.key,
     this.title,
     this.subtitle,
     this.dragHandle = false,
+    this.footer,
     required this.children,
   });
   final String? title;
   final String? subtitle;
   final bool dragHandle;
+  final Widget? footer;
   final List<Widget> children;
 
   @override
@@ -930,7 +956,11 @@ class GroupedSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
     final type = AppTypography.of(context);
-    final inSheet = colors.inSheet();
+    final sheetTheme = theme.copyWith(extensions: [
+      ...theme.extensions.values.where((e) => e is! AppColors),
+      colors.inSheet(),
+    ]);
+    final footer = this.footer;
     final scroll = SingleChildScrollView(
       // A sheet's decimal pad has no Return key (Log body): a drag of the
       // sheet puts the keyboard away.
@@ -956,11 +986,7 @@ class GroupedSheet extends StatelessWidget {
                       ?.copyWith(color: colors.secondaryLabel)),
             ),
           Theme(
-            data: theme.copyWith(extensions: [
-              ...theme.extensions.values
-                  .where((e) => e is! AppColors),
-              inSheet,
-            ]),
+            data: sheetTheme,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -976,13 +1002,17 @@ class GroupedSheet extends StatelessWidget {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         top: false,
-        child: dragHandle
+        child: dragHandle || footer != null
             ? Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SheetDragHandle(),
+                  if (dragHandle) const SheetDragHandle(),
                   Flexible(child: scroll),
+                  if (footer != null) ...[
+                    _separator(context, 0),
+                    Theme(data: sheetTheme, child: footer),
+                  ],
                 ],
               )
             : scroll,

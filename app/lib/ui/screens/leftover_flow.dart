@@ -40,7 +40,9 @@ import '../../core/coerce.dart'
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart';
 import '../../core/near_copy.dart' show NearCopyStore;
-import '../../core/server_transport.dart' show serverAddressRefused;
+import '../../core/server_transport.dart'
+    show serverAddressRefused, serverKeySendable;
+import '../../services/analyzer/api_key_chars.dart' show apiKeySendable;
 import '../../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
@@ -261,6 +263,17 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       _snack(context.l10n.errServerKeyOtherHost);
       return;
     }
+    // A key with a character no request can carry (a zero-width space from
+    // a copy, an accented letter): nothing is sent with it. The own
+    // server's upload key goes by its own rule.
+    final key = settings.apiKey.trim();
+    final ownServer = settings.provider == 'server';
+    if (ownServer ? !serverKeySendable(key) : !apiKeySendable(key)) {
+      _snack(ownServer
+          ? context.l10n.errServerKeyUnsendable
+          : context.l10n.errKeyUnsendable);
+      return;
+    }
     _busy = true;
     // App Store 5.1.2(i): the photo and this meal go to the AI — permission
     // for this recipient before the photo's bytes are read.
@@ -312,11 +325,12 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             : l.leftoverFailed);
         return;
       }
-      final hash = normalizeImageHash(originalBytesMd5(photo.bytes));
+      final hash = await _hashOf(bytes);
+      // The user may have gone back meanwhile, as during the estimate.
+      if (!mounted || _popped) return;
       final appliedAt = DateTime.now().toIso8601String();
       final result = applyLeftover(meal.analysis, reply,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
-      if (!mounted) return;
       if (result == null) {
         _snack(l.leftoverFailed);
         return;
@@ -356,6 +370,18 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     } finally {
       _busy = false;
       if (mounted) setState(() => _analyzing = false);
+    }
+  }
+
+  /// The photo's md5, its key in the ledger ([UiServices.hashPhoto]). On a
+  /// phone too low on memory to start a worker isolate it is worked out
+  /// here: the estimate is in by then, and to try again would send the
+  /// photo to the AI a second time.
+  Future<String> _hashOf(Uint8List original) async {
+    try {
+      return normalizeImageHash(await widget.services.hashPhoto(original));
+    } catch (_) {
+      return originalBytesMd5(original);
     }
   }
 

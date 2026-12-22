@@ -5,9 +5,15 @@ action runs the same commit in every workflow; and the three workflows
 name one Flutter version, which RELEASING.md § 10 says to move together
 (review 2026-11-12, C51: the Tests workflow still ran checkout@v4 and
 setup-python@v5).
+
+They also run once per change: on its pull request and again on main, not
+on every push of a working branch as well. The tests run on the push of a
+release or hotfix branch too, because its own commit can be tagged.
 """
 import re
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
@@ -25,6 +31,69 @@ def test_the_workflows_are_all_read():
     names = {w.name for w in WORKFLOWS}
     assert {"mobile-build.yml", "release.yml", "python-tests.yml"} <= names
     assert sum(1 for _ in _uses()) >= 10
+
+
+def _triggers(name):
+    """The `on:` block as {event: {filter: [values]}}."""
+    text = (ROOT / ".github" / "workflows" / name).read_text()
+    inline = re.search(r"^on:[ \t]*\[(.*)\]", text, re.M)
+    if inline:
+        return {event.strip(): {} for event in inline.group(1).split(",")}
+    block = re.search(r"^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)", text, re.M).group(1)
+    events, event, key = {}, None, None
+    for line in block.splitlines():
+        word = line.split(" #")[0].strip()
+        if not word or word.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent == 2:
+            event = events.setdefault(word.rstrip(":"), {})
+        elif indent == 4:
+            key = event.setdefault(word.split(":")[0], [])
+        elif word.startswith("- "):
+            key.append(word[2:].strip("'\""))
+    return events
+
+
+# Files no app build depends on.
+NO_BUILD = ["docs/**", "**.md", "app/android/whatsnew/**"]
+
+# The whole `on:` block of the two workflows that check a change. A push run
+# beside the pull request's does everything twice for each commit, and the
+# second iPhone build waits for one of GitHub's Macs, so a working branch has
+# no push run. The tests keep one for the branches a release can be tagged
+# on: release.yml runs no tests, and a pull request's run tests the branch
+# merged into its base, not the commit that gets the tag. The mobile build
+# needs none there, because release.yml builds both apps from the tag.
+CHECKS = {
+    "python-tests.yml": {
+        "pull_request": {},
+        "push": {"branches": ["main", "release/**", "hotfix/**"]},
+    },
+    "mobile-build.yml": {
+        "pull_request": {"paths-ignore": NO_BUILD},
+        "push": {"branches": ["main"], "paths-ignore": NO_BUILD},
+    },
+}
+
+
+@pytest.mark.parametrize("name", sorted(CHECKS))
+def test_a_workflow_that_checks_a_change_starts_on_these_events_only(name):
+    assert _triggers(name) == CHECKS[name]
+
+
+def test_every_branch_a_release_may_run_from_is_tested_on_its_push():
+    # RELEASING.md § 6.3 lists those branches, for GitHub's settings page.
+    guide = (ROOT / "docs" / "RELEASING.md").read_text(encoding="utf-8")
+    listed = re.search(r"\*Deployment branches and tags\* = selected: "
+                       r"(.*?) and tags", " ".join(guide.split())).group(1)
+    pushed = _triggers("python-tests.yml")["push"]["branches"]
+    assert ({name.split("/")[0] for name in re.findall(r"`([^`]+)`", listed)}
+            == {name.split("/")[0] for name in pushed})
+
+
+def test_a_version_tag_still_starts_the_release():
+    assert _triggers("release.yml")["push"] == {"tags": ["v*"]}
 
 
 def test_every_action_is_pinned_to_a_commit_with_its_version_beside_it():

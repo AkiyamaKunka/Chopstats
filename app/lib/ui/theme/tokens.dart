@@ -752,7 +752,6 @@ abstract final class AppRadius {
 
 /// Motion durations; zero under Reduce Motion ([AppMotion.of]).
 abstract final class AppMotion {
-  static const Duration quick = Duration(milliseconds: 150);
   static const Duration standard = Duration(milliseconds: 250);
   static const Duration ring = Duration(milliseconds: 600);
   static const Curve curve = Curves.easeOutCubic;

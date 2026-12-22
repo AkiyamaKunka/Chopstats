@@ -34,10 +34,10 @@
 /// `web_search_call.action.sources` and xAI's top-level `citations` (the
 /// URLs its search encountered) — plus an annotation URL only when it
 /// normalizes to one of those. An invented link never counts as cited, so
-/// it can never become the source of a suggestion.
+/// its numbers are never applied, only offered.
 library;
 
-import 'citation_check.dart';
+import '../../../core/restaurant_assist_logic.dart' show normalizeSourceUrl;
 import 'http_lookup_client.dart';
 import 'lookup_client.dart';
 import 'lookup_contract_adapter.dart';

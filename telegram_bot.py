@@ -21,6 +21,7 @@ import binascii
 import functools
 import io
 import ipaddress
+import itertools
 import json
 import hashlib
 import hmac
@@ -184,7 +185,8 @@ API_PROFILE_MAX_CHARS = _env_int("API_PROFILE_MAX_CHARS", 4000, 100, 40_000)
 # Decoded-size budget for an uploaded image (r3ssec-2): a 0.5 MB PNG can
 # claim 13000 x 13000 pixels, about 1.4 GB once decoded and copied, an OOM
 # on the 1 GB VM. The size is estimated from the header (after the JPEG
-# draft reduction) and an image over the budget is refused undecoded.
+# draft reduction, and with what the decoder keeps beside the picture), and
+# an image over the budget is refused undecoded.
 IMAGE_DECODE_BUDGET_MB_DEFAULT = 200
 
 
@@ -1243,11 +1245,143 @@ class ImageTooLarge(ValueError):
     """An uploaded image that would decode over IMAGE_DECODE_BUDGET_MB."""
 
 
+# The image formats the server decodes: what phones, the app and Telegram
+# send. Pillow has more than 40 decoders and picks one by the first bytes of
+# the file, whatever its name says. Some of the others start a program (EPS
+# runs Ghostscript) or can take far more memory than the size in the header
+# (MSP, a TIFF with one huge tile, an AVIF with a false size), so a file from
+# outside must never reach them. HEIF is HEIC too. An MPO, the dual-picture
+# JPEG of some phones, opens as JPEG.
+PHOTO_FORMATS = ("JPEG", "PNG", "WEBP", "HEIF", "GIF")
+
+# The marker of a JPEG segment that has data, and the length of that data.
+_JPEG_SEGMENT = re.compile(rb"\xff([^\x00\x01\xd0-\xd9\xff])(..)", re.DOTALL)
+# A photo has a few dozen segments before its picture, a crafted file millions.
+_JPEG_MAX_SEGMENTS = 2000
+# The segments that only describe the picture: comments, and every APPn but
+# JFIF (APP0) and Adobe (APP14), which say how the colours are stored.
+_JPEG_METADATA = frozenset({*range(0xE1, 0xEE), 0xEF, 0xFE})
+_JPEG_XMP = b"http://ns.adobe.com/xap/1.0/\0"
+# The PNG chunks that make up the picture, and the EXIF.
+_PNG_CHUNKS = frozenset({b"IHDR", b"PLTE", b"tRNS", b"eXIf", b"IDAT", b"IEND"})
+_PNG_XMP = b"XML:com.adobe.xmp\0"
+
+
+def _jpeg_segments(data: bytes):
+    """(marker, start, end) of each segment of a JPEG, up to and with the
+    header of its first scan."""
+    found = _JPEG_SEGMENT.search(data, 2)
+    while found:
+        marker, start = found[1][0], found.start()
+        end = start + 2 + max(2, int.from_bytes(found[2], "big"))
+        yield marker, start, end
+        if marker == 0xDA:
+            return
+        found = _JPEG_SEGMENT.search(data, end)
+
+
+def _plain_jpeg(data: bytes):
+    """A JPEG as a file without its metadata, and its EXIF, not read yet. The
+    XMP stays: like the EXIF it can say which way is up. A file with more
+    than _JPEG_MAX_SEGMENTS loses its picture here, so it does not open."""
+    file, view, exif = io.BytesIO(), memoryview(data), b""
+    file.write(view[:2])
+    for marker, start, end in itertools.islice(
+            _jpeg_segments(data), _JPEG_MAX_SEGMENTS):
+        if marker == 0xDA:
+            file.write(view[start:])
+        elif marker == 0xE1 and data.startswith(b"Exif\0\0", start + 4):
+            exif = exif or data[start + 4:end]
+        elif (marker not in _JPEG_METADATA
+              or data.startswith(_JPEG_XMP, start + 4)):
+            file.write(view[start:end])
+    return file, exif
+
+
+def _plain_png(data: bytes):
+    """A PNG as a file with only the chunks of its picture, its EXIF and its
+    XMP. Of an animated one this is the first picture."""
+    file, view, at = io.BytesIO(), memoryview(data), 8
+    file.write(view[:8])
+    while at < len(data):
+        end = at + 12 + int.from_bytes(view[at:at + 4], "big")
+        if (data[at + 4:at + 8] in _PNG_CHUNKS
+                or data.startswith(_PNG_XMP, at + 8)):
+            file.write(view[at:end])
+        at = end
+    return file
+
+
+def _open_photo(image_bytes: bytes):
+    """Open bytes from outside as one of PHOTO_FORMATS; only the header is
+    read. Anything else is PIL's UnidentifiedImageError, like bytes that are
+    no image at all.
+
+    Pillow gets a JPEG and a PNG without their metadata. It works through
+    that while it opens the file, before the size can be checked, and a
+    crafted file makes this expensive: an animated PNG of 127 bytes takes
+    over 600 MB, and so does a JPEG of 0.3 MB whose EXIF entries all name
+    the same data.
+
+    Image.open raises KeyError for a listed format that is not registered
+    (HEIF without pillow_heif), so those are left out. init() registers
+    every format Pillow has; it does so once."""
+    exif = b""
+    if image_bytes.startswith(b"\xff\xd8\xff"):
+        file, exif = _plain_jpeg(image_bytes)
+    elif image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        file = _plain_png(image_bytes)
+    else:
+        file = io.BytesIO(image_bytes)
+    Image.init()
+    img = Image.open(file, formats=[f for f in PHOTO_FORMATS if f in Image.OPEN])
+    if exif:
+        img.info["exif"] = exif
+    return img
+
+
+def _orientation_only(exif: bytes) -> bytes:
+    """EXIF that holds the orientation of [exif] and nothing else, or empty
+    when there is none. Pillow copies the data of every entry it reads, and
+    thousands of entries can name the same data."""
+    tiff = exif[6 * exif[:12].count(b"Exif\0\0"):]
+    order = "little" if tiff[:2] == b"II" else "big"
+
+    def number(at: int, size: int) -> int:
+        return int.from_bytes(tiff[at:at + size], order)
+
+    first = number(4, 4) + 2
+    for entry in range(first, first + 12 * number(first - 2, 2), 12):
+        if number(entry, 2) == 0x0112:
+            is_long = number(entry + 2, 2) == 4
+            only = Image.Exif()
+            only[0x0112] = number(entry + 8, 4 if is_long else 2)
+            return only.tobytes()
+    return b""
+
+
+def _upright(img):
+    """The picture turned the way its EXIF or XMP says."""
+    img.load()  # a PNG can carry its EXIF behind the picture
+    if img.info.get("exif"):
+        img.info["exif"] = _orientation_only(img.info["exif"])
+    return ImageOps.exif_transpose(img)
+
+
+# What a decoder holds beside Pillow's own copy of the picture, in bytes a
+# pixel. WebP: two canvases and a copy of one, 4 bytes each. HEIF: the picture
+# and a copy, 3 bytes each; it counts as 4, so that the 24-megapixel photos of
+# an iPhone (about 260 MB at their peak) stay inside the default budget. GIF:
+# the background of the next picture. JPEG and PNG are decoded row by row.
+_DECODER_BYTES_PER_PIXEL = {"WEBP": 12, "HEIF": 4, "GIF": 1}
+
+
 def _decoded_bytes_estimate(img) -> int:
     """What load() and the resize after it allocate for img at its current
     (header or draft) size: Pillow keeps 1 byte a pixel for 1/L/P, 2 for
     the I;16 modes and 4 for every other mode (RGB is stored as RGBX).
-    LA and RGBA count twice: resize premultiplies a full-size copy first."""
+    LA and RGBA count twice: resize premultiplies a full-size copy first.
+    The decoder's share comes on top, twice for more than 8 bits a colour."""
     if img.mode in ("1", "L", "P"):
         per_pixel = 1
     elif img.mode.startswith("I;16"):
@@ -1256,8 +1390,27 @@ def _decoded_bytes_estimate(img) -> int:
         per_pixel = 8
     else:
         per_pixel = 4
+    share = _DECODER_BYTES_PER_PIXEL.get(img.format, 0)
+    per_pixel += share * (2 if img.info.get("bit_depth", 8) > 8 else 1)
     width, height = img.size
     return width * height * per_pixel
+
+
+def _jpeg_coefficient_bytes(img, image_bytes: bytes) -> int:
+    """What libjpeg keeps of a JPEG with several scans until it has read the
+    last one: every coefficient of the full picture, 2 bytes each, however
+    small the picture is then drawn. Several scans are a progressive JPEG,
+    and one whose first scan leaves colours out. 0 for any other."""
+    *_, (_, first_scan, _) = _jpeg_segments(image_bytes)
+    colours_in_it = image_bytes[first_scan + 4]
+    if not img.info.get("progressive") and colours_in_it == img.layers:
+        return 0
+    # Each colour is sampled across and down relative to the finest one.
+    finest = (max(across for _, across, _, _ in img.layer)
+              * max(down for _, _, down, _ in img.layer))
+    samples = sum(across * down for _, across, down, _ in img.layer)
+    width, height = img.size
+    return 2 * width * height * samples // max(finest, 1)
 
 
 def _open_image_within_budget(image_bytes: bytes, max_dimension: int):
@@ -1268,21 +1421,27 @@ def _open_image_within_budget(image_bytes: bytes, max_dimension: int):
     downscale when BOTH dims stay >= the request, so a square box on a 4:3
     image never bites. PIL's own bomb limit is a refusal too."""
     try:
-        img = Image.open(io.BytesIO(image_bytes))
+        img = _open_photo(image_bytes)
     except Image.DecompressionBombError as e:
         raise ImageTooLarge(str(e)) from e
-    _draft_within_budget(img, max_dimension)
+    _draft_within_budget(img, image_bytes, max_dimension)
     return img
 
 
-def _draft_within_budget(img, max_dimension: int) -> None:
+def _draft_within_budget(img, image_bytes: bytes, max_dimension: int) -> None:
     """The draft and the budget check of _open_image_within_budget, for an
-    image already opened lazily."""
+    image already opened lazily from [image_bytes]. Only a JPEG is asked for
+    a draft: pillow_heif answers one by decoding a thumbnail of the file,
+    which can be nearly as large as the picture."""
     width, height = img.size
-    scale = max_dimension / max(width, height, 1)
-    if 0 < scale < 1:
-        img.draft("RGB", (max(1, round(width * scale)), max(1, round(height * scale))))
-    if _decoded_bytes_estimate(img) > IMAGE_DECODE_BUDGET_MB * 1024 * 1024:
+    needed = 0
+    if img.format == "JPEG":
+        needed = _jpeg_coefficient_bytes(img, image_bytes)
+        scale = max_dimension / max(width, height, 1)
+        if 0 < scale < 1:
+            img.draft("RGB", (max(1, round(width * scale)), max(1, round(height * scale))))
+    needed += _decoded_bytes_estimate(img)
+    if needed > IMAGE_DECODE_BUDGET_MB * 1024 * 1024:
         raise ImageTooLarge(
             f"{width}x{height} {img.mode} would decode over the "
             f"{IMAGE_DECODE_BUDGET_MB} MB budget (IMAGE_DECODE_BUDGET_MB)")
@@ -1321,7 +1480,7 @@ def _normalize_photo_for_analysis(image_bytes: bytes,
     try:
         img = _open_image_within_budget(image_bytes, NORMALIZE_MAX_DIMENSION_PX)
         img.thumbnail((NORMALIZE_MAX_DIMENSION_PX, NORMALIZE_MAX_DIMENSION_PX))
-        img = ImageOps.exif_transpose(img)
+        img = _upright(img)
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="JPEG", quality=NORMALIZE_JPEG_QUALITY)
         return buf.getvalue()
@@ -1344,17 +1503,17 @@ def _prepare_image_for_gemini(image_bytes: bytes) -> Image.Image:
     back to the original un-resized image — but let a genuinely unreadable
     image raise the same error the un-resized path would have raised.
     """
-    img = Image.open(io.BytesIO(image_bytes))
+    img = _open_photo(image_bytes)
     try:
-        _draft_within_budget(img, 1024)
+        _draft_within_budget(img, image_bytes, 1024)
         img.thumbnail((1024, 1024))
-        img = ImageOps.exif_transpose(img)
+        img = _upright(img)
         return img.convert("RGB")
     except ImageTooLarge:
         raise
     except Exception as e:
         log.warning(f"Could not downscale image for Gemini; sending original: {e}")
-        return Image.open(io.BytesIO(image_bytes))
+        return _open_photo(image_bytes)
 
 
 def _compress_photo_for_echo(image_bytes: bytes) -> Optional[bytes]:
@@ -1367,7 +1526,7 @@ def _compress_photo_for_echo(image_bytes: bytes) -> Optional[bytes]:
     try:
         img = _open_image_within_budget(image_bytes, 1280)
         img.thumbnail((1280, 1280))
-        img = ImageOps.exif_transpose(img)
+        img = _upright(img)
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="JPEG", quality=82)
         return buf.getvalue()
@@ -1477,14 +1636,17 @@ def analyze_food_photo_with_retries(
     writes it to the temp file (accuracy-neutral — the API caps at 1568px
     server-side, and it stays under the API's 5MB reject limit) and Gemini
     sends it inline. None means "normalize failed/unavailable": both legs
-    fall back to the original bytes and their old preparation paths.
+    fall back to the original bytes and their old preparation paths, but
+    Claude is not shown a format it cannot read (_claude_cannot_read).
     """
     # Entry stamp bounds the watchdog-visible gap across the Claude leg:
     # the CLI is single-flight with a contended-caller bypass, so the longest
     # legitimate silence here is one CLI run (~120s), well inside the hang
     # threshold when measured from here.
     _stamp_progress()
-    if claude_analyzer.is_configured():
+    if not normalized_bytes and _claude_cannot_read(image_bytes):
+        log.warning("Photo not sent to Claude: no JPEG could be made of it.")
+    elif claude_analyzer.is_configured():
         result = claude_analyzer.analyze_food_photo(normalized_bytes or image_bytes)
         if result is not None:
             # Inert provenance marker: nothing reads it yet, but it lands in
@@ -2098,6 +2260,14 @@ def _looks_like_image(data: bytes) -> bool:
         or data[:4] in (b"II*\x00", b"MM\x00*")         # TIFF
         or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")  # WebP
     )
+
+
+def _claude_cannot_read(data: bytes) -> bool:
+    """HEIC/HEIF, AVIF and TIFF, by their first bytes. Claude reads JPEG,
+    PNG, WebP and GIF. Asked about a photo it cannot read it answers "not
+    food" (_api_jpeg_bytes), and an uploaded photo that is not food is
+    deleted without a word."""
+    return data[4:8] == b"ftyp" or data[:4] in (b"II*\x00", b"MM\x00*")
 
 
 def _parse_captured_at(raw: str) -> Optional[datetime]:
@@ -6062,7 +6232,9 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                     failed_path = _keep_failed_api_upload(staged_path, hsh)
                     database.mark_photo_hash_status(ALLOWED_CHAT_ID, hsh, "failed", source="api_upload")
                     log.error(f"  ❌ API Upload: Analysis failed; kept upload at {failed_path}")
-                    if _gemini_quota_pause():
+                    too_large = (normalized_bytes is None
+                                 and _image_over_decode_budget(bytes_data))
+                    if _gemini_quota_pause() and not too_large:
                         _send_saved_upload_decision(
                             bot,
                             ALLOWED_CHAT_ID,
@@ -6071,11 +6243,18 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                             source_label=device,
                         )
                     else:
+                        reason = (
+                            "The picture is too large for this server to open. Send a smaller "
+                            "photo, or raise <code>IMAGE_DECODE_BUDGET_MB</code>, restart the "
+                            "server and retry."
+                            if too_large else
+                            f"I retried Gemini {GEMINI_ANALYSIS_MAX_ATTEMPTS} time(s), but it still failed.\n\n"
+                            f"{_gemini_failure_context()}"
+                        )
                         bot.send_message(
                             ALLOWED_CHAT_ID,
                             f"⚠️ <b>Auto-upload from {device_display} could not be analyzed.</b>\n\n"
-                            f"I retried Gemini {GEMINI_ANALYSIS_MAX_ATTEMPTS} time(s), but it still failed.\n\n"
-                            f"{_gemini_failure_context()}\n\n"
+                            f"{reason}\n\n"
                             "The photo was not logged, but I kept it on the server for manual retry/debugging:\n"
                             f"<code>{_html(failed_path)}</code>\n"
                             f"Hash: <code>{_html(hsh)}</code>\n\n"
@@ -6552,6 +6731,31 @@ def _record_boot_and_maybe_alert(bot: TelegramBot):
             log.error("Could not send the rapid-restart alert.")
 
 
+# A reply is a call to Telegram from the poll loop, and the owner's next
+# message waits for it. So a stranger gets one reply a day, and at most
+# this many strangers get one in a day.
+STRANGER_REPLY_INTERVAL_SECONDS = 24 * 60 * 60
+STRANGER_REPLY_MAX_CHATS = 32
+# Chat id -> when it was answered (time.monotonic). In memory only.
+_stranger_replied_at: Dict[object, float] = {}
+
+
+def _should_answer_stranger(chat_id) -> bool:
+    """Whether [chat_id], a chat that is not the owner's, gets a reply now.
+    A yes is noted: the next one comes a day later."""
+    if not isinstance(chat_id, (int, str)):
+        return False  # no chat id at all
+    now = time.monotonic()
+    for chat, at in list(_stranger_replied_at.items()):
+        if now - at >= STRANGER_REPLY_INTERVAL_SECONDS:
+            del _stranger_replied_at[chat]
+    if (chat_id in _stranger_replied_at
+            or len(_stranger_replied_at) >= STRANGER_REPLY_MAX_CHATS):
+        return False
+    _stranger_replied_at[chat_id] = now
+    return True
+
+
 def _process_update(gemini_client, bot: TelegramBot, update: Dict):
     """Handle one Telegram update: callbacks, commands, photos, free text.
 
@@ -6580,11 +6784,12 @@ def _process_update(gemini_client, bot: TelegramBot, update: Dict):
 
     # ─── Security Check ──────────────────────────────
     if chat_id != ALLOWED_CHAT_ID:
-        log.warning(f"Unauthorized access attempt from chat_id: {chat_id} (User: {user})")
-        bot.send_message(
-            chat_id,
-            "🚫 You are not authorized to use this bot. This is a private instance.",
-        )
+        if _should_answer_stranger(chat_id):
+            log.warning(f"Unauthorized access attempt from chat_id: {chat_id} (User: {user})")
+            bot.send_message(
+                chat_id,
+                "🚫 You are not authorized to use this bot. This is a private instance.",
+            )
         return
 
     text = message.get("text")
@@ -6879,6 +7084,7 @@ def main():
     # The pause belonged to the key the last process used; this start may
     # run on a new one (#186). The bot process only, never daily_report.
     _clear_gemini_quota_pause_at_start()
+    claude_auth.remove_unfinished_env_saves()
     # None when the key is absent: every call site already treats a failed
     # Gemini attempt as "fall back / report", so a missing client degrades
     # to "no fallback" instead of crashing the process.
@@ -6910,6 +7116,9 @@ def main():
                      daemon=True).start()
     log.info("🚀 Flask REST API started on port 5000"
              + (" (loopback only)" if ipaddress.ip_address(bind_host).is_loopback else ""))
+    # A photo after a quiet hour must not wait for the CLI's program to be
+    # read back from the disk.
+    claude_analyzer.start_cli_keep_warm()
 
     # API-ONLY mode: the phone app's /api/* endpoints and the Telegram
     # chat bot share ONE process, so `systemctl stop` would take the app's

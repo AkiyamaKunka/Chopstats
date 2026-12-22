@@ -113,6 +113,18 @@
       }
     }
   },
+  "historyRangeAll": "All",
+  "@historyRangeAll": {
+    "description": "History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
+  },
+  "historyBarsWeekly": "Each bar is one week's daily average.",
+  "@historyBarsWeekly": {
+    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals."
+  },
+  "historyBarsMonthly": "Each bar is one month's daily average.",
+  "@historyBarsMonthly": {
+    "description": "historyBarsWeekly for a bar that stands for a month."
+  },
   "retry": "Retry",
   "bodyWeightHeader": "Weight",
   "bodyMeasurementsHeader": "Measurements",
@@ -232,14 +244,14 @@
   "providerQuotaPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "providerQuotaPausedUntil": "Analyses are paused until {time} — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedUntil": {
-    "description": "Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.",
+    "description": "Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or further out the month and day before the clock ('Dec 4 4:00 PM').",
     "placeholders": {
       "time": {
         "type": "String"
       }
     }
   },
-  "settingsAiFooter": "Photos are analyzed by the provider you pick. Its key is stored only on this phone and sent only to that provider.",
+  "settingsAiFooter": "Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.",
   "settingsRowAiProvider": "AI Provider",
   "settingsSectionPhotos": "Photos",
   "settingsPhotosFooter": "The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.",
@@ -499,7 +511,7 @@
   },
   "providerPageTitle": "AI Provider",
   "connectionTypeHeader": "Connection type",
-  "connectionTypeFooter": "An API key stays on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.",
+  "connectionTypeFooter": "An API key is stored on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.",
   "typeApiKey": "API Key",
   "typeSubscription": "Your own server",
   "@typeSubscription": {
@@ -509,7 +521,7 @@
   "testProviderFooter": "The test names exactly what is broken: configuration, network, key, account credit, reply format, or quota.",
   "apiPageTitle": "API Key",
   "apiProviderHeader": "Provider",
-  "apiProviderFooter": "The key stays on this phone. Some providers have a free tier; others charge for each request.",
+  "apiProviderFooter": "The key is stored on this phone. Some providers have a free tier; others charge for each request.",
   "noteVpn": "",
   "noteFreeTierVpn": "free tier",
   "noteDirect": "",
@@ -528,16 +540,16 @@
       }
     }
   },
-  "apiKeyFooterDefault": "The key saves as you type. Stored securely on this device only.",
-  "apiKeyFooterGemini": "From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this device only.",
-  "apiKeyFooterOpenai": "From platform.openai.com/api-keys. Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterAnthropic": "From console.anthropic.com (API keys). Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterQwen": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this device only.",
-  "apiKeyFooterDoubao": "From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this device only.",
-  "apiKeyFooterGlm": "From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this device only.",
-  "apiKeyFooterDeepseek": "From platform.deepseek.com (API keys). Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterXai": "From console.x.ai (API keys). Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterOpenrouter": "From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this device only.",
+  "apiKeyFooterDefault": "The key saves as you type. Stored securely on this phone.",
+  "apiKeyFooterGemini": "From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.",
+  "apiKeyFooterOpenai": "From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterAnthropic": "From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterQwen": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
+  "apiKeyFooterDoubao": "From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.",
+  "apiKeyFooterGlm": "From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.",
+  "apiKeyFooterDeepseek": "From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterXai": "From console.x.ai (API keys). Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterOpenrouter": "From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.",
   "modelHeader": "Model",
   "modelCustomRow": "Custom — type a model name…",
   "modelCustomLabel": "Custom model name",
@@ -645,6 +657,10 @@
   "addNoPhotos": "No recent photos found.",
   "addPhotosLimited": "Only the photos you allowed are shown — photos you take later won't appear here. Allow access to all photos in system settings.",
   "analyzing": "Analyzing…",
+  "analyzingLeaveNote": "You can go back. The result is shown when it is ready.",
+  "@analyzingLeaveNote": {
+    "description": "Log › From recent photos: under 'Analyzing…', on the card that covers the screen while a picked photo is analyzed (5 to 30 s), below the photo itself. Going back to the app's other screens does not stop it: the result then comes as a message at the bottom of the screen the user is on. It promises nothing about leaving the app."
+  },
   "reportTitle": "Daily intake",
   "reportMeals": "{count, plural, =1{1 meal} other{{count} meals}}",
   "@reportMeals": {
@@ -656,9 +672,9 @@
   },
   "reportNoMeals": "No meals logged.",
   "reportFooter": "Logged with Chopstats",
-  "historyDayPattern": "EEEE, MMM dd",
+  "historyDayPattern": "EEEE, MMM d",
   "@historyDayPattern": {
-    "description": "intl DateFormat PATTERN for dated history-day labels, not display text. en: \"Tuesday, Jul 15\"; zh: \"7月15日 星期二\"."
+    "description": "intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: \"Friday, Dec 4\"; zh: \"12月4日 星期五\"."
   },
   "garminBurnLine": "Active burn: ~{burn} kcal (Garmin) · net ~{net} kcal",
   "@garminBurnLine": {
@@ -745,14 +761,6 @@
   "planEffortLowShort": "Low",
   "planEffortHighShort": "High",
   "planModelFable": "Fable — frontier",
-  "typicalDayOnly": "Typical day: ~{typical} kcal",
-  "@typicalDayOnly": {
-    "placeholders": {
-      "typical": {
-        "type": "String"
-      }
-    }
-  },
   "garminIdleLine": "Garmin connected · no activity recorded yet today",
   "coachTitle": "Today: {kcal} kcal",
   "@coachTitle": {
@@ -1301,6 +1309,10 @@
   "photoPermissionDenied": "Chopstats isn't allowed to see your photos.",
   "openSystemSettings": "Open system settings",
   "outcomeSaved": "Meal logged",
+  "resultDone": "Done",
+  "@resultDone": {
+    "description": "The main button of the sheet that shows the meal a picked photo was logged as (its photo, name, numbers and foods). The meal is saved already: Done closes the sheet and goes to the meal's card on Today."
+  },
   "outcomeSkipped": "No food detected",
   "outcomeDuplicate": "Duplicate photo",
   "outcomeAlreadyTracked": "Already logged",
@@ -1345,6 +1357,18 @@
   "outcomeSavedMsg": "Meal logged: {summary}",
   "@outcomeSavedMsg": {
     "placeholders": {
+      "summary": {
+        "type": "String"
+      }
+    }
+  },
+  "outcomeSavedOnDayMsg": "Meal logged for {day}: {summary}",
+  "@outcomeSavedOnDayMsg": {
+    "description": "Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary).",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
       "summary": {
         "type": "String"
       }
@@ -1402,6 +1426,10 @@
   "errNoServerKey": "No server address or upload key is set — add them in Settings.",
   "errBadServerAddress": "The server address in Settings is not a valid web address — check it for typos.",
   "errRejectedKey": "The provider rejected the API key. Check the key in Settings.",
+  "errKeyUnsendable": "The API key in Settings has a character that can't be sent — copy the key again.",
+  "@errKeyUnsendable": {
+    "description": "A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for four seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key."
+  },
   "errRateLimited": "The provider is rate-limiting right now — the photo is kept and retried later.",
   "errQuotaPaused": "Analysis is paused: the daily quota was hit. The photo is kept and retried later.",
   "errNetwork": "Could not reach the provider (network or service issue). The photo is kept and retried later.",
@@ -1873,6 +1901,42 @@
       }
     }
   },
+  "covStoppedNoRetry": "{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.",
+  "@covStoppedNoRetry": {
+    "description": "Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "attempted": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "covStoppedNoRetryHttps": "{label} stopped after {attempted} of {total}: {problem, select, certificate{the server's https certificate could not be verified (it may have expired or not be from an authority the phone trusts, or the phone's date may be wrong)} other{no https answer came from the server (the address may lead to its http port, or a Wi-Fi sign-in page may be answering)}}. Watch Camera Roll is off, so nothing is retried automatically — run this again once that is fixed.",
+  "@covStoppedNoRetryHttps": {
+    "description": "covStoppedNoRetry for the own server's failed https handshake, which fails the same way on every run until its cause is fixed. So the line gives the likely causes, those errServerCertificate and errServerNotHttps give a photo, and says to run it again once that is fixed, never later. {problem} is 'certificate' for a certificate that could not be verified, anything else for a server that does not answer in https.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "attempted": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
   "covSummaryFailed": "{scanned, plural, =1{1 photo checked} other{{scanned} photos checked}} — {failed, plural, =1{1 failed} other{{failed} failed}}: retry, or enter it yourself below.",
   "@covSummaryFailed": {
     "description": "Coverage summary when nothing is missing but some photos failed: not the all-accounted-for success state.",
@@ -2149,6 +2213,15 @@
       }
     }
   },
+  "autoScanPausedKeyUnsendable": "Watch Camera Roll is paused: the saved key has a character that can't be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: {time}).",
+  "@autoScanPausedKeyUnsendable": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the saved API key holds a character no request can carry (errKeyUnsendable says it for one photo). The app sent nothing, so it never says the AI service rejected the key (autoScanPausedKey). Saving the key again lifts the pause. Test This Provider is not offered: it cannot pass with such a key.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "autoScanPausedRegion": "Watch Camera Roll is paused: {provider} is not available from this network region. Photos are kept — once it is reachable again, Test This Provider or add one photo via Log › From recent photos to resume now (next try: {time}).",
   "@autoScanPausedRegion": {
     "placeholders": {
@@ -2234,7 +2307,10 @@
       }
     }
   },
-  "importClipboardEmpty": "There is no text on the clipboard.",
+  "importClipboardEmpty": "No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.",
+  "@importClipboardEmpty": {
+    "description": "Import Data dialog, under Import from clipboard, when the clipboard gave no text. It can be empty, or the phone did not allow the paste (iOS asks, and the user tapped Don't Allow Paste): the app reads nothing either way, so the line names neither as the cause and says what to do in both. Android does not ask."
+  },
   "nlSomethingWrong": "❌ Something went wrong handling that message. Please try again.",
   "nlMissingServer": "❌ No server is configured — set your server address and upload key in Settings first.",
   "nlMissingKey": "❌ No {provider} API key yet — add one in Settings to use text logging.",
@@ -2283,7 +2359,7 @@
       }
     }
   },
-  "nlDeleteAsk": "🗑️ Delete {count} meal(s)?",
+  "nlDeleteAsk": "🗑️ Delete {count, plural, =1{1 meal} other{{count} meals}}?",
   "@nlDeleteAsk": {
     "placeholders": {
       "count": {
@@ -2292,7 +2368,7 @@
     }
   },
   "nlDeleteCancelled": "👍 Cancelled — nothing was deleted.",
-  "nlDeletedMeals": "🗑️ Deleted {count} meal(s):",
+  "nlDeletedMeals": "🗑️ Deleted {count, plural, =1{1 meal} other{{count} meals}}:",
   "@nlDeletedMeals": {
     "placeholders": {
       "count": {
@@ -2409,7 +2485,7 @@
       }
     }
   },
-  "nlSomeActionsFailed": "⚠️ {failed} of {total} requested action(s) failed — the rest were applied.",
+  "nlSomeActionsFailed": "⚠️ {failed} of {total, plural, =1{1 requested action} other{{total} requested actions}} failed — the rest were applied.",
   "@nlSomeActionsFailed": {
     "placeholders": {
       "failed": {
@@ -2710,7 +2786,7 @@
   "@restaurantConsentNotNow": {
     "description": "Consent button: nothing is turned on."
   },
-  "assistChipApplied": "{brand} numbers used for {count} item(s)",
+  "assistChipApplied": "{brand} numbers used for {count, plural, =1{1 item} other{{count} items}}",
   "@assistChipApplied": {
     "description": "Meal card chip while a chain's published numbers stand on the meal (design R7b). brand is the chain's name from the app's table; count is how many items use them.",
     "placeholders": {
@@ -2770,7 +2846,7 @@
   },
   "assistVia": "via {provider} · {date}",
   "@assistVia": {
-    "description": "Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is YYYY-MM-DD.",
+    "description": "Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is a short localized date such as 'Oct 28'.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -2998,7 +3074,7 @@
   },
   "assistViaSaved": "via {provider} · saved answer from {date}",
   "@assistViaSaved": {
-    "description": "Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the YYYY-MM-DD the answer was fetched.",
+    "description": "Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the day the answer was fetched, a short localized date such as 'Oct 28'.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -3010,7 +3086,7 @@
   },
   "assistContextSaved": "Saved answer from {date}.",
   "@assistContextSaved": {
-    "description": "Source card, under 'No published nutrition found', when that answer was a saved one: date is the YYYY-MM-DD it was fetched.",
+    "description": "Source card, under 'No published nutrition found', when that answer was a saved one: date is the day it was fetched, a short localized date such as 'Oct 28'.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -3023,7 +3099,7 @@
   },
   "assistFoundSaved": "Found a saved answer from {date}. Tap Search again for a new search.",
   "@assistFoundSaved": {
-    "description": "Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the YYYY-MM-DD it was fetched. Do not say 'Used': on Claude Plan it is only a suggestion.",
+    "description": "Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the day it was fetched, a short localized date such as 'Oct 28'. Do not say 'Used': on Claude Plan it is only a suggestion.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -3118,7 +3194,7 @@
   },
   "usualCardFrom": "From your {name} on {date}.",
   "@usualCardFrom": {
-    "description": "Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is YYYY-MM-DD.",
+    "description": "Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is a short localized date such as 'Oct 28'.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -3166,7 +3242,7 @@
   },
   "usualRowStats": "{days} of the last 90 days · last logged {day}",
   "@usualRowStats": {
-    "description": "My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 04').",
+    "description": "My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 4').",
     "placeholders": {
       "days": {
         "type": "int"
@@ -3803,7 +3879,7 @@
   },
   "addOldPhotoLoggedToday": "This photo was taken on {taken}, more than {days} days ago, so its meal was logged for today. To log it on its own day, open the meal and change its date.",
   "@addOldPhotoLoggedToday": {
-    "description": "Log › From recent photos: added under the Meal logged dialog when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.",
+    "description": "Log › From recent photos: a line under the meal's numbers on the sheet that shows the meal just logged, when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.",
     "placeholders": {
       "taken": {
         "type": "String"
@@ -4049,7 +4125,7 @@
   },
   "mealViewAction": "View",
   "@mealViewAction": {
-    "description": "Android: the action on the snackbar that says a shared photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg). Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops."
+    "description": "The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops."
   },
   "shareSkippedPhotoType": "{count, plural, =1{One shared file was skipped} other{{count} shared files were skipped}}: Chopstats can't read {type} photos yet.",
   "@shareSkippedPhotoType": {
@@ -4317,6 +4393,15 @@
       }
     }
   },
+  "mealNoteUnnamedFood": "Food {n}",
+  "@mealNoteUnnamedFood": {
+    "description": "Edit meal, the changes card: what a food saved with no name is called in mealNoteItemChanged, mealNoteItemRenamed (before the arrow) and mealNoteItemRemoved. {n} is its place in the meal, from 1.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "mealNoteMoreChanges": "{count, plural, =1{and 1 more change} other{and {count} more changes}}",
   "@mealNoteMoreChanges": {
     "description": "Edit meal, the changes card: after six food lines, how many more foods changed (see the form).",
@@ -4509,6 +4594,10 @@
   "connectCodeRejected": "The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.",
   "@connectCodeRejected": {
     "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the pasted code was refused. Each sign-in takes one code, so the user starts again. 'Connect Claude' is the button's label (connectClaude)."
+  },
+  "connectNotAnthropic": "Your server sent a sign-in address that is not Anthropic's, so it was not opened.",
+  "@connectNotAnthropic": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in address the server sent is not an https address of Anthropic (claude.ai, claude.com, anthropic.com). Nothing was opened, and no code is asked for."
   },
   "connectCertificateFailed": "Your server's https certificate could not be verified. Check the server's https setup.",
   "@connectCertificateFailed": {
@@ -4716,7 +4805,7 @@
   },
   "diagKeyUnsendable": "The saved key has a character that can't be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.",
   "@diagKeyUnsendable": {
-    "description": "Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat get the rejected-key line (errRejectedKey). Followed by diagFixRecopyKeyFrom."
+    "description": "Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat say it in short (errKeyUnsendable). Followed by diagFixRecopyKeyFrom."
   },
   "diagFixRecopyKeyFrom": "Copy the key again from {site}, paste it in Settings, then re-run.",
   "@diagFixRecopyKeyFrom": {

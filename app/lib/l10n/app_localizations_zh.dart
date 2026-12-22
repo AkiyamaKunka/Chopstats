@@ -104,6 +104,15 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get historyRangeAll => '全部';
+
+  @override
+  String get historyBarsWeekly => '每根柱子代表一周的日均值。';
+
+  @override
+  String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
+
+  @override
   String get retry => '重试';
 
   @override
@@ -250,7 +259,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsAiFooter => '照片由你选择的服务分析。它的 Key 只保存在这台手机上，也只发送给该服务。';
+  String get settingsAiFooter => '照片由你选择的服务分析。它的 Key 保存在这台手机上，只发送给该服务。';
 
   @override
   String get settingsRowAiProvider => 'AI 服务';
@@ -571,42 +580,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get apiKeyHide => '隐藏 Key';
 
   @override
-  String get apiKeyFooterDefault => '输入即保存。仅安全存储在本机。';
+  String get apiKeyFooterDefault => '输入即保存。安全存储在本机。';
 
   @override
   String get apiKeyFooterGemini =>
-      '从 aistudio.google.com/apikey 获取（Google AI Studio）。有免费额度，中国大陆需 VPN。免费额度每天只能处理有限的照片，而且 Google 可能用你发送的内容改进其 AI，并可能由人工查看；在 AI Studio 开通付费可解除限制并避免这些 —— 自动记录照片前值得开通。仅安全存储在本机。';
+      '从 aistudio.google.com/apikey 获取（Google AI Studio）。有免费额度，中国大陆需 VPN。免费额度每天只能处理有限的照片，而且 Google 可能用你发送的内容改进其 AI，并可能由人工查看；在 AI Studio 开通付费可解除限制并避免这些 —— 自动记录照片前值得开通。安全存储在本机。';
 
   @override
   String get apiKeyFooterOpenai =>
-      '从 platform.openai.com/api-keys 获取。按量付费。仅安全存储在本机。';
+      '从 platform.openai.com/api-keys 获取。按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterAnthropic =>
-      '从 console.anthropic.com 获取（API keys）。按量付费。仅安全存储在本机。';
+      '从 console.anthropic.com 获取（API keys）。按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterQwen =>
-      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。仅安全存储在本机。';
+      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
 
   @override
   String get apiKeyFooterDoubao =>
-      '从 console.volcengine.com/ark 获取（API Key + 开通管理里激活模型）。每个模型 50 万免费 tokens。仅安全存储在本机。';
+      '从 console.volcengine.com/ark 获取（API Key + 开通管理里激活模型）。每个模型 50 万免费 tokens。安全存储在本机。';
 
   @override
   String get apiKeyFooterGlm =>
-      '从 open.bigmodel.cn 获取（需实名认证）。默认 flash 模型免费。仅安全存储在本机。';
+      '从 open.bigmodel.cn 获取（需实名认证）。默认 flash 模型免费。安全存储在本机。';
 
   @override
   String get apiKeyFooterDeepseek =>
-      '从 platform.deepseek.com 获取（API keys）。按量付费，中国大陆可直连。仅安全存储在本机。';
+      '从 platform.deepseek.com 获取（API keys）。按量付费，中国大陆可直连。安全存储在本机。';
 
   @override
-  String get apiKeyFooterXai => '从 console.x.ai 获取（API keys）。按量付费。仅安全存储在本机。';
+  String get apiKeyFooterXai => '从 console.x.ai 获取（API keys）。按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterOpenrouter =>
-      '从 openrouter.ai/keys 获取。一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。仅安全存储在本机。';
+      '从 openrouter.ai/keys 获取。一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。安全存储在本机。';
 
   @override
   String get modelHeader => '模型';
@@ -791,6 +800,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get analyzing => '分析中…';
 
   @override
+  String get analyzingLeaveNote => '可以先返回，分析完成后会提示结果。';
+
+  @override
   String get reportTitle => '今日饮食';
 
   @override
@@ -937,11 +949,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get planModelFable => 'Fable — 旗舰';
-
-  @override
-  String typicalDayOnly(String typical) {
-    return '日常：~$typical 千卡';
-  }
 
   @override
   String get garminIdleLine => 'Garmin 已连接 · 今天还没有活动数据';
@@ -1533,6 +1540,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get outcomeSaved => '已记录一餐';
 
   @override
+  String get resultDone => '完成';
+
+  @override
   String get outcomeSkipped => '没有识别到食物';
 
   @override
@@ -1614,6 +1624,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String outcomeSavedOnDayMsg(String day, String summary) {
+    return '已记到$day：$summary';
+  }
+
+  @override
   String outcomeLeftoverMsg(String summary) {
     return '已扣除剩菜：$summary';
   }
@@ -1659,6 +1674,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errRejectedKey => '服务拒绝了 API Key，请在设置里检查。';
+
+  @override
+  String get errKeyUnsendable => '设置里的 API Key 含有无法发送的字符 —— 请重新复制 Key。';
 
   @override
   String get errRateLimited => '服务正在限流 —— 照片已保留，稍后会自动重试。';
@@ -2117,6 +2135,30 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  ) {
+    return '$label在第 $attempted/$total 张后停止（$reason）。监控相册已关闭，不会自动重试 —— 稍后再运行一次。';
+  }
+
+  @override
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(problem, {
+      'certificate': '服务器的 https 证书无法验证（可能已过期，或不是手机信任的机构签发的，也可能是手机的日期不对）',
+      'other': '服务器没有用 https 回应（地址可能指向了它的 http 端口，也可能是 Wi-Fi 登录页面在回应）',
+    });
+    return '$label在第 $attempted/$total 张后停止：$_temp0。监控相册已关闭，不会自动重试 —— 解决后再运行一次。';
+  }
+
+  @override
   String covSummaryFailed(int scanned, int failed) {
     return '已检查 $scanned 张 —— $failed 张失败：可以重试，或在下方手动录入。';
   }
@@ -2349,6 +2391,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String autoScanPausedKeyUnsendable(String time) {
+    return '监控相册已暂停：保存的 Key 含有无法发送的字符，所以没有用它发送任何内容。照片都会保留 —— 重新复制 Key 并粘贴到 AI 服务里即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
   String autoScanPausedRegion(String provider, String time) {
     return '监控相册已暂停：$provider 在当前网络地区不可用。照片都会保留 —— 换好 VPN 节点后「测试当前服务」或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
   }
@@ -2429,7 +2476,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get importClipboardEmpty => '剪贴板里没有文本。';
+  String get importClipboardEmpty => '没有从剪贴板读到文本。请先复制导出内容，再试一次。如果手机询问，请允许粘贴。';
 
   @override
   String get nlSomethingWrong => '❌ 处理这条消息时出了点问题，请重试。';
@@ -2950,12 +2997,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String assistViaSaved(String provider, String date) {
-    return '通过 $provider · $date 保存的结果';
+    return '通过 $provider · $date保存的结果';
   }
 
   @override
   String assistContextSaved(String date) {
-    return '$date 保存的结果。';
+    return '$date保存的结果。';
   }
 
   @override
@@ -2963,7 +3010,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String assistFoundSaved(String date) {
-    return '找到了 $date 保存的结果。要重新查找，请点按「重新查找」。';
+    return '找到了 $date保存的结果。要重新查找，请点按「重新查找」。';
   }
 
   @override
@@ -3023,7 +3070,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String usualCardFrom(String name, String date) {
-    return '来自你 $date 记录的「$name」。';
+    return '来自你 $date记录的「$name」。';
   }
 
   @override
@@ -3798,6 +3845,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String mealNoteUnnamedFood(int n) {
+    return '第 $n 项食物';
+  }
+
+  @override
   String mealNoteMoreChanges(int count) {
     return '还有 $count 处修改';
   }
@@ -3925,6 +3977,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get connectCodeRejected => '代码未被接受。请点「连接 Claude」重新登录，并粘贴完整的代码。';
+
+  @override
+  String get connectNotAnthropic => '你的服务器发来的登录地址不属于 Anthropic，因此没有打开。';
 
   @override
   String get connectCertificateFailed =>

@@ -46,6 +46,7 @@ import 'package:calorie_tracker/ui/screens/settings/provider_page.dart'
     show ProviderSettingsPage, kApiKeyChoices, kPlanChoices;
 import 'package:calorie_tracker/ui/screens/settings/subscription_page.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
+import 'package:calorie_tracker/ui/widgets/grouped.dart' show GroupedRow;
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 
 import '../support/assist_fixtures.dart';
@@ -387,10 +388,11 @@ void main() {
           });
         }
 
-        // Refresh on → the last-run time; off → the remedy, worded per
-        // platform: 'Off' / '系统已关闭' on iOS (Background App Refresh),
-        // 'Restricted' / '电池受限' on Android (App battery usage,
-        // 2026-10-10). Each must leave the 'Background scan' title whole.
+        // Refresh on, no run yet → 'Not run yet' (a run's time has a test
+        // of its own below); off → the remedy, worded per platform: 'Off' /
+        // '系统已关闭' on iOS (Background App Refresh), 'Restricted' /
+        // '电池受限' on Android (App battery usage, 2026-10-10). Each must
+        // leave the 'Background scan' title whole.
         for (final (platform, refreshOn) in const [
           (TargetPlatform.iOS, true),
           (TargetPlatform.iOS, false),
@@ -431,6 +433,74 @@ void main() {
                 reason: 'the background scan row must read in full');
             expect(tester.takeException(), isNull);
           }, variant: TargetPlatformVariant.only(platform));
+        }
+
+        // The last scan and the next summary are a day and a time. The
+        // widest do not fit beside the title in English: 'Yesterday 10:45
+        // PM' and 'Dec 28 10:45 PM' cut 'Background scan', 'Tomorrow 10:45
+        // PM' cut 'Next summary'. The value then goes under the title
+        // (GroupedRow.valueWraps), and neither is cut.
+        for (final scale in const [1.0, 1.35]) {
+          testWidgets('a day and a time in a row, $lang at $width pt, '
+              '${scale}x', (tester) async {
+            _phone(tester, width, scale: scale);
+            tester.platformDispatcher.alwaysUse24HourFormatTestValue = false;
+            addTearDown(
+                tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+            final now = DateTime.now();
+            DateTime at(int days) =>
+                DateTime(now.year, now.month, now.day + days, 22, 45);
+            for (final (lastScan, scan) in [
+              (at(0), lang == 'zh' ? '今天 22:45' : 'Today 10:45 PM'),
+              (at(-1), lang == 'zh' ? '昨天 22:45' : 'Yesterday 10:45 PM'),
+              // Last year's: days ago whatever day the test runs.
+              (
+                DateTime(now.year - 1, 12, 28, 22, 45),
+                lang == 'zh' ? '12月28日 22:45' : 'Dec 28 10:45 PM'
+              ),
+            ]) {
+              await tester.pumpWidget(_app(
+                  Locale(lang),
+                  SettingsScreen(
+                    key: UniqueKey(),
+                    settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
+                    analyzer: FakeAnalyzer(),
+                    dao: FakeDao(),
+                    requestPhotoPermission: () async => true,
+                    lastBackgroundScan: () async => lastScan,
+                    backgroundRefreshEnabled: () async => true,
+                    nextSummaryAt: () async => at(1),
+                  ),
+                  theme: iphoneTheme));
+              await tester.pumpAndSettle();
+              for (final (key, value) in [
+                ('backgroundScanRow', scan),
+                (
+                  'nextSummaryRow',
+                  lang == 'zh' ? '明天 22:45' : 'Tomorrow 10:45 PM'
+                ),
+              ]) {
+                final row = find.byKey(Key(key));
+                await tester.ensureVisible(row);
+                await tester.pumpAndSettle();
+                expect(tester.widget<GroupedRow>(row).value, value);
+                expect(_ellipsised(tester, row), isEmpty,
+                    reason: '"$value" and its title must read in full');
+                // One line each, with the 12 pt between them that
+                // GroupedRow leaves, or one under the other.
+                Rect of(String text) => tester.getRect(
+                    find.descendant(of: row, matching: find.text(text)));
+                final t = of(tester.widget<GroupedRow>(row).title);
+                final v = of(value);
+                expect(v.height, t.height, reason: value);
+                expect(v.left >= t.right + 12 || v.top >= t.bottom, isTrue,
+                    reason: '$value: title $t, value $v');
+                expect(v.right, lessThanOrEqualTo(width - 2 * 16),
+                    reason: value);
+              }
+              expect(tester.takeException(), isNull);
+            }
+          }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
         }
 
         // 2026-11-28: iOS holds no request for the next background scan,

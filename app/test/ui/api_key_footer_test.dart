@@ -45,7 +45,7 @@ void main() {
       await _pump(tester, const Locale('en'), provider);
       expect(find.textContaining(host), findsOneWidget);
       expect(find.text('The key saves as you type. Stored securely on this '
-          'device only.'), findsNothing);
+          'phone.'), findsNothing);
 
       await _pump(tester, const Locale('zh'), provider);
       final zh = find.textContaining(host);
@@ -68,13 +68,13 @@ void main() {
             'and on it Google may use what you send to improve its AI and '
             'let people review it. Turning on billing in AI Studio lifts the '
             'limit and avoids this — worth doing before photos are logged '
-            'automatically. Stored securely on this device only.'),
+            'automatically. Stored securely on this phone.'),
         findsOneWidget);
     await _pump(tester, const Locale('zh'), 'gemini');
     final zh = tester.widget<Text>(find.textContaining('aistudio')).data!;
     expect(zh, startsWith('从 aistudio.google.com/apikey 获取（Google AI '
         'Studio）。有免费额度，中国大陆需 VPN。'));
-    for (final word in ['改进', '人工', '开通付费', '仅安全存储在本机。']) {
+    for (final word in ['改进', '人工', '开通付费', '。安全存储在本机。']) {
       expect(zh, contains(word));
     }
   });

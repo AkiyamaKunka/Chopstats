@@ -13,11 +13,13 @@ import 'dart:io';
 
 import 'package:calorie_tracker/core/chain_match.dart';
 import 'package:calorie_tracker/core/coerce.dart';
+import 'package:calorie_tracker/core/contracts.dart' show Meal;
 import 'package:calorie_tracker/core/restaurant_lookup_contract.dart';
 import 'package:calorie_tracker/core/shared_generated.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/photo/filename_dates.dart';
-import 'package:calorie_tracker/services/report/builders.dart';
+import 'package:calorie_tracker/ui/format.dart'
+    show dailyCalorieTotals, typicalDayKcal;
 import 'package:flutter_test/flutter_test.dart';
 
 /// Locate shared/vectors by walking up from the working directory (tests run
@@ -261,28 +263,40 @@ void main() {
     }
   });
 
+  // The day totals and the typical day, replayed through the functions that
+  // Today, History and the daily reminder call.
+  //
+  // 'report_prior_avg' is the 7-day average of the server's daily report,
+  // with bounds and a rounding of its own. The app has no such figure (the
+  // average in History covers the days it lists, and truncates), so only
+  // the server's suite replays those cases (tests/test_shared_vectors.py).
   group('report_formulas.json', () {
     final doc = loadVectors('report_formulas');
-    List<Map<String, dynamic>> rows(dynamic input) =>
-        (decodeSpecials(input) as List)
-            .map((e) => (e as Map).cast<String, dynamic>())
-            .toList();
+    List<Meal> meals(dynamic input) => [
+          for (final row in (decodeSpecials(input) as List).cast<Map>())
+            Meal(
+              id: 0,
+              // A stored meal without a date is read as '' (mealFromRow).
+              date: '${row['date'] ?? ''}',
+              time: '',
+              timestamp: '',
+              source: '',
+              analysis: (row['analysis'] as Map).cast<String, dynamic>(),
+            ),
+        ];
     for (final raw in (doc['cases'] as List).cast<Map>()) {
       final c = raw.cast<String, dynamic>();
+      if (c['fn'] == 'report_prior_avg') continue;
       final id = '${c['id']}';
       test(id, () {
         final expected = decodeSpecials(c['expected']);
         switch (c['fn']) {
           case 'day_calorie_totals':
-            checkDeepEq(dayCalorieTotals(rows(c['input'])), expected, id);
+            checkDeepEq(dailyCalorieTotals(meals(c['input'])), expected, id);
           case 'typical_day_median':
             final totals = (decodeSpecials(c['input']) as Map)
                 .map((k, v) => MapEntry('$k', v as num));
-            checkDeepEq(typicalDayMedian(totals), expected, id);
-          case 'report_prior_avg':
-            final r = reportPriorAvg(rows(c['input']));
-            checkDeepEq(
-                {'day_totals': r.dayTotals, 'avg': r.avg}, expected, id);
+            checkDeepEq(typicalDayKcal(totals), expected, id);
           default:
             fail('[$id] unknown fn ${c['fn']}');
         }

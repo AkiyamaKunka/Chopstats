@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/contracts.dart';
 import '../../core/outcome_kind.dart';
+import '../../core/server_transport.dart' show isServerCertificateMessage;
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/photo/coverage.dart';
 import '../../services/photo/photo_library.dart';
@@ -26,7 +27,7 @@ import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
 
-bool _alwaysCan() => true;
+bool _always() => true;
 
 class CoverageScreen extends StatefulWidget {
   const CoverageScreen({
@@ -35,7 +36,8 @@ class CoverageScreen extends StatefulWidget {
     required this.processPhoto,
     required this.requestPhotoPermission,
     required this.initialLookbackDays,
-    this.canAnalyze = _alwaysCan,
+    this.canAnalyze = _always,
+    this.watcherOn = _always,
     required this.ensureConsent,
     this.library,
     this.logManually,
@@ -56,6 +58,11 @@ class CoverageScreen extends StatefulWidget {
   /// construction would wave photos 2..N into the reserve-then-release
   /// shredder that [_processAll] exists to avoid.
   final bool Function() canAnalyze;
+
+  /// Live read of Watch Camera Roll's switch. Its scans are what retries a
+  /// photo that a busy or unreachable service let go, so with it off the
+  /// stop message promises no retry ([_CoverageScreenState._stopLine]).
+  final bool Function() watcherOn;
 
   /// Asks for the AI consent (ui/ai_consent.dart ensureAiConsent) before a
   /// bulk Log/Retry sends anything; false = the user said Not now.
@@ -238,11 +245,13 @@ class _CoverageScreenState extends State<CoverageScreen> {
             // tombstone is already gone. Cap the damage at one row. A
             // rejected key is permanent for a deliberate photo, yet refuses
             // photos 2..N just the same: stop there too rather than upload
-            // every one of them for the same verdict. So is a dietary
-            // profile too long for the own server (r171 C22), and a model
-            // the own server's plan refuses for good (r4contract-1).
+            // every one of them for the same verdict. So is a key no
+            // request can carry (nothing is sent with it), a dietary profile
+            // too long for the own server (r171 C22), and a model the own
+            // server's plan refuses for good (r4contract-1).
             if (outcome.retryable ||
                 outcome.errorKind == AnalysisErrorKind.rejectedKey ||
+                outcome.errorKind == AnalysisErrorKind.unsendableKey ||
                 outcome.errorKind == AnalysisErrorKind.profileTooLong ||
                 outcome.errorKind == AnalysisErrorKind.modelRefused) {
               stopOutcome = outcome;
@@ -278,19 +287,41 @@ class _CoverageScreenState extends State<CoverageScreen> {
     final stop = stopOutcome;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: unitText(l, stop != null
-            // Stopped on the LAST photo: nothing remains, so no "the
-            // remaining 0 photos … run this again later" (U13).
-            ? remaining == 0
-                ? l.covStoppedLast(label, attempted, items.length,
-                    outcomeBody(l, stop))
-                : l.covStoppedBecause(label, attempted, items.length,
-                    outcomeBody(l, stop), remaining)
+            ? _stopLine(l, stop, label, attempted, items.length)
             : stopped
                 ? l.covStopped(label, attempted, items.length, remaining)
                 : failures == 0
-                ? l.covDone(label, items.length)
-                : l.covDoneFailures(label, failures, items.length))));
+                    ? l.covDone(label, items.length)
+                    : l.covDoneFailures(label, failures, items.length))));
     await _runAudit();
+  }
+
+  /// What the snackbar says of the failure [stop] that ended a run at
+  /// photo [attempted] of [total].
+  String _stopLine(AppLocalizations l, PhotoOutcome stop, String label,
+      int attempted, int total) {
+    // With Watch Camera Roll off nothing makes the retry that the reason
+    // would promise. Said of the last photo too: it was let go, so there
+    // is one to run again.
+    if (promisesRetry(stop) && !widget.watcherOn()) {
+      // The own server's failed handshake fails the same way until its
+      // cause is fixed: the likely ones, not "run this again later".
+      final certificate = isServerCertificateMessage(stop.message);
+      if (certificate || isServerNotHttpsMessage(stop.message)) {
+        return l.covStoppedNoRetryHttps(
+            label, attempted, total, certificate ? 'certificate' : 'notHttps');
+      }
+      final reason = retryReason(l, stop);
+      if (reason != null) {
+        return l.covStoppedNoRetry(label, attempted, total, reason);
+      }
+    }
+    final why = outcomeBody(l, stop);
+    // Stopped on the LAST photo: nothing remains, so no "the remaining 0
+    // photos … run this again later" (U13).
+    return attempted == total
+        ? l.covStoppedLast(label, attempted, total, why)
+        : l.covStoppedBecause(label, attempted, total, why, total - attempted);
   }
 
   /// A "not food" tombstone or a permanent failure is otherwise a dead end:

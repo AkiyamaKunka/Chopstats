@@ -294,6 +294,24 @@ const String kConnectCodeRejectedMessage =
 String? connectAnsweredStatusOf(String message) =>
     RegExp(r'^Server answered HTTP (\d{3})\.$').firstMatch(message)?.group(1);
 
+/// The sign-in address [link] a server sent for Connect Claude, or null
+/// when it is not one of Anthropic's: https, on one of Anthropic's domains
+/// or a host under one, with no user name and no port. The app says that
+/// the page it opened is Anthropic's, and the user signs in there, so a
+/// server that someone else controls must not name another. Open what this
+/// returns, not [link]: a browser can read [link] in another way.
+Uri? claudeSignInLink(String link) {
+  final uri = Uri.tryParse(link);
+  if (uri == null || !uri.isScheme('https')) return null;
+  if (uri.userInfo.isNotEmpty || uri.hasPort) return null;
+  return _anthropicHost.hasMatch(uri.host) ? uri : null;
+}
+
+/// All of Anthropic's domains: which one `claude setup-token` prints is up
+/// to the version of the tool on the server.
+final RegExp _anthropicHost = RegExp(
+    r'^(?:[a-z0-9-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com)$');
+
 /// What a send to a refused address reports, in English like the
 /// analyzers' other lines. It names the 'server address', so
 /// classifyAnalysisError reads it as user state (the photo is kept, not

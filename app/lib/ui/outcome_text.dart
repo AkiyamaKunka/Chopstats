@@ -14,6 +14,8 @@
 /// [AppLocalizations.reasonPhotoNotSaved]) in both languages.
 library;
 
+import 'package:intl/intl.dart' show DateFormat;
+
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/chain_match.dart' show chainByKey;
 import '../core/cjk_spacing.dart';
@@ -29,7 +31,13 @@ import '../core/server_transport.dart'
 import '../l10n/app_localizations.dart';
 import '../services/assist/meal_assist.dart' show AssistAppliedNotice;
 import 'format.dart'
-    show englishClock, formatKcal, mealDescription, phoneUses24HourClock;
+    show
+        englishClock,
+        formatKcal,
+        friendlyHistoryDay,
+        isoDate,
+        mealDescription,
+        phoneUses24HourClock;
 import 'photo_pipeline.dart';
 import 'provider_names.dart';
 
@@ -48,8 +56,8 @@ String? _shownName(AppLocalizations l, PhotoOutcome o) {
 /// never past its lookback window) could re-offer it — so "照片已保留，稍后
 /// 会自动重试" would promise a retry that never comes. Those kinds say
 /// what happened and point at the dialog's Retry instead. Snackbars, the
-/// headless meal card and the coverage screen (whose rows really are kept)
-/// keep the default.
+/// headless meal card and the coverage screen keep the default, the last
+/// one only while Watch Camera Roll is on ([promisesRetry]).
 String outcomeBody(AppLocalizations l, PhotoOutcome o,
     {bool deliberate = false}) {
   final d = o.detail;
@@ -85,11 +93,8 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
   }
   switch (o.kind) {
     case PhotoOutcomeKind.saved:
-      final name = _shownName(l, o), kcal = o.kcal;
-      if (name != null && kcal != null) {
-        return l.outcomeSavedMsg(l.outcomeSavedSummary(name, kcal));
-      }
-      return d == null ? o.message : l.outcomeSavedMsg(d);
+      final summary = _savedSummary(l, o);
+      return summary == null ? o.message : l.outcomeSavedMsg(summary);
     case PhotoOutcomeKind.leftoverApplied:
       final name = _shownName(l, o), kcal = o.kcal, change = o.deductedKcal;
       final String summary;
@@ -129,6 +134,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
                         ? l.errServerKeyUnsendable
                         : l.errNoServerKey,
         AnalysisErrorKind.rejectedKey => l.errRejectedKey,
+        AnalysisErrorKind.unsendableKey => l.errKeyUnsendable,
         AnalysisErrorKind.regionBlocked =>
           joinCjkSpaces(l.errRegionBlocked(regionProvider(l, o.message))),
         AnalysisErrorKind.contentBlocked => l.errContentBlocked,
@@ -168,6 +174,15 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
   }
 }
 
+/// Whether [outcomeBody] says of the failed photo [o] that it "is kept and
+/// retried later". Watch Camera Roll's scans are what retries it, so Photo
+/// Coverage, which works with it off too, asks before it says so.
+bool promisesRetry(PhotoOutcome o) =>
+    o.kind == PhotoOutcomeKind.failed &&
+    o.retryable &&
+    (couldNotBeHad(o.errorKind) ||
+        o.errorKind == AnalysisErrorKind.quotaPaused);
+
 /// Whether a leftover verdict [o] cut its meal: its change is unknown
 /// (built without it) or positive. A second photo of a meal already cut
 /// can also put calories back (more eaten since) or change nothing; those
@@ -187,19 +202,54 @@ String leftoverSummary(
             ? l.outcomeLeftoverRiseSummary(name, formatKcal(-change), total)
             : l.outcomeLeftoverSameSummary(name, total);
 
-/// The snackbar line for a pipeline `notify`: on every path a save, a
-/// leftover deduction or a PERMANENT failure (kept in 之前失败 for a
+/// A saved meal's name and calories; null when the outcome has neither
+/// them nor a ready-made summary.
+String? _savedSummary(AppLocalizations l, PhotoOutcome o) {
+  final name = _shownName(l, o), kcal = o.kcal;
+  return name != null && kcal != null
+      ? l.outcomeSavedSummary(name, kcal)
+      : o.detail;
+}
+
+/// The line for a photo that was logged: [outcomeBody]'s, with the meal's
+/// day when that is not [now]'s. A photo's meal goes to the day the photo
+/// was taken, so last night's dinner, logged this morning, is not on Today,
+/// where the user would look for it.
+String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
+  final date = o.mealDate, summary = _savedSummary(l, o);
+  final at = now ?? DateTime.now();
+  if (date != null && summary != null && date != isoDate(at)) {
+    try {
+      return l.outcomeSavedOnDayMsg(
+          friendlyHistoryDay(date,
+              now: at,
+              localeName: l.localeName,
+              pattern: l.historyDayPattern,
+              todayLabel: l.tabToday),
+          summary);
+    } catch (_) {
+      // The names of the days are loaded with the app's first frame. Before
+      // it the meal is said without its day, rather than not at all.
+    }
+  }
+  return outcomeBody(l, o);
+}
+
+/// The snackbar line for a pipeline `notify`: a save ([outcomeSavedLine]),
+/// a leftover deduction or a PERMANENT failure (kept in 之前失败 for a
 /// deliberate retry; transient failures are released silently), and for a
 /// share-sheet photo also the refusals — not food, duplicate, already
 /// logged, still analyzing (bindStream, 2026-10-10) — and its transient
-/// failures, worded below. English is
-/// byte-identical to the strings the pipeline used to hand the snackbar.
+/// failures, worded below. English is byte-identical to the strings the
+/// pipeline used to hand the snackbar, except that a save of another day
+/// names it.
 ///
 /// A [PhotoOutcome.shared] transient failure says so and asks for a
 /// re-share: the share copy is gone and nothing re-offers it, so "kept for
-/// retry" would be untrue (2026-10-12). A [PhotoOutcome.picked] one (the
-/// add flow closed mid-analysis) asks for a re-pick, and the refusals
-/// above are said for it too.
+/// retry" would be untrue (2026-10-12). A photo picked in the add flow is
+/// answered on its own screen; once that is closed, every kind of its
+/// verdict is said here (pickedOutcomeToSay), and a transient failure
+/// ([PhotoOutcome.picked]) asks for a re-pick.
 ///
 /// A share refused because the saved server address cannot be used (not
 /// https://, or not a web address: [isUnusableServerAddress]) is not
@@ -209,7 +259,7 @@ String leftoverSummary(
 ///
 /// A share's files that gave no photo get one line after its photos'
 /// ([refusedFilesLine]).
-String outcomeSnackbar(AppLocalizations l, PhotoOutcome o) {
+String outcomeSnackbar(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
   if (o.shared && o.kind == PhotoOutcomeKind.failed && o.retryable) {
     if (o.errorKind == AnalysisErrorKind.noServerKey &&
         isUnusableServerAddress(o.message)) {
@@ -218,9 +268,12 @@ String outcomeSnackbar(AppLocalizations l, PhotoOutcome o) {
     return l.outcomeShareRetryMsg(retryReason(l, o) ?? _bare(o.message));
   }
   // The same for a photo picked in the add flow and backed out of
-  // mid-analysis (unannouncedOutcome): released, so ask for a re-pick.
+  // mid-analysis (pickedOutcomeToSay): released, so ask for a re-pick.
   if (o.picked && o.kind == PhotoOutcomeKind.failed && o.retryable) {
     return l.outcomePickRetryMsg(retryReason(l, o) ?? _bare(o.message));
+  }
+  if (o.kind == PhotoOutcomeKind.saved) {
+    return outcomeSavedLine(l, o, now: now);
   }
   final body = outcomeBody(l, o);
   // Unsent for want of the AI consent: its own sentence, never "kept for
@@ -493,7 +546,7 @@ int calendarDayDiff(DateTime from, DateTime to) =>
     calendarDaysBetween(from, to);
 
 /// "Today 9:30 PM" / "Tomorrow 7:00 AM" / "Yesterday 2:02 PM" /
-/// "09-28 2:02 PM", or "Today 21:30" ... on a 24-hour phone: English
+/// "Sep 28 2:02 PM", or "Today 21:30" ... on a 24-hour phone: English
 /// follows the phone's 12/24-hour setting ([use24h] overrides it), as
 /// Report Time beside it does (it was always 24-hour: 'Report Time 9:30
 /// PM' above 'Next summary Today 21:30'); Chinese is 24-hour either way.
@@ -513,9 +566,17 @@ String dayTimeLabel(AppLocalizations l, DateTime when,
   if (diff == 0) return l.timeToday(hhmm);
   if (diff == 1) return l.timeTomorrow(hhmm);
   if (diff == -1) return l.timeYesterday(hhmm);
-  return '${when.month.toString().padLeft(2, '0')}-'
-      '${when.day.toString().padLeft(2, '0')} $hhmm';
+  return '${_monthDay(l, when)} $hhmm';
 }
+
+/// 'Sep 28' / '9月28日', as DateFormat.MMMd writes them. Chinese is spelled
+/// out here, and English asks for 'en_US': the background scan's isolate
+/// loads no date symbols, where intl knows that one locale and throws for
+/// any other.
+String _monthDay(AppLocalizations l, DateTime d) =>
+    l.localeName.startsWith('zh')
+        ? '${d.month}月${d.day}日'
+        : DateFormat.MMMd('en_US').format(d);
 
 /// Why the automatic scan is paused and when it is next tried — the
 /// Settings footer line and the background run's notice. Null for a kind
@@ -528,6 +589,10 @@ String? autoScanPausedLine(AppLocalizations l,
         DateTime? now}) =>
     switch (kind) {
       'rejectedKey' => l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
+      // A saved key with a character no request can carry. Test This
+      // Provider is not offered: it cannot pass with such a key.
+      'unsendableKey' =>
+        l.autoScanPausedKeyUnsendable(dayTimeLabel(l, until, now: now)),
       'regionBlocked' => joinCjkSpaces(l.autoScanPausedRegion(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),

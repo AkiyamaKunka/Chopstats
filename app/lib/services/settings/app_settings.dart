@@ -26,6 +26,7 @@ import '../../core/server_transport.dart'
         serverKeyHostOf,
         serverKeyShownAt;
 import '../../core/shared_generated.dart';
+import '../analyzer/api_key_chars.dart' show apiKeySendable;
 
 /// Narrow seam over the secure-storage plugin so tests can substitute an
 /// in-memory store (the platform channel is unavailable in unit tests).
@@ -2075,13 +2076,13 @@ class AppSettings extends ChangeNotifier {
   static const Duration modelRefusedBlockTtl = Duration(hours: 24);
 
   /// Automatic-analysis latch (2026-10-12): armed when an AUTOMATIC photo
-  /// came back 'rejectedKey', 'regionBlocked', (run 7) 'billing' or
+  /// came back 'rejectedKey', 'regionBlocked', (run 7) 'billing',
   /// (r171 C22) 'profileTooLong', the own server's refusal of the dietary
-  /// profile. Without it, every scan —
-  /// Android's 30-minute job, each launch/resume/library change, iOS's
-  /// refresh — re-uploaded the whole lookback window against a key,
-  /// region or profile that refuses each photo. Stores the KIND and the
-  /// provider only, never anything derived from the key or the profile.
+  /// profile, or 'unsendableKey', a key no request can carry. Without it,
+  /// every scan — Android's 30-minute job, each launch/resume/library
+  /// change, iOS's refresh — re-uploaded the whole lookback window against
+  /// a key, region or profile that refuses each photo. Stores the KIND and
+  /// the provider only, never anything derived from the key or the profile.
   /// Owned by the provider that set it, like the quota pause.
   bool get isAnalysisBlocked {
     final until = _analysisBlockedUntil;
@@ -2101,10 +2102,30 @@ class AppSettings extends ChangeNotifier {
     return owner != null && owner == _provider.name;
   }
 
-  /// 'rejectedKey' | 'regionBlocked' | 'billing' | 'profileTooLong' |
-  /// 'modelRefused' while [isAnalysisBlocked], else null.
-  String? get analysisBlockedKind =>
-      isAnalysisBlocked ? _analysisBlockedKind : null;
+  /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
+  /// 'profileTooLong' | 'modelRefused' while [isAnalysisBlocked], else
+  /// null.
+  ///
+  /// 'unsendableKey' is stored as 'rejectedKey', a word every version
+  /// knows: an older one takes a stored kind it does not know for no pause
+  /// and goes on scanning. The key itself tells the two apart here: with
+  /// one no request can carry nothing is sent, so no provider can have
+  /// rejected it, and since every key edit lifts the pause, a pause that
+  /// holds is about the key saved now.
+  String? get analysisBlockedKind {
+    if (!isAnalysisBlocked) return null;
+    return _analysisBlockedKind == 'rejectedKey' && _activeKeyUnsendable
+        ? 'unsendableKey'
+        : _analysisBlockedKind;
+  }
+
+  /// Whether the active provider's key has a character no request can
+  /// carry (services/analyzer/api_key_chars.dart). Never the own server's
+  /// upload key: its check and its line are its own
+  /// (core/server_transport.dart serverKeySendable).
+  bool get _activeKeyUnsendable =>
+      _provider != AiProvider.server &&
+      !apiKeySendable((activeApiKey ?? '').trim());
 
   /// When the latch lifts by itself; null while it is not armed.
   DateTime? get analysisBlockedUntil =>
@@ -2145,17 +2166,18 @@ class AppSettings extends ChangeNotifier {
   int get _newestCredentialRevision =>
       max(_prefs.getInt(_kCredentialRevision) ?? 0, _credentialRevision);
 
-  /// Arm the latch for [kind] ('rejectedKey' | 'regionBlocked' |
-  /// 'billing' | 'profileTooLong' | 'modelRefused'; anything else is
-  /// ignored), for that
-  /// kind's TTL. [revision] stale = dropped: compared against the
-  /// revision ON DISK (or this engine's own later edit,
-  /// [_newestCredentialRevision]), before and after the write, because the
-  /// edit that made it stale may have happened in the other isolate. [now]
-  /// is a test seam.
+  /// Arm the latch for [kind] ('rejectedKey' | 'unsendableKey' |
+  /// 'regionBlocked' | 'billing' | 'profileTooLong' | 'modelRefused';
+  /// anything else is ignored), for that kind's TTL. [revision] stale =
+  /// dropped: compared against the revision ON DISK (or this engine's own
+  /// later edit, [_newestCredentialRevision]), before and after the write,
+  /// because the edit that made it stale may have happened in the other
+  /// isolate. [now] is a test seam.
   Future<void> blockAutomaticAnalysis(String kind,
       {int? revision, DateTime? now}) async {
-    final ttl = _analysisBlockTtl(kind);
+    // The word every version reads as a pause ([analysisBlockedKind]).
+    final stored = kind == 'unsendableKey' ? 'rejectedKey' : kind;
+    final ttl = _analysisBlockTtl(stored);
     if (ttl == null) return;
     if (revision != null) {
       await _prefs.reload();
@@ -2163,11 +2185,11 @@ class AppSettings extends ChangeNotifier {
     }
     final until = (now ?? DateTime.now()).add(ttl);
     _analysisBlockedUntil = until;
-    _analysisBlockedKind = kind;
+    _analysisBlockedKind = stored;
     // Provider FIRST: a pause without its owner reads as no pause, so an
     // arm cut short in between parks nothing.
     await _prefs.setString(_kAnalysisBlockedProvider, _provider.name);
-    await _prefs.setString(_kAnalysisBlockedKind, kind);
+    await _prefs.setString(_kAnalysisBlockedKind, stored);
     await _prefs.setString(
         _kAnalysisBlockedUntil, until.toUtc().toIso8601String());
     if (revision != null) {

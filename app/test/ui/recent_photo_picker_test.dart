@@ -1,8 +1,10 @@
 // The production picker behind + Log › From photos and the leftover photo
 // step (di.dart): the grid listing must not wait for 30 file-name look-ups
-// that only the ONE picked photo needs (run 7, P6).
+// that only the ONE picked photo needs (run 7, P6); no photo access, the
+// limit and the 25 MB cap; what a picked photo carries.
 import 'dart:typed_data';
 
+import 'package:calorie_tracker/core/contracts.dart' show CaptureDevice;
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/ui/di.dart' show recentPhotoPickerFor;
 import 'package:calorie_tracker/ui/services.dart' show RecentAsset;
@@ -35,9 +37,13 @@ class _Asset implements LibraryAsset {
 }
 
 class _Library implements PhotoLibrary {
-  _Library(this.assets);
+  _Library(this.assets, {this.allowed = true, Uint8List? original})
+      : original = original ?? Uint8List.fromList(List.filled(32, 9));
   final List<_Asset> assets;
+  final bool allowed;
+  final Uint8List original;
   final originReads = <String>[];
+  int listings = 0;
 
   /// Members this picker never calls (the interface keeps growing: PR #19
   /// adds imagesByIds).
@@ -45,13 +51,17 @@ class _Library implements PhotoLibrary {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 
   @override
-  Future<bool> requestPermission() async => true;
+  Future<bool> requestPermission() async => allowed;
   @override
-  Future<List<LibraryAsset>> recentImages(int limit) async => assets;
+  Future<List<LibraryAsset>> recentImages(int limit) async {
+    listings++;
+    return assets;
+  }
+
   @override
   Future<Uint8List?> originBytesByAssetId(String assetId) async {
     originReads.add(assetId);
-    return Uint8List.fromList(List.filled(32, 9));
+    return original;
   }
 
   @override
@@ -131,6 +141,40 @@ void main() {
     expect(photo, isNotNull);
     expect(photo!.fileName, '');
     expect(photo.capturedAt, created);
+  });
+
+  test('no photo access: an empty grid, and the library is not listed',
+      () async {
+    final library = _Library(thirty(), allowed: false);
+    expect(await recentPhotoPickerFor(library).recentAssets(), isEmpty);
+    expect(library.listings, 0);
+  });
+
+  test('never more than the limit, even from a library that answers with '
+      'more', () async {
+    final listed =
+        await recentPhotoPickerFor(_Library(thirty())).recentAssets(limit: 2);
+    expect(listed.map((a) => a.id), ['id0', 'id1']);
+  });
+
+  test('a photo over 25 MB is not taken; one of exactly 25 MB is', () async {
+    Future<bool> taken(int bytes) async {
+      final picker = recentPhotoPickerFor(
+          _Library(thirty(), original: Uint8List(bytes)));
+      final listed = await picker.recentAssets();
+      return await picker.loadOriginal(listed.first) != null;
+    }
+
+    expect(await taken(maxPhotoBytes + 1), isFalse);
+    expect(await taken(maxPhotoBytes), isTrue);
+  });
+
+  test('a picked photo keeps its creation date (design G2a)', () async {
+    final picker = recentPhotoPickerFor(_Library(thirty()));
+    final listed = await picker.recentAssets();
+    final photo = await picker.loadOriginal(listed.first);
+    expect(photo!.capture!.createDate, created);
+    expect(photo.capture!.device, CaptureDevice.unknown);
   });
 
   test('a caller that already has the name is not asked again', () async {
