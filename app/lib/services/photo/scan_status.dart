@@ -233,7 +233,7 @@ class PhotoScanStatus extends ChangeNotifier {
 
   /// What the listeners were told last. A pause begins and ends outside of
   /// this object ([held]).
-  Object _told = PhotoScanPhase.idle;
+  Object _told = (PhotoScanPhase.idle, null);
 
   /// Runs [change], then tells the listeners if what the row shows moved.
   void _update(void Function() change) {
