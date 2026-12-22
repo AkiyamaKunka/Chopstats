@@ -21,12 +21,11 @@ import '../format.dart' show isoDate;
 import '../outcome_text.dart';
 import '../photo_pipeline.dart';
 import '../l10n.dart';
-import '../message_time.dart';
-import '../unit_text.dart';
 import '../large_text.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
+import '../widgets/message_bar.dart';
 import '../widgets/reply_note.dart';
 
 bool _always() => true;
@@ -186,9 +185,8 @@ class _CoverageScreenState extends State<CoverageScreen> {
     // catch-up would re-analyze every one of them.
     if (!widget.canAnalyze()) {
       if (!mounted) return false;
-      final why = context.l10n.covNoAnalysis;
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(duration: messageTime(why), content: Text(why)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.covNoAnalysis));
       return false;
     }
     // App Store 5.1.2(i): these photos go to the AI — permission first.
@@ -319,19 +317,22 @@ class _CoverageScreenState extends State<CoverageScreen> {
             : failures == 0
                 ? l.covDone(label, items.length)
                 : l.covDoneFailures(label, failures, items.length);
-    void say() => messenger.showSnackBar(SnackBar(
-        duration: messageTime(line), content: unitText(l, line)));
     if (!mounted) {
       // The user left, as the confirmation says they may, and nothing else
-      // says that the run stopped. After a clean finish nothing more is
-      // said: its meals were, one by one.
-      if (messenger.mounted && (stopped || failures > 0)) say();
+      // says that the run stopped. The page's name goes first: the line says
+      // to run "this" again, or names a list of the page. After a clean
+      // finish nothing more is said: its meals were, one by one.
+      if (messenger.mounted && (stopped || failures > 0)) {
+        final colon = l.localeName.startsWith('zh') ? '：' : ': ';
+        messenger.showSnackBar(
+            messageBar('${l.settingsRowCoverage}$colon$line'));
+      }
       return;
     }
     if (stopped) {
       setState(() => _stopNote = line);
     } else {
-      say();
+      messenger.showSnackBar(messageBar(line));
     }
     await _runAudit();
   }
