@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:calorie_tracker/core/outcome_kind.dart' show AnalysisErrorKind;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/background_restriction.dart'
@@ -356,6 +357,43 @@ void main() {
     changes.fire();
     await tester.pump();
     expect(find.textContaining('rejected the API key'), findsNothing);
+  });
+
+  testWidgets('the Photos footer says that photos wait while the AI service '
+      'cannot answer, why, and when the app looks again; switching the scan '
+      'on looks at once', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final settings = FakeSettings(
+        apiKey: 'k', watcherEnabled: true, watcherDisclosureSeen: true)
+      ..autoScanRestKind = AnalysisErrorKind.serverBusy
+      ..autoScanRestUntil = DateTime(now.year, now.month, now.day, 23, 59);
+    final intake = FakeIntake();
+    await tester.pumpWidget(_wrap(SettingsScreen(
+      settings: settings,
+      analyzer: FakeAnalyzer(),
+      dao: FakeDao(),
+      photoIntake: intake,
+      requestPhotoPermission: () async => true,
+    )));
+    await tester.pumpAndSettle();
+    final waiting = find.textContaining(
+        'Watch Camera Roll is waiting (your server is busy with another '
+        'analysis). Photos are kept; next try:');
+    expect(waiting, findsOneWidget);
+
+    final toggle = find.byKey(const Key('watcherToggle'));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(waiting, findsNothing, reason: 'nothing waits while it is off');
+    final scans = intake.backfillScans;
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(settings.autoScanRestUntil, isNull);
+    expect(intake.backfillScans, scans + 1);
+    expect(waiting, findsNothing);
   });
 
   testWidgets('a latched automatic scan says why — in the Photos footer, '

@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/contracts.dart';
 import '../core/near_copy.dart' show NearCopyStore;
+import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../data/meals_dao_impl.dart';
 import '../l10n/app_localizations.dart' show AppLocalizations;
 import '../services/analysis_keep_alive.dart';
@@ -56,7 +57,8 @@ import '../services/photo/origin_cache.dart'
 import '../services/photo/photo_hash_memory.dart' show PhotoHashMemory;
 import '../services/photo/photo_library.dart';
 import '../services/photo/photo_location.dart';
-import '../services/photo/scan_status.dart' show PhotoScanStatus;
+import '../services/photo/scan_status.dart' show PhotoScanStatus, ScanVerdict;
+import '../services/photo/scan_wait.dart' show LookAgainTimer;
 import '../services/photo/share_intake.dart';
 import '../services/places/places.dart' show MapKitPlaces;
 import '../services/photo/watcher.dart';
@@ -217,7 +219,8 @@ class AppServices {
     // this engine last read or wrote it (cachedBackgroundWatermark). A
     // photo it let go waiting is looked up in the ledger again (below).
     final scanStatus = PhotoScanStatus(
-        ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status);
+        ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status,
+        resting: () => settings.autoScanRestKind);
     // A photo that was read before and has its verdict in the ledger is not
     // read again only to find that out: not by the scans, not by Photo
     // Coverage below.
@@ -623,11 +626,23 @@ class AppServices {
 
     // Retry on Today's row (photos a scan let go unchecked): the same
     // catch-up again, under the resume's conditions. Nothing while iCloud
-    // Backup holds it; that one is caught up when the hold ends.
+    // Backup holds it; that one is caught up when the hold ends. The user
+    // asked: a scan that rests (scan_wait.dart) starts over.
     Future<void> retryPhotoScan() async {
+      await settings.endScanWait();
       if (await cloudBackup?.holdsCatchUp() ?? false) return;
       await catchUpAfterHold();
     }
+
+    // The scan rests because the AI service could not answer: when that is
+    // over, the open app looks for the waiting photos by itself.
+    final lookAgain = LookAgainTimer(
+        at: () => settings.autoScanLookAt,
+        look: () async {
+          if (await cloudBackup?.holdsCatchUp() ?? false) return;
+          await catchUpAfterHold();
+        });
+    settings.addListener(lookAgain.sync);
 
     // iCloud Backup (iPhone, 1.7.0): the user's own iCloud Drive, ON by
     // default, nothing uploaded before the notice is answered. The shell
@@ -799,6 +814,17 @@ class AppServices {
     // could not see, then the assist's look.
     Future<void> watchPhotos() async {
       var catchingUp = false;
+      // Opening the app is a new visit for a scan that rests; what is left of
+      // the rest is waited out here.
+      await settings.startScanVisit();
+      lookAgain.sync();
+      if (settings.watcherEnabled) {
+        // Today says that they wait, as it did before the app was closed.
+        for (final assetId in settings.autoScanRefused) {
+          scanStatus.finished(assetId, ScanVerdict.waiting,
+              kind: settings.autoScanRestKind);
+        }
+      }
       // Never in the Play build, whatever the setting (core/app_channel.dart).
       if (settings.watcherEnabled && photoLibraryInBuild) {
         await _contained('the photo watcher', photoIntake.start);
@@ -1000,7 +1026,17 @@ class _AppSettingsStore implements SettingsStore {
   @override
   DateTime? get autoScanBlockedUntil => _s.analysisBlockedUntil;
   @override
-  Future<void> reloadAutoScanBlock() => _s.reloadAnalysisBlock();
+  Future<void> reloadAutoScanBlock() async {
+    await _s.reloadAnalysisBlock();
+    await _s.startScanVisit();
+  }
+
+  @override
+  AnalysisErrorKind? get autoScanRestKind => _s.autoScanRestKind;
+  @override
+  DateTime? get autoScanRestUntil => _s.autoScanRestUntil;
+  @override
+  Future<void> endAutoScanRest() => _s.endScanWait();
   @override
   Future<void> credentialsProven({required bool reachedGeneration}) =>
       _s.credentialsProven(reachedGeneration: reachedGeneration);

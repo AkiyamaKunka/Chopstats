@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart'
     show Listenable, ValueListenable, compute;
 
 import '../core/contracts.dart';
+import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../core/server_transport.dart' show serverKeyForOtherHost;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../services/backup/backup_coordinator.dart';
@@ -68,15 +69,26 @@ abstract class SettingsStore {
 
   /// 'badModel' (a model the provider does not have) |
   /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
-  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' while that latch
-  /// is armed,
+  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' |
+  /// 'serverNotReady' while that latch is armed,
   /// else null; with [autoScanBlockedUntil] it tells Settings why nothing
   /// is scanned.
   String? get autoScanBlockedKind;
   DateTime? get autoScanBlockedUntil;
 
-  /// Re-read the latch from disk (the background run may have armed it).
+  /// The user is back in the app: re-read the latch from disk (the
+  /// background run may have armed it), and let this visit shorten the
+  /// scan's rest (AppSettings.startScanVisit).
   Future<void> reloadAutoScanBlock();
+
+  /// Why the automatic scan rests while the AI service cannot answer, and
+  /// until when (AppSettings.autoScanRests); null while it does not. The
+  /// photos wait, and Settings says so.
+  AnalysisErrorKind? get autoScanRestKind;
+  DateTime? get autoScanRestUntil;
+
+  /// The user asks for the photos to be looked at now: no rest any more.
+  Future<void> endAutoScanRest();
 
   /// 测试 AI 服务 proved the active provider's credentials work: lift a
   /// rejected-key pause, and a blocked-region one only when the probe

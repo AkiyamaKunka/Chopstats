@@ -4258,6 +4258,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mealNoteReloadFailed => '没能读取更新后的这一餐，备注没有发送，请再试一次。';
 
   @override
+  String errServerNotReady(String gap, String setting) {
+    String _temp0 = intl.Intl.selectLogic(gap, {
+      'off': '服务器上的 AI 分析已关闭',
+      'cli': '服务器上没有 claude 命令',
+      'npx': '服务器上没有 npx 命令（随 Node.js 安装）',
+      'other': '服务器上没有设置 $setting',
+    });
+    return '你的服务器无法运行 AI：$_temp0。';
+  }
+
+  @override
+  String autoScanPausedServer(String time) {
+    return '监控相册已暂停：你的服务器无法运行 AI。照片都会保留 —— 在服务器上解决后，「测试当前服务」通过即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanWaiting(String reason, String time) {
+    return '监控相册正在等待（$reason）。照片都会保留，$time 自动再试。';
+  }
+
+  @override
   String get mealCheckTitle => '快速核对';
 
   @override

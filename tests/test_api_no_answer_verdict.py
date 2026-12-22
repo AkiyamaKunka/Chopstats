@@ -144,15 +144,17 @@ def _text(client, backend="claude"):
         "prompt": "fix meal 2: it was half a bowl", "backend": backend})
 
 
-def _later(resp):
-    """The come-back-later 503, and its reason."""
+def _later(resp, retry_after=None):
+    """The come-back-later 503, and its reason. [retry_after]: the seconds
+    its Retry-After header names; None, no such header."""
     assert resp.status_code == 503, (resp.status_code, resp.get_data())
     body = resp.get_json()
     assert body["error"] == "claude_unavailable"
     assert body["retry"] == "later", body
     assert not isinstance(body["retry"], bool)
     assert set(body) == {"error", "reason", "retry"}
-    assert "Retry-After" not in resp.headers
+    assert resp.headers.get("Retry-After") == (
+        None if retry_after is None else str(retry_after))
     return body["reason"]
 
 
@@ -632,3 +634,196 @@ def test_callers_that_do_not_opt_in_get_none_for_a_run_with_no_result(
         JPEG, "the prompt", backend="glm") is None
     assert claude_analyzer.analyze_text_prompt("fix meal 2") is None
     assert len(cli.runs) == 3
+
+
+# ─── A closed Claude usage window is remembered ──────────────────────
+
+NOW = 1_790_000_000
+CLOSED = "You have hit your usage limit. It resets at 3pm."
+
+
+def _closed(resets_at=None):
+    """A run the plan refused: its usage window is closed. [resets_at] is
+    when the CLI says it opens again; None, it does not say."""
+    info = {"status": "rejected"}
+    if resets_at is not None:
+        info["resetsAt"] = resets_at
+    return (1, _stream(INIT, {"type": "rate_limit_event",
+                              "rate_limit_info": info},
+                       _api_error(429, CLOSED)))
+
+
+def _photo_on(client, model=None):
+    return client.http.post("/api/analyze_photo", headers=KEY, json={
+        "image_b64": base64.b64encode(JPEG).decode(), "backend": "claude",
+        **({"model": model} if model else {})})
+
+
+@pytest.fixture
+def window_clock(monkeypatch):
+    """Both clocks of the closed window, moved together by hand."""
+    now = [0.0]
+    monkeypatch.setattr(claude_analyzer, "_closed_window_clock",
+                        lambda: 1000.0 + now[0])
+    monkeypatch.setattr(claude_analyzer, "_closed_window_wall_clock",
+                        lambda: NOW + now[0])
+    return now
+
+
+def test_a_closed_window_is_one_run_until_the_time_the_cli_names(
+        client, server, monkeypatch, window_clock):
+    """Every photo of a scan started a run that the same closed window
+    refused. The first refusal answers the next photos, without a run,
+    until the window opens; then a photo runs again."""
+    cli = _Cli(monkeypatch, _closed(NOW + 900))
+    assert _later(_photo(client), retry_after=900) == CLOSED
+    for offset, left in ((0.0, 900), (60.5, 840), (899.5, 1)):
+        window_clock[0] = offset
+        assert _later(_photo(client), retry_after=left) == CLOSED
+    assert len(cli.runs) == 1
+    window_clock[0] = 900.0
+    assert _photo(client).status_code == 200
+    assert len(cli.runs) == 2
+
+
+def test_a_closed_window_is_asked_again_every_half_hour(
+        client, server, monkeypatch, window_clock):
+    """The window can open before the time the CLI named (a larger plan):
+    then photos are held back for half an hour at most."""
+    cli = _Cli(monkeypatch, _closed(NOW + 5 * 3600), _closed(NOW + 5 * 3600))
+    _later(_photo(client), retry_after=1800)
+    window_clock[0] = 1799.0
+    _later(_photo(client), retry_after=1)
+    assert len(cli.runs) == 1
+    window_clock[0] = 1800.0
+    _later(_photo(client), retry_after=1800)    # still closed: one run
+    _later(_photo(client), retry_after=1800)
+    assert len(cli.runs) == 2
+    window_clock[0] = 3600.0                    # opened early
+    assert _photo(client).status_code == 200
+    assert _photo(client).status_code == 200
+
+
+@pytest.mark.parametrize("resets_at", [
+    None, 0, NOW - 60, "soon", True, float("inf")],
+    ids=["none", "zero", "past", "words", "bool", "infinite"])
+def test_a_closed_window_without_a_usable_time_is_held_ten_minutes(
+        client, server, monkeypatch, window_clock, resets_at):
+    cli = _Cli(monkeypatch, _closed(resets_at))
+    _later(_photo(client), retry_after=600)
+    window_clock[0] = 599.0
+    _later(_photo(client), retry_after=1)
+    assert len(cli.runs) == 1
+    window_clock[0] = 600.0
+    assert _photo(client).status_code == 200
+
+
+def test_a_closed_window_answers_before_it_waits_for_the_cli(
+        client, server, monkeypatch, window_clock):
+    cli = _Cli(monkeypatch, _closed(NOW + 900))
+    _later(_photo(client), retry_after=900)
+    assert claude_analyzer._CLI_LOCK.acquire(blocking=False)
+    try:
+        _later(_photo(client), retry_after=900)
+    finally:
+        claude_analyzer._CLI_LOCK.release()
+    assert len(cli.runs) == 1
+
+
+def test_a_photo_that_waited_behind_the_refused_run_makes_no_second_one(
+        client, server, monkeypatch, window_clock):
+    """The check is made again with the CLI in hand."""
+    cli = _Cli(monkeypatch)
+
+    def cli_for_request(raise_on_busy, kind, declined):
+        # The run this photo waited behind was refused meanwhile.
+        claude_analyzer._hold_closed_window(
+            "", claude_analyzer.PlanRefused(CLOSED, resets_at=NOW + 900))
+        return claude_analyzer._CLI_LOCK.acquire(blocking=False)
+
+    monkeypatch.setattr(claude_analyzer, "_cli_for_request",
+                        cli_for_request)
+    _later(_photo(client), retry_after=900)
+    assert cli.runs == []
+    assert claude_analyzer._CLI_LOCK.locked() is False
+
+
+def test_a_closed_window_holds_back_only_photos_on_that_model(
+        client, server, monkeypatch, window_clock):
+    """Another model can have a window of its own, and what the user
+    starts and waits for (leftovers, typed text) always makes its run."""
+    monkeypatch.setenv("DOUBAO_PLAN_KEY", "doubao-plan-key-0123456789")
+    cli = _Cli(monkeypatch, _closed(NOW + 900))
+    _later(_photo_on(client, "opus"), retry_after=900)
+    assert _photo_on(client, "sonnet").status_code == 200
+    assert _photo_on(client).status_code == 200
+    assert _photo(client, backend="doubao").status_code == 200
+    assert len(cli.runs) == 4
+    _later(_photo_on(client, "opus"), retry_after=900)
+    assert len(cli.runs) == 4
+
+
+@pytest.mark.parametrize("ask", [_leftover, _text])
+def test_an_answered_request_opens_the_closed_window_again(
+        client, server, monkeypatch, window_clock, ask):
+    cli = _Cli(monkeypatch, _closed(NOW + 900), _closed(NOW + 900),
+               (0, _stream(INIT, _answer(json.dumps(GOOD))))
+               if ask is _leftover
+               else (0, json.dumps(_answer(json.dumps({"actions": []})))))
+    _later(_photo(client), retry_after=900)
+    assert _later(ask(client)) == CLOSED    # its own run, refused as well
+    assert len(cli.runs) == 2
+    _later(_photo(client), retry_after=900)
+    assert len(cli.runs) == 2
+    assert ask(client).status_code == 200
+    assert _photo(client).status_code == 200
+    assert len(cli.runs) == 4
+
+
+def test_a_new_sign_in_opens_the_closed_window_again(
+        client, server, monkeypatch, window_clock, tmp_path):
+    """The new token may be another account's."""
+    import claude_auth
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "old")
+    cli = _Cli(monkeypatch, _closed(NOW + 900))
+    _later(_photo(client), retry_after=900)
+    claude_auth.apply_token_to_env("new", env_path=tmp_path / ".env")
+    assert _photo(client).status_code == 200
+    assert len(cli.runs) == 2
+
+
+def test_a_refusal_of_the_old_account_does_not_hold_the_new_one(
+        client, server, monkeypatch, window_clock, tmp_path):
+    """The sign-in changed while the refused run was on its way."""
+    import claude_auth
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "old")
+    cli = _Cli(monkeypatch, _closed(NOW + 900))
+    refused = claude_analyzer.subprocess.run
+
+    def run(cmd, **kwargs):
+        if len(cli.runs) == 0:
+            claude_auth.apply_token_to_env("new", env_path=tmp_path / ".env")
+        return refused(cmd, **kwargs)
+
+    monkeypatch.setattr(claude_analyzer.subprocess, "run", run)
+    _later(_photo(client))
+    assert _photo(client).status_code == 200
+
+
+def test_credits_are_no_closed_window(client, server, monkeypatch,
+                                      window_clock):
+    """Terminal, as before: said for every photo, by a run of its own."""
+    words = "Fable 5 requires usage credits. /model to switch models."
+    cli = _Cli(monkeypatch, (1, _stream(INIT, _api_error(429, words))),
+               (1, _stream(INIT, _api_error(429, words))))
+    _terminal(_photo(client), reason=words)
+    _terminal(_photo(client), reason=words)
+    assert len(cli.runs) == 2
+
+
+def test_a_telegram_photo_is_not_held_back_by_a_closed_window(
+        client, server, monkeypatch, window_clock):
+    cli = _Cli(monkeypatch, _closed(NOW + 900), _closed(NOW + 900))
+    _later(_photo(client), retry_after=900)
+    assert claude_analyzer.analyze_food_photo(JPEG) is None
+    assert len(cli.runs) == 2

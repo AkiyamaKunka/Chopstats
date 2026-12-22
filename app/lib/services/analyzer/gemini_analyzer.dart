@@ -359,10 +359,10 @@ class GeminiAnalyzer
       final req = http.Request('POST', _endpoint(key))
         ..headers['Content-Type'] = 'application/json'
         ..body = body;
-      resp = await _client.send(req).then(readReply).timeout(httpDeadline);
+      resp = await sendWithin(_client, req, httpDeadline);
     } on TimeoutException {
       // Spec §3.2: a deadline hit is a retryable network error.
-      throw const GeminiException('DEADLINE: client-side 90s deadline hit');
+      throw const GeminiException(_deadlineHit);
     } catch (e) {
       // The error's type only: a transport error's text can quote the
       // address, and the key is in it.
@@ -423,6 +423,10 @@ class GeminiAnalyzer
     }
     return null;
   }
+
+  /// This app stopped waiting. Google's own DEADLINE_EXCEEDED is a reply
+  /// like any other, and is tried again in place.
+  static const _deadlineHit = 'DEADLINE: client-side 90s deadline hit';
 
   String _pausedMessage() {
     final until = _settings.quotaPauseUntil;
@@ -533,7 +537,12 @@ class GeminiAnalyzer
           return AnalysisOutcome(
               error: _pausedMessage(), retryable: true, wall: sw.elapsed);
         }
-        if (attempt < maxAttempts && isRetryableGeminiError(e.message)) {
+        // Not after this app's own deadline: a photo that took longer once
+        // does so again, and each try uploads all of it. It is kept, and a
+        // later scan sends it once more.
+        if (attempt < maxAttempts &&
+            e.message != _deadlineHit &&
+            isRetryableGeminiError(e.message)) {
           await _sleep(Duration(seconds: parseRetryDelaySeconds(e.message)));
           continue;
         }

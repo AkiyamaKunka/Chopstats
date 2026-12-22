@@ -63,6 +63,14 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
             return 'The server cannot use the selected model, so it '
                 'cannot analyze right now: $reason.';
           }
+          // No "retry" and a reason the server gives for a plan it cannot
+          // run at all (telegram_bot.py _backend_unavailable): the same for
+          // every photo until that is fixed on the server. Said apart for
+          // the same pause.
+          if (!decoded.containsKey('retry') && serverSetupGap(reason) != null) {
+            return 'The server cannot run its AI, so it cannot analyze right '
+                'now: $reason.';
+          }
           return 'The server cannot analyze right now: $reason.';
         }
       }
@@ -145,6 +153,11 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// single-flight lock, turning a slow success into a hard failure.
   @override
   Duration get deadline => const Duration(minutes: 5);
+
+  /// The server keeps the answer of a run whose phone has stopped waiting,
+  /// for 10 minutes (claude_analyzer.py's answer memo).
+  @override
+  bool get resendsAfterDeadline => true;
 
   /// The server composes the prompt: it gets `lang` and appends the
   /// directive itself (an old server ignores the field).
@@ -847,25 +860,28 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
         // The server reports per-backend readiness — surface a chosen
         // backend whose plan key is missing NOW, at test time, instead of
         // as a 503 on tonight's dinner photo.
+        // Claude's is 'enabled', which older servers send too, so only a
+        // known gap counts there.
         final backend = settings.serverBackend;
-        if (backend != 'claude') {
-          if (decoded is Map) {
-            final backends = decoded['backends'];
-            if (backends is Map) {
-              final readiness = backends[backend]?.toString();
-              if (readiness != null && readiness != 'ready') {
-                return notTheKey('$kServerKeyCheckedLead its $backend '
-                    'backend is not ready: $readiness.');
-              }
-            } else {
-              // A real auth_check reply WITHOUT a backends map is the
-              // pre-upgrade server — which ignores the backend field and
-              // silently analyzes on the CLAUDE plan. The user chose a
-              // different payer; say so here, not never.
-              return notTheKey('$kServerKeyCheckedLead it predates backend '
-                  'selection — update the server, or analyses will use '
-                  'the Claude plan instead of $backend.');
+        if (decoded is Map) {
+          final backends = decoded['backends'];
+          if (backends is Map) {
+            final readiness = backends[backend]?.toString();
+            if (readiness != null &&
+                (backend == 'claude'
+                    ? serverSetupGap(readiness) != null
+                    : readiness != 'ready')) {
+              return notTheKey('$kServerKeyCheckedLead its $backend '
+                  'backend is not ready: $readiness.');
             }
+          } else if (backend != 'claude') {
+            // A real auth_check reply WITHOUT a backends map is the
+            // pre-upgrade server — which ignores the backend field and
+            // silently analyzes on the CLAUDE plan. The user chose a
+            // different payer; say so here, not never.
+            return notTheKey('$kServerKeyCheckedLead it predates backend '
+                'selection — update the server, or analyses will use '
+                'the Claude plan instead of $backend.');
           }
         }
         return notTheKey(null);

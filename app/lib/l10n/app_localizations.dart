@@ -6944,6 +6944,24 @@ abstract class AppLocalizations {
   /// **'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.'**
   String get mealNoteReloadFailed;
 
+  /// The user's own server is missing something it needs before it can run any analysis on the plan picked (the reason of its 503 without a retry, or the readiness its key check lists; core/server_transport.dart serverSetupGap). Shown as a photo's failure line, as the red result of the key stage in Test AI provider, and in the chat after an X. The fix is on the server. gap: off, cli or npx; anything else is a key that is not set there, named in setting (GLM_PLAN_KEY).
+  ///
+  /// In en, this message translates to:
+  /// **'Your server cannot run its AI: {gap, select, off{AI analysis is switched off on it} cli{it has no claude command} npx{it has no npx command (part of Node.js)} other{{setting} is not set on it}}.'**
+  String errServerNotReady(String gap, String setting);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server cannot run its AI at all (errServerNotReady says what is missing). A photo added by hand whose analysis succeeds resumes it too.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: your server cannot run its AI. Photos are kept — once that is fixed on the server, a passing Test This Provider resumes it now (next try: {time}).'**
+  String autoScanPausedServer(String time);
+
+  /// The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take two of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.'**
+  String autoScanWaiting(String reason, String time);
+
   /// Title of the card that asks what a photo cannot show: how much of the meal was eaten, how much oil and sauce went in, how sweet the drink was (ui/widgets/meal_check_panel.dart). Each answer changes the meal's numbers at once, on the phone; no AI is asked.
   ///
   /// In en, this message translates to:

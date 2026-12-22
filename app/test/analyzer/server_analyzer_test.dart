@@ -27,6 +27,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/silent_client.dart';
 import '../ui/fakes.dart' show FakeDao;
 
 class MemoryKeyStore implements SecureKeyStore {
@@ -64,7 +65,8 @@ Uint8List jpeg() => Uint8List.fromList([1, 2, 3, 4]);
 
 /// [ServerAnalyzer] with a deadline a test can wait out.
 class _ShortDeadlineServer extends ServerAnalyzer {
-  _ShortDeadlineServer(super.settings, {super.client});
+  _ShortDeadlineServer(super.settings,
+      {super.client, super.sleep, super.normalizer});
 
   @override
   Duration get deadline => const Duration(milliseconds: 200);
@@ -184,6 +186,30 @@ void main() {
     expect(await analyzer.validateKey('upload-key'), isNull);
   });
 
+  test('validateKey judges the Claude plan too: its AI off or the command '
+      'missing is said, "enabled" is fine', () async {
+    final s = await serverSettings();
+    for (final (readiness, ready) in const [
+      ('off', false),
+      ('enabled, CLI missing', false),
+      ('enabled', true),
+      ('ready', true),
+      ('some later word', true),
+    ]) {
+      final analyzer = ServerAnalyzer(s,
+          client: MockClient((_) async => http.Response(
+              jsonEncode({
+                'ok': true,
+                'analyzer': readiness,
+                'backends': {'claude': readiness},
+              }),
+              200)));
+      final said = await analyzer.validateKey('upload-key');
+      expect(said, ready ? isNull : contains('is not ready: $readiness.'),
+          reason: readiness);
+    }
+  });
+
   test('validateKey WARNS about an old server when a vendor backend is '
       'chosen (it would silently bill the Claude plan)', () async {
     final s = await serverSettings();
@@ -254,6 +280,68 @@ void main() {
     final busyOut = await busy.analyzePhoto(jpeg());
     expect(busyOut.retryable, isTrue);
     expect(busyOut.error, isNot(contains('GLM_PLAN_KEY')));
+  });
+
+  test('a server that cannot run its AI is a problem of its own, sent one '
+      'photo and no more; other 503s without a verdict stay a hiccup',
+      () async {
+    final s = await serverSettings();
+    Future<(AnalysisOutcome, int)> ask(Map<String, Object?> body) async {
+      var calls = 0;
+      final out = await ServerAnalyzer(
+        s,
+        normalizer: (b) async => b,
+        sleep: (_) async {},
+        client: MockClient((_) async {
+          calls++;
+          return http.Response(
+              jsonEncode({'error': 'claude_unavailable', ...body}), 503);
+        }),
+      ).analyzePhoto(jpeg());
+      return (out, calls);
+    }
+
+    // backend_status()'s words in claude_analyzer.py, and how each is said.
+    final en = AppLocalizationsEn(), zh = AppLocalizationsZh();
+    for (final (reason, gap, name) in const [
+      ('off', 'off', ''),
+      ('enabled, CLI missing', 'cli', ''),
+      ('no key (GLM_PLAN_KEY)', 'key', 'GLM_PLAN_KEY'),
+      ('no key (DOUBAO_PLAN_KEY)', 'key', 'DOUBAO_PLAN_KEY'),
+      ('key set, npx missing (vision MCP needs node)', 'npx', ''),
+    ]) {
+      final (out, calls) = await ask({'reason': reason});
+      expect(calls, 1, reason: reason);
+      expect(out.retryable, isTrue, reason: '$reason: the photo is kept');
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.serverNotReady,
+          reason: reason);
+      for (final l in [en, zh]) {
+        expect(
+            outcomeBody(
+                l,
+                PhotoOutcome(PhotoOutcomeKind.failed, out.error!,
+                    retryable: true,
+                    errorKind: AnalysisErrorKind.serverNotReady,
+                    detail: out.error)),
+            l.errServerNotReady(gap, name),
+            reason: reason);
+      }
+    }
+    expect(en.errServerNotReady('key', 'GLM_PLAN_KEY'),
+        'Your server cannot run its AI: GLM_PLAN_KEY is not set on it.');
+    expect(zh.errServerNotReady('cli', ''),
+        '你的服务器无法运行 AI：服务器上没有 claude 命令。');
+
+    for (final body in [
+      {'reason': 'the analyzer is resting'},
+      {'reason': 'off', 'retry': 'later'},
+      {'reason': 'off for the night'},
+    ]) {
+      final (out, _) = await ask(body);
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.serverError,
+          reason: '$body');
+      expect(out.retryable, isTrue, reason: '$body');
+    }
   });
 
   test('a BUSY 503 retries in place; an already-answered 503 does NOT',
@@ -398,6 +486,31 @@ void main() {
       expect(calls, 1, reason: body);
       expect(sleeps, isEmpty, reason: body);
     }
+  });
+
+  test('the own server says when a closed usage window opens (Retry-After)',
+      () async {
+    final s = await serverSettings();
+    var calls = 0;
+    final out = await ServerAnalyzer(
+      s,
+      normalizer: (b) async => b,
+      sleep: (_) async {},
+      client: MockClient((_) async {
+        calls++;
+        return http.Response(
+            jsonEncode({
+              'error': 'claude_unavailable',
+              'reason': 'You have hit your usage limit.',
+              'retry': 'later',
+            }),
+            503,
+            headers: {'retry-after': '1140'});
+      }),
+    ).analyzePhoto(jpeg());
+    expect(calls, 1);
+    expect(out.retryable, isTrue);
+    expect(out.retryAfter, const Duration(minutes: 19));
   });
 
   test('a leftover estimate WAITS OUT a busy server like a text intent',
@@ -804,6 +917,32 @@ void main() {
       });
     }
 
+    test('Test AI provider ($locale): a server that cannot run its AI is '
+        'said so, and nothing more is sent to it', () async {
+      final s = await serverSettings(allowed: true);
+      final sent = <String>[];
+      final client = MockClient((req) async {
+        sent.add('${req.method} ${req.url.path}');
+        return http.Response(
+            jsonEncode({
+              'ok': true,
+              'backends': {'claude': 'off'},
+            }),
+            200);
+      });
+      final results = await ProviderDiagnostics(
+        settings: createSettingsStore(s),
+        analyzer: ServerAnalyzer(s,
+            client: client, normalizer: (b) async => b, sleep: (_) async {}),
+        l10n: l,
+        client: client,
+      ).run().toList();
+      expect(sent, ['GET ', 'POST /api/auth_check']);
+      expect(results.last.stage, l.diagStageAuth);
+      expect(results.last.status, DiagStatus.fail);
+      expect(results.last.summary, l.errServerNotReady('off', ''));
+    });
+
     // Control: a server that accepted the key but whose plan is not ready
     // keeps the line it had (the key works).
     test('Test AI provider ($locale): a backend not ready keeps its line',
@@ -1163,6 +1302,20 @@ void main() {
       fail('must not call the network without an address');
     }));
     expect(await analyzer.validateKey('k'), contains('server address'));
+  });
+
+  test('no answer within the deadline: the own server is asked again, and '
+      'has the answer of the run it finished meanwhile', () async {
+    final s = await serverSettings();
+    final client = SilentClient();
+    final analyzer = _ShortDeadlineServer(s,
+        client: client,
+        sleep: (_) async {},
+        normalizer: (b) async => b);
+    final out = await analyzer.analyzePhoto(jpeg());
+    expect(client.sent, 3);
+    expect(client.closed, 0);
+    expect(out.retryable, isTrue);
   });
 
   test('server provider allows far longer than the 90s API deadline',

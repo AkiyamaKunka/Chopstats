@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/outcome_kind.dart' show AnalysisErrorKind;
 import 'package:calorie_tracker/services/photo/photo_changes.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart';
@@ -123,6 +124,7 @@ class PhotoScanRig {
   /// [checkedThrough]: the watermark the estimate compares with (null:
   /// none stored). [lateImports]: a change-history cursor, for the
   /// late-import pass. [dao]: an earlier session's ledger and meals.
+  /// [latch], [resting]: the automatic scan's pause and rest.
   PhotoScanRig(
       {this.lookbackDays = 3,
       DateTime Function()? clock,
@@ -130,6 +132,8 @@ class PhotoScanRig {
       LateImportCursor? lateImports,
       FakeDao? dao,
       ScriptedAnalyzer? analyzer,
+      AutoScanLatch? latch,
+      this.resting,
       FakePhotoLibrary? library})
       : dao = dao ?? FakeDao(),
         analyzer = analyzer ?? ScriptedAnalyzer(),
@@ -147,6 +151,7 @@ class PhotoScanRig {
     pipeline = PhotoPipeline(
         dao: this.dao,
         analyzer: this.analyzer,
+        latch: latch,
         hasher: (bytes) async => 'hash-${bytes.first}',
         thumbnailer: (_) async => null,
         scanReports: scanStatusReports(status),
@@ -155,6 +160,7 @@ class PhotoScanRig {
   }
 
   final int lookbackDays;
+  final AnalysisErrorKind? Function()? resting;
   final FakePhotoLibrary library;
   final FakeDao dao;
   final ScriptedAnalyzer analyzer;
@@ -162,7 +168,8 @@ class PhotoScanRig {
   /// As AppServices.init builds it: a photo let go waiting is looked up in
   /// the ledger again ([PhotoScanStatus.recheckWaiting]).
   late final PhotoScanStatus status = PhotoScanStatus(
-      ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status);
+      ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status,
+      resting: resting);
   late final LibraryPhotoIntake intake;
   late final PhotoPipeline pipeline;
 
