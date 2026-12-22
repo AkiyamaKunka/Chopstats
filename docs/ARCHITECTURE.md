@@ -404,9 +404,12 @@ the previous 7 days, so under-logged days do not drag it down. History opens
 on 30 days and also shows 7, 90 or all of them. A long log is drawn in weeks
 or months, by the average of their days with meals, and a tap on one opens its
 days. A day with nothing logged is shown dimmed as "no meals logged" and does
-not vanish, so a broken watcher looks broken. The meal screen draws protein,
-carbs and fat as shares of energy (4, 4 and 9 kcal per gram) and updates as
-you edit.
+not vanish, so a broken watcher looks broken. The search button in History's
+title bar finds a meal in the whole log by its name, a food in it or its
+restaurant. It reads the names of every meal once, in pages, and compares them
+in memory, so a letter typed reads nothing, and what is typed stays on that
+page. The meal screen draws protein, carbs and fat as shares of energy (4, 4
+and 9 kcal per gram) and updates as you edit.
 
 A photo becomes a meal only when its analysis answers, one photo at a time, so
 a day's backlog used to read as an empty day while the catch-up worked through

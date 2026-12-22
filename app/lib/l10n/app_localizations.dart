@@ -264,6 +264,18 @@ abstract class AppLocalizations {
   /// **'Each bar is one month\'s daily average.'**
   String get historyBarsMonthly;
 
+  /// Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it.
+  ///
+  /// In en, this message translates to:
+  /// **'Search meals'**
+  String get historySearch;
+
+  /// Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'No meals match “{query}”.'**
+  String historySearchNone(String query);
+
   /// No description provided for @retry.
   ///
   /// In en, this message translates to:

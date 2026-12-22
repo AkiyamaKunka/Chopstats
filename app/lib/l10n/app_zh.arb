@@ -26,6 +26,8 @@
   "historyRangeAll": "全部",
   "historyBarsWeekly": "每根柱子代表一周的日均值。",
   "historyBarsMonthly": "每根柱子代表一个月的日均值。",
+  "historySearch": "搜索餐食",
+  "historySearchNone": "没有找到含「{query}」的记录。",
   "retry": "重试",
   "bodyWeightHeader": "体重",
   "bodyMeasurementsHeader": "围度",

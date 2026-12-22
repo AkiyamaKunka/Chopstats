@@ -165,7 +165,8 @@ class GroupedSection extends StatelessWidget {
 
 /// A section's header, as [GroupedSection] and [SliverGroupedSection]
 /// draw it.
-Widget _sectionHeader(BuildContext context, String header) {
+Widget _sectionHeader(BuildContext context, String header,
+    {bool live = false}) {
   final theme = Theme.of(context);
   final colors = AppColors.of(context);
   return Padding(
@@ -176,6 +177,7 @@ Widget _sectionHeader(BuildContext context, String header) {
     child: Semantics(
       header: true,
       container: true,
+      liveRegion: live ? true : null,
       child: Text(
         header,
         style: theme.textTheme.titleSmall
@@ -232,6 +234,7 @@ class SliverGroupedSection extends StatelessWidget {
   const SliverGroupedSection({
     super.key,
     this.header,
+    this.headerIsLive = false,
     this.footer,
     this.separatorInset = AppSpace.separatorInsetBadge,
     required this.itemCount,
@@ -241,6 +244,10 @@ class SliverGroupedSection extends StatelessWidget {
   });
 
   final String? header;
+
+  /// Whether a screen reader says [header] again when it changes: it counts
+  /// rows that change with what is typed elsewhere.
+  final bool headerIsLive;
   final String? footer;
 
   /// As [GroupedSection.separatorInset].
@@ -271,7 +278,8 @@ class SliverGroupedSection extends StatelessWidget {
           kGroupInset, AppSpace.sectionTop, kGroupInset, 0),
       sliver: SliverMainAxisGroup(
         slivers: [
-          if (header != null) atStart(_sectionHeader(context, header!)),
+          if (header != null)
+            atStart(_sectionHeader(context, header!, live: headerIsLive)),
           if (itemCount > 0)
             DecoratedSliver(
               decoration: BoxDecoration(

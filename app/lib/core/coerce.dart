@@ -44,6 +44,21 @@ List<Map<String, dynamic>> safeFoodItems(dynamic analysis) {
   return items.whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
 }
 
+/// The literal name stored for a meal that has none: the editor
+/// (meal_edit_logic) and the leftover rewrite (leftover_logic) store it.
+const kStoredMealPlaceholder = 'Meal';
+
+/// The meal's own name (meal_description), trimmed; null when it has none.
+/// [kStoredMealPlaceholder] is none either: it stays as stored (leftover
+/// prompts and Python parity read it), and every screen shows its own
+/// "unnamed" text for it.
+String? storedMealName(Map<String, dynamic> analysis) {
+  final d = analysis['meal_description'];
+  if (d is! String) return null;
+  final name = d.trim();
+  return name.isEmpty || name == kStoredMealPlaceholder ? null : name;
+}
+
 /// meal_calorie_mismatch (spec §3.5, utils.py:75-97): item sum when it
 /// contradicts the stored total by more than max(100, 20%), else null.
 /// Missing/non-numeric data is treated as consistent. The chat's card for a
