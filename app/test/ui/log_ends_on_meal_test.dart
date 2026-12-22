@@ -1,8 +1,11 @@
 /// Once a meal is logged with the + Log button, the app stands on that
 /// meal: its card on screen, ringed, and said to a screen reader, as after
-/// a photo. Whichever way it was logged (described, typed in, a usual food,
-/// a photo logged by hand, leftovers taken off a meal), and although the
-/// automatic scan logs photos of its own meanwhile.
+/// a photo. Whichever way it was logged (typed in, a usual food, a photo
+/// logged by hand, leftovers taken off a meal), and although the automatic
+/// scan logs photos of its own meanwhile.
+///
+/// A described meal is logged later, while the user does something else:
+/// the row it had on Today goes to it (described_meals_rows_test).
 library;
 
 import 'dart:typed_data';
@@ -205,17 +208,6 @@ void main() {
     int Function(_World),
     String,
   )>{
-    'described': (
-      (tester) async {
-        await _log(tester, 'addFromText');
-        await tester.enterText(_key('addTextField'), 'beef noodle soup');
-        await tester.pump();
-        await _tap(tester, _key('addTextSend'));
-      },
-      (_) => 'saveMealButton',
-      (w) => w.today('Beef noodle soup'),
-      'Beef noodle soup — ~650 kcal',
-    ),
     'typed in': (
       (tester) async {
         await _log(tester, 'addManually');

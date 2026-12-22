@@ -217,7 +217,7 @@ bool _githubTagMatches(String pattern, String tag) {
 /// "Effective date:" line must say the same. Whoever merges a branch that
 /// changes the policy sets both to the merge date (docs/RELEASING.md § 6.8);
 /// this pin can only check that they agree, not that the date is new.
-const kPolicyEffectiveDate = '2026-12-21';
+const kPolicyEffectiveDate = '2026-12-22';
 
 /// x.y.z against x.y.z, number by number (1.10.0 is above 1.9.0).
 int _compareVersions(String a, String b) {

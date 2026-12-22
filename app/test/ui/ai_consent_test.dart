@@ -408,8 +408,8 @@ void main() {
     testWidgets('Describe a meal: Not now sends no text', (tester) async {
       final settings = _unasked();
       final executor = FakeExecutor();
-      await tester.pumpWidget(_app(AddTextScreen(
-          executor: executor, dao: FakeDao(), settings: settings)));
+      await tester.pumpWidget(
+          _app(describePage(executor: executor, settings: settings)));
       await tester.enterText(
           find.byKey(const Key('addTextField')), 'beef noodle soup');
       await tester.tap(find.byKey(const Key('addTextSend')));

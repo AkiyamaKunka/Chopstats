@@ -1,0 +1,650 @@
+/// The meals described in words (ui/screens/add_flow.dart AddTextScreen),
+/// estimated and logged while the user goes on with something else.
+///
+/// The app has one such line (ui/di.dart). The page puts a description in it
+/// and closes. The AI is asked about one after another, and what it answers
+/// is logged at once: the meal then stands in the day's list, where it can be
+/// changed like any other. Until then the description has a row of its own on
+/// Today and on the page of its day (widgets/described_meals_rows.dart). It
+/// is no meal yet: it is in no table, no total and no export.
+///
+/// Nothing the user typed is lost. A description leaves the line when its
+/// meal is logged or when the user removes it; one that the AI could not be
+/// asked about, or gave no usable answer to, stays with the reason until they
+/// try again. What is in line is also kept on the phone ([document]), so one
+/// that closes the app over it goes on at the next start.
+///
+/// The AI consent is the page's and the row's question, asked before they put
+/// a description in line or send it again (ui/ai_consent.dart
+/// ensureAiConsent); the line reads the answer once more before each send.
+library;
+
+import 'dart:async' show Timer, unawaited;
+import 'dart:math' show min;
+
+import 'package:flutter/widgets.dart';
+
+import '../core/coerce.dart' show formatClock, isoDate, parseClock, safeNumber;
+import '../core/contracts.dart';
+import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
+import '../services/local_store.dart';
+import '../services/photo/background_time.dart' show appEngineInForeground;
+import 'ai_consent.dart' show aiConsentNeeded;
+import 'coach_strings.dart' show localizationsFor;
+import 'format.dart' show displayTotalCalories, formatKcal, mealDescription;
+import 'l10n.dart' show AppLocalizations;
+import 'meal_edit_logic.dart'
+    show MealDraft, isRealIsoDate, maxDescriptionChars;
+import 'outcome_text.dart' show savedLine;
+import 'refresh_signal.dart' show signalMealsChanged;
+import 'services.dart' show SettingsStore;
+import 'write_failure_text.dart';
+
+enum DescribedState {
+  /// In line, or on its way to the AI.
+  estimating,
+
+  /// It waits for the user, with the reason ([DescribedMeal.reasonIn]).
+  failed,
+
+  /// Its meals are in the log. It leaves the line by itself.
+  logged,
+}
+
+/// One description in the line.
+class DescribedMeal {
+  DescribedMeal._(this._text,
+      {required this.day, required this.time, required this.at});
+
+  /// As the user typed it.
+  String get text => _text;
+  String _text;
+
+  /// The day ('YYYY-MM-DD') and the clock its meal is logged with.
+  final String day;
+  final String time;
+
+  /// When it was submitted: the timestamp of its meal, which tells it from
+  /// every other one, also after the phone has closed the app.
+  final String at;
+
+  DescribedState get state => _state;
+  DescribedState _state = DescribedState.estimating;
+
+  /// The meals it became, once it is [DescribedState.logged]: more than one
+  /// when the words described several.
+  List<Meal> get meals => _meals;
+  List<Meal> _meals = const [];
+
+  String? _reason;
+  String? _language;
+
+  /// Why it failed, for a screen in the language of [l]. Null when the app
+  /// had another language then, and when nothing is known.
+  String? reasonIn(AppLocalizations l) =>
+      _language == l.localeName ? _reason : null;
+
+  /// How often it was sent since the user last asked for it.
+  int _sends = 0;
+
+  /// The last send failed in a way that may pass. The next one waits for
+  /// [_pause], and for the app to be in front.
+  bool _again = false;
+  Timer? _pause;
+
+  /// What the AI answered, until it is logged: a log that could not be
+  /// written, or an Undo, needs no second request.
+  List<Map<String, dynamic>>? _answer;
+
+  /// Being written, which cannot be called off.
+  bool _saving = false;
+
+  /// Some of its meals may be in the log already: the phone closed the app,
+  /// or the storage was full, while they were written.
+  bool _maybeLogged = false;
+
+  /// Where it stood in the line, for Undo.
+  int _place = 0;
+
+  /// The rows that show it, and how long a logged one is still shown.
+  final Set<bool Function()> _rows = {};
+  Timer? _shown;
+
+  /// The timestamp of its meal number [i]: meals are told apart by it.
+  String _stamp(int i) => i == 0
+      ? at
+      : DateTime.parse(at).add(Duration(milliseconds: i)).toIso8601String();
+
+  void _stopTimers() {
+    _pause?.cancel();
+    _shown?.cancel();
+    _pause = _shown = null;
+  }
+
+  Map<String, Object?> _toJson() => {
+        'text': _text,
+        'day': day,
+        'time': time,
+        'at': at,
+        'sends': _sends,
+        if (_state == DescribedState.failed) ...{
+          'failed': true,
+          'reason': ?_reason,
+          'language': ?_language,
+        },
+      };
+
+  /// Null for anything that is not one.
+  static DescribedMeal? _fromJson(Object? kept) {
+    if (kept is! Map) return null;
+    final text = kept['text'], day = kept['day'], time = kept['time'];
+    final at = kept['at'], sends = kept['sends'];
+    if (text is! String ||
+        text.trim().isEmpty ||
+        day is! String ||
+        !isRealIsoDate(day) ||
+        time is! String ||
+        parseClock(time) == null ||
+        at is! String ||
+        DateTime.tryParse(at) == null) {
+      return null;
+    }
+    final entry = DescribedMeal._(text, day: day, time: time, at: at)
+      .._sends = sends is int ? sends : 0
+      .._maybeLogged = true;
+    if (kept['failed'] == true) {
+      final reason = kept['reason'], language = kept['language'];
+      entry
+        .._state = DescribedState.failed
+        .._reason = reason is String ? reason : null
+        .._language = language is String ? language : null;
+    }
+    return entry;
+  }
+}
+
+class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
+  DescribedMeals({
+    required this.executor,
+    required this.dao,
+    required this.settings,
+    this.store,
+    this.guard,
+    this.announce,
+    this._clock = DateTime.now,
+  });
+
+  final NlExecutor executor;
+  final MealsDao dao;
+
+  /// Read before each send: the consent, for the recipient of that moment.
+  final SettingsStore settings;
+
+  /// Keeps the line while the app is closed. Null keeps nothing.
+  final LocalNoBackupStore? store;
+
+  /// Runs the line with the time the phone gives a background app: iOS's
+  /// background task, Android's kept-alive request (ui/di.dart).
+  final Future<void> Function(Future<void> Function() run)? guard;
+
+  /// Says what became of a description when none of its rows is in view.
+  final void Function(DescribedMeals line, DescribedMeal entry)? announce;
+
+  final DateTime Function() _clock;
+
+  /// The document: `{meals: [{text, day, time, at, sends, …}]}`.
+  static const document = 'described_meals';
+  static const documentVersion = 1;
+
+  /// How often one is sent before it is up to the user, and how long the line
+  /// waits before it sends one again: the network is back within seconds, a
+  /// busy service later.
+  static const maxSends = 3;
+  static const pauses = [Duration(seconds: 4), Duration(seconds: 20)];
+
+  /// How long "Meal logged" stays in a row.
+  static const loggedFor = Duration(seconds: 6);
+
+  final List<DescribedMeal> _entries = [];
+  bool _running = false;
+  bool _awaitsReturn = false;
+
+  /// The line, oldest first.
+  List<DescribedMeal> get entries => List.unmodifiable(_entries);
+
+  /// Whether a description for [day] is in line.
+  bool hasOn(String day) => _entries.any((e) => e.day == day);
+
+  /// How many are no meals yet.
+  int get waiting =>
+      _entries.where((e) => e._state != DescribedState.logged).length;
+
+  /// Tells the pages that list the line to bring its rows into view: the
+  /// user has just put [looked] in line, or asks to see it ([look]).
+  Listenable get looks => _looks;
+  final _Signal _looks = _Signal();
+  DescribedMeal? get looked => _looked;
+  DescribedMeal? _looked;
+
+  void look(DescribedMeal entry) {
+    _looked = entry;
+    _looks.ping();
+  }
+
+  /// Why nothing can be sent now (no key, the day's limit), for the page that
+  /// still has the words; null when something can.
+  String? refusal() => noteCorrectorOf(executor)?.noteRefusal();
+
+  /// Puts [text] in line, for a meal of [day] at [time]: without them, today
+  /// and now. Call it after the consent question only.
+  DescribedMeal add(String text, {String? day, String? time}) {
+    final now = _clock();
+    var at = now;
+    while (_entries.any((e) => e.at == at.toIso8601String())) {
+      at = at.add(const Duration(seconds: 1)); // a clock that stands still
+    }
+    final entry = DescribedMeal._(text.trim(),
+        day: day != null && isRealIsoDate(day) ? day : isoDate(now),
+        time: time != null && parseClock(time) != null ? time : formatClock(now),
+        at: at.toIso8601String());
+    _entries.add(entry);
+    _changed();
+    look(entry);
+    _go();
+    return entry;
+  }
+
+  /// Sends one that failed again. Call it after the consent question only.
+  void retry(DescribedMeal entry) => _restart(entry, entry._text);
+
+  /// [retry] with other words, for the same day and time.
+  void replace(DescribedMeal entry, String text) {
+    if (text.trim() != entry._text) entry._answer = null;
+    _restart(entry, text.trim());
+  }
+
+  void _restart(DescribedMeal entry, String text) {
+    if (entry._state != DescribedState.failed) return;
+    entry
+      .._text = text
+      .._state = DescribedState.estimating
+      .._reason = null
+      .._again = false
+      .._sends = 0;
+    if (!_entries.contains(entry)) _entries.add(entry);
+    _changed();
+    _go();
+  }
+
+  /// Takes one out of the line. False when it is past that: its meal is
+  /// being written, or in the log.
+  bool remove(DescribedMeal entry) {
+    final place = _entries.indexOf(entry);
+    if (place < 0 || entry._saving || entry._state == DescribedState.logged) {
+      return false;
+    }
+    entry._stopTimers();
+    entry._place = place;
+    _entries.removeAt(place);
+    _changed();
+    return true;
+  }
+
+  /// Undoes [remove]. A request that was on its way, or its answer, is not
+  /// asked for again.
+  void putBack(DescribedMeal entry) {
+    if (_entries.contains(entry)) return;
+    _entries.insert(min(entry._place, _entries.length), entry);
+    _changed();
+    _go();
+  }
+
+  /// A row shows [entry] from now on. [inView] says whether the user sees it
+  /// at this moment: what becomes of it needs no message then.
+  void enter(DescribedMeal entry, bool Function() inView) =>
+      entry._rows.add(inView);
+
+  void leave(DescribedMeal entry, bool Function() inView) {
+    entry._rows.remove(inView);
+    if (entry._rows.isEmpty && entry._state == DescribedState.logged) {
+      // No row is left to say it. No word of it either: the caller is one
+      // that is being taken off the screen.
+      entry._stopTimers();
+      _entries.remove(entry);
+    }
+  }
+
+  /// What was in line when the app was closed goes on. Call it at the start
+  /// of the app; what is put in line sooner waits for it too. Never throws.
+  Future<void> resume() => _inTurn(() async {});
+
+  Future<void> _load() async {
+    final store = this.store;
+    if (store == null) return;
+    try {
+      final kept =
+          (await store.read(document, version: documentVersion))['meals'];
+      if (kept is! List) return;
+      final back = <DescribedMeal>[];
+      for (final entry in kept.map(DescribedMeal._fromJson)) {
+        if (entry == null) continue;
+        if (entry._state == DescribedState.estimating) {
+          // Closed right after its meal was written: only the line does not
+          // know yet.
+          if (await _isLogged(entry)) continue;
+          // Sent as often as one is, and the app never got to an answer.
+          if (entry._sends >= maxSends) entry._state = DescribedState.failed;
+        }
+        back.add(entry);
+      }
+      _entries.insertAll(0, back);
+      if (back.length < kept.length) unawaited(_write());
+      if (back.isEmpty) return;
+      notifyListeners();
+      _go();
+    } catch (e) {
+      debugPrint('Describe: the line was not read (${e.runtimeType})');
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final entry in _entries) {
+      entry._stopTimers();
+    }
+    _entries.clear();
+    if (_awaitsReturn) WidgetsBinding.instance.removeObserver(this);
+    _looks.dispose();
+    super.dispose();
+  }
+
+  // ─── The run ──────────────────────────────────────────────────────────
+
+  void _go() {
+    if (_running || _next() == null) return;
+    _running = true;
+    final guard = this.guard;
+    unawaited(guard == null ? _run() : guard(_run));
+  }
+
+  Future<void> _run() async {
+    try {
+      for (var entry = _next(); entry != null; entry = _next()) {
+        await _turnOf(entry);
+      }
+    } finally {
+      // Together with the last look at the line: one put in line after it
+      // starts a run of its own.
+      _running = false;
+    }
+  }
+
+  /// The first one that can be worked on now.
+  DescribedMeal? _next() {
+    for (final entry in _entries) {
+      if (entry._state != DescribedState.estimating || entry._pause != null) {
+        continue;
+      }
+      // A request that failed while the app was away most likely failed
+      // because of it: the phone takes the network from an app it stops.
+      if (entry._again && !appEngineInForeground()) {
+        _waitForReturn();
+        continue;
+      }
+      return entry;
+    }
+    return null;
+  }
+
+  Future<void> _turnOf(DescribedMeal entry) async {
+    try {
+      final answer = entry._answer ?? await _ask(entry);
+      // Taken out of the line meanwhile: the answer waits for an Undo.
+      if (answer == null || !_entries.contains(entry)) return;
+      await _log(entry, answer);
+    } catch (e) {
+      debugPrint('Describe: ${e.runtimeType}');
+      entry._answer = null;
+      _fail(entry, _l.nlSomethingWrong);
+    }
+  }
+
+  /// Null when there is no answer: it is sent again, or it has failed.
+  Future<List<Map<String, dynamic>>?> _ask(DescribedMeal entry) async {
+    entry
+      .._again = false
+      .._sends += 1;
+    // Counted on the phone before it goes out: words that would end the app
+    // are not sent again at every start.
+    await _write();
+    if (!_entries.contains(entry)) return null;
+    // Withdrawn since the user allowed it, or a provider that was not asked
+    // about: nothing leaves the phone.
+    if (aiConsentNeeded(settings)) {
+      _fail(entry, _l.aiConsentDeclined);
+      return null;
+    }
+    final outcome = await executor.describeMeal(entry._text);
+    if (outcome.ok) return entry._answer = outcome.meals;
+    if (outcome.passing && entry._sends < maxSends) {
+      entry._again = true;
+      if (_entries.contains(entry)) {
+        entry._pause = Timer(pauses[min(entry._sends, pauses.length) - 1], () {
+          entry._pause = null;
+          _go();
+        });
+      }
+      return null;
+    }
+    _fail(entry, outcome.error);
+    return null;
+  }
+
+  Future<void> _log(
+      DescribedMeal entry, List<Map<String, dynamic>> answer) async {
+    final now = _clock();
+    final analyses = [
+      for (final meal in answer)
+        ?describedMealToLog(meal, day: entry.day, time: entry.time, now: now),
+    ];
+    if (analyses.length < answer.length) {
+      // Not the ones that could be: the day would be short of a meal.
+      entry._answer = null;
+      return _fail(entry, _l.describedUnusable);
+    }
+    final meals = <Meal>[];
+    entry._saving = true;
+    try {
+      final there =
+          entry._maybeLogged ? await _loggedOf(entry) : const <String, int>{};
+      // The first one last: with its timestamp in the log, all of them are
+      // ([resume]).
+      for (var i = analyses.length - 1; i >= 0; i--) {
+        final stamp = entry._stamp(i);
+        Meal meal(int id) => Meal(
+            id: id,
+            date: entry.day,
+            time: entry.time,
+            timestamp: stamp,
+            source: MealSource.manualText, // spec §4.6 parity
+            analysis: analyses[i]);
+        final id =
+            there[stamp] ?? (await dao.saveMealWithOutcome(meal(0))).id;
+        meals.insert(0, meal(id));
+      }
+    } catch (e) {
+      // The type only: sqflite's text carries the meal as it was typed.
+      debugPrint('Describe: save failed (${e.runtimeType})');
+      entry._maybeLogged = true;
+      if (meals.isNotEmpty) signalMealsChanged();
+      return _fail(entry, writeFailedText(_l, e, _l.editorSaveFailed));
+    } finally {
+      entry._saving = false;
+    }
+    entry
+      .._meals = List.unmodifiable(meals)
+      .._answer = null
+      .._state = DescribedState.logged;
+    signalMealsChanged();
+    _changed();
+    unawaited(_tell(entry));
+  }
+
+  void _fail(DescribedMeal entry, String? reason) {
+    entry
+      .._state = DescribedState.failed
+      .._reason = reason
+      .._language = _l.localeName;
+    if (!_entries.contains(entry)) return; // shown when it is put back
+    _changed();
+    unawaited(_tell(entry));
+  }
+
+  // ─── What the user hears of it ────────────────────────────────────────
+
+  Future<void> _tell(DescribedMeal entry) async {
+    final state = entry._state;
+    // Once it is drawn: one that was over at once has no row before. No
+    // frame is drawn while the app is away, so what happened then is told
+    // when the user is back.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!_entries.contains(entry) || entry._state != state) return;
+    final logged = state == DescribedState.logged;
+    if (entry._rows.any((inView) => inView())) {
+      if (logged) entry._shown = Timer(loggedFor, () => _drop(entry));
+      return;
+    }
+    try {
+      announce?.call(this, entry);
+    } catch (_) {}
+    if (logged) _drop(entry);
+  }
+
+  void _drop(DescribedMeal entry) {
+    entry._stopTimers();
+    if (_entries.remove(entry)) notifyListeners();
+  }
+
+  void _waitForReturn() {
+    if (_awaitsReturn) return;
+    _awaitsReturn = true;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    WidgetsBinding.instance.removeObserver(this);
+    _awaitsReturn = false;
+    _go();
+  }
+
+  // ─── What is kept ─────────────────────────────────────────────────────
+
+  /// The app language of this moment.
+  AppLocalizations get _l => localizationsFor(settings.appLanguage);
+
+  void _changed() {
+    unawaited(_write());
+    notifyListeners();
+  }
+
+  /// One after another, first of all the read of what was kept ([_load]):
+  /// what is written then holds it.
+  late Future<void> _tail = _load();
+  Future<void> _inTurn(Future<void> Function() op) =>
+      _tail = _tail.then((_) => op()).then((_) {}, onError: (Object _) {});
+
+  /// The line as it stands when its turn comes.
+  Future<void> _write() => _inTurn(() async {
+        final store = this.store;
+        if (store == null) return;
+        final kept = [
+          for (final entry in _entries)
+            if (entry._state != DescribedState.logged) entry._toJson(),
+        ];
+        await (kept.isEmpty
+            ? store.delete(document)
+            : store.write(document, {'meals': kept}, version: documentVersion));
+      });
+
+  /// A log that cannot be read now is asked again before anything is
+  /// written ([_log]).
+  Future<bool> _isLogged(DescribedMeal entry) async {
+    try {
+      return (await _loggedOf(entry)).containsKey(entry.at);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The described meals of [entry]'s day that are in the log, by timestamp.
+  Future<Map<String, int>> _loggedOf(DescribedMeal entry) async => {
+        for (final meal in await dao.mealsBetween(entry.day, entry.day))
+          if (meal.source == MealSource.manualText) meal.timestamp: meal.id,
+      };
+}
+
+/// [DescribedMeals.looks]: notifyListeners is protected.
+class _Signal extends ChangeNotifier {
+  void ping() => notifyListeners();
+}
+
+/// What is logged of a described meal: the AI's [answer] as the meal editor
+/// would save it. Null when it says nothing of the calories, or holds a
+/// number no meal has: nobody looks at the meal before it counts.
+@visibleForTesting
+Map<String, dynamic>? describedMealToLog(Map<String, dynamic> answer,
+    {required String day, required String time, required DateTime now}) {
+  // No text meal has a photo, a lookup, a leftover or the user's own marks
+  // behind it, whatever the model wrote (design R6a).
+  final said = {...answer}..remove('capture');
+  dropAssistClaims(said);
+  final draft = MealDraft.fromMeal(Meal(
+      id: 0,
+      date: day,
+      time: time,
+      timestamp: '',
+      source: MealSource.manualText,
+      analysis: said));
+  // A total that is missing, or 0 over foods that have some, is their sum.
+  final sums = draft.itemTotals();
+  String total(String given, num sum) =>
+      (num.tryParse(given.trim()) ?? 0) == 0 && sum > 0 ? '$sum' : given;
+  draft
+    ..calories = total(draft.calories, sums.calories)
+    ..protein = total(draft.protein, sums.protein)
+    ..carbs = total(draft.carbs, sums.carbs)
+    ..fat = total(draft.fat, sums.fat);
+  if (draft.calories.trim().isEmpty &&
+      !draft.items.any((item) => item.calories.trim().isNotEmpty)) {
+    return null;
+  }
+  var name = draft.description.trim().characters;
+  while (name.string.length > maxDescriptionChars) {
+    name = name.skipLast(1);
+  }
+  draft.description = name.string;
+  return draft.validate().isEmpty ? draft.toAnalysis(now: now) : null;
+}
+
+/// What is said of [entry] once it is logged, with its day when that is not
+/// [now]'s: "Meal logged: Beef noodle soup — ~650 kcal". Several meals are
+/// counted and summed.
+String describedLoggedLine(AppLocalizations l, DescribedMeal entry,
+    {DateTime? now}) {
+  final meals = entry.meals;
+  if (meals.length > 1) {
+    final kcal = meals.fold<num>(
+        0, (sum, meal) => sum + safeNumber(meal.analysis['total_calories']));
+    return l.describedLoggedMany(meals.length, formatKcal(kcal));
+  }
+  final analysis = meals.isEmpty ? const <String, dynamic>{} : meals[0].analysis;
+  return savedLine(
+      l,
+      l.outcomeSavedSummary(
+          mealDescription(analysis, fallback: l.nlUnnamedMeal),
+          displayTotalCalories(analysis)),
+      day: entry.day,
+      now: now);
+}

@@ -782,18 +782,32 @@ class NlReply {
       this.applied = false});
 }
 
-/// Result of describing a meal in free text: [analysis] on success (the
-/// coerced food analysis, NOT yet saved), else [error] for display.
+/// Result of describing a meal in free text: the food analyses the reply
+/// holds (coerced, NOT yet saved), else [error] for display.
 class DescribeOutcome {
-  const DescribeOutcome({this.analysis, this.error, this.warning});
+  const DescribeOutcome(
+      {this.analysis,
+      this.more = const [],
+      this.error,
+      this.passing = false});
+
+  /// The meal; the first one when the text described several.
   final Map<String, dynamic>? analysis;
+
+  /// The other meals of the text ("eggs for breakfast, then a salad for
+  /// lunch"). Every one of them is logged: dropping one would under-count
+  /// the user's day with no way to notice.
+  final List<Map<String, dynamic>> more;
+
   final String? error;
 
-  /// Non-fatal honesty: set when the reply described MORE meals than the
-  /// single previewed one. Silently keeping the first would under-count the
-  /// user's day with no way to notice.
-  final String? warning;
+  /// The same text sent again may be answered: the network, a busy service,
+  /// an answer that could not be read. False for a refusal that would come
+  /// again (a wrong key, the day's quota, no food in the text).
+  final bool passing;
+
   bool get ok => analysis != null;
+  List<Map<String, dynamic>> get meals => [?analysis, ...more];
 }
 
 /// The hardened NL executor (spec §4): builds the prompt from the meals
@@ -805,8 +819,9 @@ abstract class NlExecutor {
   Future<String> confirmPendingDelete(List<int> mealIds);
 
   /// Analyze free text as a NEW meal ONLY — never a correction or delete —
-  /// and return it for PREVIEW without saving. Works in any language (the
-  /// shared prompt is multilingual). The dedicated entry exists because
+  /// and return it without saving (ui/described_meals.dart logs it). Works
+  /// in any language (the shared prompt is multilingual). The dedicated
+  /// entry exists because
   /// handleText is intent-routed: "a latte and two eggs" against a
   /// non-empty recent-meals list can legitimately parse as a correction of
   /// an existing meal, which is not what someone typing into a "describe a

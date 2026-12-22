@@ -38,6 +38,7 @@ import 'package:calorie_tracker/services/photo/scan_status.dart'
     show PhotoScanStatus;
 import 'package:calorie_tracker/services/usual/usual_foods.dart'
     show UsualChoices, UsualFoods;
+import 'package:calorie_tracker/ui/described_meals.dart' show DescribedMeals;
 import 'package:calorie_tracker/ui/meal_in_use.dart';
 import 'package:calorie_tracker/ui/meal_reveal.dart' show MealReveals;
 import 'package:calorie_tracker/ui/meal_thumbs.dart' show MealThumbResolver;
@@ -45,6 +46,7 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/picked_photo_queue.dart'
     show PickedPhotoQueue;
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart';
+import 'package:calorie_tracker/ui/screens/add_flow.dart' show AddTextScreen;
 import 'package:calorie_tracker/ui/services.dart';
 
 import '../support/fake_meals_dao.dart';
@@ -164,10 +166,15 @@ class FakeExecutor implements NlExecutor, MealNoteCorrector {
   });
   final List<String> describedTexts = [];
 
+  /// Awaited before a describe answers: the request on its way.
+  Future<void> Function()? onDescribe;
+
   @override
   Future<DescribeOutcome> describeMeal(String text) async {
     describedTexts.add(text);
-    return nextDescribe;
+    final outcome = nextDescribe;
+    await onDescribe?.call();
+    return outcome;
   }
 }
 
@@ -656,12 +663,15 @@ UiServices makeServices({
   MealThumbResolver? thumbs,
   Stream<Uri>? setupLinks,
   PickedPhotoQueue? pickedPhotos,
+  DescribedMeals? describedMeals,
 }) {
   final s = settings ?? FakeSettings();
+  final d = dao ?? FakeDao();
+  final e = executor ?? FakeExecutor();
   return UiServices(
-    dao: dao ?? FakeDao(),
+    dao: d,
     analyzer: analyzer ?? FakeAnalyzer(),
-    executor: executor ?? FakeExecutor(),
+    executor: e,
     settings: s,
     // Same wiring as production di.dart: the settings object IS the
     // change signal the app re-locales on.
@@ -688,7 +698,28 @@ UiServices makeServices({
     thumbs: thumbs,
     setupLinks: setupLinks,
     pickedPhotos: pickedPhotos,
+    // As in the app, with nothing kept on the phone.
+    describedMeals:
+        describedMeals ?? DescribedMeals(executor: e, dao: d, settings: s),
   );
+}
+
+/// Describe a meal over fakes: what is sent goes to [executor], and the meal
+/// it becomes to [dao].
+AddTextScreen describePage({
+  FakeExecutor? executor,
+  FakeDao? dao,
+  FakeSettings? settings,
+  DescribeDraft? draft,
+}) {
+  final s = settings ?? FakeSettings();
+  return AddTextScreen(
+      line: DescribedMeals(
+          executor: executor ?? FakeExecutor(),
+          dao: dao ?? FakeDao(),
+          settings: s),
+      settings: s,
+      draft: draft);
 }
 
 // ─── Usual foods (usual-foods spec §3-§4) ─────────────────────────────

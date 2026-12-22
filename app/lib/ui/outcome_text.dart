@@ -235,16 +235,25 @@ String? _savedSummary(AppLocalizations l, PhotoOutcome o) {
 }
 
 /// The line for a photo that was logged: [outcomeBody]'s, with the meal's
-/// day when that is not [now]'s. A photo's meal goes to the day the photo
-/// was taken, so last night's dinner, logged this morning, is not on Today,
-/// where the user would look for it.
+/// day when that is not [now]'s ([savedLine]).
 String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
-  final date = o.mealDate, summary = _savedSummary(l, o);
+  final summary = _savedSummary(l, o);
+  return summary == null
+      ? outcomeBody(l, o)
+      : savedLine(l, summary, day: o.mealDate, now: now);
+}
+
+/// "Meal logged: [summary]", with the meal's [day] when that is not [now]'s.
+/// A photo's meal goes to the day the photo was taken, so last night's
+/// dinner, logged this morning, is not on Today, where the user would look
+/// for it; nor is a meal described for another day.
+String savedLine(AppLocalizations l, String summary,
+    {String? day, DateTime? now}) {
   final at = now ?? DateTime.now();
-  if (date != null && summary != null && date != isoDate(at)) {
+  if (day != null && day != isoDate(at)) {
     try {
       return l.outcomeSavedOnDayMsg(
-          friendlyHistoryDay(date,
+          friendlyHistoryDay(day,
               now: at,
               localeName: l.localeName,
               pattern: l.historyDayPattern,
@@ -255,7 +264,7 @@ String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
       // it the meal is said without its day, rather than not at all.
     }
   }
-  return outcomeBody(l, o);
+  return l.outcomeSavedMsg(summary);
 }
 
 /// The snackbar line for a pipeline `notify`: a save ([outcomeSavedLine]),

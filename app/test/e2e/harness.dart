@@ -69,6 +69,7 @@ import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/services/usual/usual_choices.dart'
     show usualChoicesPrefsKey;
 import 'package:calorie_tracker/services/usual/usual_foods.dart';
+import 'package:calorie_tracker/ui/described_meals.dart';
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/format.dart'
     show byMealClock, displayClock, friendlyHistoryDay;
@@ -339,6 +340,7 @@ class Phone {
   late final AssistLocalState assistState;
   late final PhotoPipeline pipeline;
   late final DefaultNlExecutor executor;
+  late final DescribedMeals described;
   final MealInUseRegistry mealInUse = MealInUseRegistry();
   late final MealAssist assist;
   late final RestaurantAssistControls controls;
@@ -400,6 +402,8 @@ class Phone {
       clock: p.clock,
     );
     p.executor = DefaultNlExecutor(p.dao, p.ai, p.settings);
+    p.described = DescribedMeals(
+        executor: p.executor, dao: p.dao, settings: p.store, clock: p.clock);
 
     p.docs = folder == null
         ? MemoryDocStore()
@@ -468,6 +472,7 @@ class Phone {
       mealInUse: p.mealInUse,
       restaurantAssist: p.controls,
       usualFoods: p.usual,
+      describedMeals: p.described,
     );
     return p;
   }
@@ -646,6 +651,7 @@ class _StoryShellState extends State<StoryShell>
         settings: s.settings,
         noteCorrector: noteCorrectorOf(s.executor),
         usual: s.usualFoods,
+        described: s.describedMeals,
         now: p.clock,
       ),
       floatingActionButton: FloatingActionButton(

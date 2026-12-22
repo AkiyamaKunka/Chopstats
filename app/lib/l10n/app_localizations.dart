@@ -2954,7 +2954,7 @@ abstract class AppLocalizations {
   /// No description provided for @describeHelp.
   ///
   /// In en, this message translates to:
-  /// **'Any language works. You will see the estimate and can fix it before it is saved.'**
+  /// **'Any language works. You don\'t have to wait: the meal appears in your list once it is estimated, and you can change it there.'**
   String get describeHelp;
 
   /// No description provided for @describeEstimating.
@@ -2966,8 +2966,56 @@ abstract class AppLocalizations {
   /// No description provided for @describeEstimate.
   ///
   /// In en, this message translates to:
-  /// **'Estimate this meal'**
+  /// **'Estimate and log'**
   String get describeEstimate;
+
+  /// On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today.
+  ///
+  /// In en, this message translates to:
+  /// **'Will be logged on {day}.'**
+  String describeOnDay(String day);
+
+  /// Row of a description that could not be estimated, when the app has no reason to show for it.
+  ///
+  /// In en, this message translates to:
+  /// **'Not estimated yet.'**
+  String get describedFailed;
+
+  /// No description provided for @describedUnusable.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI\'s answer could not be used. Try again, or say it another way.'**
+  String get describedUnusable;
+
+  /// No description provided for @describedEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit text'**
+  String get describedEdit;
+
+  /// Tooltip of the x on the row of a description that is not a meal yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this description'**
+  String get describedRemove;
+
+  /// No description provided for @describedRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Description removed.'**
+  String get describedRemoved;
+
+  /// Snackbar, when the row that says why is not on screen.
+  ///
+  /// In en, this message translates to:
+  /// **'The meal you described wasn\'t estimated.'**
+  String get describedNotEstimated;
+
+  /// One description that held several meals. count is 2 or more.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} meals logged — ~{kcal} kcal'**
+  String describedLoggedMany(int count, String kcal);
 
   /// No description provided for @notificationsOffHint.
   ///
@@ -4525,12 +4573,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'❌ Couldn\'t match those meals to the recent list.'**
   String get nlDeleteNoMatch;
-
-  /// No description provided for @nlDescribedMultiple.
-  ///
-  /// In en, this message translates to:
-  /// **'That described {count} meals — only the first is shown. Describe the others one at a time.'**
-  String nlDescribedMultiple(int count);
 
   /// No description provided for @nlWeightUnreadable.
   ///

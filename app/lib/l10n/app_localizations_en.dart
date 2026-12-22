@@ -1837,13 +1837,43 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get describeHelp =>
-      'Any language works. You will see the estimate and can fix it before it is saved.';
+      'Any language works. You don\'t have to wait: the meal appears in your list once it is estimated, and you can change it there.';
 
   @override
   String get describeEstimating => 'Estimating…';
 
   @override
-  String get describeEstimate => 'Estimate this meal';
+  String get describeEstimate => 'Estimate and log';
+
+  @override
+  String describeOnDay(String day) {
+    return 'Will be logged on $day.';
+  }
+
+  @override
+  String get describedFailed => 'Not estimated yet.';
+
+  @override
+  String get describedUnusable =>
+      'The AI\'s answer could not be used. Try again, or say it another way.';
+
+  @override
+  String get describedEdit => 'Edit text';
+
+  @override
+  String get describedRemove => 'Remove this description';
+
+  @override
+  String get describedRemoved => 'Description removed.';
+
+  @override
+  String get describedNotEstimated =>
+      'The meal you described wasn\'t estimated.';
+
+  @override
+  String describedLoggedMany(int count, String kcal) {
+    return '$count meals logged — ~$kcal kcal';
+  }
 
   @override
   String get notificationsOffHint =>
@@ -3073,11 +3103,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get nlDeleteNoMatch =>
       '❌ Couldn\'t match those meals to the recent list.';
-
-  @override
-  String nlDescribedMultiple(int count) {
-    return 'That described $count meals — only the first is shown. Describe the others one at a time.';
-  }
 
   @override
   String get nlWeightUnreadable =>

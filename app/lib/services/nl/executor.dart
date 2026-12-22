@@ -227,7 +227,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.contentBlocked => '❌ ${_l.errDeclinedText}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
       AnalysisErrorKind.quotaPaused when settings.isQuotaPaused =>
-        '❌ ${_l.errQuotaPausedText(dayTimeLabel(_l, settings.quotaPauseUntil!.toLocal()))}',
+        _quotaPausedLine(),
       AnalysisErrorKind.accountBlocked =>
         '❌ ${accountBlockedText(_l, error)}',
       AnalysisErrorKind.regionBlocked =>
@@ -242,6 +242,11 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       _ => _l.nlErrorContactingAi,
     };
   }
+
+  /// Gemini's daily limit in one sentence, with when it ends. Call only
+  /// while it holds.
+  String _quotaPausedLine() =>
+      '❌ ${_l.errQuotaPausedText(dayTimeLabel(_l, settings.quotaPauseUntil!.toLocal()))}';
 
   /// A note typed in Edit meal (core/meal_correction.dart): refused, with
   /// no model call, in Fix meals' own words during the quota pause and
@@ -309,13 +314,14 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   }
 
   /// Describe-only path (app-only, spec §9): analyze [text] as a brand-new
-  /// meal and hand the analysis back for preview. NOTHING is saved.
+  /// meal and hand the analysis back. NOTHING is saved here: the line of
+  /// described meals logs it (ui/described_meals.dart).
   ///
   /// The prompt is built with an EMPTY meals list on purpose — the shared
   /// prompt's own rule ("If the user describes food but meals_list is empty,
   /// it MUST be a new_meal") then makes the intent deterministic, so no new
   /// prompt and no server divergence. Multi-action replies are normalized
-  /// the same way handleText does, and the first new_meal wins.
+  /// the same way handleText does.
   @override
   Future<DescribeOutcome> describeMeal(String text) async {
     final userText = text.trim();
@@ -323,8 +329,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       return DescribeOutcome(error: _l.nlTypeFirst);
     }
     if (settings.isQuotaPaused) {
-      return DescribeOutcome(
-          error: quotaPauseMessage(settings.quotaPauseUntil!, _l));
+      // The short sentence, as for the request that starts the pause
+      // ([_textFailure]): a row of the day's list shows it.
+      return DescribeOutcome(error: _quotaPausedLine());
     }
     final missingKey = _missingKeyMessage();
     if (missingKey != null) return DescribeOutcome(error: missingKey);
@@ -333,17 +340,18 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     try {
       reply = await askTextIntent(analyzer, prompt);
     } catch (_) {
-      return DescribeOutcome(error: _l.nlErrorContactingAi);
+      return DescribeOutcome(error: _l.nlErrorContactingAi, passing: true);
     }
     final result = reply.json;
     if (result == null) {
-      return DescribeOutcome(error: _textFailure(reply.error));
+      final line = _textFailure(reply.error);
+      return DescribeOutcome(
+          error: line, passing: line == _l.nlErrorContactingAi);
     }
     // Reuse the hardened normalization: bare arrays, {actions:[...]},
     // single objects and junk all collapse to a list of actions (§4.1).
     // A compound description ("eggs for breakfast, then a salad for lunch")
-    // legitimately yields SEVERAL new_meals — preview the first, but say so,
-    // because dropping the rest in silence under-counts the day invisibly.
+    // legitimately yields SEVERAL new_meals, and each is a meal of its own.
     final meals = <Map<String, dynamic>>[];
     for (final action in normalizeActions(result)) {
       if (action['intent'] != 'new_meal') continue;
@@ -360,11 +368,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (meals.isEmpty) {
       return DescribeOutcome(error: _l.nlNoFoodDetected);
     }
-    return DescribeOutcome(
-      analysis: meals.first,
-      warning:
-          meals.length > 1 ? _l.nlDescribedMultiple(meals.length) : null,
-    );
+    return DescribeOutcome(analysis: meals.first, more: meals.sublist(1));
   }
 
   /// The full TEXT_HANDLER_PROMPT with the five placeholders (spec §1.2).

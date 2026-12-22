@@ -1,13 +1,16 @@
-// Describe-a-meal screen: text → estimate → PREVIEW in the editor → save.
-// The preview step is the point: a text estimate is a guess about a meal the
-// model never saw, so nothing may reach the log unreviewed.
+// Describe-a-meal screen: the words go in the line of described meals and
+// the page closes at once. Nobody waits for the estimate; the meal comes into
+// the list by itself (owner, 2026-12-22). What becomes of the words then is
+// described_meals_test.dart's and described_meals_rows_test.dart's.
 import 'dart:async';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/services/describe_draft.dart';
+import 'package:calorie_tracker/ui/described_meals.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import 'fakes.dart';
 
@@ -16,6 +19,7 @@ class _Draft implements DescribeDraft {
   _Draft([this.kept]);
   String? kept;
   String? day;
+  String? time;
 
   /// Holds a read until it completes.
   Completer<void>? slowRead;
@@ -24,99 +28,135 @@ class _Draft implements DescribeDraft {
   Future<String?> read() async => (await words())?.text;
 
   @override
-  Future<({String text, String? day})?> words() async {
+  Future<({String text, String? day, String? time})?> words() async {
     await slowRead?.future;
     final text = kept;
-    return text == null ? null : (text: text, day: day);
+    return text == null ? null : (text: text, day: day, time: time);
   }
 
   @override
-  Future<void> keep(String text, {String? day}) async {
+  Future<void> keep(String text, {String? day, String? time}) async {
     kept = text.trim().isEmpty ? null : text;
     this.day = day;
+    this.time = time;
   }
 
   @override
   Future<void> delete() async => kept = null;
 }
 
+final _field = find.byKey(const Key('addTextField'));
+final _send = find.byKey(const Key('addTextSend'));
+
 void main() {
   late FakeDao dao;
   late FakeExecutor executor;
+  late DescribedMeals line;
+  late DateTime now;
+
+  setUpAll(() => initializeDateFormatting());
 
   setUp(() {
     dao = FakeDao();
     executor = FakeExecutor();
+    now = DateTime(2026, 12, 22, 19, 5);
   });
 
-  Widget host() =>
-      MaterialApp(home: AddTextScreen(
-          executor: executor, dao: dao, settings: FakeSettings()));
+  String shown(WidgetTester tester) =>
+      tester.widget<TextField>(_field).controller!.text;
 
-  testWidgets('estimate opens the editor prefilled; save inserts the meal',
-      (tester) async {
-    await tester.pumpWidget(host());
-    await tester.enterText(
-        find.byKey(const Key('addTextField')), '  beef noodle soup  ');
-    await tester.tap(find.byKey(const Key('addTextSend')));
+  /// Opens the page over another, as the app does.
+  Future<void> open(WidgetTester tester,
+      {DescribeDraft? draft, String? day, DescribedMeal? edit}) async {
+    if (edit == null) {
+      line = DescribedMeals(
+          executor: executor,
+          dao: dao,
+          settings: FakeSettings(),
+          clock: () => now);
+    }
+    await tester
+        .pumpWidget(const MaterialApp(home: Scaffold(body: Text('home'))));
+    unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+        MaterialPageRoute<void>(
+            builder: (_) => AddTextScreen(
+                line: line,
+                settings: FakeSettings(),
+                draft: draft,
+                initialDate: day,
+                edit: edit,
+                now: () => now))));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the page closes at once, and the meal is logged when its '
+      'estimate comes', (tester) async {
+    final answer = Completer<void>();
+    executor.onDescribe = () => answer.future;
+    await open(tester);
+    await tester.enterText(_field, '  beef noodle soup  ');
+    await tester.tap(_send);
     await tester.pumpAndSettle();
 
-    // Trimmed text reached the describe path…
-    expect(executor.describedTexts.single, 'beef noodle soup');
-    // …and the editor opened with the estimate, having saved NOTHING yet.
-    expect(find.byKey(const Key('editorCalories')), findsOneWidget);
-    expect(dao.saved, isEmpty, reason: 'preview must not persist');
-    expect(find.text('650'), findsOneWidget); // prefilled total
+    expect(find.byType(AddTextScreen), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+    expect(executor.describedTexts, ['beef noodle soup']);
+    expect(line.entries.single.state, DescribedState.estimating);
+    expect(dao.saved, isEmpty);
 
-    await tester.tap(find.byKey(const Key('saveMealButton')));
+    answer.complete();
     await tester.pumpAndSettle();
-
-    expect(dao.saved, hasLength(1));
     final meal = dao.saved.single;
     expect(meal.source, 'manual_text'); // server parity, spec §4.6
     expect(meal.imageHash, isEmpty); // text meals carry no photo identity
+    expect((meal.date, meal.time), ('2026-12-22', '07:05 PM'));
     expect(meal.analysis['total_calories'], 650);
     expect(meal.analysis['meal_description'], 'Beef noodle soup');
-    expect(dao.fieldUpdates, isEmpty, reason: 'insert, never an in-place edit');
+    expect(find.text('home'), findsOneWidget, reason: 'nothing opens by itself');
   });
 
-  testWidgets('the user can correct the estimate before it is saved',
-      (tester) async {
-    await tester.pumpWidget(host());
-    await tester.enterText(find.byKey(const Key('addTextField')), 'noodles');
-    await tester.tap(find.byKey(const Key('addTextSend')));
+  testWidgets('a double tap on the button is one meal', (tester) async {
+    await open(tester);
+    await tester.enterText(_field, 'eggs');
+    await tester.tap(_send);
+    await tester.tap(_send);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(_send, warnIfMissed: false);
     await tester.pumpAndSettle();
-
-    await tester.enterText(find.byKey(const Key('editorCalories')), '520');
-    await tester.tap(find.byKey(const Key('saveMealButton')));
-    await tester.pumpAndSettle();
-
-    expect(dao.saved.single.analysis['total_calories'], 520);
-  });
-
-  testWidgets('a failed estimate shows the reason and opens no editor',
-      (tester) async {
-    executor.nextDescribe =
-        const DescribeOutcome(error: "🚫 I couldn't detect food in that.");
-    await tester.pumpWidget(host());
-    await tester.enterText(find.byKey(const Key('addTextField')), 'a rock');
-    await tester.tap(find.byKey(const Key('addTextSend')));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const Key('addTextError')), findsOneWidget);
-    expect(find.byKey(const Key('editorCalories')), findsNothing);
-    expect(dao.saved, isEmpty);
+    expect(executor.describedTexts, ['eggs']);
+    expect(dao.saved, hasLength(1));
+    expect(find.text('home'), findsOneWidget);
   });
 
   testWidgets('empty input never calls the model', (tester) async {
-    await tester.pumpWidget(host());
-    await tester.tap(find.byKey(const Key('addTextSend')));
+    await open(tester);
+    await tester.tap(_send);
+    await tester.enterText(_field, '  \n ');
+    await tester.tap(_send);
     await tester.pumpAndSettle();
     expect(executor.describedTexts, isEmpty);
+    expect(_field, findsOneWidget);
+  });
+
+  testWidgets('nothing can be sent (no key, the day\'s limit): the page says '
+      'why and keeps the words', (tester) async {
+    executor.noteRefusalText = '❌ No Gemini API key yet.';
+    await open(tester);
+    await tester.enterText(_field, 'eggs');
+    await tester.tap(_send);
+    await tester.pumpAndSettle();
+    expect(find.text('❌ No Gemini API key yet.'), findsOneWidget);
+    expect(shown(tester), 'eggs');
+    expect(line.entries, isEmpty);
+
+    executor.noteRefusalText = null; // set up meanwhile
+    await tester.tap(_send);
+    await tester.pumpAndSettle();
+    expect(dao.saved, hasLength(1));
   });
 
   testWidgets('the primary button stays reachable with the keyboard up AND a '
-      'long error (small phone)', (tester) async {
+      'long refusal (small phone)', (tester) async {
     // The old fixed Column pushed the button off-screen, where Flutter does
     // not even hit-test it: the user could neither retry nor read the error.
     tester.view.physicalSize = const Size(375, 667);
@@ -124,14 +164,13 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 336); // keyboard
     addTearDown(tester.view.reset);
 
-    executor.nextDescribe = const DescribeOutcome(
-        error: '⏸️ Gemini is paused right now.\n\n'
-            'Gemini daily free-tier quota is paused until 3:00 PM.\n\n'
-            'Text corrections and manual meal parsing need Gemini too, so I '
-            'did not send this request.');
-    await tester.pumpWidget(host());
-    await tester.enterText(find.byKey(const Key('addTextField')), 'eggs');
-    await tester.tap(find.byKey(const Key('addTextSend')));
+    executor.noteRefusalText = '⏸️ Gemini is paused right now.\n\n'
+        'Gemini daily free-tier quota is paused until 3:00 PM.\n\n'
+        'Text corrections and manual meal parsing need Gemini too, so I '
+        'did not send this request.';
+    await open(tester);
+    await tester.enterText(_field, 'eggs');
+    await tester.tap(_send);
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull, reason: 'no RenderFlex overflow');
@@ -141,61 +180,82 @@ void main() {
     await tester.drag(
         find.byType(SingleChildScrollView), const Offset(0, -300));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('addTextSend')));
+    executor.noteRefusalText = null;
+    await tester.tap(_send);
     await tester.pumpAndSettle();
-    expect(executor.describedTexts, hasLength(2));
+    expect(executor.describedTexts, ['eggs']);
   });
 
-  testWidgets('a compound description warns that only the first meal is shown',
-      (tester) async {
-    executor.nextDescribe = const DescribeOutcome(
-      analysis: {'is_food': true, 'total_calories': 300},
-      warning: 'That described 2 meals — only the first is shown. '
-          'Describe the others one at a time.',
-    );
-    await tester.pumpWidget(host());
-    await tester.enterText(find.byKey(const Key('addTextField')),
-        'eggs for breakfast, then a salad for lunch');
-    await tester.tap(find.byKey(const Key('addTextSend')));
-    await tester.pump(const Duration(milliseconds: 300));
-    // Silence here would under-count the day with nothing to notice.
-    expect(find.textContaining('only the first is shown'), findsOneWidget);
+  testWidgets('a meal of another day: the page names the day, today it does '
+      'not', (tester) async {
+    await open(tester, day: '2026-12-20');
+    expect(find.text('Will be logged on Sunday, Dec 20.'), findsOneWidget);
+    await tester.enterText(_field, 'eggs');
+    await tester.tap(_send);
+    await tester.pumpAndSettle();
+    expect((dao.saved.single.date, dao.saved.single.time),
+        ('2026-12-20', '07:05 PM'));
+
+    await open(tester, day: '2026-12-22');
+    expect(find.byKey(const Key('addTextDay')), findsNothing);
+    await open(tester);
+    expect(find.byKey(const Key('addTextDay')), findsNothing);
   });
 
-  testWidgets('cancelling the editor leaves the log untouched', (tester) async {
-    await tester.pumpWidget(host());
-    await tester.enterText(find.byKey(const Key('addTextField')), 'eggs');
-    await tester.tap(find.byKey(const Key('addTextSend')));
-    await tester.pumpAndSettle();
+  group('the words of one that failed', () {
+    Future<DescribedMeal> failed(WidgetTester tester) async {
+      executor.nextDescribe =
+          const DescribeOutcome(error: "🚫 I couldn't detect food in that.");
+      await open(tester, day: '2026-12-20');
+      await tester.enterText(_field, 'a rock');
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      executor.nextDescribe = FakeExecutor().nextDescribe;
+      final entry = line.entries.single;
+      expect(entry.state, DescribedState.failed);
+      return entry;
+    }
 
-    // Back out of the editor without saving.
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(dao.saved, isEmpty);
-    // Still on the describe screen, text intact for another try.
-    expect(find.byKey(const Key('addTextField')), findsOneWidget);
+    testWidgets('changed and sent again, for the same day', (tester) async {
+      final entry = await failed(tester);
+      await open(tester, edit: entry);
+      expect(shown(tester), 'a rock');
+      expect(find.text('Will be logged on Sunday, Dec 20.'), findsOneWidget);
+      await tester.enterText(_field, 'a rock cake');
+      now = DateTime(2026, 12, 23, 9);
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+      expect(executor.describedTexts, ['a rock', 'a rock cake']);
+      expect((dao.saved.single.date, dao.saved.single.time),
+          ('2026-12-20', '07:05 PM'));
+      expect(line.entries, isEmpty);
+    });
+
+    testWidgets('Back leaves them in the line; changed ones ask first',
+        (tester) async {
+      final entry = await failed(tester);
+      await open(tester, edit: entry);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+      expect(line.entries, [entry]);
+
+      await open(tester, edit: entry);
+      await tester.enterText(_field, 'a rock cake');
+      await tester.pump();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('discardChangesDiscard')));
+      await tester.pumpAndSettle();
+      expect(line.entries.single.text, 'a rock');
+      expect(executor.describedTexts, ['a rock']);
+    });
   });
 
   // The phone may close the app while the user is in another one, to read
   // a menu, say. The words typed here were gone then.
   group('the typed words outlive the app', () {
-    final field = find.byKey(const Key('addTextField'));
-    String shown(WidgetTester tester) =>
-        tester.widget<TextField>(field).controller!.text;
-
-    Future<void> open(WidgetTester tester, DescribeDraft draft) async {
-      await tester.pumpWidget(
-          const MaterialApp(home: Scaffold(body: Text('home'))));
-      unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
-          MaterialPageRoute<void>(
-              builder: (_) => AddTextScreen(
-                  executor: executor,
-                  dao: dao,
-                  settings: FakeSettings(),
-                  draft: draft))));
-      await tester.pumpAndSettle();
-    }
-
     /// To another app and back, as Flutter reports it.
     Future<void> away(WidgetTester tester) async {
       for (final state in const [
@@ -222,18 +282,18 @@ void main() {
     testWidgets('kept as the user leaves the app, and as they stand then',
         (tester) async {
       final draft = _Draft();
-      await open(tester, draft);
-      await tester.enterText(field, 'half a roast duck');
+      await open(tester, draft: draft);
+      await tester.enterText(_field, 'half a roast duck');
       expect(draft.kept, isNull, reason: 'the app is still there');
       await away(tester);
       expect(draft.kept, 'half a roast duck');
       await back(tester);
       expect(shown(tester), 'half a roast duck');
-      await tester.enterText(field, 'half a roast duck, rice');
+      await tester.enterText(_field, 'half a roast duck, rice');
       await away(tester);
       expect(draft.kept, 'half a roast duck, rice');
       await back(tester);
-      await tester.enterText(field, '');
+      await tester.enterText(_field, '');
       await away(tester);
       expect(draft.kept, isNull);
       await back(tester);
@@ -242,9 +302,9 @@ void main() {
     testWidgets('put back when Describe opens, ready to go on; Discard '
         'deletes them', (tester) async {
       final draft = _Draft('half a roast duck');
-      await open(tester, draft);
+      await open(tester, draft: draft);
       expect(shown(tester), 'half a roast duck');
-      expect(tester.widget<TextField>(field).controller!.selection,
+      expect(tester.widget<TextField>(_field).controller!.selection,
           const TextSelection.collapsed(offset: 17));
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -255,50 +315,60 @@ void main() {
       expect(draft.kept, isNull);
     });
 
-    testWidgets('kept while the estimate is open too; a saved meal deletes '
-        'them', (tester) async {
+    testWidgets('sent the next morning, they are still last night\'s meal; '
+        'other words are not', (tester) async {
       final draft = _Draft();
-      await open(tester, draft);
-      await tester.enterText(field, 'beef noodle soup');
-      await tester.tap(find.byKey(const Key('addTextSend')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('editorCalories')), findsOneWidget);
+      await open(tester, draft: draft);
+      await tester.enterText(_field, 'half a roast duck');
       await away(tester);
-      expect(draft.kept, 'beef noodle soup');
+      now = DateTime(2026, 12, 23, 8, 30);
       await back(tester);
-      await tester.tap(find.byKey(const Key('saveMealButton')));
+      expect(find.text('Will be logged on Tuesday, Dec 22.'), findsOneWidget);
+      await tester.enterText(_field, 'half a roast duck, rice');
+      await tester.tap(_send);
       await tester.pumpAndSettle();
-      expect(find.text('home'), findsOneWidget);
-      expect(dao.saved, hasLength(1));
-      expect(draft.kept, isNull);
+      expect((dao.saved.single.date, dao.saved.single.time),
+          ('2026-12-22', '07:05 PM'));
+
+      draft
+        ..kept = 'half a roast duck'
+        ..day = '2026-12-22'
+        ..time = '07:05 PM';
+      await open(tester, draft: draft);
+      expect(find.byKey(const Key('addTextDay')), findsOneWidget);
+      await tester.enterText(_field, '');
+      await tester.pump();
+      expect(find.byKey(const Key('addTextDay')), findsNothing);
+      await tester.enterText(_field, 'porridge');
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect((dao.saved.last.date, dao.saved.last.time),
+          ('2026-12-23', '08:30 AM'));
     });
 
-    // The saved screen stays for its slide out (about 300 ms). Leaving the
-    // app in that moment kept the words of a meal already in the log, and
-    // Describe offered them again after the phone had closed the app.
-    testWidgets('the app left right after Save: the words are not kept again',
-        (tester) async {
+    // The page stays for its slide out (about 300 ms). Leaving the app in
+    // that moment must not keep words that are in line already: Describe
+    // would offer them again.
+    testWidgets('once sent, they are the line\'s to keep', (tester) async {
       final draft = _Draft();
-      await open(tester, draft);
-      await tester.enterText(field, 'beef noodle soup');
-      await tester.tap(find.byKey(const Key('addTextSend')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('saveMealButton')));
-      await tester.pump(); // the save, the editor's pop, this screen's pop
+      await open(tester, draft: draft);
+      await tester.enterText(_field, 'beef noodle soup');
+      await tester.tap(_send);
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
-      expect(dao.saved, hasLength(1));
-      expect(field, findsOneWidget, reason: 'still sliding out');
+      expect(_field, findsOneWidget, reason: 'still sliding out');
       await away(tester);
       expect(draft.kept, isNull);
       await back(tester);
-      expect(field, findsNothing);
+      expect(_field, findsNothing);
       expect(draft.kept, isNull);
+      expect(dao.saved, hasLength(1));
     });
 
     testWidgets('never put back over what is typed already', (tester) async {
       final draft = _Draft('half a roast duck')..slowRead = Completer<void>();
-      await open(tester, draft);
-      await tester.enterText(field, 'eggs');
+      await open(tester, draft: draft);
+      await tester.enterText(_field, 'eggs');
       draft.slowRead!.complete();
       await tester.pumpAndSettle();
       expect(shown(tester), 'eggs');
@@ -319,6 +389,8 @@ void main() {
       await tester.tap(find.byKey(const Key('addFromText')));
       await tester.pumpAndSettle();
       expect(shown(tester), 'half a roast duck');
+      expect(tester.widget<AddTextScreen>(find.byType(AddTextScreen)).line,
+          services.describedMeals);
     });
   });
 }

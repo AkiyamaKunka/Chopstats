@@ -11,6 +11,7 @@ import 'package:calorie_tracker/services/photo/photo_hash.dart'
     show originalBytesMd5;
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/ui/app.dart';
+import 'package:calorie_tracker/ui/described_meals.dart';
 import 'package:calorie_tracker/ui/di.dart' show recentPhotoPickerFor;
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
@@ -132,6 +133,7 @@ Future<void> _openDay(
           dao: services.dao,
           date: date,
           now: now,
+          described: services.describedMeals,
           onAddMeal: onAddMeal ?? _plus(services, now: now))),
       size: const Size(800, 1600),
       locale: locale);
@@ -665,30 +667,39 @@ void main() {
   });
 
   group('the other ways', () {
-    testWidgets('Describe: the preview opens on that day and saves there, '
+    testWidgets('Describe: the page says the day, the meal is logged on it, '
         'and only the words typed are sent', (tester) async {
       final dao = _usualDao();
-      final executor = FakeExecutor();
+      final answer = Completer<void>();
+      final executor = FakeExecutor()..onDescribe = () => answer.future;
       await _openDay(tester, await _services(dao, executor: executor));
       await _tapPlus(tester);
       await tester.tap(_key('addFromText'));
       await tester.pumpAndSettle();
+      expect(find.text('Will be logged on Sunday, Dec 20.'), findsOneWidget);
       await tester.enterText(_key('addTextField'), 'a bowl of noodles');
       await tester.tap(_key('addTextSend'));
-      await tester.pumpAndSettle();
+      await _frames(tester);
       expect(executor.describedTexts, ['a bowl of noodles']);
       expect(executor.handledTexts, isEmpty);
-      final editor =
-          tester.widget<MealEditorScreen>(find.byType(MealEditorScreen));
-      expect(editor.initialDate, _sunday);
-      await tester.tap(_key('saveMealButton'));
+      expect(find.byType(AddTextScreen), findsNothing);
+      expect(find.text('a bowl of noodles'), findsOneWidget);
+      expect(find.text('Estimating…'), findsOneWidget);
+      expect(_key('dayEmpty'), findsNothing, reason: 'a meal is on its way');
+      answer.complete();
       await _frames(tester);
       final saved = _on(dao, _sunday).single;
       expect(saved.source, MealSource.manualText);
       expect(saved.analysis['meal_description'], 'Beef noodle soup');
-      expect(find.byType(AddTextScreen), findsNothing);
+      // Its card is on the page, and its row leads there for a moment.
       expect(_row(saved.id), findsOneWidget);
+      expect(_ringed(tester), isEmpty);
+      await tester.tap(_key('describedRow'));
+      await _frames(tester);
       expect(_ringed(tester), {saved.id});
+      await tester.pump(DescribedMeals.loggedFor);
+      await tester.pumpAndSettle();
+      expect(_key('describedRow'), findsNothing);
     });
 
     testWidgets('Describe asks for the AI consent as before, and sends '

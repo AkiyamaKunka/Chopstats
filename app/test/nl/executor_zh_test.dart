@@ -538,7 +538,11 @@ void main() {
   test('the quota-pause refusal is Chinese in Describe and in Fix', () async {
     await settings
         .setQuotaPauseUntil(DateTime.now().add(const Duration(hours: 3)));
-    final described = (await exec.describeMeal('两个鸡蛋')).error!;
+    // Describe's page asks before it sends; one that was in line already
+    // gets one sentence for its row.
+    expect((await exec.describeMeal('两个鸡蛋')).error,
+        startsWith('❌ Gemini 今天的额度已用完'));
+    final described = exec.noteRefusal()!;
     final fixed = (await exec.handleText('那碗面改成 500 千卡')).single.text;
     for (final text in [described, fixed]) {
       expect(text, startsWith('⏸️ Gemini 暂停中。'));
@@ -605,7 +609,6 @@ void main() {
         final e = DefaultNlExecutor(dao, analyzer, settings, l10n: l);
         final label = dayTimeLabel(l, until);
         for (final text in [
-          (await e.describeMeal('两个鸡蛋')).error!,
           (await e.handleText('那碗面改成 500 千卡')).single.text,
           e.noteRefusal()!,
         ]) {
@@ -613,6 +616,8 @@ void main() {
           expect(text, contains(label), reason: 'the add flow\'s own label');
           expect(text, isNot(contains(isoDate(until))));
         }
+        expect((await e.describeMeal('两个鸡蛋')).error,
+            '❌ ${l.errQuotaPausedText(label)}');
       }
       expect(analyzer.lastPrompt, isNull); // still NO model call
     });
@@ -786,15 +791,14 @@ void main() {
     expect(blank.single.text, '我不太明白你的意思。试着描述一餐，或者说说要改什么吧！');
   });
 
-  test('describe-meal multi-meal warning is Chinese', () async {
+  test('describe-meal takes every meal of a Chinese description', () async {
     analyzer.next = {
       'actions': [
         {'intent': 'new_meal', 'analysis': roastDuckAnalysis},
         {'intent': 'new_meal', 'analysis': roastDuckAnalysis},
       ],
     };
-    final out = await exec.describeMeal('烧鸭饭和一碗粥');
-    expect(out.ok, isTrue);
-    expect(out.warning, '这段描述包含 2 餐，这里只显示第一餐。其余的请一次描述一餐。');
+    final out = await exec.describeMeal('早上烧鸭饭，晚上一碗粥');
+    expect(out.meals, hasLength(2));
   });
 }

@@ -1525,9 +1525,45 @@
   "describeTitle": "Describe a meal",
   "describeLabel": "What did you eat?",
   "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"a bowl of beef noodle soup with an egg\"",
-  "describeHelp": "Any language works. You will see the estimate and can fix it before it is saved.",
+  "describeHelp": "Any language works. You don't have to wait: the meal appears in your list once it is estimated, and you can change it there.",
   "describeEstimating": "Estimating…",
-  "describeEstimate": "Estimate this meal",
+  "describeEstimate": "Estimate and log",
+  "describeOnDay": "Will be logged on {day}.",
+  "@describeOnDay": {
+    "description": "On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "describedFailed": "Not estimated yet.",
+  "@describedFailed": {
+    "description": "Row of a description that could not be estimated, when the app has no reason to show for it."
+  },
+  "describedUnusable": "The AI's answer could not be used. Try again, or say it another way.",
+  "describedEdit": "Edit text",
+  "describedRemove": "Remove this description",
+  "@describedRemove": {
+    "description": "Tooltip of the x on the row of a description that is not a meal yet."
+  },
+  "describedRemoved": "Description removed.",
+  "describedNotEstimated": "The meal you described wasn't estimated.",
+  "@describedNotEstimated": {
+    "description": "Snackbar, when the row that says why is not on screen."
+  },
+  "describedLoggedMany": "{count} meals logged — ~{kcal} kcal",
+  "@describedLoggedMany": {
+    "description": "One description that held several meals. count is 2 or more.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "kcal": {
+        "type": "String"
+      }
+    }
+  },
   "notificationsOffHint": "Notifications are off — the daily summary can't be delivered.",
   "outcomeSavedMsg": "Meal logged: {summary}",
   "@outcomeSavedMsg": {
@@ -2772,14 +2808,6 @@
   "nlCannotDeleteNoMeals": "❌ There is no meal from the last 7 days to delete.",
   "nlDeleteWhich": "❌ Didn't catch which meals to delete. Try being more specific.",
   "nlDeleteNoMatch": "❌ Couldn't match those meals to the recent list.",
-  "nlDescribedMultiple": "That described {count} meals — only the first is shown. Describe the others one at a time.",
-  "@nlDescribedMultiple": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "nlWeightUnreadable": "⚖️ I couldn't read a valid body weight (30–300 kg). Try “I weigh 72.5 kg”.",
   "nlWeightLogged": "⚖️ Logged {kg} kg for {date}.",
   "@nlWeightLogged": {

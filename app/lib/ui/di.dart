@@ -75,6 +75,7 @@ import '../services/settings/app_language_sync.dart';
 import '../services/settings/app_settings.dart';
 import 'ai_consent.dart' show SharedPhotoConsentGate, ensureAiConsent;
 import 'background_glue.dart';
+import 'described_meals.dart';
 import 'migrations.dart';
 import 'outcome_text.dart'
     show assistAppliedSnackbar, assistUndoAction, outcomeSnackbar;
@@ -390,12 +391,6 @@ class AppServices {
         OtherEngineMeals(store: LocalNoBackupStore.platform());
     await otherEngineMeals.prime();
 
-    // The words typed in Describe while the user is in another app
-    // (describe_draft.dart). The look deletes those of an earlier day.
-    final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
-        meals: dao.mealsLoggedByUser);
-    unawaited(describeDraft.read());
-
     // Photo pipeline glue (spec §2.3/§3/§6): intake streams → md5 → reserve
     // → analyze → save/skip/fail, notification-style snackbar on save.
     // Worded HERE, in the app language read live at each call, so a
@@ -636,6 +631,32 @@ class AppServices {
         settings: store,
         announce: announcePicked,
         keepAlive: keepAlive);
+    // The meals described in words, estimated and logged one after another
+    // while the user goes on. One line for the app: what was in it when the
+    // phone closed the app goes on at the next start ([startWatching]).
+    final describedMeals = DescribedMeals(
+        executor: executor,
+        dao: dao,
+        settings: store,
+        store: LocalNoBackupStore.platform(),
+        guard: (run) => keepAlive == null
+            ? const BackgroundTime().guard<void>('describe', run)
+            : keepAlive.guard<void>(run),
+        announce: notify == null
+            ? null
+            : describedAnnouncer(
+                l10n: () => localizationsFor(settings.appLanguage),
+                notify: notify,
+                reveals: mealReveals,
+                notifyView: notifyView));
+    // The words typed in Describe while the user is in another app
+    // (describe_draft.dart). The look deletes those of an earlier day. A
+    // description in line counts as the meal it will be: once logged, it is
+    // no newer meal than the words typed after it.
+    final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
+        meals: () async =>
+            await dao.mealsLoggedByUser() + describedMeals.waiting);
+    unawaited(describeDraft.read());
     // The Play build reads no photo library (core/app_channel.dart): a meal
     // logged without a thumbnail keeps its placeholder there.
     final thumbs = MealThumbResolver(
@@ -845,6 +866,7 @@ class AppServices {
               announce: announce)
           : null,
       pickedPhotos: pickedPhotos,
+      describedMeals: describedMeals,
     );
     pipeline.bind(photoIntake); // automated watch (deliberate=false)
     // Share sheet (deliberate), each photo held until its AI recipient is
@@ -928,6 +950,7 @@ class AppServices {
     }
 
     Future<void> startWatching() async {
+      unawaited(describedMeals.resume());
       // Photos' question can wait for its answer as long as the user likes,
       // and a launch iOS makes in the background cannot even show it. The
       // job below is how most photos are logged, so it does not wait with
@@ -1001,6 +1024,33 @@ void Function(PhotoOutcome o) outcomeAnnouncer({
         return;
       }
       notify(line);
+    };
+
+/// What became of a meal described in words ([DescribedMeals.announce]), in
+/// the app language of the moment ([l10n]), with a View that goes to the
+/// meal, or to the row that says why there is none. The View is offered as
+/// that of [outcomeAnnouncer].
+@visibleForTesting
+void Function(DescribedMeals line, DescribedMeal entry) describedAnnouncer({
+  required AppLocalizations Function() l10n,
+  required void Function(String message) notify,
+  required MealReveals reveals,
+  void Function(String message, String action, void Function() onAction,
+          bool Function() available, Listenable changes)?
+      notifyView,
+}) =>
+    (line, entry) {
+      final l = l10n();
+      final logged = entry.state == DescribedState.logged;
+      final said =
+          logged ? describedLoggedLine(l, entry) : l.describedNotEstimated;
+      if (notifyView == null) return notify(said);
+      notifyView(said, l.mealViewAction, () {
+        reveals.request(logged
+            ? MealReveal(entry.meals.first.id)
+            : MealReveal.day(entry.day));
+        if (!logged) line.look(entry);
+      }, () => reveals.canShowNow, reveals.availability);
     };
 
 /// The shell's look at what a background run did while the app is open

@@ -11,7 +11,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
+import '../described_meals.dart';
 import '../format.dart';
+import '../in_view.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
@@ -22,6 +24,7 @@ import '../refresh_signal.dart';
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
 import '../widgets/day_report.dart' show reportDateLabel;
+import '../widgets/described_meals_rows.dart';
 import '../widgets/headings.dart';
 import '../widgets/macro_chart.dart';
 import '../widgets/meal_thumb.dart';
@@ -63,6 +66,7 @@ class DayDetailScreen extends StatefulWidget {
     this.revealMealId,
     this.similarPhotos,
     this.onAddMeal,
+    this.described,
   });
 
   /// Handed to the editor: the meal's near-copies (similar_photos.dart);
@@ -97,6 +101,11 @@ class DayDetailScreen extends StatefulWidget {
   /// on it.
   final AddMealToDay? onAddMeal;
 
+  /// The meals described in words that are no meals yet: those of this day
+  /// have a row each under its total (widgets/described_meals_rows.dart).
+  /// Null shows none.
+  final DescribedMeals? described;
+
   @override
   State<DayDetailScreen> createState() => _DayDetailScreenState();
 }
@@ -128,12 +137,14 @@ class _DayDetailScreenState extends State<DayDetailScreen>
     // over it says so: the Undo of a usual food tapped once the user is
     // back, a photo that was still being analyzed when they left it.
     mealsChangedSignal.addListener(_load);
+    widget.described?.looks.addListener(_showTop);
     _load().then((_) => _ring(widget.revealMealId));
   }
 
   @override
   void dispose() {
     mealsChangedSignal.removeListener(_load);
+    widget.described?.looks.removeListener(_showTop);
     WidgetsBinding.instance.removeObserver(this);
     _dayRoll?.cancel();
     super.dispose();
@@ -161,6 +172,13 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _rollDay();
+  }
+
+  /// To the rows of the described meals, at the top, for one of this day.
+  void _showTop() {
+    if (widget.described?.looked?.day == widget.date) {
+      scrollToTop(revealAnchor);
+    }
   }
 
   /// Brings the row of meal [id] on screen and rings it, once the day is
@@ -276,6 +294,22 @@ class _DayDetailScreenState extends State<DayDetailScreen>
             .copyWith(color: AppColors.of(context).label));
   }
 
+  /// No meal on this day, unless one of it is on its way, with a row of its
+  /// own.
+  Widget _empty(BuildContext context) {
+    final line = widget.described;
+    return ListenableBuilder(
+      listenable: Listenable.merge([line]),
+      builder: (context, _) => line != null && line.hasOn(widget.date)
+          ? const SizedBox.shrink()
+          : EmptyState(
+              key: const Key('dayEmpty'),
+              icon: Icons.no_meals_rounded,
+              title: context.l10n.dayEmpty,
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -342,12 +376,17 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                             ],
                           ),
                         ),
+                        if (widget.described case final line?)
+                          DescribedMealsRows(
+                            line: line,
+                            day: widget.date,
+                            margin: const EdgeInsets.only(top: AppSpace.s8),
+                            now: widget.now,
+                            onShow: (entry) => _load()
+                                .then((_) => _ring(entry.meals.first.id)),
+                          ),
                         if (_meals.isEmpty)
-                          EmptyState(
-                            key: const Key('dayEmpty'),
-                            icon: Icons.no_meals_rounded,
-                            title: context.l10n.dayEmpty,
-                          )
+                          _empty(context)
                         else
                           const SizedBox(
                               height: AppSpace.groupGap - AppSpace.cardGap),

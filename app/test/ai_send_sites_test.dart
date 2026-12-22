@@ -43,8 +43,9 @@ const _expectedSends = {
   // Settings › AI provider › Test: built only after ensureAiConsent and
   // run only on the page the row then opens (below).
   'lib/ui/diagnostics.dart': ['analyzePhoto', 'probeKey', 'textIntent'],
-  // Describe a meal: ensureAiConsent first (below).
-  'lib/ui/screens/add_flow.dart': ['describeMeal'],
+  // Describe a meal: the page and the row ask with ensureAiConsent before
+  // they put a description in line, and the line looks again (below).
+  'lib/ui/described_meals.dart': ['describeMeal'],
   // Fix meals: ensureAiConsent first (below).
   'lib/ui/screens/fix_meal_screen.dart': ['handleText'],
   // Leftovers: ensureAiConsent first (below).
@@ -185,11 +186,42 @@ void main() {
   test('the UI sends each come after the consent question, in the same '
       'method', () {
     final lib = _libCode();
-    _expectGated(lib, 'lib/ui/screens/add_flow.dart', '.describeMeal');
     _expectGated(lib, 'lib/ui/screens/fix_meal_screen.dart', '.handleText');
     _expectGated(lib, 'lib/ui/screens/leftover_flow.dart', 'askLeftover(');
     _expectGated(lib, 'lib/ui/screens/meal_editor_screen.dart', '.correctMeal',
         gate: 'ensureMealNoteConsent');
+  });
+
+  test('a described meal: in line only after the consent question, and '
+      'sent only while the answer stands', () {
+    final lib = _libCode();
+    const page = 'lib/ui/screens/add_flow.dart';
+    const row = 'lib/ui/widgets/described_meals_rows.dart';
+    for (final call in ['widget.line.add(', 'widget.line.replace(']) {
+      _expectGated(lib, page, call);
+    }
+    _expectGated(lib, row, 'widget.line.retry(');
+    // What else could put one in line, anywhere: none.
+    final calls = <String, int>{};
+    for (final MapEntry(key: path, value: code) in lib.entries) {
+      if (!code.contains('described_meals.dart')) continue;
+      final n = RegExp(r'\b(?:line|describedMeals|described)\??'
+              r'\.(?:add|replace|retry)\(')
+          .allMatches(code)
+          .length;
+      if (n > 0) calls[path] = n;
+    }
+    expect(calls, {page: 2, row: 1});
+    // The line's own look, right before its one send: a consent withdrawn
+    // since, or another AI, sends nothing.
+    final line = lib['lib/ui/described_meals.dart']!;
+    final send = line.indexOf('executor.describeMeal(');
+    final (:start, end: _) = _memberAround(line, send);
+    expect(
+        squeezed(line.substring(start, send)),
+        endsWith('if (aiConsentNeeded(settings)) { '
+            '_fail(entry, _l.aiConsentDeclined); return null; } '
+            'final outcome = await'));
   });
 
   test('Settings › Test builds the diagnostics only after the consent '

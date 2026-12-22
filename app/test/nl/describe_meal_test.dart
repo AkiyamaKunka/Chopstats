@@ -115,7 +115,7 @@ void main() {
     expect((await executor.describeMeal('eggs')).error, contains('Error'));
   });
 
-  test('multiple described meals: first previewed, the rest ANNOUNCED',
+  test('several described meals: every one of them',
       () async {
     analyzer.next = {
       'intent': 'multi',
@@ -126,14 +126,14 @@ void main() {
     };
     final out = await executor.describeMeal(
         'eggs for breakfast, then a salad for lunch');
-    expect(out.analysis!['total_calories'], 400);
-    expect(out.warning, contains('2 meals'),
-        reason: 'dropping the rest silently under-counts the day');
+    expect([for (final m in out.meals) m['total_calories']], [400, 250],
+        reason: 'dropping one silently under-counts the day');
   });
 
-  test('a single meal carries no warning', () async {
+  test('a single meal comes alone', () async {
     analyzer.next = {'intent': 'new_meal', 'analysis': foodAnalysis()};
-    expect((await executor.describeMeal('eggs')).warning, isNull);
+    final out = await executor.describeMeal('eggs');
+    expect(out.meals, [out.analysis]);
   });
 
   test('a quota pause refuses BEFORE any model call', () async {
@@ -143,6 +143,19 @@ void main() {
     final paused = DefaultNlExecutor(dao, analyzer, settings);
     final out = await paused.describeMeal('eggs');
     expect(out.ok, isFalse);
+    expect(out.passing, isFalse, reason: 'not before the limit ends');
+    expect(out.error, isNot(contains('\n')), reason: 'a row shows it');
     expect(analyzer.lastPrompt, isNull, reason: 'no model call while paused');
+  });
+
+  // What may work a moment later is sent again by the line of described
+  // meals (ui/described_meals.dart); what would fail again is not.
+  test('a failure says whether it may pass', () async {
+    analyzer.next = null;
+    expect((await executor.describeMeal('eggs')).passing, isTrue,
+        reason: 'no answer: the network, a busy service');
+    analyzer.next = {'intent': 'chat', 'reply': 'hi'};
+    expect((await executor.describeMeal('a rock')).passing, isFalse,
+        reason: 'no food in the words');
   });
 }

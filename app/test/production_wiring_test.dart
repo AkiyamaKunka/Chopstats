@@ -1155,6 +1155,63 @@ void main() {
     });
   });
 
+  // The meals described in words (ui/described_meals.dart): one line for
+  // the app, which Today, History and the days show. Without it on a page,
+  // a meal on its way, and one that failed, would be nowhere to be seen.
+  group('meals described in words', () {
+    String appInit() => _body(_source('lib/ui/di.dart'),
+        'static Future<AppServices> init(',
+        indent: '  ');
+
+    test('one line, over the app\'s own parts, kept on the phone, with the '
+        "phone's background time, and heard of", () {
+      final init = appInit();
+      final line = _call(init, 'DescribedMeals(');
+      expect('DescribedMeals('.allMatches(init), hasLength(1));
+      for (final wire in [
+        // The kept-alive one on Android.
+        r'executor: executor,',
+        r'dao: dao,',
+        r'settings: store,',
+        r'store: LocalNoBackupStore\.platform\(\),',
+        r'guard: \(run\) => keepAlive == null '
+            r"\? const BackgroundTime\(\)\.guard<void>\('describe', run\) "
+            r': keepAlive\.guard<void>\(run\),',
+        r'announce: notify == null \? null : describedAnnouncer\(',
+        r'l10n: \(\) => localizationsFor\(settings\.appLanguage\),',
+        r'reveals: mealReveals,',
+        r'notifyView: notifyView\)\)',
+      ]) {
+        expect(line, _wired(wire), reason: wire);
+      }
+      expect(_call(init, 'UiServices('),
+          _wired(r'describedMeals: describedMeals,'));
+    });
+
+    test('what the phone closed the app over goes on at the next start', () {
+      expect(
+          _body(appInit(), 'Future<void> startWatching() async {',
+              indent: '    '),
+          _wired(r'unawaited\(describedMeals\.resume\(\)\);'));
+    });
+
+    test('Today, History and the day show it', () {
+      final app = _source('lib/ui/app.dart');
+      final today = _call(app, 'TodayScreen(');
+      expect(today, _wired(r'described: s\.describedMeals,'));
+      expect(
+          today,
+          _wired(r'onShowMeal: \(id\) => '
+              r's\.mealReveals\?\.request\(MealReveal\(id\)\),'));
+      expect(_call(app, 'HistoryScreen('),
+          _wired(r'described: s\.describedMeals,'));
+      expect(
+          _call(_source('lib/ui/screens/history_screen.dart'),
+              'DayDetailScreen('),
+          _wired(r'described: widget\.described,'));
+    });
+  });
+
   // Edit meal shows the meal's photo, from where the cards get theirs. In
   // the Play build that has no library behind it, and the photo itself is
   // read only where the library may be read, asked without a prompt.
