@@ -14,6 +14,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/picture_header.dart';
 import 'package:calorie_tracker/services/analyzer/normalize.dart';
 import 'package:calorie_tracker/services/photo/filename_dates.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -121,6 +122,36 @@ const int _largeAt = 1 << 16;
 /// The first entry of an EXIF block that names a camera of the make 'Cam'.
 const (int, int, int, int) _make = (0x010f, 2, 4, 0x43616d00);
 
+/// A part of a WebP file: its name, its length and its content.
+List<int> _chunk(String name, List<int> content) => [
+      ...name.codeUnits,
+      ..._little(content.length, 4), ...content, //
+      if (content.length.isOdd) 0,
+    ];
+
+List<int> _little(int value, int bytes) =>
+    [for (var i = 0; i < bytes; i++) value >> 8 * i & 0xff];
+
+/// A WebP file of [parts].
+Uint8List _webp(List<int> parts) =>
+    Uint8List.fromList(_chunk('RIFF', [...'WEBP'.codeUnits, ...parts]));
+
+/// A WebP animation that shows [picture], a WebP file of one picture as wide
+/// as it is high, [frames] times. Each frame also holds [beside].
+Uint8List _animation(Uint8List picture, int side, int frames,
+    {List<int> beside = const []}) {
+  final size = [..._little(side - 1, 3), ..._little(side - 1, 3)];
+  final frame = _chunk('ANMF', [
+    ...List.filled(6, 0), ...size, ..._little(100, 3), 0, //
+    ...picture.sublist(12), ...beside,
+  ]);
+  return _webp([
+    ..._chunk('VP8X', [2, 0, 0, 0, ...size]),
+    ..._chunk('ANIM', List.filled(6, 0)),
+    for (var i = 0; i < frames; i++) ...frame,
+  ]);
+}
+
 void main() {
   group('a JPEG with a looping EXIF block', () {
     late Uint8List photo;
@@ -216,5 +247,45 @@ void main() {
       () async {
     final photo = _looped(img.encodeTiff(img.Image(width: 64, height: 48)));
     expect(await answerInTime(() => makeMealThumb(photo)), isNotNull);
+  });
+
+  // Android's own decoder reads no TIFF, and leaves a WebP that breaks one of
+  // the format's rules to pure Dart, which reads the picture and its EXIF.
+  group('a small file with millions of entries, or with very many pictures, is '
+      'read by pure Dart as fast as any other:', () {
+    test('a TIFF file', () async {
+      final photo = _crowded([
+        (0x0100, 3, 1, 64 << 16), // width
+        (0x0101, 3, 1, 48 << 16), // height
+        (0x0102, 3, 1, 8 << 16), // bits a colour
+        (0x0103, 3, 1, 1 << 16), // not compressed
+        (0x0106, 3, 1, 1 << 16), // grey
+        (0x0111, 4, 1, 1 << 16), // where the pixels are
+        (0x0115, 3, 1, 1 << 16), // colours
+        (0x0116, 3, 1, 48 << 16), // rows in a strip
+        (0x0117, 4, 1, 64 * 48), // bytes in a strip
+      ]);
+      final got = await answerInTime(() => normalizeForAnalysis(photo));
+      expect(jpegSize(got! as Uint8List), (64, 48));
+    });
+
+    test('a WebP file, which gives nothing', () async {
+      final picture = img.encodeWebP(img.Image(width: 64, height: 64));
+      final exif = _chunk('EXIF', _crowded(const [_make]));
+      for (final photo in [
+        _webp([...picture.sublist(12), ...exif]),
+        _animation(picture, 64, 1, beside: exif),
+      ]) {
+        expect(await answerInTime(() => normalizeForAnalysis(photo)), isNull);
+      }
+    });
+
+    test('an animation: its first picture is the one that is sent', () async {
+      final picture = img.encodeWebP(img.Image(width: 1000, height: 1000));
+      final photo = _animation(picture, 1000, 250);
+      expect(photo.length, lessThan(100 * 1000));
+      final got = await answerInTime(() => normalizeForAnalysis(photo));
+      expect(jpegSize(got! as Uint8List), (1000, 1000));
+    });
   });
 }
