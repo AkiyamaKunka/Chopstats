@@ -192,6 +192,40 @@ def test_an_api_that_could_not_answer_keeps_the_photo_for_later(
     assert len(cli.runs) == 1
 
 
+@pytest.mark.parametrize("backend,event,words", [
+    ("claude", BAD_IMAGE, "Could not process image"),
+    ("claude", OVERLOADED, "Overloaded"),
+    ("glm", _api_error(None, f"MCP server zai failed (key {GLM_KEY})"),
+     "MCP server zai failed (key [redacted-plan-key])"),
+], ids=["bad-image", "overloaded", "plan-key"])
+def test_the_journal_says_why_the_run_was_turned_away(
+        client, server, monkeypatch, caplog, backend, event, words):
+    """The CLI's reason is in its result line. Before it comes a long line
+    about the start of the session, which was all the journal had."""
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    start = {**INIT, "cwd": "/srv/runs/run", "slash_commands": ["x" * 400]}
+    # GLM's run writes one result, not a stream (--output-format json).
+    _Cli(monkeypatch, (1, json.dumps(event) if backend == "glm"
+                       else _stream(start, event)))
+    with caplog.at_level(logging.WARNING, logger="claude_analyzer"):
+        _photo(client, backend=backend)
+    (line,) = [message for message in caplog.messages
+               if message.startswith("Claude CLI exited 1: ")]
+    assert words in line
+    assert "/srv/runs" not in line and GLM_KEY not in line
+
+
+def test_the_journal_does_not_get_the_answer_of_a_run_that_exits_badly(
+        client, server, monkeypatch, caplog):
+    """What somebody ate is no reason for a failure."""
+    start = {**INIT, "slash_commands": ["x" * 400]}
+    _Cli(monkeypatch, (1, _stream(start, _answer(json.dumps(GOOD)))))
+    with caplog.at_level(logging.WARNING, logger="claude_analyzer"):
+        _photo(client)
+    assert "Claude CLI exited 1: " in caplog.text
+    assert "Char siu" not in caplog.text
+
+
 def test_an_error_result_with_exit_zero_is_read_the_same_way(
         client, server, monkeypatch):
     cli = _Cli(monkeypatch, (0, _stream(INIT, EXPIRED)))

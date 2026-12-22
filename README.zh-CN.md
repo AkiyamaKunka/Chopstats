@@ -399,6 +399,7 @@ CI 会对每个 pull request 和每次推送到 `main` 的代码运行这四项�
 - `docs/ARCHITECTURE.md`：应用的架构，它如何与服务器保持一致，以及服务器运维手册。
 - `docs/APP_PORT_SPEC.md`：两套实现共同遵循的行为规范。
 - `docs/SERVER.md`：运行你自己的服务器。分析后端、Telegram 机器人和应用 API。
+- `docs/ACCURACY.md`：用称过重的食物检验估算结果的工具，以及它的数字能说明什么、不能说明什么。
 - `docs/RELEASING.md`：App Store 和 Android 的签名发布流程，以及项目所有者的检查清单。
 - `docs/PRIVACY.md` 和 `docs/SUPPORT.md`：隐私政策和支持页面，App Store 的应用页面上都有链接。
 - `docs/readme/`：本页的幻灯片，以及生成它们的源文件。

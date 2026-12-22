@@ -1192,7 +1192,13 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
 
 
 def _log_cli_exit(proc) -> None:
-    text = (proc.stderr or proc.stdout or "").strip()
+    # Why the API or the CLI turned the run away stands in the result line.
+    # The output before it starts with one long line about the session,
+    # which says nothing of that.
+    envelope = _parse_stream_result(proc.stdout) or {}
+    words = _cli_words(envelope.get("result")) if envelope.get("is_error") \
+        else None
+    text = (words or proc.stderr or proc.stdout or "").strip()
     # Redact BEFORE truncating: a CLI that echoes a bad argument back into
     # stderr (e.g. "MCP config file not found: {...Z_AI_API_KEY...}") must
     # not put a plan key into the server log — and truncating first could
