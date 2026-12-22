@@ -843,9 +843,15 @@ class IntakePhoto {
   /// This photo with [callerAnnounces] set, over the same bytes (never a
   /// second original in memory). The photo itself when it is set already,
   /// so a Retry hands in the very photo of the first try.
-  IntakePhoto withCallerAnnouncing() => callerAnnounces
-      ? this
-      : IntakePhoto(bytes, assetId, fileName,
+  IntakePhoto withCallerAnnouncing() =>
+      callerAnnounces ? this : _with(callerAnnounces: true);
+
+  /// This photo with [separateMeal] set, over the same bytes.
+  IntakePhoto asSeparateMeal() =>
+      separateMeal ? this : _with(separateMeal: true);
+
+  IntakePhoto _with({bool? separateMeal, bool? callerAnnounces}) =>
+      IntakePhoto(bytes, assetId, fileName,
           capturedAt: capturedAt,
           deliberate: deliberate,
           capture: capture,
@@ -853,8 +859,8 @@ class IntakePhoto {
           shareDelivery: shareDelivery,
           onSettled: onSettled,
           screenshot: screenshot,
-          separateMeal: separateMeal,
-          callerAnnounces: true);
+          separateMeal: separateMeal ?? this.separateMeal,
+          callerAnnounces: callerAnnounces ?? this.callerAnnounces);
 }
 
 /// Why a shared file gave no photo: share intake's own checks (an

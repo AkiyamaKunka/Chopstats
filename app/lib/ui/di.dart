@@ -1142,7 +1142,7 @@ class _ShareIntakePicker implements RecentPhotoPicker {
 
   /// What the last listings returned, by id, so the one picked photo can
   /// get its name. Never cleared: the add and leftover screens share this
-  /// picker, and a listing is 30 entries.
+  /// picker, and a listing is 600 entries at most.
   final Map<String, LibraryAsset> _listed = {};
 
   /// [id]'s file name, '' when it is unknown or the look-up fails; the
