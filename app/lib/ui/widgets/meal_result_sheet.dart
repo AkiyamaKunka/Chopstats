@@ -32,6 +32,8 @@ import '../unit_text.dart';
 import 'grouped.dart';
 import 'meal_parts.dart';
 import 'picked_photo_view.dart';
+import 'reveal_highlight.dart' show mealRevealLine;
+import 'spoken_line.dart';
 
 /// What may ask one more question about the meal on the sheet, between its
 /// foods and the buttons. Built again whenever the meal may have changed.
@@ -76,6 +78,7 @@ Future<void> showMealResultSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (_) => MealResultSheet(
         key: const Key('mealResultSheet'),
         services: services,
@@ -235,14 +238,33 @@ class _MealResultSheetState extends State<MealResultSheet> {
     if (mounted && changed == true) _close();
   }
 
+  /// What was logged, for a screen reader: the sheet opens on its handle,
+  /// and the name and the calories are stops further down. Worded as the
+  /// snackbar of a photo that was logged, with the day when that is not
+  /// today.
+  String _logged() {
+    final l = context.l10n;
+    final meal = _shown.meal;
+    final summary = mealRevealLine(l, meal);
+    return meal.date == isoDate(DateTime.now())
+        ? l.outcomeSavedMsg(summary)
+        : l.outcomeSavedOnDayMsg(context.friendlyDay(meal.date), summary);
+  }
+
   @override
   Widget build(BuildContext context) {
     final meal = _shown.meal;
-    return GroupedSheet(
+    final sheet = GroupedSheet(
       title: widget.title ?? context.l10n.outcomeSaved,
       subtitle: '${context.friendlyDay(meal.date)} ${context.clock(meal.time)}',
       footer: _SheetButtons(onEdit: _edit, onDone: _close),
       children: [Builder(builder: _content)],
+    );
+    // Under a title of its own the sheet shows a meal that was in the log.
+    if (widget.title != null) return sheet;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [sheet, OpeningLine(_logged)],
     );
   }
 
