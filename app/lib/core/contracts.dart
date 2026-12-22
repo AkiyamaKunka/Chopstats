@@ -916,9 +916,13 @@ class IntakePhoto {
   IntakePhoto asSeparateMeal() =>
       separateMeal ? this : _with(separateMeal: true);
 
-  IntakePhoto _with({bool? separateMeal, bool? callerAnnounces}) =>
+  /// This photo with [at] as its [capturedAt], over the same bytes.
+  IntakePhoto withCapturedAt(DateTime at) => _with(capturedAt: at);
+
+  IntakePhoto _with(
+          {DateTime? capturedAt, bool? separateMeal, bool? callerAnnounces}) =>
       IntakePhoto(bytes, assetId, fileName,
-          capturedAt: capturedAt,
+          capturedAt: capturedAt ?? this.capturedAt,
           deliberate: deliberate,
           capture: capture,
           glassesQuota: glassesQuota,
