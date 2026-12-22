@@ -699,6 +699,36 @@ void main() {
       }
     });
 
+    test("OpenAI's older models that read photos give way too, each on its "
+        'own day', () async {
+      for (final (name, day) in [
+        ('gpt-5.1-chat-latest', DateTime(2026, 7, 23)),
+        ('gpt-5.3-chat-latest', DateTime(2026, 8, 10)),
+        ('gpt-4-turbo', DateTime(2026, 10, 23)),
+        ('gpt-4.1-nano', DateTime(2026, 10, 23)),
+        ('o1', DateTime(2026, 10, 23)),
+        ('o4-mini', DateTime(2026, 10, 23)),
+        ('gpt-5', DateTime(2026, 12, 11)),
+        ('gpt-5-2025-08-07', DateTime(2026, 12, 11)),
+        ('gpt-5-mini', DateTime(2026, 12, 11)),
+        ('gpt-5-nano', DateTime(2026, 12, 11)),
+        ('o3', DateTime(2026, 12, 11)),
+        ('gpt-4.1', DateTime(2027, 1, 14)),
+        ('gpt-4.1-mini', DateTime(2027, 1, 14)),
+      ]) {
+        final prefs = await stored(
+            {'settings.provider': 'openai', 'settings.openai_model': name});
+        final before = day.subtract(const Duration(minutes: 1));
+        expect((await loadAt(before, prefs)).activeModel, name);
+        expect((await loadAt(day, prefs, background: true)).activeModel,
+            AppSettings.defaultOpenaiModel, reason: name);
+        expect((await loadAt(day, prefs)).activeModel,
+            AppSettings.defaultOpenaiModel, reason: name);
+        expect(prefs.containsKey('settings.openai_model'), isFalse,
+            reason: name);
+      }
+    });
+
     test('a model that still answers stays, picked or typed', () async {
       for (final (key, name) in [
         ('settings.qwen_model', 'qwen3.7-plus'),

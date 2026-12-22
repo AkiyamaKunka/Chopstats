@@ -3012,6 +3012,12 @@ abstract class AppLocalizations {
   /// **'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.'**
   String get errBadModelDoubao;
 
+  /// The failure line for a photo or a chat message, and the key row of Test AI provider, when Qwen accepts the key but does not let it use the selected model: Alibaba Cloud Model Studio is not activated yet, the key's workspace has no permission for the model, or the key is limited to other models. Never says the key was rejected or that the model does not exist.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.'**
+  String get errBadModelQwen;
+
   /// No description provided for @errBadModelOpenRouter.
   ///
   /// In en, this message translates to:
@@ -4072,6 +4078,12 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).'**
   String autoScanPausedKey(String time);
 
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the AI provider does not have the selected model: a wrong name, one it switched off, or one it does not offer this account yet. Another model, key or provider in AI Provider lifts the pause, as does Test This Provider when it passes: its key check asks the model. autoScanPausedModel is the same for the user's own server, where that check never runs the model.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).'**
+  String autoScanPausedModelMissing(String time);
+
   /// The Settings footer line and the background run's notice while the automatic scan is paused because the saved API key holds a character no request can carry (errKeyUnsendable says it for one photo). The app sent nothing, so it never says the AI service rejected the key (autoScanPausedKey). Saving the key again lifts the pause. Test This Provider is not offered: it cannot pass with such a key.
   ///
   /// In en, this message translates to:
@@ -4090,7 +4102,7 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
   String autoScanPausedBilling(String provider, String time);
 
-  /// The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated. Test This Provider names the reason.
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated, a Qwen model that is not open to the key. Test This Provider names the reason.
   ///
   /// In en, this message translates to:
   /// **'Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider\'s console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
@@ -6656,7 +6668,7 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedProfile(String time);
 
-  /// The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected model for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). autoScanPausedModelMissing is the line for a model the AI provider does not have. Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.
   ///
   /// In en, this message translates to:
   /// **'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**

@@ -122,8 +122,11 @@ abstract class _HttpVisionAnalyzer
   /// Claude, GPT and most models on OpenRouter think first, inside this
   /// cap. A meal of many foods needs about 160 tokens a food; the rest is
   /// for the thinking. Tokens that are not written are not billed. The
-  /// restaurant lookup allows as many (clients/lookup_cost.dart); a much
-  /// longer answer would not arrive within [httpDeadline].
+  /// restaurant lookup allows as many (clients/lookup_cost.dart). Not more:
+  /// the whole answer has [httpDeadline] to arrive, and 6,000 tokens already
+  /// need a model that writes about 67 a second. A slower one that thinks
+  /// for that long ends at the deadline, before this cap, and the photo is
+  /// not sent again in that scan ([resendsAfterDeadline]).
   static const int maxAnswerTokens = 6000;
 
   /// Provider hooks.
@@ -356,6 +359,19 @@ abstract class _HttpVisionAnalyzer
           regionBlocked: true,
           verbatimMessage: true);
     }
+    // The key works and the model exists, but the account has not activated
+    // it, or keeps it from this key: every photo is refused until that is
+    // settled in the provider's console. Before the next rule, whose codes
+    // one of these shares, and before a rejected key and a 404's "no such
+    // model", whose statuses they come with.
+    if (isServiceNotOpen(status, body, providerLabel: providerLabel)) {
+      throw _ProviderException(
+          '$providerLabel does not let this account use the model yet: '
+          "activate it in the provider's console.",
+          transient: false,
+          accountBlocked: true,
+          verbatimMessage: true);
+    }
     // A model the key cannot use, answered with a rejected key's status.
     // Another key does not help, another model does.
     if (isModelClosed(status, body, providerLabel: providerLabel)) {
@@ -377,21 +393,11 @@ abstract class _HttpVisionAnalyzer
           transient: true,
           retryInPlace: false);
     }
-    // Two refusals with a rejected key's status that are not about the key:
-    // this one photo was declined, and the next may be answered; or the
-    // account has not activated the model, which refuses every photo until
-    // it is done in the console.
+    // This one photo was declined, sometimes with a rejected key's status;
+    // the next may be answered.
     if (isContentDeclined(status, body)) {
       throw _ProviderException('$providerLabel declined to analyze this photo.',
           transient: false, verbatimMessage: true);
-    }
-    if (isServiceNotOpen(status, body)) {
-      throw _ProviderException(
-          '$providerLabel does not let this account use the model yet: '
-          "activate it in the provider's console.",
-          transient: false,
-          accountBlocked: true,
-          verbatimMessage: true);
     }
     if (isKeyRejected(status, body)) {
       throw const _ProviderException('key rejected',

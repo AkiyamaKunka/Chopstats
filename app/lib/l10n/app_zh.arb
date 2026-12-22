@@ -505,6 +505,7 @@
   "errNetwork": "连不上服务（网络或服务问题）。照片已保留，稍后会自动重试。",
   "errBadModel": "服务不接受这个模型 —— 请在设置里检查模型名。",
   "errBadModelDoubao": "豆包找不到这个模型 —— 方舟需要模型列表里带版本号的完整 ID，并要先在火山引擎控制台的「开通管理」里开通。",
+  "errBadModelQwen": "Key 有效，但阿里云不允许它使用这个模型。请到百炼控制台确认服务已开通，并且这个 Key 有权使用该模型；也可以在设置里换一个模型。",
   "errBadModelOpenRouter": "OpenRouter 找不到这个模型 —— 请用 openrouter.ai/models 上的完整模型 ID（厂商/模型），并选择支持图片的模型。",
   "errBilling": "账户余额或额度已用完 —— 请到服务商控制台充值。充值后可以重新分析这张照片。",
   "errBillingText": "账户余额或额度已用完 —— 请到服务商控制台充值。",
@@ -750,6 +751,14 @@
   "watcherOnNoKey": "监控已打开，但要等上方设置好可用的 API Key 后，照片才会被分析。",
   "autoScanPausedKey": "监控相册已暂停：服务拒绝了 API Key。照片都会保留 —— 在 AI 服务里更换 Key、或「测试当前服务」通过后立即恢复（{time} 自动再试）。",
   "@autoScanPausedKey": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanPausedModelMissing": "监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型、或「测试当前服务」通过后立即恢复（{time} 自动再试）。",
+  "@autoScanPausedModelMissing": {
     "placeholders": {
       "time": {
         "type": "String"
