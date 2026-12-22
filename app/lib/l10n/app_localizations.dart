@@ -4578,7 +4578,7 @@ abstract class AppLocalizations {
   /// Consent sheet bullet (iPhone, Claude Plan): the https rule for the own server.
   ///
   /// In en, this message translates to:
-  /// **'Chain names found from the photo\'s location go to your server only over https. With an http address, lookups use printed brands only.'**
+  /// **'Chain names found from the photo\'s location go to your server only over https.'**
   String get restaurantConsentHttps;
 
   /// Consent sheet bullet (Anthropic, OpenRouter): when numbers change by themselves.

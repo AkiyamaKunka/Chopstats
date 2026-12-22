@@ -3070,7 +3070,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get restaurantConsentHttps =>
-      'Chain names found from the photo\'s location go to your server only over https. With an http address, lookups use printed brands only.';
+      'Chain names found from the photo\'s location go to your server only over https.';
 
   @override
   String get restaurantConsentApply =>

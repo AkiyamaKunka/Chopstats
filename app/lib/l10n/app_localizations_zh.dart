@@ -2768,8 +2768,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restaurantConsentBrandOnly => '「仅按品牌」不使用位置，只用照片中杯子、袋子或小票上印的品牌名。';
 
   @override
-  String get restaurantConsentHttps =>
-      '根据照片位置找到的连锁店名称，只会通过 https 发送到你的服务器；服务器地址是 http 时，只按印出的品牌查询。';
+  String get restaurantConsentHttps => '根据照片位置找到的连锁店名称，只会通过 https 发送到你的服务器。';
 
   @override
   String get restaurantConsentApply =>

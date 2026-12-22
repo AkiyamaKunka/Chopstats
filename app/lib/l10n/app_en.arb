@@ -2723,7 +2723,7 @@
   "@restaurantConsentBrandOnly": {
     "description": "Consent sheet bullet (iPhone): what the Brand only button means."
   },
-  "restaurantConsentHttps": "Chain names found from the photo's location go to your server only over https. With an http address, lookups use printed brands only.",
+  "restaurantConsentHttps": "Chain names found from the photo's location go to your server only over https.",
   "@restaurantConsentHttps": {
     "description": "Consent sheet bullet (iPhone, Claude Plan): the https rule for the own server."
   },
