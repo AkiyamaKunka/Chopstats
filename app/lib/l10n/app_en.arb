@@ -3636,6 +3636,18 @@
       }
     }
   },
+  "usualItemLineAmount": "{line} ({amount})",
+  "@usualItemLineAmount": {
+    "description": "usualItemLine or usualItemLineMacros when your usual numbers are for an amount of the food you typed: Oatmeal: AI 300 → your usual 350 kcal (250 g). line is that text; amount is written as in the food's name (200 g, 2 slices, 200 克).",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "usualUsedSnackSame": "Used your usual numbers.",
   "@usualUsedSnackSame": {
     "description": "Snackbar after Use, with Undo, when the meal's total kcal is the same before and after (your numbers changed only its protein, carbs or fat)."

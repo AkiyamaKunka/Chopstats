@@ -59,6 +59,8 @@ class _Seen {
   int mergedHidden = 0;
   int substituted = 0;
   int copiedMarks = 0;
+  int amounts = 0;
+  int amountsElsewhere = 0;
   int relogs = 0;
 }
 
@@ -86,6 +88,13 @@ void _checkIndex(
     expect((rec.mealId, rec.itemIndex), (t.meal.id, t.itemIndex), reason: why);
     expect(rec.key, t.key, reason: why);
     expect(rec.numbers, t.numbers, reason: why);
+    final amount = rec.amountFrom ?? rec, given = t.given ?? t;
+    expect(
+      (amount.mealId, amount.itemIndex),
+      (given.meal.id, given.itemIndex),
+      reason: '$why, for the amount of $given',
+    );
+    if (given != t) seen.amountsElsewhere++;
     expect(rec.at, t.at, reason: why);
     expect(rec.kcalOnly, t.kcalOnly, reason: why);
     expect(rec.aiName, t.aiName, reason: why);
@@ -146,6 +155,13 @@ void _checkOffer(
     expect(o.fromMealId, isNot(meal.id), reason: why);
     expect(o.mineAt, t.at, reason: why);
     expect(o.fromDate, t.meal.date, reason: why);
+    _checkAmount(
+      o.nameAtMine,
+      oAmountWith(t, item['name'], null, o.ai),
+      item['name'],
+      why,
+      seen,
+    );
     // The gates, stated outright.
     expect(o.ai.kcal >= 10 && o.mine.kcal >= 10, isTrue, reason: why);
     final ratio = o.mine.kcal / o.ai.kcal;
@@ -178,6 +194,25 @@ void _checkOffer(
   seen.offers++;
   seen.offeredItems += offer.items.length;
   if (offer.items.length > 1) seen.manyItems++;
+}
+
+/// [named], what [name] is written as beside the user's numbers: with the
+/// amount [want], and otherwise word for word as it was. Null for both: it
+/// is not written.
+void _checkAmount(
+  Object? named,
+  double? want,
+  Object? name,
+  String why,
+  _Seen seen,
+) {
+  if (want == null) {
+    expect(named, isNull, reason: '$why: no amount to write');
+    return;
+  }
+  expect(oAmount(named)?.$1, closeTo(want, want * .005), reason: why);
+  expect(oBesidesAmount(named), oBesidesAmount(name), reason: why);
+  seen.amounts++;
 }
 
 /// Use, its undo, and the second look.
@@ -221,6 +256,10 @@ void _checkUse(
     final after = isNow[p] as Map;
     for (final k in {...before.keys, ...after.keys}) {
       if (_numberKeys.contains(k) || k == 'user') continue;
+      if (k == 'name' && o.nameAtMine != null) {
+        expect(after[k], o.nameAtMine);
+        continue;
+      }
       expect(
         after.containsKey(k) && before.containsKey(k),
         isTrue,
@@ -230,8 +269,14 @@ void _checkUse(
     }
     expect(after['estimated_calories'], o.mine.kcal);
     final oldUser = before['user'];
-    final oldName = oldUser is Map ? oldUser['ai_name'] : null;
-    final keepName = oldName is String && oldName.trim().isNotEmpty;
+    // The AI's name stays, also where only its amount changes.
+    final hadName = oldUser is Map ? oldUser['ai_name'] : null;
+    final oldName = hadName is String && hadName.trim().isNotEmpty
+        ? hadName
+        : o.nameAtMine == null
+        ? null
+        : cleanShortText(before['name'], 80);
+    final keepName = oldName != null;
     if (o.kcalOnly) {
       // "A kcal-only offer never changes macros."
       for (final k in _numberKeys.skip(1)) {
@@ -305,10 +350,7 @@ void _checkUse(
       expect(sameBytes(applied[k], a[k]), isTrue, reason: k);
       continue;
     }
-    final want = max<num>(
-      0,
-      oUseTotal(a, k, _numberKeys[i]) + delta[i],
-    );
+    final want = max<num>(0, oUseTotal(a, k, _numberKeys[i]) + delta[i]);
     expect(
       applied[k],
       i == 0 ? want.round() : (want * 10).round() / 10,
@@ -399,6 +441,7 @@ void _checkOffers(History h, _Seen seen) {
   final rows = oTeaching(h.meals, now);
   final latest = oLatest(rows);
   final aliases = oAliases(rows);
+  oGiveAmounts(rows, latest, aliases);
   _checkIndex(h, index, rows, latest, aliases, seen);
   for (final meal in h.meals) {
     final takes = h.takes.contains(meal.id);
@@ -559,12 +602,6 @@ void _checkLog(
     final t = src[i];
     final at = '$why\nitem $i';
     expect(_logItemKeys.containsAll(o.keys), isTrue, reason: at);
-    // As the template wrote it: full-width punctuation is kept.
-    expect(
-      o['name'],
-      cleanShortText(t['name'], 300, keepWidth: true),
-      reason: at,
-    );
     for (final key in _numberKeys) {
       final v = o[key];
       expect(v is num && v.isFinite, isTrue, reason: '$at $key');
@@ -601,13 +638,7 @@ void _checkLog(
     final portionName = tAiName is String && tAiName.trim().isNotEmpty
         ? tAiName
         : t['name'];
-    final replaced =
-        pick != null &&
-        q == 1 &&
-        usualPortionsCompatible(
-          usualPortion(portionName),
-          usualPortion(pick.aiName ?? pick.name),
-        );
+    final replaced = pick != null && q == 1 && oFits(portionName, pick);
     final ONumbers want = !replaced
         ? own
         : pick.kcalOnly
@@ -620,12 +651,22 @@ void _checkLog(
     );
     if (replaced) seen.substituted++;
 
+    // As the template wrote it: full-width punctuation is kept. Only the
+    // amount goes with the user's numbers.
+    final name = cleanShortText(t['name'], 300, keepWidth: true);
+    final amount = replaced ? oAmountWith(pick, t['name'], tAiName, own) : null;
+    if (amount == null) {
+      expect(o['name'], name, reason: at);
+    } else {
+      _checkAmount(o['name'], amount, name, at, seen);
+    }
+
     // The row's `user`, exactly (spec §4.4 and the whitelist inside it):
     //   * numbers replaced: a mark for them with the record's own `at`
     //     and a count of 1 — none for a kcal-only record, whose mixed
     //     numbers nothing vouches for; the AI's old name of the row, else
     //     the record's when the row bears the record's name and reads
-    //     through no alias;
+    //     through no alias, and its amount would not pass for the user's;
     //   * else the row's own map cut to a mark's parts: set, at and n
     //     only on a trusted meal, only while the index reads the row's
     //     numbers as the re-log does (no quoted number read otherwise)
@@ -633,7 +674,9 @@ void _checkLog(
     //     count (when not 1, or beside set); its AI name.
     final ownAiName = tAiName is String && tAiName.trim().isNotEmpty
         ? tAiName
-        : null;
+        : amount == null
+        ? null
+        : cleanShortText(t['name'], 80);
     Map<String, dynamic>? wantUser;
     if (replaced) {
       if (pick.kcalOnly) {
@@ -643,7 +686,9 @@ void _checkLog(
         // copy stays in its row.
         final aiName =
             ownAiName ??
-            (ck == pick.key && oCanonical(t, aliases) == ck
+            (ck == pick.key &&
+                    oCanonical(t, aliases) == ck &&
+                    !oGiven(t['name'] as String, pick.aiName)
                 ? pick.aiName
                 : null);
         wantUser = {
@@ -739,7 +784,8 @@ void _checkLog(
   // wherever the names it copies keep their keys (a copy cuts a name to
   // 300 characters and cleans it, which can change a malformed one).
   final keysKept = src.isEmpty
-      ? usualNameKey(desc) == usualNameKey(template.analysis['meal_description'])
+      ? usualNameKey(desc) ==
+            usualNameKey(template.analysis['meal_description'])
       : src.every(
           (t) =>
               usualNameKey(cleanShortText(t['name'], 300, keepWidth: true)) ==
@@ -763,6 +809,7 @@ void _checkList(History h, _Seen seen) {
   final rows = oTeaching(h.meals, now);
   final latest = oLatest(rows);
   final aliases = oAliases(rows);
+  oGiveAmounts(rows, latest, aliases);
   expect(index.aliases, aliases);
   final hidden = _hiddenFor(h, aliases);
   final choices = UsualChoicesView(
@@ -980,6 +1027,7 @@ void main() {
     expect(seen.viaAlias, greaterThan(15), reason: 'offers through an alias');
     expect(seen.manyItems, greaterThan(15), reason: 'offers of 2+ items');
     expect(seen.macroOnly, greaterThan(15), reason: 'offers on macros alone');
+    expect(seen.amounts, greaterThan(20), reason: 'offers with an amount');
     expect(
       seen.amongNonMaps,
       greaterThan(3),
@@ -1030,5 +1078,6 @@ void main() {
       reason: 're-logged items with the user\'s numbers',
     );
     expect(seen.copiedMarks, greaterThan(300), reason: 'copied marks');
+    expect(seen.amounts, greaterThan(100), reason: 'amounts written');
   });
 }
