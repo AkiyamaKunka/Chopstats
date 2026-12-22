@@ -3,8 +3,9 @@
 /// and a kcal range of two such values, low first. It is a grounding rule,
 /// so every reader must agree on it: the one implementation
 /// (publishedKcal, publishedGrams, publishedKcalRange), lane B's options
-/// (pickOption) and the stored block's view (AssistView: a match's numbers,
-/// its range and its sizes). One table runs through all of them.
+/// (pickOption), the parts it adds up when a page publishes no whole (a
+/// components_sum match) and the stored block's view (AssistView: a match's
+/// numbers, its range and its sizes). One table runs through all of them.
 library;
 
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
@@ -78,6 +79,29 @@ final List<(Object?, List<int>?)> rangeCases = [
 /// A photographed item lane B compares the options with.
 const Map<String, Object?> _item = {'estimated_calories': 500, 'qty': 1};
 
+/// What lane B takes for a food of about 3,000 kcal whose page publishes
+/// its parts: the total of [part] and of one with 1,300 kcal and 10 g of
+/// each macro, or null when they give none.
+AssistNumbers? _totalWith(Map<String, Object?> part) {
+  final photo = bigMacAnalysis();
+  ((photo['food_items'] as List).single as Map)['estimated_calories'] = 3000;
+  final items = decideFixture(photo, {
+    ...bigMacFound(),
+    'matches': [
+      {
+        'item_index': 0,
+        'menu_item': 'Big Mac',
+        'match_type': 'components_sum',
+        'components': [
+          part,
+          {'calories': 1300, 'protein_g': 10, 'carbs_g': 10, 'fat_g': 10},
+        ],
+      },
+    ],
+  }).items;
+  return items.isEmpty ? null : items.single.pick.published;
+}
+
 /// The stored view of an applied block whose one match is [match].
 AssistItemView _viewed(Map<String, Object?> match) {
   final a = appliedBigMac();
@@ -114,6 +138,13 @@ void main() {
         want,
         reason: 'lane B option, $why',
       );
+      // A part that is no published value leaves no total, never the rest
+      // alone; and a total is held to the same limit.
+      expect(
+        _totalWith({'calories': raw})?.calories,
+        want == null ? null : publishedKcal(1300 + want),
+        reason: 'lane B part, $why',
+      );
       expect(
         _viewed({
           'published': {'calories': raw},
@@ -143,6 +174,20 @@ void main() {
         ('stored match', [viewed.proteinG, viewed.carbsG, viewed.fatG]),
       ]) {
         expect(values, [want, want, want], reason: '$where, $why');
+      }
+      // Of a part, each macro on its own: one that is no published value
+      // leaves the total without macros, never with smaller ones.
+      for (final key in macros.keys) {
+        final part = {'protein_g': 1, 'carbs_g': 1, 'fat_g': 1, key: raw};
+        final total = _totalWith({'calories': 500, ...part})!;
+        expect(
+          [total.proteinG, total.carbsG, total.fatG],
+          [
+            for (final k in macros.keys)
+              want == null ? null : 10 + (k == key ? want : 1),
+          ],
+          reason: 'lane B part, $key $why',
+        );
       }
     }
   });

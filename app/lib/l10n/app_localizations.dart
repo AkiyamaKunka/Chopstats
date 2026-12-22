@@ -3820,6 +3820,12 @@ abstract class AppLocalizations {
   /// **'This replaces your server, {host}, and its upload key.'**
   String setupLinkReplacesServer(String host);
 
+  /// First paragraph of the setup-link dialog, only when another setup link arrived while this one was being asked about. The other link is not kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Another setup link came in. This question is about the first one. To use the other, cancel and open it again.'**
+  String get setupLinkAnother;
+
   /// No description provided for @setupLinkConfirm.
   ///
   /// In en, this message translates to:

@@ -2314,6 +2314,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get setupLinkAnother => '又收到一个配置链接。这里问的仍是第一个。要用另一个，请取消后重新打开它。';
+
+  @override
   String get setupLinkConfirm => '使用这台服务器';
 
   @override

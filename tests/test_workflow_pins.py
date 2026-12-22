@@ -115,18 +115,21 @@ def test_each_action_runs_the_same_commit_in_every_workflow():
     assert {a: r for a, r in refs.items() if len(r) > 1} == {}
 
 
-def test_every_job_with_flutter_installs_the_versions_in_the_lockfile():
+def test_every_job_with_flutter_first_installs_the_versions_in_the_lockfile():
     # Plain `flutter pub get` picks other versions when pubspec.lock no
-    # longer fits, rewrites it on the runner and succeeds. `flutter build`
-    # runs that plain form too, so every job needs this step before it.
+    # longer fits, rewrites it on the runner and succeeds. `flutter build`,
+    # `test` and `analyze` run that plain form by themselves, and after one
+    # of them --enforce-lockfile accepts the rewritten file. So this command
+    # comes first in each job, and no job installs packages another way.
+    command = r"\b(?:flutter|dart) "
     for workflow in WORKFLOWS:
-        code = [line.split("#")[0] for line in workflow.read_text().splitlines()]
-        jobs = sum("uses: subosito/flutter-action@" in line for line in code)
-        installs = [match.group(0).strip() for match in
-                    (re.search(r"\b(?:flutter|dart) pub .*", line)
-                     for line in code) if match]
-        assert installs == ["flutter pub get --enforce-lockfile"] * jobs, (
-            workflow.name)
+        code = re.sub(r"(?<!\S)#.*", "", workflow.read_text(encoding="utf-8"))
+        _, *jobs = code.split("uses: subosito/flutter-action@")
+        first = [re.search(command + r".*\S", job) for job in jobs]
+        assert [match and match.group(0) for match in first] == [
+            "flutter pub get --enforce-lockfile"] * len(jobs), workflow.name
+        installs = re.findall(command + r"(?:pub|packages)\b", code)
+        assert len(installs) == len(jobs), workflow.name
 
 
 def test_the_gradle_download_is_checked_against_its_checksum():

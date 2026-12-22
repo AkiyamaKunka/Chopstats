@@ -1639,7 +1639,10 @@ and 5: its `v*` tag does the rest (below).
    and one signer (the verify step checks both).
 2. The bundle goes to Play by hand (§ 6.3). Until the first Play
    upload, § 6.3 says which release's bundle that upload is.
-3. The APK goes on a GitHub Release made by hand: tag the run's commit
+3. First release after 1.9.0 only: install the APK over 1.9.0 on an
+   Android phone and open it, because its libraries are packed a new way
+   (§ 5).
+   The APK goes on a GitHub Release made by hand: tag the run's commit
    `android-vX.Y.Z` and push the tag (`git tag android-vX.Y.Z <sha> &&
    git push origin android-vX.Y.Z`), then GitHub › Releases › *Draft a new
    release* › tag `android-vX.Y.Z` › title `Chopstats Android X.Y.Z` ›
@@ -1944,7 +1947,10 @@ version goes out without a `v*` tag: § 6.6.)
 #    and kAppVersion in app/lib/services/backup/backup_files.dart = X.Y.Z
 # 2. edit app/android/whatsnew/whatsnew-{en-US,zh-CN}
 # 3. merge to main; if shared/prompts/ changed since the last release, deploy your own server too
-#    (docs/SERVER_DEPLOY.md): it builds its prompts from its own copy. Then
+#    (docs/SERVER_DEPLOY.md): it builds its prompts from its own copy.
+#    First release after 1.9.0 only: Actions → Release → Run workflow → lane play, install that run's APK over
+#    1.9.0 on an Android phone and open it, because its libraries are packed a new way (§ 5) and the tag puts the
+#    APK on GitHub at once. Then
 git tag vX.Y.Z && git push origin vX.Y.Z     # iOS + Android lanes, external-eligible TestFlight build, GitHub Release
 # or: Actions → Release → Run workflow → lane testflight | play | both (internal-only TestFlight build;
 #     play_track internal | alpha picks the Play track when PLAY_SERVICE_ACCOUNT_JSON is set)

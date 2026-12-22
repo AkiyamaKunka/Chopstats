@@ -637,6 +637,7 @@
   "setupLinkBody": "服务器：{server}\nAI：{backend}\n上传密钥：••••{keyTail}\n\n你的餐食照片会发送到这台服务器进行分析，请确认它是你自己的。",
   "setupLinkReplacesAi": "这会替换你现在使用的 {provider}，它的 API Key 会保留。",
   "setupLinkReplacesServer": "这会替换你的服务器 {host} 和它的上传密钥。",
+  "setupLinkAnother": "又收到一个配置链接。这里问的仍是第一个。要用另一个，请取消后重新打开它。",
   "setupLinkConfirm": "使用这台服务器",
   "setupLinkDone": "服务器已配置 —— 照片将由你的服务器分析。",
   "setupLinkInvalid": "这个配置链接无效。",

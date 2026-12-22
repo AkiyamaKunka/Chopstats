@@ -141,15 +141,18 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         thumbs: widget.thumbs,
       ),
     ));
-    if (saved == true) {
-      // The editor may have deleted the meal (SQLite can reuse a rowid
-      // later) or re-dated it; drop any cached thumb for this id.
-      if (meal != null) widget.thumbs?.evict(meal.id);
-      await _load();
-    } else if (meal != null && mounted) {
-      // The source card's answers (design R7b) write without a Save.
-      await _load();
-    }
+    // The form of a new meal, closed without a save, changed nothing.
+    if (meal == null && saved != true) return;
+    // The editor may have deleted the meal (SQLite can reuse a rowid
+    // later) or re-dated it; drop any cached thumb for this id.
+    if (saved == true && meal != null) widget.thumbs?.evict(meal.id);
+    // With or without a Save, as on Today: the source card's answers
+    // (design R7b) write at once, and a restaurant lookup may still be
+    // running on the server. The assist's sweep passes over a meal that is
+    // open in the editor; this signal has it look again, so the answer is
+    // collected while the user stays on this page.
+    signalMealsChanged();
+    if (mounted) await _load();
   }
 
   /// The day as its row in History names it. A day of another year has the

@@ -2181,6 +2181,10 @@
       }
     }
   },
+  "setupLinkAnother": "Another setup link came in. This question is about the first one. To use the other, cancel and open it again.",
+  "@setupLinkAnother": {
+    "description": "First paragraph of the setup-link dialog, only when another setup link arrived while this one was being asked about. The other link is not kept."
+  },
   "setupLinkConfirm": "Use this server",
   "setupLinkDone": "Server configured — your server will analyze the photos.",
   "setupLinkInvalid": "That setup link is not valid.",

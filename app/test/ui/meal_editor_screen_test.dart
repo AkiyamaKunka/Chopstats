@@ -1647,39 +1647,98 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('Look up: the app leaving the foreground stops the polling '
-        '(the sweep collects the job later)', (tester) async {
+    // A lookup takes longer than most people watch, and a look away is no
+    // reason to end the wait: the sweep leaves a meal alone while it is
+    // open here, so the answer would come only once the meal is closed and
+    // opened again.
+    for (final (what, leaves, returns, askedMeanwhile) in const [
+      (
+        'Control Center or the notification shade over the app: it asks on',
+        [AppLifecycleState.inactive],
+        [AppLifecycleState.resumed],
+        5,
+      ),
+      (
+        'the app in the background: nothing is asked there, and the wait '
+            'goes on when it is back',
+        [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ],
+        [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ],
+        0,
+      ),
+    ]) {
+      testWidgets('Look up: $what', (tester) async {
+        late FakeDao store;
+        var done = false;
+        final (_, assist) = await open(
+          tester,
+          bigMacAnalysis(),
+          setUp: (a) {
+            store = a.dao as FakeDao;
+            a.onLookup = (id, _, _) async {
+              if (!done) return const AssistRun(AssistSkip.pending);
+              await store.updateMealAnalysisIfUnchanged(
+                id,
+                expectedRaw: store.rawOf(store.meals.first),
+                analysis: suggestedBigMac(),
+              );
+              return const AssistRun(AssistReason.notGrounded, wrote: true);
+            };
+          },
+        );
+        await tester.tap(find.byKey(const Key('assistLookUp')));
+        await tester.pump();
+        expect(assist.lookups, hasLength(1));
+        leaves.forEach(tester.binding.handleAppLifecycleStateChanged);
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(assist.lookups, hasLength(1 + askedMeanwhile));
+        done = true;
+        returns.forEach(tester.binding.handleAppLifecycleStateChanged);
+        await tester.pump();
+        expect(find.byKey(const Key('assistLookingUp')), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(assist.lookups, hasLength(2 + askedMeanwhile));
+        expect(find.byKey(const Key('assistLookingUp')), findsNothing);
+        expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
+      });
+    }
+
+    testWidgets('Look up: the four minutes run out in the background: said on '
+        'the return', (tester) async {
       final (_, assist) = await open(
         tester,
         bigMacAnalysis(),
         setUp: (a) =>
             a.onLookup = (_, _, _) async => const AssistRun(AssistSkip.pending),
       );
-      void go(List<AppLifecycleState> states) {
-        for (final state in states) {
-          tester.binding.handleAppLifecycleStateChanged(state);
-        }
-      }
-
       await tester.tap(find.byKey(const Key('assistLookUp')));
       await tester.pump();
-      expect(assist.lookups, hasLength(1));
-      go(const [
+      const [
         AppLifecycleState.inactive,
         AppLifecycleState.hidden,
         AppLifecycleState.paused,
-      ]);
-      for (var i = 0; i < 5; i++) {
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      for (var i = 0; i < 241; i++) {
         await tester.pump(const Duration(seconds: 1));
       }
-      expect(assist.lookups, hasLength(1), reason: 'no poll in the background');
-      expect(find.byKey(const Key('assistLookingUp')), findsNothing);
-      go(const [
+      expect(assist.lookups, hasLength(1));
+      const [
         AppLifecycleState.hidden,
         AppLifecycleState.inactive,
         AppLifecycleState.resumed,
-      ]);
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('assistLookingUp')), findsNothing);
       expect(
         find.text('Still looking. Open this meal again in a minute.'),
         findsOneWidget,
