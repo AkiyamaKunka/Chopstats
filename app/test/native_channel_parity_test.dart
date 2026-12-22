@@ -95,6 +95,9 @@ final Map<String, Map<String, Set<String>>> _senders = {
       'assetDates',
     },
   },
+  'lib/services/photo/ios_original.dart': {
+    photoChangesChannelName: {'originalBytes'},
+  },
   'lib/services/photo/background_time.dart': {
     backgroundTimeChannelName: {'begin', 'end'},
   },

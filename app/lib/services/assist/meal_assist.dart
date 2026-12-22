@@ -2680,12 +2680,15 @@ class MealAssist {
   /// a restaurant' still teach the spot when stale stamps leave nothing to
   /// revert. Use AI estimate, Wrong restaurant and Not from a restaurant
   /// mark the cached answer for these items at this chain declined; Use
-  /// published numbers and Correct unmark it. One decision-log entry
-  /// (codes and kcal only). Never throws.
+  /// published numbers and Correct unmark it. [sizes]: the size the user
+  /// chose for a food, with 'Use published numbers'
+  /// ([acceptAssistSuggestion]). One decision-log entry (codes and kcal
+  /// only). Never throws.
   Future<AssistActionResult> act(
     int mealId,
     AssistUserAction action, {
     required String expectedRaw,
+    Map<int, int> sizes = const {},
   }) async {
     try {
       final snap = await _dao.mealSnapshot(mealId);
@@ -2713,7 +2716,7 @@ class MealAssist {
           AssistReason.userReverted,
         ),
         AssistUserAction.acceptSuggestion => (
-          acceptAssistSuggestion(analysis, now: _clock()),
+          acceptAssistSuggestion(analysis, now: _clock(), sizes: sizes),
           AssistReason.userAccepted,
         ),
         AssistUserAction.wrongRestaurant => (

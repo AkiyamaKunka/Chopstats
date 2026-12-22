@@ -4839,6 +4839,12 @@ abstract class AppLocalizations {
   /// **'No published nutrition found — AI estimate kept'**
   String get assistContextOnly;
 
+  /// Shown in place of assistContextOnly when a lookup did find published numbers, all under 0.4 or over 2.5 times the AI's estimate (reason ratio_implausible), so none is offered. Names no restaurant.
+  ///
+  /// In en, this message translates to:
+  /// **'Published numbers found, but too far from the AI\'s estimate to use — AI estimate kept'**
+  String get assistContextFar;
+
   /// Title of the chain search after 'Wrong restaurant'. Lists only chains from the app's own table.
   ///
   /// In en, this message translates to:
@@ -4946,6 +4952,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The published serving may not match the amount in the photo.'**
   String get assistWhyUnits;
+
+  /// Line in the confirmation of 'Use published numbers' above the chain's published sizes of one food, each to choose with its kcal, the app's guess chosen first. In place of assistWhySize, which the source card shows.
+  ///
+  /// In en, this message translates to:
+  /// **'The photo doesn\'t show which size. Choose the one you had.'**
+  String get assistWhySizeChoose;
+
+  /// Source card and confirmation line about one food of a restaurant suggestion whose published number is under 0.6 or over 1.7 times the AI's estimate (reason ratio_out_of_band).
+  ///
+  /// In en, this message translates to:
+  /// **'Far from the AI\'s estimate for this food. Check that it is the same dish and amount.'**
+  String get assistWhyFar;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is the chain's own page or file for a country other than the US (reason source_foreign).
+  ///
+  /// In en, this message translates to:
+  /// **'This is the chain\'s page for another country. Portions and recipes may differ.'**
+  String get assistWhyForeign;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is more than two years old (reason source_old). {year} is the oldest year the page shows, such as 2016.
+  ///
+  /// In en, this message translates to:
+  /// **'This page is from {year}. The numbers may have changed.'**
+  String assistWhyOld(String year);
+
+  /// Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap).
+  ///
+  /// In en, this message translates to:
+  /// **'Part of a dish here is also listed as its own food, so it would count twice.'**
+  String get assistWhyOverlap;
 
   /// Source card line under a suggestion not applied because the user undid or rejected the same published numbers for the same items before (reason declined_before).
   ///
@@ -6835,6 +6871,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.'**
   String get mealNoteReloadFailed;
+
+  /// Title of the card that asks what a photo cannot show: how much of the meal was eaten, how much oil and sauce went in, how sweet the drink was (ui/widgets/meal_check_panel.dart). Each answer changes the meal's numbers at once, on the phone; no AI is asked.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick check'**
+  String get mealCheckTitle;
+
+  /// The one line under mealCheckTitle: why it asks, and what a tap does. It promises no accuracy.
+  ///
+  /// In en, this message translates to:
+  /// **'A photo can\'t show these. One tap fixes the numbers.'**
+  String get mealCheckHint;
+
+  /// Quick check: the label of the first row. Its segments are ¼, ½, ¾ (drawn as they are in both languages) and mealCheckAteAll. Read aloud before the answer: 'I ate, half' (mealCheckShareSpoken).
+  ///
+  /// In en, this message translates to:
+  /// **'I ate'**
+  String get mealCheckAte;
+
+  /// Quick check: the last segment of the mealCheckAte row, the whole meal. It stands in a quarter of a phone's width: one short word.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get mealCheckAteAll;
+
+  /// A share of the meal in words, where a screen reader would meet the sign: ¼, ½, ¾ or mealCheckAteAll. It follows mealCheckAte ('I ate, half').
+  ///
+  /// In en, this message translates to:
+  /// **'{share, select, quarter{a quarter} half{half} threeQuarters{three quarters} other{all}}'**
+  String mealCheckShareSpoken(String share);
+
+  /// Quick check: the label of the second row, the oil, butter, dressing, dips and mayonnaise the AI counted in the foods. Its segments are mealCheckOilNone, mealCheckOilLight, mealCheckOilNormal and mealCheckOilHeavy; mealCheckCounted says the amount.
+  ///
+  /// In en, this message translates to:
+  /// **'Oil & sauces'**
+  String get mealCheckOil;
+
+  /// Quick check, a segment of the mealCheckOil row: no oil or sauce went in. It stands in a quarter of a phone's width: one short word.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get mealCheckOilNone;
+
+  /// Quick check, a segment of the mealCheckOil row: half of what the AI counted. One short word.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get mealCheckOilLight;
+
+  /// Quick check, a segment of the mealCheckOil row: the amount the AI counted, in use until another is tapped. One short word.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get mealCheckOilNormal;
+
+  /// Quick check, a segment of the mealCheckOil row: half as much again as the AI counted. One short word.
+  ///
+  /// In en, this message translates to:
+  /// **'Heavy'**
+  String get mealCheckOilHeavy;
+
+  /// Quick check: the label of the third row, the sugar stirred into a drink made to order. Its segments are mealCheckSugarNone, 30%, 50%, 70% (drawn as they are in both languages) and mealCheckSugarFull, as such drinks are ordered in China.
+  ///
+  /// In en, this message translates to:
+  /// **'Sugar in the drink'**
+  String get mealCheckSugar;
+
+  /// Quick check, a segment of the mealCheckSugar row: no sugar was added. It stands in a fifth of a phone's width: one short word.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get mealCheckSugarNone;
+
+  /// Quick check, a segment of the mealCheckSugar row: the shop's usual sweetness, as the AI counted it, in use until another is tapped. One short word.
+  ///
+  /// In en, this message translates to:
+  /// **'Full'**
+  String get mealCheckSugarFull;
+
+  /// Quick check, under the label of the oil row or the sugar row: how much of it the meal's numbers hold for the answers in use. {grams} is a whole number, {kcal} the calories of that amount.
+  ///
+  /// In en, this message translates to:
+  /// **'About {grams} g counted, {kcal} kcal'**
+  String mealCheckCounted(String grams, String kcal);
+
+  /// Today: the chip on the one meal most worth a question, when that question is mealCheckOil. A tap opens Quick check. {grams} is what the AI counted.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the oil & sauces (~{grams} g)'**
+  String mealCheckChipOil(String grams);
+
+  /// As mealCheckChipOil, when the question is mealCheckSugar.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the sugar (~{grams} g)'**
+  String mealCheckChipSugar(String grams);
+
+  /// As mealCheckChipOil, when the photo shows food for several people and the question is mealCheckAte.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared dish? Set your share'**
+  String get mealCheckChipShare;
+
+  /// A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's.
+  ///
+  /// In en, this message translates to:
+  /// **'Ate {share}'**
+  String mealCardAte(String share);
 }
 
 class _AppLocalizationsDelegate

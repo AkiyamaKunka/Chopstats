@@ -2924,6 +2924,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistContextOnly => '未找到公布的营养信息 — 保留 AI 估算';
 
   @override
+  String get assistContextFar => '找到了公布的数值，但与 AI 估算相差太大，没有采用 — 保留 AI 估算';
+
+  @override
   String get assistPickerTitle => '是哪家餐厅？';
 
   @override
@@ -2980,6 +2983,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get assistWhyUnits => '公布的份量可能和照片里的量不一致。';
+
+  @override
+  String get assistWhySizeChoose => '照片看不出是哪种份量，请选择你点的那一种。';
+
+  @override
+  String get assistWhyFar => '与 AI 对这份食物的估算相差很大，请确认是同一道菜、同样的份量。';
+
+  @override
+  String get assistWhyForeign => '这是该品牌其他国家的页面，份量和配方可能不同。';
+
+  @override
+  String assistWhyOld(String year) {
+    return '这个页面是 $year 年的，数值可能已经变了。';
+  }
+
+  @override
+  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，会被重复计算。';
 
   @override
   String get assistWhyDeclined => '你之前拒绝过这些数值，所以没有自动采用。';
@@ -4177,4 +4197,74 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mealNoteReloadFailed => '没能读取更新后的这一餐，备注没有发送，请再试一次。';
+
+  @override
+  String get mealCheckTitle => '快速核对';
+
+  @override
+  String get mealCheckHint => '照片看不出这些，点一下就能修正数字。';
+
+  @override
+  String get mealCheckAte => '我吃了';
+
+  @override
+  String get mealCheckAteAll => '全部';
+
+  @override
+  String mealCheckShareSpoken(String share) {
+    String _temp0 = intl.Intl.selectLogic(share, {
+      'quarter': '四分之一',
+      'half': '一半',
+      'threeQuarters': '四分之三',
+      'other': '全部',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get mealCheckOil => '油和酱料';
+
+  @override
+  String get mealCheckOilNone => '没放';
+
+  @override
+  String get mealCheckOilLight => '少放';
+
+  @override
+  String get mealCheckOilNormal => '正常';
+
+  @override
+  String get mealCheckOilHeavy => '多放';
+
+  @override
+  String get mealCheckSugar => '饮料糖度';
+
+  @override
+  String get mealCheckSugarNone => '无糖';
+
+  @override
+  String get mealCheckSugarFull => '全糖';
+
+  @override
+  String mealCheckCounted(String grams, String kcal) {
+    return '已算入约 $grams 克，$kcal 千卡';
+  }
+
+  @override
+  String mealCheckChipOil(String grams) {
+    return '核对油和酱料（约 $grams 克）';
+  }
+
+  @override
+  String mealCheckChipSugar(String grams) {
+    return '核对糖量（约 $grams 克）';
+  }
+
+  @override
+  String get mealCheckChipShare => '合吃的？选你吃了多少';
+
+  @override
+  String mealCardAte(String share) {
+    return '吃了 $share';
+  }
 }

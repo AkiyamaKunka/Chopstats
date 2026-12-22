@@ -808,10 +808,15 @@ class GroupedPage extends StatelessWidget {
 /// plain text, the Headings rotor found no page title until the bar had
 /// collapsed, and TalkBack named a pushed page with nothing (C32). Once
 /// collapsed, the large copy is clipped away and the toolbar's reads.
+///
+/// [collapsedNote] follows the title in the toolbar's copy alone ("Today ·
+/// 2,546 kcal"): a figure the top of the page shows, which has scrolled
+/// away by the time that copy shows.
 Widget appLargeTitleBar(
   BuildContext context, {
   Key? key,
   required String title,
+  String? collapsedNote,
   List<Widget>? actions,
   Widget? leading,
 }) {
@@ -834,8 +839,7 @@ Widget appLargeTitleBar(
         TargetPlatform.iOS || TargetPlatform.macOS => null,
       },
       child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(title, maxLines: 1, softWrap: false)),
+          fit: BoxFit.scaleDown, child: _BarTitle(title, collapsedNote)),
     ),
     leading: leading,
     actions: actions,
@@ -849,6 +853,23 @@ Widget appLargeTitleBar(
     surfaceTintColor: Colors.transparent,
     scrolledUnderElevation: 0,
   );
+}
+
+/// The title of a large-title bar. The bar builds it twice: in its toolbar,
+/// with the [note] after it, and large, without.
+class _BarTitle extends StatelessWidget {
+  const _BarTitle(this.title, this.note);
+
+  final String title;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final inToolbar =
+        context.findAncestorWidgetOfExactType<NavigationToolbar>() != null;
+    return Text(note != null && inToolbar ? '$title · $note' : title,
+        maxLines: 1, softWrap: false);
+  }
 }
 
 /// A modal sheet in the grouped style: the theme's handle and sheet

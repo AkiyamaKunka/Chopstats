@@ -3243,6 +3243,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No published nutrition found — AI estimate kept';
 
   @override
+  String get assistContextFar =>
+      'Published numbers found, but too far from the AI\'s estimate to use — AI estimate kept';
+
+  @override
   String get assistPickerTitle => 'Which restaurant?';
 
   @override
@@ -3307,6 +3311,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get assistWhyUnits =>
       'The published serving may not match the amount in the photo.';
+
+  @override
+  String get assistWhySizeChoose =>
+      'The photo doesn\'t show which size. Choose the one you had.';
+
+  @override
+  String get assistWhyFar =>
+      'Far from the AI\'s estimate for this food. Check that it is the same dish and amount.';
+
+  @override
+  String get assistWhyForeign =>
+      'This is the chain\'s page for another country. Portions and recipes may differ.';
+
+  @override
+  String assistWhyOld(String year) {
+    return 'This page is from $year. The numbers may have changed.';
+  }
+
+  @override
+  String get assistWhyOverlap =>
+      'Part of a dish here is also listed as its own food, so it would count twice.';
 
   @override
   String get assistWhyDeclined =>
@@ -4729,4 +4754,75 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mealNoteReloadFailed =>
       'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.';
+
+  @override
+  String get mealCheckTitle => 'Quick check';
+
+  @override
+  String get mealCheckHint =>
+      'A photo can\'t show these. One tap fixes the numbers.';
+
+  @override
+  String get mealCheckAte => 'I ate';
+
+  @override
+  String get mealCheckAteAll => 'All';
+
+  @override
+  String mealCheckShareSpoken(String share) {
+    String _temp0 = intl.Intl.selectLogic(share, {
+      'quarter': 'a quarter',
+      'half': 'half',
+      'threeQuarters': 'three quarters',
+      'other': 'all',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get mealCheckOil => 'Oil & sauces';
+
+  @override
+  String get mealCheckOilNone => 'None';
+
+  @override
+  String get mealCheckOilLight => 'Light';
+
+  @override
+  String get mealCheckOilNormal => 'Normal';
+
+  @override
+  String get mealCheckOilHeavy => 'Heavy';
+
+  @override
+  String get mealCheckSugar => 'Sugar in the drink';
+
+  @override
+  String get mealCheckSugarNone => 'None';
+
+  @override
+  String get mealCheckSugarFull => 'Full';
+
+  @override
+  String mealCheckCounted(String grams, String kcal) {
+    return 'About $grams g counted, $kcal kcal';
+  }
+
+  @override
+  String mealCheckChipOil(String grams) {
+    return 'Check the oil & sauces (~$grams g)';
+  }
+
+  @override
+  String mealCheckChipSugar(String grams) {
+    return 'Check the sugar (~$grams g)';
+  }
+
+  @override
+  String get mealCheckChipShare => 'Shared dish? Set your share';
+
+  @override
+  String mealCardAte(String share) {
+    return 'Ate $share';
+  }
 }

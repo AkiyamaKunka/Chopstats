@@ -1089,6 +1089,8 @@ class MealDraft {
       out['leftover'] = Map<String, dynamic>.from(leftover)
         ..[kLeftoverItemMacrosScaled] = true;
     }
+    // A share of the meal said before every number of it was typed.
+    dropSpentShare(out);
     return out;
   }
 }

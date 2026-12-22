@@ -496,6 +496,22 @@ num coerceQty(dynamic value) {
   );
 }
 
+/// What the photo prompt asks for of each food beside its numbers: the grams
+/// of fat and of sugar that cooking or serving added to it, already inside
+/// those numbers. Raw like the fields above: core/meal_check_logic.dart says
+/// when one can be used.
+const String kAddedFatKey = 'added_fat_g';
+const String kAddedSugarKey = 'added_sugar_g';
+
+/// The app's own block on a meal the user corrected in Quick check
+/// (core/meal_check_logic.dart). Never a model's: dropAssistClaims
+/// (core/restaurant_assist_logic.dart) drops one from a reply.
+const String kMealCheckKey = 'check';
+
+/// What is left of a food of a meal that was not eaten whole, 0 to 1
+/// (core/leftover_logic.dart). Never a model's either.
+const String kLeftFractionKey = 'leftover_left_fraction';
+
 /// The item-level context fields of one food item, coerced. A non-map item
 /// reads as no brand, one unit, no unit name.
 ({String brand, num qty, String unit}) itemContextFields(dynamic item) {

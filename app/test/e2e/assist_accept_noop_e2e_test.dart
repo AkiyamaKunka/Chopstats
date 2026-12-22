@@ -28,6 +28,7 @@ import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/assist_fixtures.dart' show friesMatch;
 import 'harness.dart';
 
 const String _title = 'A Big Mac in its box';
@@ -310,6 +311,64 @@ void main() {
         await nothingToAccept(phone, id);
         expect((await phone.analysis(id))['total_calories'], 700);
         expect(phone.lookups.submits, hasLength(1));
+      },
+    );
+  });
+
+  testWidgets('an unclear size: the one chosen in the confirmation is what '
+      'is stored, and Use AI estimate takes it back', (tester) async {
+    final fries = {
+      ...bigMacAnalysis(),
+      'food_items': [
+        {
+          'name': 'French Fries',
+          'estimated_calories': 320,
+          'protein_g': 4,
+          'carbs_g': 42,
+          'fat_g': 15,
+          'brand': "McDonald's",
+          'qty': 1,
+          'unit': 'serving',
+        },
+      ],
+      'total_calories': 320,
+      'total_protein_g': 4,
+      'total_carbs_g': 42,
+      'total_fat_g': 15,
+    };
+    await story(
+      tester,
+      photo: fries,
+      answer: {
+        ...bigMacFound(),
+        'matches': [friesMatch()],
+      },
+      reason: AssistReason.sizeAmbiguous,
+      check: (phone, id) async {
+        Future<void> tap(String key) async {
+          await tester.ensureVisible(find.byKey(Key(key)));
+          await tester.tap(find.byKey(Key(key)));
+          await tester.pumpAndSettle();
+        }
+
+        await openEditor(tester, id);
+        await dismissSnackBar(tester);
+        await tap('assistUsePublished');
+        await tap('assistSize0-2');
+        await tap('assistAcceptConfirmOk');
+        final a = await phone.analysis(id);
+        expect(a['total_calories'], 480);
+        final block = a['assist'] as Map;
+        expect(block['status'], AssistStatus.applied);
+        expect(
+          ((block['matches'] as List).single as Map)['option_label'],
+          'Large',
+        );
+
+        await tap('assistUseEstimate');
+        final back = await phone.analysis(id);
+        expect(back['total_calories'], 320);
+        expect(((back['food_items'] as List).single as Map)['carbs_g'], 42);
       },
     );
   });
