@@ -10,9 +10,13 @@ later.
 
 This set is for **1.10.0**. Every frame was shot again on 2026-12-22 on `main`
 at 0a47be14c, before the version bump (its pubspec still said 1.9.0+13; no
-frame shows a version number). App Review guideline 2.3 wants screenshots that
-match the current version, so a release that changes these screens needs new
-captures first. What changed since the 1.9.0 set:
+frame shows a version number). That build used Flutter 3.44.2; the release is
+built with 3.47.9. The thirteen English captures were taken again with a 3.47.9
+build the same day: below the status bar twelve are identical to the pixel, and
+the Quick check card differs in 56 faint pixels at the corners of its buttons.
+App Review guideline 2.3 wants screenshots that match the current version, so a
+release that changes these screens needs new captures first. What changed since
+the 1.9.0 set:
 
 - `04`: My usual foods has a second section, "Since yesterday". It was captured
   in the evening, so "Around this time" heads the list.
@@ -188,10 +192,11 @@ Watch Camera Roll sends new photos without asking again).
 
 ## Next version (re-shoot and re-render)
 
-1. Build the release from its tag for a dedicated **iPhone 17 Pro Max**
-   simulator (1320×2868; create your own with `xcrun simctl create`, never
-   another agent's or the owner's device). With Xcode 27.2 the simulator
-   build needs `FLUTTER_XCODE_ARCHS=arm64 FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES`
+1. Build the release from its tag, with the Flutter version CI uses, for a
+   dedicated **iPhone 17 Pro Max** simulator (1320×2868; create your own with
+   `xcrun simctl create`, never another agent's or the owner's device). With
+   Xcode 27.2 the simulator build needs
+   `FLUTTER_XCODE_ARCHS=arm64 FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES`
    (`flutter build ios --simulator --debug`). A simulator build is a debug
    build: Flutter's DEBUG ribbon sits in the status bar's top-right corner
    (rows 0–168 of the capture), so every crop starts below the status bar
