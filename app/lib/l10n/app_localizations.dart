@@ -3546,7 +3546,7 @@ abstract class AppLocalizations {
   /// **'Retry'**
   String get covVerbRetry;
 
-  /// The bulk action's name at the start of its done or stopped snackbar (covDone, covDoneFailures, covStopped, covStoppedBecause, covStoppedLast). Chinese uses the verb itself (记录), not an in-progress form.
+  /// The bulk action's name at the start of the line that says how it ended: covDone and covDoneFailures (a snackbar), covStopped, covStoppedBecause and covStoppedLast (on the page, or a snackbar once the user has left it). Chinese uses the verb itself (记录), not an in-progress form.
   ///
   /// In en, this message translates to:
   /// **'Logging'**
@@ -3582,13 +3582,13 @@ abstract class AppLocalizations {
     int remaining,
   );
 
-  /// Bulk-action snackbar when the run stopped on its LAST photo, so nothing remains to run again (covStoppedBecause says how many remain).
+  /// The line when a bulk run stopped on its LAST photo, so nothing remains to run again (covStoppedBecause says how many remain).
   ///
   /// In en, this message translates to:
   /// **'{label} stopped after {attempted} of {total}: {reason}'**
   String covStoppedLast(String label, int attempted, int total, String reason);
 
-  /// Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.
+  /// The line in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.
   ///
   /// In en, this message translates to:
   /// **'{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.'**
