@@ -72,10 +72,10 @@
 /// row's four numbers; nothing else changes the portion.
 ///
 /// A food given another name (the rules are ui/item_rename.dart): a name
-/// changes no number, so once the field is left the row says whose numbers
-/// it still shows, until one is typed. Estimate again, under it, asks the
-/// AI for the new food's: one note the app writes from the two names, sent
-/// and answered as a note typed under Correct with a note is.
+/// changes no number, so once the name has rested a moment the row says
+/// whose numbers it still shows, until one is typed. Estimate again, under
+/// it, asks the AI for the new food's: one note the app writes from the two
+/// names, sent and answered as a note typed under Correct with a note is.
 library;
 
 import 'dart:async' show Timer;
@@ -1201,6 +1201,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // follows a name.
     row.showPortion();
     if (row.oldFood == null) row.naming.value = true;
+    if (row.naming.value) _restName(row);
     if (text.trim().isEmpty) return;
     // A row that came with the meal is never the first item to take the
     // totals. Without this, a stored 500 kcal over a name-only Soup whose
@@ -1227,11 +1228,54 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _renewLinkEdit();
   }
 
-  /// The name of [row] gained or lost the focus: what the row says of the
-  /// food it was waits until the field is left ([_ItemFields.naming]).
+  /// The name of [row] gained or lost the focus.
   void _nameFocus(_ItemFields row, bool focused) {
     if (!mounted || !_itemCtrls.contains(row)) return;
-    row.naming.value = focused && row.oldFood == null;
+    row.nameFocused = focused;
+    if (!focused) {
+      _restName(row);
+    } else if (row.oldFood == null) {
+      row.naming.value = true;
+    }
+  }
+
+  /// The name of [row] was typed in or left: what the row says of the food
+  /// it was ([_ItemFields.naming]) comes when nothing more happens there
+  /// for [_nameRest]. With the cursor still in the name too, or Save tapped
+  /// next would store the old numbers with nothing said; but not on a page
+  /// that is closing.
+  void _restName(_ItemFields row) {
+    row.resting?.cancel();
+    row.resting = Timer(_nameRest, () {
+      if (!mounted || _popped) return;
+      // A save under way closes the page, or fails and leaves it here.
+      if (_saving) return _restName(row);
+      _keepFocusedInPlace();
+      row.naming.value = row.nameFocused && row.oldFood == null;
+    });
+  }
+
+  /// Longer than the time between two letters or two taps: the line pushes
+  /// down what is under it, and a double tap on the next field would end on
+  /// Estimate again.
+  static const Duration _nameRest = Duration(milliseconds: 700);
+
+  /// What comes into the form in this frame, over the field with the
+  /// focus, does not push it down, under Save: the list scrolls as far.
+  void _keepFocusedInPlace() {
+    final field =
+        FocusManager.instance.primaryFocus?.context?.findRenderObject();
+    // No number for a field the list keeps but does not lay out.
+    double top() => field is RenderBox && field.attached
+        ? field.localToGlobal(Offset.zero).dy
+        : double.nan;
+    final before = top();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final by = top() - before;
+      if (mounted && _scroll.hasClients && by > 0) {
+        _scroll.jumpTo(_scroll.offset + by);
+      }
+    });
   }
 
   /// The Portion field of [row] gained or lost the focus. Gained: an edit
@@ -2859,13 +2903,6 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     final inset = view.viewInsets.bottom;
     // The keyboard coming up (frame by frame) on the note.
     if (inset > _lastBottomInset && _noteFocus.hasFocus) _scheduleNoteReveal();
-    // Put away, a name is typed: Android's Back leaves the focus in the
-    // field ([_nameFocus]).
-    if (inset == 0 && _lastBottomInset > 0) {
-      for (final row in _itemCtrls) {
-        row.naming.value = false;
-      }
-    }
     _lastBottomInset = inset;
   }
 
@@ -4237,10 +4274,12 @@ class _ItemFields {
   final TextEditingController portion;
 
   /// The name is being typed: whatever food it names so far, the row says
-  /// nothing of the one it was ([oldFood]) until the field is left. False
-  /// while the row says it already: a tap into the name leaves the line
-  /// where it is.
+  /// nothing of the one it was ([oldFood]) until the name has rested
+  /// ([_MealEditorScreenState._restName]). False while the row says it
+  /// already: a tap into the name leaves the line where it is.
   final ValueNotifier<bool> naming = ValueNotifier(false);
+  bool nameFocused = false;
+  Timer? resting;
 
   /// The last edit of the Portion field, which its next keystroke may go
   /// on ([PortionEdit.of]).
@@ -4313,6 +4352,7 @@ class _ItemFields {
     carb.dispose();
     fat.dispose();
     portion.dispose();
+    resting?.cancel();
     naming.dispose();
   }
 }
@@ -4730,7 +4770,7 @@ class _OldNumbers extends StatelessWidget {
           if (old == null) return const SizedBox.shrink();
           final l = context.l10n;
           final comma = l.localeName.startsWith('zh') ? '，' : ', ';
-          String food(String name) => splitNamePortion(name).food;
+          final now = row.name.text;
           Widget from(double start, Widget child) => Padding(
               padding: EdgeInsetsDirectional.only(start: start), child: child);
           return Column(
@@ -4742,7 +4782,7 @@ class _OldNumbers extends StatelessWidget {
                 Semantics(
                   liveRegion: true,
                   container: true,
-                  child: Text(l.editorOldNumbers(food(old)),
+                  child: Text(l.editorOldNumbers(shortFoodName(old, [now])),
                       key: Key('itemOldNumbers$index'),
                       style: Theme.of(context)
                           .textTheme
@@ -4755,20 +4795,55 @@ class _OldNumbers extends StatelessWidget {
               else if (offered)
                 from(
                   _textStart - _buttonPadding,
-                  TextButton(
-                    key: Key('itemEstimate$index'),
-                    onPressed: onEstimate,
-                    // Read with the food it is about: several rows can have
-                    // one.
-                    child: Text(l.editorEstimateAgain,
-                        semanticsLabel: '${l.editorEstimateAgain}$comma'
-                            '${food(row.name.text)}'),
+                  _TapsOnceSeen(
+                    child: TextButton(
+                      key: Key('itemEstimate$index'),
+                      onPressed: onEstimate,
+                      // Read with the food it is about: several rows can
+                      // have one.
+                      child: Text(l.editorEstimateAgain,
+                          semanticsLabel: '${l.editorEstimateAgain}$comma'
+                              '${splitNamePortion(now).food}'),
+                    ),
                   ),
                 ),
             ],
           );
         },
       );
+}
+
+/// Takes no tap in its first half second on the page: it comes up by
+/// itself, and a finger may be on its way to what stood there before.
+class _TapsOnceSeen extends StatefulWidget {
+  const _TapsOnceSeen({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_TapsOnceSeen> createState() => _TapsOnceSeenState();
+}
+
+class _TapsOnceSeenState extends State<_TapsOnceSeen> {
+  bool _seen = false;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 500),
+        () => setState(() => _seen = true));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      AbsorbPointer(absorbing: !_seen, child: widget.child);
 }
 
 /// The unit in the Portion field of a food named [name], in the name's own
