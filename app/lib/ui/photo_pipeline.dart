@@ -33,6 +33,7 @@ import '../services/photo/glasses_check.dart'
     show GlassesCheckEntry, GlassesCheckOutcome;
 import '../services/photo/near_print.dart' show NearLooks, NearOther;
 import '../services/photo/photo_hash.dart' show originalBytesMd5;
+import '../services/photo/same_photo.dart';
 import '../services/photo/scan_status.dart'
     show PhotoScanStatus, ScanVerdict;
 import 'format.dart';
@@ -739,6 +740,13 @@ class PhotoPipeline {
   /// can make it hang or throw.
   final Future<Uint8List?> Function(Uint8List original) _thumb;
 
+  /// The rule that one photo in two files is one meal (same_photo.dart).
+  late final _samePhoto = SamePhotoMeals(
+      dao,
+      (original) => deferUndecodable
+          ? orNullAfter(_thumb(original), thumbnailTimeout)
+          : _thumb(original));
+
   /// How long a saved meal may wait for its thumbnail in the iOS background
   /// run (the one [deferUndecodable] marks). The meal is already committed,
   /// but process() has not returned: its notification card and the
@@ -976,11 +984,6 @@ class PhotoPipeline {
         now;
   }
 
-  /// How many days either side of a photo's own day the duplicate-capture
-  /// guard looks for a meal of the same shutter press: the two files may
-  /// have been dated differently (one by its import time).
-  static const int sameShotWindowDays = 2;
-
   /// How far a meal's clock may run ahead of the photo's and the meal still
   /// ride along to the leftover check: the two are not read off one clock
   /// (a meal typed by hand, another camera's EXIF).
@@ -1015,12 +1018,7 @@ class PhotoPipeline {
   /// the guard must never cost a photo.
   Future<bool> _sameShotLogged(String key, DateTime clock) async {
     try {
-      final from = isoDate(
-          DateTime(clock.year, clock.month, clock.day - sameShotWindowDays));
-      final to = isoDate(
-          DateTime(clock.year, clock.month, clock.day + sameShotWindowDays));
-      final ids = await dao.mealIdsWithShutterKey(key, from, to);
-      return ids.isNotEmpty;
+      return (await mealsOfShot(dao, key, clock)).isNotEmpty;
     } catch (_) {
       return false;
     }
@@ -1517,6 +1515,20 @@ class PhotoPipeline {
 
       // The day this photo belongs to ([_mealClock]).
       final when = shotClock ?? _mealClock(photo);
+      // The same photo in another file is a meal already (same_photo.dart:
+      // an iPhone's HEIC and the JPEG copy of it that was shared). This
+      // file is ledgered as that meal's, as an edited copy is: Photo
+      // Coverage counts it as logged, and deleting the meal settles it.
+      // After the near-copy check, which has noted the photo by now: a
+      // second shot of it is still compared with it.
+      final sameAs = await _samePhoto.mealOf(photo, when);
+      if (_abandoned) return await _whenAbandoned();
+      if (sameAs != null) {
+        await dao.markPhotoHash(hash, IngestionStatus.saved,
+            mealId: sameAs, ownerStamp: stamp);
+        _held = null;
+        return _alreadyTracked;
+      }
       // AUTOMATIC leftover check (2026-08-05): the meals of the day the
       // photo was TAKEN ride along as compacts; the model may answer
       // leftover_of instead of a new meal. The SNAPSHOT is captured here —
@@ -1985,7 +1997,7 @@ class PhotoPipeline {
     // Backdating: a valid capturedAt (validated by the intake module,
     // spec §6.3) sets date/time; timestamp stays now (spec §2.2).
     // When BOTH §6.3 sources failed (share-sheet photo, no timestamp in
-    // the filename), the JPEG's own EXIF shutter time is the last truth
+    // the filename), the photo's own EXIF shutter time is the last truth
     // before intake-time dating — same validation window (§9 app-only,
     // 2026-07-31). This is what keeps a 23:50 photo shared after
     // midnight on YESTERDAY's total.

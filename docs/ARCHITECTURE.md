@@ -251,7 +251,8 @@ full photo access), analyzed again from Photo Coverage, or sent with Log
 as a separate meal. A shared photo, or one chosen in Android's system
 picker (the only way in without full photo access, and a row beside the
 grid with it), has no library id: it gets no row, and a camera-roll
-near-copy of it is sent as before the rule. Screenshots the automatic
+near-copy of it is sent as before the rule (not the same photo in another
+file: *One photo in two files*, below). Screenshots the automatic
 scans find are left out: never compared and given no row, so a screenshot
 is never held back as a near-copy of a camera photo, two order
 confirmations of one app (which look alike whatever they say) are both
@@ -342,13 +343,52 @@ checked it yet, or it was taken more than 45 days ago and its row is gone.
 - Only the app's automatic intake follows the rule. The server's own paths
   (the Telegram bot, the phone upload scripts) are unchanged.
 
+### One photo in two files
+
+An iPhone keeps a photo as a HEIC. When the photo is shared, the app can be
+handed a JPEG copy instead. The copy has bytes, so an md5, of its own, and no
+library id, so nothing above joins the two files: a photo that was shared and
+then found by Watch Camera Roll was logged twice, and the day counted the meal
+double. What the files do share is the shutter press their EXIF names (the
+time, the fraction of a second, the camera), which every meal logged from a
+photo with EXIF keeps as a hash (`capture.shutter_key`).
+
+`app/lib/services/photo/same_photo.dart` takes a file for a logged meal's
+photo when all of this holds:
+
+- its EXIF names the press to a fraction of a second, and that fraction is
+  not 0: a camera that keeps none gives every shot of one second one key;
+- the meal has the same key and is dated within 2 days of the photo;
+- one of the two files came with no library id (shared, or chosen in
+  Android's system picker). Two photos of the library are two photos, and the
+  near-copy rule compares those;
+- the pictures look the same: a thumbnail made from the file and the one the
+  app keeps with the meal, compared as two near-copies are.
+
+The photo is then not sent. Its ledger row says `saved` and names the meal, as
+an edited copy's does, so Photo Coverage counts it as logged and deleting the
+meal settles both files. A share is told that the photo was already logged.
+
+The tags alone are not enough: one dish cropped out of a photo, a collage, and
+the photos of a camera whose clock stands still carry the tags of another
+meal's photo, and a photo wrongly taken for a logged one is a meal lost.
+Whatever cannot be told (no kept thumbnail, a picture that cannot be read or
+laid over the other, a store that fails) is logged. The rule never applies to
+a photo logged as a separate meal, or picked from the library inside the app.
+
+Known limits: a copy that lost its EXIF on the way (most chat apps remove it),
+one cropped, or edited until it looks different, is still a second meal. So is
+a photo whose two files the app and an iPhone background run analyze at the
+same moment, and one whose meal was deleted before the scan first met the
+other file.
+
 ### Capture dating with a trust boundary
 
 A meal lands on the day its photo was taken. The app tries, in order: the
-filename timestamp, the library asset date, the EXIF `DateTimeOriginal`, and
-last the intake time. Every candidate passes the same validation window. A
-time more than 1 hour in the future or more than 45 days old is rejected,
-because EXIF is untrusted input until it passes.
+filename timestamp, the library asset date, the EXIF `DateTimeOriginal` (of a
+JPEG or a HEIC), and last the intake time. Every candidate passes the same
+validation window. A time more than 1 hour in the future or more than 45 days
+old is rejected, because EXIF is untrusted input until it passes.
 
 This is what puts a 23:50 dinner that was shared after midnight on yesterday's
 total. Meta glasses photos have an extra dating guard in
@@ -378,7 +418,9 @@ other photos, so a short visit reaches a photographed meal sooner. And an
 iPhone background run first takes the photos of the last 15 minutes: with
 them, that day's camera photos not checked yet, in the order they were taken,
 then the recent screenshots, so a meal photo taken earlier that day still goes
-before its leftovers photo. Two kinds of meal are therefore checked after
+before its leftovers photo. Photo Coverage's Log all, Analyze again and Retry
+all also take their photos in the order they were taken, though the list on
+screen starts with the newest. Two kinds of meal are therefore checked after
 leftovers photographed later, which are then logged as a meal of their own
 and repaired with the Leftovers flow: a meal that exists only as a screenshot
 (an order confirmation), when both are checked in the same visit, and a meal

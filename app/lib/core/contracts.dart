@@ -801,10 +801,11 @@ class IntakePhoto {
   final bool screenshot;
 
   /// The user asked for this photo to be logged as a meal of its own (Edit
-  /// meal's Log as a separate meal, ui/similar_photos.dart): it is sent
-  /// with no meals of the day for the leftover check. Its own original,
-  /// seconds older, was one of them, and a confident leftover reply cut
-  /// that meal instead of logging a second one (review, 2026-11-30).
+  /// meal's Log as a separate meal, ui/similar_photos.dart, or the add
+  /// flow's "Not leftovers, log as a new meal"): it is sent with no meals
+  /// of the day for the leftover check. Its own original, seconds older,
+  /// was one of them, and a confident leftover reply cut that meal instead
+  /// of logging a second one (review, 2026-11-30).
   final bool separateMeal;
 
   /// Whoever handed the photo in shows its verdict itself (the add flow:
@@ -855,9 +856,15 @@ class IntakePhoto {
   /// This photo with [callerAnnounces] set, over the same bytes (never a
   /// second original in memory). The photo itself when it is set already,
   /// so a Retry hands in the very photo of the first try.
-  IntakePhoto withCallerAnnouncing() => callerAnnounces
-      ? this
-      : IntakePhoto(bytes, assetId, fileName,
+  IntakePhoto withCallerAnnouncing() =>
+      callerAnnounces ? this : _with(callerAnnounces: true);
+
+  /// This photo with [separateMeal] set, over the same bytes.
+  IntakePhoto asSeparateMeal() =>
+      separateMeal ? this : _with(separateMeal: true);
+
+  IntakePhoto _with({bool? separateMeal, bool? callerAnnounces}) =>
+      IntakePhoto(bytes, assetId, fileName,
           capturedAt: capturedAt,
           deliberate: deliberate,
           capture: capture,
@@ -865,8 +872,8 @@ class IntakePhoto {
           shareDelivery: shareDelivery,
           onSettled: onSettled,
           screenshot: screenshot,
-          separateMeal: separateMeal,
-          callerAnnounces: true);
+          separateMeal: separateMeal ?? this.separateMeal,
+          callerAnnounces: callerAnnounces ?? this.callerAnnounces);
 }
 
 /// Why a shared file gave no photo: share intake's own checks (an
