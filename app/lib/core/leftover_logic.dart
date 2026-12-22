@@ -423,6 +423,11 @@ LeftoverResult? applyLeftover(
       adjustedItems[i][itemKey] = tenths[j++] / 10;
     }
   }
+  final photo = normalizeImageHash(leftoverPhotoMd5);
+  final earlierPhotos = [
+    for (final md5 in allLeftoverPhotosOf(current))
+      if (md5 != photo) md5,
+  ];
   final adjusted = <String, dynamic>{
     ...current,
     'total_calories': newTotal,
@@ -437,6 +442,7 @@ LeftoverResult? applyLeftover(
       'applied_rows': [for (final row in adjustedItems) _rowStamp(row)],
       'applied_macros': Map<String, dynamic>.from(macros),
       'leftover_photo_md5': leftoverPhotoMd5,
+      if (earlierPhotos.isNotEmpty) kEarlierLeftoverPhotosKey: earlierPhotos,
       'eaten_fraction': double.parse(eatenFraction.toStringAsFixed(2)),
       // The rows' protein / carbs / fat are the eaten part. Meals written
       // before this (1.5.0) kept them whole; the editor scales those rows
@@ -512,6 +518,30 @@ bool cutByLeftoversPhoto(Map analysis) {
   final block = analysis['leftover'];
   final md5 = block is Map ? block['leftover_photo_md5'] : null;
   return md5 is String && md5.isNotEmpty;
+}
+
+/// Key in the `leftover` block: the photos that cut the meal before the one
+/// the block names (`leftover_photo_md5`). Each cut is worked out from the
+/// whole meal, so only the last one's numbers are kept, but what an earlier
+/// photo shows is this meal's leftovers all the same.
+const String kEarlierLeftoverPhotosKey = 'earlier_photo_md5s';
+
+/// Every leftovers photo the block of a stored [analysis] names, normalized;
+/// none for any other shape, since stored analyses are untrusted. Such a
+/// photo is not a meal of its own and not a photo without food, and it goes
+/// with its meal when that is deleted.
+Set<String> allLeftoverPhotosOf(Map<String, dynamic> analysis) {
+  final block = analysis['leftover'];
+  if (block is! Map) return const {};
+  final earlier = block[kEarlierLeftoverPhotosKey];
+  return {
+    for (final md5 in [
+      if (earlier is List) ...earlier,
+      block['leftover_photo_md5'],
+    ])
+      if (md5 is String && normalizeImageHash(md5).isNotEmpty)
+        normalizeImageHash(md5),
+  };
 }
 
 /// UNDO of one AUTOMATIC deduction (2026-10-09): the analysis to write

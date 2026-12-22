@@ -3,6 +3,7 @@
 // rows and the ledger beside them. Every rule, and what each leaves unsaid.
 import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/near_copy.dart';
 import 'package:calorie_tracker/core/photo_marks.dart';
 import 'package:calorie_tracker/data/db.dart';
@@ -181,6 +182,37 @@ void main() {
             iphone('box'): const PhotoMark(PhotoMarkKind.leftovers),
             iphone('sky'): const PhotoMark(PhotoMarkKind.noFood),
           });
+    });
+
+    test('two photos of the leftovers of one dinner: both say so, and both '
+        'go with the dinner', () async {
+      final photos = {iphone('box'): taken, iphone('plate'): taken};
+      final dinner = await meal('2026-11-30');
+      Future<void> cutBy(String hash, String asset, double left) async {
+        final stamp = await sent(hash, asset);
+        final stands = (await dao.mealSnapshot(dinner))!;
+        final cut = applyLeftover(
+            stands.meal.analysis, {'leftover_fraction': left},
+            leftoverPhotoMd5: hash, appliedAtIso: now.toIso8601String())!;
+        expect(
+            await dao.applyLeftoverVerdict(hash, dinner, cut.adjusted,
+                expectedRaw: stands.rawAnalysis, ownerStamp: stamp),
+            isTrue);
+      }
+
+      await cutBy('h1', iphone('box'), 0.5);
+      await cutBy('h2', iphone('plate'), 0.25);
+      expect(await dao.photoMarks(photos), {
+        for (final id in photos.keys)
+          id: const PhotoMark(PhotoMarkKind.leftovers),
+      });
+
+      await dao.deleteMeal(dinner);
+      expect(await dao.photoMarks(photos), isEmpty);
+      for (final hash in ['h1', 'h2']) {
+        expect((await dao.photoStatus(hash))!.status, IngestionStatus.deleted,
+            reason: hash);
+      }
     });
 
     test('being analyzed: only while the run that holds it can be alive',

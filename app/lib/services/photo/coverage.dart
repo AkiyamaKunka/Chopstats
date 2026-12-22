@@ -15,6 +15,7 @@ import 'dart:typed_data';
 
 import '../../core/coerce.dart' show isoDate, normalizeImageHash;
 import '../../core/contracts.dart';
+import '../../core/leftover_logic.dart' show allLeftoverPhotosOf;
 import 'filename_dates.dart';
 import 'glasses.dart' show captureMetaFor;
 import 'photo_library.dart';
@@ -75,14 +76,12 @@ class CoverageReport {
   /// Leftover photos are NOT here (see [leftoverApplied]).
   final List<CoverageItem> skippedNonFood;
 
-  /// Ledgered skipped too, but the photo is the leftover photo a meal's
-  /// deduction recorded (`analysis.leftover.leftover_photo_md5`): both the
+  /// Ledgered skipped too, but the photo is a leftover photo a meal's
+  /// deduction recorded (core/leftover_logic.dart allLeftoverPhotosOf): both the
   /// automatic leftover check and the manual flow tombstone it 'skipped',
   /// the same status as "not food". Counted apart so the screen never calls
   /// it "not food" or offers to re-analyze it — a re-analysis would log the
-  /// remains as a NEW meal on top of the already-reduced original. Only a
-  /// meal's LATEST leftover photo is known (a re-application overwrites the
-  /// md5); earlier ones still fall back to [skippedNonFood].
+  /// remains as a NEW meal on top of the already-reduced original.
   final int leftoverApplied;
 
   /// Ledgered failed — eligible for a deliberate retry (spec §6.5).
@@ -385,12 +384,7 @@ class CoverageAuditor {
   /// (applyLeftover stores them; core/leftover_logic.dart).
   Future<Set<String>> _leftoverPhotoHashes(DateTime from, DateTime to) async {
     final meals = await _dao.mealsBetween(isoDate(from), isoDate(to));
-    return {
-      for (final m in meals)
-        if (m.analysis['leftover'] case final Map<dynamic, dynamic> lo)
-          if (lo['leftover_photo_md5'] case final String md5)
-            if (normalizeImageHash(md5).isNotEmpty) normalizeImageHash(md5),
-    };
+    return {for (final m in meals) ...allLeftoverPhotosOf(m.analysis)};
   }
 
   /// The meal [assetId] already became, dated within a day of [capturedAt]

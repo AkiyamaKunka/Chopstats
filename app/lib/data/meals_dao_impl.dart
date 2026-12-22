@@ -13,6 +13,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
+import '../core/leftover_logic.dart' show allLeftoverPhotosOf;
 import '../core/near_copy.dart';
 import '../core/photo_marks.dart';
 import 'db.dart';
@@ -229,7 +230,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
       );
       if (rows.isEmpty) return;
       final hash = normalizeImageHash(rows.first['image_hash'] as String?);
-      final leftoverPhoto = _leftoverPhotoOf(rows.first['analysis']);
+      final leftoverPhotos = _leftoverPhotosOf(rows.first['analysis']);
       await txn.delete(
         'meals',
         where: 'id = ? AND chat_id = ?',
@@ -256,7 +257,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
         where: 'chat_id = ? AND status = ? AND meal_id = ?',
         whereArgs: [localChatId, IngestionStatus.saved.name, mealId],
       );
-      // App-only: the leftover photo deducted from this meal is 'skipped'
+      // App-only: a leftover photo deducted from this meal is 'skipped'
       // and named only in the meal's leftover block, which goes with the
       // row. Left 'skipped', Photo Coverage listed it as "not food" and
       // its bulk Analyze again logged the uneaten remains as a meal of
@@ -264,7 +265,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
       // it already is: the scan refuses it, a deliberate pick still
       // reclaims it. Only a 'skipped' row: never another meal's 'saved'
       // photo, a live 'processing' row or a 'failed' one.
-      if (leftoverPhoto.isNotEmpty && leftoverPhoto != hash) {
+      for (final leftoverPhoto in leftoverPhotos) {
+        if (leftoverPhoto == hash) continue;
         await txn.update(
           'photo_ingestions',
           {'status': IngestionStatus.deleted.name, 'meal_id': null},
@@ -279,17 +281,14 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
     });
   }
 
-  /// The leftover photo a stored meal [analysis] records
-  /// (`leftover.leftover_photo_md5`, core/leftover_logic.dart), normalized;
-  /// '' for none or any other shape. Stored analyses are untrusted, and an
-  /// unreadable one must never stop its meal's delete.
-  static String _leftoverPhotoOf(Object? analysis) {
+  /// The leftover photos a stored meal [analysis] records
+  /// ([allLeftoverPhotosOf]); none for any other shape. Stored analyses are
+  /// untrusted, and an unreadable one must never stop its meal's delete.
+  static Set<String> _leftoverPhotosOf(Object? analysis) {
     try {
-      final leftover = coerceStoredAnalysis(analysis)['leftover'];
-      final md5 = leftover is Map ? leftover['leftover_photo_md5'] : null;
-      return md5 is String ? normalizeImageHash(md5) : '';
+      return allLeftoverPhotosOf(coerceStoredAnalysis(analysis));
     } catch (_) {
-      return '';
+      return const {};
     }
   }
 
@@ -1190,7 +1189,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
       IngestionStatus.values.asNameMap()[raw];
 
   /// The leftover photos the meals dated [from] or later record, by md5
-  /// ([_leftoverPhotoOf]). The LIKE only narrows the rows to decode.
+  /// ([_leftoverPhotosOf]). The LIKE only narrows the rows to decode.
   Future<Set<String>> _leftoverPhotosFrom(String from) async {
     final rows = await _db.query(
       'meals',
@@ -1198,7 +1197,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
       where: "chat_id = ? AND date >= ? AND analysis LIKE '%leftover_photo%'",
       whereArgs: [localChatId, from],
     );
-    return {for (final row in rows) _leftoverPhotoOf(row['analysis'])};
+    return {for (final row in rows) ..._leftoverPhotosOf(row['analysis'])};
   }
 
   // ------------------------------------------------------------- fitness
