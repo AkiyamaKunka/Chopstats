@@ -186,7 +186,8 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
             dao: services.dao,
             settings: services.settings,
             draft: services.describeDraft,
-            initialDate: day)));
+            initialDate: day,
+            now: now)));
   } else if (choice == 'usual') {
     // Logged again with saved numbers: no model, so no AI consent.
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -1259,9 +1260,14 @@ class AddTextScreen extends StatefulWidget {
   /// FakeSettings, which allows every recipient.
   final SettingsStore settings;
 
-  /// The day the preview opens on ('YYYY-MM-DD'); null is today. It is not
-  /// part of what is sent.
+  /// The day of the page this was opened from ('YYYY-MM-DD'), which the
+  /// preview opens on; null from Today's button: today, or the day of the
+  /// words put back. It is not part of what is sent.
   final String? initialDate;
+
+  /// The clock that says which day is today; null is the device's (tests
+  /// inject).
+  final DateTime Function()? now;
 
   /// Keeps what is typed while the user is in another app, where the phone
   /// may close this one. Null keeps nothing (tests about something else).
@@ -1273,6 +1279,7 @@ class AddTextScreen extends StatefulWidget {
       required this.dao,
       required this.settings,
       this.initialDate,
+      this.now,
       this.draft});
 
   @override
@@ -1294,23 +1301,57 @@ class _AddTextScreenState extends State<AddTextScreen>
   bool get _typed => !_sending && _controller.text.trim().isNotEmpty;
   bool _shownTyped = false;
 
+  /// The day of the words in the field, from when the user first left the
+  /// app over them: last night's are still last night's in the morning.
+  /// Null for words typed since.
+  String? _wordsDay;
+
+  /// The field before its last change.
+  TextEditingValue _before = TextEditingValue.empty;
+
+  /// Words of another day are kept, which this page does not show: they
+  /// stay for that day's page and for Today's button.
+  bool _othersKept = false;
+
   @override
   void initState() {
     super.initState();
     _controller.addListener(() {
+      _letGoOfDay();
       if (mounted && _typed != _shownTyped) setState(() {});
     });
     WidgetsBinding.instance.addObserver(this);
     unawaited(_putBack());
   }
 
+  /// Words that were all deleted, or typed over in one go, take their day
+  /// with them: what is typed instead is another meal.
+  void _letGoOfDay() {
+    final before = _before;
+    final now = _before = _controller.value;
+    if (now.text.trim().isEmpty ||
+        (now.text != before.text &&
+            before.selection.isValid &&
+            before.selection.textInside(before.text) == before.text)) {
+      _wordsDay = null;
+    }
+  }
+
   /// The words kept when the phone closed the app, unless the user has
-  /// typed something since.
+  /// typed something since, or this is the page of another day.
   Future<void> _putBack() async {
-    final text = await widget.draft?.read();
-    if (text == null || !mounted || _controller.text.isNotEmpty) return;
+    final kept = await widget.draft?.words();
+    if (kept == null || !mounted) return;
+    final page = widget.initialDate;
+    if (page != null && kept.day != null && kept.day != page) {
+      _othersKept = true;
+      return;
+    }
+    if (_controller.text.isNotEmpty) return;
     _controller.value = TextEditingValue(
-        text: text, selection: TextSelection.collapsed(offset: text.length));
+        text: kept.text,
+        selection: TextSelection.collapsed(offset: kept.text.length));
+    _wordsDay = kept.day;
   }
 
   /// Out of view, the app can be closed at any moment. Both phones report
@@ -1319,14 +1360,23 @@ class _AddTextScreenState extends State<AddTextScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.hidden) return;
     // Popped: the meal is saved, or the words were discarded.
-    if (!_popped) unawaited(widget.draft?.keep(_controller.text));
+    if (_popped) return;
+    final text = _controller.text;
+    if (text.trim().isNotEmpty) {
+      _othersKept = false; // these take their place
+      _wordsDay ??=
+          widget.initialDate ?? isoDate((widget.now ?? DateTime.now)());
+    } else if (_othersKept) {
+      return;
+    }
+    unawaited(widget.draft?.keep(text, day: _wordsDay));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     // The user has left: saved, discarded or empty, nothing to put back.
-    unawaited(widget.draft?.delete());
+    if (!_othersKept) unawaited(widget.draft?.delete());
     _controller.dispose();
     super.dispose();
   }
@@ -1391,7 +1441,8 @@ class _AddTextScreenState extends State<AddTextScreen>
       builder: (_) => MealEditorScreen(
         dao: widget.dao,
         initialAnalysis: outcome.analysis,
-        initialDate: widget.initialDate,
+        initialDate: widget.initialDate ?? _wordsDay,
+        now: widget.now,
         newMealSource: MealSource.manualText, // spec §4.6 parity
         onLogged: widget.onLogged,
       ),
