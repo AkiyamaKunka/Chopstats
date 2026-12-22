@@ -57,6 +57,7 @@ import 'screens/today_screen.dart';
 import 'refresh_signal.dart';
 import 'services.dart';
 import 'widgets/grouped.dart' show ContentWidthCap;
+import 'widgets/meal_result_sheet.dart' show showMealCheckSheet;
 import 'widgets/nav_bar_band.dart';
 import 'widgets/nav_bar_dimming.dart';
 import 'widgets/restaurant_consent_sheet.dart';
@@ -1121,6 +1122,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       s.cloudBackup?.onLifecycle(true);
       _onBackupPrompt();
     }
+    // Body, when it is the tab on screen: its 7-day average counts back
+    // from today, which can be another day by now. It shows no meals, so it
+    // does not wait for the look for them below, and what that finds
+    // reloads only the tabs that do.
+    if (_index == 2) _bodyKey.currentState?.reload();
     // The background job may have logged meals while we were away — the
     // IndexedStack keeps stale screens alive, so refresh them now.
     _startOtherEnginePoll();
@@ -1248,6 +1254,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     ];
   }
 
+  /// Animations run on the selected tab only. IndexedStack keeps those of
+  /// the hidden ones going: a photo being checked turns a spinner on Today,
+  /// and a frame was drawn for it at every screen refresh behind whichever
+  /// tab was open.
+  List<Widget> _onlySelectedAnimates(List<Widget> tabs) => [
+        for (final (i, tab) in tabs.indexed)
+          TickerMode(enabled: i == _index, child: tab),
+      ];
+
   @override
   Widget build(BuildContext context) {
     final s = widget.services;
@@ -1258,7 +1273,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       body: ContentWidthCap(
         child: IndexedStack(
           index: _index,
-          children: _onlySelectedRebuilds([
+          children: _onlySelectedAnimates(_onlySelectedRebuilds([
             TodayScreen(
                 key: _todayKey,
                 dao: s.dao,
@@ -1272,6 +1287,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 scanStatus: s.photoScanStatus,
                 onRetryScan: s.retryPhotoScan,
                 similarPhotos: s.similarPhotos,
+                mealChecksDone: s.mealChecksDone,
+                onMealCheck: (context, stored) => showMealCheckSheet(context,
+                    services: s, stored: stored),
                 usual: s.usualFoods),
             HistoryScreen(
                 key: _historyKey,
@@ -1316,7 +1334,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 signalMealsChanged();
               },
             ),
-          ]),
+          ])),
         ),
       ),
       // The + 记录 button is a REAL Scaffold FAB (Today tab only — Body has

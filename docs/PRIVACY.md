@@ -150,9 +150,10 @@ HTTPS connection.
 
 - Photos you pick or share into the app.
 - Only if you turn on **Watch Camera Roll**: every new photo in your
-  library, and — when you switch it on — the photos already taken within
-  the look-back window (2 days by default, set under Settings), including
-  photos that are not food. The AI decides whether a photo shows food, and
+  library, and — when you switch it on, or choose a longer look-back
+  window while it is on — the photos already taken within that window (2
+  days by default, set under Settings), including photos that are not
+  food. The AI decides whether a photo shows food, and
   non-food photos are not logged. Two photos that look the same and were
   taken within 3 minutes of each other are normally sent once: once the
   first one has an answer, the second is set aside as its near-copy and
@@ -239,12 +240,14 @@ service or server.
   else says: phones set their time zone from the network by default, so
   abroad it changes even when the region setting does not. The app reads
   only that offset, on the phone, when it decides a lookup, and stores and
-  sends nothing about it. On iPhone with "Use photo location" on, the app
-  checks on the phone whether a restaurant or takeout photo was taken in
-  the US, against a built-in outline of the US (a photo taken close to a
-  border counts as outside); the check sends nothing. Otherwise it goes by
-  your phone's region setting. A meal from outside the US, or one the app
-  cannot place, is not looked up at all.
+  sends nothing about it. (A new install also reads it once, at its first
+  launch, to choose between pounds and kilograms, and keeps only that
+  choice.) On iPhone with "Use photo location" on, the app checks on the
+  phone whether a restaurant or takeout photo was taken in the US, against
+  a built-in outline of the US (a photo taken close to a border counts as
+  outside); the check sends nothing. Otherwise it goes by your phone's
+  region setting. A meal from outside the US, or one the app cannot place,
+  is not looked up at all.
 - **Photo location (iPhone only, with "Use photo location" on):** for a
   meal the AI marks as eaten at a restaurant or as takeout, the app reads
   where the photo was taken from your photo library, to check that it was
@@ -333,7 +336,8 @@ server holding it, Chopstats copies it to **your own iCloud Drive**.
 - **Restoring:** after a reinstall, or on a new iPhone signed in to the
   same iCloud account, the app offers to restore. Restoring merges: nothing
   on the phone is removed, and a photo meal you deleted on that phone is
-  not brought back. Your goals, units and API keys are not restored.
+  not brought back. Your goals, dietary profile, units, API keys and other
+  settings are not restored.
 - **Turning it off** asks whether to keep the backup in iCloud or delete
   it.
 - **Android** has no automatic backup file: Android's own system backup
@@ -500,7 +504,7 @@ date. Questions: see *Who we are* above, or open an issue at
 **哪些照片会被发送：**
 
 - 你手动选择或分享到应用里的照片。
-- 仅当你打开「**监控相册**」时：相册里的每一张新照片，以及开启那一刻回溯窗口内（默认最近 2 天，可在设置里调整）已经拍下的照片，包括不是食物的照片——由 AI 判断照片是否为食物，非食物照片不会被记录。两张看起来一样、拍摄时间相差不超过 3 分钟的照片通常只发送一次：第一张有了结果后，第二张会作为它的近似副本跳过，不会发送；第一张还在等待结果时，第二张也会等待，只有第一张分析失败、或 30 分钟后仍没有结果时，才会发送。手机无法比较的两张照片（读不到缩略图）可能都会发送。在「**编辑这一餐**」里点「**单独记为一餐**」，会像你手动选择的照片一样发送这样一张照片。「**跳过几乎相同的照片**」（设置 › 照片）可以关闭这项功能。它从不拦下你手动选择或分享的照片。
+- 仅当你打开「**监控相册**」时：相册里的每一张新照片，以及开启时、或在开启期间把回溯窗口调长时，窗口内（默认最近 2 天，可在设置里调整）已经拍下的照片，包括不是食物的照片——由 AI 判断照片是否为食物，非食物照片不会被记录。两张看起来一样、拍摄时间相差不超过 3 分钟的照片通常只发送一次：第一张有了结果后，第二张会作为它的近似副本跳过，不会发送；第一张还在等待结果时，第二张也会等待，只有第一张分析失败、或 30 分钟后仍没有结果时，才会发送。手机无法比较的两张照片（读不到缩略图）可能都会发送。在「**编辑这一餐**」里点「**单独记为一餐**」，会像你手动选择的照片一样发送这样一张照片。「**跳过几乎相同的照片**」（设置 › 照片）可以关闭这项功能。它从不拦下你手动选择或分享的照片。
 - Meta AI App 导入相册的 **Meta 眼镜**照片，与相机照片同等对待，遵循同样的「监控相册」规则。应用在手机上根据文件名、Meta AI App 存放它们的相簿，或照片里记录的相机型号识别这些照片。在 iPhone 上，只要苹果系统自带的图像分类器能够运行，每一张都会先由它在手机上检查一遍，它认为不含食物的照片不会被发送；如果检查无法进行（分类器不可用、出错或耗时过长），这张照片就和普通相机照片一样处理，会发送给 AI。「**包括 Meta 眼镜拍的照片**」（设置 › 照片）可以关闭对这类照片的自动记录；你手动选择或分享的照片仍会发送。从 1.7.1 版本起，由于 Android 上没有这项检查，这个开关在 Android 上默认关闭，需要时可以自己打开。（更早的版本在 Android 上默认打开。）
 
 **随照片一起发送的内容：**
@@ -522,7 +526,7 @@ date. Questions: see *Who we are* above, or open an issue at
 当一张餐食照片看起来来自连锁餐厅时，应用可以查一下这家连锁店是否公布了该食物的营养信息。此功能默认关闭。开启时会显示一份说明，写明查询会发送给谁；当你换用其他 AI 服务或服务器时，应用会再次询问，在你同意之前不会发送任何查询。
 
 - **哪些餐会被查询：** AI 标记为在餐厅吃的或外卖的照片餐食。「不确定时」模式下，只有当 AI 表示自己的估算没有把握，或者 AI 比较有把握、但照片里的杯子、袋子、盒子或小票上印有连锁品牌时，才会查询这样的餐。「总是」模式下不看这两个条件：这样的餐都可能被查询，其他照片餐食只要自己的杯子、袋子或盒子上印有连锁品牌，也可能被查询。你也可以自己手动查询任意一餐。被标记为家里做的、包装食品或无法判断的餐，绝不会读取其位置。
-- **只查询在美国吃的餐：** 内置列表里是美国的连锁店，它们公布的数值针对其美国餐厅，所以只有在美国吃的餐才会被查询。只要手机当前的时区不在美国（与 UTC 的时差不在 UTC−10（夏威夷）到 UTC−4（波多黎各及美国东部夏令时）之间），就完全不会查询，不论其他信息如何：手机默认按网络自动设置时区，所以在国外时区会变，即使地区设置没有变。应用只在决定是否查询时在手机上读取这个时差，不会保存或发送任何与它有关的内容。在 iPhone 上开启「使用照片位置」时，应用会在手机上把餐厅餐或外卖照片的拍摄位置与内置的美国轮廓比对，判断照片是否在美国拍摄（靠近国境线拍摄的照片按不在美国处理）；这一判断不会发送任何内容。否则以你手机的地区设置为准。不在美国吃的餐，或应用无法判断在哪里吃的餐，完全不会被查询。
+- **只查询在美国吃的餐：** 内置列表里是美国的连锁店，它们公布的数值针对其美国餐厅，所以只有在美国吃的餐才会被查询。只要手机当前的时区不在美国（与 UTC 的时差不在 UTC−10（夏威夷）到 UTC−4（波多黎各及美国东部夏令时）之间），就完全不会查询，不论其他信息如何：手机默认按网络自动设置时区，所以在国外时区会变，即使地区设置没有变。应用决定是否查询时，只在手机上读取这个时差，不会保存或发送任何与它有关的内容。（新安装的应用第一次打开时也会读取一次，用来决定用磅还是公斤，而且只保存选好的单位。）在 iPhone 上开启「使用照片位置」时，应用会在手机上把餐厅餐或外卖照片的拍摄位置与内置的美国轮廓比对，判断照片是否在美国拍摄（靠近国境线拍摄的照片按不在美国处理）；这一判断不会发送任何内容。否则以你手机的地区设置为准。不在美国吃的餐，或应用无法判断在哪里吃的餐，完全不会被查询。
 - **照片位置（仅限 iPhone，且开启了「使用照片位置」）：** 对 AI 标记为在餐厅吃的或外卖的餐，应用会从照片库读取这张照片的拍摄位置，用于判断是否在美国拍摄（见上文）；对在美国拍摄的餐厅餐，还会在手机上向 Apple 地图查询附近的餐饮场所。Apple 会收到该位置（与使用地图时相同），并按 Apple 自己的隐私政策处理。Apple 地图返回的任何内容都不会被保存、显示或发送到任何地方：应用只是把这些场所与它内置的美国连锁餐厅列表比对（并看 Apple 是否把它们归在美国），然后丢弃。该位置只在这一次判断和查询期间存在于手机内存中。当你在编辑页回应查询结果（「**没错**」、「**采用公布数值**」、「**不是这家**」或「**不是餐厅的**」）时，应用会再读取一次这张照片的拍摄位置，仅用于在手机上按约 100 米的范围记住你的回答（见上文）；按印出的品牌得到的数值不会让它记住任何地点。在 Android 上，应用绝不读取照片的拍摄位置，只按印出的品牌查询；在 iPhone 上选择「**仅按品牌**」也是如此，查询和你的回答都一样。
 - **查询会发送的内容：** 最多三个来自这份内置列表的连锁店名称（在照片拍摄地点附近找到的连锁店，或照片里杯子、袋子、小票上印的品牌），食物名称及其份量和单位，国家代码（总是 US：不在美国吃的餐不会被查询）以及回复所用的语言。在附近找到的连锁店会显示你当时在它附近。
 - **查询绝不会发送的内容：** 照片本身、拍摄位置、城市、街道、与任何场所的距离、Apple 地图返回的任何内容、这一餐的时间或描述、你的饮食档案或饮食记录。
@@ -545,7 +549,7 @@ date. Questions: see *Who we are* above, or open an issue at
 - **绝不会复制的内容**：API Key、你自己服务器的密钥和地址、设置链接、你的设置和各项同意、Meta 眼镜记录，以及餐厅查询的文件（记住的地点、保存的查询结果）。
 - **保存位置**：你 iCloud 云盘里的「**Chopstats**」文件夹，你可以在「文件」App 里查看、复制或删除：`Chopstats Backup.json`、一份较早的副本 `Chopstats Backup (previous).json`，以及每月一个文件的 `Meal Pictures` 文件夹。Apple 按 Apple 的 iCloud 条款把它们保存在你的 iCloud 账户里；开发者看不到它们，也不为它们运行任何服务器。
 - **备份时间**：你修改记录一段时间后、离开应用时，有时也会在后台进行。每台 iPhone 只会覆盖自己的备份；只有当你在这台 iPhone 上选择恢复、合并或替换另一台 iPhone 的备份时，这台 iPhone 才会接管那份备份并保持更新，另一台 iPhone 之后不再写入它。选择「重新开始」则会删除另一台 iPhone 的备份。
-- **恢复**：重新安装后，或在登录同一 iCloud 账户的新 iPhone 上，应用会询问是否恢复。恢复是合并：手机上的记录都不会被删除，你在这台手机上删除过的照片餐也不会被恢复。目标、单位和 API Key 不会被恢复。
+- **恢复**：重新安装后，或在登录同一 iCloud 账户的新 iPhone 上，应用会询问是否恢复。恢复是合并：手机上的记录都不会被删除，你在这台手机上删除过的照片餐也不会被恢复。目标、饮食偏好、单位、API Key 和其他设置不会被恢复。
 - **关闭时**会询问是保留 iCloud 里的备份还是删除它。
 - **Android** 没有自动备份文件：适用 Android 自带的系统备份（见下文），换手机之前也可以导出一个文件。
 

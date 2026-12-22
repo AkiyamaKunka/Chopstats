@@ -1,5 +1,7 @@
 # Chopstats · 筷拍 — Support
 
+[中文](#中文)
+
 Chopstats is an iPhone app (iOS 15 or later) that turns your food photos
 into calorie and macro estimates using the AI service you choose, with
 your own API key. There is no account, and no server of ours in between:
@@ -106,7 +108,11 @@ people who run the open-source server from the app's GitHub repository
   sent. Open that meal: **Edit meal** shows *+1 similar photo, not
   counted*, and **Log as a separate meal** logs it too, for a real second
   serving. Settings › Photos › **Skip near-copy photos** turns this off.
-  Photos you pick or share are never held back.
+  Photos you pick or share are never held back as near-copies.
+- **A new photo is "already logged".** A photo you shared and the same
+  photo in your library count as one meal. If the app took two photos for
+  one, pick the photo in the app, and tap **Log as a separate meal** when
+  it says *Already logged*.
 - **A number looks wrong.** Open the meal and edit it, or use *Fix or
   delete a meal*.
 
@@ -157,3 +163,11 @@ people who run the open-source server from the app's GitHub repository
   never post an API key, your photos or personal data there.
 - **Email**: <junjia.wang.me@gmail.com> for anything you would rather not
   post publicly.
+
+## 中文
+
+筷拍是一款 iPhone 应用（iOS 15 或更高版本），用你自己选择的 AI 服务和你自己的 API Key，从食物照片估算热量和营养。没有账户，中间也没有我们的服务器。隐私说明见[隐私政策](PRIVACY.md#中文)。
+
+- **出了问题**：打开「设置 › AI 服务」，点「测试当前服务」。它会逐项检查，指出具体哪里有问题、该怎么解决。
+- **照片没有自动记录**：打开「设置 › 照片覆盖检查」，看最近的照片哪些已经记录，没有记录上的可以在那里重试。
+- **还没解决**：请到 <https://github.com/AkiyamaKunka/Chopstats/issues> 提交 issue。issue 是公开的，不要贴出 API Key、照片或个人信息；不想公开的内容，请发邮件到 <junjia.wang.me@gmail.com>。

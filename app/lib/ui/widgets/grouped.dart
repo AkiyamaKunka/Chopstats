@@ -889,6 +889,9 @@ Future<T?> showGroupedSheet<T>(
       isScrollControlled: isScrollControlled,
       useSafeArea: true,
       routeSettings: routeSettings,
+      // What a tap on the area around the sheet does, for a screen reader:
+      // without it Material reads out its own name for that area, "Scrim".
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (context) => GroupedSheet(
         title: title,
         subtitle: subtitle,

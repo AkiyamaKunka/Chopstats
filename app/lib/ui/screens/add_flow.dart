@@ -24,6 +24,7 @@ import '../../services/analyzer/api_key_chars.dart'
     show isApiKeyUnsendableMessage;
 import '../../services/analyzer/platform_decode.dart';
 import '../../services/describe_draft.dart';
+import '../../services/photo/filename_dates.dart' show capturedAtForDay;
 import '../../services/photo/system_photo_picker.dart';
 import '../../services/report/notification_permission.dart'
     show holdNotificationAsk;
@@ -276,8 +277,9 @@ class AddPhotoScreen extends StatefulWidget {
   final void Function(int mealId)? onLogged;
 
   /// The day of the History page this was opened from ('YYYY-MM-DD'); null
-  /// from Today's button. It files nothing: a photo goes under the day it
-  /// was taken.
+  /// from Today's button. A photo goes under the day it was taken; this one
+  /// counts only where the photo has no date the app believes
+  /// ([capturedAtForDay]).
   final String? day;
   const AddPhotoScreen(
       {super.key,
@@ -424,9 +426,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
                 if (open != null)
                   TextButton(
                     key: const Key('addPhotosLimitedSettings'),
-                    style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
                     onPressed: () => open(),
                     child: Text(context.l10n.openSystemSettings),
                   ),
@@ -617,6 +617,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         );
       });
     }
+    picked = _datedForPage(picked);
     // This screen answers for the photo, so the pipeline's snackbar does
     // not repeat it behind the answer. A Retry hands in the same object.
     final deliberate = (notLeftovers ? picked.asSeparateMeal() : picked)
@@ -676,6 +677,12 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
             outcome.mealId != null &&
             outcome.previousAnalysis != null &&
             outcome.analysis != null;
+    // The log counts this file as the meal of another one. That can be
+    // wrong, and the user can want a second meal of it: with OK alone, no
+    // pick of the photo could ever log it.
+    final canLogSeparately =
+        outcome.kind == PhotoOutcomeKind.alreadyTracked &&
+            outcome.reason == otherFileReason;
     final failed = outcome.kind == PhotoOutcomeKind.failed;
     // No key (or no server) is setup that is missing, not an analysis that
     // failed: the title said "Analysis failed" for a photo nothing ever
@@ -773,6 +780,12 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
               onPressed: () => Navigator.of(ctx).pop('retry'),
               child: Text(l.retry),
             ),
+          if (canLogSeparately)
+            TextButton(
+              key: const Key('logSeparatelyButton'),
+              onPressed: () => Navigator.of(ctx).pop('separate'),
+              child: Text(l.editorSimilarLogSeparately),
+            ),
           if (setUpLabel != null) ...[
             TextButton(
               key: const Key('logManuallyButton'),
@@ -809,7 +822,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       }
       if (!mounted || _popped) return;
     }
-    if (choice == 'retry' || choice == 'setUp') {
+    if (choice == 'retry' || choice == 'setUp' || choice == 'separate') {
       // The consent first, as for the pick itself: the recipient may have
       // been stopped or switched since (that is one reason a photo comes
       // back unsent — photo_pipeline.dart AiSendGate), and a Retry that
@@ -820,8 +833,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         return;
       }
       // Same photo, same shared FIFO: the hash was released, so this is a
-      // fresh reservation, never a second one.
-      await _analyze(deliberate, notLeftovers: notLeftovers);
+      // fresh reservation, never a second one. A photo logged by another
+      // file gives up that row when it is sent as a meal of its own.
+      await _analyze(
+          choice == 'separate' ? deliberate.asSeparateMeal() : deliberate,
+          notLeftovers: notLeftovers);
       return;
     }
     if (choice == 'undoLeftover') {
@@ -863,6 +879,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
         builder: (_) => MealEditorScreen(
           dao: widget.services.dao,
+          initialDate: widget.day,
           fromPhoto: deliberate,
           makeThumb: makeMealThumbAny,
           onLogged: widget.onLogged,
@@ -908,11 +925,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         stored: stored,
         photo: photo,
         note: _oldPhotoNote(photo, outcome));
+    var meal = stored.meal;
+    if (widget.day != null) {
+      // Edit on the sheet can have moved it to another day.
+      try {
+        meal = (await widget.services.dao.mealSnapshot(meal.id))?.meal ?? meal;
+      } catch (_) {} // the day it was logged on, then
+    }
     // The page this was opened from is the meal's own day: it shows the
     // meal itself, and Back from it leads where it did.
-    _leaveFor(stored.meal.date == widget.day
-        ? null
-        : MealReveal(stored.meal.id));
+    _leaveFor(meal.date == widget.day ? null : MealReveal(meal.id));
   }
 
   /// Closes this screen, and the app goes to [meal]'s card, as it does for
@@ -962,6 +984,20 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     final locale = Localizations.maybeLocaleOf(context)?.toString();
     return context.l10n.addOldPhotoLoggedToday(
         DateFormat.yMMMd(locale).format(taken), window);
+  }
+
+  /// [photo] with the date the page it was picked from gives it
+  /// ([capturedAtForDay]). As it is when it has one already, and from
+  /// Today's button.
+  IntakePhoto _datedForPage(IntakePhoto photo) {
+    final day = widget.day;
+    if (day == null || photo.capturedAt != null) return photo;
+    final at = capturedAtForDay(day,
+        fileName: photo.fileName,
+        assetCreateDate: photo.capture?.createDate,
+        bytes: photo.bytes,
+        now: DateTime.now());
+    return at == null ? photo : photo.withCapturedAt(at);
   }
 
   /// Puts the cut meal back as it was before THIS deduction. Re-reads the

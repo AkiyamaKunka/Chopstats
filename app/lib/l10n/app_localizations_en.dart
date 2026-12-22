@@ -188,6 +188,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  ) {
+    return 'Weight chart from $from to $to: highest $highest, lowest $lowest';
+  }
+
+  @override
   String get bodyWaist => 'Waist';
 
   @override
@@ -582,6 +592,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get settingsRowHelp => 'Help & Feedback';
+
+  @override
+  String get settingsRowVersion => 'Version';
+
+  @override
+  String get versionNewOnGitHub => 'New versions are on GitHub';
+
+  @override
+  String pageOpenFailed(String url) {
+    return 'Could not open the page. It is at $url';
+  }
+
+  @override
   String get settingsRowLanguage => 'Language';
 
   @override
@@ -595,6 +619,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lookbackSheetHint => 'How many days catch-up scans look back.';
+
+  @override
+  String lookbackSheetHintSends(String provider) {
+    return 'With more days, the photos of the added days that were not checked yet are sent to $provider too, one AI request each.';
+  }
 
   @override
   String lookbackSet(int count) {
@@ -1325,7 +1354,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagFixTopUp =>
-      'Add credit or turn on billing at the provider. On a free tier, wait for the daily limit to reset.';
+      'Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.';
 
   @override
   String get diagRateLimited =>
@@ -1880,16 +1909,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.';
 
   @override
+  String get errBadModelQwen =>
+      'The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.';
+
+  @override
   String get errBadModelOpenRouter =>
       'OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.';
 
   @override
   String get errBilling =>
-      'The provider account is out of balance or credits — top it up in the provider\'s console. After topping up you can analyze this photo again.';
+      'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console, then you can analyze this photo again.';
 
   @override
   String get errBillingText =>
-      'The provider account is out of balance or credits — top it up in the provider\'s console.';
+      'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.';
 
   @override
   String get errBadResponse =>
@@ -2629,7 +2662,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reasonBilling =>
-      'the provider account is out of balance — top it up first';
+      'the provider account needs credit or a higher spending limit';
 
   @override
   String get reasonNetwork => 'network or service issue';
@@ -2669,7 +2702,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errProjectBlocked =>
-      'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.';
+      'The key is fine, but Google does not let this project use the API. Verify it or turn on billing in AI Studio, or enable the API in Google Cloud; a new key in the same project does not help.';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -2707,6 +2740,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String autoScanPausedModelMissing(String time) {
+    return 'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider, or a passing Test This Provider, resumes it now (next try: $time).';
+  }
+
+  @override
   String autoScanPausedKeyUnsendable(String time) {
     return 'Watch Camera Roll is paused: the saved key has a character that can\'t be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: $time).';
   }
@@ -2718,7 +2756,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String autoScanPausedBilling(String provider, String time) {
-    return 'Watch Camera Roll is paused: the $provider account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
+    return 'Watch Camera Roll is paused: the $provider account is out of credit or at a spending limit. Photos are kept — once you add credit or raise the limit, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
   }
 
   @override
@@ -3384,7 +3422,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get assistWhyOverlap =>
-      'Part of a dish here is also listed as its own food, so it would count twice.';
+      'Part of a dish here is also listed as its own food, so it may count twice.';
 
   @override
   String get assistWhyDeclined =>
@@ -3791,7 +3829,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupRestoreNotIncluded =>
-      'Your goals, units and API keys are not in the backup.';
+      'Your goals, dietary profile, units, API keys and other settings are not in the backup. Set them again in Settings.';
 
   @override
   String get backupRestoreTakesOver =>
@@ -4720,6 +4758,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get assistWhyLeftover =>
       'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.';
+
+  @override
+  String get assistWhyShare =>
+      'You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.';
 
   @override
   String get errServerKeyUnsendable =>

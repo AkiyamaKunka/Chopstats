@@ -2618,6 +2618,28 @@ void main() {
       }
     }
 
+    test('withCapturedAt is the same photo with that date', () {
+      const capture = CaptureMeta(device: CaptureDevice.metaGlasses);
+      final photo = IntakePhoto(
+              Uint8List.fromList([1, 2, 3]), 'asset1', 'IMG_1.jpg',
+              deliberate: true,
+              capture: capture,
+              screenshot: true,
+              separateMeal: true)
+          .withCallerAnnouncing();
+      final dated = photo.withCapturedAt(late);
+      expect(dated.capturedAt, late);
+      expect(dated.bytes, same(photo.bytes),
+          reason: 'one original in memory, not two');
+      expect(dated.assetId, 'asset1');
+      expect(dated.fileName, 'IMG_1.jpg');
+      expect(dated.deliberate, isTrue);
+      expect(dated.capture, same(capture));
+      expect(dated.screenshot, isTrue);
+      expect(dated.separateMeal, isTrue);
+      expect(dated.callerAnnounces, isTrue);
+    });
+
     test('the copy keeps everything else, and a flagged photo is its own '
         'copy', () {
       const capture = CaptureMeta(device: CaptureDevice.metaGlasses);
@@ -2768,6 +2790,7 @@ class _SlowReserveDao extends FakeDao {
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt}) async {
     reserving = true;
@@ -2775,6 +2798,7 @@ class _SlowReserveDao extends FakeDao {
     return super.reservePhotoHash(imageHash,
         source: source,
         reclaimDeliberate: reclaimDeliberate,
+        separateMeal: separateMeal,
         assetId: assetId,
         capturedAt: capturedAt);
   }

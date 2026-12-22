@@ -651,9 +651,9 @@ Future<bool> headlessBackfillWith({
     await recorder?.finish(BackgroundStop.watcherOff);
     return true;
   }
-  // The AI service could not answer lately (scan_wait.dart): only a wait
+  // The AI service could not answer lately (scan_wait.dart): only a time
   // that the service named holds this run.
-  await settings.startScanVisit(background: true);
+  await settings.startScanVisit();
   // No key yet / quota latch armed / the scan rests / an earlier automatic
   // photo came back 'key rejected' or 'region blocked' (the
   // automatic-analysis latch):
@@ -792,17 +792,20 @@ Future<bool> headlessBackfillWith({
   // guard above), by this run or by the app's own engine: the background
   // has no snackbar, and without a word the scan just stops for up to a
   // day. One notice per arm: every later run is guarded out above until
-  // the pause lifts. Not for a pause the open app said on screen, in its
-  // snackbar ([AppSettings.analysisBlockSaid]): a card on top announced
-  // it twice (h4 r4scan-3). One the app's engine armed in the background
-  // (Android analyzes there) is still said here: its snackbar waits for
-  // the user's return and dies with the process. Re-read from disk first:
-  // a key edited in the foreground during this run has already lifted the
-  // pause there, and a notice about it would be stale.
+  // the pause lifts. One a day at most for the same thing: an empty balance
+  // is tried and refused again every two hours
+  // ([AppSettings.analysisBlockCardDue]), and a run without a card for that
+  // reason ends as paused all the same. Not for a pause the open app said on
+  // screen, in its snackbar ([AppSettings.analysisBlockSaid]): a card on top
+  // announced it twice (h4 r4scan-3). One the app's engine armed in the
+  // background (Android analyzes there) is still said here: its snackbar
+  // waits for the user's return and dies with the process. Re-read from disk
+  // first: a key edited in the foreground during this run has already lifted
+  // the pause there, and a notice about it would be stale.
   await settings.reloadAnalysisBlock();
   final blockedUntil = settings.analysisBlockedUntil;
   final pausedUntil = settings.analysisBlockSaid ? null : blockedUntil;
-  if (pausedUntil != null) {
+  if (pausedUntil != null && settings.analysisBlockCardDue()) {
     final l = localizationsFor(settings.appLanguage);
     final line = autoScanPausedLine(l,
         kind: settings.analysisBlockedKind,
@@ -812,6 +815,7 @@ Future<bool> headlessBackfillWith({
     if (line != null) {
       try {
         await showMealCard(l.autoScanPausedTitle, line);
+        await settings.markAnalysisBlockCard();
       } catch (_) {}
     }
   }
@@ -821,7 +825,7 @@ Future<bool> headlessBackfillWith({
         // holding back one of its photos, or this run said it (the card
         // above). One the open app armed and said on screen after this
         // run's photos were all handled left a finished run. The same for
-        // the rest that two refused photos began.
+        // the rest that the refused photos began.
         await _stopReason(drain,
             pausedNow: pausedUntil != null ||
                 settings.autoScanRests ||

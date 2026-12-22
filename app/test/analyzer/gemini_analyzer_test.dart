@@ -793,6 +793,26 @@ void main() {
       }
     });
 
+    test('a refusal of the key check that is not about the key says what '
+        'Google answered, without the key', () async {
+      final s = await freshSettings();
+      final probe = await Harness(s, [
+        http.Response(
+            '{"error": {"code": 409, "message": "The operation was aborted '
+            'for key-1.", "status": "ABORTED"}}',
+            409)
+      ]).analyzer.probeKey('key-1');
+      expect(probe.result, KeyProbeResult.unclear);
+      expect(probe.message, 'Gemini request failed. Please try again. — The '
+          'operation was aborted for ….');
+      // Nothing of a reply without a sentence.
+      final bare = await Harness(s, [http.Response('{"error": {}}', 409)])
+          .analyzer
+          .probeKey('key-1');
+      expect(bare.result, KeyProbeResult.unclear);
+      expect(bare.message, 'Gemini request failed. Please try again.');
+    });
+
     test('a SAFETY-blocked 200 is permanent and says Gemini declined',
         () async {
       for (final body in [

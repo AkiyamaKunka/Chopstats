@@ -13,9 +13,11 @@ import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/shared_generated.dart';
+import '../assist/clients/http_failure.dart' show providerSentence;
 import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
+import 'consent_watch.dart';
 import 'model_reply.dart';
 import 'platform_decode.dart';
 
@@ -46,8 +48,9 @@ enum GeminiErrorClass {
 
   /// 403 PERMISSION_DENIED for the key's project, not for the key
   /// ([isGeminiProjectBlocked]): Google wants the project verified, does not
-  /// offer it the free tier, or denied it access. Another key in the same
-  /// project is refused the same way.
+  /// offer it the free tier or denied it access, or the Gemini API is not
+  /// turned on for it. Another key in the same project is refused the same
+  /// way.
   projectBlocked,
 
   /// 400 FAILED_PRECONDITION "User location is not supported for the API
@@ -101,14 +104,17 @@ bool isGeminiBillingStop(String errorText) {
 }
 
 /// Whether Gemini refused the key's project ([GeminiErrorClass.projectBlocked]):
-/// the code and the sentence Google's troubleshooting page has for it, and a
+/// the code and the sentence Google's troubleshooting page has for it, a
 /// sentence users post in its developer forum (discuss.ai.google.dev, topics
-/// 213863 and 198308). Nothing wider: a leaked or a restricted key is a
+/// 213863 and 198308), and the reason of a project the Gemini API is not
+/// turned on for (topic 47831; google/api/error_reason.proto defines it for
+/// every Google API). Nothing wider: a leaked or a restricted key is a
 /// PERMISSION_DENIED too, and "free tier is not available in your country" is
 /// the region. The bot's twin is `_is_gemini_project_blocked`.
 bool isGeminiProjectBlocked(String errorText) {
   final up = errorText.toUpperCase();
-  return up.contains('FREE_TIER_VERIFICATION_REQUIRED') ||
+  return up.contains('SERVICE_DISABLED') ||
+      up.contains('FREE_TIER_VERIFICATION_REQUIRED') ||
       up.contains('PROJECT HAS BEEN DENIED ACCESS') ||
       up.contains('FREE TIER IS NOT AVAILABLE FOR THIS PROJECT');
 }
@@ -454,8 +460,8 @@ class GeminiAnalyzer
         return 'Gemini rejected the API key. Check the key in Settings.';
       case GeminiErrorClass.projectBlocked:
         return 'Gemini does not let this project use the API: verify it or '
-            'turn on billing in Google AI Studio. A new key in the same '
-            'project does not help.';
+            'turn on billing in Google AI Studio, or enable the API in '
+            'Google Cloud. A new key in the same project does not help.';
       case GeminiErrorClass.regionBlocked:
         return 'Gemini is not available from your current network region '
             '(check the VPN).';
@@ -481,6 +487,7 @@ class GeminiAnalyzer
   Future<AnalysisOutcome> analyzePhoto(Uint8List originalBytes,
       {List<Map<String, dynamic>>? recentMeals}) async {
     final sw = Stopwatch()..start();
+    final consent = ConsentWatch(_settings);
     // Spec §3.3: while paused, skip analysis entirely — no model call. The
     // pause expires, so this is retryable by definition.
     if (_settings.isQuotaPaused) {
@@ -517,6 +524,13 @@ class GeminiAnalyzer
       },
     ];
 
+    if (!await consent.stillGiven()) {
+      return AnalysisOutcome(
+          error: sendNotAllowedMessage, retryable: true, wall: sw.elapsed);
+    }
+    // The consent was withdrawn during a wait: nothing is sent again, and
+    // the photo is kept.
+    var stopped = false;
     for (var attempt = 1;; attempt++) {
       String text;
       // The credentials this request carries: _post reads the key before
@@ -544,7 +558,8 @@ class GeminiAnalyzer
             e.message != _deadlineHit &&
             isRetryableGeminiError(e.message)) {
           await _sleep(Duration(seconds: parseRetryDelaySeconds(e.message)));
-          continue;
+          if (await consent.stillGiven()) continue;
+          stopped = true;
         }
         // An image refusal that asks for a retry ("Unable to process input
         // image. Please retry …") gets one, in place; refused again, this
@@ -558,7 +573,8 @@ class GeminiAnalyzer
         // gemini_analyzer_test pins this.
         if (attempt == 1 && _imageRefusalAsksRetry(e.message)) {
           await _sleep(Duration(seconds: parseRetryDelaySeconds(e.message)));
-          continue;
+          if (await consent.stillGiven()) continue;
+          stopped = true;
         }
         // Exhausted in-place retries on a transient class (429/5xx/network),
         // the key is simply not configured yet, the account cannot pay, or
@@ -569,7 +585,8 @@ class GeminiAnalyzer
         // An HTML 401/403 (a front end or web filter answering in Google's
         // place) is network-class too: no in-place retry, photo kept.
         final cls = classifyGeminiError(e.message);
-        final transient = isRetryableGeminiError(e.message) ||
+        final transient = stopped ||
+            isRetryableGeminiError(e.message) ||
             e.message.startsWith('API_KEY missing') ||
             cls == GeminiErrorClass.billing ||
             cls == GeminiErrorClass.regionBlocked ||
@@ -590,10 +607,12 @@ class GeminiAnalyzer
       (await leftoverOutcome(originalBytes, originalCompact)).json;
 
   /// [leftoverIntent] plus the photo path's wording for the failure, and its
-  /// tries while Gemini is busy.
+  /// tries while Gemini is busy, for as long as [stillWanted] says so.
   @override
   Future<LeftoverOutcome> leftoverOutcome(
-      Uint8List originalBytes, String originalCompact) async {
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted}) async {
+    final consent = ConsentWatch(_settings);
     // Same shape as analyzePhoto minus the is_food gate: leftover replies
     // are {same_meal, leftover_fraction, items} — the PURE applyLeftover
     // layer owns every clamp, so the raw map is returned as-is.
@@ -613,6 +632,10 @@ class GeminiAnalyzer
         }
       },
     ];
+    // Left, or stopped in Settings, while the photo was decoded.
+    if (stillWanted?.call() == false || !await consent.stillGiven()) {
+      return const LeftoverOutcome(null);
+    }
     for (var attempt = 1;; attempt++) {
       final revision = _settings.credentialRevision; // as analyzePhoto's
       try {
@@ -631,7 +654,9 @@ class GeminiAnalyzer
             (isRetryableGeminiError(e.message) ||
                 attempt == 1 && _imageRefusalAsksRetry(e.message))) {
           await _sleep(Duration(seconds: parseRetryDelaySeconds(e.message)));
-          continue;
+          if (stillWanted?.call() != false && await consent.stillGiven()) {
+            continue;
+          }
         }
         // An answer without any text is an answer that cannot be used.
         if (e.message.startsWith('unexpected response shape')) {
@@ -762,12 +787,18 @@ class GeminiAnalyzer
               message: _userMessageFor(e.message));
         // Not about the key, every complaint about which is `auth`. (A
         // 'ping' carries no photo: an image refusal or a withheld answer
-        // cannot answer it.)
+        // cannot answer it.) The page shows the message as what was
+        // answered, so it ends with Google's own sentence.
         case GeminiErrorClass.contentBlocked:
         case GeminiErrorClass.imageRejected:
         case GeminiErrorClass.unknown:
           return KeyProbe(KeyProbeResult.unclear,
-              message: _userMessageFor(e.message));
+              message: [
+                _userMessageFor(e.message),
+                ?providerSentence(
+                    e.message.replaceFirst(RegExp(r'^HTTP \d+: '), ''),
+                    key: apiKey.trim()),
+              ].join(' — '));
       }
     }
   }

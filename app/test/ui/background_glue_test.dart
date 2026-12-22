@@ -326,6 +326,7 @@ class _SlowDao extends FakeDao {
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt}) async {
     reserves++;
@@ -333,6 +334,7 @@ class _SlowDao extends FakeDao {
     return super.reservePhotoHash(imageHash,
         source: source,
         reclaimDeliberate: reclaimDeliberate,
+        separateMeal: separateMeal,
         assetId: assetId,
         capturedAt: capturedAt);
   }

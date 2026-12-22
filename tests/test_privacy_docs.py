@@ -268,7 +268,9 @@ def test_the_time_zone_check_and_the_us_country_code_are_said_everywhere():
     """Review (run 6): the phone's time zone vetoes a lookup where no photo
     position may be read (the owner's region stays US in China). The
     policy, the consent and Settings say so; the consent names the country
-    code the request really carries (always US), not a region code."""
+    code the request really carries (always US), not a region code. A new
+    install's units (AppSettings.startUnits) read the same offset once, so
+    the policy says that too."""
     en, zh = _policy_halves()
     en_lookup = _lookup_section(en, "### Restaurant nutrition lookup")
     zh_lookup = _lookup_section(zh, "### 餐厅营养查询")
@@ -276,10 +278,15 @@ def test_the_time_zone_check_and_the_us_country_code_are_said_everywhere():
     assert "nothing is looked up at all, whatever else says" in en_lookup
     assert "between UTC−10, Hawaii, and UTC−4" in en_lookup
     assert "stores and sends nothing about it" in en_lookup
+    assert ("A new install also reads it once, at its first launch, to "
+            "choose between pounds and kilograms, and keeps only that "
+            "choice.") in en_lookup
     assert "只要手机当前的时区不在美国" in zh_lookup
     assert "就完全不会查询，不论其他信息如何" in zh_lookup
     assert "UTC−10（夏威夷）到 UTC−4" in zh_lookup
     assert "不会保存或发送任何与它有关的内容" in zh_lookup
+    assert ("新安装的应用第一次打开时也会读取一次，用来决定用磅还是公斤，"
+            "而且只保存选好的单位") in zh_lookup
 
     ena, zha = _arb("en"), _arb("zh")
     for k in ("restaurantConsentSent", "restaurantConsentSentAndroid"):

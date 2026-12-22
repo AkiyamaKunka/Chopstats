@@ -19,6 +19,7 @@ import '../services/backup/file_pick_channel.dart' show LatePick;
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
 import '../services/describe_draft.dart';
 import '../services/garmin_client.dart';
+import '../services/meal_checks_done.dart' show MealChecksDone;
 import '../services/photo/background_schedule.dart'
     show BackgroundSchedule;
 import '../services/photo/coverage.dart';
@@ -77,8 +78,8 @@ abstract class SettingsStore {
   DateTime? get autoScanBlockedUntil;
 
   /// The user is back in the app: re-read the latch from disk (the
-  /// background run may have armed it), and let this visit shorten the
-  /// scan's rest (AppSettings.startScanVisit).
+  /// background run may have armed it), and end a rest of the scan that
+  /// the AI service named no time for (AppSettings.startScanVisit).
   Future<void> reloadAutoScanBlock();
 
   /// Why the automatic scan rests while the AI service cannot answer, and
@@ -508,6 +509,10 @@ class UiServices {
   /// Null hides both (most tests).
   final UsualFoods? usualFoods;
 
+  /// The meals the user is done with Quick check on today, which Today's
+  /// chip asks about no more. Null (most tests) shows no chip.
+  final MealChecksDone? mealChecksDone;
+
   /// iCloud Backup (iPhone, 1.7.0): Settings › Your Data's rows, and the
   /// notice and restore offer the shell raises. Null on Android and in
   /// most tests.
@@ -599,6 +604,7 @@ class UiServices {
     this.mealInUse,
     this.restaurantAssist,
     this.usualFoods,
+    this.mealChecksDone,
     this.cloudBackup,
     this.watchRetiredNotice,
     this.lateSaveResult,

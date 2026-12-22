@@ -784,6 +784,71 @@ void main() {
     });
   });
 
+  // The log can count a file as the meal of another one (a copy of it that
+  // was shared, the photo before an edit in Photos). The dialog had only OK,
+  // so a second serving that was taken for the first could not be logged.
+  group('"Already logged"', () {
+    /// Taps the photo. The pipeline's answers, one a time: "already logged"
+    /// for [reason], then a saved meal.
+    Future<List<IntakePhoto>> tapPhoto(WidgetTester tester, String? reason,
+        {FakeSettings? settings}) async {
+      final processed = <IntakePhoto>[];
+      await tester.pumpWidget(MaterialApp(
+          home: AddPhotoScreen(
+              services: makeServices(
+                  picker: FakePicker()..photos = [_photo('a0')],
+                  settings: settings,
+                  processPhoto: (photo) async {
+                    processed.add(photo);
+                    return processed.length == 1
+                        ? PhotoOutcome(PhotoOutcomeKind.alreadyTracked,
+                            'This photo was already logged.',
+                            reason: reason)
+                        : const PhotoOutcome(
+                            PhotoOutcomeKind.saved, 'Meal logged: ok');
+                  }))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      expect(find.text('Already logged'), findsOneWidget);
+      return processed;
+    }
+
+    testWidgets('by the meal of another file: the photo can be logged as a '
+        'meal of its own', (tester) async {
+      final processed = await tapPhoto(tester, otherFileReason);
+      expect(processed.single.separateMeal, isFalse);
+      await tester.tap(find.text('Log as a separate meal'));
+      await tester.pumpAndSettle();
+      expect(processed, hasLength(2));
+      expect(processed.last.assetId, 'a0');
+      expect((processed.last.separateMeal, processed.last.deliberate),
+          (true, true));
+      expect(find.text('Meal logged'), findsOneWidget);
+    });
+
+    testWidgets('and is not sent before the user agreed to the AI service',
+        (tester) async {
+      final settings = FakeSettings()..apiKey = 'test-key';
+      final processed =
+          await tapPhoto(tester, otherFileReason, settings: settings);
+      settings.aiConsent = {};
+      await tester.tap(find.byKey(const Key('logSeparatelyButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('aiConsentDialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('aiConsentNotNow')));
+      await tester.pumpAndSettle();
+      expect(processed, hasLength(1));
+    });
+
+    testWidgets('by its own meal: only OK', (tester) async {
+      await tapPhoto(tester, null);
+      expect(find.byKey(const Key('logSeparatelyButton')), findsNothing);
+      expect(find.byType(TextButton), findsOneWidget);
+      expect(find.byType(FilledButton), findsNothing);
+    });
+  });
+
   group('a limited ("selected photos") grant (2026-10-09)', () {
     // The grid showed only the photos picked in that one system dialog,
     // with nothing saying others exist — a meal shot later never appeared
