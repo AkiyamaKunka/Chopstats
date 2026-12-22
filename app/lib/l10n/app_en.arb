@@ -677,6 +677,10 @@
   "addPhotosTip": "Tip: chopsticks or a hand in the shot helps the AI judge portion sizes.",
   "addNoPhotos": "No recent photos found.",
   "addPhotosLimited": "Only the photos you allowed are shown — photos you take later won't appear here. Allow access to all photos in system settings.",
+  "addPhotosChooseMore": "Choose more photos",
+  "@addPhotosChooseMore": {
+    "description": "iPhone, Log › From recent photos and Leftovers, while Chopstats may see only the photos the user chose: the button under addPhotosLimited. It opens Apple's page for choosing which photos the app may see."
+  },
   "analyzing": "Analyzing…",
   "analyzingLeaveNote": "You can go back. The result is shown when it is ready.",
   "@analyzingLeaveNote": {
@@ -1329,6 +1333,10 @@
     }
   },
   "photoPermissionDenied": "Chopstats isn't allowed to see your photos.",
+  "photoPermissionShareInstead": "You can still share a photo to Chopstats from the Photos app.",
+  "@photoPermissionShareInstead": {
+    "description": "iPhone, Log › From recent photos and Leftovers: under photoPermissionDenied. Sharing from Apple's Photos app works with no photo access."
+  },
   "openSystemSettings": "Open system settings",
   "outcomeSaved": "Meal logged",
   "resultDone": "Done",

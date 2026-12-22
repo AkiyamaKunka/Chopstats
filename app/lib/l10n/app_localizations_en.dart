@@ -863,6 +863,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Only the photos you allowed are shown — photos you take later won\'t appear here. Allow access to all photos in system settings.';
 
   @override
+  String get addPhotosChooseMore => 'Choose more photos';
+
+  @override
   String get analyzing => 'Analyzing…';
 
   @override
@@ -1656,6 +1659,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get photoPermissionDenied =>
       'Chopstats isn\'t allowed to see your photos.';
+
+  @override
+  String get photoPermissionShareInstead =>
+      'You can still share a photo to Chopstats from the Photos app.';
 
   @override
   String get openSystemSettings => 'Open system settings';

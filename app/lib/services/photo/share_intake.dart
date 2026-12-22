@@ -15,6 +15,8 @@ import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/services.dart'
     show MethodChannel, MissingPluginException, PlatformException;
 import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
+import 'package:path_provider_foundation/path_provider_foundation.dart'
+    show PathProviderFoundation;
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 import '../../core/contracts.dart';
@@ -111,8 +113,8 @@ String? sharedPhotoTypeOf(String name) {
 }
 
 /// One share as the platform hands it over: its image files' [paths], and
-/// the files refused before any copy was made ([refused]: on Android,
-/// MainActivity's, see [androidRefusedShareType]).
+/// the files refused before any copy was made ([refused]: MainActivity's on
+/// Android, the share extension's on iPhone, see [androidRefusedShareType]).
 class SharedBatch {
   const SharedBatch(this.paths,
       {this.refused = const [], this.photoTypes = const []});
@@ -144,6 +146,9 @@ abstract class SharedMediaSource {
 /// share's refusals travel in the share's own event, the launch share's
 /// and a held one's included, and a share whose every item was refused
 /// still arrives.
+///
+/// The iPhone's share extension says it the same way (ShareViewController
+/// .swift), for a photo it could not read or one over 25 MB.
 const String androidRefusedShareType = 'application/x-chopstats-refused';
 
 /// The folder part of a refused item's path (IntakeRules.REFUSED_SHARE_PATH):
@@ -261,12 +266,30 @@ class ReceiveSharingIntentSource implements SharedMediaSource {
 
 /// Android: the folder in the app's cache that MainActivity copies every
 /// shared image into, one folder per image (MainActivity.kt SHARE_FOLDER;
-/// review 171, C5). Share intake reads and deletes nothing outside it.
+/// review 171, C5). Share intake reads and deletes nothing outside it. The
+/// iPhone's has the same name ([iosSharedPhotoFolder]).
 const String androidShareFolderName = 'shared_photos';
 
 /// [androidShareFolderName] in the cache directory MainActivity copies into.
 Future<String> androidSharedPhotoFolder() async =>
     '${(await getTemporaryDirectory()).path}/$androidShareFolderName';
+
+/// iPhone: the App Group the app and its share extension have in common
+/// (CUSTOM_GROUP_ID in project.pbxproj, and both entitlements).
+const String iosAppGroupId = 'group.dev.calorietracker.calorieTracker';
+
+/// iPhone: the folder in the App Group that the share extension copies every
+/// shared photo into, one folder per photo (ShareViewController.swift
+/// shareFolder). [appGroup] finds the group's folder; a test gives its own.
+Future<String> iosSharedPhotoFolder(
+    {Future<String?> Function() appGroup = _iosAppGroupFolder}) async {
+  final group = await appGroup();
+  if (group == null) throw StateError('no folder for $iosAppGroupId');
+  return '$group/$androidShareFolderName';
+}
+
+Future<String?> _iosAppGroupFolder() =>
+    PathProviderFoundation().getContainerPath(appGroupIdentifier: iosAppGroupId);
 
 /// The method MainActivity.kt answers on [filesChannelName] once share
 /// intake listens to the plugin's live stream.
@@ -294,7 +317,8 @@ Future<void> androidShareIntakeReady(
 }
 
 /// Whether the absolute POSIX [path] lies inside [folder] once '.' and '..'
-/// are resolved; a relative path never does.
+/// are resolved; a relative path never does. iOS has two spellings of its
+/// data folders, /var/… and /private/var/…: the same here.
 bool isWithinFolder(String path, String folder) {
   List<String>? segments(String p) {
     if (!p.startsWith('/')) return null;
@@ -307,6 +331,9 @@ bool isWithinFolder(String path, String folder) {
       } else {
         out.add(s);
       }
+    }
+    if (out.length > 1 && out[0] == 'private' && out[1] == 'var') {
+      out.removeAt(0);
     }
     return out;
   }
@@ -348,13 +375,13 @@ Future<Uint8List?> _readFileBytes(String path) async {
   }
 }
 
-/// The plugin COPIES every share into the app's container (iOS app-group /
-/// Android app dir) and its API contract says the consumer deletes the copy
-/// after use — nothing else ever purges them, so skipping this leaks the
-/// full-size original of every shared photo forever (storage + privacy).
-/// "After use" is once the photo is settled on Android
-/// (IntakePhoto.onSettled: its verdict written, or let go: released by
-/// the pipeline or dropped unsent), at once on iOS.
+/// Every share is COPIED into the app's container (by the share extension
+/// into the App Group on iPhone, by MainActivity into the cache on Android)
+/// and the copy is this intake's to delete after use — nothing else ever
+/// purges them, so skipping this leaks the full-size original of every
+/// shared photo forever (storage + privacy). "After use" is once the photo
+/// is settled (IntakePhoto.onSettled: its verdict written, or let go:
+/// released by the pipeline or dropped unsent).
 /// Synchronous: a Not now's copies are gone before its answer returns
 /// ([ShareIntake.declineDeliveries]), so an app stopped right after keeps
 /// none for the next start's sweep.
@@ -374,7 +401,8 @@ ShareIntake createShareIntake(AppSettings settings) => ShareIntake(
     source: ReceiveSharingIntentSource(),
     readBytes: _readFileBytes,
     listening: Platform.isAndroid ? androidShareIntakeReady : null,
-    sharedFolder: Platform.isAndroid ? androidSharedPhotoFolder : null);
+    sharedFolder:
+        Platform.isIOS ? iosSharedPhotoFolder : androidSharedPhotoFolder);
 
 class ShareIntake implements ShareDeliveries {
   ShareIntake(
@@ -393,9 +421,9 @@ class ShareIntake implements ShareDeliveries {
   /// [strandedRecheck]; shorter in tests.
   final Duration _recheckAfter;
 
-  /// The folder a shared file must lie in to be read or deleted (Android:
-  /// [androidSharedPhotoFolder]); null: any path (iOS, where the share
-  /// extension writes the copies, and tests).
+  /// The folder a shared file must lie in to be read or deleted
+  /// ([androidSharedPhotoFolder], [iosSharedPhotoFolder]), where every copy
+  /// has a folder of its own; null: any path, read as it arrives (tests).
   final Future<String> Function()? _sharedFolder;
 
   /// Told once share intake listens to the live share stream (Android:
@@ -404,7 +432,7 @@ class ShareIntake implements ShareDeliveries {
   final Future<void> Function()? _listening;
 
   /// Whether a copy may wait on disk for its turn: only where every copy
-  /// has a path of its own (Android's share folder). See [photos].
+  /// has a path of its own (the share folder). See [photos].
   bool get _copiesWait => _sharedFolder != null;
   final SharedMediaSource _source;
   final FileBytesReader _readBytes;
@@ -422,7 +450,7 @@ class ShareIntake implements ShareDeliveries {
 
   /// Whether the copy at [path] gives no photo by its name alone (an AVIF,
   /// a DNG, a PDF: [_fromPath] refuses it before reading a byte), so it is
-  /// never counted as one of its delivery's photos. On Android a copy
+  /// never counted as one of its delivery's photos. A copy
   /// waits to be read while the consent gate asks about another share, and
   /// counted until then it made that share's Not now cover a share of one
   /// AVIF and drop its line, and count it as a photo not sent (device QA
@@ -434,28 +462,27 @@ class ShareIntake implements ShareDeliveries {
   /// deleted unread.
   final Set<int> _declined = {};
 
-  /// Android: each delivery's copies the reader has not taken yet, so a
-  /// Not now deletes them at once, wherever the reader waits.
+  /// Each delivery's copies the reader has not taken yet, so a Not now
+  /// deletes them at once, wherever the reader waits.
   final Map<int, List<String>> _untaken = {};
 
-  /// Android: each delivery's copies read and handed on whose photo is
-  /// not settled yet (IntakePhoto.onSettled): kept on disk until then, so
-  /// an engine stopped mid-analysis leaves them for the next start.
+  /// Each delivery's copies read and handed on whose photo is not settled
+  /// yet (IntakePhoto.onSettled): kept on disk until then, so an engine
+  /// stopped mid-analysis leaves them for the next start.
   final Map<int, Set<String>> _inHand = {};
 
-  /// Android: copies the reader has taken and is reading now, between
-  /// [_untaken] and [_inHand].
+  /// Copies the reader has taken and is reading now, between [_untaken]
+  /// and [_inHand].
   int _reading = 0;
 
-  /// Android: whether a shared photo this engine took is not settled yet
+  /// Whether a shared photo this engine took is not settled yet
   /// (IntakePhoto.onSettled) — its copy waiting unread ([_untaken]), being
   /// read, or in hand ([_inHand]) — so stopping the engine now would cut
-  /// it off. The app shell keeps Back at the root from finishing the
-  /// activity meanwhile, in every task (SharedPhotosBackGuard): with
+  /// it off. On Android the app shell keeps Back at the root from finishing
+  /// the activity meanwhile, in every task (SharedPhotosBackGuard): with
   /// predictive back, Android 15 QPR1 and later can still finish the
   /// activity after a start MainActivity cannot see, its engine with it,
-  /// mid-analysis (Q9). False once every photo is settled, and always on
-  /// iOS.
+  /// mid-analysis (Q9). False once every photo is settled.
   ValueListenable<bool> get photosPending => _pending;
   final ValueNotifier<bool> _pending = ValueNotifier<bool>(false);
 
@@ -467,15 +494,15 @@ class ShareIntake implements ShareDeliveries {
   /// asks for it): a Not now checks its copies against it synchronously.
   String? _knownFolder;
 
-  /// Android: every copy path handed to a delivery so far (normalized).
+  /// Every copy path handed to a delivery so far (normalized).
   /// The start-up sweep (or its second look, [strandedRecheck]) and a live
   /// share can name the same copy (one whose event comes late): it goes
   /// to the first delivery only, so it is counted, and read, once.
   final Set<String> _delivered = {};
 
-  /// Android: when each copy the start-up sweep found was shared (the
-  /// time MainActivity wrote it), by normalized path ([_leftOver]); taken
-  /// as the copy is read ([_fromPath]).
+  /// When each copy the start-up sweep found was shared (the time
+  /// MainActivity or the share extension wrote it), by normalized path
+  /// ([_leftOver]); taken as the copy is read ([_fromPath]).
   final Map<String, DateTime> _sharedAt = {};
 
   /// Wakes the reader from its pause-wait (set by [photos]).
@@ -524,14 +551,15 @@ class ShareIntake implements ShareDeliveries {
   /// (Explicit controller, not async*: an async* generator parked on the
   /// live-share stream would defer subscription cancellation forever.)
   ///
-  /// BACKPRESSURE (review 171, C2), Android: a copy is read only while the
+  /// BACKPRESSURE (review 171, C2): a copy is read only while the
   /// listener is not paused. The pipeline pauses the stream until each
   /// photo's turn ends (PhotoPipeline.bindStream), and the consent gate
   /// while it asks, so a 40-photo share holds one original in memory, plus
   /// at most one read ahead — not all 40 (about 160 MB) in the stream's
   /// buffer. The copies wait in the share folder meanwhile, each in a
-  /// folder of its own (MainActivity). Batches are read one after another,
-  /// in order.
+  /// folder of its own (MainActivity, the iPhone's share extension), so two
+  /// of the same name (FullSizeRender.jpg for every edited iPhone photo) are
+  /// two photos. Batches are read one after another, in order.
   ///
   /// DELIVERIES: each batch event is numbered as it arrives
   /// ([ShareDeliveries], IntakePhoto.shareDelivery), so the consent gate's
@@ -539,7 +567,7 @@ class ShareIntake implements ShareDeliveries {
   /// arrived before the answer — and their copies not read yet are deleted
   /// here unread, at once ([declineDeliveries]).
   ///
-  /// KEPT UNTIL SETTLED (Android, 2026-11-20, Q1/Q9): a photo's copy stays
+  /// KEPT UNTIL SETTLED (2026-11-20, Q1/Q9): a photo's copy stays
   /// on disk after it is read, until the photo is settled
   /// (IntakePhoto.onSettled: its verdict written, or let go: released by
   /// the pipeline or dropped unsent). It used to go as its bytes were
@@ -553,24 +581,17 @@ class ShareIntake implements ShareDeliveries {
   ///
   /// REFUSED FILES (2026-11-21): a share's files that give no photo were
   /// dropped without a word: an AVIF or DNG, a file over 25 MB, an empty
-  /// or unreadable one here, and on Android a video, a PDF, a file over
-  /// 25 MB or a stream MainActivity could not read before any copy
-  /// ([SharedBatch.refused]). Once every file of a share has been looked
+  /// or unreadable one here, and before any copy a photo over 25 MB or one
+  /// that could not be read (on Android also a video or a PDF;
+  /// [SharedBatch.refused]). Once every file of a share has been looked
   /// at, one note ([IntakePhoto.refusedNote]) follows its photos: how many
   /// gave none, and why. None for a share answered Not now, or once the
   /// stream is cancelled. A share whose every file was refused is still a
   /// delivery, with no photo to ask about: its [photoCountOf] is 0 at once
-  /// when MainActivity refused it whole or its copies' names give no photo
+  /// when every file was refused before a copy or its copies' names give no photo
   /// type (an AVIF, a DNG), and once each is read for an empty or
   /// unreadable copy. Another share's Not now does not cover it then, and
   /// its note still comes.
-  ///
-  /// iOS reads each copy the moment it arrives, as before: the share
-  /// extension writes `<appGroup>/<file name>` and replaces a file of the
-  /// same name (FullSizeRender.jpg for every edited photo, TempImage.png
-  /// for every in-memory image), so a copy left waiting was overwritten by
-  /// the next share of that name — two shares, one meal (review
-  /// 2026-11-13). iOS shares one image at a time: one original per share.
   Stream<IntakePhoto> photos() {
     late final StreamController<IntakePhoto> controller;
     StreamSubscription<SharedBatch>? liveSub;
@@ -589,7 +610,7 @@ class ShareIntake implements ShareDeliveries {
         {List<ShareRefusal> refusedBefore = const [],
         List<String> typesBefore = const []}) async {
       // The share's files that gave no photo: those refused before any
-      // copy (MainActivity), then the copies refused here; the types of
+      // copy, then the copies refused here; the types of
       // those refused for a photo type, in the same order.
       final refused = [...refusedBefore];
       final photoTypes = [...typesBefore];
@@ -613,8 +634,8 @@ class ShareIntake implements ShareDeliveries {
             !declined()) {
           await (resumed ??= Completer<void>()).future;
         }
-        // Taken from here on (Android); one a Not now deleted already is
-        // not this reader's any more.
+        // Taken from here on; one a Not now deleted already is not this
+        // reader's any more.
         if (_copiesWait && !_take(delivery, path)) continue;
         // Cancelled, or declined by the consent gate's Not now: not read,
         // but not left in the cache either.
@@ -666,9 +687,9 @@ class ShareIntake implements ShareDeliveries {
     // every later share would wait behind it for good. The delivery is
     // numbered here, as its batch event arrives (an empty one is none).
     void enqueue(SharedBatch batch, {bool leftOver = false}) {
-      // Android's copies each have a path of their own: one already given
-      // to a delivery (the start-up sweep and a late live event) is not
-      // given again. iOS reuses names for new copies: never deduplicated.
+      // Each copy in the share folder has a path of its own: one already
+      // given to a delivery (the start-up sweep and a late live event) is
+      // not given again.
       final paths = _copiesWait
           ? [
               for (final p in batch.paths)
@@ -746,7 +767,7 @@ class ShareIntake implements ShareDeliveries {
   }
 
   /// How long a copy a killed app left behind is still logged at the next
-  /// start (Android); older ones are deleted unread.
+  /// start; older ones are deleted unread.
   static const strandedMaxAge = Duration(hours: 24);
 
   /// A copy younger than this may still be being written for a share
@@ -754,12 +775,13 @@ class ShareIntake implements ShareDeliveries {
   /// event comes even for a share Android delivered before this engine's
   /// Dart ran (MainActivity holds it until share intake listens,
   /// [androidShareIntakeReady]), but not for one held by an activity that
-  /// went before then (Back or a swipe during the cold start, a crash):
-  /// that copy is taken at [strandedRecheck].
+  /// went before then (Back or a swipe during the cold start, a crash), nor
+  /// for an iPhone share iOS did not open the app for: that copy is taken at
+  /// [strandedRecheck].
   static const strandedMinAge = Duration(seconds: 10);
 
   /// How long after the start-up sweep the copies it left for being
-  /// younger than [strandedMinAge] are looked at again (Android). Each is
+  /// younger than [strandedMinAge] are looked at again. Each is
   /// older than that by then, so its share's event has come if it ever
   /// will; one still on disk and given to no delivery is taken then, as a
   /// start-up batch ([asksAlone]), through the same consent gate. Without
@@ -768,11 +790,12 @@ class ShareIntake implements ShareDeliveries {
   /// start: possibly a day late, or deleted unread (review 2026-11-19).
   static const strandedRecheck = Duration(seconds: 15);
 
-  /// The share folder's copies an earlier run never read (Android, review
+  /// The share folder's copies an earlier run never read (review
   /// 2026-11-13): with the C2 backpressure they wait there for minutes,
   /// and an app killed mid-batch left them for good — full-size originals
-  /// in the cache, never logged, nothing said (MainActivity removes only
-  /// empty folders, and a recreated activity hands no share over again).
+  /// on the phone, never logged, nothing said (MainActivity and the share
+  /// extension remove only empty folders, and a recreated activity hands no
+  /// share over again).
   /// Those shared within [strandedMaxAge] come back, oldest first, to go
   /// through the same consent gate and pipeline as any share: the user
   /// shared them to be logged, and a copy still on disk has no verdict
@@ -918,11 +941,9 @@ class ShareIntake implements ShareDeliveries {
       kept = _copiesWait;
       return _Read.photo(photo);
     } finally {
-      // The plugin's container copy goes once it has served its purpose:
-      // at once when it gives no photo (rejected or unreadable) and on
-      // iOS, whose share extension reuses file names (a copy left there
-      // would be overwritten by the next share of that name); on Android
-      // a photo's copy waits until the photo is settled ([photos]).
+      // The copy goes once it has served its purpose: at once when it gives
+      // no photo (rejected or unreadable); a photo's waits until the photo
+      // is settled ([photos]).
       if (!kept) await _cleanup(path);
     }
   }

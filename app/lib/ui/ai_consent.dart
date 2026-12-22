@@ -503,10 +503,10 @@ class SharedPhotoConsentGate {
       for (var d = math.max(_openedAt, delivery) + 1; d <= now; d++)
         // The start-up batch of copies left unread is no share being made
         // now: it gets its own question, whenever its sweep finished. Nor
-        // is a share with no photo left to send (its files all refused:
-        // on Android before any copy or by their names, on iOS as each was
-        // read): nothing of it is ever asked about, and the line on its
-        // refused files is all it gets, which this answer would drop.
+        // is a share with no photo left to send (its files all refused,
+        // before any copy or by their names): nothing of it is ever asked
+        // about, and the line on its refused files is all it gets, which
+        // this answer would drop.
         if (!(deliveries?.asksAlone(d) ?? false) &&
             (deliveries?.photoCountOf(d) ?? 1) > 0)
           d,

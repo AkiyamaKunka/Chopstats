@@ -280,7 +280,8 @@ Future<PhotoAccessFix> Function()? debugReselectPhotoAccess;
 /// ([PhotoAccessFix.openSettings]): below Android 14, where presentLimited
 /// does nothing, and after a permanent denial, where Android shows no
 /// dialog. A top-level seam, not a [PhotoLibrary] member: the interface
-/// has a dozen test fakes. Android only; never throws.
+/// has a dozen test fakes. Never throws. On iPhone it shows Apple's page for
+/// choosing which photos the app may see (LimitedPhotosNote's button).
 Future<PhotoAccessFix> reselectPhotoAccess() async {
   final override = debugReselectPhotoAccess;
   if (override != null) return override();
