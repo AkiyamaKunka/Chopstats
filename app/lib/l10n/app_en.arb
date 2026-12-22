@@ -2940,6 +2940,10 @@
   "@assistContextOnly": {
     "description": "A lookup found nothing usable. Names no restaurant."
   },
+  "assistContextFar": "Published numbers found, but too far from the AI's estimate to use — AI estimate kept",
+  "@assistContextFar": {
+    "description": "Shown in place of assistContextOnly when a lookup did find published numbers, all under 0.4 or over 2.5 times the AI's estimate (reason ratio_implausible), so none is offered. Names no restaurant."
+  },
   "assistPickerTitle": "Which restaurant?",
   "@assistPickerTitle": {
     "description": "Title of the chain search after 'Wrong restaurant'. Lists only chains from the app's own table."
@@ -3016,6 +3020,31 @@
   "assistWhyUnits": "The published serving may not match the amount in the photo.",
   "@assistWhyUnits": {
     "description": "Source card line under a suggestion not applied because the published unit differs from the photographed amount (reason unit_mismatch)."
+  },
+  "assistWhySizeChoose": "The photo doesn't show which size. Choose the one you had.",
+  "@assistWhySizeChoose": {
+    "description": "Line in the confirmation of 'Use published numbers' above the chain's published sizes of one food, each to choose with its kcal, the app's guess chosen first. In place of assistWhySize, which the source card shows."
+  },
+  "assistWhyFar": "Far from the AI's estimate for this food. Check that it is the same dish and amount.",
+  "@assistWhyFar": {
+    "description": "Source card and confirmation line about one food of a restaurant suggestion whose published number is under 0.6 or over 1.7 times the AI's estimate (reason ratio_out_of_band)."
+  },
+  "assistWhyForeign": "This is the chain's page for another country. Portions and recipes may differ.",
+  "@assistWhyForeign": {
+    "description": "Source card and confirmation line under a restaurant suggestion whose source is the chain's own page or file for a country other than the US (reason source_foreign)."
+  },
+  "assistWhyOld": "This page is from {year}. The numbers may have changed.",
+  "@assistWhyOld": {
+    "description": "Source card and confirmation line under a restaurant suggestion whose source is more than two years old (reason source_old). {year} is the oldest year the page shows, such as 2016.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
+  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it would count twice.",
+  "@assistWhyOverlap": {
+    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap)."
   },
   "assistWhyDeclined": "You turned these numbers down before, so they were not used by themselves.",
   "@assistWhyDeclined": {

@@ -3232,6 +3232,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No published nutrition found — AI estimate kept';
 
   @override
+  String get assistContextFar =>
+      'Published numbers found, but too far from the AI\'s estimate to use — AI estimate kept';
+
+  @override
   String get assistPickerTitle => 'Which restaurant?';
 
   @override
@@ -3296,6 +3300,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get assistWhyUnits =>
       'The published serving may not match the amount in the photo.';
+
+  @override
+  String get assistWhySizeChoose =>
+      'The photo doesn\'t show which size. Choose the one you had.';
+
+  @override
+  String get assistWhyFar =>
+      'Far from the AI\'s estimate for this food. Check that it is the same dish and amount.';
+
+  @override
+  String get assistWhyForeign =>
+      'This is the chain\'s page for another country. Portions and recipes may differ.';
+
+  @override
+  String assistWhyOld(String year) {
+    return 'This page is from $year. The numbers may have changed.';
+  }
+
+  @override
+  String get assistWhyOverlap =>
+      'Part of a dish here is also listed as its own food, so it would count twice.';
 
   @override
   String get assistWhyDeclined =>
