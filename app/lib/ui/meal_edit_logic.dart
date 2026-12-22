@@ -60,6 +60,7 @@ import '../core/contracts.dart';
 import '../core/leftover_logic.dart';
 import '../core/meal_correction.dart';
 import '../core/name_portion.dart';
+import '../core/restaurant_assist_logic.dart' show appliedSizes;
 import '../core/usual_foods_logic.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/app_localizations_en.dart';
@@ -225,6 +226,7 @@ class MealItemDraft {
         _loaded = o._loaded,
         _macroScale = o._macroScale,
         noteBefore = o.noteBefore,
+        publishedSize = o.publishedSize,
         fromAddItem = o.fromAddItem,
         eaten = o.eaten,
         shared = o.shared,
@@ -284,6 +286,11 @@ class MealItemDraft {
   /// saved there; this is only for [MealDraft.validate] to name a text that
   /// is no amount.
   String portion = '';
+
+  /// What states the amount of the published size the row came with the
+  /// numbers of ([appliedSizes]). Empty for every other row: the name states
+  /// the amount its numbers are for.
+  List<String> publishedSize = const [];
 
   /// The name of the food the row's numbers were made for: as the meal was
   /// loaded, or as a note's answer gave it. Null for a row Add item made,
@@ -744,7 +751,11 @@ class MealDraft {
                 !meal.corrected &&
                 meal.analysis['leftover'] is! Map
             ? DateTime.tryParse(meal.timestamp)
-            : null;
+            : null
+        .._takePublishedSizes();
+
+  void _takePublishedSizes() => appliedSizes(base)
+      .forEach((at, size) => items[at].publishedSize = size);
 
   static MealDraft blank(DateTime now) => MealDraft(
         description: '',

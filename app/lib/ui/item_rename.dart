@@ -12,10 +12,9 @@ library;
 import '../core/coerce.dart' show cleanShortText, nfkcLite;
 import '../core/meal_correction.dart';
 import '../core/name_portion.dart';
-import '../core/restaurant_assist_logic.dart'
-    show assistMeasureRe, assistSingular;
-import '../core/usual_foods_logic.dart'
-    show UsualPortionKind, usualNameTokens, usualPortion;
+import '../core/restaurant_assist_logic.dart' show assistMeasureRe;
+import '../core/usual_foods_logic.dart' show usualNameTokens;
+import 'item_portion.dart' show portionTimes;
 import 'meal_edit_logic.dart' show MealDraft, MealItemDraft;
 import 'meal_link_logic.dart' show RowTexts;
 
@@ -247,19 +246,7 @@ class RenamedFood {
 
   /// How many times the portion [answered] states the one typed is: 1 when
   /// either states none, or the two cannot be compared ("2 slices", "60 g").
-  double _timesOf(String answered) {
-    final given = readNamePortion(answered);
-    final typed = readNamePortion(_typed);
-    if (given.implied || typed.implied) return 1;
-    if (_unit(given) == _unit(typed)) return typed.value / given.value;
-    // Grams and ounces, millilitres and litres.
-    final from = usualPortion('${given.value} ${given.unit}');
-    final to = usualPortion('${typed.value} ${typed.unit}');
-    if (from == null || to == null || from.kind != to.kind) return 1;
-    return from.kind == UsualPortionKind.count ? 1 : to.value / from.value;
-  }
-
-  static String _unit(NamePortion p) => assistSingular(p.unit.toLowerCase());
+  double _timesOf(String answered) => portionTimes(answered, _typed) ?? 1;
 
   /// The name typed, with the portion [answered] states in brackets.
   String _withPortionOf(String answered) {
