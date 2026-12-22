@@ -216,6 +216,11 @@ class _CoverageScreenState extends State<CoverageScreen> {
 
   /// Push [items] through the pipeline one at a time, with progress. The
   /// screen re-audits afterwards so the summary reflects reality, not hope.
+  ///
+  /// The oldest photo first, as the scans do, while the list on screen
+  /// stays newest first: leftovers can only be taken off a meal that is
+  /// already logged, so the photo of a plate goes before the photo of what
+  /// was left of it.
   Future<void> _processAll(List<CoverageItem> items, String label) async {
     // Both captured before the awaits below: the app has one messenger, so
     // it can still say how the run ended once this screen is gone.
@@ -237,8 +242,10 @@ class _CoverageScreenState extends State<CoverageScreen> {
     // that stop names its own reason instead of sending the user to a key
     // that is fine.
     PhotoOutcome? stopOutcome;
+    final oldestFirst = [...items]
+      ..sort((a, b) => a.createDate.compareTo(b.createDate));
     Future<void> run() async {
-      for (final item in items) {
+      for (final item in oldestFirst) {
         // Re-checked EVERY iteration, not once up front: photo 1's
         // daily-quota 429 arms the pause latch mid-batch, and every photo
         // pushed after that is reserved (reclaiming its skipped/failed
@@ -261,14 +268,15 @@ class _CoverageScreenState extends State<CoverageScreen> {
             // means the NEXT photo cannot succeed either — and its
             // reservation was released, not burned, so this photo's
             // tombstone is already gone. Cap the damage at one row. A
-            // rejected key is permanent for a deliberate photo, yet refuses
-            // photos 2..N just the same: stop there too rather than upload
+            // rejected key or missing model is permanent for a picked photo,
+            // yet refuses photos 2..N just the same: stop rather than upload
             // every one of them for the same verdict. So is a key no
             // request can carry (nothing is sent with it), a dietary profile
             // too long for the own server (r171 C22), and a model the own
             // server's plan refuses for good (r4contract-1).
             if (outcome.retryable ||
                 outcome.errorKind == AnalysisErrorKind.rejectedKey ||
+                isModelMissing(outcome.message) ||
                 outcome.errorKind == AnalysisErrorKind.unsendableKey ||
                 outcome.errorKind == AnalysisErrorKind.profileTooLong ||
                 outcome.errorKind == AnalysisErrorKind.modelRefused) {

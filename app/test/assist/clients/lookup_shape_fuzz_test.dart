@@ -135,9 +135,6 @@ void main() {
           done++;
           expect(o.result, isNotNull);
           expect(kLookupStatuses, contains(o.result!.status));
-          for (final m in o.result!.matches) {
-            expect(m.itemIndex, inInclusiveRange(0, 0));
-          }
         } else {
           expect(o.failure, isNotNull);
           // The parsers check every shape themselves; the skeleton's

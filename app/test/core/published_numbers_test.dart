@@ -3,13 +3,11 @@
 /// and a kcal range of two such values, low first. It is a grounding rule,
 /// so every reader must agree on it: the one implementation
 /// (publishedKcal, publishedGrams, publishedKcalRange), lane B's options
-/// (pickOption), the lookup adapter's typed view (LookupOption,
-/// LookupComponent) and the stored block's view (AssistView: a match's
-/// numbers, its range and its sizes). One table runs through all of them.
+/// (pickOption) and the stored block's view (AssistView: a match's numbers,
+/// its range and its sizes). One table runs through all of them.
 library;
 
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
-import 'package:calorie_tracker/services/assist/clients/lookup_contract_adapter.dart';
 import 'package:calorie_tracker/ui/assist_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -117,16 +115,6 @@ void main() {
         reason: 'lane B option, $why',
       );
       expect(
-        LookupOption.parse({'calories': raw})?.calories,
-        want,
-        reason: 'adapter option, $why',
-      );
-      expect(
-        LookupComponent.parse({'calories': raw})!.calories,
-        want,
-        reason: 'adapter component, $why',
-      );
-      expect(
         _viewed({
           'published': {'calories': raw},
         }).calories,
@@ -149,16 +137,9 @@ void main() {
       final pick = pickOption(_item, [
         {'calories': 500, ...macros},
       ])!.published;
-      final option = LookupOption.parse({'calories': 500, ...macros})!;
-      final component = LookupComponent.parse(macros)!;
       final viewed = _viewed({'published': macros});
       for (final (where, values) in [
         ('lane B option', [pick.proteinG, pick.carbsG, pick.fatG]),
-        ('adapter option', [option.proteinG, option.carbsG, option.fatG]),
-        (
-          'adapter component',
-          [component.proteinG, component.carbsG, component.fatG],
-        ),
         ('stored match', [viewed.proteinG, viewed.carbsG, viewed.fatG]),
       ]) {
         expect(values, [want, want, want], reason: '$where, $why');
@@ -178,11 +159,6 @@ void main() {
         reason: 'lane B option, $why',
       );
       expect(
-        LookupOption.parse({'calories_range': raw})?.caloriesRange,
-        want,
-        reason: 'adapter option, $why',
-      );
-      expect(
         _viewed({'calories_range': raw}).caloriesRange,
         want,
         reason: 'stored match, $why',
@@ -194,19 +170,13 @@ void main() {
       );
 
       // An option giving a value next to a range breaks the contract: lane
-      // B and the adapter keep a usable range and drop the value (a range
-      // never applies), else they keep the value.
+      // B keeps a usable range and drops the value (a range never applies),
+      // else it keeps the value.
       final both = {'calories': 500, 'calories_range': raw};
       final pick = pickOption(_item, [both])!;
-      final option = LookupOption.parse(both)!;
-      for (final (where, range, calories) in [
-        ('lane B option', pick.caloriesRange, pick.published.calories),
-        ('adapter option', option.caloriesRange, option.calories),
-      ]) {
-        expect(range, want, reason: '$where, value and $why');
-        expect(calories, want == null ? 500 : null,
-            reason: '$where, value and $why');
-      }
+      expect(pick.caloriesRange, want, reason: 'lane B option, value and $why');
+      expect(pick.published.calories, want == null ? 500 : null,
+          reason: 'lane B option, value and $why');
       // The stored size keeps both, as the block stored them.
       final size = _secondSize(both)!;
       expect(size.caloriesRange, want, reason: 'stored size, value and $why');

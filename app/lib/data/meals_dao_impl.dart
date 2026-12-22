@@ -13,6 +13,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
+import '../core/meal_search.dart' show MealName;
 import '../core/near_copy.dart';
 import '../core/picture_header.dart';
 import 'db.dart';
@@ -279,9 +280,9 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     return rows.map(mealFromRow).toList();
   }
 
-  /// Meals per page of [dayIntakes]: a month is one read, and years of them
+  /// Meals per page of [_mealPages]: a month is one read, and years of them
   /// leave the event loop room to draw a frame between two pages.
-  static const int _dayIntakesPage = 250;
+  static const int _mealsPage = 250;
 
   /// The last read [dayIntakes] started, still under way or done, with what
   /// it was asked for and the change counter it started under. All years of a
@@ -323,18 +324,31 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     }
   }
 
-  /// The food meals dated [from]..[to] by day, a page at a time in (date, id)
-  /// order, which idx_chat_date gives without a sort. Each page starts after
-  /// the last row of the one before, so a meal added or deleted meanwhile
-  /// moves no other meal across a page's edge.
   Future<List<DayIntake>> _readDayIntakes(String? from, String? to) async {
     final days = <String, DayIntake>{};
+    await for (final page
+        in _mealPages(const ['id', 'date', 'analysis'], from: from, to: to)) {
+      for (final row in page) {
+        addToDayIntakes(days, row['date'] as String,
+            coerceStoredAnalysis(row['analysis']));
+      }
+    }
+    return List.unmodifiable(days.values);
+  }
+
+  /// The meals dated [from]..[to] (null: no bound), a page at a time in
+  /// (date, id) order, which idx_chat_date gives without a sort. Each page
+  /// starts after the last row of the one before, so a meal added or deleted
+  /// meanwhile moves no other meal across a page's edge. [columns] holds the
+  /// two it is ordered by.
+  Stream<List<Map<String, Object?>>> _mealPages(List<String> columns,
+      {String? from, String? to}) async* {
     var date = from ?? '';
     var id = 0;
     while (true) {
       final rows = await _db.query(
         'meals',
-        columns: const ['id', 'date', 'analysis'],
+        columns: columns,
         where: 'chat_id = ? AND date >= ? AND date <= ? '
             'AND (date > ? OR id > ?)',
         // No bound is the last text there is, not no condition: a date an
@@ -342,14 +356,36 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
         // returns that row either.
         whereArgs: [localChatId, date, to ?? '\u{10FFFF}', date, id],
         orderBy: 'date, id',
-        limit: _dayIntakesPage,
+        limit: _mealsPage,
       );
-      for (final row in rows) {
-        date = row['date'] as String;
-        id = row['id'] as int;
-        addToDayIntakes(days, date, coerceStoredAnalysis(row['analysis']));
+      yield rows;
+      if (rows.length < _mealsPage) return;
+      date = rows.last['date'] as String;
+      id = rows.last['id'] as int;
+    }
+  }
+
+  @override
+  Future<List<MealName>> mealNames() async {
+    for (var read = 1;; read++) {
+      final change = await _recordsChange();
+      // By id: a meal moved to a later day while the pages are read comes
+      // twice, and where it was read last is where it is.
+      final names = <int, MealName>{};
+      await for (final page
+          in _mealPages(const ['id', 'date', 'time', 'analysis'])) {
+        for (final row in page) {
+          final id = row['id'] as int;
+          final name = mealNameOf(id, row['date'] as String,
+              row['time'] as String, coerceStoredAnalysis(row['analysis']));
+          if (name != null) names[id] = name;
+        }
       }
-      if (rows.length < _dayIntakesPage) return List.unmodifiable(days.values);
+      // One moved to an earlier day meanwhile was missed: read again, three
+      // times at most, as [dayIntakes].
+      if (read == 3 || change == await _recordsChange()) {
+        return names.values.toList()..sort(MealName.newestFirst);
+      }
     }
   }
 

@@ -75,6 +75,10 @@ export '../core/coerce.dart' show formatClock, parseClock;
 /// not to police unusual meals.
 const num maxMealCalories = 20000;
 const num maxMacroGrams = 2000;
+
+/// The largest amount the Portion field takes, in whatever the food's name
+/// counts (ui/item_portion.dart).
+const num maxPortion = 10000;
 const int maxDescriptionChars = 300;
 const int maxItemsPerMeal = 40;
 
@@ -165,7 +169,8 @@ class MealItemDraft {
     this.carbs = '',
     this.fat = '',
     this.fromAddItem = false,
-  })  : stored = null,
+  })  : cameAs = null,
+        stored = null,
         _seed = null,
         _loaded = null,
         _macroScale = null,
@@ -180,6 +185,7 @@ class MealItemDraft {
   MealItemDraft.fromNote(MealCorrectionItem item,
       {this.noteBefore = const {}})
       : name = item.name,
+        cameAs = item.name,
         calories = _numText(item.calories),
         protein = _numText(item.protein),
         carbs = _numText(item.carbs),
@@ -194,6 +200,7 @@ class MealItemDraft {
 
   MealItemDraft._copyOf(MealItemDraft o)
       : name = o.name,
+        cameAs = o.cameAs,
         calories = o.calories,
         protein = o.protein,
         carbs = o.carbs,
@@ -204,14 +211,15 @@ class MealItemDraft {
         _macroScale = o._macroScale,
         noteBefore = o.noteBefore,
         fromAddItem = o.fromAddItem,
-        shared = o.shared {
+        shared = o.shared,
+        scaled = o.scaled {
     _start = o._start;
   }
 
   /// This row as it is now, apart: the same fields, the same stored row,
-  /// seed, loaded texts, numbers it was made with, share, leftover share
-  /// and maker, so a copy of an untouched row is still untouched, and one
-  /// of a row that holds a share still holds it.
+  /// seed, loaded texts, name and numbers it was made with, share, scaling,
+  /// leftover share and maker, so a copy of an untouched row is still
+  /// untouched, and one of a row that holds a share still holds it.
   MealItemDraft copy() => MealItemDraft._copyOf(this);
 
   /// The first row "Add item" adds to a stored meal with no rows
@@ -224,6 +232,7 @@ class MealItemDraft {
     required this.carbs,
     required this.fat,
   })  : name = '',
+        cameAs = null,
         stored = null,
         _loaded = null,
         _macroScale = null,
@@ -234,6 +243,7 @@ class MealItemDraft {
 
   MealItemDraft._fromStored(Map<String, dynamic> m, [this._macroScale])
       : name = (m['name'] ?? '').toString(),
+        cameAs = (m['name'] ?? '').toString(),
         calories = _numText(m['estimated_calories']),
         protein = _macroText(m['protein_g'], _macroScale),
         carbs = _macroText(m['carbs_g'], _macroScale),
@@ -252,6 +262,17 @@ class MealItemDraft {
   String protein;
   String carbs;
   String fat;
+
+  /// What was typed into the row's Portion field and is not the amount its
+  /// name states; '' otherwise. The amount itself lives in [name] and is
+  /// saved there; this is only for [MealDraft.validate] to name a text that
+  /// is no amount.
+  String portion = '';
+
+  /// The name of the food the row's numbers were made for: as the meal was
+  /// loaded, or as a note's answer gave it. Null for a row Add item made,
+  /// whose numbers are the user's.
+  final String? cameAs;
 
   /// The stored item this row was loaded from; null for a row the user
   /// added.
@@ -295,6 +316,22 @@ class MealItemDraft {
   /// these numbers, Save treats it as holding the ones it was made with
   /// ([toStoredMap]). The editor keeps it.
   ItemNumbers? shared;
+
+  /// The four number texts the Portion field last scaled this row's numbers
+  /// to, and by how much in all, while none of them was the user's: another
+  /// portion of the food the row came with. Null otherwise. The editor keeps
+  /// it, as [shared].
+  ({ItemNumbers numbers, double by})? scaled;
+
+  /// How many times the numbers the row was made with [now] is: 1 for those,
+  /// or for the editor's share of what they lacked ([shared]), another factor
+  /// once the Portion field scaled them ([scaled]). Null when a number is
+  /// the user's: typed in the row, or rewritten by a total typed above it.
+  double? scaleOf(ItemNumbers now) {
+    final portion = scaled;
+    if (portion != null && now == portion.numbers) return portion.by;
+    return now == _start || now == shared ? 1 : null;
+  }
 
   /// The four number texts as they are now.
   ItemNumbers get numbers => (calories, protein, carbs, fat);
@@ -343,14 +380,16 @@ class MealItemDraft {
       carbs.trim().isEmpty &&
       fat.trim().isEmpty;
 
-  /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat
-  /// (never a blank row's: it skips those). The editor shows an item as one
-  /// line, its name and kcal; a row with one of the three hidden numbers
-  /// in error opens, so the field the error names is on screen.
+  /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat,
+  /// or what is left in its Portion field (never a blank row's: it skips
+  /// those). The editor shows an item as one line, its name and kcal; a row
+  /// with one of the hidden fields in error opens, so the field the error
+  /// names is on screen.
   bool get hasMacroError =>
       !isBlank &&
-      [protein, carbs, fat].any((raw) =>
-          !parseNumberField(raw, label: '', max: maxMacroGrams).ok);
+      (!parseNumberField(portion, label: '', max: maxPortion).ok ||
+          [protein, carbs, fat].any((raw) =>
+              !parseNumberField(raw, label: '', max: maxMacroGrams).ok));
 
   Map<String, dynamic> toMap() => {
         'name': name.trim(),
@@ -968,6 +1007,7 @@ class MealDraft {
       final n = i + 1;
       for (final f in [
         (it.calories, msg.editorItemFieldCalories(n), maxMealCalories),
+        (it.portion, msg.editorItemFieldPortion(n), maxPortion),
         (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams),
         (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams),
         (it.fat, msg.editorItemFieldFat(n), maxMacroGrams),

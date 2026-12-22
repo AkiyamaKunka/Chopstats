@@ -212,13 +212,15 @@ void main() {
   });
 
   group('one question at a time', () {
-    testWidgets('a setup link that lands meanwhile waits for the answer',
-        (tester) async {
+    testWidgets('a setup link that lands meanwhile waits for the answer, and '
+        'a second one is dropped', (tester) async {
       final settings = _oldGrant();
       final links = StreamController<Uri>.broadcast();
       await _launch(tester, settings, links: links.stream);
       expect(_update, findsOneWidget);
-      links.add(_link('doubao'));
+      links
+        ..add(_link('doubao'))
+        ..add(_link('claude'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('setupLinkConfirm')), findsNothing,
           reason: 'not stacked over the open question');

@@ -50,8 +50,8 @@ void main() {
         AnalysisErrorKind.badModel,
     // Every OpenAI-compatible notFoundHint, verbatim (provider_analyzers):
     // Doubao and OpenRouter name neither "model name" nor "model error".
-    'Qwen model not found — check the model name in Settings (stable IDs '
-            'like qwen3-vl-flash; -latest snapshots lack JSON mode).':
+    'Qwen model not found — check the model name in Settings (for example '
+            'qwen3.8-flash).':
         AnalysisErrorKind.badModel,
     'Doubao model not found — Ark needs the EXACT versioned ID from its '
             'model list, and the model must be activated (开通管理) in the '
@@ -72,6 +72,14 @@ void main() {
         AnalysisErrorKind.badModel,
     'GLM model not found — check the model name in Settings.':
         AnalysisErrorKind.badModel,
+    // An answer cut off or declined: every provider but Gemini, whose own
+    // line is above.
+    "The AI's answer was too long and was cut off.":
+        AnalysisErrorKind.answerCutOff,
+    'Anthropic declined to analyze this photo.':
+        AnalysisErrorKind.contentBlocked,
+    'DeepSeek declined to analyze this text.':
+        AnalysisErrorKind.contentBlocked,
     "Couldn't understand the AI response.": AnalysisErrorKind.badResponse,
     'The AI returned an unusable analysis.': AnalysisErrorKind.badResponse,
     'Could not process this photo (decode failed and it is not a JPEG).':
@@ -98,6 +106,16 @@ void main() {
     cases.forEach((line, kind) {
       expect(classifyAnalysisError(line), kind, reason: line);
     });
+  });
+
+  test('which lines say that the provider does not have the model', () {
+    cases.forEach((line, kind) {
+      expect(
+          isModelMissing(line),
+          kind == AnalysisErrorKind.badModel && !line.startsWith('Gemini'),
+          reason: line);
+    });
+    expect(isModelMissing(null), isFalse);
   });
 
   // The own server's failed handshakes (services/server_http_client.dart),

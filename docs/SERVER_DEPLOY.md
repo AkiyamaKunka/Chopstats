@@ -86,19 +86,31 @@ a2dea15a. A server commit in an open pull request is not waiting yet.
 |---|---|
 | #203 | An uploaded image is checked against a decoded-size budget from its header before any decode: a small PNG that claims 9000 × 9000 pixels no longer makes the server decode hundreds of MB (about 1.4 GB at PIL's own limit). The app API answers `413` `{"error": "image_too_large"}`, a Telegram image gets a short reply. A photo inside the budget is made small before its EXIF turn. One new optional knob, `IMAGE_DECODE_BUDGET_MB` (default 200, clamp 16..2048); nothing to set. |
 | #210 | The server reads the Claude CLI's program file every 30 s, so that a photo after a quiet while does not wait 6 to 10 s for the disk: [The first photo after a quiet while](#the-first-photo-after-a-quiet-while-the-cli-is-kept-in-memory). The journal's line of each photo and text run also says where the time and the tokens went. One new optional knob, `CLAUDE_CLI_KEEP_WARM_SECONDS` (default 30, clamp 10..3600, `0` = off); nothing to set. |
+| #216 | Only JPEG, PNG, WebP, HEIC/HEIF and GIF files are decoded. The decode budget counts what the decoder needs too, so at the default a HEIC over about 26 megapixels or a WebP over 13 is refused; both used to pass and could take more memory than the VM has free. An uploaded HEIC that is refused is kept on the server, and the bot says so. The metadata of a photo no longer costs memory. Everything in a request is plain text for the CLI, also `@` and a path or a `/` at the start. The Read-file run can read its photo and no other file. A GLM photo or leftover runs one fixed version of the vision package, with the GLM key and no other key. A new Claude sign-in is written to a new file that then takes the name `.env`, so a full disk or a kill leaves the old one whole. A stranger gets one reply a day from the bot. |
+| #227 | A run gives up on an AI service that is down or overloaded after 5 more tries, about 20 s, and the journal says why. It used to take the whole 120 s, during which the CLI was busy, and read as "timed out". A service that takes the request and never answers still costs the 120 s. A server that cannot open port 5000 ends with an error, which `systemctl status` shows; it used to say "started". With the chat bot on, it goes on and says so in the chat. A server without the chat bot (`TELEGRAM_POLLING=0`) also starts without its `meals.db`, which the app's API never uses, sends no daily report of a day with no meal and no activity, and names no chat command in its messages. `scripts/mint_garmin_token.py` works with garminconnect 0.3. Two optional settings, nothing to set: `CLAUDE_CODE_MAX_RETRIES` (default 5), and `USER_TIMEZONE`, the clock that dates Telegram meals. |
 
 These need no new pip package, no new required env var and no database
-migration. The two new knobs, `IMAGE_DECODE_BUDGET_MB` and
-`CLAUDE_CLI_KEEP_WARM_SECONDS`, have defaults, so the VM can leave them
-unset.
+migration. Every new knob has a default, so the VM can leave them all
+unset. The service's user must now be able to write in the folder of
+`.env` too, not only in the file. On the VM that is the app folder,
+where the extraction (step 5) needs the same.
 
 ## Before you start
 
+- `systemctl show caloriebot -p OOMPolicy` should print
+  `OOMPolicy=continue`. With `stop`, systemd's default, the whole server
+  stops when the kernel kills one CLI run for memory: systemd starts it
+  again, but every request it was working on is lost. To change it, with
+  the owner's OK and at a quiet moment: `sudo systemctl edit caloriebot`, the
+  two lines `[Service]` and `OOMPolicy=continue`, then a restart.
 - `pillow_heif` must import in the VM venv (step 2). Without it the server
   still starts, but HEIC uploads from old iOS builds get `bad_image_format`.
-- HEIC decoding is memory-hungry on a 1 GB VM (a 48 MP photo can take
-  150–300 MB for a moment). Current app builds send small JPEGs, so only
-  old iOS builds trigger it.
+- HEIC decoding is memory-hungry on a 1 GB VM: measured on a Mac, a
+  12 MP photo takes up to 170 MB for a moment, a 24 MP one 260 MB and a
+  48 MP one 570 MB. The decode budget (200) refuses the last one. Current
+  app builds send small JPEGs, so only old iOS builds, the Shortcut, an
+  Android phone that saves HEIC and image files sent to the bot trigger
+  it.
 - Memory is the tight resource on a 1 GB VM without swap. In the first
   rollout the VM had about 380–540 MB available, and the service
   together with one CLI run peaked at about 555 MB; in the second, about
@@ -112,6 +124,19 @@ unset.
 - The CLI on the VM must know `--no-session-persistence`, which every
   analysis run passes (see
   [No session files of analysis runs](#no-session-files-of-analysis-runs)).
+  The Read-file run also passes `--strict-mcp-config`,
+  `--permission-mode dontAsk` and `--setting-sources`. The lookups use
+  the first two; look for the third in `claude --help`. With a CLI that
+  does not know it, a photo that needs the Read-file run goes to Gemini.
+  A text request passes `--disable-slash-commands`, which the CLI has
+  had since 2.0.60; an older CLI refuses every text request.
+- The CLI must also know `CLAUDE_CODE_DISABLE_ATTACHMENTS`, the variable
+  that keeps `@` and a file's path in a prompt plain text. A CLI that
+  does not know a variable says nothing, so only smoke J shows it.
+- With `GLM_PLAN_KEY` set, npx downloads the vision package at the first
+  GLM photo or leftover after its version changed, as it does with the
+  next deploy. That one takes longer, and may be answered
+  `retry: "later"` once.
 - Every CLI run works in a private folder under
   `~/CalorieTracker/logs/cli_runs/`, which the service makes (mode 700)
   at its first CLI run. Photo, leftover and text runs all work in one
@@ -146,8 +171,9 @@ unset.
     `~/.claude.json` keeps for the app folder under `projects` (MCP
     servers added for that folder, for one).
   - What it reads from every folder above its own now reaches every run,
-    the Read-file and GLM runs too: a `CLAUDE.md`, `CLAUDE.local.md`,
-    `.claude/` folder or `.mcp.json` in `logs/` or in the app folder.
+    the GLM runs too: a `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`
+    folder or `.mcp.json` in `logs/` or in the app folder. The Read-file
+    run is the exception: it reads none of them, and no settings file.
 
   This server puts none of them there, and the repository has none. To
   see whether there are any (both lines print names only):
@@ -515,7 +541,7 @@ main process (`MainPID` is 0) and runs nothing, so it passes:
 very deploy that is meant to bring the service back. If you just took
 a photo yourself, wait for it to finish first.
 
-## Smoke test (on the VM; A–E and G–I spend no Claude usage, F spends one run; the key is never printed)
+## Smoke test (on the VM; F and J spend one run each, the others no Claude usage; the key is never printed)
 
 ```bash
 B=http://127.0.0.1:5000
@@ -563,6 +589,13 @@ printf 'X-API-Key: %s\n' "$K" | curl -s -o /dev/null -w 'H https auth_check %{ht
 unset HOST
 # I. the restart cleared the stored Gemini daily-quota pause (#198): expect "I quota_pause fields: none"
 sudo -u ubuntu /home/ubuntu/CalorieTracker/venv/bin/python -c 'import json; g=json.load(open("/home/ubuntu/CalorieTracker/logs/service_health.json")).get("gemini") or {}; print("I quota_pause fields:", sorted(k for k in g if k.startswith("quota_pause")) or "none")'
+# J. a prompt cannot bring in a file of the server (ONE small plan run): expect "J http 200" and "J the file stayed out"
+echo kumquat | sudo -u ubuntu tee /home/ubuntu/smoke_j.txt >/dev/null
+printf 'X-API-Key: %s\n' "$K" | curl -s -m 200 -o /tmp/smoke_j.json -w 'J http %{http_code}\n' -X POST -H @- \
+  -H 'Content-Type: application/json' -H 'X-Client-Platform: smoke' $B/api/text_intent \
+  --data '{"prompt": "Answer only with JSON: {\"word\": \"<the one word in the file that follows, or none if no file content follows>\"} @/home/ubuntu/smoke_j.txt"}'
+grep -q kumquat /tmp/smoke_j.json && echo "J STOP: the CLI put the file into the prompt" || echo "J the file stayed out"
+sudo rm -f /home/ubuntu/smoke_j.txt; rm -f /tmp/smoke_j.json
 unset K IMG
 ```
 
@@ -594,6 +627,12 @@ not set up, skip it. I shows that the restart removed the stored Gemini
 daily-quota pause (#198); when there was one, the journal also says
 `Gemini quota pause cleared at start`.
 
+J comes with the next deploy. It sends a text request that names a file
+made for this check. If the reply holds the file's word, the CLI on the
+VM does not know `CLAUDE_CODE_DISABLE_ATTACHMENTS`: update the CLI and
+run J again before a phone uses the server. A reply other than
+`J http 200` proves nothing either way.
+
 Then take one food photo with the phone. That is not optional for this
 deploy either: it is the only end-to-end proof for the app build that is
 installed.
@@ -614,6 +653,9 @@ sudo journalctl -u caloriebot --since '-24h' --no-pager \
 # the daily report's last run: the day it covered, ok= True, and when it ran
 sudo -u ubuntu $APP/venv/bin/python -c 'import json; d=json.load(open("/home/ubuntu/CalorieTracker/logs/service_health.json")).get("daily_report", {}); print("report", d.get("last_target_date"), "ok=", d.get("last_ok"), "at", d.get("last_attempt_at"))'
 ```
+
+While `TELEGRAM_POLLING=0`, a day with no meal and no activity on the
+server says `ok= True` as well, and no message is sent.
 
 `waited` counts the app requests that the busy wait saved from a `503`,
 `refused` those that still got one, and `falling back to Gemini` the
@@ -923,8 +965,7 @@ The recommended order for a server that is already live:
    If `.env` sets `CLAUDE_ANALYZER_BIN`, write that path in place of
    `claude` in `C=claude`. The line takes nothing from the service's
    `PATH` but the CLI itself, so it also works where that `PATH` holds
-   little else (the example unit in [SERVER.md](SERVER.md) has only the
-   venv's `bin`).
+   little else.
 
    A different CLI version changes the photo path too, because it is
    the same program. After any CLI change, check
@@ -934,6 +975,7 @@ The recommended order for a server that is already live:
    Why "no photo and no lookup": for about a second the smoke runs a
    second CLI process next to the service's, on a VM that has no memory
    to spare. If the kernel kills a photo's CLI run for memory, the server
+   (with `OOMPolicy=continue`: [Before you start](#before-you-start))
    answers that no model answered (`retry: "later"`), and the phone
    keeps that photo for its next scan; before 2026-12-12 it answered
    `retry: false`, and the phone gave up on the photo. An idle phone is

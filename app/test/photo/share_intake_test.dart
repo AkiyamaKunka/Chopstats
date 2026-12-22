@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
 import '../ui/fakes.dart' show FakeAnalyzer, FakeDao, FakeSettings;
+import 'exif_dating_test.dart' show heifWithExif;
 
 class FakeShareSource implements SharedMediaSource {
   final StreamController<List<String>> controller =
@@ -1274,6 +1275,12 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsBytesSync(jpegShotAt(DateTime(2026, 7, 16, 22, 40)))
         ..setLastModifiedSync(now.subtract(const Duration(hours: 11)));
+      File('$folder/u5/IMG_1234.HEIC')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(heifWithExif(
+            dateTimeOriginal: exifClock(DateTime(2026, 7, 16, 22, 50)),
+            offset: '-05:00'))
+        ..setLastModifiedSync(now.subtract(const Duration(hours: 10)));
       // The launch share is no copy left over: dated as before.
       final launch = copyAt('u4', 'IMG-20260717-WA0001.jpg', Duration.zero);
       final source = FakeShareSource()..initial = [launch.path];
@@ -1282,7 +1289,7 @@ void main() {
         got[p.fileName] = p;
         p.onSettled!();
       });
-      await until(() => got.length >= 4, 'four copies emitted');
+      await until(() => got.length >= 5, 'five copies emitted');
       expect(got['IMG-20260716-WA0003.jpg']!.capturedAt,
           DateTime(2026, 7, 16, 23),
           reason: 'no capture time: the meal is dated when it is offered '
@@ -1293,6 +1300,8 @@ void main() {
       expect(got['mmexport1752705000000.jpg']!.capturedAt, isNull,
           reason: 'the pipeline dates a photo with no capture time by its '
               'EXIF shutter time (22:40), which a share time would hide');
+      expect(got['IMG_1234.HEIC']!.capturedAt, isNull,
+          reason: 'a HEIC gives its shutter time as a JPEG does');
       expect(got['IMG-20260717-WA0001.jpg']!.capturedAt, isNull);
       await sub.cancel();
     });
@@ -1300,18 +1309,27 @@ void main() {
     // The same, as the app wires it: the meal is saved on the day it was
     // shared. The pipeline dates by the wall clock, so this runs around
     // the real now.
-    for (final withShutter in [false, true]) {
-      test('the meal of a copy left over is saved at the share time'
-          '${withShutter ? ', or at its EXIF shutter time' : ''}', () async {
+    for (final (dated, name) in const [
+      ('', 'IMG-20260716-WA0003.jpg'),
+      (', or at its EXIF shutter time', 'IMG-20260716-WA0003.jpg'),
+      (', or at its EXIF shutter time in a HEIC', 'IMG_4321.HEIC'),
+    ]) {
+      test('the meal of a copy left over is saved at the share time$dated',
+          () async {
         final at = DateTime.now();
         final sharedAt =
             DateTime(at.year, at.month, at.day, at.hour, at.minute)
                 .subtract(const Duration(hours: 9));
         final shutter = sharedAt.subtract(const Duration(hours: 1));
-        final plain = img.encodeJpg(img.Image(width: 1, height: 1));
-        File('$folder/u1/IMG-20260716-WA0003.jpg')
+        final withShutter = dated.isNotEmpty;
+        File('$folder/u1/$name')
           ..createSync(recursive: true)
-          ..writeAsBytesSync(withShutter ? jpegShotAt(shutter) : plain)
+          ..writeAsBytesSync(!withShutter
+              ? img.encodeJpg(img.Image(width: 1, height: 1))
+              : name.endsWith('.HEIC')
+                  ? heifWithExif(
+                      dateTimeOriginal: exifClock(shutter), offset: '-05:00')
+                  : jpegShotAt(shutter))
           ..setLastModifiedSync(sharedAt);
         final dao = FakeDao();
         final pipeline = PhotoPipeline(

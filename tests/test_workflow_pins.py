@@ -4,11 +4,15 @@ Every action is pinned to a full commit, not a tag that can be moved; one
 action runs the same commit in every workflow; and the three workflows
 name one Flutter version, which RELEASING.md § 10 says to move together
 (review 2026-11-12, C51: the Tests workflow still ran checkout@v4 and
-setup-python@v5).
+setup-python@v5). The app's packages are the versions pubspec.lock names,
+and the Gradle download is checked against its checksum.
 
 They also run once per change: on its pull request and again on main, not
 on every push of a working branch as well. The tests run on the push of a
 release or hotfix branch too, because its own commit can be tagged.
+
+The app's suite runs in parts side by side, and once more on a Mac for the
+tests that measure with the iPhone's fonts: no file may fall between them.
 """
 import re
 from pathlib import Path
@@ -111,6 +115,29 @@ def test_each_action_runs_the_same_commit_in_every_workflow():
     assert {a: r for a, r in refs.items() if len(r) > 1} == {}
 
 
+def test_every_job_with_flutter_installs_the_versions_in_the_lockfile():
+    # Plain `flutter pub get` picks other versions when pubspec.lock no
+    # longer fits, rewrites it on the runner and succeeds. `flutter build`
+    # runs that plain form too, so every job needs this step before it.
+    for workflow in WORKFLOWS:
+        code = [line.split("#")[0] for line in workflow.read_text().splitlines()]
+        jobs = sum("uses: subosito/flutter-action@" in line for line in code)
+        installs = [match.group(0).strip() for match in
+                    (re.search(r"\b(?:flutter|dart) pub .*", line)
+                     for line in code) if match]
+        assert installs == ["flutter pub get --enforce-lockfile"] * jobs, (
+            workflow.name)
+
+
+def test_the_gradle_download_is_checked_against_its_checksum():
+    # Gradle's wrapper compares the two before it unpacks a download, and
+    # stops the build when they differ. A new Gradle version needs its own
+    # value from https://gradle.org/release-checksums/.
+    wrapper = ROOT / "app/android/gradle/wrapper/gradle-wrapper.properties"
+    assert re.search(r"^distributionSha256Sum=[0-9a-f]{64}$",
+                     wrapper.read_text(), re.M)
+
+
 def test_the_three_workflows_name_one_flutter_version():
     versions = {}
     for workflow in WORKFLOWS:
@@ -119,3 +146,33 @@ def test_the_three_workflows_name_one_flutter_version():
     assert len(versions) == 1, versions
     (named_by,) = versions.values()
     assert named_by == {"mobile-build.yml", "release.yml", "python-tests.yml"}
+
+
+def _tests_workflow():
+    return (ROOT / ".github" / "workflows" / "python-tests.yml").read_text(
+        encoding="utf-8")
+
+
+def test_the_parts_of_the_app_suite_hold_every_test_file_once():
+    text = _tests_workflow()
+    parts = [int(n) for n in
+             re.search(r"^ +part: \[([\d, ]+)\]", text, re.M).group(1).split(",")]
+    # awk 'NR % 3 == <part>': a part the list lacks would never be tested.
+    (divisor,) = re.findall(r"NR % (\d+) == \$\{\{ matrix\.part \}\}", text)
+    assert parts == list(range(int(divisor)))
+    # A step that is for one part only names one there is.
+    named = re.findall(r"if: matrix\.part == (\d+)", text)
+    assert named and {int(n) for n in named} <= set(parts)
+
+
+def test_the_layout_job_runs_every_file_that_skips_without_the_fonts():
+    pattern = re.search(r"grep -rlE '([^']+)' test --include='\*_test\.dart'",
+                        _tests_workflow()).group(1)
+    app = ROOT / "app"
+    missed = [str(f.relative_to(app))
+              for f in sorted((app / "test").rglob("*_test.dart"))
+              for text in [f.read_text(encoding="utf-8")]
+              if re.search(r"SFNS\.ttf|sfFontPath|cjkFontPath|loadIphoneFonts",
+                           text)
+              and "skip:" in text and not re.search(pattern, text)]
+    assert missed == []

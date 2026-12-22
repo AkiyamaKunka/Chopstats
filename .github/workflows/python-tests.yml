@@ -15,6 +15,13 @@ on:
       - 'release/**'
       - 'hotfix/**'
 
+# A newer commit of a pull request, or of main, stops the older run. On a
+# release or hotfix branch every run finishes, because any of its commits
+# can get the tag.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   test:
     # A fixed image, not ubuntu-latest: that label moved to Ubuntu 26.04,
@@ -58,7 +65,18 @@ jobs:
         pytest tests/ -v --cov=. --cov-report=term-missing --cov-fail-under=78
 
   flutter:
+    # The app's test files in three jobs side by side: in one job they took
+    # 12 minutes, the longest wait of a pull request. Each file is in one
+    # part: its place in the sorted list, divided by the number of parts
+    # (tests/test_workflow_pins.py keeps the two numbers equal). Not
+    # --total-shards: that splits inside each file, so every job would
+    # still compile all of them.
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -73,15 +91,68 @@ jobs:
 
     - name: Pub get
       working-directory: app
-      run: flutter pub get
+      run: flutter pub get --enforce-lockfile
 
     - name: Analyze
+      if: matrix.part == 1
       working-directory: app
       run: flutter analyze
 
     - name: Test
       working-directory: app
-      run: flutter test
+      run: flutter test $(find test -name '*_test.dart' | LC_ALL=C sort | awk 'NR % 3 == ${{ matrix.part }}')
+
+    # These machines run in UTC, where every day has 24 hours: a date that
+    # is wrong when the clocks change passes there. Chicago changes them.
+    # With such a mistake a test can also hang, hence the short limit.
+    - name: Dates on the days the clocks change
+      if: matrix.part == 0
+      working-directory: app
+      timeout-minutes: 6
+      env:
+        TZ: America/Chicago
+      run: >-
+        flutter test
+        test/core/calendar_days_test.dart
+        test/core/history_logic_test.dart
+        test/core/usual_foods_logic_test.dart
+        test/photo/exif_dating_test.dart
+        test/photo/filename_dates_test.dart
+        test/report/daily_summary_test.dart
+        test/ui/backup_labels_test.dart
+        test/ui/history_range_test.dart
+        test/ui/history_tomorrow_test.dart
+        test/ui/os_summary_test.dart
+        test/ui/today_midnight_test.dart
+        test/ui/trend_chart_test.dart
 
     - name: Parity bindings in sync
+      if: matrix.part == 1
       run: python3 scripts/sync_shared.py --check
+
+  layout:
+    # Cut-off text, small phones and large text are measured with the
+    # iPhone's own fonts. Only a Mac has them; on the machines above these
+    # tests skip themselves (haveIphoneFonts in
+    # app/test/support/app_theme_harness.dart).
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      with:
+        flutter-version: "3.44.2"
+        channel: stable
+        cache: true
+
+    - name: The fonts are there
+      run: ls -l /System/Library/Fonts/SFNS.ttf '/System/Library/Fonts/Hiragino Sans GB.ttc'
+
+    - name: Pub get
+      working-directory: app
+      run: flutter pub get --enforce-lockfile
+
+    - name: Test
+      working-directory: app
+      run: flutter test $(grep -rlE 'haveIphoneFonts|_haveCjk' test --include='*_test.dart' | LC_ALL=C sort)

@@ -172,6 +172,7 @@ void main() {
       for (final line in [
         l.outcomeFailedKeptMsg(l.errKeyUnsendable),
         for (final reason in [
+          l.errAnswerCutOff,
           l.errBadModel,
           l.errBadPhoto,
           l.errBadResponse,

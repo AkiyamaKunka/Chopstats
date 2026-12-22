@@ -435,9 +435,8 @@ abstract class HttpLookupClient implements LookupClient {
   }
 
   /// [text] parsed as a §5 result, or a malformed-reply abort.
-  LookupResult parseResult(String text, LookupRequest request) {
-    final r = LookupResult.parse(decodeAnswerJson(text),
-        itemCount: request.items.length.clamp(0, kLookupMaxItems));
+  LookupResult parseResult(String text) {
+    final r = LookupResult.parse(decodeAnswerJson(text));
     if (r == null) {
       throw const LookupAbort(LookupFailure(LookupFailureCode.malformedReply,
           transient: false, message: 'answer is not a lookup result'));

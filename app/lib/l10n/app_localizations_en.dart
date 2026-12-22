@@ -92,6 +92,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap \"Log\" below to add one from a photo, a description or by hand.';
 
   @override
+  String get todayEmptyHintNoAi =>
+      'Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.';
+
+  @override
+  String get setUpAi => 'Set up AI';
+
+  @override
   String get fabLog => 'Log';
 
   @override
@@ -121,6 +128,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get historyBarsMonthly => 'Each bar is one month\'s daily average.';
+
+  @override
+  String get historySearch => 'Search meals';
+
+  @override
+  String historySearchNone(String query) {
+    return 'No meals match “$query”.';
+  }
 
   @override
   String get retry => 'Retry';
@@ -677,7 +692,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String modelHelperQwen(String model) {
-    return 'Default: $model. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.';
+    return 'Default: $model. It is the cheap one — qwen3.7-plus is stronger and costs more.';
   }
 
   @override
@@ -779,7 +794,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get subInactiveFooter =>
-      'An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.';
+      'This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.';
 
   @override
   String get connectDialogTitle => 'Finish connecting Claude';
@@ -863,10 +878,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String reportMeals(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count meals',
+      other: '$countString meals',
       one: '1 meal',
     );
     return '$_temp0';
@@ -1395,7 +1414,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String diagBgRunAlreadyLogged(int count) {
-    return 'Already logged, not read again: $count';
+    return 'Already checked, not read again: $count';
   }
 
   @override
@@ -1842,6 +1861,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get errBadResponse => 'The AI\'s answer could not be used.';
 
   @override
+  String get errAnswerCutOff =>
+      'The AI\'s answer was too long and was cut off. Try fewer foods at a time.';
+
+  @override
+  String get errDeclinedText =>
+      'The provider declined to answer. Try other words.';
+
+  @override
   String get errBadPhoto => 'Chopstats can\'t read this photo.';
 
   @override
@@ -2008,6 +2035,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorDescriptionLabel => 'What was it?';
 
   @override
+  String get mealPhotoLabel => 'Photo of this meal';
+
+  @override
+  String get mealPhotoSmallOnly =>
+      'Only the small copy saved with this meal is available.';
+
+  @override
   String get editorTotalsHeader => 'Totals';
 
   @override
@@ -2041,6 +2075,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorItemLabel => 'Item';
+
+  @override
+  String get editorPortionLabel => 'Portion';
 
   @override
   String editorItemShowMacros(String item) {
@@ -2119,6 +2156,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String editorItemFieldFat(int n) {
     return 'Item $n fat';
+  }
+
+  @override
+  String editorItemFieldPortion(int n) {
+    return 'Item $n portion';
   }
 
   @override
@@ -2454,6 +2496,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String setupLinkReplacesAi(String provider) {
+    return 'This replaces $provider, which you use now. Its key stays saved.';
+  }
+
+  @override
+  String setupLinkReplacesServer(String host) {
+    return 'This replaces your server, $host, and its upload key.';
+  }
+
+  @override
   String get setupLinkConfirm => 'Use this server';
 
   @override
@@ -2573,7 +2625,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errContentBlocked =>
-      'Gemini declined to analyze this photo — you can log it manually.';
+      'The provider declined to analyze this photo — you can log it manually.';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -3065,7 +3117,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get restaurantConsentHttps =>
-      'Chain names found from the photo\'s location go to your server only over https. With an http address, lookups use printed brands only.';
+      'Chain names found from the photo\'s location go to your server only over https.';
 
   @override
   String get restaurantConsentApply =>
@@ -4406,7 +4458,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiConsentUpdateLeadMealNote =>
-      'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.';
+      'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.';
 
   @override
   String editorRemoveItemNamed(String item) {
@@ -4427,6 +4479,24 @@ class AppLocalizationsEn extends AppLocalizations {
       'other': 'fat',
     });
     return '$label, $_temp0 for $item';
+  }
+
+  @override
+  String editorOldNumbers(String name) {
+    return 'Still the numbers for $name.';
+  }
+
+  @override
+  String get editorEstimateAgain => 'Estimate again';
+
+  @override
+  String editorRenamedNote(String before, String after) {
+    return '$before was actually $after';
+  }
+
+  @override
+  String editorPortionNamed(String item) {
+    return 'Portion for $item';
   }
 
   @override
@@ -4451,7 +4521,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String autoScanPausedModel(String time) {
-    return 'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: $time).';
+    return 'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: $time).';
   }
 
   @override

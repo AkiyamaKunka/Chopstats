@@ -74,7 +74,7 @@ jobs:
 
       - name: Pub get
         working-directory: app
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       # --no-codesign archives with CODE_SIGNING_ALLOWED=NO, so no certificate,
       # profile or Apple account is needed. Both targets are compiled and
@@ -121,7 +121,7 @@ jobs:
 
       - name: Pub get
         working-directory: app
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       # There is no android/key.properties on CI, so app/build.gradle.kts
       # signs the release bundle with the DEBUG key and prints a warning. That

@@ -13,11 +13,15 @@ import 'fakes.dart';
 void main() {
   tearDown(() => debugAppChannelOverride = null);
 
-  Widget today(FakeSettings settings, AppLocalizations l) => MaterialApp(
+  Widget today(FakeSettings settings, AppLocalizations l,
+          {VoidCallback? onSetUpAi}) =>
+      MaterialApp(
         locale: Locale(l.localeName),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: TodayScreen(dao: FakeDao(), settings: settings)),
+        home: Scaffold(
+            body: TodayScreen(
+                dao: FakeDao(), settings: settings, onSetUpAi: onSetUpAi)),
       );
 
   for (final AppLocalizations l in [
@@ -47,6 +51,19 @@ void main() {
       (tester) async {
     final l = AppLocalizationsEn();
     await tester.pumpWidget(today(FakeSettings(watcherEnabled: true), l));
+    await tester.pumpAndSettle();
+    expect(find.text(l.todayEmptyHintWatching), findsOneWidget);
+  });
+
+  // The switch logs nothing without an AI service.
+  testWidgets('with no AI service set up that is said first, with the switch '
+      'on too', (tester) async {
+    final l = AppLocalizationsEn();
+    final settings = FakeSettings(apiKey: '', watcherEnabled: true);
+    await tester.pumpWidget(today(settings, l, onSetUpAi: () {}));
+    await tester.pumpAndSettle();
+    expect(find.text(l.todayEmptyHintNoAi), findsOneWidget);
+    await settings.update(apiKey: 'k');
     await tester.pumpAndSettle();
     expect(find.text(l.todayEmptyHintWatching), findsOneWidget);
   });

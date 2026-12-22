@@ -21,6 +21,7 @@ import 'dart:ui' as ui show Image;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../ai_setup.dart' show aiSetUp;
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../widgets/calorie_ring.dart';
@@ -64,8 +65,14 @@ class TodayScreen extends StatefulWidget {
   /// editor's source card. Null (tests) shows neither.
   final RestaurantAssistControls? restaurantAssist;
 
-  /// The assist's mode and consent, for the editor's lookup.
+  /// The assist's mode and consent, for the editor's lookup; and whether an
+  /// AI service is set up, for [onSetUpAi].
   final SettingsStore? settings;
+
+  /// Opens the page that sets up an AI service (ui/ai_setup.dart): the
+  /// button Today shows when it has no meal and none is set up. Null shows
+  /// no button, and the usual hint.
+  final VoidCallback? onSetUpAi;
 
   /// Usual foods: a chip on a photo meal of today offering the numbers
   /// the user set for a food before (Use / Review), and the editor's card.
@@ -100,6 +107,7 @@ class TodayScreen extends StatefulWidget {
       this.mealInUse,
       this.restaurantAssist,
       this.settings,
+      this.onSetUpAi,
       this.noteCorrector,
       this.usual,
       this.now,
@@ -419,6 +427,7 @@ class TodayScreenState extends State<TodayScreen>
           usual: widget.usual,
           mealsChanged: mealsChangedSignal,
           similarPhotos: widget.similarPhotos,
+          thumbs: widget.thumbs,
           now: widget.now),
     ));
     widget.thumbs?.evict(meal.id); // deleted/re-dated: cache must not lie
@@ -647,32 +656,43 @@ class TodayScreenState extends State<TodayScreen>
     );
   }
 
-  /// What Today shows while the day has no meal. Empty copy per spec §5.1;
-  /// the hint below is app-only (§9): the bare sentence was a dead-ish end
-  /// for a user who just finished setup. It advises turning on Watch Camera
-  /// Roll only while that is off, and changes with the switch.
+  /// No meal yet. Empty copy per spec §5.1; the hint below is app-only (§9)
+  /// — the bare sentence was a dead-ish end for a user who just finished
+  /// setup.
+  ///
+  /// With no AI service set up, the photo and the description the usual hint
+  /// offers lead nowhere: this one says so, with the way to set one up. The
+  /// usual one advises turning on Watch Camera Roll only while that is off.
+  /// It follows the settings, so it is right from the moment the user is
+  /// back.
   Widget _empty(BuildContext context) {
-    EmptyState hint({required bool watching}) {
+    EmptyState hint({bool noAi = false, bool watching = false}) {
       final l = context.l10n;
       return EmptyState(
         key: const Key('todayEmpty'),
         icon: Icons.restaurant_rounded,
         title: l.todayEmptyTitle,
-        // The Play build has no Watch Camera Roll to point to
-        // (core/app_channel.dart).
-        message: !photoLibraryInBuild
-            ? l.todayEmptyHintPlay
-            : watching
-                ? l.todayEmptyHintWatching
-                : l.todayEmptyHint,
+        message: noAi
+            ? l.todayEmptyHintNoAi
+            // The Play build has no Watch Camera Roll to point to
+            // (core/app_channel.dart).
+            : !photoLibraryInBuild
+                ? l.todayEmptyHintPlay
+                : watching
+                    ? l.todayEmptyHintWatching
+                    : l.todayEmptyHint,
+        actionLabel: noAi ? l.setUpAi : null,
+        onAction: noAi ? widget.onSetUpAi : null,
       );
     }
 
     final settings = widget.settings;
-    if (settings == null) return hint(watching: false);
+    if (settings == null) return hint();
     return ListenableBuilder(
       listenable: settings.changes,
-      builder: (_, _) => hint(watching: settings.watcherEnabled),
+      builder: (_, _) => hint(
+          noAi: widget.onSetUpAi != null && !aiSetUp(settings),
+          watching: settings.watcherEnabled),
     );
   }
 

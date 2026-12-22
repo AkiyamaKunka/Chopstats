@@ -284,9 +284,10 @@ void main() {
       expect(o.jobId, 'fixtureJob_0001');
       expect(o.result!.status, 'found');
       expect(o.result!.chainKey, 'chipotle');
-      expect(o.result!.matches.single.matchType, 'components_sum');
-      expect(o.result!.matches.single.options, isEmpty);
-      expect([for (final c in o.result!.matches.single.components) c.calories],
+      final match = onlyMatch(o.result!);
+      expect(match['match_type'], 'components_sum');
+      expect(match['options'], isEmpty);
+      expect([for (final c in match['components'] as List) c['calories']],
           [180, 210, 130]);
       expect(o.citedUrls, ['https://www.chipotle.com/nutrition-calculator']);
       expect(o.evidence.single.url, o.citedUrls.single);
@@ -692,6 +693,23 @@ void main() {
         expect(o.jobId, 'job_abcdefgh01');
         expect(o.needsResubmit, isFalse);
       }
+    });
+
+    test('a poll is not a lookup: never counted, and sent with the day '
+        'used up', () async {
+      final budget = DailyLookupBudget(maxLookupsPerDay: 1);
+      final (c, s, stamp) = await make([
+        _accepted,
+        (_) => _json(200, {'state': 'running', 'job_id': 'job_abcdefgh01'}),
+      ], budget: budget);
+      await c.submit(_bowl, expectedRecipientStamp: stamp);
+      expect(budget.lookupsToday, 1);
+      for (var i = 0; i < 5; i++) {
+        expect((await c.poll('job_abcdefgh01')).kind,
+            LookupOutcomeKind.pending);
+      }
+      expect(s.requests, hasLength(6));
+      expect(budget.lookupsToday, 1);
     });
 
     test('done', () async {

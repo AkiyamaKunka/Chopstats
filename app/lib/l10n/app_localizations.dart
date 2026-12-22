@@ -216,6 +216,18 @@ abstract class AppLocalizations {
   /// **'Tap \"Log\" below to add one from a photo, a description or by hand.'**
   String get todayEmptyHintWatching;
 
+  /// Today with no meal yet, instead of todayEmptyHint (and of todayEmptyHintPlay), while no AI service is set up: no API key, or no address or upload key for the user's own server. The setUpAi button stands under it. Uses fabLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.'**
+  String get todayEmptyHintNoAi;
+
+  /// Button that opens the settings page where the missing API key (or the own server's address and upload key) goes: under todayEmptyHintNoAi on Today, and in the picked-photo dialog titled outcomeNotSetUp, where the photo is analyzed after the user comes back.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up AI'**
+  String get setUpAi;
+
   /// No description provided for @fabLog.
   ///
   /// In en, this message translates to:
@@ -269,6 +281,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Each bar is one month\'s daily average.'**
   String get historyBarsMonthly;
+
+  /// Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it.
+  ///
+  /// In en, this message translates to:
+  /// **'Search meals'**
+  String get historySearch;
+
+  /// Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'No meals match “{query}”.'**
+  String historySearchNone(String query);
 
   /// No description provided for @retry.
   ///
@@ -1113,7 +1137,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelHelperQwen.
   ///
   /// In en, this message translates to:
-  /// **'Default: {model}. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.'**
+  /// **'Default: {model}. It is the cheap one — qwen3.7-plus is stronger and costs more.'**
   String modelHelperQwen(String model);
 
   /// No description provided for @modelHelperDoubao.
@@ -1287,7 +1311,7 @@ abstract class AppLocalizations {
   /// No description provided for @subInactiveFooter.
   ///
   /// In en, this message translates to:
-  /// **'An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.'**
+  /// **'This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.'**
   String get subInactiveFooter;
 
   /// No description provided for @connectDialogTitle.
@@ -2274,10 +2298,10 @@ abstract class AppLocalizations {
     int later,
   );
 
-  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because a meal already has each one as its photo. iPhone only.
+  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because an earlier scan had already checked each one (it is a meal, or is not food, and so on).
   ///
   /// In en, this message translates to:
-  /// **'Already logged, not read again: {count}'**
+  /// **'Already checked, not read again: {count}'**
   String diagBgRunAlreadyLogged(int count);
 
   /// Diagnostics › Recent background scans, under the counts line of a scan that left photos for later (the 'left for later' number of diagBgRunCounts). {reasons} is one or more of the diagBgLeft* phrases, each with its count, joined by diagBgLeftJoin.
@@ -2988,6 +3012,18 @@ abstract class AppLocalizations {
   /// **'The AI\'s answer could not be used.'**
   String get errBadResponse;
 
+  /// A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedFinalMsg, in a snackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI\'s answer was too long and was cut off. Try fewer foods at a time.'**
+  String get errAnswerCutOff;
+
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that the AI provider refused to answer, in place of nlErrorContactingAi. errContentBlocked is the same for a photo.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider declined to answer. Try other words.'**
+  String get errDeclinedText;
+
   /// No description provided for @errBadPhoto.
   ///
   /// In en, this message translates to:
@@ -3234,6 +3270,18 @@ abstract class AppLocalizations {
   /// **'What was it?'**
   String get editorDescriptionLabel;
 
+  /// Edit meal: what a screen reader calls the small picture beside the description, a button that opens the photo full screen, and the photo there. Never drawn.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo of this meal'**
+  String get mealPhotoLabel;
+
+  /// The full-screen photo of a meal, one line at the bottom, only when the photo itself cannot be shown (deleted from the library, no access to photos, not downloaded from iCloud in time). What shows is the small copy the app keeps with the meal, so it looks blurred.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the small copy saved with this meal is available.'**
+  String get mealPhotoSmallOnly;
+
   /// No description provided for @editorTotalsHeader.
   ///
   /// In en, this message translates to:
@@ -3287,6 +3335,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Item'**
   String get editorItemLabel;
+
+  /// Edit meal, an open item row: the label of the field above its protein, carbs and fat, which shows how much of the food the numbers are for, as its name says it (140, with the unit beside it), and scales them when another amount is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'Portion'**
+  String get editorPortionLabel;
 
   /// Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.
   ///
@@ -3389,6 +3443,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Item {n} fat'**
   String editorItemFieldFat(int n);
+
+  /// Edit meal: the Portion field of item {n} (its position on screen, from 1), as the errors Save shows name it (editorErrNotNumber and the others), and what a screen reader calls it while the item has no name.
+  ///
+  /// In en, this message translates to:
+  /// **'Item {n} portion'**
+  String editorItemFieldPortion(int n);
 
   /// No description provided for @editorItemKcalLabel.
   ///
@@ -3724,6 +3784,18 @@ abstract class AppLocalizations {
   /// **'Server: {server}\nAI: {backend}\nUpload key: ••••{keyTail}\n\nYour meal photos will be sent to this server for analysis. Confirm only if it is yours.'**
   String setupLinkBody(String server, String backend, String keyTail);
 
+  /// Paragraph of the setup-link dialog, only while another AI service is in use: {provider} is its name (Gemini, OpenAI, …). Its key stays in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'This replaces {provider}, which you use now. Its key stays saved.'**
+  String setupLinkReplacesAi(String provider);
+
+  /// Paragraph of the setup-link dialog, only when the app holds the upload key of another server: {host} is that server's name or IP address. The link's address and key are saved over it.
+  ///
+  /// In en, this message translates to:
+  /// **'This replaces your server, {host}, and its upload key.'**
+  String setupLinkReplacesServer(String host);
+
   /// No description provided for @setupLinkConfirm.
   ///
   /// In en, this message translates to:
@@ -3913,7 +3985,7 @@ abstract class AppLocalizations {
   /// No description provided for @errContentBlocked.
   ///
   /// In en, this message translates to:
-  /// **'Gemini declined to analyze this photo — you can log it manually.'**
+  /// **'The provider declined to analyze this photo — you can log it manually.'**
   String get errContentBlocked;
 
   /// No description provided for @reasonRegionBlocked.
@@ -4584,7 +4656,7 @@ abstract class AppLocalizations {
   /// Consent sheet bullet (iPhone, Claude Plan): the https rule for the own server.
   ///
   /// In en, this message translates to:
-  /// **'Chain names found from the photo\'s location go to your server only over https. With an http address, lookups use printed brands only.'**
+  /// **'Chain names found from the photo\'s location go to your server only over https.'**
   String get restaurantConsentHttps;
 
   /// Consent sheet bullet (Anthropic, OpenRouter): when numbers change by themselves.
@@ -6401,7 +6473,7 @@ abstract class AppLocalizations {
   /// First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing.
   ///
   /// In en, this message translates to:
-  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
+  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
 
   /// Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.
@@ -6422,6 +6494,30 @@ abstract class AppLocalizations {
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}'**
   String editorItemFieldNamed(String label, String field, String item);
 
+  /// Edit meal, under a food whose name was changed to another food's while its numbers were not: whose numbers they still are. {name} is the old name without its portion (Grilled chicken breast). Gone once a number is typed, the old name is put back or the AI's answer fills the row.
+  ///
+  /// In en, this message translates to:
+  /// **'Still the numbers for {name}.'**
+  String editorOldNumbers(String name);
+
+  /// Edit meal, the button under editorOldNumbers: asks the AI for the numbers of the food the row now names, by the path of a note (mealNoteSend), with editorRenamedNote as the note. A screen reader hears the new name after it. Named in aiConsentUpdateLeadMealNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimate again'**
+  String get editorEstimateAgain;
+
+  /// The note editorEstimateAgain sends to the AI, also kept with the meal like a note the user typed and shown on the changes card (mealNoteYourNote). {before} is the food's old name (Grilled chicken breast), {after} the name typed over it, with its portion (Roast duck (~140 g)).
+  ///
+  /// In en, this message translates to:
+  /// **'{before} was actually {after}'**
+  String editorRenamedNote(String before, String after);
+
+  /// Edit meal, an item row's Portion field: what a screen reader calls it (never drawn). It starts with the field's visible label (editorPortionLabel), because Voice Control users say what they see, then says for which item, by its name as the form shows it, as editorItemFieldNamed does. With no name yet, editorItemFieldPortion.
+  ///
+  /// In en, this message translates to:
+  /// **'Portion for {item}'**
+  String editorPortionNamed(String item);
+
   /// editorItemFieldNamed for a row with no name yet. {n} is the row's position on screen, from 1.
   ///
   /// In en, this message translates to:
@@ -6440,10 +6536,10 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedProfile(String time);
 
-  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected Claude-plan model for good (it needs usage credits the plan does not include: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider's key check is not offered: it never runs the model.
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.
   ///
   /// In en, this message translates to:
-  /// **'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
+  /// **'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
   String autoScanPausedModel(String time);
 
   /// Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit the field refuses, which is not saved (core/server_transport.dart serverAddressFieldRefuses: a path naming the API such as /api or /api/auth_check — the docs' curl URL pasted —, a query ?…, a fragment #…, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under such an address saved before. The example is the field's hint text, not translated.

@@ -192,7 +192,6 @@ void main() {
         imageHash: md5.convert(bytes).toString(),
         analysis: const {'is_food': true, 'total_calories': 500},
       ));
-    var thumbs = 0;
     Object? popped;
     await tester.pumpWidget(host(Builder(
       builder: (context) => Scaffold(
@@ -204,10 +203,7 @@ void main() {
                         dao: dao,
                         fromPhoto: IntakePhoto(bytes, 'asset-7', 'IMG_7.JPG',
                             deliberate: true),
-                        makeThumb: (_) async {
-                          thumbs++;
-                          return Uint8List.fromList([9]);
-                        },
+                        makeThumb: (_) async => Uint8List.fromList([9]),
                         now: clock)));
           },
           child: const Text('open'),
@@ -232,7 +228,7 @@ void main() {
         reason: 'back to Today, where the logged meal is shown');
     expect(dao.saved, isEmpty);
     expect(dao.meals.single.analysis['total_calories'], 500);
-    expect(thumbs, 0, reason: 'nothing of this save is written');
+    expect(dao.thumbs, isEmpty, reason: 'nothing of this save is written');
   });
 
   testWidgets('delete asks first, and cancelling changes nothing',
@@ -1813,6 +1809,45 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('Look up asks the server every 3 s while the user watches, '
+        'for the same four minutes', (tester) async {
+      useTallSurface(tester);
+      final dao = FakeDao()..seed(assistMeal(bigMacAnalysis()));
+      final assist = FakeAssist(dao)
+        ..onLookup =
+            (_, _, _) async => const AssistRun(AssistSkip.pending);
+      // As Today and Day detail open it: no interval of its own.
+      await tester.pumpWidget(host(MealEditorScreen(
+          dao: dao,
+          meal: dao.meals.first,
+          now: clock,
+          assist: assist.controls(),
+          settings: assistSettings())));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('assistLookUp')));
+      await tester.pump();
+      expect(assist.lookups, hasLength(1), reason: 'asked at once');
+      for (var asked = 2; asked <= 4; asked++) {
+        await tester.pump(const Duration(milliseconds: 2900));
+        expect(assist.lookups, hasLength(asked - 1), reason: 'not sooner');
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(assist.lookups, hasLength(asked), reason: '3 s later');
+      }
+      var waited = 9;
+      while (find.byKey(const Key('assistLookingUp')).evaluate().isNotEmpty &&
+          waited < 400) {
+        await tester.pump(const Duration(seconds: 1));
+        waited++;
+      }
+      await tester.pump();
+      expect(waited, inInclusiveRange(239, 242),
+          reason: 'asked for four minutes, then given up');
+      expect(assist.lookups, hasLength(81));
+      expect(find.text('Still looking. Open this meal again in a minute.'),
+          findsOneWidget);
+      await tester.pumpAndSettle();
     });
 
     testWidgets('Look up without a consent for this recipient asks first; '

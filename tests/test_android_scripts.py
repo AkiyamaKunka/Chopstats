@@ -291,8 +291,8 @@ def client_env(tmp_path, monkeypatch):
     monkeypatch.setattr(upload_photo, "CAMERA_DIR", camera)
     monkeypatch.setattr(upload_photo, "QUEUE_DIR", tmp_path / "queue")
     monkeypatch.setattr(upload_photo, "API_KEY", "test-android-key")
-    monkeypatch.setattr(upload_photo, "SERVER_URLS", ["http://mock-server.test"])
-    monkeypatch.setattr(upload_photo, "SERVER_URL", "http://mock-server.test")
+    monkeypatch.setattr(upload_photo, "SERVER_URLS", ["https://mock-server.test"])
+    monkeypatch.setattr(upload_photo, "SERVER_URL", "https://mock-server.test")
     monkeypatch.setenv("ANDROID_VPN_ACTIVE", "0")
     return camera
 

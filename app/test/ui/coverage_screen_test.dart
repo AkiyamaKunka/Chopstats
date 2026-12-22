@@ -1,6 +1,7 @@
 // Coverage screen flow: run check → summary; "Log all" pushes each missing
 // photo through the injected pipeline callback and re-audits.
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' show Tristate;
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -25,6 +26,53 @@ Future<String> testHash(List<int> bytes) async => 'h${bytes.first}';
 /// The AI consent is test/ui/ai_consent_test.dart's subject; here every
 /// bulk action is allowed.
 Future<bool> _allowed(BuildContext _) async => true;
+
+/// Photo 1 is a plate; photo 2 is what was left of it, which only a request
+/// that shows the plate's meal can say.
+class _PlateAndRemains extends FakeAnalyzer {
+  /// How many meals of the day each request showed.
+  final shownMeals = <int>[];
+
+  @override
+  Future<AnalysisOutcome> analyzePhoto(Uint8List originalBytes,
+      {List<Map<String, dynamic>>? recentMeals}) async {
+    final shown = recentMeals?.length ?? 0;
+    shownMeals.add(shown);
+    final Map<String, dynamic> analysis;
+    if (originalBytes.first == 1) {
+      analysis = {
+        'is_food': true,
+        'meal_description': 'Fried rice and wings',
+        'total_calories': 1000,
+        'food_items': [
+          {'name': 'Fried rice', 'estimated_calories': 600},
+          {'name': 'Chicken wings', 'estimated_calories': 400},
+        ],
+      };
+    } else if (shown > 0) {
+      analysis = {
+        'is_food': true,
+        'leftover_of': 0,
+        'confidence': 0.9,
+        'items': [
+          {'name': 'Fried rice', 'left_fraction': 0.5},
+          {'name': 'Chicken wings', 'left_fraction': 0.0},
+        ],
+      };
+    } else {
+      analysis = {
+        'is_food': true,
+        'meal_description': 'Fried rice',
+        'total_calories': 300,
+        'food_items': [
+          {'name': 'Fried rice', 'estimated_calories': 300},
+        ],
+      };
+    }
+    return AnalysisOutcome(
+        analysis: analysis, isFood: true, wall: Duration.zero);
+  }
+}
 
 void main() {
   late FakePhotoLibrary library;
@@ -95,6 +143,82 @@ void main() {
     // Re-audit after acting: now fully covered.
     expect(find.textContaining('accounted for'), findsOneWidget);
     expect(find.byKey(const Key('logAllMissing')), findsNothing);
+  });
+
+  // The library lists its photos newest first. A photo of leftovers can
+  // only be matched to a meal that is already logged, so each bulk button
+  // works through its photos in the order they were taken, as the scans
+  // do; the list on screen stays as the library gave it.
+  for (final (button, before) in const [
+    ('logAllMissing', null),
+    ('retryAllFailed', IngestionStatus.failed),
+    ('reanalyzeAllSkipped', IngestionStatus.skipped),
+  ]) {
+    testWidgets('$button works oldest first, the list newest first',
+        (tester) async {
+      library.assets = [
+        FakeAsset('a3', 'IMG_3.jpg', DateTime(2026, 7, 26, 9), bytesOf(3)),
+        FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 7, 26, 8, 40), bytesOf(2)),
+        FakeAsset('a1', 'IMG_1.jpg', DateTime(2026, 7, 25, 19), bytesOf(1)),
+      ];
+      if (before != null) {
+        for (final h in ['h1', 'h2', 'h3']) {
+          dao.ledger[h] = before;
+        }
+      }
+      await tester.pumpWidget(host());
+      await tester.tap(find.byKey(const Key('runCoverageCheck')));
+      await tester.pumpAndSettle();
+      final rows = [
+        for (final n in ['IMG_3.jpg', 'IMG_2.jpg', 'IMG_1.jpg'])
+          tester.getTopLeft(find.text(n)).dy,
+      ];
+      expect(rows, orderedEquals([...rows]..sort()));
+
+      await tester.ensureVisible(find.byKey(Key(button)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(button)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmBulkAction')));
+      await tester.pumpAndSettle();
+      expect([for (final p in processed) p.assetId], ['a1', 'a2', 'a3']);
+    });
+  }
+
+  // The same on the real pipeline: Log all over a plate and what was left
+  // of it. Checked newest first, the remains came before their meal and
+  // were logged as a meal of their own.
+  testWidgets('Log all takes leftovers off their meal', (tester) async {
+    library.assets = [
+      FakeAsset('left', 'IMG_2.jpg', DateTime(2026, 7, 26, 9, 40), bytesOf(2)),
+      FakeAsset('plate', 'IMG_1.jpg', DateTime(2026, 7, 26, 9), bytesOf(1)),
+    ];
+    final model = _PlateAndRemains();
+    final pipeline = PhotoPipeline(
+        dao: dao,
+        analyzer: model,
+        hasher: testHash,
+        thumbnailer: (_) async => null);
+    await tester.pumpWidget(MaterialApp(
+        home: CoverageScreen(
+      auditor: auditor,
+      processPhoto: pipeline.process,
+      requestPhotoPermission: () async => true,
+      initialLookbackDays: 2,
+      ensureConsent: _allowed,
+      library: library,
+    )));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('logAllMissing')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(model.shownMeals, [0, 1],
+        reason: 'the plate first, then the remains with the plate\'s meal');
+    expect(dao.meals, hasLength(1));
+    expect(dao.meals.single.analysis['total_calories'], 700);
+    expect(find.textContaining('accounted for'), findsOneWidget);
   });
 
   // A photo row's second line was '2026-07-26 08:05', built by hand: raw
@@ -264,6 +388,39 @@ void main() {
           return const PhotoOutcome(PhotoOutcomeKind.failed,
               'The provider rejected the API key. Check Settings.',
               errorKind: AnalysisErrorKind.rejectedKey);
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: _allowed,
+        library: library,
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reanalyzeAllSkipped')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(processed, hasLength(1));
+    expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
+  });
+
+  testWidgets('a model the provider does not have stops it after ONE photo',
+      (tester) async {
+    library.assets = [
+      FakeAsset('m1', 'M1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('m2', 'M2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+    ];
+    dao.ledger['h1'] = IngestionStatus.skipped;
+    dao.ledger['h2'] = IngestionStatus.skipped;
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          processed.add(photo);
+          return const PhotoOutcome(PhotoOutcomeKind.failed,
+              'Qwen model not found — check the model name in Settings.',
+              errorKind: AnalysisErrorKind.badModel);
         },
         requestPhotoPermission: () async => true,
         initialLookbackDays: 2,

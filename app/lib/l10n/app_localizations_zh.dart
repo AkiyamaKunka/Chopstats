@@ -85,6 +85,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get todayEmptyHintWatching => '点击下方「记录」，用照片、文字或手动输入添加一餐。';
 
   @override
+  String get todayEmptyHintNoAi => '先设置一次 AI 服务，就能用照片或文字估算一餐。也可以点击下方「记录」手动输入。';
+
+  @override
+  String get setUpAi => '设置 AI';
+
+  @override
   String get fabLog => '记录';
 
   @override
@@ -114,6 +120,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
+
+  @override
+  String get historySearch => '搜索餐食';
+
+  @override
+  String historySearchNone(String query) {
+    return '没有找到含「$query」的记录。';
+  }
 
   @override
   String get retry => '重试';
@@ -636,7 +650,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String modelHelperQwen(String model) {
-    return '默认：$model。它也是便宜档 — qwen3-vl-plus 是更强的付费模型。';
+    return '默认：$model。它是便宜档 — qwen3.7-plus 更强，价格也更高。';
   }
 
   @override
@@ -733,7 +747,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get subInactiveFooter =>
-      '当前使用的是 API Key。这一项适合自己运行筷拍服务器的人：在上方选择服务器使用的 AI，即可改由它分析照片。没有自己的服务器？请返回使用 API Key。';
+      '这一项适合自己运行筷拍服务器的人：在上方选择服务器使用的 AI，即可改由它分析照片。没有自己的服务器？请返回使用 API Key。';
 
   @override
   String get connectDialogTitle => '完成 Claude 连接';
@@ -810,7 +824,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String reportMeals(int count) {
-    return '$count 餐';
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 餐';
   }
 
   @override
@@ -1294,7 +1312,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String diagBgRunAlreadyLogged(int count) {
-    return '之前已记录，不再读取：$count';
+    return '之前已检查，不再读取：$count';
   }
 
   @override
@@ -1716,6 +1734,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errBadResponse => 'AI 的回答无法使用。';
 
   @override
+  String get errAnswerCutOff => 'AI 的回答太长，被截断了。请一次少记几样食物。';
+
+  @override
+  String get errDeclinedText => '服务拒绝回答，请换个说法。';
+
+  @override
   String get errBadPhoto => '筷拍无法读取这张照片。';
 
   @override
@@ -1852,6 +1876,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorDescriptionLabel => '吃了什么？';
 
   @override
+  String get mealPhotoLabel => '这一餐的照片';
+
+  @override
+  String get mealPhotoSmallOnly => '无法显示原照片，只有随这一餐保存的小图。';
+
+  @override
   String get editorTotalsHeader => '总计';
 
   @override
@@ -1884,6 +1914,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorItemLabel => '食物';
+
+  @override
+  String get editorPortionLabel => '份量';
 
   @override
   String editorItemShowMacros(String item) {
@@ -1962,6 +1995,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String editorItemFieldFat(int n) {
     return '第 $n 项食物的脂肪';
+  }
+
+  @override
+  String editorItemFieldPortion(int n) {
+    return '第 $n 项食物的份量';
   }
 
   @override
@@ -2236,6 +2274,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String setupLinkReplacesAi(String provider) {
+    return '这会替换你现在使用的 $provider，它的 API Key 会保留。';
+  }
+
+  @override
+  String setupLinkReplacesServer(String host) {
+    return '这会替换你的服务器 $host 和它的上传密钥。';
+  }
+
+  @override
   String get setupLinkConfirm => '使用这台服务器';
 
   @override
@@ -2349,7 +2397,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get errContentBlocked => 'Gemini 拒绝分析这张照片 —— 可以手动记录。';
+  String get errContentBlocked => '服务拒绝分析这张照片 —— 可以手动记录。';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -2766,8 +2814,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restaurantConsentBrandOnly => '「仅按品牌」不使用位置，只用照片中杯子、袋子或小票上印的品牌名。';
 
   @override
-  String get restaurantConsentHttps =>
-      '根据照片位置找到的连锁店名称，只会通过 https 发送到你的服务器；服务器地址是 http 时，只按印出的品牌查询。';
+  String get restaurantConsentHttps => '根据照片位置找到的连锁店名称，只会通过 https 发送到你的服务器。';
 
   @override
   String get restaurantConsentApply =>
@@ -3884,7 +3931,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aiConsentUpdateLeadMealNote =>
-      '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
+      '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」或「重新估算」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
 
   @override
   String editorRemoveItemNamed(String item) {
@@ -3905,6 +3952,24 @@ class AppLocalizationsZh extends AppLocalizations {
       'other': '脂肪',
     });
     return '$label，「$item」的$_temp0';
+  }
+
+  @override
+  String editorOldNumbers(String name) {
+    return '数值仍是「$name」的。';
+  }
+
+  @override
+  String get editorEstimateAgain => '重新估算';
+
+  @override
+  String editorRenamedNote(String before, String after) {
+    return '「$before」其实是「$after」';
+  }
+
+  @override
+  String editorPortionNamed(String item) {
+    return '份量，「$item」';
   }
 
   @override
@@ -3929,7 +3994,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String autoScanPausedModel(String time) {
-    return '监控相册已暂停：你的服务器无法使用所选模型。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
+    return '监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
   }
 
   @override

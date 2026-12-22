@@ -450,10 +450,16 @@ class _BodySheetHostState extends State<_BodySheetHost> {
   /// Typed values carried over from the previous day.
   BodySheetDraft? _draft;
 
+  /// The sheet opened on a day with nothing stored, and no other day was
+  /// picked since: the Weight field is ready to type in
+  /// ([LogBodySheet.startTyping]).
+  late bool _startTyping;
+
   @override
   void initState() {
     super.initState();
     _load(widget.initialDate);
+    _startTyping = !_hasData;
   }
 
   void _load(String day) {
@@ -492,6 +498,7 @@ class _BodySheetHostState extends State<_BodySheetHost> {
     setState(() {
       _load(day);
       _draft = targetHasData || typed.isEmpty ? null : typed;
+      _startTyping = false;
     });
   }
 
@@ -540,6 +547,7 @@ class _BodySheetHostState extends State<_BodySheetHost> {
           existing: _measurements,
           imperial: widget.imperial,
           draft: _draft,
+          startTyping: _startTyping,
           dateLabel: shown,
           onChangeDate: _changeDate,
           onDelete: hasData ? () => widget.onDelete(day) : null,

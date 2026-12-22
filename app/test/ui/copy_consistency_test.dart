@@ -7,7 +7,7 @@
 /// - no footer says that a key is only on this phone: an iPhone's own
 ///   backups hold it too;
 /// - the Today empty state names Watch Camera Roll exactly as Settings
-///   does, and offers the no-AI path too;
+///   does, and offers the no-AI path too, also with no AI service set up;
 /// - plain emphasis instead of ALL CAPS in the strings that shouted;
 /// - Chinese quotes a button name or an example in corner brackets 「」,
 ///   never ASCII straight quotes (L7) nor curly ones (review r171);
@@ -145,6 +145,27 @@ void main() {
     }
     expect(en.todayEmptyHint, contains('by hand'));
     expect(zh.todayEmptyHint, contains('手动输入'));
+  });
+
+  test('with no AI service set up, the Today empty state still offers Log, '
+      'by hand, and nothing that needs the AI', () {
+    for (final MapEntry(key: tag, value: l) in locales.entries) {
+      expect(l.todayEmptyHintNoAi, contains(l.fabLog), reason: tag);
+      // Watch Camera Roll logs nothing without an AI service, and the Play
+      // build, which shows this text too, has no such switch.
+      expect(l.todayEmptyHintNoAi, isNot(contains(l.settingsRowWatch)),
+          reason: tag);
+    }
+    expect(en.todayEmptyHintNoAi, contains('by hand'));
+    expect(zh.todayEmptyHintNoAi, contains('手动输入'));
+  });
+
+  // It is shown while no own server is chosen, which a phone with no AI
+  // service set up is too: it said an API key was in use.
+  test('the own-server footer does not say what is in use', () {
+    expect(en.subInactiveFooter, isNot(contains('active')));
+    expect(en.subInactiveFooter, isNot(contains('current')));
+    expect(zh.subInactiveFooter, isNot(contains('当前')));
   });
 
   test('the page behind Test This Provider is named as its row, and its good '
@@ -517,12 +538,9 @@ void main() {
       expect(backup, contains('It copies everything an export holds'));
     });
 
-    // Review r171, second pass: § 12 sent the releaser to "items 1–4" of
-    // the README's release-tied lines. That list had more, and the Android
-    // release (5) and the tag under For developers (6) changed with 1.8.0
-    // too, so § 12 names each list by its heading, not by numbers. Since
-    // 1.8.0 is in the App Store, § 12 says what that day put on the page
-    // and waits for no version.
+    // § 12 names the README's and the slides' lists by their headings, not
+    // by item numbers, so that a releaser goes through all of each list,
+    // however long it gets.
     test("§ 12 points to the README's and the slides' whole lists", () {
       expect(releasing, contains(heading));
       expect(releasing, isNot(contains('When 1.7.0 ships')));

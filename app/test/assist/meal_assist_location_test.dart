@@ -206,7 +206,7 @@ LookupOutcome _done({
   kind: LookupOutcomeKind.done,
   provider: provider,
   jobId: jobId,
-  result: LookupResult.parse(json ?? _found(), itemCount: 12),
+  result: LookupResult.parse(json ?? _found()),
   citedUrls: const [_url, 'https://example.com/unrelated'],
   evidence: [
     LookupEvidence(url: _url, text: _evidenceText, verbatim: verbatim),
@@ -2416,7 +2416,7 @@ void main() {
       );
       h.now = _now.add(assistPlacesTtl + const Duration(days: 1));
       h.assist.start(observeLifecycle: false);
-      await h.assist.placesPruned;
+      await h.assist.pruned;
       expect(placesFile().existsSync(), isFalse);
 
       // Brand only, back in the foreground 181 days after the next answer.
@@ -2430,7 +2430,7 @@ void main() {
       );
       h.now = h.now.add(assistPlacesTtl + const Duration(days: 1));
       h.assist.onResumed();
-      await h.assist.placesPruned;
+      await h.assist.pruned;
       expect(placesFile().existsSync(), isFalse);
 
       expect(h.source.asked, isEmpty, reason: 'no position read');

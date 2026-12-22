@@ -4,9 +4,11 @@
 // time, and across a DST change they named the neighbouring day in the hour
 // next to midnight (found at 23:01, four days after DST ended).
 //
-// These cases have TEETH only where the machine's zone has DST: in UTC (CI)
-// every one passes trivially. Under a US or EU zone the dates below sit on
-// the 23- and 25-hour days, where the forms they replace are wrong.
+// These cases have TEETH only where the machine's zone has DST: in UTC every
+// one passes trivially. Under a US or EU zone the dates below sit on the 23-
+// and 25-hour days, where the forms they replace are wrong. CI therefore runs
+// this file and the other date tests once more under TZ=America/Chicago
+// (.github/workflows/python-tests.yml).
 import 'package:calorie_tracker/core/coerce.dart';
 import 'package:flutter_test/flutter_test.dart';
 

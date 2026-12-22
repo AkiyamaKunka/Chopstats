@@ -24,6 +24,7 @@ class EmptyState extends StatelessWidget {
     this.message,
     this.actionLabel,
     this.onAction,
+    this.live = false,
   }) : _sliver = false;
 
   const EmptyState.sliver({
@@ -33,6 +34,7 @@ class EmptyState extends StatelessWidget {
     this.message,
     this.actionLabel,
     this.onAction,
+    this.live = false,
   }) : _sliver = true;
 
   final IconData icon;
@@ -43,6 +45,10 @@ class EmptyState extends StatelessWidget {
   /// button (both, or no button).
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// Whether a screen reader says [title] when it comes or changes while the
+  /// reader is elsewhere, in a field the title answers.
+  final bool live;
   final bool _sliver;
 
   @override
@@ -81,7 +87,10 @@ class EmptyState extends StatelessWidget {
     final colors = AppColors.of(context);
     final type = AppTypography.of(context);
     final button = actionLabel != null && onAction != null
-        ? FilledButton.tonal(onPressed: onAction, child: Text(actionLabel!))
+        ? FilledButton.tonal(
+            onPressed: onAction,
+            // Two lines at the largest text sizes.
+            child: Text(actionLabel!, textAlign: TextAlign.center))
         : null;
     return Padding(
       padding: const EdgeInsets.all(AppSpace.s32),
@@ -94,6 +103,7 @@ class EmptyState extends StatelessWidget {
           const SizedBox(height: AppSpace.s12),
           Semantics(
             header: true,
+            liveRegion: live ? true : null,
             child: Text(title,
                 textAlign: TextAlign.center,
                 style: type.title3.copyWith(color: colors.label)),

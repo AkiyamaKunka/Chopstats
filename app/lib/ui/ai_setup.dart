@@ -1,0 +1,58 @@
+/// Whether an AI service is set up, and the way to set one up from the
+/// place where it is missed: the picked photo's dialog and Today with no
+/// meal yet. Settings has its own way in (the setup card, the AI Provider
+/// row).
+library;
+
+import 'package:flutter/material.dart';
+
+import 'screens/settings/api_key_page.dart';
+import 'screens/settings/restaurant_section.dart'
+    show promptIfRestaurantRecipientChanged, restaurantLookupSupport;
+import 'screens/settings/subscription_page.dart';
+import 'services.dart';
+
+/// Whether the chosen connection has what it needs to be asked at all: a
+/// key and, for the user's own server, an address. Nothing about whether it
+/// answers. A quota pause is a service that is set up, so this is not
+/// [SettingsStore.canAnalyze].
+bool aiSetUp(SettingsStore s) =>
+    s.apiKey.trim().isNotEmpty &&
+    (s.provider != 'server' || s.serverBaseUrl.trim().isNotEmpty);
+
+/// Whether the chosen connection is an AI company with no key. Nothing is in
+/// use then, and a new install starts with a company nobody picked: Settings
+/// and AI Provider say "Not set" instead of its name. The user's own server
+/// is chosen only by the user, and shows as chosen without a key too.
+bool aiKeyMissing(SettingsStore s) =>
+    s.provider != 'server' && s.apiKey.trim().isEmpty;
+
+/// Opens the page where the missing part goes, "Your own server" when that
+/// is the chosen connection and else the API Key page, and returns once the
+/// user is back. The restaurant assist's question for a new recipient comes
+/// on the way back, as it does after AI Provider in Settings; the AI
+/// consent is the caller's, before it sends anything.
+Future<void> openAiSetup(BuildContext context, UiServices services) async {
+  final settings = services.settings;
+  final assist = services.restaurantAssist;
+  final stampBefore =
+      assist == null ? null : restaurantLookupSupport(assist).recipientStamp;
+  final ownServer = settings.provider == 'server';
+  final page = MaterialPageRoute<void>(
+    builder: (_) => ownServer
+        ? SubscriptionProviderPage(
+            settings: settings,
+            startClaudeAuth: services.startClaudeAuth,
+            completeClaudeAuth: services.completeClaudeAuth,
+            serverLoginState: services.serverLoginState)
+        : ApiKeyProviderPage(settings: settings),
+  );
+  await Navigator.of(context).push(page);
+  // The page saves what was typed last (a server address, a custom model)
+  // as it closes, a moment after Back: wait until it is gone, or the caller
+  // goes on without it.
+  await page.completed;
+  if (assist == null || stampBefore == null || !context.mounted) return;
+  await promptIfRestaurantRecipientChanged(context,
+      settings: settings, controls: assist, stampBefore: stampBefore);
+}
