@@ -2405,6 +2405,42 @@ void main() {
         expect(h.budget.lookupsToday, 1);
       });
 
+      test('the editor may ask again long before the sweep would, and none '
+          'of it counts as a lookup', () async {
+        for (var asked = 1; asked <= 4; asked++) {
+          h.now = _now.add(const Duration(seconds: 3) * asked);
+          expect((await h.assist.lookupNow(id)).code, AssistSkip.pending);
+          expect(h.lookups.polls, hasLength(asked), reason: 'ask $asked');
+        }
+        expect(h.lookups.submits, hasLength(1));
+        expect(h.budget.lookupsToday, 1);
+
+        // The editor closed: the sweep keeps its own 10 s, from the last ask.
+        h.inUse.clear();
+        final last = h.now;
+        h.now = last.add(const Duration(seconds: 9));
+        await h.assist.sweep();
+        expect(h.lookups.polls, hasLength(4));
+        h.now = last.add(const Duration(seconds: 10));
+        await h.assist.sweep();
+        expect(h.lookups.polls, hasLength(5));
+      });
+
+      test('an ask that finds no network ends the wait but keeps the job: '
+          'the next press asks about it, not for a new lookup', () async {
+        h.lookups.onPoll = (_) async =>
+            _failed(LookupFailureCode.network, transient: true);
+        h.now = _now.add(const Duration(seconds: 3));
+        expect((await h.assist.lookupNow(id)).code, 'lookup_network');
+        h.lookups.onPoll = (_) async =>
+            _done(provider: LookupRecipient.claudePlan, verbatim: false);
+        h.now = _now.add(const Duration(seconds: 6));
+        expect((await h.assist.lookupNow(id)).decision, isNotNull);
+        expect(h.lookups.polls, ['job_abcdef12', 'job_abcdef12']);
+        expect(h.lookups.submits, hasLength(1));
+        expect(h.budget.lookupsToday, 1);
+      });
+
       test('the editor closed: the sweep collects the answer', () async {
         h.inUse.clear();
         h.now = _now.add(kAssistPollInterval);

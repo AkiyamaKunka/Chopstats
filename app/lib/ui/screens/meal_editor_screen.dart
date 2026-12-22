@@ -101,7 +101,7 @@ import '../../services/assist/meal_assist.dart'
         AssistRun,
         AssistSkip,
         AssistUserAction,
-        kAssistPollInterval,
+        kAssistEditorPollInterval,
         kAssistPollWindow;
 import '../../services/photo/filename_dates.dart'
     show captureWallClock, exifWallAndOffset;
@@ -159,7 +159,7 @@ class MealEditorScreen extends StatefulWidget {
     this.assist,
     this.settings,
     this.openUrl,
-    this.assistPollInterval = kAssistPollInterval,
+    this.assistPollInterval = kAssistEditorPollInterval,
     this.usual,
     this.mealsChanged,
     this.noteCorrector,

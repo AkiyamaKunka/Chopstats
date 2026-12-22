@@ -102,7 +102,8 @@
 ///
 /// Jobs and retries (R6c): a pending Claude Plan job is polled every 10 s
 /// for 4 minutes while the app is in the foreground ([kAssistPollWindow]:
-/// longer than the server's 180 s limit for one lookup), later on the next
+/// longer than the server's 180 s limit for one lookup; the editor's own
+/// lookup every 3 s, [kAssistEditorPollInterval]), later on the next
 /// sweep — past the daily cap too. A job the server lost is submitted
 /// again, except at the cap: then it waits as a retry (the editor's own
 /// lookup ends). Busy, rate limited (not the daily cap), a timeout or a
@@ -224,6 +225,12 @@ const Duration kAssistTransientBackoff = Duration(minutes: 5);
 /// foreground, for [kAssistPollWindow] after it was submitted; after that,
 /// on the next sweep (design R6c).
 const Duration kAssistPollInterval = Duration(seconds: 10);
+
+/// The meal editor asks about its own lookup this often instead: the user
+/// is watching 'Looking up…', and a finished answer waits on the server
+/// until the next ask. A poll reads one job from the server's memory and
+/// counts nothing against the daily cap ([LookupClient.poll]).
+const Duration kAssistEditorPollInterval = Duration(seconds: 3);
 
 /// How long after it was submitted a pending job is polled by itself; the
 /// editor's manual lookup keeps asking for as long
