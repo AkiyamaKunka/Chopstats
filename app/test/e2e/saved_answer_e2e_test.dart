@@ -105,6 +105,18 @@ void main() {
       Future<Map<String, dynamic>?> blockOf(int id) async =>
           ((await phone.analysis(id))['assist'] as Map?)
               ?.cast<String, dynamic>();
+
+      // With lookups off nothing is read for a meal. What is read: Today
+      // itself reads which cards carry the "updated" dot at every reload,
+      // and the app's start and each return make one pass over the
+      // documents, which drops what is past its time.
+      const onePass = [
+        assistMissDocument,
+        assistJobsDocument,
+        assistCacheDocument,
+      ];
+      Iterable<String> readBesideDots() =>
+          phone.memory.reads.where((d) => d != assistUnseenDocument);
       const bigMacTitle = 'A Big Mac in its box';
       final chipText = l.assistChipSuggested("McDonald's", '590');
       expect(chipText, "McDonald's publishes 590 kcal — tap to review");
@@ -122,9 +134,7 @@ void main() {
       await editKcal(mac0, bigMacTitle, '600');
       await sweepRuns();
       expect(phone.lookups.submits, isEmpty);
-      // Off reads nothing. (Today itself reads which cards carry the
-      // "updated" dot at every reload; that is the only document touched.)
-      expect(phone.memory.reads.toSet(), {assistUnseenDocument});
+      expect(readBesideDots(), onePass, reason: 'the start');
 
       // ═══ Monday 12 October ════════════════════════════════════════════
 
@@ -145,7 +155,8 @@ void main() {
       expect(assistChip(macOff), findsNothing);
       await sweepRuns();
       expect(phone.lookups.submits, isEmpty);
-      expect(phone.memory.reads.toSet(), {assistUnseenDocument});
+      expect(readBesideDots(), [...onePass, ...onePass],
+          reason: 'the start and one return');
       expect(await blockOf(macOff), isNull);
 
       // 12:45 The owner turns lookups on (Always) and comes back to Today.
