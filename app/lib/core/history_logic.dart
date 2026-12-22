@@ -82,9 +82,10 @@ final class HistorySection {
   final String? month;
 }
 
-/// The average of the days that have meals (spec §5.3).
+/// The average of the days that have meals (spec §5.3), without today while
+/// it is going on (spec §9, History ranges).
 final class AverageDay {
-  const AverageDay._(this.kcal, this.macros);
+  const AverageDay._(this.kcal, this.macros, {required this.leavesOutToday});
 
   final num kcal;
 
@@ -96,13 +97,26 @@ final class AverageDay {
   /// with calories only would make the average day look short of protein.
   final ({int protein, int carbs, int fat})? macros;
 
+  /// Whether today has meals that are not in it.
+  final bool leavesOutToday;
+
   /// Of [dated] (calendar days) and [strays] (days whose stored date is
-  /// none, which count as they are listed). A day after [today] is listed
-  /// but not averaged, unless no other day has meals.
+  /// none, which count as they are listed).
+  ///
+  /// [today] is still going on: with breakfast alone in it, it would pull
+  /// the average down until dinner. It counts only while no earlier day has
+  /// meals, and a later day only when there is nothing else. Both are listed
+  /// either way.
   static AverageDay? _of(List<DayIntake> dated, String today,
       [List<DayIntake> strays = const []]) {
-    final upToToday = [...strays, ..._between(null, today, dated)];
-    final averaged = upToToday.isEmpty ? dated : upToToday;
+    final earlier = [
+      ...strays,
+      for (final d in dated)
+        if (d.date.compareTo(today) < 0) d,
+    ];
+    final ofToday = _between(today, today, dated);
+    final averaged = [earlier, ofToday, dated]
+        .firstWhere((days) => days.isNotEmpty, orElse: () => const []);
     if (averaged.isEmpty) return null;
     num sum(num Function(DayIntake d) of) =>
         averaged.fold<num>(0, (a, d) => a + of(d));
@@ -116,7 +130,8 @@ final class AverageDay {
     );
     final known = sum((d) => d.kcalWithMacros) * 5 >= kcal * 4 &&
         macros != (protein: 0, carbs: 0, fat: 0);
-    return AverageDay._(kcal / averaged.length, known ? macros : null);
+    return AverageDay._(kcal / averaged.length, known ? macros : null,
+        leavesOutToday: earlier.isNotEmpty && ofToday.isNotEmpty);
   }
 }
 

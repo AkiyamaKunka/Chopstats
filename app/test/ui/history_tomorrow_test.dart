@@ -68,17 +68,18 @@ void main() {
         findsOneWidget);
   });
 
-  // The average keeps the spec's window (§5.3, the server's /history 30):
-  // [today-29, today], over the days with meals. Tomorrow's row and bar are
-  // shown, but its calories do not move the headline or the dashed line.
+  // The average is over the days with meals that are over (§5.3). The rows
+  // and bars of today and tomorrow are shown, but their calories do not
+  // move the headline or the dashed line.
   testWidgets('tomorrow is listed and charted, not averaged', (tester) async {
     final dao = FakeDao()
-      ..put(_meal('2026-12-12', 1800))
-      ..put(_meal('2026-12-13', 900))
+      ..put(_meal('2026-12-11', 1800))
+      ..put(_meal('2026-12-12', 900))
+      ..put(_meal('2026-12-13', 700))
       ..put(_meal('2026-12-14', 400));
     await pumpHistory(tester, dao, () => DateTime(2026, 12, 13, 23, 30));
     expect(find.text('Average: ~1,350 kcal / day'), findsOneWidget,
-        reason: '(1800 + 900) / 2; with tomorrow it would read ~1,033');
+        reason: '(1800 + 900) / 2; with today it would read ~1,133');
     final chart =
         tester.widget<CalorieTrendChart>(find.byType(CalorieTrendChart));
     expect(chart.average, 1350);

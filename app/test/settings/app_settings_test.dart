@@ -276,6 +276,85 @@ void main() {
     expect(s.isQuotaPaused, isFalse);
   });
 
+  // An American who types 165 at the first weigh-in means pounds; in
+  // kilograms it is believable too, so nothing would catch it.
+  group('the units a new install starts in', () {
+    const zhHansUS = Locale.fromSubtags(
+        languageCode: 'zh', scriptCode: 'Hans', countryCode: 'US');
+    late List<Locale> phone;
+    late List<Locale> Function() real;
+
+    setUp(() {
+      phone = const [Locale('en', 'US')];
+      real = phoneLocales;
+      phoneLocales = () => phone;
+    });
+    tearDown(() => phoneLocales = real);
+
+    test('pounds on a phone set to the US; the load itself writes nothing',
+        () async {
+      final (s, prefs, _) = await freshSettings();
+      expect(s.units, 'metric');
+      expect(prefs.getKeys(), isEmpty,
+          reason: 'any preference tells the notification ask of an earlier '
+              'install');
+      // Written before the units, by that ask and by the photo check.
+      await prefs.setBool('notifications.ask_scheme', true);
+      var told = 0;
+      s.addListener(() => told++);
+      await s.startUnits('US');
+      expect(s.units, 'imperial');
+      expect(prefs.getString('settings.units'), 'imperial');
+      expect(told, 1);
+    });
+
+    test('later launches keep what the user has', () async {
+      final (s, prefs, keys) = await freshSettings();
+      await s.startUnits('US');
+      Future<AppSettings> relaunch() async {
+        final next = await AppSettings.load(prefs: prefs, keyStore: keys);
+        await next.startUnits('US');
+        return next;
+      }
+
+      final second = await relaunch();
+      expect(second.units, 'imperial');
+      await second.setUnits('metric');
+      expect((await relaunch()).units, 'metric');
+    });
+
+    test('kilograms outside the US, and with no region', () async {
+      for (final region in ['GB', 'CA', 'AU', 'DE', 'CN', null]) {
+        final (s, prefs, _) = await freshSettings();
+        await s.startUnits(region);
+        expect(s.units, 'metric', reason: '$region');
+        expect(prefs.getKeys(), isEmpty, reason: '$region');
+      }
+    });
+
+    test('an install from before keeps kilograms, chosen or not', () async {
+      for (final initial in const <Map<String, Object>>[
+        {'settings.units': 'metric'},
+        {'settings.watcher_enabled': true},
+        {'settings.meal_logged': true},
+      ]) {
+        final (s, prefs, _) = await freshSettings(initial: initial);
+        await s.startUnits('US');
+        expect(s.units, 'metric', reason: '$initial');
+        expect(prefs.getString('settings.units'), initial['settings.units'],
+            reason: '$initial');
+      }
+    });
+
+    test('kilograms in the Chinese app, which shows no pounds', () async {
+      phone = const [zhHansUS, Locale('en', 'US')];
+      final (s, prefs, _) = await freshSettings();
+      await s.startUnits('US');
+      expect(s.units, 'metric');
+      expect(prefs.getKeys(), isEmpty);
+    });
+  });
+
   // Design G3 put Meta glasses photos on by default: an iPhone checks each
   // one for food on the phone before it is sent. Android has no such
   // check, so there the switch starts off (owner decision 8, 2026-11-20).

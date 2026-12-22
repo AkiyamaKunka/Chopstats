@@ -63,7 +63,7 @@
 library;
 
 import 'meal_edit_logic.dart'
-    show maxMacroGrams, maxMealCalories, parseNumberField;
+    show FieldParse, maxMacroGrams, maxMealCalories, parseNumberField;
 
 /// Energy per gram (Atwater). The macro bar segments by CALORIE share, not
 /// gram share — 1 g of fat carries 2.25× the energy of 1 g of protein, so a
@@ -1242,11 +1242,11 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
 String _sumText(
     String was, List<RowTexts> rows, List<int> items, LinkField field) {
   final cap = _cap(field);
-  final before = parseNumberField(was, label: 'x', max: cap);
+  final before = _parse(was, field);
   if (!before.ok) return was;
   num sum = 0;
   for (final i in items) {
-    sum += parseNumberField(rows[i][field], label: 'x', max: cap).value ?? 0;
+    sum += _parse(rows[i][field], field).value ?? 0;
   }
   final tidy = sum == sum.roundToDouble()
       ? sum.round()
@@ -1298,8 +1298,11 @@ class _Read {
   _Q get held => value ?? _Q.zero;
 }
 
+FieldParse _parse(String text, LinkField field) => parseNumberField(text,
+    label: 'x', max: _cap(field), calories: field == LinkField.calories);
+
 _Read _read(String text, LinkField field) {
-  final p = parseNumberField(text, label: 'x', max: _cap(field));
+  final p = _parse(text, field);
   if (!p.ok) return const _Read(null, invalid: true);
   final v = p.value;
   if (v == null) return const _Read(null);
