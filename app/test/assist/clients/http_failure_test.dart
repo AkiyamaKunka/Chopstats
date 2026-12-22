@@ -100,6 +100,8 @@ final List<(int, String, LookupFailureCode, bool)> matrix = [
       LookupFailureCode.modelNotFound, false),
   (429, _err('rate_limit_error', 'slow down'), LookupFailureCode.rateLimited,
       true),
+  (408, _err('timeout', 'Your request timed out'), LookupFailureCode.server,
+      true),
   (500, _err('api_error', 'internal'), LookupFailureCode.server, true),
   (529, _err('overloaded_error', 'Overloaded'), LookupFailureCode.server,
       true),
@@ -428,7 +430,7 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
     (s, '', _redirectL(s), _portalP, null),
   // Rate limits and the provider's own trouble.
   (429, _err('rate_limit_error', 'slow down'), _rateL, _rateP, null),
-  for (final s in [500, 502, 503, 529, 599])
+  for (final s in [408, 500, 502, 503, 529, 599])
     (s, 'upstream error', _serverL(s), _serverP, null),
   // Everything else is a bad request.
   (400, _err('invalid_request_error', 'max_tokens: must be positive'),

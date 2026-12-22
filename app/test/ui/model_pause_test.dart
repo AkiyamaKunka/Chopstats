@@ -521,6 +521,29 @@ void main() {
       });
     }
 
+    // A server that waited too long says nothing about the photo.
+    test('a request that timed out at the provider (408) is tried again, and '
+        'the photo kept', () async {
+      final s = await onQwen('gone');
+      final (analyzer, uploads) = provider(
+          createQwenAnalyzer(s), s, 408, 'timeout',
+          message: 'Your request timed out');
+      final notes = <PhotoOutcome>[];
+      final dao = FakeDao();
+      final pipeline = PhotoPipeline(
+          dao: dao,
+          analyzer: analyzer,
+          notify: notes.add,
+          latch: autoScanLatchFor(s));
+      final out = await pipeline.process(_auto(1));
+      expect((out.kind, out.retryable, out.errorKind),
+          (PhotoOutcomeKind.failed, true, AnalysisErrorKind.network));
+      expect(uploads, hasLength(3));
+      expect(dao.ledger, isEmpty, reason: 'released, not marked failed');
+      expect(notes, isEmpty, reason: 'nothing for the user to do');
+      expect(s.analysisBlockedKind, isNull);
+    });
+
     test('a passing key check, which asks the model, lifts it too', () async {
       final s = await onQwen('gone');
       await s.blockAutomaticAnalysis('badModel',

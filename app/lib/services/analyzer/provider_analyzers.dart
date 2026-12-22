@@ -54,6 +54,7 @@ import '../assist/clients/http_failure.dart'
         isOutputLimitReached,
         isRateLimit,
         isRegionBlocked,
+        isRequestTimeout,
         isServiceNotOpen,
         providerSentence;
 import '../assist/clients/lookup_client.dart';
@@ -73,9 +74,13 @@ part 'openai_style_analyzers.dart';
 part 'server_analyzer.dart';
 
 /// Transient failure classes shared by both providers: HTTP 429 (rate or
-/// spend limits), 5xx/overloaded, client deadline, transport errors.
+/// spend limits), 5xx/overloaded, a request that timed out there
+/// ([isRequestTimeout]), client deadline, transport errors.
 bool _isTransientStatus(int status) =>
-    status == 429 || status == 529 || (status >= 500 && status < 600);
+    status == 429 ||
+    isRequestTimeout(status) ||
+    status == 529 ||
+    (status >= 500 && status < 600);
 
 /// Pure-Dart decode in an isolate, then the platform codec for what Dart
 /// cannot read (HEIC — i.e. every iPhone camera photo).

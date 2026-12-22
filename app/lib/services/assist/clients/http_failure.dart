@@ -93,6 +93,13 @@ bool isRateLimit(int status, String body) =>
     (status == 402 &&
         _errorMetadata(body)['limit_source'] == 'openrouter_in_flight_budget');
 
+/// The request timed out at the provider: "Your request timed out" at
+/// OpenRouter (openrouter.ai/docs/api_reference/errors-and-debugging), a slow
+/// upload at DeepSeek, whose page says to try again
+/// (api-docs.deepseek.com/quick_start/error_codes). It says nothing about the
+/// photo, so it is trouble that passes, as a 504 is.
+bool isRequestTimeout(int status) => status == 408;
+
 /// `error.metadata`, where OpenRouter says what a refusal is about; empty for
 /// a reply that has none.
 Map<String, dynamic> _errorMetadata(String body) {
@@ -314,7 +321,9 @@ LookupFailure classifyHttpFailure(int status, String body,
     return LookupFailure(LookupFailureCode.rateLimited,
         transient: true, message: 'HTTP $status');
   }
-  if (status == 529 || (status >= 500 && status < 600)) {
+  if (isRequestTimeout(status) ||
+      status == 529 ||
+      (status >= 500 && status < 600)) {
     return LookupFailure(LookupFailureCode.server,
         transient: true, message: 'HTTP $status');
   }
