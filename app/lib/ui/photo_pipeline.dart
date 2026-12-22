@@ -19,6 +19,7 @@ import '../core/leftover_logic.dart';
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
 import '../data/db.dart' show isStorageFull;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
+import '../services/analyzer/consent_watch.dart' show sendNotAllowedMessage;
 import '../services/analyzer/platform_decode.dart';
 import '../services/photo/background_time.dart';
 import '../services/photo/capture_dating.dart'
@@ -1821,6 +1822,11 @@ class PhotoPipeline {
     required int? revision,
     required int gpuOffSkips,
   }) async {
+    // The consent went while the analyzer decoded the photo: as at the gate.
+    if (outcome.error == sendNotAllowedMessage) {
+      await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      return _notAllowed;
+    }
     final why = outcome.error ?? 'Analysis failed.';
     final errorKind = classifyAnalysisError(outcome.error);
     // A model the provider does not have refuses every automatic photo, as
@@ -2325,9 +2331,8 @@ class PhotoPipeline {
   /// picked one is announced by its caller (unannouncedOutcome,
   /// pickedOutcomeToSay), which asks for it again — and adding it again
   /// asks for the consent first.
-  static const _notAllowed = PhotoOutcome(PhotoOutcomeKind.failed,
-      'Nothing was sent: this AI service is not allowed to receive your '
-      'photos. Chopstats asks first the next time you add one.',
+  static const _notAllowed = PhotoOutcome(
+      PhotoOutcomeKind.failed, sendNotAllowedMessage,
       retryable: true,
       errorKind: AnalysisErrorKind.unknown,
       detail: 'not allowed',

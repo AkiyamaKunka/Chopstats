@@ -483,9 +483,17 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
 String leftoverFailureText(AppLocalizations l, String? error) {
   final o = PhotoOutcome(PhotoOutcomeKind.failed, error ?? '',
       errorKind: classifyAnalysisError(error));
+  // The own server's run is over, as when any other service answers with
+  // something that cannot be read: "pick it again later" would ask for the
+  // same run once more.
+  if (_ranWithoutResult(o.message)) return l.leftoverFailed;
   return switch (o.errorKind) {
     AnalysisErrorKind.none ||
-    AnalysisErrorKind.badResponse =>
+    AnalysisErrorKind.badResponse ||
+    // Their own lines are advice for logging a meal: by hand, or fewer foods
+    // at a time. Logging what was left would add its calories.
+    AnalysisErrorKind.contentBlocked ||
+    AnalysisErrorKind.answerCutOff =>
       l.leftoverFailed,
     AnalysisErrorKind.quotaPaused => l.leftoverQuotaPaused,
     // These lines promise nothing and name the fix.
@@ -596,15 +604,19 @@ String? serverReason(String message) {
       : '${String.fromCharCodes(runes.take(159))}…';
 }
 
+/// Whether the own server gives as its [serverReason] that the run is over
+/// and gave nothing to use ("the analysis ran but …" for a meal photo, "the
+/// estimation ran but …" for a leftover one).
+bool _ranWithoutResult(String message) =>
+    serverReason(message)?.contains('produced no usable result') ?? false;
+
 /// [serverReason] for display: the server's known "ran but produced no
 /// usable result" in the app language, any other reason verbatim (the
 /// CLI's own sentence, e.g. "Fable 5 requires usage credits").
 String serverReasonText(AppLocalizations l, String message) {
   final reason = serverReason(message);
   if (reason == null) return message;
-  if (reason.contains('produced no usable result')) {
-    return l.serverReasonNoResult;
-  }
+  if (_ranWithoutResult(message)) return l.serverReasonNoResult;
   return reason;
 }
 

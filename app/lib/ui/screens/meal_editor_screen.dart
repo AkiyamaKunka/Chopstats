@@ -87,8 +87,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
-import 'package:flutter/semantics.dart'
-    show AccessibilityFocusBlockType, SemanticsService;
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/coerce.dart'
@@ -145,6 +144,7 @@ import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore, serverKeyForOtherAddress;
 import '../similar_photos.dart';
 import '../widgets/assist_source_card.dart';
+import '../widgets/spoken_line.dart' show SpokenLine;
 import '../widgets/chain_picker_sheet.dart';
 import '../widgets/glasses_badge.dart';
 import '../widgets/usual_offer_card.dart';
@@ -1611,8 +1611,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _announce(snack.text);
     });
     if (_scroll.hasClients) {
-      await _scroll.animateTo(0,
-          duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      final time = AppMotion.of(context, AppMotion.standard);
+      if (time > Duration.zero) {
+        await _scroll.animateTo(0, duration: time, curve: Curves.easeOut);
+      } else {
+        // The card is laid out only when the list gets there, and pushes
+        // the form down as it is: a second jump ends at the card's top.
+        _scroll.jumpTo(0);
+        await WidgetsBinding.instance.endOfFrame;
+        if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      }
     }
   }
 
@@ -1639,7 +1647,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         if (snack.onScreen || overlay == null || !overlay.mounted) return;
         snack.said = true;
         if (_announced(overlay.context, snack.text)) return;
-        final line = OverlayEntry(builder: (_) => _LiveLine(snack.text));
+        final line = OverlayEntry(builder: (_) => SpokenLine(snack.text));
         overlay.insert(line);
         Timer(_liveLineFor, () {
           line
@@ -1813,7 +1821,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     return Stack(
       fit: StackFit.passthrough,
       children: [
-        if (line != null) _LiveLine(line, key: ValueKey(_liveLineSerial)),
+        if (line != null) SpokenLine(line, key: ValueKey(_liveLineSerial)),
         page,
       ],
     );
@@ -2091,9 +2099,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
 
   /// 'Use published numbers' on a suggestion whose numbers may not fit what
   /// was eaten: what to check, food by food (each named when the card has
-  /// several), the sizes to choose from where the photo doesn't show which,
-  /// and the meal's total after it. The chosen sizes
-  /// ([acceptAssistSuggestion]) to go on, null to leave the meal.
+  /// several), the sizes to choose from where there is a choice
+  /// ([AssistItemView.choices]), and the meal's total after it. The chosen
+  /// sizes ([acceptAssistSuggestion]) to go on, null to leave the meal.
   Future<Map<int, int>?> _confirmAccept(Meal meal, AssistView view) {
     final l = context.l10n;
     final text = Theme.of(context).textTheme;
@@ -2155,7 +2163,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                               contentPadding: EdgeInsets.zero,
                               title: unitText(
                                 l,
-                                assistSizeText(l, size),
+                                assistChoiceText(l, item, size),
                                 style: text.bodyMedium,
                               ),
                             ),
@@ -3991,29 +3999,6 @@ final _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
 final _spacelessScript = RegExp(
     r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]',
     unicode: true);
-
-/// A live region saying [text] in a Stack or an Overlay: it draws nothing
-/// and takes no touch ([_MealEditorScreenState._withLiveLine]).
-class _LiveLine extends StatelessWidget {
-  const _LiveLine(this.text, {super.key});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Positioned(
-        left: 0,
-        top: 0,
-        width: 1,
-        height: 1,
-        child: Semantics(
-          container: true,
-          liveRegion: true,
-          accessibilityFocusBlockType: AccessibilityFocusBlockType.blockNode,
-          label: text,
-          child: const SizedBox.expand(),
-        ),
-      );
-}
 
 /// An error snackbar the editor showed
 /// ([_MealEditorScreenState._showErrorSnack]), until it closes.

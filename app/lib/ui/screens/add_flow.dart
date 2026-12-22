@@ -426,9 +426,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
                 if (open != null)
                   TextButton(
                     key: const Key('addPhotosLimitedSettings'),
-                    style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
                     onPressed: () => open(),
                     child: Text(context.l10n.openSystemSettings),
                   ),

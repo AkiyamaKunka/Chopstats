@@ -659,18 +659,27 @@ class LeftoverOutcome {
 /// [TextIntentExplainer] is to textIntent: leftoverIntent folds every failure
 /// into null, and Leftovers blamed the photo for a missing network or a
 /// refused key.
+///
+/// [stillWanted] is asked before each send, the first one included: a busy
+/// service is asked again after waits that add up to a minute or more, and a
+/// photo is not sent for a screen the user has left. False ends the call with
+/// the failure it has so far.
 abstract interface class LeftoverExplainer {
   Future<LeftoverOutcome> leftoverOutcome(
-      Uint8List originalBytes, String originalCompact);
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted});
 }
 
 /// [AnalyzerService.leftoverIntent] with its failure reason when [analyzer]
-/// can give one; otherwise the plain reply with no reason.
+/// can give one; otherwise the plain reply with no reason. [stillWanted]: see
+/// [LeftoverExplainer].
 Future<LeftoverOutcome> askLeftover(AnalyzerService analyzer,
-    Uint8List originalBytes, String originalCompact) async {
+    Uint8List originalBytes, String originalCompact,
+    {bool Function()? stillWanted}) async {
   if (analyzer is LeftoverExplainer) {
-    return (analyzer as LeftoverExplainer)
-        .leftoverOutcome(originalBytes, originalCompact);
+    return (analyzer as LeftoverExplainer).leftoverOutcome(
+        originalBytes, originalCompact,
+        stillWanted: stillWanted);
   }
   return LeftoverOutcome(
       await analyzer.leftoverIntent(originalBytes, originalCompact));

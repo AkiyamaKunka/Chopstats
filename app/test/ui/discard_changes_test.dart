@@ -946,8 +946,11 @@ void main() {
     testWidgets("the handle's screen-reader Dismiss asks too", (tester) async {
       final handle = tester.ensureSemantics();
       await openSheet(tester);
+      // The handle's own: the area around the sheet says Dismiss as well.
       final dismiss = find.semantics.byPredicate((n) =>
           n.label == 'Dismiss' &&
+          n.id ==
+              tester.getSemantics(find.byKey(const Key('sheetDragHandle'))).id &&
           n.getSemanticsData().hasAction(SemanticsAction.tap));
       expect(dismiss, findsOne);
       await tester.enterText(find.byKey(const Key('bodyHipField')), '95');

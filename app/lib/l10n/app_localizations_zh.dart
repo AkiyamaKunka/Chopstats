@@ -1253,7 +1253,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagOutOfCredit => 'Key 有效，但账户当前无法扣费。';
 
   @override
-  String get diagFixTopUp => '给服务账户充值，或改用免费额度（智谱 GLM 的默认视觉模型免费，在中国大陆也无需 VPN）。';
+  String get diagFixTopUp =>
+      '到服务商控制台充值、开通付费或调高消费上限；用免费额度时，等每天的额度重置后再试。也可以改用智谱 GLM（默认视觉模型免费，在中国大陆无需 VPN）。';
 
   @override
   String get diagRateLimited => 'Key 有效，但服务正在限流。';
@@ -1781,10 +1782,11 @@ class AppLocalizationsZh extends AppLocalizations {
       'OpenRouter 找不到这个模型 —— 请用 openrouter.ai/models 上的完整模型 ID（厂商/模型），并选择支持图片的模型。';
 
   @override
-  String get errBilling => '账户余额或额度已用完 —— 请到服务商控制台充值。充值后可以重新分析这张照片。';
+  String get errBilling =>
+      '账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限，然后可以重新分析这张照片。';
 
   @override
-  String get errBillingText => '账户余额或额度已用完 —— 请到服务商控制台充值。';
+  String get errBillingText => '账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。';
 
   @override
   String get errBadResponse => 'AI 的回答无法使用。';
@@ -2423,7 +2425,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reasonQuotaPaused => '今天的额度已用完';
 
   @override
-  String get reasonBilling => '账户余额或额度已用完，请先充值';
+  String get reasonBilling => '服务账户需要充值或调高消费上限';
 
   @override
   String get reasonNetwork => '网络或服务问题';
@@ -2460,7 +2462,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errProjectBlocked =>
-      'Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费；在同一个项目里新建 Key 没有用。';
+      'Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费，或到 Google Cloud 启用这个 API；在同一个项目里新建 Key 没有用。';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -2511,7 +2513,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String autoScanPausedBilling(String provider, String time) {
-    return '监控相册已暂停：$provider 账户的余额或额度已用完。照片都会保留 —— 充值后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+    return '监控相册已暂停：$provider 账户的余额或额度已用完，或已达到消费上限。照片都会保留 —— 充值或调高上限后「测试当前服务」通过，或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
   }
 
   @override
@@ -3066,7 +3068,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，会被重复计算。';
+  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，可能会被重复计算。';
 
   @override
   String get assistWhyDeclined => '你之前拒绝过这些数值，所以没有自动采用。';
