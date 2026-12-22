@@ -154,6 +154,7 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
   // The meals logged from here, in order; a photo that was analyzed goes to
   // its meal by itself (AddPhotoScreen).
   final logged = <int>[];
+  final taken = services.mealReveals?.taken;
   // Completes once the editor opened from here has left the screen.
   Future<void>? editorGone;
   if (choice == 'photos') {
@@ -218,15 +219,16 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
   } else {
     return;
   }
-  await _showLogged(services, logged, editorGone, day);
+  await _showLogged(services, logged, editorGone, day, taken);
   await onChanged?.call();
 }
 
 /// The app goes to the last of [logged] that is still in the log (Undo
 /// takes a usual food out again), as it does for a tap on a meal's
-/// notification. A card the user tapped meanwhile wins: the shell takes
-/// that request with the next frame, so it is looked for before anything
-/// is awaited.
+/// notification. A card the user tapped meanwhile wins: its request still
+/// waits, or the shell has taken it (it had taken [taken] when the way to
+/// log was opened) and closed that way for it, as it does with My usual
+/// foods left open.
 ///
 /// The day of a meal of another day opens as a page of its own, so that
 /// waits for [editorGone]. As the editor closes, its Save button flies back
@@ -236,16 +238,18 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
 /// Nothing for a meal of [day], the page the sheet was opened from: that
 /// page is what is on the screen again, and it rings the meal itself.
 Future<void> _showLogged(UiServices services, List<int> logged,
-    Future<void>? editorGone, String? day) async {
+    Future<void>? editorGone, String? day, int? taken) async {
   final reveals = services.mealReveals;
-  if (reveals == null || reveals.waiting != null) return;
+  if (reveals == null) return;
+  bool cardTapped() => reveals.waiting != null || reveals.taken != taken;
+  if (cardTapped()) return;
   try {
     for (final id in logged.reversed) {
       final meal = (await services.dao.mealSnapshot(id))?.meal;
       if (meal == null) continue;
       if (meal.date == day) return;
       if (meal.date != isoDate(DateTime.now())) await editorGone;
-      if (reveals.waiting == null) reveals.request(MealReveal(id));
+      if (!cardTapped()) reveals.request(MealReveal(id));
       return;
     }
   } catch (e) {
