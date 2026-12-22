@@ -123,6 +123,21 @@ def _empty_parked_photo_queue():
 
 
 @pytest.fixture(autouse=True)
+def _forget_answered_strangers():
+    """telegram_bot remembers for a day which strangers it answered. The
+    tests use the same made-up chat ids, so without this only the first
+    one would see a reply. Empty on both sides."""
+    def forget():
+        tb = sys.modules.get("telegram_bot")
+        if tb is not None:
+            tb._stranger_replied_at.clear()
+
+    forget()
+    yield
+    forget()
+
+
+@pytest.fixture(autouse=True)
 def _empty_answer_memo():
     """claude_analyzer keeps the answers of app photo and leftover
     analyses in a module-level memo (2026-11-28). A test that analyzed a

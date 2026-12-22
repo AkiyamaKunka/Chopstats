@@ -452,8 +452,12 @@ def test_child_env_is_exactly_the_allowlist(monkeypatch):
     env = claude_analyzer.lookup_env()
     assert set(env) == {"PATH", "HOME", "LANG", "CLAUDE_CODE_OAUTH_TOKEN",
                         "DISABLE_AUTOUPDATER",
-                        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}
+                        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+                        "CLAUDE_CODE_DISABLE_ATTACHMENTS"}
     assert env["DISABLE_AUTOUPDATER"] == "1"
+    # A dish name is text from outside: "@~/notes.txt" in one must not put
+    # that file into the prompt of a run that can search the web.
+    assert env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
     monkeypatch.delenv("LANG")
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN")
     env = claude_analyzer.lookup_env()

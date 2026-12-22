@@ -241,8 +241,7 @@ def _photo_prefix(argv):
     GLM run's (its vision server reads it) and the Read-file run's."""
     if "--mcp-config" in argv:
         return "ct_glm_"
-    if "--allowedTools" in argv and \
-            argv[argv.index("--allowedTools") + 1] == "Read":
+    if "--tools" in argv and argv[argv.index("--tools") + 1] == "Read":
         return "ct_claude_"
     return None
 
@@ -811,16 +810,19 @@ def test_the_deploy_guide_says_what_no_longer_applies_to_the_runs():
     working directory, the app folder in the example unit, so settings
     tied to that folder applied to them. They no longer do, while what
     the CLI reads from the folders above its own (the app folder is one
-    of them now) reaches the Read-file and GLM runs too, which ran in
-    /tmp. The deploy guide says which, and how to look for them without
-    opening them."""
+    of them now) reaches the GLM runs too, which ran in /tmp. The
+    Read-file run passes --setting-sources "" and reads none of it. The
+    deploy guide says which, and how to look for them without opening
+    them."""
     deploy = _flat("docs", "SERVER_DEPLOY.md")
     for name in ("`~/CalorieTracker/.claude/settings.json`",
                  "`~/CalorieTracker/.claude/settings.local.json`",
                  "`~/.claude.json`"):
         assert name in deploy, name
     assert ("What it reads from every folder above its own now reaches "
-            "every run, the Read-file and GLM runs too") in deploy
+            "every run, the GLM runs too") in deploy
+    assert ("The Read-file run is the exception: it reads none of them, "
+            "and no settings file.") in deploy
     assert ("sudo ls -a /home/ubuntu/CalorieTracker "
             "/home/ubuntu/CalorieTracker/logs | grep") in deploy
 

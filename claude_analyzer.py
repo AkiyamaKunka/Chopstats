@@ -872,10 +872,18 @@ def _cli_env(backend: str = "claude") -> Dict[str, str]:
     # folder: one for CLI_RUNS_DIR/run, and one more for each folder that
     # _cli_run_dir gives a run of its own. The lookup's --safe-mode turns
     # auto memory off by itself.
+    #
+    # Attachments go off as well (CLAUDE_CODE_DISABLE_ATTACHMENTS). A prompt
+    # holds text from outside (a text request is its caller's, a meal has a
+    # name), and with them on the CLI gives "@" and a path in it a meaning of
+    # its own, also with --tools "". Off, all of it is plain text. The photo
+    # itself is no such attachment: the stream run sends it as an image, and
+    # the Read-file and vision runs read it with their tool.
     env = dict(os.environ)
     env["DISABLE_AUTOUPDATER"] = "1"
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+    env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] = "1"
     if backend in _BACKEND_BASE_URLS:
         env["ANTHROPIC_BASE_URL"] = _BACKEND_BASE_URLS[backend]
         env["ANTHROPIC_AUTH_TOKEN"] = _backend_key(backend) or ""
@@ -1519,6 +1527,13 @@ def _attempt_stream(
         return None, False
 
 
+# The vision server a GLM photo runs, which npx fetches from the npm
+# registry. One exact version: the name alone would run whatever was
+# published last, as the server's user. Raise it on purpose, and try one
+# GLM photo.
+ZAI_MCP_PACKAGE = "@z_ai/mcp-server@0.1.6"
+
+
 def _zai_mcp_config(key: str) -> str:
     """Inline --mcp-config JSON for Zhipu's OFFICIAL vision MCP server
     (docs.bigmodel.cn coding-plan vision-mcp doc): the coding-plan key IS
@@ -1527,11 +1542,38 @@ def _zai_mcp_config(key: str) -> str:
         "mcpServers": {
             "zai": {
                 "command": "npx",
-                "args": ["-y", "@z_ai/mcp-server"],
+                "args": ["-y", ZAI_MCP_PACKAGE],
                 "env": {"Z_AI_API_KEY": key, "Z_AI_MODE": "ZHIPU"},
             }
         }
     })
+
+
+# What a GLM photo run gets of its environment, by name. The CLI hands all
+# it has to the vision server, an npm package, and the bot's token, the
+# upload key and the other providers' keys are none of its business.
+_GLM_VISION_ENV_KEYS = frozenset((
+    "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR",
+    # From _cli_env: the plan's address and key, and the CLI's switches.
+    "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "API_TIMEOUT_MS",
+    "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CODE_DISABLE_ATTACHMENTS",
+    # An owner's own: how long the CLI waits for the vision server, and
+    # what node needs on this machine.
+    "MCP_TIMEOUT", "MCP_TOOL_TIMEOUT", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS",
+))
+
+
+def _glm_vision_env(env: Dict[str, str]) -> Dict[str, str]:
+    """The variables of [env] that a GLM photo run needs: the ones named
+    above, and the proxy and npm settings, by which npx reaches the
+    registry (both are read in capitals and in small letters)."""
+    return {
+        name: value for name, value in env.items()
+        if name in _GLM_VISION_ENV_KEYS
+        or name.lower() in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")
+        or name.lower().startswith("npm_config_")
+    }
 
 
 # A blind GLM run (the zai vision tool did not start, so no model saw the
@@ -1603,10 +1645,15 @@ def _attempt_glm_vision(
     block never reaches a vision model there. Zhipu's sanctioned photo path
     for plan users is their first-party vision MCP server (GLM-4.6V) reading
     a LOCAL file, so this dispatch mirrors _attempt_file's temp-file shape
-    but allows ONLY the zai MCP tools — never Read. A steered prompt could
-    at worst point the vision tool at another IMAGE on this machine; it
-    cannot read .env or any text secret, which is the exfiltration class the
+    but offers ONLY the zai MCP tools — never Read — and attaches no file
+    that the prompt names with "@" (_cli_env). A steered prompt could at
+    worst point the vision tool at another IMAGE on this machine; it cannot
+    read .env or any text secret, which is the exfiltration class the
     allow_file_fallback rule exists to stop.
+
+    The vision server is an npm package: one fixed version of it runs
+    (ZAI_MCP_PACKAGE), and of [env] the run gets what it needs
+    (_glm_vision_env), not the server's other keys.
     """
     key = _backend_key("glm")
     if key is None:
@@ -1659,12 +1706,11 @@ def _attempt_glm_vision(
                 "--mcp-config", cfg_path,
                 "--allowedTools", "mcp__zai",
                 # --allowedTools is an AUTO-APPROVE list, not a disable
-                # list: the built-in read-only tools stay available to a
-                # prompt that carries caller-influenced text (the app's
-                # dietary profile). Name them explicitly forbidden, and
-                # run in a scratch cwd — the previous cwd held the temp MCP
-                # CONFIG with the plan key.
-                "--disallowedTools", "Read,Glob,Grep,LS,Bash,Write,Edit,WebFetch",
+                # list: the CLI's own tools stay available to a prompt that
+                # carries caller-influenced text (the app's dietary
+                # profile). This turns all of them off, also those that a
+                # later CLI brings, and leaves the vision tool.
+                "--tools", "",
                 "--strict-mcp-config",
             ]
             _append_model_and_extra_flags(cmd, "glm")
@@ -1678,7 +1724,7 @@ def _attempt_glm_vision(
                 text=True,
                 timeout=_timeout_seconds(),
                 cwd=work_dir,
-                env=env,
+                env=_glm_vision_env(env),
             )
         if proc.returncode != 0:
             _log_cli_exit(proc)
@@ -1763,6 +1809,19 @@ def _attempt_file(
     compatibility fallback for CLIs without stream-json support, and the
     forced path under CLAUDE_ANALYZER_DISPATCH=file.
 
+    The model that sees the photo, and any text in it, has a tool here, so
+    the argv leaves it nothing on this server but the photo: Read is the
+    only tool offered, it is approved for that one file, and dontAsk
+    refuses what is not approved. No MCP server is started, and no settings
+    file is read but an administrator's: a permission rule the server's
+    user saved for their own sessions could approve every path. By itself
+    the CLI also allows the run's folder, which holds nothing but the
+    photo, and its own folder for this run under ~/.claude/projects, where
+    no run saves anything. Checked offline with claude 2.1.233: the photo
+    was read; .env (by its full path, ../, ~ and a link in the run's
+    folder), the CLI's credentials file, the user's other sessions and
+    /etc/hosts were refused.
+
     The run works in the photo, leftover and text runs' private folder,
     made anew for it (_cli_run_dir), which holds the image and goes with
     it at the end of the with block (CLI_RUNS_DIR). Until 2026-11-28 it
@@ -1785,12 +1844,18 @@ def _attempt_file(
             cmd = [
                 cli, "-p",
                 "--output-format", "json",
-                "--allowedTools", "Read",
+                "--tools", "Read",
+                "--allowedTools", f"Read(./{os.path.basename(tmp_path)})",
+                "--permission-mode", "dontAsk",
+                "--strict-mcp-config",
+                "--setting-sources", "",
             ]
             _append_model_and_extra_flags(cmd, model=model, effort=effort)
             proc = subprocess.run(
                 cmd,
-                input=_build_prompt(tmp_path, prompt),
+                # By its real path: the CLI refuses the photo when a link
+                # leads to the folder (a data folder on another disk).
+                input=_build_prompt(os.path.realpath(tmp_path), prompt),
                 capture_output=True,
                 text=True,
                 timeout=_timeout_seconds(),
@@ -2097,7 +2162,11 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         return None
     start = time.time()
     try:
-        cmd = [cli, "-p", "--output-format", "json", "--tools", ""]
+        # The CLI takes a prompt that begins with "/" as one of its own
+        # commands, also with -p. Only this run's prompt begins with its
+        # caller's words, so this run has the commands off.
+        cmd = [cli, "-p", "--output-format", "json", "--tools", "",
+               "--disable-slash-commands"]
         _append_model_and_extra_flags(cmd, backend, model=model,
                                       effort=effort)
         # The photo, leftover and text runs' folder (see CLI_RUNS_DIR): it
@@ -2340,11 +2409,11 @@ def analyze_food_photo(
     [allow_file_fallback] MUST be False whenever any part of the prompt came
     from a network caller. The stream dispatch runs with `--tools ""`, but
     the file fallback necessarily enables the Read tool to load the temp
-    image — and a caller who can steer that prompt could read arbitrary
-    files (e.g. the .env holding the subscription token) and have the
-    content returned inside the analysis JSON. Reaching the fallback does
-    not even need the rollback knob: a prompt that produces no output makes
-    the stream attempt look like a CLI-shape failure.
+    image. That run may read the image alone (_attempt_file), but only the
+    CLI's own permission check keeps it to that; text from the network
+    gets no tool at all. Reaching the fallback does not even need the
+    rollback knob: a prompt that produces no output makes the stream
+    attempt look like a CLI-shape failure.
 
     [backend] selects whose subscription pays: 'claude' (default, the
     existing path), 'glm' (coding plan; photos via the official vision MCP),
@@ -2417,8 +2486,9 @@ def analyze_food_photo(
 # pinned here rather than shared with the photo/text paths:
 #   * argv: build_lookup_argv — one builder, never CLAUDE_ANALYZER_EXTRA_FLAGS
 #     or a caller-chosen flag; the prompt goes in on stdin;
-#   * env: exactly LOOKUP_ENV_KEYS plus two fixed knobs — no upload key,
-#     plan key or API key reaches a process that reads web pages;
+#   * env: exactly LOOKUP_ENV_KEYS plus three fixed switches — no upload
+#     key, plan key or API key reaches a process that reads web pages, and
+#     "@" and a path in a dish name attach no file (_cli_env says why);
 #   * the FIRST stdout line must be the system/init event and match
 #     LOOKUP_INIT_EXPECT, or the process group is SIGKILLed before another
 #     line is read. Verified on 2026-10-23 against the installed
@@ -2532,6 +2602,7 @@ def lookup_env() -> Dict[str, str]:
     env.setdefault("LANG", "C.UTF-8")
     env["DISABLE_AUTOUPDATER"] = "1"
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+    env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] = "1"
     return env
 
 
