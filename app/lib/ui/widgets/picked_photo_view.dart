@@ -6,9 +6,14 @@
 ///   1. the small copy at hand (the meal's stored thumbnail), at once;
 ///   2. over it, a copy of at most [kPickedPhotoPx] a side: the photo
 ///      library's own, by the photo's id, or for a photo with no id (one
-///      from Android's system picker) its bytes, when they are a JPEG;
+///      from Android's system picker) its bytes, when they are a JPEG; for
+///      a meal logged before, the one its screen reads for it
+///      ([PickedPhotoView.large]);
 ///   3. with neither, a camera tile.
 /// The box keeps its size meanwhile, so nothing under it moves.
+///
+/// Where a tap opens the photo ([PickedPhotoView.onOpen]) it is a button
+/// with a name; elsewhere it is decoration, and a screen reader passes it.
 library;
 
 import 'dart:typed_data';
@@ -17,6 +22,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/analyzer/platform_decode.dart' show looksLikeJpeg;
 import '../../services/photo/photo_library.dart' show PhotoLibrary;
+import '../l10n.dart';
 import '../theme/tokens.dart';
 
 /// The longest side the larger copy is asked for and decoded at, in
@@ -29,7 +35,9 @@ class PickedPhotoView extends StatefulWidget {
     this.assetId = '',
     this.bytes,
     this.library,
+    this.large,
     this.small,
+    this.onOpen,
     required this.height,
   });
 
@@ -43,8 +51,16 @@ class PickedPhotoView extends StatefulWidget {
 
   final PhotoLibrary? library;
 
+  /// The larger copy, from a caller that reads it itself: nothing is read
+  /// here then. Null: it comes from the three above.
+  final Future<Uint8List?>? large;
+
   /// The small copy at hand; null when there is none.
   final Future<Uint8List?>? small;
+
+  /// A tap on the picture, with the copy of it that shows. Never called
+  /// for the camera tile. Null: a tap does nothing.
+  final void Function(Uint8List shown)? onOpen;
 
   final double height;
 
@@ -53,15 +69,16 @@ class PickedPhotoView extends StatefulWidget {
 }
 
 class _PickedPhotoViewState extends State<PickedPhotoView> {
-  late Future<Uint8List?> _large = _readLarge(widget);
+  late Future<Uint8List?> _large = widget.large ?? _readLarge(widget);
 
   @override
   void didUpdateWidget(PickedPhotoView old) {
     super.didUpdateWidget(old);
     if (old.assetId != widget.assetId ||
         !identical(old.bytes, widget.bytes) ||
-        !identical(old.library, widget.library)) {
-      _large = _readLarge(widget);
+        !identical(old.library, widget.library) ||
+        !identical(old.large, widget.large)) {
+      _large = widget.large ?? _readLarge(widget);
     }
   }
 
@@ -80,40 +97,66 @@ class _PickedPhotoViewState extends State<PickedPhotoView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+        future: widget.small,
+        builder: (context, small) => FutureBuilder<Uint8List?>(
+          future: _large,
+          builder: (context, large) => _box(context, small, large),
+        ),
+      );
+
+  Widget _box(BuildContext context, AsyncSnapshot<Uint8List?> small,
+      AsyncSnapshot<Uint8List?> large) {
     final colors = AppColors.of(context);
-    return ExcludeSemantics(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadius.cell),
-        child: SizedBox(
-          height: widget.height,
-          child: ColoredBox(
-            color: colors.fill,
-            child: FutureBuilder<Uint8List?>(
-              future: widget.small,
-              builder: (context, small) => FutureBuilder<Uint8List?>(
-                future: _large,
-                builder: (context, large) => Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Under the pictures: seen only when neither is there
-                    // or can be read.
-                    if (_settled(small) && _settled(large))
-                      Icon(Icons.photo_camera_outlined,
-                          key: const Key('pickedPhotoTile'),
-                          size: 40,
-                          color: colors.secondaryLabel),
-                    _picture(small.data, const Key('pickedPhotoSmall')),
-                    _picture(large.data, const Key('pickedPhotoLarge')),
-                  ],
+    final radius = BorderRadius.circular(AppRadius.cell);
+    final shown = _some(large.data) ?? _some(small.data);
+    final open = widget.onOpen;
+    final tap = open == null || shown == null ? null : () => open(shown);
+    return Semantics(
+      container: tap != null,
+      button: tap != null ? true : null,
+      label: tap != null ? context.l10n.mealPhotoLabel : null,
+      child: SizedBox(
+        height: widget.height,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ExcludeSemantics(
+              child: ClipRRect(
+                borderRadius: radius,
+                child: ColoredBox(
+                  color: colors.fill,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // Under the pictures: seen only when neither is there
+                      // or can be read.
+                      if (_settled(small) && _settled(large))
+                        Icon(Icons.photo_camera_outlined,
+                            key: const Key('pickedPhotoTile'),
+                            size: 40,
+                            color: colors.secondaryLabel),
+                      _picture(small.data, const Key('pickedPhotoSmall')),
+                      _picture(large.data, const Key('pickedPhotoLarge')),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
+            // Over the picture, or it would hide the ink.
+            if (tap != null)
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(borderRadius: radius, onTap: tap),
+              ),
+          ],
         ),
       ),
     );
   }
+
+  static Uint8List? _some(Uint8List? copy) =>
+      copy == null || copy.isEmpty ? null : copy;
 
   static bool _settled(AsyncSnapshot<Uint8List?> copy) =>
       copy.connectionState != ConnectionState.waiting;
@@ -121,10 +164,11 @@ class _PickedPhotoViewState extends State<PickedPhotoView> {
   /// [copy] over the whole box, decoded to at most [kPickedPhotoPx] a side;
   /// nothing when there is none or it cannot be read.
   static Widget _picture(Uint8List? copy, Key key) {
-    if (copy == null || copy.isEmpty) return const SizedBox.shrink();
+    final bytes = _some(copy);
+    if (bytes == null) return const SizedBox.shrink();
     return Image(
       key: key,
-      image: ResizeImage(MemoryImage(copy),
+      image: ResizeImage(MemoryImage(bytes),
           width: kPickedPhotoPx,
           height: kPickedPhotoPx,
           policy: ResizeImagePolicy.fit),

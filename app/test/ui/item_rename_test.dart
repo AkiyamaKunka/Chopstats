@@ -100,6 +100,20 @@ void main() {
       ('鸡胸肉（约140克）', '鸭胸肉（约140克）'),
       ('香煎去皮鸡胸肉（约140克）', '香煎去皮鸭胸肉（约140克）'),
       ('烤鸡胸肉（约140克）', '烤鸭'),
+      // The same words in another order, or without the small word between.
+      ('Milk chocolate (~40 g)', 'Chocolate milk (~240 ml)'),
+      ('Egg noodles (~200 g)', 'Noodles with egg (~200 g)'),
+      ('Rice with milk (~200 g)', 'Rice milk (~200 ml)'),
+      ('Fish in sauce (~150 g)', 'Fish sauce (~15 ml)'),
+      ('粉蒸肉（约150克）', '蒸肉粉（约150克）'),
+      ('牛肉汤面（约400克）', '牛肉面汤（约400克）'),
+      // What the bracket says beside the amount.
+      ('Bubble tea (500 ml, full sugar)', 'Bubble tea (500 ml, no sugar)'),
+      ('Bubble tea (500 ml)', 'Bubble tea (500 ml, no sugar)'),
+      ('Latte (16 oz, whole milk)', 'Latte (16 oz, skim milk)'),
+      ('Yogurt (0% fat)', 'Yogurt (10% fat)'),
+      ('奶茶（约500毫升，全糖）', '奶茶（约500毫升，无糖）'),
+      ('牛奶（全脂，250毫升）', '牛奶（脱脂，250毫升）'),
     ]) {
       test('"$was" to "$typed"', () => expect(_old(was, typed), was));
     }
@@ -124,12 +138,20 @@ void main() {
       ('Girlled chicken breast (~140 g)', _chicken),
       ('Bagle (~90 g)', 'Bagel (~90 g)'),
       ('Cheeseburger (~220 g)', 'Cheese burger (~220 g)'),
-      // One food to the usual foods: a plural, an accent, words in another
-      // order.
+      // A plural and an accent.
       ('Tacos (2)', 'Taco (1)'),
       ('Egg (1 large, ~50 g)', 'Eggs (2 large, ~100 g)'),
       ('Crème brûlée (~120 g)', 'Creme brulee (~120 g)'),
+      // What a comma or a bracket sets apart, read in front or as written.
       (_chicken, 'Chicken breast, grilled (~140 g)'),
+      (_chicken, 'Chicken breast (grilled) (~140 g)'),
+      ('去皮鸡胸肉（约140克）', '鸡胸肉（去皮）（约140克）'),
+      ('Toast with butter (~60 g)', 'Toast, with butter (~60 g)'),
+      // What the bracket says beside the amount, said again or left out.
+      ('Bubble tea (500 ml, full sugar)', 'Bubble tea (Full sugar, 700 ml)'),
+      ('Bubble tea (500 ml, full sugar)', 'Bubble tea (700 ml)'),
+      ('Bubble tea (500 ml, full sugar)', 'Bubble tea'),
+      ('奶茶（约500毫升，全糖）', '奶茶（约700毫升，全糖）'),
       // No food named, now or before.
       (_chicken, ''),
       (_chicken, '   '),
@@ -238,6 +260,14 @@ void main() {
       expect(RenamedFood.of(form, 1)!.before, 'Grilled chicken breast (~60 g)');
     });
 
+    test('the old one whole, where only its bracket tells it from the new',
+        () {
+      final tea = _renamed('Bubble tea (500 ml, no sugar)',
+          was: 'Bubble tea (500 ml, full sugar)');
+      expect((tea.before, tea.after),
+          ('Bubble tea (500 ml, full sugar)', 'Bubble tea (500 ml, no sugar)'));
+    });
+
     test('both names, however long they are', () {
       final long = 'Grilled chicken breast ${'with sauce ' * 60}';
       final food = _renamed('Roast duck ${'with plums ' * 60}', was: long);
@@ -284,14 +314,29 @@ void main() {
           ['Rye toast (1 slice)', 83, 3, 15.5, 1]);
       expect(read(_renamed('Roast duck (~50 g)'), _food('Roast duck (~150 g)')),
           ['Roast duck (~50 g)', 157, 8.7, 0, 13.3]);
-      // In another unit, and without a name of its own: as answered.
-      expect(read(_renamed('Roast duck (~210 g)'), _food('Roast duck (~5 oz)')),
-          ['Roast duck (~210 g)', 470, 26, 0, 40]);
+      // Without a name of its own: as answered.
       expect(read(_renamed('Roast duck (~210 g)'), _food(_chicken)),
           ['Roast duck (~210 g)', 470, 26, 0, 40]);
       // With no amount in its name, it is for the one it was asked about.
       expect(read(_renamed('Roast duck (0.5 serving)'), _food('Roast duck')),
           ['Roast duck (0.5 serving)', 470, 26, 0, 40]);
+    });
+
+    test('for a portion in another unit: grams, ounces and millilitres are '
+        'converted, a count and a weight are not compared', () {
+      for (final (typed, answered, kcal) in const [
+        ('Roast duck (70 grams)', 'Roast duck (~140 g)', 235),
+        ('烤鸭（约70克）', 'Roast duck (~140 g)', 235),
+        ('Roast duck (~210 g)', 'Roast duck (~5 oz)', 696),
+        ('Roast duck (0.28 kg)', 'Roast duck (~140 g)', 940),
+        ('Duck soup (~0.5 l)', 'Duck soup (~250 ml)', 940),
+        ('Roast duck (1 leg)', 'Roast duck (~140 g)', 470),
+        ('Roast duck (2 slices)', 'Roast duck (4 pieces)', 470),
+        ('Duck soup (~250 ml)', 'Duck soup (~500 g)', 470),
+      ]) {
+        expect(read(_renamed(typed), _food(answered)).take(2), [typed, kcal],
+            reason: '$typed, answered for $answered');
+      }
     });
 
     test('says the portion a name typed without one is for', () {
@@ -345,14 +390,68 @@ void main() {
         MealCorrectionProposal(changed: {1: _food('Fried rice (~180 g)')}),
         const MealCorrectionProposal(removed: {0}),
         MealCorrectionProposal(added: [_food('Roast duck (~140 g)')]),
-        // Which of the two is it?
-        MealCorrectionProposal(removed: const {0}, added: [
-          _food('Roast duck (~70 g)'),
-          _food('Plum sauce (~20 g)', 40, 0, 10, 0),
-        ]),
       ]) {
         expect(food.answer(p), isNull);
       }
+    });
+
+    test('is none when it leaves a number out: that one is still the old '
+        'food\'s', () {
+      final food = _renamed('Roast duck (~140 g)');
+      const whole = {
+        'id': 0,
+        'name': 'Roast duck (~140 g)',
+        'estimated_calories': 470,
+        'protein_g': 26,
+        'carbs_g': 0,
+        'fat_g': 40,
+      };
+      MealCorrectionProposal? answered(Map<String, Object?> given) =>
+          switch (parseMealCorrectionReply({
+            'status': 'corrected',
+            'changed': [given]
+          }, food.input())) {
+            MealCorrected(:final proposal) => food.answer(proposal),
+            _ => null,
+          };
+      expect(answered(whole)!.changed[0]!.numbers, [470, 26, 0, 40]);
+      for (final key in whole.keys.skip(2)) {
+        expect(answered({...whole}..remove(key)), isNull, reason: key);
+        expect(answered({...whole, key: null}), isNull, reason: key);
+      }
+      expect(answered({'id': 0, 'name': 'Roast duck (~140 g)'}), isNull);
+    });
+
+    test('in several foods is their sum, unless one of them is the food '
+        'itself', () {
+      final burger = _food('Burger (~220 g)', 540, 25, 45, 28.5);
+      final fries = _food('French fries (~130 g)', 400, 4, 50, 20);
+      final sauce = _food('Plum sauce (~20 g)', 40, 0, 10, 0);
+      List<Object> all(String typed, List<MealCorrectionItem> added,
+          {MealCorrectionItem? changed}) {
+        final item = _renamed(typed)
+            .answer(MealCorrectionProposal(
+              changed: {0: ?changed},
+              removed: {if (changed == null) 0},
+              added: added,
+            ))!
+            .changed[0]!;
+        return [item.name, ...item.numbers];
+      }
+
+      const meal = 'Burger with fries (~350 g)';
+      expect(all(meal, [fries], changed: burger), [meal, 940, 29, 95, 48.5]);
+      expect(all(meal, [burger, fries]), [meal, 940, 29, 95, 48.5]);
+      // No one portion to say.
+      expect(all('Burger with fries', [fries], changed: burger),
+          ['Burger with fries', 940, 29, 95, 48.5]);
+      // The duck, and a sauce nobody named; the duck said twice.
+      const duck = 'Roast duck (~140 g)';
+      expect(all(duck, [sauce], changed: _food(duck)), [duck, 470, 26, 0, 40]);
+      expect(all(duck, [sauce, _food(duck)]), [duck, 470, 26, 0, 40]);
+      expect(
+          all(duck, [_food(duck)], changed: _food('Duck, roasted (~140 g)')),
+          [duck, 470, 26, 0, 40]);
     });
 
     test('finds the food behind a blank row, which is not sent', () {

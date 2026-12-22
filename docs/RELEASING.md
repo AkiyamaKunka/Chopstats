@@ -470,7 +470,8 @@ All done; this is what each one is and where it lives.
    ITMS-90683 scan runs per bundle, so its `Info.plist` and en/zh-Hans
    `InfoPlist.strings` carry Runner's `NSPhotoLibraryUsageDescription`
    (pinned by `app/test/share_extension_plist_test.dart`). The extension
-   never asks at runtime.
+   never asks at runtime. What it makes of a share is checked on a Mac by
+   `bash scripts/test_share_extension.sh` (local only, no CI job runs it).
 
 ---
 
@@ -682,7 +683,7 @@ The manifests mirror the answer, pinned by
   `NSPrivacyCollectedDataTypePurposeAppFunctionality`.
 - `ShareExtension/PrivacyInfo.xcprivacy` keeps an empty array on purpose:
   the extension sends nothing itself. It copies the shared photo into the
-  App Group container and opens the app (`RSIShareViewController`); the app
+  App Group container and opens the app (`ShareViewController`); the app
   asks for consent and does the sending, and the app's manifest covers
   that data.
 
@@ -2324,6 +2325,19 @@ names the button by the note's first words, as in *Remove note: the pork
 was lean*; `copy_consistency_test.dart` then checks the page against
 `mealNoteRemoveNamed`, and `mealNoteRemoveLabel`, which no screen shows
 and which stays only for that check, is deleted with this paragraph.
+
+Also waiting for that version: Settings ends with **Help & Feedback**
+(帮助与反馈), which opens this page, at its Chinese part when the app is
+in Chinese, and with the app's **Version** (版本). On that day the page's
+*Questions and bug reports* bullet adds *Please include the version shown
+at the bottom of Settings.*, and the last bullet of its Chinese part
+请写上「设置」页底部的版本号。
+
+A tap on Settings › Photos › **Background scan** opens *Recent background
+scans* itself, which 1.9.0 shows only on the test page (it stays there
+too). On that day the page's *Watch Camera Roll misses photos* bullet
+names that row instead of the way through **Test This Provider**, and the
+second bullet of its Chinese part adds 「设置 › 照片 › 后台扫描」.
 
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides

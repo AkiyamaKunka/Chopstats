@@ -26,6 +26,8 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart'
+    show GeminiAnalyzer;
 import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/ai_consent.dart';
@@ -37,6 +39,7 @@ import 'package:calorie_tracker/ui/screens/coverage_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
@@ -378,6 +381,34 @@ void main() {
       expect(out.reason, notAllowedReason);
       expect(out.retryable, isTrue);
       expect(uploads, 0);
+      expect(dao.ledger, isEmpty, reason: 'released, not left processing');
+      expect(dao.meals, isEmpty);
+    });
+
+    // The analyzer decodes the photo once more before it sends it: up to a
+    // few seconds after the gate was read.
+    test('a consent withdrawn while the analyzer decodes the photo: not sent, '
+        'and let go as at the gate', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: _MemKeys());
+      await s.setGeminiApiKey('k');
+      await s.setAiConsent('gemini', granted: true);
+      final dao = FakeDao();
+      final out = await PhotoPipeline(
+        dao: dao,
+        analyzer: GeminiAnalyzer(s,
+            client: MockClient((_) async => fail('no request expected')),
+            normalizer: (b) async {
+          await s.setAiConsent('gemini', granted: false);
+          return b;
+        }),
+        sendGate: aiSendGateFor(s),
+        hasher: _hash,
+        thumbnailer: (_) async => null,
+      ).process(_photo(1));
+      expect(out.reason, notAllowedReason);
+      expect(out.retryable, isTrue);
       expect(dao.ledger, isEmpty, reason: 'released, not left processing');
       expect(dao.meals, isEmpty);
     });

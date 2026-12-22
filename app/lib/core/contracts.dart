@@ -659,18 +659,27 @@ class LeftoverOutcome {
 /// [TextIntentExplainer] is to textIntent: leftoverIntent folds every failure
 /// into null, and Leftovers blamed the photo for a missing network or a
 /// refused key.
+///
+/// [stillWanted] is asked before each send, the first one included: a busy
+/// service is asked again after waits that add up to a minute or more, and a
+/// photo is not sent for a screen the user has left. False ends the call with
+/// the failure it has so far.
 abstract interface class LeftoverExplainer {
   Future<LeftoverOutcome> leftoverOutcome(
-      Uint8List originalBytes, String originalCompact);
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted});
 }
 
 /// [AnalyzerService.leftoverIntent] with its failure reason when [analyzer]
-/// can give one; otherwise the plain reply with no reason.
+/// can give one; otherwise the plain reply with no reason. [stillWanted]: see
+/// [LeftoverExplainer].
 Future<LeftoverOutcome> askLeftover(AnalyzerService analyzer,
-    Uint8List originalBytes, String originalCompact) async {
+    Uint8List originalBytes, String originalCompact,
+    {bool Function()? stillWanted}) async {
   if (analyzer is LeftoverExplainer) {
-    return (analyzer as LeftoverExplainer)
-        .leftoverOutcome(originalBytes, originalCompact);
+    return (analyzer as LeftoverExplainer).leftoverOutcome(
+        originalBytes, originalCompact,
+        stillWanted: stillWanted);
   }
   return LeftoverOutcome(
       await analyzer.leftoverIntent(originalBytes, originalCompact));
@@ -830,8 +839,8 @@ class IntakePhoto {
   /// Null: not a shared photo.
   final int? shareDelivery;
 
-  /// A shared photo whose copy waits on disk until its turn ends (Android:
-  /// share_intake.dart): whoever ends the turn calls this — the pipeline
+  /// A shared photo whose copy waits on disk until its turn ends
+  /// (share_intake.dart): whoever ends the turn calls this — the pipeline
   /// once process() has returned for it (PhotoPipeline.bindStream: its
   /// verdict written, or the photo let go, released or never sent, as
   /// after a transient failure, a refused http:// address, not allowed or
@@ -840,8 +849,7 @@ class IntakePhoto {
   /// then. Until then the copy stays, so a photo whose engine stopped
   /// mid-analysis (a swipe from Recents, Android stopped the process) is
   /// offered again at the next start rather than lost. A second call does
-  /// nothing. Null: nothing waits (iOS deletes its copy as it reads it;
-  /// picked and watched photos have none).
+  /// nothing. Null: nothing waits (picked and watched photos have no copy).
   final void Function()? onSettled;
 
   /// Told the photo's md5 once the pipeline has it, whatever the verdict
@@ -1339,6 +1347,11 @@ abstract class PhotoIntake {
   /// delivered photo terminates — the value a caller may persist as a
   /// watermark mid-scan, before the final frontier is known. Never called
   /// for a truncated window. A throwing callback never stops the scan.
+  ///
+  /// [lookbackDays] 0: the window of the user's setting, also while the scan
+  /// runs. Once fewer days are set, the photos from before the shorter
+  /// window are left out, neither read nor offered, as if they had not been
+  /// listed.
   ///
   /// [newestDayFirst] (the app's launch/resume catch-up): the photos of the
   /// newest day not yet handled this session go first, in shooting order

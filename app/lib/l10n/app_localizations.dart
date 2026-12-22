@@ -941,6 +941,30 @@ abstract class AppLocalizations {
   /// **'Could not open the privacy policy. It is at {url}'**
   String privacyOpenFailed(String url);
 
+  /// The row at the end of Settings that opens the help page in the browser: how things work, what to try when they do not, and where to write to the developer.
+  ///
+  /// In en, this message translates to:
+  /// **'Help & Feedback'**
+  String get settingsRowHelp;
+
+  /// No description provided for @settingsRowVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Version'**
+  String get settingsRowVersion;
+
+  /// Second line of the Version row at the end of Settings, only in the Android app installed from GitHub, which no store updates; a tap opens the releases page. The app does not check for a new version itself.
+  ///
+  /// In en, this message translates to:
+  /// **'New versions are on GitHub'**
+  String get versionNewOnGitHub;
+
+  /// Snackbar when the browser could not open the page behind Help & Feedback or Version, with a Copy button (privacyCopyAction). As privacyOpenFailed, for any page.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the page. It is at {url}'**
+  String pageOpenFailed(String url);
+
   /// No description provided for @settingsRowLanguage.
   ///
   /// In en, this message translates to:
@@ -970,6 +994,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'How many days catch-up scans look back.'**
   String get lookbackSheetHint;
+
+  /// A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.
+  ///
+  /// In en, this message translates to:
+  /// **'With more days, the photos of the added days that were not checked yet are sent to {provider} too, one AI request each.'**
+  String lookbackSheetHintSends(String provider);
 
   /// No description provided for @lookbackSet.
   ///
@@ -1480,6 +1510,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Only the photos you allowed are shown — photos you take later won\'t appear here. Allow access to all photos in system settings.'**
   String get addPhotosLimited;
+
+  /// iPhone, Log › From recent photos and Leftovers, while Chopstats may see only the photos the user chose: the button under addPhotosLimited. It opens Apple's page for choosing which photos the app may see.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose more photos'**
+  String get addPhotosChooseMore;
 
   /// No description provided for @analyzing.
   ///
@@ -2156,7 +2192,7 @@ abstract class AppLocalizations {
   /// No description provided for @diagFixTopUp.
   ///
   /// In en, this message translates to:
-  /// **'Add credit or turn on billing at the provider. On a free tier, wait for the daily limit to reset.'**
+  /// **'Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.'**
   String get diagFixTopUp;
 
   /// No description provided for @diagRateLimited.
@@ -2747,6 +2783,12 @@ abstract class AppLocalizations {
   /// **'Chopstats isn\'t allowed to see your photos.'**
   String get photoPermissionDenied;
 
+  /// iPhone, Log › From recent photos and Leftovers: under photoPermissionDenied. Sharing from Apple's Photos app works with no photo access.
+  ///
+  /// In en, this message translates to:
+  /// **'You can still share a photo to Chopstats from the Photos app.'**
+  String get photoPermissionShareInstead;
+
   /// No description provided for @openSystemSettings.
   ///
   /// In en, this message translates to:
@@ -3050,13 +3092,13 @@ abstract class AppLocalizations {
   /// No description provided for @errBilling.
   ///
   /// In en, this message translates to:
-  /// **'The provider account is out of balance or credits — top it up in the provider\'s console. After topping up you can analyze this photo again.'**
+  /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console, then you can analyze this photo again.'**
   String get errBilling;
 
   /// No description provided for @errBillingText.
   ///
   /// In en, this message translates to:
-  /// **'The provider account is out of balance or credits — top it up in the provider\'s console.'**
+  /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.'**
   String get errBillingText;
 
   /// No description provided for @errBadResponse.
@@ -3990,7 +4032,7 @@ abstract class AppLocalizations {
   /// No description provided for @reasonBilling.
   ///
   /// In en, this message translates to:
-  /// **'the provider account is out of balance — top it up first'**
+  /// **'the provider account needs credit or a higher spending limit'**
   String get reasonBilling;
 
   /// No description provided for @reasonNetwork.
@@ -4053,10 +4095,10 @@ abstract class AppLocalizations {
   /// **'The provider declined to analyze this photo — you can log it manually.'**
   String get errContentBlocked;
 
-  /// The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing.
+  /// The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, denied it access, or the Gemini API is not enabled for it. Never says the key was rejected: re-copying or replacing it changes nothing.
   ///
   /// In en, this message translates to:
-  /// **'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.'**
+  /// **'The key is fine, but Google does not let this project use the API. Verify it or turn on billing in AI Studio, or enable the API in Google Cloud; a new key in the same project does not help.'**
   String get errProjectBlocked;
 
   /// No description provided for @reasonRegionBlocked.
@@ -4128,7 +4170,7 @@ abstract class AppLocalizations {
   /// No description provided for @autoScanPausedBilling.
   ///
   /// In en, this message translates to:
-  /// **'Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
+  /// **'Watch Camera Roll is paused: the {provider} account is out of credit or at a spending limit. Photos are kept — once you add credit or raise the limit, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
   String autoScanPausedBilling(String provider, String time);
 
   /// The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated, a Qwen model that is not open to the key. Test This Provider names the reason.
@@ -5066,10 +5108,10 @@ abstract class AppLocalizations {
   /// **'This page is from {year}. The numbers may have changed.'**
   String assistWhyOld(String year);
 
-  /// Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap).
+  /// Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap). Only the names are compared (chips and guacamole match the bowl's guacamole), so it says 'may'.
   ///
   /// In en, this message translates to:
-  /// **'Part of a dish here is also listed as its own food, so it would count twice.'**
+  /// **'Part of a dish here is also listed as its own food, so it may count twice.'**
   String get assistWhyOverlap;
 
   /// Source card line under a suggestion not applied because the user undid or rejected the same published numbers for the same items before (reason declined_before).
@@ -5651,7 +5693,7 @@ abstract class AppLocalizations {
   /// Restore sheet: what a restore does not bring back.
   ///
   /// In en, this message translates to:
-  /// **'Your goals, units and API keys are not in the backup.'**
+  /// **'Your goals, dietary profile, units, API keys and other settings are not in the backup. Set them again in Settings.'**
   String get backupRestoreNotIncluded;
 
   /// Restore sheet (iPhone), shown when restoring makes this iPhone take over the backup file of the iPhone that wrote it (this iPhone has no backup of its own yet): it will write over that backup from now on.
@@ -6823,11 +6865,17 @@ abstract class AppLocalizations {
   /// **'These published numbers can\'t be used on this meal, so nothing was changed.'**
   String get assistAcceptNothing;
 
-  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay.
+  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay. Also the meal editor's snackbar when 'Look up restaurant nutrition' is tapped on such a meal, and nothing is looked up.
   ///
   /// In en, this message translates to:
   /// **'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.'**
   String get assistWhyLeftover;
+
+  /// In the two places of assistWhyLeftover, for a meal the user set their own share of ('I ate ½' under Quick check, mealCheckAte): no leftovers were deducted, and choosing All again (mealCheckAteAll) lets the published number be used.
+  ///
+  /// In en, this message translates to:
+  /// **'You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.'**
+  String get assistWhyShare;
 
   /// A photo was not analyzed (added, shared, retried in Photo Coverage or scanned automatically), or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server). Also the {reason} of outcomeShareFixAddressMsg for a shared photo.
   ///

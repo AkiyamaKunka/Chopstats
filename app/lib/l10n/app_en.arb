@@ -588,11 +588,40 @@
       }
     }
   },
+  "settingsRowHelp": "Help & Feedback",
+  "@settingsRowHelp": {
+    "description": "The row at the end of Settings that opens the help page in the browser: how things work, what to try when they do not, and where to write to the developer."
+  },
+  "settingsRowVersion": "Version",
+  "versionNewOnGitHub": "New versions are on GitHub",
+  "@versionNewOnGitHub": {
+    "description": "Second line of the Version row at the end of Settings, only in the Android app installed from GitHub, which no store updates; a tap opens the releases page. The app does not check for a new version itself."
+  },
+  "pageOpenFailed": "Could not open the page. It is at {url}",
+  "@pageOpenFailed": {
+    "description": "Snackbar when the browser could not open the page behind Help & Feedback or Version, with a Copy button (privacyCopyAction). As privacyOpenFailed, for any page.",
+    "placeholders": {
+      "url": {
+        "type": "String",
+        "example": "https://github.com/AkiyamaKunka/Chopstats/releases/latest"
+      }
+    }
+  },
   "settingsRowLanguage": "Language",
   "languageSystem": "System",
   "languageSheetTitle": "Language",
   "lookbackSheetTitle": "Backfill lookback",
   "lookbackSheetHint": "How many days catch-up scans look back.",
+  "lookbackSheetHintSends": "With more days, the photos of the added days that were not checked yet are sent to {provider} too, one AI request each.",
+  "@lookbackSheetHintSends": {
+    "description": "A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Gemini"
+      }
+    }
+  },
   "lookbackSet": "Set {count, plural, =1{1 day} other{{count} days}}",
   "@lookbackSet": {
     "placeholders": {
@@ -757,6 +786,10 @@
   "addPhotosTip": "Tip: chopsticks or a hand in the shot helps the AI judge portion sizes.",
   "addNoPhotos": "No recent photos found.",
   "addPhotosLimited": "Only the photos you allowed are shown — photos you take later won't appear here. Allow access to all photos in system settings.",
+  "addPhotosChooseMore": "Choose more photos",
+  "@addPhotosChooseMore": {
+    "description": "iPhone, Log › From recent photos and Leftovers, while Chopstats may see only the photos the user chose: the button under addPhotosLimited. It opens Apple's page for choosing which photos the app may see."
+  },
   "analyzing": "Analyzing…",
   "analyzingLeaveNote": "You can go back. The result is shown when it is ready.",
   "@analyzingLeaveNote": {
@@ -1045,7 +1078,7 @@
   "diagFixNetwork": "Check your network connection and try again.",
   "diagKeyAccepted": "The provider accepted your key.",
   "diagOutOfCredit": "The key works, but the account cannot pay right now.",
-  "diagFixTopUp": "Add credit or turn on billing at the provider. On a free tier, wait for the daily limit to reset.",
+  "diagFixTopUp": "Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.",
   "diagRateLimited": "The key works, but the provider is rate-limiting right now.",
   "diagFixWaitRateLimit": "Wait a minute and re-run; photos are kept and retried automatically meanwhile.",
   "diagKeyRejected": "The key was not accepted.",
@@ -1418,6 +1451,10 @@
     "description": "Screen-reader words for a photo picked on Recent photos whose turn to be checked is still to come, said after its place and time (photoCellLabel): 'Photo 2 of 30, Today 08:05 PM, Waiting'. On the screen the photo has its number in the line instead."
   },
   "photoPermissionDenied": "Chopstats isn't allowed to see your photos.",
+  "photoPermissionShareInstead": "You can still share a photo to Chopstats from the Photos app.",
+  "@photoPermissionShareInstead": {
+    "description": "iPhone, Log › From recent photos and Leftovers: under photoPermissionDenied. Sharing from Apple's Photos app works with no photo access."
+  },
   "openSystemSettings": "Open system settings",
   "outcomeSaved": "Meal logged",
   "resultDone": "Done",
@@ -1551,8 +1588,8 @@
     "description": "The failure line for a photo or a chat message, and the key row of Test AI provider, when Qwen accepts the key but does not let it use the selected model: Alibaba Cloud Model Studio is not activated yet, the key's workspace has no permission for the model, or the key is limited to other models. Never says the key was rejected or that the model does not exist."
   },
   "errBadModelOpenRouter": "OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.",
-  "errBilling": "The provider account is out of balance or credits — top it up in the provider's console. After topping up you can analyze this photo again.",
-  "errBillingText": "The provider account is out of balance or credits — top it up in the provider's console.",
+  "errBilling": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console, then you can analyze this photo again.",
+  "errBillingText": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console.",
   "errBadResponse": "The AI answered in a form the app could not use.",
   "errAnswerCutOff": "The AI's answer was too long and was cut off. Try fewer foods at a time.",
   "@errAnswerCutOff": {
@@ -2316,7 +2353,7 @@
   },
   "reasonRateLimited": "the provider is rate-limiting",
   "reasonQuotaPaused": "the daily quota was hit",
-  "reasonBilling": "the provider account is out of balance — top it up first",
+  "reasonBilling": "the provider account needs credit or a higher spending limit",
   "reasonNetwork": "network or service issue",
   "reasonServerBusy": "your server is busy with another analysis",
   "reasonServerFailed": "your server could not analyze it",
@@ -2334,9 +2371,9 @@
     }
   },
   "errContentBlocked": "The provider declined to analyze this photo — you can log it manually.",
-  "errProjectBlocked": "The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.",
+  "errProjectBlocked": "The key is fine, but Google does not let this project use the API. Verify it or turn on billing in AI Studio, or enable the API in Google Cloud; a new key in the same project does not help.",
   "@errProjectBlocked": {
-    "description": "The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing."
+    "description": "The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, denied it access, or the Gemini API is not enabled for it. Never says the key was rejected: re-copying or replacing it changes nothing."
   },
   "reasonRegionBlocked": "{provider} is not available from this network region",
   "@reasonRegionBlocked": {
@@ -2403,7 +2440,7 @@
       }
     }
   },
-  "autoScanPausedBilling": "Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
+  "autoScanPausedBilling": "Watch Camera Roll is paused: the {provider} account is out of credit or at a spending limit. Photos are kept — once you add credit or raise the limit, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
   "@autoScanPausedBilling": {
     "placeholders": {
       "provider": {
@@ -3184,9 +3221,9 @@
       }
     }
   },
-  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it would count twice.",
+  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it may count twice.",
   "@assistWhyOverlap": {
-    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap)."
+    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap). Only the names are compared (chips and guacamole match the bowl's guacamole), so it says 'may'."
   },
   "assistWhyDeclined": "You turned these numbers down before, so they were not used by themselves.",
   "@assistWhyDeclined": {
@@ -3766,7 +3803,7 @@
       }
     }
   },
-  "backupRestoreNotIncluded": "Your goals, units and API keys are not in the backup.",
+  "backupRestoreNotIncluded": "Your goals, dietary profile, units, API keys and other settings are not in the backup. Set them again in Settings.",
   "@backupRestoreNotIncluded": {
     "description": "Restore sheet: what a restore does not bring back."
   },
@@ -4931,7 +4968,11 @@
   },
   "assistWhyLeftover": "Leftovers were deducted from this meal — the published number is one whole serving, so it can't be used here.",
   "@assistWhyLeftover": {
-    "description": "Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay."
+    "description": "Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay. Also the meal editor's snackbar when 'Look up restaurant nutrition' is tapped on such a meal, and nothing is looked up."
+  },
+  "assistWhyShare": "You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.",
+  "@assistWhyShare": {
+    "description": "In the two places of assistWhyLeftover, for a meal the user set their own share of ('I ate ½' under Quick check, mealCheckAte): no leftovers were deducted, and choosing All again (mealCheckAteAll) lets the published number be used."
   },
   "errServerKeyUnsendable": "The upload key in Settings has a character that can't be sent — copy the key again.",
   "@errServerKeyUnsendable": {

@@ -17,6 +17,7 @@ library;
 import '../core/chain_match.dart' show chainByKey, isChainHost;
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/coerce.dart' show coerceQty;
+import '../core/leftover_logic.dart' show leftoverBase;
 import '../core/restaurant_assist_logic.dart';
 import '../core/restaurant_lookup_contract.dart' show kLookupMaxItems;
 import '../l10n/app_localizations.dart';
@@ -26,7 +27,8 @@ import 'provider_names.dart' show providerLabel;
 
 /// What the block on a meal amounts to for the screen.
 enum AssistViewKind {
-  /// No assist block (or one of another version).
+  /// No assist block (or one of another version), or a lookup refused
+  /// because only a part of the meal was eaten: it found nothing out.
   none,
 
   /// Published numbers stand on the meal, exactly as applied.
@@ -41,7 +43,8 @@ enum AssistViewKind {
   /// [AssistView.canAccept]).
   suggested,
 
-  /// A suggestion made for numbers the meal no longer has.
+  /// A suggestion made for numbers the meal no longer has. With the
+  /// user's share of it set, the whole meal is meant.
   suggestedStale,
 
   /// A lookup that found nothing usable (context_only, not_published,
@@ -68,6 +71,7 @@ final class AssistItemView {
     this.sizes = const [],
     this.checks = const [],
     this.index = -1,
+    this.count = 1,
     this.choices = const {},
     this.offered = -1,
   });
@@ -95,12 +99,14 @@ final class AssistItemView {
   /// ([kAssistItemChecks]), as a suggestion stores it.
   final List<String> checks;
 
-  /// The food's place in the meal's items.
+  /// The food's place in the meal's items, and how many of it the meal has.
   final int index;
+  final num count;
 
-  /// When the photo doesn't show which size it was: the sizes the user is
-  /// asked to choose from, by their place in the stored list, [offered]
-  /// among them. Empty when there is nothing to choose.
+  /// When the photo doesn't show which size it was, or the number of the one
+  /// offered is far from the estimate: the sizes the user is asked to choose
+  /// from, by their place in the stored list, [offered] among them. Empty
+  /// when there is nothing to choose.
   final Map<int, AssistSize> choices;
   final int offered;
 }
@@ -137,6 +143,7 @@ final class AssistView {
     this.sourceYear,
     this.canAccept = false,
     this.hasLeftover = false,
+    this.ateShare = false,
   });
 
   static const AssistView none = AssistView._(kind: AssistViewKind.none);
@@ -208,6 +215,18 @@ final class AssistView {
   /// r2assist-1).
   final bool hasLeftover;
 
+  /// That deduction is [cutByShareAlone]: [whyLines] says so, and the
+  /// suggestion can be used again once the share is back to All.
+  final bool ateShare;
+
+  /// Whether the user's own share ("I ate ½", Quick check) is all that cut
+  /// [analysis]: with All it is a whole meal again. Not once a photo of
+  /// leftovers is named on its block, which then stays there at All too.
+  static bool cutByShareAlone(Map analysis) {
+    final block = analysis['leftover'];
+    return block is Map && '${block['leftover_photo_md5'] ?? ''}'.isEmpty;
+  }
+
   /// The place step named the chain at the photo's spot (evidence location
   /// or location_confirmed): only then can 'Correct' teach the spot.
   bool get namedByPlace =>
@@ -249,14 +268,21 @@ final class AssistView {
     if (analysis is! Map) return none;
     final block = analysis['assist'];
     if (block is! Map || block['v'] != kAssistVersion) return none;
+    final ateShare = cutByShareAlone(analysis);
     final status = block['status'];
     final kind = switch (status) {
       AssistStatus.applied =>
         assistStampValid(analysis)
             ? AssistViewKind.applied
             : AssistViewKind.appliedStale,
+      // A share scales every food, so no stamp holds on the part; the
+      // suggestion is about the whole meal, which is what is compared.
       AssistStatus.suggested =>
-        assistStampValid(analysis)
+        assistStampValid(
+              ateShare
+                  ? leftoverBase(Map<String, dynamic>.from(analysis))
+                  : analysis,
+            )
             ? AssistViewKind.suggested
             : AssistViewKind.suggestedStale,
       AssistStatus.contextOnly ||
@@ -273,6 +299,9 @@ final class AssistView {
         ? rawReason
         : '';
     if (kind == AssistViewKind.contextOnly) {
+      // Refused, not empty-handed: "no published nutrition found" would
+      // not be true.
+      if (block['reason'] == AssistReason.hasLeftover) return none;
       // A context-only record names no restaurant, so neither does this.
       return AssistView._(kind: kind, fetchedOn: fetchedOn, reason: reason);
     }
@@ -283,6 +312,7 @@ final class AssistView {
         ? sanitizeAssistText(chain.name, kAssistBrandNameMax)
         : sanitizeAssistText(block['brand_name'], kAssistBrandNameMax);
     final items = <AssistItemView>[];
+    final foods = analysis['food_items'];
     final matches = block['matches'];
     for (final m in (matches is List ? matches : const []).take(
       kLookupMaxItems,
@@ -300,10 +330,15 @@ final class AssistView {
       };
       final asks =
           calories != null &&
-          checks.contains(AssistReason.sizeAmbiguous) &&
+          (checks.contains(AssistReason.sizeAmbiguous) ||
+              checks.contains(AssistReason.ratioOutOfBand)) &&
           choices.length > 1 &&
           choices.containsKey(offered);
       final index = m['item_index'];
+      final food =
+          foods is List && index is int && index >= 0 && index < foods.length
+          ? foods[index]
+          : null;
       items.add(
         AssistItemView(
           menuItem: sanitizeAssistText(m['menu_item'], kAssistMenuItemMax),
@@ -318,6 +353,7 @@ final class AssistView {
           sizes: sizes.length > 1 ? List.unmodifiable(sizes.values) : const [],
           checks: checks,
           index: index is int ? index : -1,
+          count: coerceQty(food is Map ? food['qty'] : null),
           choices: asks ? choices : const {},
           offered: asks ? offered as int : -1,
         ),
@@ -370,6 +406,7 @@ final class AssistView {
       canAccept:
           kind == AssistViewKind.suggested && assistSuggestionUsable(analysis),
       hasLeftover: analysis['leftover'] is Map,
+      ateShare: ateShare,
     );
   }
 
@@ -438,7 +475,9 @@ final class AssistView {
         i.calories == null && i.caloriesRange != null;
     final onlyRanges = !canAccept && items.isNotEmpty && items.every(rangeOnly);
     if (item == null) {
-      if (hasLeftover) return [l.assistWhyLeftover];
+      if (hasLeftover) {
+        return [ateShare ? l.assistWhyShare : l.assistWhyLeftover];
+      }
       if (onlyRanges) return [l.assistWhyRange];
       return [
         for (final c in checks) _checkLine(l, c),
@@ -453,11 +492,16 @@ final class AssistView {
   /// [whyLines] of [item] in the confirmation, where an unclear size is
   /// chosen, not only pointed out: that line comes last, right above
   /// [AssistItemView.choices].
-  List<String> confirmLines(AppLocalizations l, AssistItemView item) => [
-    for (final line in whyLines(l, item))
-      if (item.choices.isEmpty || line != l.assistWhySize) line,
-    if (item.choices.isNotEmpty) l.assistWhySizeChoose,
-  ];
+  List<String> confirmLines(AppLocalizations l, AssistItemView item) {
+    final choose =
+        item.choices.isNotEmpty &&
+        item.checks.contains(AssistReason.sizeAmbiguous);
+    return [
+      for (final line in whyLines(l, item))
+        if (!choose || line != l.assistWhySize) line,
+      if (choose) l.assistWhySizeChoose,
+    ];
+  }
 
   String _checkLine(AppLocalizations l, String check) => switch (check) {
     AssistReason.sourceForeign => l.assistWhyForeign,
@@ -499,6 +543,24 @@ String assistSizeText(AppLocalizations l, AssistSize z) {
   final name = z.label.isNotEmpty ? z.label : z.serving;
   return name.isEmpty ? kcal : '$name $kcal';
 }
+
+/// One of [item]'s sizes to choose, with the number it would write: "Medium
+/// 320 kcal", or "2 × Medium · 640 kcal" for a food of several. Every size of
+/// such a food says how many of it count: two cartons may be offered as one
+/// Large, and the user has to see that.
+String assistChoiceText(AppLocalizations l, AssistItemView item, AssistSize z) {
+  if (item.count == 1 && z.qty == 1) return assistSizeText(l, z);
+  final count = assistCount(z.qty!);
+  final name = z.label.isNotEmpty ? z.label : z.serving;
+  // With no name to stand between them, the count stands before one's number.
+  return name.isEmpty
+      ? '$count × ${l.kcalAmount(formatKcal(z.calories!))}'
+      : '$count × $name · ${l.kcalAmount(formatKcal(z.calories! * z.qty!))}';
+}
+
+/// How many of a serving a food is: "2", "1.5".
+String assistCount(num qty) =>
+    '${qty == qty.roundToDouble() ? qty.round() : qty}';
 
 /// Who looked the numbers up, as Settings names the provider: Claude Plan
 /// (the owner's server), Claude (an Anthropic key) or OpenRouter; '' for

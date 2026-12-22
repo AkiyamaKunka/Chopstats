@@ -1069,6 +1069,24 @@ void main() {
     });
   });
 
+  // Quick check's chip on Today shows only with both halves: which meals
+  // the user is done with, and what opens the sheet.
+  test('Quick check: Today gets the one record of the meals done with, and '
+      'the sheet its chip opens; the background run knows nothing of it', () {
+    final di = _source('lib/ui/di.dart');
+    expect('MealChecksDone('.allMatches(di), hasLength(1));
+    expect(_body(di, 'static Future<AppServices> init(', indent: '  '),
+        _wired(r'mealChecksDone: MealChecksDone\(prefs\),'));
+    final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
+    expect(today, _wired(r'mealChecksDone: s\.mealChecksDone,'));
+    expect(
+        today,
+        _wired(r'onMealCheck: \(context, stored\) => showMealCheckSheet\('
+            r'context, services: s, stored: stored\),'));
+    expect(_source('lib/ui/background_glue.dart').toLowerCase(),
+        isNot(contains('mealcheck')));
+  });
+
   // Edit meal's note (Correct with a note, owner 2026-11-24): the shell
   // hands the app engine's executor — the kept-alive one on Android
   // (di.dart) — to Today and to History, whose editors offer the note
@@ -1119,16 +1137,37 @@ void main() {
         _wired(r'Function\(\) access = photoLibraryAccess\}'));
   });
 
-  // h4 review: the switch's sweep stops at a photo that pauses the scan,
-  // as every catch-up does.
-  test('the Watch Camera Roll switch sweep stops at a photo that pauses '
-      'the scan', () {
+  // The scan that Settings starts (Watch Camera Roll switched on, a longer
+  // look-back) asks what the catch-ups below ask, and one thing more: the
+  // switch is within reach while it runs.
+  test('the scan Settings starts begins and stops where the catch-ups do', () {
+    final settings = _source('lib/ui/screens/settings_screen.dart');
+    final scan = _body(
+      settings,
+      'Future<void> _scanLookbackNow() async {',
+      indent: '  ',
+    );
     expect(
-      _source('lib/ui/screens/settings_screen.dart'),
+      scan,
       _wired(
-        r'\?\.backfillScan\(shouldContinue: \(\) => '
-        r'settings\.canAutoAnalyze\)',
+        r'bool goOn\(\) => settings\.watcherEnabled && '
+        r'settings\.canAutoAnalyze && '
+        r'\(!iPhone \|\| appEngineInForeground\(\)\) && '
+        r'!\(backup\?\.holdsCatchUpNow \?\? false\);',
       ),
+    );
+    expect(
+      scan,
+      _wired(
+        r'if \(await backup\?\.holdsCatchUp\(\) \?\? false\) return; '
+        r'if \(goOn\(\)\) await '
+        r'intake\.backfillScan\(shouldContinue: goOn\);',
+      ),
+    );
+    expect('.backfillScan('.allMatches(settings), hasLength(1));
+    expect(
+      _call(_source('lib/ui/app.dart'), 'SettingsScreen('),
+      _wired(r'cloudBackup: s\.cloudBackup,'),
     );
   });
 
@@ -2329,21 +2368,23 @@ void main() {
     );
   });
 
-  // Review 171, C5: on Android, share intake reads and deletes only the
-  // copies MainActivity makes in the cache's share folder (share_intake
-  // _test pins the folder). Without this argument a path of the sender's
-  // making (a '..' name, a share's text) was read and deleted again: the
-  // meal database, the settings.
-  test('createShareIntake keeps Android\'s share intake to the share '
-      'folder', () {
+  // Review 171, C5: share intake reads and deletes only the copies in the
+  // share folder: MainActivity's in the cache on Android (share_intake_test
+  // pins the folder), the share extension's in the App Group on iPhone
+  // (share_iphone_test). Without this argument a path of the sender's
+  // making (a '..' name, a share's text) was read and deleted again on
+  // Android: the meal database, the settings. On iPhone the photos of one
+  // share were all read at once, and a photo whose analysis was cut off was
+  // lost.
+  test('createShareIntake keeps share intake to the share folder', () {
     expect(
       _call(
         _source('lib/services/photo/share_intake.dart'),
         'createShareIntake(AppSettings settings) => ShareIntake(',
       ),
       _wired(
-        r'sharedFolder: Platform\.isAndroid \? androidSharedPhotoFolder '
-        r': null\)$',
+        r'sharedFolder: Platform\.isIOS \? iosSharedPhotoFolder '
+        r': androidSharedPhotoFolder\)$',
       ),
     );
   });

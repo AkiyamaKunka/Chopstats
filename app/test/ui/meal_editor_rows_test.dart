@@ -748,7 +748,7 @@ void main() {
       testWidgets(
           'at ${scale.toStringAsFixed(2)}x the button and Remove are at '
           'least 44 pt each way', (tester) async {
-        await _open(tester, scale: scale, size: const Size(375, 4000));
+        await _open(tester, scale: scale, size: const Size(375, 6000));
         await _tap(tester, 'itemToggle0');
         for (final k in ['itemToggle0', 'itemToggle1', 'removeItem0']) {
           final size = tester.getSize(_key(k));
