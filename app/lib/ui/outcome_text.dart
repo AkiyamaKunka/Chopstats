@@ -157,10 +157,8 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         // retry by hand. The no-verdict/"later" case stays retryable.
         AnalysisErrorKind.serverError => o.retryable
             ? l.errServerFailed
-            : _serverFinal(l, o.message),
-        // The Play build has no Photo Coverage to retry from: the photo
-        // is logged again instead (core/app_channel.dart).
-        AnalysisErrorKind.serverRejected => photoLibraryInBuild
+            : _serverFinal(l, o),
+        AnalysisErrorKind.serverRejected => _inPhotoCoverage(o)
             ? l.errServerRejected(rejectionCode(o.message))
             : l.errServerRejectedPlay(rejectionCode(o.message)),
         AnalysisErrorKind.leftoverUnsure => l.errLeftoverUnsure,
@@ -236,13 +234,19 @@ String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
 }
 
 /// The snackbar line for a pipeline `notify`: a save ([outcomeSavedLine]),
-/// a leftover deduction or a PERMANENT failure (kept in 之前失败 for a
-/// deliberate retry; transient failures are released silently), and for a
-/// share-sheet photo also the refusals — not food, duplicate, already
-/// logged, still analyzing (bindStream, 2026-10-10) — and its transient
-/// failures, worded below. English is byte-identical to the strings the
-/// pipeline used to hand the snackbar, except that a save of another day
-/// names it.
+/// a leftover deduction or a failure, and for a share-sheet photo also the
+/// refusals — not food, duplicate, already logged, still analyzing
+/// (bindStream, 2026-10-10) — and its transient failures, worded below.
+/// English is byte-identical to the strings the pipeline used to hand the
+/// snackbar, except that a save of another day names it, and a failure for
+/// good says what to do.
+///
+/// A failure is "kept for retry" only while the photo is let go
+/// ([PhotoOutcome.retryable]): the next scan takes it again. One that
+/// failed for good no scan takes again. It was not logged, and the line
+/// says so, with where to retry it or enter its meal
+/// ([_inPhotoCoverage]), unless the reason already says what to do
+/// ([_namesNextStep]).
 ///
 /// A [PhotoOutcome.shared] transient failure says so and asks for a
 /// re-share: the share copy is gone and nothing re-offers it, so "kept for
@@ -276,18 +280,45 @@ String outcomeSnackbar(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
     return outcomeSavedLine(l, o, now: now);
   }
   final body = outcomeBody(l, o);
+  if (o.kind != PhotoOutcomeKind.failed) return body;
   // Unsent for want of the AI consent: its own sentence, never "kept for
   // retry" — nothing retries it until the user allows the recipient.
-  if (o.kind == PhotoOutcomeKind.failed && o.reason == notAllowedReason) {
-    return body;
-  }
-  if (o.kind != PhotoOutcomeKind.failed) return body;
-  // The Play build has no Photo Coverage, the list a failed photo is kept
-  // in for a retry (core/app_channel.dart): it is added again instead,
-  // which the failure line says where there is something to do.
-  return photoLibraryInBuild
-      ? l.outcomeFailedKeptMsg(body)
-      : l.outcomeFailedKeptMsgPlay(body);
+  if (o.reason == notAllowedReason) return body;
+  final listed = _inPhotoCoverage(o);
+  if (o.retryable && listed) return l.outcomeFailedKeptMsg(body);
+  if (_namesNextStep(o)) return body;
+  final reason = _sentence(l, body);
+  return listed
+      ? l.outcomeFailedFinalMsg(reason)
+      : l.outcomeFailedKeptMsgPlay(reason);
+}
+
+/// Whether Settings › Photo Coverage can offer the failed photo [o] again.
+/// The Play build has no such page (core/app_channel.dart), and the page
+/// lists the photos in the phone's library, which a shared photo need not
+/// be one of. Such a photo is added again instead.
+bool _inPhotoCoverage(PhotoOutcome o) => photoLibraryInBuild && !o.shared;
+
+/// Whether [outcomeBody]'s line for a photo that failed for good ends with
+/// what to do about the photo: log it by hand, deduct it in Leftovers, or
+/// retry it ([_serverFinal], whose credits refusal names another model
+/// instead).
+bool _namesNextStep(PhotoOutcome o) => switch (o.errorKind) {
+      AnalysisErrorKind.contentBlocked ||
+      AnalysisErrorKind.leftoverUnsure ||
+      AnalysisErrorKind.profileTooLong ||
+      AnalysisErrorKind.serverRejected =>
+        true,
+      AnalysisErrorKind.serverError => _creditsRefusal(o.message) == null,
+      _ => false,
+    };
+
+/// [line] as a whole sentence, for a message that goes on after it: a line
+/// the app has no words for is shown as it came, often without a full stop.
+String _sentence(AppLocalizations l, String line) {
+  final s = line.trim();
+  if (RegExp(r'[。！？!?…]$').hasMatch(s)) return s;
+  return '${_bare(s)}${l.localeName.startsWith('zh') ? '。' : '.'}';
 }
 
 /// The most photo types [refusedFilesLine] names ('AVIF/DNG/CR2').
@@ -468,16 +499,22 @@ String regionProvider(AppLocalizations l, String? message) {
 /// requires usage credits") repeats for every photo until another model is
 /// picked, so "retry it from 照片覆盖检查" sent the user into the same
 /// refusal: it names the model switch instead, like the chat does.
-String _serverFinal(AppLocalizations l, String message) {
-  final reason = serverReason(message);
-  if (reason != null && reason.toLowerCase().contains('credit')) {
-    return l.errServerModelRefused(reason);
-  }
-  final why = serverReasonText(l, message);
-  // The Play build has no Photo Coverage to retry from.
-  return photoLibraryInBuild
+String _serverFinal(AppLocalizations l, PhotoOutcome o) {
+  final credits = _creditsRefusal(o.message);
+  if (credits != null) return l.errServerModelRefused(credits);
+  final why = serverReasonText(l, o.message);
+  return _inPhotoCoverage(o)
       ? l.errServerFailedFinal(why)
       : l.errServerFailedFinalPlay(why);
+}
+
+/// The server's reason in [message] when the plan refused the model for
+/// want of credits; null otherwise.
+String? _creditsRefusal(String message) {
+  final reason = serverReason(message);
+  return reason != null && reason.toLowerCase().contains('credit')
+      ? reason
+      : null;
 }
 
 /// [message] without its trailing periods, to sit inside parentheses.

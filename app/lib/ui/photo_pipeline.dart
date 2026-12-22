@@ -116,7 +116,9 @@ class PhotoOutcome {
   /// TRANSIENT failure, so the snackbar can ask for a re-share instead of
   /// claiming the photo was kept (outcomeSnackbar), and by process() on a
   /// shared photo's save and leftover deduction, whose snackbar offers
-  /// View on Android (meal_reveal.dart revealForShared).
+  /// View on Android (meal_reveal.dart revealForShared), and on its failure
+  /// for good, whose snackbar does not send the user to Photo Coverage: it
+  /// may not list a shared photo.
   final bool shared;
 
   /// [shared]'s twin for a photo PICKED in the add flow whose screen was
@@ -371,19 +373,24 @@ PhotoOutcome? unannouncedOutcome(PhotoOutcome o,
       PhotoOutcomeKind.inFlight ||
       PhotoOutcomeKind.refusedFiles =>
         o,
-      PhotoOutcomeKind.failed when o.retryable => PhotoOutcome(
-          o.kind, o.message,
-          retryable: true,
-          errorKind: o.errorKind,
-          detail: o.detail,
-          reason: o.reason,
-          shared: shared,
-          picked: picked),
+      PhotoOutcomeKind.failed when o.retryable =>
+        _failedAs(o, shared: shared, picked: picked),
       PhotoOutcomeKind.saved ||
       PhotoOutcomeKind.leftoverApplied ||
       PhotoOutcomeKind.failed =>
         null,
     };
+
+/// The failure [o], flagged [shared] or [picked].
+PhotoOutcome _failedAs(PhotoOutcome o,
+        {bool shared = false, bool picked = false}) =>
+    PhotoOutcome(o.kind, o.message,
+        retryable: o.retryable,
+        errorKind: o.errorKind,
+        detail: o.detail,
+        reason: o.reason,
+        shared: shared,
+        picked: picked);
 
 /// What the add flow announces for a photo it handed in itself
 /// ([IntakePhoto.callerAnnounces]) when its screen was closed before the
@@ -1855,14 +1862,20 @@ class PhotoPipeline {
 
   /// Says [outcome], [photo]'s verdict, on the snackbar ([notify]), unless
   /// whoever handed the photo in shows it itself
-  /// ([IntakePhoto.callerAnnounces]). Contained: what it says is already
-  /// written, and a throwing snackbar must not fall into the outer catch,
-  /// which flipped a committed ledger row saved→failed and told the user
-  /// the intake failed (pressure-test find, 2026-08-03).
+  /// ([IntakePhoto.callerAnnounces]). A shared photo's failure is flagged
+  /// here ([PhotoOutcome.shared]); its save and its deduction come flagged.
+  /// Contained: what it says is already written, and a throwing snackbar
+  /// must not fall into the outer catch, which flipped a committed ledger
+  /// row saved→failed and told the user the intake failed (pressure-test
+  /// find, 2026-08-03).
   void _say(IntakePhoto photo, PhotoOutcome outcome) {
     if (photo.callerAnnounces) return;
+    final say = photo.shareDelivery != null &&
+            outcome.kind == PhotoOutcomeKind.failed
+        ? _failedAs(outcome, shared: true)
+        : outcome;
     try {
-      notify?.call(outcome);
+      notify?.call(say);
     } catch (_) {}
   }
 

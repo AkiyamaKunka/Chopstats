@@ -1649,6 +1649,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String outcomeFailedFinalMsg(String reason) {
+    return '照片没能记录。$reason可在 设置 › 照片覆盖检查 里重试或手动记录。';
+  }
+
+  @override
   String get backlogTruncatedWarning => '相册里待处理的照片太多 —— 一些较早的照片可能需要手动添加。';
 
   @override
@@ -1705,10 +1710,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errBillingText => '账户余额或额度已用完 —— 请到服务商控制台充值。';
 
   @override
-  String get errBadResponse => 'AI 返回的内容应用无法使用。';
+  String get errBadResponse => 'AI 的回答无法使用。';
 
   @override
-  String get errBadPhoto => '无法处理这张照片（解码失败）。';
+  String get errBadPhoto => '筷拍无法读取这张照片。';
 
   @override
   String get errLeftoverUnsure =>
@@ -3656,7 +3661,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String outcomeFailedKeptMsgPlay(String reason) {
-    return '照片分析失败。$reason';
+    return '照片没能记录。$reason';
   }
 
   @override

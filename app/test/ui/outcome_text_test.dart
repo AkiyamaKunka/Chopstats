@@ -188,10 +188,120 @@ void main() {
       expect(outcomeSnackbar(en, saved), 'Meal logged: Ramen — ~600 kcal');
       expect(outcomeSnackbar(en, leftover),
           'Leftovers deducted: Ramen — −180 kcal, now ~420 kcal');
-      const failed = PhotoOutcome(PhotoOutcomeKind.failed, 'Provider said no',
-          errorKind: AnalysisErrorKind.unknown, detail: 'Provider said no');
-      expect(outcomeSnackbar(en, failed),
-          'Photo analysis failed — kept for retry. Provider said no');
+    });
+
+    // "Kept for retry" of a photo that failed for good: the ledger marks it
+    // failed and no scan takes it again, so the user waited for a meal that
+    // never came.
+    test('only a photo that was let go is "kept for retry"; one that failed '
+        'for good says where to retry it or enter it', () {
+      PhotoOutcome failed(AnalysisErrorKind kind, {required bool retryable}) =>
+          PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+              errorKind: kind, retryable: retryable, detail: 'x');
+      // An automatic photo, let go for a key every photo needs.
+      final released = failed(AnalysisErrorKind.rejectedKey, retryable: true);
+      expect(
+          outcomeSnackbar(en, released),
+          'Photo analysis failed — kept for retry. The provider rejected the '
+          'API key. Check the key in Settings.');
+      expect(outcomeSnackbar(zh, released),
+          '照片分析失败，已保留以便重试。服务拒绝了 API Key，请在设置里检查。');
+
+      final unusable = failed(AnalysisErrorKind.badResponse, retryable: false);
+      expect(
+          outcomeSnackbar(en, unusable),
+          "Photo not logged. The AI's answer could not be used. Retry or "
+          'enter it in Settings › Photo Coverage.');
+      expect(outcomeSnackbar(zh, unusable),
+          '照片没能记录。AI 的回答无法使用。可在 设置 › 照片覆盖检查 里重试或手动记录。');
+      for (final kind in AnalysisErrorKind.values) {
+        final said = failed(kind, retryable: false);
+        expect(outcomeSnackbar(en, said), isNot(contains('kept for retry')),
+            reason: '$kind');
+        expect(outcomeSnackbar(zh, said), isNot(contains('已保留以便重试')),
+            reason: '$kind');
+      }
+      // The path it names is the row's, in both languages.
+      for (final l in [en as AppLocalizations, zh]) {
+        expect(outcomeSnackbar(l, unusable), contains(l.settingsRowCoverage));
+      }
+    });
+
+    test('a raw line gets its full stop before the next sentence', () {
+      PhotoOutcome raw(String line) => PhotoOutcome(
+          PhotoOutcomeKind.failed, line,
+          errorKind: AnalysisErrorKind.unknown, detail: line);
+      for (final line in ['Provider said no', 'Provider said no.']) {
+        expect(
+            outcomeSnackbar(en, raw(line)),
+            'Photo not logged. Provider said no. Retry or enter it in '
+            'Settings › Photo Coverage.');
+        expect(outcomeSnackbar(zh, raw(line)),
+            '照片没能记录。Provider said no。可在 设置 › 照片覆盖检查 里重试或手动记录。');
+      }
+    });
+
+    test('a reason that already says what to do is said alone', () {
+      const unsure = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.leftoverUnsure, detail: 'x');
+      const declined = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.contentBlocked, detail: 'x');
+      const profile = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.profileTooLong, detail: 'x');
+      const refused = PhotoOutcome(PhotoOutcomeKind.failed,
+          'The server rejected this request (bad_model).',
+          errorKind: AnalysisErrorKind.serverRejected);
+      const server = PhotoOutcome(PhotoOutcomeKind.failed,
+          'The server cannot analyze right now: the CLI exited 1.',
+          errorKind: AnalysisErrorKind.serverError);
+      for (final l in [en as AppLocalizations, zh]) {
+        expect(outcomeSnackbar(l, unsure), l.errLeftoverUnsure);
+        expect(outcomeSnackbar(l, declined), l.errContentBlocked);
+        expect(outcomeSnackbar(l, profile), l.errProfileTooLong);
+        expect(outcomeSnackbar(l, refused), l.errServerRejected('bad_model'));
+        expect(outcomeSnackbar(l, server),
+            l.errServerFailedFinal('the CLI exited 1'));
+      }
+      // The credits refusal names another model, not where the photo is.
+      const credits = PhotoOutcome(
+          PhotoOutcomeKind.failed,
+          'The server cannot analyze right now: Fable 5 requires usage '
+          'credits.',
+          errorKind: AnalysisErrorKind.serverError);
+      expect(
+          outcomeSnackbar(en, credits),
+          'Photo not logged. Your server cannot use the selected model: '
+          'Fable 5 requires usage credits — choose another model in Settings '
+          '› AI Provider › Your own server › Model. Retry or enter it in '
+          'Settings › Photo Coverage.');
+    });
+
+    // Photo Coverage lists the photos in the phone's library, which a
+    // shared photo need not be one of.
+    test('a shared photo that failed for good is not sent to Photo Coverage',
+        () {
+      PhotoOutcome shared(AnalysisErrorKind kind, [String line = 'x']) =>
+          PhotoOutcome(PhotoOutcomeKind.failed, line,
+              errorKind: kind, detail: line, shared: true);
+      expect(outcomeSnackbar(en, shared(AnalysisErrorKind.badPhoto)),
+          "Photo not logged. Chopstats can't read this photo.");
+      expect(outcomeSnackbar(zh, shared(AnalysisErrorKind.badPhoto)),
+          '照片没能记录。筷拍无法读取这张照片。');
+      final server = shared(AnalysisErrorKind.serverError,
+          'The server cannot analyze right now: the CLI exited 1.');
+      final refused = shared(AnalysisErrorKind.serverRejected,
+          'The server rejected this request (bad_model).');
+      for (final l in [en as AppLocalizations, zh]) {
+        expect(outcomeSnackbar(l, server),
+            l.errServerFailedFinalPlay('the CLI exited 1'));
+        expect(outcomeSnackbar(l, refused),
+            l.errServerRejectedPlay('bad_model'));
+        for (final kind in AnalysisErrorKind.values) {
+          expect(outcomeSnackbar(l, shared(kind)),
+              isNot(contains(l.settingsRowCoverage)),
+              reason: '$kind');
+        }
+      }
     });
 
     test('Chinese frames the save and the deduction in Chinese', () {
@@ -265,7 +375,7 @@ void main() {
       const o = PhotoOutcome(PhotoOutcomeKind.failed, 'raw english line',
           errorKind: AnalysisErrorKind.badPhoto, detail: 'raw english line');
       final body = outcomeSnackbar(zh, o);
-      expect(body, startsWith('照片分析失败'));
+      expect(body, startsWith('照片没能记录'));
       expect(body, contains(zh.errBadPhoto));
       expect(RegExp(r'[a-z]{4,}').hasMatch(body), isFalse, reason: body);
     });

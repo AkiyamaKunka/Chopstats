@@ -1261,8 +1261,8 @@ void main() {
       final en = AppLocalizationsEn(), zh = AppLocalizationsZh();
       expect(outcomeBody(en, out), out.message);
       expect(out.message, en.errLeftoverUnsure);
-      expect(outcomeSnackbar(zh, out),
-          zh.outcomeFailedKeptMsg(zh.errLeftoverUnsure));
+      // Alone: it says that nothing was logged, and what to do.
+      expect(outcomeSnackbar(zh, out), zh.errLeftoverUnsure);
       expect(outcomeSnackbar(zh, out), contains('记录剩菜'));
       expect(RegExp(r'[a-z]{4,}').hasMatch(outcomeSnackbar(zh, out)), isFalse,
           reason: 'no English leaking into the Chinese UI');

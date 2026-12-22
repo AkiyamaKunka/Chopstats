@@ -2862,6 +2862,12 @@ abstract class AppLocalizations {
   /// **'Photo analysis failed — kept for retry. {reason}'**
   String outcomeFailedKeptMsg(String reason);
 
+  /// Snackbar for a photo that failed for good: no scan takes it again by itself (outcomeFailedKeptMsg is for one that was let go and will be). {reason} is the failure line, a whole sentence. The photo waits in Photo Coverage (settingsRowCoverage), where it can be retried or its meal entered by hand; the same error often comes back, so the line names both. Keep it short: with the usual reasons it must fit the screen at the largest text size. A line that already says what to do (errContentBlocked, errLeftoverUnsure, errProfileTooLong, errServerFailedFinal, errServerRejected) is shown alone, and outcomeFailedKeptMsgPlay is for a photo Photo Coverage may not list.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo not logged. {reason} Retry or enter it in Settings › Photo Coverage.'**
+  String outcomeFailedFinalMsg(String reason);
+
   /// No description provided for @backlogTruncatedWarning.
   ///
   /// In en, this message translates to:
@@ -2916,7 +2922,7 @@ abstract class AppLocalizations {
   /// **'The provider rejected the API key. Check the key in Settings.'**
   String get errRejectedKey;
 
-  /// A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for four seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key.
+  /// A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedFinalMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for a few seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key.
   ///
   /// In en, this message translates to:
   /// **'The API key in Settings has a character that can\'t be sent — copy the key again.'**
@@ -2973,16 +2979,16 @@ abstract class AppLocalizations {
   /// No description provided for @errBadResponse.
   ///
   /// In en, this message translates to:
-  /// **'The AI answered in a form the app could not use.'**
+  /// **'The AI\'s answer could not be used.'**
   String get errBadResponse;
 
   /// No description provided for @errBadPhoto.
   ///
   /// In en, this message translates to:
-  /// **'This photo could not be processed (it could not be decoded).'**
+  /// **'Chopstats can\'t read this photo.'**
   String get errBadPhoto;
 
-  /// Why a photo was not logged: the AI answered that it shows the leftovers of an earlier meal, but the app could not apply that answer (the AI was unsure, or named a meal that was not in the list). Shown after outcomeFailedKeptMsg. 'Leftovers' is the Add screen's tile (addLeftover).
+  /// Why a photo was not logged: the AI answered that it shows the leftovers of an earlier meal, but the app could not apply that answer (the AI was unsure, or named a meal that was not in the list). Said alone, as it names what to do. 'Leftovers' is the Add screen's tile (addLeftover).
   ///
   /// In en, this message translates to:
   /// **'It looks like the leftovers of an earlier meal, but the AI wasn\'t sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.'**
@@ -6063,10 +6069,10 @@ abstract class AppLocalizations {
   /// **'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.'**
   String get diagFixQuotaPlay;
 
-  /// Google Play build: outcomeFailedKeptMsg (the snackbar for a shared photo, or one picked and backed out of, that failed for good) without 'kept for retry': the Play version has no Photo Coverage to retry it from. {reason} is the failure line, which says what to do when there is something to do.
+  /// The snackbar for a photo that failed for good, when Photo Coverage may not list it: in the Google Play build, which has no Photo Coverage, and for a shared photo, which need not be in the phone's library. Otherwise outcomeFailedFinalMsg. {reason} is the failure line, a whole sentence, which says what to do when there is something to do.
   ///
   /// In en, this message translates to:
-  /// **'Photo analysis failed. {reason}'**
+  /// **'Photo not logged. {reason}'**
   String outcomeFailedKeptMsgPlay(String reason);
 
   /// Last line of the Settings › Photos footer, Android only (owner decision 8, 2026-11-20): why the 'Meta glasses photos' switch (settingsRowWatchGlasses) is off until the user turns it on there. An iPhone checks each glasses photo for food on the phone before sending it; Android has no such check. 'starts off' stays true after the user turns it on. Not shown in the Google Play build, which has no Photos section.
@@ -6716,7 +6722,7 @@ abstract class AppLocalizations {
   /// **'Copy the key again from {site}, paste it in Settings, then re-run.'**
   String diagFixRecopyKeyFrom(String site);
 
-  /// A photo whose intake failed on the phone itself (outcome_text.dart, intakeFailedReason): the meal's write, the reservation or the duplicate check threw (a full disk, a locked database). The add flow's dialog under outcomeFailed, Photo Coverage's stop line (covStoppedBecause, covStoppedLast) and the kept-for-retry snackbar (outcomeFailedKeptMsg). It replaces the exception's raw text, which named the SQL statement and the meal's values (round 3, r3l10n-1). Paired with reasonPhotoNotSaved, the same in the lines that ask for the photo again.
+  /// A photo whose intake failed on the phone itself (outcome_text.dart, intakeFailedReason): the meal's write, the reservation or the duplicate check threw (a full disk, a locked database). The add flow's dialog under outcomeFailed, Photo Coverage's stop line (covStoppedBecause, covStoppedLast) and the snackbar for a photo that failed for good (outcomeFailedFinalMsg, outcomeFailedKeptMsgPlay). It replaces the exception's raw text, which named the SQL statement and the meal's values (round 3, r3l10n-1). Paired with reasonPhotoNotSaved, the same in the lines that ask for the photo again.
   ///
   /// In en, this message translates to:
   /// **'Chopstats couldn\'t save this photo\'s meal on this phone.'**

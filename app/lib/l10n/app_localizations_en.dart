@@ -1760,6 +1760,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String outcomeFailedFinalMsg(String reason) {
+    return 'Photo not logged. $reason Retry or enter it in Settings › Photo Coverage.';
+  }
+
+  @override
   String get backlogTruncatedWarning =>
       'Photo library backlog is very large — some older photos may need to be added manually.';
 
@@ -1830,12 +1835,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider account is out of balance or credits — top it up in the provider\'s console.';
 
   @override
-  String get errBadResponse =>
-      'The AI answered in a form the app could not use.';
+  String get errBadResponse => 'The AI\'s answer could not be used.';
 
   @override
-  String get errBadPhoto =>
-      'This photo could not be processed (it could not be decoded).';
+  String get errBadPhoto => 'Chopstats can\'t read this photo.';
 
   @override
   String get errLeftoverUnsure =>
@@ -4101,7 +4104,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String outcomeFailedKeptMsgPlay(String reason) {
-    return 'Photo analysis failed. $reason';
+    return 'Photo not logged. $reason';
   }
 
   @override
