@@ -215,9 +215,9 @@
   "bodyHipShort": "H",
   "bodyEmptyTitle": "No body data yet.",
   "bodyEmptyHint": "Tap Log to record your weight or your waist, chest and hip measurements.",
-  "logCheckTitle": "Your food log probably counts too little",
+  "logCheckTitle": "Your food log is probably missing calories",
   "@logCheckTitle": {
-    "description": "Body, title of the card under the weight when the food log holds less than nearly all adults of the user's weight need. About the log, never about the person. Not 'too low': that also reads as 'you eat too little'."
+    "description": "Body, title of the card under the weight when the food log holds less than nearly all adults of the user's weight need. About the log, never about the person. Not 'too low' or 'too little': that also reads as 'you eat too little'."
   },
   "logCheckBody": "In the 8 weeks to {date} your food log averages ~{kcal} kcal a day, and your weight stayed about the same. Nearly all adults of your weight need more than that. Oil, drinks and snacks are easy to miss. If everything is in the log, a doctor or dietitian can tell you more.",
   "@logCheckBody": {

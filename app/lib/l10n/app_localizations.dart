@@ -402,10 +402,10 @@ abstract class AppLocalizations {
   /// **'Tap Log to record your weight or your waist, chest and hip measurements.'**
   String get bodyEmptyHint;
 
-  /// Body, title of the card under the weight when the food log holds less than nearly all adults of the user's weight need. About the log, never about the person. Not 'too low': that also reads as 'you eat too little'.
+  /// Body, title of the card under the weight when the food log holds less than nearly all adults of the user's weight need. About the log, never about the person. Not 'too low' or 'too little': that also reads as 'you eat too little'.
   ///
   /// In en, this message translates to:
-  /// **'Your food log probably counts too little'**
+  /// **'Your food log is probably missing calories'**
   String get logCheckTitle;
 
   /// Body, the text under logCheckTitle; the line assistSourceHost follows it. 'That' is the logged average. The last sentence matters: some people really eat this little. Never say that their body burns or uses less: it is a verdict on the body, and a reason to eat less. No percentage, no number for what the user burns, nothing to aim at.

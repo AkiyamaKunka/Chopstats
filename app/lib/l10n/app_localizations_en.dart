@@ -213,7 +213,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap Log to record your weight or your waist, chest and hip measurements.';
 
   @override
-  String get logCheckTitle => 'Your food log probably counts too little';
+  String get logCheckTitle => 'Your food log is probably missing calories';
 
   @override
   String logCheckBody(String date, String kcal) {

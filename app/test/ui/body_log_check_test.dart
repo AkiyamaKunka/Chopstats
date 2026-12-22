@@ -33,6 +33,18 @@ class _Dao extends FakeDao {
   /// While set, a read of the meals waits for it.
   Completer<void>? hold;
 
+  /// The same for a read of the weigh-ins, which fails while [broken].
+  Completer<void>? holdWeights;
+  bool broken = false;
+
+  @override
+  Future<List<WeightEntry>> listBodyWeights(
+      String startDate, String endDate) async {
+    await holdWeights?.future;
+    if (broken) throw StateError('weigh-ins');
+    return super.listBodyWeights(startDate, endDate);
+  }
+
   @override
   Future<List<DayIntake>> dayIntakes({String? from, String? to}) async {
     asked.add((from, to));
@@ -88,11 +100,11 @@ String _said(WidgetTester tester) => tester
 void main() {
   setUpAll(loadIphoneFonts);
 
-  testWidgets('says that the log probably counts too little', (tester) async {
+  testWidgets('says that the log is probably missing calories', (tester) async {
     for (final (lang, title, text, source) in const [
       (
         'en',
-        'Your food log probably counts too little',
+        'Your food log is probably missing calories',
         'In the 8 weeks to Dec 20 your food log averages ~1,450 kcal a day, '
             'and your weight stayed about the same. Nearly all adults of your '
             'weight need more than that. Oil, drinks and snacks are easy to '
@@ -152,6 +164,36 @@ void main() {
     }
   });
 
+  testWidgets('no card, and no meals read, next to a 7-day average that has '
+      'begun to fall', (tester) async {
+    final dao = _Dao(kcal: 1300);
+    dao.weightsByDate.clear();
+    void weigh(int day, double kg) {
+      final date = isoDate(addCalendarDays(DateTime(2026, 10, 26), day));
+      dao.weightsByDate[date] = WeightEntry(date, kg);
+    }
+
+    // Steady for 47 days, then the first nine of a strict diet.
+    for (var d = 0; d < 56; d++) {
+      weigh(d, 75 + (d.isEven ? .1 : -.1));
+    }
+    await _pump(tester, dao, FakeSettings());
+    expect(_card, findsOneWidget);
+    dao.asked.clear();
+    const falling = [74.4, 73.9, 73.6, 73.3, 73.1, 72.9, 72.8, 72.6, 72.5];
+    for (final (i, kg) in falling.indexed) {
+      weigh(47 + i, kg);
+    }
+    await _reload(tester);
+    expect(
+        find.descendant(
+            of: _weightCard,
+            matching: find.textContaining('down 1.7', findRichText: true)),
+        findsOneWidget);
+    expect(_card, findsNothing);
+    expect(dao.asked, isEmpty);
+  });
+
   testWidgets('no card for a log that fits: the eight weeks are read, once',
       (tester) async {
     final dao = _Dao(kcal: 2300);
@@ -159,6 +201,11 @@ void main() {
     expect(dao.asked, [('2026-10-26', '2026-12-20')]);
     expect(_weightCard, findsOneWidget);
     expect(_card, findsNothing);
+    // Later in the week also the days since, without today.
+    final saturday = _Dao();
+    await _pump(tester, saturday, FakeSettings(), now: DateTime(2026, 12, 26));
+    expect(saturday.asked, [('2026-10-26', '2026-12-25')]);
+    expect(_card, findsOneWidget);
   });
 
   testWidgets('a failed read of the meals costs the card, never the page',
@@ -203,6 +250,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('bodyDay2026-10-26')), findsNothing);
     expect(_card, findsNothing);
+  });
+
+  testWidgets('a load that ends after a newer one failed does not take the '
+      'error away', (tester) async {
+    final dao = _Dao();
+    await _pump(tester, dao, FakeSettings());
+    final hold = dao.hold = Completer<void>();
+    final older =
+        tester.state<BodyScreenState>(find.byType(BodyScreen)).reload();
+    await tester.pump();
+    dao.broken = true;
+    await _reload(tester);
+    final error = find.byKey(const Key('bodyLoadError'));
+    expect(error, findsOneWidget);
+    hold.complete();
+    await older;
+    await tester.pumpAndSettle();
+    expect(error, findsOneWidget);
+    expect(_card, findsNothing);
+    // Retry reads everything again.
+    dao.broken = false;
+    await tester.tap(find.byKey(const Key('bodyRetry')));
+    await tester.pumpAndSettle();
+    expect(error, findsNothing);
+    expect(_card, findsOneWidget);
+    // Nor does one that fails after a newer one put the error on its page.
+    final holdWeights = dao.holdWeights = Completer<void>();
+    final failing =
+        tester.state<BodyScreenState>(find.byType(BodyScreen)).reload();
+    await tester.pump();
+    dao.holdWeights = null;
+    await _reload(tester);
+    dao.broken = true;
+    holdWeights.complete();
+    await failing;
+    await tester.pumpAndSettle();
+    expect(error, findsNothing);
+    expect(_card, findsOneWidget);
   });
 
   testWidgets('Hide ends the card for good', (tester) async {
@@ -272,7 +357,7 @@ void main() {
     await _pump(tester, dao, FakeSettings(), size: const Size(390, 2400));
     final said = spokenLabels(tester);
     final at = said.indexWhere(
-        (s) => s.startsWith('Your food log probably counts too little | In '));
+        (s) => s.startsWith('Your food log is probably missing calories | In '));
     expect(at, isNot(-1), reason: '$said');
     expect(said[at], endsWith('a doctor or dietitian can tell you more.'));
     expect(said.sublist(at + 1, at + 3),

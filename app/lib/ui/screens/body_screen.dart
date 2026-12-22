@@ -88,9 +88,9 @@ class BodyScreenState extends State<BodyScreen> {
   /// What the log check says; null: nothing.
   LogCheck? _logCheck;
 
-  /// How many loads were started, and which of them is on the page. A load
-  /// that also reads the meals, for the log check, can end after a newer one
-  /// that did not have to.
+  /// How many loads were started, and which of them is on the page, with its
+  /// rows or its error. A load that also reads the meals, for the log check,
+  /// can end after a newer one that did not have to: it changes nothing then.
   int _loads = 0, _shownLoad = 0;
 
   /// The weight chart's range, null until one is chosen. The choice stays
@@ -108,9 +108,9 @@ class BodyScreenState extends State<BodyScreen> {
   /// Re-query both tables. Public: the shell calls this on tab selection,
   /// same as the other data tabs (IndexedStack keeps stale state alive).
   Future<void> reload() async {
+    final load = ++_loads;
     final end = isoDate(_now);
     try {
-      final load = ++_loads;
       final weights = await widget.dao.listBodyWeights(_kAllTime, end);
       final measurements =
           await widget.dao.listBodyMeasurements(_kAllTime, end);
@@ -134,8 +134,9 @@ class BodyScreenState extends State<BodyScreen> {
       // The raw error is for the log; the page says one sentence and
       // offers Retry, as Today and History do. It was a spinner for good.
       debugPrint('Body: load failed: $e');
-      if (!mounted) return;
+      if (!mounted || load < _shownLoad) return;
       setState(() {
+        _shownLoad = load;
         _loading = false;
         _loadFailed = true;
       });
@@ -152,7 +153,8 @@ class BodyScreenState extends State<BodyScreen> {
       final weeks = logCheckWeeks(weights, _now);
       if (weeks == null) return null;
       return checkLog(
-          weeks, await widget.dao.dayIntakes(from: weeks.from, to: weeks.to));
+          weeks,
+          await widget.dao.dayIntakes(from: weeks.from, to: weeks.until));
     } catch (e) {
       // The error's type only: sqflite's text carries the statement and its
       // arguments, and debugPrint stays in release builds.
