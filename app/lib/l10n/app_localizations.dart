@@ -258,7 +258,7 @@ abstract class AppLocalizations {
   /// **'No meals logged in the past {days} days.'**
   String historyEmpty(int days);
 
-  /// History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
+  /// History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
   ///
   /// In en, this message translates to:
   /// **'All'**
@@ -329,6 +329,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'no change'**
   String get bodyNoChange;
+
+  /// Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.
+  ///
+  /// In en, this message translates to:
+  /// **'7-day average: {average}'**
+  String bodyAverage(String average);
+
+  /// Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}'**
+  String bodyAverageChange(String direction, String change);
+
+  /// Body: in place of the weight chart when the range chosen above it (7, 30 or 90 days) holds no weight, or one, which is not enough for a line. count is 0 or 1.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}'**
+  String bodyRangeFew(int count, int days);
 
   /// No description provided for @bodyWaist.
   ///

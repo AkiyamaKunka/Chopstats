@@ -123,7 +123,7 @@
   },
   "historyRangeAll": "All",
   "@historyRangeAll": {
-    "description": "History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
+    "description": "History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
   },
   "historyBarsWeekly": "Each bar is one week's daily average.",
   "@historyBarsWeekly": {
@@ -168,6 +168,41 @@
     }
   },
   "bodyNoChange": "no change",
+  "bodyAverage": "7-day average: {average}",
+  "@bodyAverage": {
+    "description": "Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.",
+    "placeholders": {
+      "average": {
+        "type": "String",
+        "example": "78.4 kg"
+      }
+    }
+  },
+  "bodyAverageChange": "{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}",
+  "@bodyAverageChange": {
+    "description": "Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "0.4 kg"
+      }
+    }
+  },
+  "bodyRangeFew": "{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}",
+  "@bodyRangeFew": {
+    "description": "Body: in place of the weight chart when the range chosen above it (7, 30 or 90 days) holds no weight, or one, which is not enough for a line. count is 0 or 1.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
   "bodyWaist": "Waist",
   "bodyChest": "Chest",
   "bodyHip": "Hip",
