@@ -14,6 +14,8 @@ file.
 """
 import os
 import re
+import subprocess
+import sys
 
 import pytest
 
@@ -149,6 +151,37 @@ def test_the_example_service_finds_the_cli_and_outlives_a_killed_run():
     assert "/home/%s/.local/bin" % user in path.split(":")
     assert {"/usr/local/bin", "/usr/bin"} < set(path.split(":"))  # node, npx
     assert re.findall(r"(?m)^OOMPolicy=(.*)$", unit) == ["continue"]
+
+
+def test_a_server_for_the_app_gets_an_https_address_before_the_app_uses_it():
+    """The app refuses an http:// address. The guide called HTTPS optional,
+    and its section for the app went on to "tap Connect Claude in the app",
+    which cannot reach a server without it."""
+    guide = _read("docs", "SERVER.md")
+    head, _, *rows = re.search(
+        r"(?ms)^## Requirements\n\n(.*?)\n\n", guide).group(1).splitlines()
+    column = [cell.strip() for cell in head.split("|")].index("For the app")
+    assert "https://" in " ".join(row.split("|")[column] for row in rows)
+    section = guide.split("### A server for the app only")[1].split("\n### ")[0]
+    before, _, _ = section.partition("**Connect Claude**")
+    assert "https://" in before and "(SERVER_TLS.md)" in before
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_the_import_gate_of_a_deploy_sees_a_database_that_does_not_open(
+        tmp_path, damaged):
+    """The import itself keeps that error for the program that starts, so
+    the gate has to ask for it."""
+    if damaged:
+        (tmp_path / "CalorieTracker").mkdir()
+        (tmp_path / "CalorieTracker" / "meals.db").write_bytes(b"junk" * 500)
+    (code,) = re.findall(r"(?m)^GATE=.* -c '([^']+)'",
+                         _read("docs", "SERVER_DEPLOY.md"))
+    proc = subprocess.run(
+        [sys.executable, "-c", code], cwd=ROOT, capture_output=True,
+        text=True, timeout=120, env={**os.environ, "HOME": str(tmp_path)})
+    assert ("import ok" in proc.stdout.splitlines()) is not damaged, (
+        proc.stdout[-300:], proc.stderr[-300:])
 
 
 # ─── CLAUDE_API_BUSY_WAIT_SECONDS: the app's wait for a busy CLI ────────

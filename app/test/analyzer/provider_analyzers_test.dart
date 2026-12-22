@@ -235,10 +235,18 @@ void main() {
               : _openaiOk('pong');
 
       test('leaves it room to answer', () async {
+        final limits = <int>[];
         final a = OpenAiAnalyzer(await settingsWith(),
-            client: MockClient((r) async => thinking(r)));
+            client: MockClient((r) async {
+          limits.add(
+              (jsonDecode(r.body) as Map)['max_completion_tokens'] as int);
+          return thinking(r);
+        }));
         expect((await a.probeKey('sk-oa')).result, KeyProbeResult.ok);
         expect(await a.validateKey('sk-oa'), isNull);
+        // (That refusal counts as an accepted key too, so the results alone
+        // do not show the room.)
+        expect(limits, [greaterThanOrEqualTo(16), greaterThanOrEqualTo(16)]);
       });
 
       test('a refusal that is not about the key says what OpenAI answered, '

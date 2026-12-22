@@ -87,7 +87,8 @@ void main() {
       // the one about its project are about Google's service specifically).
       expect(
           RegExp(r'[a-z]{4,}').hasMatch(
-              body.replaceAll(RegExp('Gemini|Google|AI Studio'), '')),
+              body.replaceAll(
+                  RegExp('Gemini|Google Cloud|Google|AI Studio'), '')),
           isFalse,
           reason: '$kind -> $body');
     }
@@ -139,6 +140,12 @@ void main() {
         'The server cannot analyze right now: You have hit your usage limit.',
         (l) => pickAgain(l, l.reasonServerFailed)
       ),
+      // The run is over: the same photo again would cost another one.
+      (
+        'The server cannot analyze right now: the estimation ran but produced '
+            'no usable result.',
+        (l) => l.leftoverFailed
+      ),
       ('No OpenAI API key — add one in Settings.', (l) => l.errNoApiKey),
       ('No server address or upload key is set — add them in Settings.',
           (l) => l.errNoServerKey),
@@ -151,8 +158,11 @@ void main() {
             'VPN).',
         (l) => joinCjkSpaces(l.errRegionBlocked('OpenAI'))
       ),
-      ('OpenRouter declined to analyze this photo.',
-          (l) => l.errContentBlocked),
+      // "You can log it manually" and "try fewer foods" are for a meal to
+      // log: following either here would add the calories to deduct.
+      ('OpenRouter declined to analyze this photo.', (l) => l.leftoverFailed),
+      ("The AI's answer was too long and was cut off.",
+          (l) => l.leftoverFailed),
       (
         'Gemini does not let this project use the API: verify it or turn on '
             'billing in Google AI Studio. A new key in the same project does '
@@ -373,6 +383,27 @@ void main() {
     });
   });
 
+  // Claude, Gemini and an OpenRouter key also stop at a limit the user set:
+  // the money is there, and "top it up" alone does not get past that.
+  test('no credit left: every line names a spending limit too', () {
+    for (final (l, word) in [(en, 'limit'), (zh, '上限')]) {
+      final paused = autoScanPausedLine(l,
+          kind: 'billing',
+          until: DateTime.now().add(const Duration(hours: 2)),
+          provider: 'anthropic',
+          serverBackend: 'claude')!;
+      for (final line in [
+        l.errBilling,
+        l.errBillingText,
+        l.reasonBilling,
+        paused,
+        l.diagFixTopUp,
+      ]) {
+        expect(line, contains(word), reason: l.localeName);
+      }
+    }
+  });
+
   test('an empty provider balance says "top up" in both languages', () {
     const line =
         'Provider balance or credits exhausted — check your DeepSeek billing.';
@@ -383,7 +414,7 @@ void main() {
     expect(o.errorKind, AnalysisErrorKind.billing);
     expect(outcomeBody(zh, o), contains('充值'));
     expect(outcomeBody(zh, o), isNot(contains('billing')));
-    expect(outcomeBody(en, o), contains('top it up'));
+    expect(outcomeBody(en, o), contains('Add credit'));
     // No automatic re-analysis promise: false with the automatic scan off
     // and on the coverage stop line.
     expect(outcomeBody(zh, o), isNot(contains('会重新分析')));
@@ -538,6 +569,8 @@ void main() {
           'project does not help.';
       const doubao = 'Doubao does not let this account use the model yet: '
           "activate it in the provider's console.";
+      const qwen = 'Qwen does not let this account use the model yet: '
+          "activate it in the provider's console.";
       for (final l in [en, zh]) {
         PhotoOutcome failed(String line, {bool shared = false}) =>
             PhotoOutcome(PhotoOutcomeKind.failed, line,
@@ -550,11 +583,18 @@ void main() {
         expect(outcomeSnackbar(l, failed(gemini, shared: true)),
             l.outcomeFailedKeptMsg(l.errProjectBlocked));
         expect(outcomeBody(l, failed(doubao)), l.errBadModelDoubao);
+        expect(outcomeBody(l, failed(qwen)), l.errBadModelQwen);
         // Never the words for a bad key.
         expect(l.errProjectBlocked, isNot(contains(l.errRejectedKey)));
       }
-      expect(en.errProjectBlocked, startsWith('The key is fine'));
-      expect(zh.errProjectBlocked, startsWith('Key 有效'));
+      for (final text in [en.errProjectBlocked, en.errBadModelQwen]) {
+        expect(text, startsWith('The key is fine'));
+      }
+      for (final text in [zh.errProjectBlocked, zh.errBadModelQwen]) {
+        expect(text, startsWith('Key 有效'));
+      }
+      expect(en.errBadModelQwen, contains('Model Studio console'));
+      expect(zh.errBadModelQwen, contains('百炼控制台'));
     });
 
     test('a region refusal names the provider that refused, not always '

@@ -1192,6 +1192,21 @@ void main() {
         outcome: AssistOutcome.suggest,
         reason: AssistReason.sourceTypeNotOfficial,
       ),
+      // Only the contract's official types count, never an unknown one.
+      for (final (type, official) in [
+        ('official_pdf', true),
+        ('official_app', true),
+        ('other', false),
+        ('blog', false),
+      ])
+        (
+          name: '$type on the chain host → ${official ? 'apply' : 'suggest'}',
+          run: () => decide(r: result(type: type)),
+          outcome: official ? AssistOutcome.apply : AssistOutcome.suggest,
+          reason: official
+              ? AssistReason.ok
+              : AssistReason.sourceTypeNotOfficial,
+        ),
       (
         name: 'a 2019 PDF (year in its address) → suggest',
         run: () {
@@ -1574,6 +1589,7 @@ void main() {
         run: () => decide(
           r: result(
             matches: [
+              match(menu: ''),
               match(options: [option(kcal: null)]),
               match(index: 5),
               match(type: 'guess'),
@@ -1759,6 +1775,25 @@ void main() {
         expect(d.newKcal, 1050);
       },
     );
+
+    test('a year the model claims counts from 1990 to next year', () {
+      for (final (year, want) in [
+        (1850, null),
+        (1989, null),
+        (1990, 1990),
+        (now.year + 1, now.year + 1),
+        (now.year + 2, null),
+      ]) {
+        final d = decide(r: result(year: year));
+        expect(d.sourceYear, want, reason: '$year');
+        // Only a year that counts can make the source out of date.
+        expect(
+          d.reason,
+          want == 1990 ? AssistReason.sourceOld : AssistReason.ok,
+          reason: '$year',
+        );
+      }
+    });
 
     test('location_confirmed evidence is derived, not taken on trust', () {
       final d = decide(
@@ -2985,6 +3020,12 @@ void main() {
       ('西兰花切达浓汤（碗）', '份', 330, soup, 'Bowl (12 oz)'),
       ('一杯西兰花切达浓汤', '份', 370, soup, 'Cup'),
       ('西兰花切达浓汤配面包碗', '份', 640, soup, 'Bread Bowl'),
+      ('Broccoli cheddar soup (in a bread bowl)', '', 640, soup, 'Bread Bowl'),
+      ('西兰花切达浓汤（配面包碗）', '份', 640, soup, 'Bread Bowl'),
+      ('Broccoli cheddar soup (8-oz cup)', '', 370, soup, 'Cup'),
+      ('Broccoli cheddar soup (bowl, ~1.5 cups)', '', 330, soup, 'Bowl (12 oz)'),
+      ('西兰花切达浓汤（碗，约1.5杯）', '份', 330, soup, 'Bowl (12 oz)'),
+      ('Whole turkey sandwich, cut in half', '', 500, salad, 'Whole'),
       ('Fuji apple chicken salad (half)', 'serving', 560, salad, 'Half'),
       ('Whole Fuji apple chicken salad', 'serving', 500, salad, 'Whole'),
       ('富士苹果鸡肉沙拉（半份）', '份', 560, salad, 'Half'),
@@ -3020,6 +3061,50 @@ void main() {
       ('Cheeseburger with double cheese', burger),
       ('Cobb salad with half an avocado', salad),
       ('汉堡配双份芝士', burger),
+      // How it was cut or eaten, or what it weighs.
+      ('Turkey sandwich, cut in half', salad),
+      ('Turkey sandwich cut in half', salad),
+      ('Turkey sandwich (sliced in half, ~250 g)', salad),
+      ('Half-eaten turkey sandwich', salad),
+      ('Turkey sandwich (ate half)', salad),
+      ('Half-wrapped turkey sandwich', salad),
+      ('Half-pound turkey sandwich', salad),
+      ('火鸡三明治（切成两块半份）', salad),
+      ('火鸡三明治切成两块半份', salad),
+      ('火鸡三明治（吃了半份）', salad),
+      ('火鸡三明治（剩半个）', salad),
+      ('火鸡三明治吃了半个', salad),
+      ('火鸡三明治 只剩下半份', salad),
+      // More than one of it.
+      ('Turkey sandwich, one and a half', salad),
+      ('Turkey sandwich, 2 half', salad),
+      ('Tomato soup (two bowls)', soup),
+      ('番茄汤（两碗）', soup),
+      ('番茄汤两碗', soup),
+      // A volume in words, in fractions, or in Chinese.
+      ('Tomato soup, about two cups', soup),
+      ('Tomato soup (1½ cups)', soup),
+      ('Tomato soup (½ cup)', soup),
+      ('Tomato soup (one and a half cups)', soup),
+      ('Tomato soup, a cup and a half', soup),
+      ('Tomato soup (half a cup)', soup),
+      ('西兰花切达浓汤（约1.5杯）', soup),
+      ('西兰花切达浓汤（约1杯）', soup),
+      ('西兰花切达浓汤（两杯）', soup),
+      ('西兰花切达浓汤（半杯）', soup),
+      ('一杯半西兰花切达浓汤', soup),
+      // What it is served in: takeout soup of any size comes in a paper cup,
+      // and a small bowl may be the Cup.
+      ('Tomato soup in a paper cup', soup),
+      ('Tomato soup (small bowl)', soup),
+      ('番茄汤（纸杯）', soup),
+      ('番茄汤小碗', soup),
+      ('番茄汤半碗', soup),
+      // A size the chain does not publish.
+      (
+        'French fries extra large',
+        sizes({'Small': 230, 'Medium': 320, 'Large': 480}),
+      ),
       // Two labels.
       ('Soup, a cup and a bowl', soup),
       ('Half turkey sandwich, whole apple', salad),
@@ -3035,6 +3120,54 @@ void main() {
         expect(pick.sizeUnambiguous, isFalse);
       });
     }
+
+    test('三份 counts servings, 三层 is the Triple', () {
+      final three = sizes({'Single': 500, 'Double': 760, 'Triple': 1040});
+      final burgers = pickOption(
+        food(name: '三份汉堡', kcal: 1500, qty: 3, unit: '份'),
+        three,
+      )!;
+      expect(burgers.label, 'Single');
+      expect(burgers.multiplier, 3);
+      expect(burgers.sizeUnambiguous, isFalse);
+      final triple = pickOption(
+        food(name: '三层汉堡', kcal: 850, unit: '个'),
+        three,
+      )!;
+      expect(triple.label, 'Triple');
+      expect(triple.sizeUnambiguous, isTrue);
+    });
+
+    test('a published "Whole Milk" is said by whole milk, not by any milk', () {
+      final milks = sizes({
+        'Whole Milk': 220,
+        '2% Milk': 190,
+        'Nonfat Milk': 130,
+      });
+      AssistPick pick(String name, int kcal) =>
+          pickOption(food(name: name, kcal: kcal, unit: 'cup'), milks)!;
+      for (final name in [
+        'Latte with skim milk',
+        'Iced latte with milk',
+        'Latte with soy milk',
+      ]) {
+        expect(pick(name, 130).label, 'Nonfat Milk', reason: name);
+        expect(pick(name, 130).sizeUnambiguous, isFalse, reason: name);
+      }
+      for (final name in ['Latte with whole milk', 'Whole milk latte']) {
+        expect(pick(name, 160).label, 'Whole Milk', reason: name);
+        expect(pick(name, 160).sizeUnambiguous, isTrue, reason: name);
+      }
+    });
+
+    test('a very long broken name is read at once', () {
+      // An answer that repeats itself: each of these took many seconds.
+      for (final name in ['炸鸡' * 10000, '7' * 8000, 'half ' * 8000]) {
+        final watch = Stopwatch()..start();
+        expect(pickOption(food(name: name, kcal: 460), salad), isNotNull);
+        expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
+      }
+    });
 
     test('a unit is only the photo model\'s word for a dish, no size', () {
       for (final unit in ['bowl', 'cup', '碗', '杯']) {
@@ -4126,6 +4259,45 @@ void main() {
         expect(large['total_calories'], 960, reason: unit);
         expect(matchOf(large)['qty'], 2);
       }
+    });
+
+    test('one size offered for the lot: each other size as often as comes '
+        'nearest the estimate', () {
+      // Two cartons, really two Small (460): one Large lies nearer to 474.
+      final a = suggested(fries(name: 'French fries', qty: 2, kcal: 474));
+      expect(matchOf(a)['option_label'], 'Large');
+      expect(
+        [for (final z in matchOf(a)['sizes'] as List) (z as Map)['qty']],
+        [2, 2, 1],
+      );
+      final small = choose(a, 0)!;
+      expect(small['total_calories'], 460);
+      expect(matchOf(small)['qty'], 2);
+      expect(choose(a, 1)!['total_calories'], 640);
+      expect(choose(a, 2)!['total_calories'], 480);
+
+      // Ten nuggets sold by the box are one box of any size.
+      final box = suggested(
+        fries(name: 'Fries', qty: 10, kcal: 300, unit: 'piece'),
+      );
+      expect(
+        [for (final z in matchOf(box)['sizes'] as List) (z as Map)['qty']],
+        [1, 1, 1],
+      );
+    });
+
+    test('the size offered is listed as often as it is offered', () {
+      // Two pieces, offered as one Half: two of them (700) are nearer to 500
+      // in proportion, but the card's number is that of one.
+      final pick = pickOption(
+        food(name: 'Turkey sandwich', kcal: 500, qty: 2, unit: 'piece'),
+        [
+          option(label: 'Half', unit: 'sandwich', kcal: 350),
+          option(label: 'Whole', unit: 'sandwich', kcal: 710),
+        ],
+      )!;
+      expect(pick.kcal, 350);
+      expect(pick.sizes[pick.sizeIndex].qty, 1);
     });
 
     test('a size that is itself several of it is taken once', () {

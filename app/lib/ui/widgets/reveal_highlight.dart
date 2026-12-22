@@ -60,8 +60,8 @@ class RevealHighlight extends StatefulWidget {
 class RevealHighlightState extends State<RevealHighlight>
     with SingleTickerProviderStateMixin {
   /// The ring's clock. AnimationBehavior.preserve: with Android's Remove
-  /// animations on (disableAnimations, the platform flag the MediaQuery
-  /// value below comes from), a normal controller runs at 0.05x its
+  /// animations on (disableAnimations, one of the platform flags
+  /// [AppMotion.isOff] reads), a normal controller runs at 0.05x its
   /// duration, and the ring was gone after about 0.1 s instead of 2 s. It
   /// is a time the ring shows, not a motion: it keeps its full length,
   /// without the fade.
@@ -112,7 +112,7 @@ class RevealHighlightState extends State<RevealHighlight>
             color: AppColors.of(context).accent,
             inset: inset,
             radius: widget.radius,
-            still: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+            still: AppMotion.isOff(context),
           ),
           child: widget.child,
         ),

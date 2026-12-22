@@ -437,6 +437,46 @@ void main() {
     expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
   });
 
+  // Google refuses every photo of a project alike, and the pause that stops
+  // the automatic scan lets photos the user asks for through.
+  testWidgets('a project that may not use the API stops Retry all after ONE '
+      'photo, and says what to do', (tester) async {
+    const refused = 'Gemini does not let this project use the API: verify it '
+        'or turn on billing in Google AI Studio.';
+    library.assets = [
+      FakeAsset('g1', 'G1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('g2', 'G2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+      FakeAsset('g3', 'G3.jpg', DateTime(2026, 7, 26, 10), bytesOf(3)),
+    ];
+    dao.ledger['h1'] = IngestionStatus.failed;
+    dao.ledger['h2'] = IngestionStatus.failed;
+    dao.ledger['h3'] = IngestionStatus.failed;
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          processed.add(photo);
+          return const PhotoOutcome(PhotoOutcomeKind.failed, refused,
+              errorKind: AnalysisErrorKind.accountBlocked, detail: refused);
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: _allowed,
+        library: library,
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('retryAllFailed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(processed, hasLength(1));
+    expect(find.textContaining('stopped after 1 of 3'), findsOneWidget);
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(find.textContaining(en.errProjectBlocked), findsOneWidget);
+  });
+
   // A key with a character no request can carry is refused on the phone
   // for every photo alike, and for good for a deliberate one, as a key the
   // provider rejects is.

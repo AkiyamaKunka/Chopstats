@@ -69,6 +69,21 @@ class _Library extends FakePhotoLibrary {
   /// The next listing fails.
   bool failsOnce = false;
 
+  /// There are more photos than a listing shows, all newer than these.
+  bool full = false;
+
+  /// The photos the app may read without [fullAccess].
+  Set<String> selected = {};
+
+  /// The user allows every photo when the phone asks.
+  bool allowedWhenAsked = false;
+
+  @override
+  Future<bool> requestPermission() async {
+    if (allowedWhenAsked) fullAccess = true;
+    return fullAccess || selected.isNotEmpty;
+  }
+
   @override
   Future<List<LibraryAsset>> imagesCreatedAfter(DateTime cutoff,
       {int limit = 500}) async {
@@ -77,14 +92,29 @@ class _Library extends FakePhotoLibrary {
       failsOnce = false;
       throw StateError('the library gave no answer');
     }
+    if (full) return LibraryListing(const [], listed: limit);
     final now = clock();
     final there = [
       for (final a in assets)
         if (!a.createDateTime.isBefore(cutoff) &&
-            !a.createDateTime.isAfter(now))
+            !a.createDateTime.isAfter(now) &&
+            (fullAccess || selected.contains(a.id)))
           a,
     ]..sort((a, b) => b.createDateTime.compareTo(a.createDateTime));
     return there.take(limit).toList();
+  }
+}
+
+/// A photo whose original takes a while to read.
+class _Photo extends DatedAsset {
+  _Photo(super.id, super.name, super.createDateTime, super.bytes,
+      this.whileRead);
+  final Future<void> Function(String id) whileRead;
+
+  @override
+  Future<Uint8List?> originBytes() async {
+    await whileRead(id);
+    return super.originBytes();
   }
 }
 
@@ -109,6 +139,9 @@ class _Ai extends FakeAnalyzer {
 
   /// Passes with each photo sent (the background run's clock).
   void Function()? onSent;
+
+  /// What happens while the photo is with the AI service.
+  Future<void> Function(String id)? whileSending;
   final List<String> sent = [];
   int _open = 0;
 
@@ -122,6 +155,7 @@ class _Ai extends FakeAnalyzer {
     final id = nameOf(originalBytes.first);
     sent.add(id);
     await Future<void>.delayed(Duration.zero);
+    await whileSending?.call(id);
     onSent?.call();
     _open--;
     return answer(id);
@@ -136,7 +170,9 @@ class _Ai extends FakeAnalyzer {
 }
 
 class _Phone {
-  _Phone._(this.settings, this.prefs, this._files);
+  _Phone._(this.settings, this.prefs, this._files) {
+    settings.scanWaitClock = () => now;
+  }
 
   /// A phone whose user has set up the AI service, and has not touched
   /// Watch Camera Roll.
@@ -148,10 +184,7 @@ class _Phone {
     await settings.setAiConsent('gemini', granted: true);
     final files = Directory.systemTemp.createTempSync('catch_up_reach_test');
     addTearDown(() => files.deleteSync(recursive: true));
-    final phone = _Phone._(settings, prefs, files);
-    // The scan's rest after two photos in a row that got no answer.
-    settings.scanWaitClock = () => phone.now;
-    return phone;
+    return _Phone._(settings, prefs, files);
   }
 
   static Future<_Phone> withWatcherOn({int lookback = 2}) => setUp(stored: {
@@ -164,26 +197,36 @@ class _Phone {
   final Directory _files;
 
   /// What the Settings screen writes to.
-  late final SettingsStore store =
-      createSettingsStore(settings, clock: () => now);
+  SettingsStore get store => createSettingsStore(settings,
+      scanStatus: status,
+      recountOlderPhotos: () => recountForToday(intake, status, prefs),
+      clock: () => now);
   late final FakeDao dao = FakeDao()..nearClock = () => now;
   late final _Library library = _Library(() => now);
   late final _Ai ai = _Ai((n) => _names[n - 1]);
   final List<String> _names = [];
   DateTime now = dec(14, 11);
 
-  /// Today's row in the session that is open, and all it showed.
+  /// The session that is open: its intake, Today's row, and all it showed.
+  late LibraryPhotoIntake intake;
   PhotoScanStatus status = PhotoScanStatus();
   List<String> row = [];
 
   /// Photos that show the same plate.
   final Set<String> twins = {};
 
+  /// What happens while a photo's original is being read.
+  Future<void> Function(String id)? whileReading;
+
   /// A photo taken at [at].
   void take(String id, DateTime at) {
     _names.add(id);
-    library.assets.add(DatedAsset(id, 'IMG_$id.HEIC', at,
-        Uint8List.fromList([_names.length, 0, 0])));
+    library.assets.add(_Photo(
+        id,
+        'IMG_$id.HEIC',
+        at,
+        Uint8List.fromList([_names.length, 0, 0]),
+        (id) async => await whileReading?.call(id)));
   }
 
   /// [count] photos from [first] on, ten minutes apart: their ids.
@@ -204,20 +247,27 @@ class _Phone {
   Future<IngestionStatus?> _verdict(String hash) async =>
       (await dao.photoStatus(hash))?.status;
 
-  /// The intake of a new session, or of a background run.
+  /// The intake of a new session, or of the background run [run], whose
+  /// look-ups know nothing before its pipeline is there.
   LibraryPhotoIntake _intake(
-          {PhotoScanStatus? status, bool scanSkipsLogged = false}) =>
+          {PhotoScanStatus? status,
+          RunInFlight? run,
+          bool scanSkipsLogged = false}) =>
       LibraryPhotoIntake(
           lookbackDays: () => settings.lookbackDays,
           library: library,
           clock: () => now,
-          loggedAssetIds: dao.loggedAssetIds,
+          // Android's background run cannot tell (photo_library.dart
+          // fullPhotoLibraryAccess).
+          fullAccess: () async =>
+              run == null || scanSkipsLogged ? library.fullAccess : null,
+          loggedAssetIds: run?.loggedAssetIds ?? dao.loggedAssetIds,
           scanSkipsLogged: scanSkipsLogged,
           photoHashes: PhotoHashMemory(
               store: LocalNoBackupStore(
                   root: () async => _files, createMissingDirectory: true),
               clock: () => now),
-          ledgerStatus: _verdict,
+          ledgerStatus: run?.ledgerStatus ?? _verdict,
           // However slow the machine is.
           loggedTimeout: const Duration(minutes: 1),
           scanStatus: status,
@@ -240,20 +290,36 @@ class _Phone {
       clock: () => now);
 
   /// The app started at [at]: a new session, and its catch-up under the
-  /// launch's conditions (ui/di.dart).
-  Future<void> open(DateTime at) async {
+  /// launch's conditions (ui/di.dart). The user leaves it again once
+  /// [leaveAfter] photos were sent.
+  Future<void> open(DateTime at, {int? leaveAfter}) async {
     now = at;
-    status = PhotoScanStatus(ledgerStatus: _verdict);
+    await settings.startScanVisit();
+    status = PhotoScanStatus(
+        ledgerStatus: _verdict, resting: () => settings.autoScanRestKind);
     final shown = row = [];
     final session = status;
     session.addListener(() => shown.add(shownOf(session)));
-    final intake = _intake(status: status);
+    intake = _intake(status: status);
     _pipeline(reports: scanStatusReports(status)).bind(intake);
-    if (!settings.watcherEnabled || !settings.canAutoAnalyze) return;
+    if (!settings.watcherEnabled) return;
+    await intake.start();
+    if (!settings.canAutoAnalyze) return;
     await foregroundCatchUp(intake,
         clock: () => now,
         loadPrefs: () async => prefs,
-        shouldContinue: () => settings.canAutoAnalyze);
+        shouldContinue: () =>
+            settings.canAutoAnalyze &&
+            (leaveAfter == null || ai.sent.length < leaveAfter));
+  }
+
+  /// The user logs the photo [id] from Photo Coverage, and the app hears
+  /// that a meal was saved (ui/di.dart).
+  Future<void> logFromCoverage(String id) async {
+    final photo = library.assets.singleWhere((a) => a.id == id);
+    await _pipeline().process(IntakePhoto(photo.bytes!, id, photo.name,
+        capturedAt: photo.createDateTime, deliberate: true));
+    await recountForToday(intake, status, prefs);
   }
 
   /// A background run at [at]: Android's, or the [iPhone]'s with its few
@@ -262,17 +328,26 @@ class _Phone {
       {bool iPhone = false, Duration perPhoto = Duration.zero}) async {
     now = at;
     ai.onSent = () => now = now.add(perPhoto);
+    final run = RunInFlight(clock: () => now);
     await headlessBackfillWith(
         settings: settings,
         prefs: prefs,
-        intake: _intake(scanSkipsLogged: iPhone),
-        pipeline: () async => _pipeline(),
+        intake: _intake(run: run, scanSkipsLogged: iPhone),
+        pipeline: () async => run.pipeline = _pipeline(),
         showMealCard: (_, _, {payload}) async {},
         clock: () => now,
         budget: iPhone ? iosBackgroundBudget : androidBackgroundBudget,
         recentFirstWindow: iPhone ? iosRecentFirstWindow : null,
         stopWithoutConsent: iPhone);
     ai.onSent = null;
+  }
+
+  /// The user picks another AI service in Settings, allows it and enters
+  /// its key (ui/screens/settings/api_key_page.dart).
+  Future<void> changeService() async {
+    await store.setAiConsent('openai', granted: true);
+    await store.update(provider: 'openai');
+    await store.update(apiKey: 'another-key');
   }
 
   /// The day each meal was logged on, by the photo it came from.
@@ -512,6 +587,89 @@ void main() {
     });
   });
 
+  group('what Today says of older photos stays true', () {
+    /// Monday's breakfast is checked; 12 photos of Monday and 9 of Tuesday
+    /// wait. Opened on Thursday, when the window starts on Wednesday.
+    Future<(_Phone, List<String>)> twentyOneWait() async {
+      final phone = await _Phone.withWatcherOn();
+      phone.take('checked', dec(14, 8));
+      await phone.open(dec(14, 11));
+      final waiting = [
+        ...phone.takeMany(12, dec(14, 12)),
+        ...phone.takeMany(9, dec(15, 12)),
+      ];
+      phone.ai.takeSent();
+      await phone.open(dec(17, 12));
+      expect(phone.ai.takeSent(), isEmpty);
+      expect(phone.status.unchecked,
+          (count: 21, from: dec(14, 8), before: dec(16, 0)));
+      return (phone, waiting);
+    }
+
+    test('a longer look-back window checks them: nothing is left to say',
+        () async {
+      final (phone, waiting) = await twentyOneWait();
+      await phone.store.update(lookbackDays: 7);
+      expect(phone.status.unchecked, isNull, reason: 'at once');
+      await phone.open(dec(17, 18));
+      expect(phone.ai.takeSent(), [...waiting.skip(12), ...waiting.take(12)]);
+      expect(phone.status.unchecked, isNull);
+    });
+
+    test('a longer window that reaches some of them: the others are left',
+        () async {
+      final (phone, waiting) = await twentyOneWait();
+      await phone.store.update(lookbackDays: 3);
+      final left = (count: 12, from: dec(14, 8), before: dec(15, 0));
+      expect(phone.status.unchecked, left, reason: 'at once');
+      await phone.open(dec(17, 18));
+      expect(phone.ai.takeSent(), waiting.skip(12));
+      expect(phone.status.unchecked, left);
+    });
+
+    test('logged from Photo Coverage, they are counted off at once',
+        () async {
+      final (phone, waiting) = await twentyOneWait();
+      await phone.logFromCoverage(waiting.first);
+      expect(phone.status.unchecked,
+          (count: 20, from: dec(14, 8), before: dec(16, 0)));
+      for (final id in waiting.skip(1)) {
+        await phone.logFromCoverage(id);
+      }
+      expect(phone.status.unchecked, isNull);
+      await phone.open(dec(17, 18));
+      expect(phone.status.unchecked, isNull);
+    });
+
+    test('photos deleted since do not count at the next opening', () async {
+      final (phone, waiting) = await twentyOneWait();
+      phone.library.assets.removeWhere((a) => waiting.take(5).contains(a.id));
+      await phone.open(dec(17, 18));
+      expect(phone.status.unchecked,
+          (count: 16, from: dec(14, 8), before: dec(16, 0)));
+    });
+
+    test('a shorter window: the line goes with the setting', () async {
+      final (phone, _) = await twentyOneWait();
+      await phone.store.update(lookbackDays: 1);
+      expect(phone.status.unchecked, isNull);
+    });
+
+    test('a library that does not answer, or shows only newer photos, '
+        'changes nothing', () async {
+      final (phone, _) = await twentyOneWait();
+      phone.library.failsOnce = true;
+      await phone.open(dec(17, 18));
+      expect(phone.status.unchecked,
+          (count: 21, from: dec(14, 8), before: dec(16, 0)));
+
+      phone.library.full = true;
+      await recountForToday(phone.intake, phone.status, phone.prefs);
+      expect(phone.status.unchecked,
+          (count: 21, from: dec(14, 8), before: dec(16, 0)));
+    });
+  });
+
   group('never sent by itself', () {
     test('photos from a time when Watch Camera Roll was off', () async {
       final phone = await _Phone.withWatcherOn();
@@ -586,6 +744,141 @@ void main() {
       });
     }
 
+    for (final (name, left, during) in <(
+      String,
+      List<String>,
+      void Function(_Phone, String, Future<void> Function()),
+    )>[
+      (
+        'while one is with the old service, which answers',
+        ['mon-lunch', 'mon-dinner'],
+        (phone, id, change) => phone.ai.whileSending = (sending) async {
+              if (sending == id) await change();
+            },
+      ),
+      (
+        'while one is being read',
+        ['mon-lunch', 'mon-snack', 'mon-dinner'],
+        (phone, id, change) => phone.whileReading = (reading) async {
+              if (reading == id) await change();
+            },
+      ),
+    ]) {
+      test('nor when the user agrees to another service during the scan, '
+          '$name: the scan goes on with the window\'s photos', () async {
+        final phone = await _Phone.withWatcherOn();
+        phone
+          ..take('mon-breakfast', dec(14, 8))
+          ..take('mon-lunch', dec(14, 12, 30))
+          ..take('mon-snack', dec(14, 16))
+          ..take('mon-dinner', dec(14, 19))
+          ..take('tue-lunch', dec(15, 12, 30))
+          ..take('wed-breakfast', dec(16, 8));
+        await phone.open(dec(14, 11));
+        final before = <String>[];
+        phone.ai
+          ..takeSent()
+          ..answer = (id) =>
+              id == 'mon-lunch' ? unreachableReply : foodReply(id, 420);
+        during(phone, 'mon-snack', () async {
+          before.addAll(phone.ai.takeSent());
+          await phone.changeService();
+        });
+        await phone.open(dec(16, 12));
+        expect(before, containsAllInOrder(['wed-breakfast', 'mon-lunch']));
+        expect(phone.ai.takeSent(), ['tue-lunch'],
+            reason: 'the new service gets the window\'s photos only');
+        expect([
+          for (final id in ['mon-lunch', 'mon-snack', 'mon-dinner'])
+            if (phone.dao.ledger[phone.hashOf(id)] == null) id,
+        ], left);
+        expect(phone.status.unchecked,
+            (count: left.length, from: dec(14, 8), before: dec(15, 0)),
+            reason: 'Today says so when the scan is over');
+
+        await phone.open(dec(16, 18));
+        expect(phone.ai.takeSent(), isEmpty);
+      });
+    }
+
+    for (final days in [2, 7]) {
+      test('nor the photos of the days the user takes off the look-back '
+          'window ($days) during the scan', () async {
+        final phone = await _Phone.withWatcherOn(lookback: days);
+        phone
+          ..take('mon-breakfast', dec(14, 8))
+          ..take('mon-lunch', dec(14, 12, 30))
+          ..take('mon-dinner', dec(14, 19))
+          ..take('tue-lunch', dec(15, 12, 30))
+          ..take('wed-breakfast', dec(16, 8));
+        await phone.open(dec(14, 11));
+        phone.ai
+          ..takeSent()
+          ..whileSending = (id) async {
+            if (id == 'mon-lunch') await phone.store.update(lookbackDays: 1);
+          };
+        await phone.open(dec(16, 12));
+        expect(phone.ai.takeSent(), ['wed-breakfast', 'mon-lunch']);
+        expect(phone.status.unchecked, isNull);
+        await phone.open(dec(16, 18));
+        expect(phone.ai.takeSent(), isEmpty);
+      });
+    }
+
+    for (final (selected, iPhone) in [
+      (<String>{}, false),
+      ({'lunch-2'}, false),
+      (<String>{}, true),
+    ]) {
+      test(
+          'photos the app was not allowed to see '
+          '(${selected.isEmpty ? 'no access' : 'selected photos only'}, '
+          '${iPhone ? "seen by the iPhone's background run" : 'Android'})',
+          () async {
+        final phone = await _Phone.withWatcherOn();
+        phone.take('checked', dec(1, 8));
+        for (var day = 2; day <= 12; day++) {
+          phone.take('lunch-$day', dec(day, 12, 30));
+        }
+        await phone.open(dec(1, 11));
+        phone.ai.takeSent();
+        phone.library
+          ..fullAccess = false
+          ..selected = selected;
+        if (!iPhone) await phone.open(dec(2, 20));
+        for (final day in [2, 5, 8]) {
+          await phone.runInBackground(dec(day, 21), iPhone: iPhone);
+        }
+        expect(phone.ai.takeSent(), selected);
+
+        phone.library.fullAccess = true;
+        await phone.runInBackground(dec(12, 19), iPhone: iPhone);
+        await phone.open(dec(12, 20));
+        expect(phone.ai.takeSent(), unorderedEquals(['lunch-11', 'lunch-12']),
+            reason: 'as when Watch Camera Roll is switched on again');
+        expect(phone.status.unchecked, isNull);
+      });
+    }
+
+    test('nor those of the days before the user allows them again, when the '
+        'app is opened and the phone asks', () async {
+      final phone = await _Phone.withWatcherOn();
+      phone.take('checked', dec(1, 8));
+      for (var day = 2; day <= 12; day++) {
+        phone.take('lunch-$day', dec(day, 12, 30));
+      }
+      await phone.open(dec(1, 11));
+      phone.ai.takeSent();
+      phone.library.fullAccess = false;
+      for (final day in [2, 5, 8]) {
+        await phone.runInBackground(dec(day, 21)); // Android's cannot tell
+      }
+      phone.library.allowedWhenAsked = true;
+      await phone.open(dec(12, 20));
+      expect(phone.ai.takeSent(), ['lunch-12', 'lunch-11']);
+      expect(phone.status.unchecked, isNull);
+    });
+
     test('nor when the library could not say how many wait', () async {
       final phone = await _Phone.withWatcherOn();
       mondayToWednesday(phone);
@@ -629,6 +922,28 @@ void main() {
     await phone.store.update(lookbackDays: 5);
     await phone.open(dec(18, 21));
     expect(phone.ai.takeSent(), ['lunch-14', 'lunch-15', 'lunch-16']);
+  });
+
+  test('photos allowed on the first day, the key entered on the fifth: those '
+      'taken since are logged', () async {
+    final phone = await _Phone.setUp();
+    phone.library
+      ..fullAccess = false
+      ..allowedWhenAsked = true;
+    await phone.settings.setGeminiApiKey('');
+    phone.now = dec(14, 11);
+    await phone.store.update(watcherEnabled: true);
+    for (var day = 12; day <= 18; day++) {
+      phone.take('lunch-$day', dec(day, 12, 30));
+    }
+    await phone.open(dec(14, 11));
+    expect(phone.library.fullAccess, isTrue, reason: 'asked, and allowed');
+    await phone.settings.setGeminiApiKey('a-key');
+    await phone.open(dec(18, 20));
+    expect(phone.ai.takeSent(), [
+      'lunch-18',
+      for (var day = 13; day <= 17; day++) 'lunch-$day',
+    ]);
   });
 
   group('the first scan of a phone keeps to the window', () {
@@ -760,12 +1075,109 @@ void main() {
       }
       expect(sent, [
         ['wed-breakfast', 'wed-lunch'],
-        ['mon-lunch', 'mon-dinner'],
         ['tue-lunch', 'tue-dinner'],
+        ['mon-lunch', 'mon-dinner'],
         <String>[],
-      ]);
+      ], reason: 'the days of the look-back window before the older ones');
       expect(phone.dao.meals, hasLength(7));
     });
+
+    test('iPhone: today\'s meal does not wait behind a long break\'s photos',
+        () async {
+      final phone = await _Phone.withWatcherOn();
+      phone.take('checked', dec(14, 8));
+      await phone.open(dec(14, 11));
+      final older = phone.takeMany(15, dec(14, 12));
+      phone
+        ..take('wed-lunch', dec(16, 12))
+        ..ai.takeSent();
+      await phone.runInBackground(dec(16, 12, 20),
+          iPhone: true, perPhoto: const Duration(seconds: 10));
+      expect(phone.ai.takeSent(), ['wed-lunch', older.first]);
+    });
+
+    for (final iPhone in [false, true]) {
+      final name = iPhone ? 'iPhone' : 'Android';
+      test('$name: photos that have a meal or a verdict do not count as '
+          'waiting', () async {
+        final phone = await _Phone.withWatcherOn();
+        phone
+          ..take('checked', dec(14, 8))
+          ..take('mon-lunch', dec(14, 12, 30));
+        final others = phone.takeMany(25, dec(14, 13));
+        await phone.open(dec(14, 11));
+        phone.ai
+          ..takeSent()
+          ..answer = (id) => switch (others.indexOf(id)) {
+                -1 => unreachableReply,
+                final i when i.isEven => notFoodReply,
+                _ => foodReply(id, 420),
+              };
+        await phone.open(dec(14, 20));
+        expect(phone.ai.takeSent(), hasLength(26));
+
+        phone.ai.answer = (id) => foodReply(id, 420);
+        await phone.runInBackground(dec(16, 0, 30), iPhone: iPhone);
+        expect(phone.ai.takeSent(), ['mon-lunch']);
+        await phone.open(dec(16, 12));
+        expect(phone.status.unchecked, isNull);
+      });
+    }
+
+    test('it finishes what the app, opened for a moment, began', () async {
+      final phone = await pausedFromMondayNoon();
+      final waiting = phone.takeMany(14, dec(16, 8, 30));
+      // 19 wait, 15 of them taken today: the app begins with these.
+      await phone.open(dec(16, 12), leaveAfter: 7);
+      expect(phone.ai.takeSent(), hasLength(7));
+      waiting.addAll(phone.takeMany(4, dec(16, 13)));
+      await phone.runInBackground(dec(16, 14));
+      expect(phone.ai.takeSent(), hasLength(16));
+      expect(phone.dao.meals, hasLength(6 + waiting.length));
+      await phone.open(dec(16, 18));
+      expect(phone.status.unchecked, isNull);
+    });
+
+    for (final (name, pause) in <(String, Future<void> Function(_Phone))>[
+      ('an empty balance', (phone) async {}),
+      (
+        'the daily limit',
+        (phone) => phone.settings.setQuotaPauseUntil(
+            DateTime.now().add(const Duration(hours: 5))),
+      ),
+    ]) {
+      test('$name ends it halfway: what it did not come to is still sent '
+          'after a second long break', () async {
+        final phone = await _Phone.withWatcherOn();
+        mondayToWednesday(phone);
+        await phone.open(dec(14, 11));
+        phone.ai
+          ..takeSent()
+          ..answer = (id) {
+            if (id == 'mon-lunch') return foodReply(id, 420);
+            unawaited(pause(phone));
+            return name == 'the daily limit' ? dailyLimit : emptyBalance;
+          };
+        await phone.runInBackground(dec(16, 12));
+        expect(phone.ai.takeSent(), containsAll(['mon-lunch', 'mon-dinner']));
+        expect(phone.settings.canAutoAnalyze, isFalse);
+
+        await phone.settings.setQuotaPauseUntil(null);
+        await phone.settings.clearAnalysisBlock();
+        phone
+          ..take('sat-lunch', dec(19, 12))
+          ..ai.answer = (id) => foodReply(id, 420);
+        await phone.open(dec(19, 13));
+        expect(phone.ai.takeSent(), [
+          'sat-lunch',
+          'mon-dinner',
+          'tue-lunch',
+          'tue-dinner',
+          'wed-breakfast',
+        ]);
+        expect(phone.status.unchecked, isNull);
+      });
+    }
 
     test('more than 20 wait: the window\'s only, and the app says so when it '
         'is opened', () async {

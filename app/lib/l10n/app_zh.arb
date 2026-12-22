@@ -41,6 +41,7 @@
   "bodyAverage": "最近 7 天平均 {average}",
   "bodyAverageChange": "{direction, select, up{比之前 7 天多 {change}} down{比之前 7 天少 {change}} other{和之前 7 天一样}}",
   "bodyRangeFew": "{count, plural, =0{过去 {days} 天没有体重记录。} other{过去 {days} 天只有一次体重记录。}}",
+  "bodyChartSemantics": "{from}到{to}的体重走势图：最高 {highest}，最低 {lowest}",
   "bodyWaist": "腰围",
   "bodyChest": "胸围",
   "bodyHip": "臀围",
@@ -159,11 +160,16 @@
   "settingsRowPrivacy": "隐私政策",
   "privacyOpenFailed": "无法打开隐私政策，网址：{url}",
   "privacyCopyAction": "复制",
+  "settingsRowHelp": "帮助与反馈",
+  "settingsRowVersion": "版本",
+  "versionNewOnGitHub": "新版本在 GitHub 上发布",
+  "pageOpenFailed": "无法打开网页，网址：{url}",
   "settingsRowLanguage": "语言",
   "languageSystem": "跟随系统",
   "languageSheetTitle": "语言",
   "lookbackSheetTitle": "补扫回溯",
   "lookbackSheetHint": "补扫时往回检查多少天的照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 30 天；如果超过 20 张，会改为在「今天」提示你。",
+  "lookbackSheetHintSends": "天数调多后，新增那几天里还没检查过的照片也会发送给 {provider}，每张一次 AI 请求。",
   "lookbackSet": "设为 {count} 天",
   "providerPageTitle": "AI 服务",
   "connectionTypeHeader": "连接方式",
@@ -238,6 +244,7 @@
   "profileFooter": "AI 分析每张照片时都会参考的偏好和背景 — 例如「素食」、「广式家常菜，少油」、「减脂期，高蛋白」。输入即保存。",
   "profileHint": "还没有内容 — AI 将按无特殊偏好处理。",
   "addSheetTitle": "记录一餐",
+  "addSheetDayTitle": "记录一餐 · {date}",
   "addFromPhotos": "从最近照片选择",
   "addDescribe": "文字描述一餐",
   "addDescribeNote": "任何语言",
@@ -248,6 +255,7 @@
   "addPhotosTip": "小提示：照片里带上筷子或手，AI 估算分量更准。",
   "addNoPhotos": "没有找到最近的照片。",
   "addPhotosLimited": "只显示你允许访问的照片，之后拍的照片不会出现在这里。请在系统设置里允许访问所有照片。",
+  "addPhotosChooseMore": "选择更多照片",
   "analyzing": "分析中…",
   "analyzingLeaveNote": "可以先返回，分析完成后会提示结果。",
   "reportTitle": "饮食记录",
@@ -264,7 +272,7 @@
   "unitsImperialDetail": "英制 — 磅 · 英寸",
   "unitsSheetTitle": "单位",
   "unitsFooter": "身体体重与围度的显示和输入单位。食物始终使用克与千卡。",
-  "bodySince": "自 {date}",
+  "bodySince": "较 {date}",
   "addLeftover": "记录剩菜",
   "addLeftoverNote": "扣除没吃完的部分",
   "leftoverTitle": "剩菜扣除",
@@ -360,7 +368,7 @@
   "diagFixNetwork": "检查网络连接后重试。",
   "diagKeyAccepted": "服务已接受你的 Key。",
   "diagOutOfCredit": "Key 有效，但账户当前无法扣费。",
-  "diagFixTopUp": "给服务账户充值，或改用免费额度（智谱 GLM 的默认视觉模型免费，在中国大陆也无需 VPN）。",
+  "diagFixTopUp": "到服务商控制台充值、开通付费或调高消费上限；用免费额度时，等每天的额度重置后再试。也可以改用智谱 GLM（默认视觉模型免费，在中国大陆无需 VPN）。",
   "diagRateLimited": "Key 有效，但服务正在限流。",
   "diagFixWaitRateLimit": "等一分钟再试；期间照片会被保留并自动重试。",
   "diagKeyRejected": "Key 未被接受。",
@@ -457,6 +465,7 @@
   "addPhotosLoadFailed": "无法加载照片。",
   "photoCellLabel": "第 {n}/{total} 张照片，{when}",
   "photoPermissionDenied": "筷拍没有获得访问照片的权限。",
+  "photoPermissionShareInstead": "你仍然可以在「照片」里把照片分享给筷拍。",
   "openSystemSettings": "打开系统设置",
   "outcomeSaved": "已记录一餐",
   "resultDone": "完成",
@@ -505,9 +514,10 @@
   "errNetwork": "连不上服务（网络或服务问题）。照片已保留，稍后会自动重试。",
   "errBadModel": "服务不接受这个模型 —— 请在设置里检查模型名。",
   "errBadModelDoubao": "豆包找不到这个模型 —— 方舟需要模型列表里带版本号的完整 ID，并要先在火山引擎控制台的「开通管理」里开通。",
+  "errBadModelQwen": "Key 有效，但阿里云不允许它使用这个模型。请到百炼控制台确认服务已开通，并且这个 Key 有权使用该模型；也可以在设置里换一个模型。",
   "errBadModelOpenRouter": "OpenRouter 找不到这个模型 —— 请用 openrouter.ai/models 上的完整模型 ID（厂商/模型），并选择支持图片的模型。",
-  "errBilling": "账户余额或额度已用完 —— 请到服务商控制台充值。充值后可以重新分析这张照片。",
-  "errBillingText": "账户余额或额度已用完 —— 请到服务商控制台充值。",
+  "errBilling": "账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限，然后可以重新分析这张照片。",
+  "errBillingText": "账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。",
   "errBadResponse": "AI 返回的内容应用无法使用。",
   "errAnswerCutOff": "AI 的回答太长，被截断了。请一次少记几样食物。",
   "errDeclinedText": "服务拒绝回答，请换个说法。",
@@ -638,6 +648,7 @@
   "setupLinkBody": "服务器：{server}\nAI：{backend}\n上传密钥：••••{keyTail}\n\n你的餐食照片会发送到这台服务器进行分析，请确认它是你自己的。",
   "setupLinkReplacesAi": "这会替换你现在使用的 {provider}，它的 API Key 会保留。",
   "setupLinkReplacesServer": "这会替换你的服务器 {host} 和它的上传密钥。",
+  "setupLinkAnother": "又收到一个配置链接。这里问的仍是第一个。要用另一个，请取消后重新打开它。",
   "setupLinkConfirm": "使用这台服务器",
   "setupLinkDone": "服务器已配置 —— 照片将由你的服务器分析。",
   "setupLinkInvalid": "这个配置链接无效。",
@@ -701,7 +712,7 @@
   },
   "reasonRateLimited": "服务正在限流",
   "reasonQuotaPaused": "今天的额度已用完",
-  "reasonBilling": "账户余额或额度已用完，请先充值",
+  "reasonBilling": "服务账户需要充值或调高消费上限",
   "reasonNetwork": "网络或服务问题",
   "reasonServerBusy": "你的服务器正在处理另一张照片",
   "reasonServerFailed": "你的服务器这次没能分析",
@@ -719,7 +730,7 @@
     }
   },
   "errContentBlocked": "服务拒绝分析这张照片 —— 可以手动记录。",
-  "errProjectBlocked": "Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费；在同一个项目里新建 Key 没有用。",
+  "errProjectBlocked": "Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费，或到 Google Cloud 启用这个 API；在同一个项目里新建 Key 没有用。",
   "reasonRegionBlocked": "{provider} 在当前网络地区不可用",
   "@reasonRegionBlocked": {
     "placeholders": {
@@ -756,6 +767,14 @@
       }
     }
   },
+  "autoScanPausedModelMissing": "监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型、或「测试当前服务」通过后立即恢复（{time} 自动再试）。",
+  "@autoScanPausedModelMissing": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "autoScanPausedKeyUnsendable": "监控相册已暂停：保存的 Key 含有无法发送的字符，所以没有用它发送任何内容。照片都会保留 —— 重新复制 Key 并粘贴到 AI 服务里即可立即恢复（{time} 自动再试）。",
   "autoScanPausedRegion": "监控相册已暂停：{provider} 在当前网络地区不可用。照片都会保留 —— 换好 VPN 节点后「测试当前服务」或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
   "@autoScanPausedRegion": {
@@ -768,7 +787,7 @@
       }
     }
   },
-  "autoScanPausedBilling": "监控相册已暂停：{provider} 账户的余额或额度已用完。照片都会保留 —— 充值后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
+  "autoScanPausedBilling": "监控相册已暂停：{provider} 账户的余额或额度已用完，或已达到消费上限。照片都会保留 —— 充值或调高上限后「测试当前服务」通过，或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
   "@autoScanPausedBilling": {
     "placeholders": {
       "provider": {
@@ -944,7 +963,7 @@
   "assistWhyFar": "与 AI 对这份食物的估算相差很大，请确认是同一道菜、同样的份量。",
   "assistWhyForeign": "这是该品牌其他国家的页面，份量和配方可能不同。",
   "assistWhyOld": "这个页面是 {year} 年的，数值可能已经变了。",
-  "assistWhyOverlap": "有道菜的一部分也单独列成了一种食物，会被重复计算。",
+  "assistWhyOverlap": "有道菜的一部分也单独列成了一种食物，可能会被重复计算。",
   "assistWhyDeclined": "你之前拒绝过这些数值，所以没有自动采用。",
   "assistSizes": "公布的份量：{sizes}",
   "assistChipSuggestedWhole": "{brand}：整份 {kcal} 千卡",
@@ -988,6 +1007,7 @@
   "usualRowStats": "最近 90 天里有 {days} 天 · 上次 {day}",
   "usualLoggedToday": "今天 {time} 已记录",
   "usualScreenHint": "点一下，就按这些数值现在记一餐。不用拍照，也不用 AI。",
+  "usualScreenHintDay": "点一下，就按这些数值记到{day}，时间沿用上次的。不用拍照，也不用 AI。",
   "usualLoggedSnack": "已记录「{name}」· {kcal} 千卡",
   "usualLogFailed": "没能记录，请再试一次。",
   "usualListFailed": "没能载入你常吃的食物。",
@@ -1040,7 +1060,7 @@
   "backupRestoreTitle": "恢复你的饮食记录？",
   "backupRestoreBody": "iCloud 里有一份筷拍备份，共 {meals} 餐，最后保存于 {date}。",
   "backupRestoreMergeNote": "这台 iPhone 上已经有 {meals} 餐。恢复会把备份里的餐加进来，这里的记录都不会被删除。",
-  "backupRestoreNotIncluded": "目标、单位和 API Key 不在备份里。",
+  "backupRestoreNotIncluded": "目标、饮食偏好、单位、API Key 和其他设置不在备份里，需要在「设置」里重新填写。",
   "backupRestoreTakesOver": "恢复之后，这台 iPhone 会接管这份备份并保持更新；原来那台 iPhone 不再写入它。",
   "backupRestoreAction": "恢复",
   "backupStartFresh": "重新开始…",
@@ -1236,6 +1256,7 @@
   "assistWhyRange": "公布的是热量范围，不是单个数值，无法直接采用。你可以自己输入热量。",
   "assistAcceptNothing": "这些公布的数值无法用于这一餐，所以没有改动。",
   "assistWhyLeftover": "这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。",
+  "assistWhyShare": "这餐你只吃了一部分 — 公布的数值是一整份，按整餐计算时才能采用。",
   "errServerKeyUnsendable": "设置里的上传密钥含有无法发送的字符 —— 请重新复制密钥。",
   "reasonServerKeyUnsendable": "上传密钥含有无法发送的字符",
   "nlCorrectionMealChanged": "❌ 处理修正期间那顿餐被改动了，所以没有应用这次修正。请再发一次。",

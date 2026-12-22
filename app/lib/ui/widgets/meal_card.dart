@@ -9,10 +9,13 @@
 /// beside it marks an automatic change the user has not opened yet.
 ///
 /// In the same slot, only when the assist shows no chip: Today's "your
-/// usual numbers" chip (widgets/usual_chip.dart), handed in ready-made.
+/// usual numbers" chip (widgets/usual_chip.dart), and when there is none
+/// either, Quick check's (widgets/meal_check_chip.dart), both handed in
+/// ready-made.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../core/coerce.dart';
 import '../../core/contracts.dart';
@@ -21,6 +24,7 @@ import 'dart:typed_data';
 import '../assist_view.dart';
 import '../format.dart';
 import '../l10n.dart';
+import '../theme/tokens.dart' show AppColors;
 import '../unit_text.dart';
 import 'grouped.dart' show GroupedCard;
 import 'meal_thumb.dart';
@@ -34,6 +38,12 @@ class MealCard extends StatelessWidget {
   /// card inert, which is what the report/notification-style usages want.
   final VoidCallback? onTap;
 
+  /// A tap on the line of one food, in place of [onTap]: that food's place
+  /// among the meal's foods, from 0. The card stays one button to a screen
+  /// reader and to the Tab key, whose tap is [onTap]. Null: the lines are
+  /// part of the card.
+  final void Function(int food)? onFoodTap;
+
   /// Resolved photo thumbnail; null skips the leading image entirely
   /// (tests / contexts without a resolver).
   final Future<Uint8List?>? thumb;
@@ -46,14 +56,20 @@ class MealCard extends StatelessWidget {
   /// the assist chip's slot only when the assist has none: one chip per
   /// card, and the assist's always wins.
   final Widget? usualChip;
+
+  /// Quick check's chip for this meal, in the same slot when neither of the
+  /// two is there.
+  final Widget? checkChip;
   const MealCard(
       {super.key,
       required this.meal,
       this.showItems = true,
       this.onTap,
+      this.onFoodTap,
       this.thumb,
       this.assistUnseen = false,
-      this.usualChip});
+      this.usualChip,
+      this.checkChip});
 
   /// Around the card's cell (a reveal's ring follows the cell inside it:
   /// widgets/reveal_highlight.dart).
@@ -92,19 +108,25 @@ class MealCard extends StatelessWidget {
               showChevron: onTap != null,
             ),
             const SizedBox(height: 8),
-            MealNumberChips(a),
+            MealNumberChips(a, showEaten: true),
             if (assistChip != null) ...[
               const SizedBox(height: 6),
               AssistChip(text: assistChip, unseen: assistUnseen),
             ] else if (usualChip != null) ...[
               const SizedBox(height: 6),
               usualChip!,
+            ] else if (checkChip != null) ...[
+              // The room for a finger around it is its gap. Larger words can
+              // take a second line, and that fills the room.
+              if (MediaQuery.textScalerOf(context).scale(1) > 1)
+                const SizedBox(height: 6),
+              checkChip!,
             ],
             if (showItems && items.isNotEmpty) ...[
               const SizedBox(height: 8),
-              for (final item in items)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
+              for (final (i, item) in items.indexed)
+                _FoodLine(
+                  onTap: onFoodTap == null ? null : () => onFoodTap!(i),
                   child: unitText(
                     context.l10n,
                     // Item line per §5.4; name stringified, missing → '?'.
@@ -121,6 +143,32 @@ class MealCard extends StatelessWidget {
             ],
           ),
         ),
+    );
+  }
+}
+
+/// The line of one food, as wide as the card's text and with no gap to the
+/// next, so that a finger on the line finds it.
+class _FoodLine extends StatelessWidget {
+  const _FoodLine({required this.child, this.onTap});
+
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final line = Padding(padding: const EdgeInsets.only(top: 2), child: child);
+    final tap = onTap;
+    if (tap == null) return line;
+    return InkWell(
+      excludeFromSemantics: true,
+      canRequestFocus: false,
+      highlightColor: AppColors.of(context).highlight,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        tap();
+      },
+      child: SizedBox(width: double.infinity, child: line),
     );
   }
 }

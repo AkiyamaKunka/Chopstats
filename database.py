@@ -608,14 +608,26 @@ def delete_meal(meal_id: int, chat_id: int):
             """, (datetime.now().isoformat(), chat_id, image_hash))
         conn.commit()
 
-# Ensure tables are created when imported. An error is kept for the program
-# that starts: the phone API never uses this database, and a bot that ended
-# here could not tell anyone why.
+# Why the database cannot be opened, or None. It is kept for the program that
+# starts: the phone API never uses this database, and a bot that ended while
+# it imports this module could not tell anyone why.
 init_error: Optional[Exception] = None
-try:
-    init_db()
-except (sqlite3.Error, OSError) as e:
-    init_error = e
+
+
+def open_or_keep_error() -> None:
+    """Open the database and create its missing tables. init_error is what
+    went wrong, or None."""
+    global init_error
+    try:
+        init_db()
+    except (sqlite3.Error, OSError) as e:
+        init_error = e
+    else:
+        init_error = None
+
+
+# Ensure tables are created when imported.
+open_or_keep_error()
 
 def update_android_heartbeat(device_name: str = "android_watcher", timezone: Optional[str] = None):
     """Record that the device is online and optionally save its timezone.

@@ -51,9 +51,9 @@ PickedFiles pickedFilesFromCloud(CloudResult r) => switch (r.kind) {
     };
 
 /// What was chosen in a picker whose call is gone: Android closed the app
-/// while the picker was up, to free memory, and started it again for the
-/// answer. It has to be chosen again: a photo for Leftovers (one for the
-/// log is logged: system_photo_picker.dart), or a file for Import.
+/// while the picker was up, to free memory, and has started it again. It
+/// has to be chosen again: a photo for Leftovers (one for the log is
+/// logged: system_photo_picker.dart), or a file for Import.
 enum LatePick { photo, file }
 
 /// The method that tells the restarted app of a [LatePick], by its name,

@@ -2838,16 +2838,16 @@ void main() {
   });
 
   // Android may close the app while a picker is up, to free memory. The
-  // activity is recreated for the picker's result, but the call that
-  // opened it died with its engine, and the result was dropped without a
-  // word: the photo the user chose was never logged, the file never
-  // imported. A photo for the log now goes the way of a shared one (safe
-  // copies, held until share intake listens, then the same consent and
-  // ledger), named by when it was taken. A photo for Leftovers is never
-  // logged as a meal: like a file for Import it is asked for again, once
-  // ("takeLatePick"; test/ui/late_pick_test.dart). What the pick was for
-  // outlives the activity in its saved state; unknown reads as not for
-  // the log.
+  // activity is recreated, for the picker's result or already behind it,
+  // but the call that opened it died with its engine, and the result was
+  // dropped without a word: the photo the user chose was never logged, the
+  // file never imported. A photo for the log now goes the way of a shared
+  // one (safe copies, held until share intake listens, then the same
+  // consent and ledger), named by when it was taken. A photo for Leftovers
+  // is never logged as a meal: like a file for Import it is asked for
+  // again, once ("takeLatePick"; test/ui/late_pick_test.dart). What the
+  // pick was for outlives the activity in its saved state; unknown reads as
+  // not for the log.
   test('a pick that comes back to a recreated MainActivity is logged, or '
       'asked for again', () {
     final code = _kotlinCode(_mainActivity());

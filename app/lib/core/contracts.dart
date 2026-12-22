@@ -6,6 +6,7 @@
 /// section references below are load-bearing.
 library;
 
+import 'dart:async' show Zone, runZoned;
 import 'dart:typed_data';
 
 import 'meal_correction.dart' show MealCorrectionInput, MealCorrectionReply;
@@ -243,9 +244,15 @@ abstract class MealsDao {
   /// hash is ledgered 'saved' for THAT meal and the answer is
   /// [PhotoReservation.claimed]. The day bound keeps a restored backup's
   /// asset ids (Android's are small integers) from claiming a new photo.
+  ///
+  /// [separateMeal], with [reclaimDeliberate]: the user asked for a meal of
+  /// this photo's own ([IntakePhoto.separateMeal]). A 'saved' row that names
+  /// the meal of another file (an edited copy as above, or same_photo.dart)
+  /// is reclaimed too. A photo that has its own meal never is.
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt});
 
@@ -253,7 +260,8 @@ abstract class MealsDao {
   /// settled, else [ReservationLost] (see [PhotoReservationResult]). A
   /// 'skipped' or 'failed' verdict settled so for a photo that has a meal
   /// here by then (an import landed it mid-analysis) is written as 'saved'
-  /// naming that meal: the meal outranks the verdict, as at the import.
+  /// naming that meal: the meal outranks the verdict, as at the import. A
+  /// 'saved' one whose meal [mealId] is gone by then is written as 'deleted'.
   Future<void> markPhotoHash(String imageHash, IngestionStatus status,
       {int? mealId, String? ownerStamp});
 
@@ -373,6 +381,10 @@ abstract class MealsDao {
   /// there beside another meal of the plate (Log as a separate meal, a
   /// second helping) comes in.
   Future<ImportSummary> importJson(String json);
+
+  /// How many meals the user logged: every one but those the app logged on
+  /// its own ([MealSource.appWatch]).
+  Future<int> mealsLoggedByUser();
 
   // ------------------------------------------------- iCloud Backup (1.7.0)
 
@@ -542,6 +554,22 @@ class AnalysisOutcome {
       required this.wall});
 }
 
+/// Runs [analyze] for a photo that the automatic scan found, so that nobody
+/// waits for the answer. The own server is told ([isScanPhoto]) and may
+/// answer such a photo out of what it remembers of a closed usage window; a
+/// photo the user added always makes its run there.
+///
+/// A zone value, not a parameter of [AnalyzerService.analyzePhoto]: only
+/// the own server's analyzer reads it, and it holds for this photo alone
+/// while the user's own requests run beside it.
+T forScanPhoto<T>(T Function() analyze) =>
+    runZoned(analyze, zoneValues: {_scanPhoto: true});
+
+/// Whether the analysis this runs in is a [forScanPhoto] one.
+bool get isScanPhoto => Zone.current[_scanPhoto] == true;
+
+final Object _scanPhoto = Object();
+
 /// The analysis seam (spec §3). FOUR implementations satisfy it — Gemini
 /// REST, OpenAI, Anthropic, and the user's own server running Claude Code —
 /// so the contract is deliberately transport-agnostic: callers hand ORIGINAL
@@ -635,18 +663,27 @@ class LeftoverOutcome {
 /// [TextIntentExplainer] is to textIntent: leftoverIntent folds every failure
 /// into null, and Leftovers blamed the photo for a missing network or a
 /// refused key.
+///
+/// [stillWanted] is asked before each send, the first one included: a busy
+/// service is asked again after waits that add up to a minute or more, and a
+/// photo is not sent for a screen the user has left. False ends the call with
+/// the failure it has so far.
 abstract interface class LeftoverExplainer {
   Future<LeftoverOutcome> leftoverOutcome(
-      Uint8List originalBytes, String originalCompact);
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted});
 }
 
 /// [AnalyzerService.leftoverIntent] with its failure reason when [analyzer]
-/// can give one; otherwise the plain reply with no reason.
+/// can give one; otherwise the plain reply with no reason. [stillWanted]: see
+/// [LeftoverExplainer].
 Future<LeftoverOutcome> askLeftover(AnalyzerService analyzer,
-    Uint8List originalBytes, String originalCompact) async {
+    Uint8List originalBytes, String originalCompact,
+    {bool Function()? stillWanted}) async {
   if (analyzer is LeftoverExplainer) {
-    return (analyzer as LeftoverExplainer)
-        .leftoverOutcome(originalBytes, originalCompact);
+    return (analyzer as LeftoverExplainer).leftoverOutcome(
+        originalBytes, originalCompact,
+        stillWanted: stillWanted);
   }
   return LeftoverOutcome(
       await analyzer.leftoverIntent(originalBytes, originalCompact));
@@ -806,8 +843,8 @@ class IntakePhoto {
   /// Null: not a shared photo.
   final int? shareDelivery;
 
-  /// A shared photo whose copy waits on disk until its turn ends (Android:
-  /// share_intake.dart): whoever ends the turn calls this — the pipeline
+  /// A shared photo whose copy waits on disk until its turn ends
+  /// (share_intake.dart): whoever ends the turn calls this — the pipeline
   /// once process() has returned for it (PhotoPipeline.bindStream: its
   /// verdict written, or the photo let go, released or never sent, as
   /// after a transient failure, a refused http:// address, not allowed or
@@ -816,8 +853,7 @@ class IntakePhoto {
   /// then. Until then the copy stays, so a photo whose engine stopped
   /// mid-analysis (a swipe from Recents, Android stopped the process) is
   /// offered again at the next start rather than lost. A second call does
-  /// nothing. Null: nothing waits (iOS deletes its copy as it reads it;
-  /// picked and watched photos have none).
+  /// nothing. Null: nothing waits (picked and watched photos have no copy).
   final void Function()? onSettled;
 
   /// Told the photo's md5 once the pipeline has it, whatever the verdict
@@ -826,6 +862,13 @@ class IntakePhoto {
   /// learn that (photo_hash_memory.dart). Not called for a photo let go
   /// before it was hashed. A throw changes nothing. Null: nobody asks.
   final void Function(String hash)? onHashed;
+
+  /// Asked right before the photo is sent: no lets it go unsent, to be
+  /// offered again. The camera-roll scans set it, because a photo can take
+  /// seconds to read, and the user can meanwhile agree to another AI service
+  /// or choose to look back less (services/photo/catch_up_reach.dart). Null:
+  /// nothing to ask.
+  final bool Function()? mayStillGo;
 
   /// Not a photo: the files of share [shareDelivery] that gave none
   /// ([IntakePhoto.refusedNote]). Null for every photo.
@@ -872,6 +915,7 @@ class IntakePhoto {
       this.shareDelivery,
       this.onSettled,
       this.onHashed,
+      this.mayStillGo,
       this.screenshot = false,
       this.separateMeal = false,
       this.callerAnnounces = false})
@@ -895,6 +939,7 @@ class IntakePhoto {
         glassesQuota = null,
         onSettled = null,
         onHashed = null,
+        mayStillGo = null,
         screenshot = false,
         separateMeal = false,
         callerAnnounces = false;
@@ -909,14 +954,19 @@ class IntakePhoto {
   IntakePhoto asSeparateMeal() =>
       separateMeal ? this : _with(separateMeal: true);
 
-  IntakePhoto _with({bool? separateMeal, bool? callerAnnounces}) =>
+  /// This photo with [at] as its [capturedAt], over the same bytes.
+  IntakePhoto withCapturedAt(DateTime at) => _with(capturedAt: at);
+
+  IntakePhoto _with(
+          {DateTime? capturedAt, bool? separateMeal, bool? callerAnnounces}) =>
       IntakePhoto(bytes, assetId, fileName,
-          capturedAt: capturedAt,
+          capturedAt: capturedAt ?? this.capturedAt,
           deliberate: deliberate,
           capture: capture,
           glassesQuota: glassesQuota,
           shareDelivery: shareDelivery,
           onSettled: onSettled,
+          mayStillGo: mayStillGo,
           screenshot: screenshot,
           separateMeal: separateMeal ?? this.separateMeal,
           callerAnnounces: callerAnnounces ?? this.callerAnnounces);
@@ -1315,6 +1365,11 @@ abstract class PhotoIntake {
   /// delivered photo terminates — the value a caller may persist as a
   /// watermark mid-scan, before the final frontier is known. Never called
   /// for a truncated window. A throwing callback never stops the scan.
+  ///
+  /// [lookbackDays] 0: the window of the user's setting, also while the scan
+  /// runs. Once fewer days are set, the photos from before the shorter
+  /// window are left out, neither read nor offered, as if they had not been
+  /// listed.
   ///
   /// [newestDayFirst] (the app's launch/resume catch-up): the photos of the
   /// newest day not yet handled this session go first, in shooting order

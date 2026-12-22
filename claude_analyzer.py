@@ -1133,17 +1133,22 @@ class PlanRefused(Exception):
     answer "retry": False for the first and "retry": "later" for the
     second; the installed app burned photos on False.
 
-    [resets_at] is when the CLI says a closed window opens again (epoch
-    seconds), None when it does not. [retry_after] is set on a refusal
-    that is kept for the app's next photos (_hold_closed_window): for how
-    many more seconds they get this answer without a run.
+    [window_closed]: the CLI says that the plan's usage window is closed
+    (rate_limit_info), and [resets_at] when it opens again (epoch
+    seconds), None when it does not. A 429 without that is not the plan's:
+    the service limits requests for a moment. [retry_after] is set on a
+    refusal that is kept for the app's next automatic photos
+    (_hold_closed_window): for how many more seconds they get this answer
+    without a run.
     """
 
     def __init__(self, reason: str, terminal: bool = False,
+                 window_closed: bool = False,
                  resets_at: Optional[float] = None):
         super().__init__(reason)
         self.reason = reason
         self.terminal = terminal
+        self.window_closed = window_closed
         self.resets_at = resets_at
         self.retry_after: Optional[int] = None
 
@@ -1158,12 +1163,15 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
     preferred verbatim over anything we could invent.
 
     terminal is True only for the credits case — the errorCode says
-    credits_required, or the CLI's sentence says credits. A bare 429 or a
-    rejected rate_limit_info without that code is the plan's usage
-    window: closed now, open later, at its resetsAt when it has one.
+    credits_required, or the CLI's sentence says credits. Anything else
+    is refused for now. window_closed is True for a rejected
+    rate_limit_info: the plan's usage window, open again at its resetsAt
+    when it has one. A bare 429 is not: the service limits requests for a
+    moment, whatever the plan has left.
     """
     refused = False
     terminal = False
+    window_closed = False
     message = None
     resets_at = None
     for line in (stdout or "").splitlines():
@@ -1184,6 +1192,7 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
                     terminal = True
                 elif info.get("status") == "rejected":
                     refused = True
+                    window_closed = True
                     at = info.get("resetsAt")
                     if (isinstance(at, (int, float))
                             and not isinstance(at, bool)
@@ -1203,11 +1212,17 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
         return None
     return PlanRefused(
         message or "this plan cannot serve the selected model right now",
-        terminal=terminal, resets_at=resets_at)
+        terminal=terminal, window_closed=window_closed, resets_at=resets_at)
 
 
 def _log_cli_exit(proc) -> None:
-    text = (proc.stderr or proc.stdout or "").strip()
+    # Why the API or the CLI turned the run away stands in the result line.
+    # The output before it starts with one long line about the session,
+    # which says nothing of that.
+    envelope = _parse_stream_result(proc.stdout) or {}
+    words = _cli_words(envelope.get("result")) if envelope.get("is_error") \
+        else None
+    text = (words or proc.stderr or proc.stdout or "").strip()
     # Redact BEFORE truncating: a CLI that echoes a bad argument back into
     # stderr (e.g. "MCP config file not found: {...Z_AI_API_KEY...}") must
     # not put a plan key into the server log — and truncating first could
@@ -1311,6 +1326,32 @@ def _raise_unanswered(proc, backend: str, envelope=None) -> None:
     if unanswered is not None:
         log.warning(f"No model answered the run: {unanswered.reason}")
         raise unanswered
+
+
+def _service_gave_no_answer(proc, backend: str, envelope=None) -> bool:
+    """Whether the failed run [proc] reached no AI service that would
+    answer: down, overloaded, or the sign-in refused. The run's result says
+    so, with the API's status, or with "API Error" when nothing could be
+    reached. Logs why. A second run would ask the same service again.
+
+    False when the CLI itself failed, or when the API refused the request
+    (_REQUEST_REFUSED_STATUSES): a run made in another way can still work.
+
+    [envelope] is as in _raise_unanswered."""
+    if envelope is None:
+        envelope = _parse_stream_result(proc.stdout)
+    if envelope is None:
+        return False
+    unanswered = _unanswered(envelope, proc.returncode, backend)
+    if unanswered is None:
+        return False
+    status = envelope.get("api_error_status")
+    has_status = isinstance(status, int) and not isinstance(status, bool)
+    if not has_status and not str(
+            envelope.get("result")).startswith("API Error"):
+        return False
+    log.warning(f"No model answered the run: {unanswered.reason}")
+    return True
 
 
 def _could_not_start(error: OSError) -> AnalyzerUnavailable:
@@ -1460,9 +1501,12 @@ def _attempt_stream(
 
     Returns (analysis, retry_via_file). retry_via_file is True only for
     CLI-shape failures — nonzero exit, no result line, unusable envelope —
-    the cases an older CLI without stream-json support produces. A model
-    that answered junk is terminal (None, False): retrying would
-    double-spend the subscription for the same photo. A timeout raises
+    the cases an older CLI without stream-json support produces, and for a
+    request that the API refused. A model that answered junk is terminal
+    (None, False): retrying would double-spend the subscription for the
+    same photo. So is a service that gave no answer
+    (_service_gave_no_answer): the CLI has tried it again by itself, and
+    the photo's next analyzer (Gemini) need not wait. A timeout raises
     AnalyzerTimeout — never a file-path retry either (it would double the
     wall clock for one photo), but the photo is fine to try again LATER.
 
@@ -1510,7 +1554,7 @@ def _attempt_stream(
             _log_cli_exit(proc)
             if no_answer_raises:
                 _raise_unanswered(proc, backend)
-            return None, True
+            return None, not _service_gave_no_answer(proc, backend)
         envelope = _parse_stream_result(proc.stdout)
         if envelope is None:
             log.warning("Claude CLI stream output had no result line.")
@@ -1522,7 +1566,7 @@ def _attempt_stream(
             log.warning("Claude CLI stream result envelope was unusable.")
             if no_answer_raises:
                 _raise_unanswered(proc, backend, envelope)
-            return None, True
+            return None, not _service_gave_no_answer(proc, backend, envelope)
         return _finish_analysis(
             envelope, text, start, backend, require_is_food=require_is_food,
             effort=_plan_choice(backend, model, effort)[1],
@@ -1648,25 +1692,24 @@ def _refuse_glm_during_blind_cooldown() -> None:
 
 
 # While the Claude plan's usage window is closed, every run is refused, and
-# the phone offers all its waiting photos at each scan: each one started a
-# CLI run that could only be refused again. So the first refusal is kept,
-# and the app's next photos on that model get it as their answer at once,
-# with no run, until the time the CLI named (rate_limit_info.resetsAt), or
-# for CLOSED_WINDOW_UNKNOWN_SECONDS when it named none.
+# the phone's automatic scan offers its waiting photos again and again:
+# each one started a CLI run that could only be refused. So the first
+# refusal is kept, and the scan's next photos on that model get it as their
+# answer at once, with no run, until the time the CLI named
+# (rate_limit_info.resetsAt), CLOSED_WINDOW_SECONDS at most: a window can
+# open before its time (usage credits, a larger plan), and that is the
+# longest this can hold photos back then.
 #
-# A window can open before that time (a larger plan). So one photo makes a
-# real attempt at least every CLOSED_WINDOW_RECHECK_SECONDS: that is the
-# longest this can hold photos back once the window is open.
+# Only photos the app marks "automatic". What the user starts and waits for
+# always makes its run: a photo added by hand, a leftover estimate, typed
+# text. So does the Telegram path, which keeps "None → use Gemini".
 #
 # Kept per chosen model, since a plan's windows can differ by model. Any
 # answered run on that model ends it, and a new sign-in ends them all
-# (claude_auth.apply_token_to_env). Leftover estimates and typed text are
-# never held back: the user starts them and waits. Nor is the Telegram
-# path, which keeps "None → use Gemini".
-CLOSED_WINDOW_UNKNOWN_SECONDS = 600
-CLOSED_WINDOW_RECHECK_SECONDS = 1800
+# (claude_auth.apply_token_to_env).
+CLOSED_WINDOW_SECONDS = 600
 _CLOSED_WINDOW_LOCK = threading.Lock()
-# {model: (when the next photo makes a real attempt, the refusal's words)}
+# {model: (when an automatic photo makes the next run, the refusal's words)}
 _closed_windows: Dict[str, Tuple[float, str]] = {}
 # The clocks it reads, one for how long and one for resetsAt; tests stand
 # in their own.
@@ -1675,12 +1718,12 @@ _closed_window_wall_clock: Callable[[], float] = time.time
 
 
 def _hold_closed_window(model: str, refusal: PlanRefused) -> None:
-    """Keep [refusal] for the app's next photos on [model]."""
-    hold = float(CLOSED_WINDOW_UNKNOWN_SECONDS)
+    """Keep [refusal] for the app's next automatic photos on [model]."""
+    hold = float(CLOSED_WINDOW_SECONDS)
     if refusal.resets_at is not None:
         left = refusal.resets_at - _closed_window_wall_clock()
         if left > 0:
-            hold = min(left, CLOSED_WINDOW_RECHECK_SECONDS)
+            hold = min(left, hold)
     with _CLOSED_WINDOW_LOCK:
         _closed_windows[model] = (_closed_window_clock() + hold,
                                   refusal.reason)
@@ -1697,9 +1740,9 @@ def _refuse_while_window_closed(model: str) -> None:
     left = until - _closed_window_clock()
     if left <= 0:
         return
-    log.info("Claude usage window closed: app photo answered 'later' "
+    log.info("Claude usage window closed: automatic photo answered 'later' "
              "without a run.")
-    refusal = PlanRefused(reason)
+    refusal = PlanRefused(reason, window_closed=True)
     refusal.retry_after = math.ceil(left)
     raise refusal
 
@@ -2489,6 +2532,7 @@ def analyze_food_photo(
     model: Optional[str] = None,
     effort: Optional[str] = None,
     memo_scope: Optional[Tuple[str, ...]] = None,
+    automatic: bool = False,
 ) -> Optional[Dict]:
     """Analyze a food photo via the Claude Code CLI; None means 'use Gemini'.
 
@@ -2501,6 +2545,10 @@ def analyze_food_photo(
     again within answer_memo_seconds() then gets the answer already worked
     out, without a run. Only the app's endpoints pass it; None (Telegram,
     /upload) keeps every call a run of its own.
+
+    [automatic]: the app's scan found the photo and nobody waits for the
+    answer. While the Claude plan's usage window is closed it gets the
+    refusal that is kept (_refuse_while_window_closed), without a run.
 
     [allow_file_fallback] MUST be False whenever any part of the prompt came
     from a network caller. The stream dispatch runs with `--tools ""`, but
@@ -2543,8 +2591,9 @@ def analyze_food_photo(
     if backend == "glm" and raise_on_busy:
         _refuse_glm_during_blind_cooldown()  # at once, no wait for the CLI
     app_on_claude = raise_on_busy and backend == "claude"
+    held_back = app_on_claude and automatic
     chosen_model = _plan_choice(backend, model, effort)[0]
-    if app_on_claude:
+    if held_back:
         _refuse_while_window_closed(chosen_model)  # at once, as above
     if not _cli_for_request(raise_on_busy, "photo",
                             "falling back to Gemini for this photo."):
@@ -2559,7 +2608,7 @@ def analyze_food_photo(
         remembered = _remembered_answer(memo_key, "photo")
         if remembered is not None:
             return remembered
-        if app_on_claude:
+        if held_back:
             # And here: that run may have found the window closed.
             _refuse_while_window_closed(chosen_model)
         # Before _food_photo_run reads the plan's token (_cli_env), never
@@ -2570,9 +2619,11 @@ def analyze_food_photo(
                                        allow_file_fallback, backend,
                                        raise_on_busy, model, effort)
         except PlanRefused as refusal:
-            # Not once a sign-in moved the epoch: the refusal is the
-            # window of the account the run started with.
-            if (app_on_claude and not refusal.terminal
+            # Only what the CLI calls the plan's window. Not once a sign-in
+            # moved the epoch: the refusal is the window of the account the
+            # run started with.
+            if (app_on_claude and refusal.window_closed
+                    and not refusal.terminal
                     and epoch == _ANSWER_MEMO_EPOCH):
                 _hold_closed_window(chosen_model, refusal)
             raise

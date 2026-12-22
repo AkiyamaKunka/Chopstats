@@ -37,6 +37,8 @@ import '../services/describe_draft.dart';
 import '../services/nl/executor.dart';
 import '../services/garmin_client.dart';
 import '../services/local_store.dart' show LocalNoBackupStore;
+import '../services/meal_checks_done.dart' show MealChecksDone;
+import '../services/photo/app_open.dart' show watchAppOpen;
 import '../services/photo/background.dart' show backgroundRunIsIOS;
 import '../services/photo/background_restriction.dart'
     show androidBackgroundAllowed;
@@ -120,7 +122,8 @@ class AppServices {
 
   /// Starts what looks for photos, in this order: the live watcher and the
   /// launch's catch-up, the restaurant assist's look, and the job that
-  /// scans while the app is closed.
+  /// scans while the app is closed. Last, what is remembered of photos past
+  /// their 31 days goes (PhotoHashMemory.pruneWhileOpen).
   ///
   /// main.dart calls it right behind runApp and does not wait: Photos may
   /// ask its permission question first, and the phone's scheduler may be
@@ -138,6 +141,9 @@ class AppServices {
           notifyView}) async {
     if (_instance != null) return _instance!;
 
+    // Android: first of all, as the scan that is overdue may start with
+    // the app (app_open.dart).
+    if (Platform.isAndroid) watchAppOpen();
     final settings = await AppSettings.load();
     // Android: an install from before in-context asking counts as asked —
     // read before anything this launch writes (notification_permission).
@@ -165,7 +171,7 @@ class AppServices {
     // A new install starts in pounds and inches on an American phone. It
     // asks for the app's language and the phone's region, which the step
     // above settles on Android, and it writes a preference too.
-    await settings.startUnits(phoneRegionNow());
+    await settings.startUnits(phoneRegionNow(), DateTime.now().timeZoneOffset);
     if (Platform.isAndroid) {
       // Android 10: the same copies of originals as on the iPhone below.
       unawaited(pruneAndroidOriginCacheAtLaunch(settings.lookbackDays));
@@ -379,7 +385,7 @@ class AppServices {
     // The words typed in Describe while the user is in another app
     // (describe_draft.dart). The look deletes those of an earlier day.
     final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
-        meals: () async => (await dao.backupCounts()).meals);
+        meals: dao.mealsLoggedByUser);
     unawaited(describeDraft.read());
 
     // Photo pipeline glue (spec §2.3/§3/§6): intake streams → md5 → reserve
@@ -483,6 +489,10 @@ class AppServices {
     // which find a verdict that changed no meal (h1212 race-3).
     mealsChangedSignal
         .addListener(() => unawaited(scanStatus.recheckWaiting()));
+    // And its line about the photos no scan sends by itself: the user may
+    // have logged some of them, in Photo Coverage say.
+    mealsChangedSignal.addListener(
+        () => unawaited(recountForToday(photoIntake, scanStatus, prefs)));
 
     // Held by the editor, a leftover selection and a pending fix-meal
     // request (design R6a); app engine only — background_glue builds none.
@@ -598,7 +608,10 @@ class AppServices {
         photoLibraryInBuild && await photoLibrary.requestPermission();
     final store = _AppSettingsStore(settings, notifier,
         // A slot edit must re-arm the OS card for the new time.
-        onReportTimeChanged: osSchedulesSummary ? armOsSummary : null);
+        onReportTimeChanged: osSchedulesSummary ? armOsSummary : null,
+        scanStatus: scanStatus,
+        recountOlderPhotos: () =>
+            recountForToday(photoIntake, scanStatus, prefs));
     // A shared photo waits for the AI consent (App Store 5.1.2(i)) until
     // the app shell can ask; an allowed recipient passes straight through.
     final shareConsent = SharedPhotoConsentGate(store);
@@ -640,10 +653,12 @@ class AppServices {
     }
 
     // The scan rests because the AI service could not answer: when that is
-    // over, the open app looks for the waiting photos by itself.
+    // over, the open app looks for the waiting photos by itself, as if the
+    // user had just come back to it.
     final lookAgain = LookAgainTimer(
         at: () => settings.autoScanLookAt,
         look: () async {
+          await settings.startScanVisit();
           if (await cloudBackup?.holdsCatchUp() ?? false) return;
           await catchUpAfterHold();
         });
@@ -775,6 +790,7 @@ class AppServices {
       mealInUse: mealInUse,
       restaurantAssist: restaurantAssist,
       usualFoods: usualFoods,
+      mealChecksDone: MealChecksDone(prefs),
       cloudBackup: cloudBackup,
       // The Play build's one notice after it turned a GitHub install's
       // Watch Camera Roll off (play_channel.dart); none elsewhere.
@@ -819,8 +835,8 @@ class AppServices {
     // could not see, then the assist's look.
     Future<void> watchPhotos() async {
       var catchingUp = false;
-      // Opening the app is a new visit for a scan that rests; what is left of
-      // the rest is waited out here.
+      // Opening the app ends the scan's rest, unless the AI service named a
+      // time to come back: that is waited out here.
       await settings.startScanVisit();
       lookAgain.sync();
       if (settings.watcherEnabled) {
@@ -902,6 +918,10 @@ class AppServices {
       // may have landed behind the switch's own, so once more, as it is now.
       if (settings.watcherEnabled != watching) await syncJob();
       scanAsked.complete();
+      // What is remembered of photos past their 31 days goes, also when
+      // nothing scans any more: Watch Camera Roll is off, or this is the
+      // Play build, installed over one that had it.
+      photoHashes.pruneWhileOpen();
     }
 
     return _instance = AppServices._(
@@ -991,9 +1011,14 @@ Future<bool> Function() otherEngineLookFor({
 SettingsStore createSettingsStore(AppSettings settings,
         {ReportNotifier? notifier,
         Future<void> Function()? onReportTimeChanged,
+        PhotoScanStatus? scanStatus,
+        Future<void> Function()? recountOlderPhotos,
         DateTime Function() clock = DateTime.now}) =>
     _AppSettingsStore(settings, notifier ?? ReportNotifier(dailyBody: null),
-        onReportTimeChanged: onReportTimeChanged, clock: clock);
+        onReportTimeChanged: onReportTimeChanged,
+        scanStatus: scanStatus,
+        recountOlderPhotos: recountOlderPhotos,
+        clock: clock);
 
 /// Adapts the persistent AppSettings onto the UI's SettingsStore, keeping
 /// the background job and the daily-report schedule in lockstep with edits.
@@ -1002,7 +1027,18 @@ class _AppSettingsStore implements SettingsStore {
   final ReportNotifier _notifier;
   final DateTime Function() _clock;
   _AppSettingsStore(this._s, this._notifier,
-      {this.onReportTimeChanged, this._clock = DateTime.now});
+      {this.onReportTimeChanged,
+      this._scanStatus,
+      this._recountOlderPhotos,
+      this._clock = DateTime.now});
+
+  /// Today's row, which stops speaking of older photos when no catch-up
+  /// goes back to them any more. Null (tests): there is none.
+  final PhotoScanStatus? _scanStatus;
+
+  /// Counts the older photos that row speaks of anew ([recountForToday]).
+  /// Null (tests): nobody does.
+  final Future<void> Function()? _recountOlderPhotos;
 
   /// Re-arm the OS-scheduled summary card when the slot moves, the summary
   /// is switched back on or Watch Camera Roll is switched (both phones).
@@ -1071,6 +1107,7 @@ class _AppSettingsStore implements SettingsStore {
     await startCatchUpsAt(await SharedPreferences.getInstance(),
         lookbackCutoff(now, lookbackDays),
         now: now);
+    _scanStatus?.unchecked = null;
   }
   @override
   int aiConsentVersion(String route) => _s.aiConsentVersion(route);
@@ -1238,8 +1275,11 @@ class _AppSettingsStore implements SettingsStore {
     if (lookbackDays != null) {
       // Fewer days: none of the older photos, not even those that had to
       // wait. Before the setting, so no scan sees the one without the other.
-      if (lookbackDays < _s.lookbackDays) await _catchUpsStartNow(lookbackDays);
+      final before = _s.lookbackDays;
+      if (lookbackDays < before) await _catchUpsStartNow(lookbackDays);
       await _s.setLookbackDays(lookbackDays);
+      // More days: the scans take up the photos of the added ones.
+      if (lookbackDays > before) await _recountOlderPhotos?.call();
       await syncBackgroundScan(_s);
     }
     if (reportTime != null) {

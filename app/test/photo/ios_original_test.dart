@@ -2,9 +2,10 @@
 //
 // photo_manager writes an original to a file and names the file after the
 // photo: 64 characters for its id and date, then the name it was saved
-// under (PMManager.m, makeAssetOutputPath). The phone's file system takes
-// 255 characters and no "/", so such a photo has no file, and the read
-// fails. The app then asks PhotoKit itself (PhotoChangesPlugin.swift).
+// under (PMManager.m, makeAssetOutputPath). On the phone a file name has at
+// most 255 characters, no "/" and no character newer than its iOS, so a
+// photo with any other name has no file, and the read fails. The app then
+// asks PhotoKit itself (PhotoChangesPlugin.swift).
 import 'package:calorie_tracker/services/photo/ios_original.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:flutter/services.dart';
@@ -58,10 +59,17 @@ void main() {
         .setMockMethodCallHandler(_channel, null);
   });
 
+  // A Mac has the iPhone's file system, APFS. It refuses each of these with
+  // photo_manager's 64 characters in front, and takes the long ones with one
+  // letter less. The emoji is one that macOS 27.2 does not know.
   final noFileName = {
     'one character too long': '${'n' * 188}.png',
     'one too long in Chinese': '${'长' * 188}.png',
-    'too long because an emoji counts twice': '${'🍜' * 94}.png',
+    'too long because an emoji counts as two': '${'🍜' * 94}.png',
+    'too long because an accent counts as well': '${'\u00e9' * 94}.png',
+    'too long because a Korean syllable counts as three':
+        '${'\uac01' * 63}.png',
+    'with an emoji newer than the phone': 'lunch \u{1fadd}.png',
     'with a slash': 'lunch 7/16.png',
   };
   for (final MapEntry(key: what, value: name) in noFileName.entries) {
@@ -81,7 +89,14 @@ void main() {
   // second request would fail as the first did, and could wait as long.
   test('a photo that fails for another reason is not asked for twice',
       () async {
-    for (final name in ['IMG_0001.HEIC', '${'长' * 187}.png', '']) {
+    final names = [
+      'IMG_0001.HEIC',
+      '微信图片_20260716120003.jpg',
+      '${'n' * 187}.png',
+      '${'长' * 187}.png',
+      '',
+    ];
+    for (final name in names) {
       await expectLater(
           iosOriginBytes(_Photo(name)), throwsA(isA<PlatformException>()),
           reason: name);

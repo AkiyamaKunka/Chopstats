@@ -1342,6 +1342,18 @@ def build_gemini_errors():
          details=[{"@type": "type.googleapis.com/google.rpc.ErrorInfo",
                    "reason": "FREE_TIER_VERIFICATION_REQUIRED",
                    "domain": "googleapis.com"}])
+    # The API is not turned on for the project. The topic's post has the end
+    # of the sentence and the reason, which error_reason.proto of the
+    # googleapis repository defines for every Google API.
+    case("project_without_the_api", "forum topic 47831", 403,
+         "If you enabled this API recently, wait a few minutes for the action "
+         "to propagate to our systems and retry.", word=denied,
+         details=[{"@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                   "reason": "SERVICE_DISABLED",
+                   "domain": "googleapis.com",
+                   "metadata": {
+                       "service": "generativelanguage.googleapis.com",
+                       "consumer": "projects/123"}}])
     # The key itself, with the same status.
     case("leaked_key", "docs/troubleshooting: 403", 403,
          "Your API key was reported as leaked. Please use another API key.",

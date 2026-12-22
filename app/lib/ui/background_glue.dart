@@ -37,10 +37,12 @@ import '../services/analyzer/provider_analyzers.dart';
 import '../services/backup/backup_coordinator.dart';
 import '../services/backup/backup_prefs.dart' show backupHoldsCatchUp;
 import '../services/local_store.dart' show LocalNoBackupStore;
+import '../services/photo/app_open.dart' show appIsOpen;
 import '../services/photo/background.dart';
 import '../services/photo/background_runs.dart';
 import '../services/photo/background_schedule.dart';
-import '../services/photo/catch_up_reach.dart' show CatchUpReach, ReachesBack;
+import '../services/photo/catch_up_reach.dart'
+    show CatchUpReach, ReachesBack, recountUncheckedPhotos;
 import '../services/photo/deferred_assets.dart';
 import '../services/photo/food_prefilter.dart' show foodScoreViaImageIO;
 import '../services/photo/glasses_check.dart' show recordGlassesCheckLocally;
@@ -50,7 +52,8 @@ import '../services/photo/photo_hash_memory.dart' show PhotoHashMemory;
 import '../services/photo/photo_library.dart'
     show PhotoLibrary, PhotoManagerLibrary, photoLibraryAccess;
 import '../services/photo/run_traffic.dart';
-import '../services/photo/scan_status.dart' show ReportsPhotoScans, ScanVerdict;
+import '../services/photo/scan_status.dart'
+    show PhotoScanStatus, ReportsPhotoScans, ScanVerdict;
 import '../services/photo/watcher.dart';
 import '../services/report/notifications.dart';
 import '../l10n/app_localizations.dart';
@@ -73,7 +76,9 @@ const String backgroundWatermarkPrefsKey = 'background.last_scan_iso';
 /// When the OS last LAUNCHED a background run (before any guard) — the
 /// Settings "background scan" row. On iOS this is the only visible proof
 /// that BGAppRefresh fires on a given phone; the OS decides the cadence
-/// and no debugger is needed to read this (2026-09-30).
+/// and no debugger is needed to read this (2026-09-30). On Android a run
+/// that began while the app was open does not move it, once there is a
+/// time ([runHeadlessBackfill]).
 const String backgroundLastRunPrefsKey = 'background.last_run_iso';
 
 /// Reads an instant stored by this file. Both keys are WRITTEN as UTC
@@ -561,17 +566,23 @@ Future<DateTime?> foregroundCatchUp(PhotoIntake intake,
         ? (intake as ReportsPhotoScans).scanStatus
         : null;
     CatchUpReach? reach;
-    if (intake is ReachesBack) {
+    // Where a scan starts now, and what Today says of the photos from
+    // before the window that none sends by itself.
+    Future<void> look() async {
+      if (intake is! ReachesBack) return;
       try {
         final prefs = await (loadPrefs ?? SharedPreferences.getInstance)();
         reach = await CatchUpReach.begin(intake, prefs,
             mark: () => cachedBackgroundWatermark(prefs, clock: clock),
-            now: scanStart);
-        status?.unchecked = reach.unchecked;
+            now: clock());
+        status?.unchecked =
+            await recountUncheckedPhotos(intake as ReachesBack, prefs);
       } catch (_) {
         // No preferences: the window alone.
       }
     }
+
+    await look();
     final frontier = await intake.backfillScan(
         since: reach?.from,
         onCovered: checkpoint,
@@ -579,7 +590,12 @@ Future<DateTime?> foregroundCatchUp(PhotoIntake intake,
         shouldContinue: shouldContinue);
     if (frontier != null) await checkpoint(frontier);
     await reach?.scanned(
-        answered: (status?.checkedCount ?? 0) > 0, now: clock());
+        answered: (status?.checkedCount ?? 0) > 0 &&
+            (shouldContinue?.call() ?? true),
+        now: clock());
+    // The scan has left the older photos it had not come to: Today says so
+    // now, not at the next catch-up.
+    if (!(reach?.stands ?? true)) await look();
     return frontier;
   } finally {
     try {
@@ -598,6 +614,16 @@ Future<DateTime?> foregroundCatchUp(PhotoIntake intake,
       round?.end();
     }
   }
+}
+
+/// Today's line about the photos no scan sends by itself, counted anew once
+/// a meal was saved: it may be one of theirs, logged from Photo Coverage.
+/// Without a line nothing is asked of the library.
+Future<void> recountForToday(PhotoIntake intake, PhotoScanStatus status,
+    SharedPreferences prefs) async {
+  if (status.unchecked == null || intake is! ReachesBack) return;
+  status.unchecked =
+      await recountUncheckedPhotos(intake as ReachesBack, prefs);
 }
 
 /// Stamps "the OS launched a background run" for the Settings 后台扫描 row.
@@ -670,9 +696,9 @@ Future<bool> headlessBackfillWith({
     await recorder?.finish(BackgroundStop.watcherOff);
     return true;
   }
-  // The AI service could not answer lately (scan_wait.dart): only a wait
+  // The AI service could not answer lately (scan_wait.dart): only a time
   // that the service named holds this run.
-  await settings.startScanVisit(background: true);
+  await settings.startScanVisit();
   // No key yet / quota latch armed / the scan rests / an earlier automatic
   // photo came back 'key rejected' or 'region blocked' (the
   // automatic-analysis latch):
@@ -714,6 +740,13 @@ Future<bool> headlessBackfillWith({
   final since =
       _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), scanStart);
   await recorder?.stage(BackgroundRunStage.scan);
+  // The pipeline (and its database handle) is built ONLY past the guards:
+  // most runs guard out, and every needless cross-isolate open is a shot at
+  // the shared-handle transaction races. Before the look at what waits,
+  // though: the intake's look-ups go through the same handle (RunInFlight
+  // .loggedAssetIds, .ledgerStatus), and without it every photo that has a
+  // meal or a verdict would count as waiting.
+  final run = await pipeline();
   // Photos that had to wait since before the look-back window: the scan
   // starts at the watermark all the same, for the checkpoints below would
   // leave them behind for good (catch_up_reach.dart).
@@ -728,10 +761,6 @@ Future<bool> headlessBackfillWith({
     if (moved != null) await recorder?.checkpoint(moved);
   }
 
-  // The pipeline (and its database handle) is built ONLY past the guards:
-  // most runs guard out or find nothing, and every needless cross-isolate
-  // open is a shot at the shared-handle transaction races.
-  final run = await pipeline();
   // Why the last photo let go was left; the ones the scan's rest leaves
   // unread after it are left for the same reason.
   var lastLeft = BackgroundLeft.other;
@@ -812,8 +841,11 @@ Future<bool> headlessBackfillWith({
   // photo in the overlap hour before it again (backgroundScanOverlap), not
   // just the newest; the ledger answers for them without a model call.
   if (drain.frontier != null) await checkpoint(drain.frontier!);
+  // A pause says nothing about the photos it held back.
+  final paused =
+      run.armedPause || run.heldByPause || !settings.canAutoAnalyze;
   await reach.scanned(
-      answered:
+      answered: !paused &&
           drain.outcomes.any((o) => scanVerdictOf(o) == ScanVerdict.checked),
       now: clock());
   await recorder?.releasedUnprocessed(drain.deadlineReleases);
@@ -822,17 +854,20 @@ Future<bool> headlessBackfillWith({
   // guard above), by this run or by the app's own engine: the background
   // has no snackbar, and without a word the scan just stops for up to a
   // day. One notice per arm: every later run is guarded out above until
-  // the pause lifts. Not for a pause the open app said on screen, in its
-  // snackbar ([AppSettings.analysisBlockSaid]): a card on top announced
-  // it twice (h4 r4scan-3). One the app's engine armed in the background
-  // (Android analyzes there) is still said here: its snackbar waits for
-  // the user's return and dies with the process. Re-read from disk first:
-  // a key edited in the foreground during this run has already lifted the
-  // pause there, and a notice about it would be stale.
+  // the pause lifts. One a day at most for the same thing: an empty balance
+  // is tried and refused again every two hours
+  // ([AppSettings.analysisBlockCardDue]), and a run without a card for that
+  // reason ends as paused all the same. Not for a pause the open app said on
+  // screen, in its snackbar ([AppSettings.analysisBlockSaid]): a card on top
+  // announced it twice (h4 r4scan-3). One the app's engine armed in the
+  // background (Android analyzes there) is still said here: its snackbar
+  // waits for the user's return and dies with the process. Re-read from disk
+  // first: a key edited in the foreground during this run has already lifted
+  // the pause there, and a notice about it would be stale.
   await settings.reloadAnalysisBlock();
   final blockedUntil = settings.analysisBlockedUntil;
   final pausedUntil = settings.analysisBlockSaid ? null : blockedUntil;
-  if (pausedUntil != null) {
+  if (pausedUntil != null && settings.analysisBlockCardDue()) {
     final l = localizationsFor(settings.appLanguage);
     final line = autoScanPausedLine(l,
         kind: settings.analysisBlockedKind,
@@ -842,6 +877,7 @@ Future<bool> headlessBackfillWith({
     if (line != null) {
       try {
         await showMealCard(l.autoScanPausedTitle, line);
+        await settings.markAnalysisBlockCard();
       } catch (_) {}
     }
   }
@@ -851,7 +887,7 @@ Future<bool> headlessBackfillWith({
         // holding back one of its photos, or this run said it (the card
         // above). One the open app armed and said on screen after this
         // run's photos were all handled left a finished run. The same for
-        // the rest that two refused photos began.
+        // the rest that the refused photos began.
         await _stopReason(drain,
             pausedNow: pausedUntil != null ||
                 settings.autoScanRests ||
@@ -984,7 +1020,16 @@ Future<bool> runHeadlessBackfill({
       ? backgroundRunStart(
           prefs.getString(backgroundNativeLaunchPrefsKey), enteredDart)
       : enteredDart;
-  await recordBackgroundLaunch(prefs, clock);
+  // Android starts an overdue run as soon as the app is opened, on a phone
+  // too that starts none while the app is closed. Settings knows such a
+  // phone by this time (no background scan for a day), so a run that begins
+  // while the app is open does not move it. The first one is written all
+  // the same: the day is counted from there.
+  if (ios ||
+      !appIsOpen() ||
+      prefs.getString(backgroundLastRunPrefsKey) == null) {
+    await recordBackgroundLaunch(prefs, clock);
+  }
   // This run's diagnostics entry, rewritten at every step so a run iOS
   // kills still shows how far it got (background_runs.dart).
   final recorder = BackgroundRunRecorder(prefs,

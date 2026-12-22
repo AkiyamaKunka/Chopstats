@@ -191,6 +191,7 @@ Future<String?> showChainPickerSheet(BuildContext context, {String? exclude}) =>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (_) => ChainPickerSheet(
         key: const Key('chainPickerSheet'),
         exclude: exclude,

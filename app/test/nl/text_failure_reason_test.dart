@@ -231,12 +231,13 @@ void main() {
         (await zh().handleText('x')).single.text,
         (await zh().describeMeal('一碗米饭')).error,
       ]) {
-        expect(line, '❌ 账户余额或额度已用完 —— 请到服务商控制台充值。');
+        expect(line,
+            '❌ 账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。');
         expect(line, isNot(contains('请重试')));
       }
       expect((await en().handleText('x')).single.text,
-          "❌ The provider account is out of balance or credits — top it up "
-          "in the provider's console.");
+          '❌ The provider account is out of credit or at a spending limit. '
+          "Add credit or raise the limit in the provider's console.");
     });
 
     test('a project or an account the provider keeps out says what to do '
@@ -258,6 +259,10 @@ void main() {
           "yet: activate it in the provider's console.";
       expect((await zh().handleText('x')).single.text,
           '❌ ${AppLocalizationsZh().errBadModelDoubao}');
+      analyzer.nextError = 'Qwen does not let this account use the model '
+          "yet: activate it in the provider's console.";
+      expect((await zh().handleText('x')).single.text,
+          '❌ ${AppLocalizationsZh().errBadModelQwen}');
     });
 
     test('the plan refusing the model for credits says "switch model"',

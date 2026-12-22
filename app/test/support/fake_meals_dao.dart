@@ -292,6 +292,7 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt}) async {
     if (imageHash.isEmpty) {
@@ -628,6 +629,10 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
       thumbsAdded: parsed.tables['meal_thumbs']?.length ?? 0,
     );
   }
+
+  @override
+  Future<int> mealsLoggedByUser() async =>
+      meals.where((m) => m.source != MealSource.appWatch).length;
 
   // iCloud Backup (1.7.0): enough for the screens and the coordinator's
   // fakes; the SQL is pinned by backup_dao_test.dart against real SQLite.

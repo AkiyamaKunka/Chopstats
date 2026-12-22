@@ -30,6 +30,7 @@ library;
 import 'dart:math' as math;
 
 import 'coerce.dart';
+import 'contracts.dart' show Meal, MealSource;
 import 'leftover_logic.dart';
 import 'restaurant_assist_logic.dart' show AssistStatus, assistStampValid;
 import 'usual_foods_logic.dart'
@@ -170,6 +171,51 @@ Map<String, dynamic>? withMealCheck(Map analysis,
 
 /// The calories of [mealCheckAtStake], 0 when there is nothing to ask.
 double mealCheckStake(MealCheck check) => mealCheckAtStake(check)?.kcal ?? 0;
+
+/// Whether the AI read [meal]'s numbers from a photo, which is what the
+/// questions are about: a meal typed or described, or typed to a photo,
+/// already says what went into it.
+bool mealCheckFromPhoto(Meal meal) =>
+    meal.imageHash.isNotEmpty && meal.source != MealSource.appManualPhoto;
+
+/// With fewer calories at stake, Today asks nothing.
+const num kMealCheckChipKcal = 45;
+
+/// The one question worth a chip on Today: of its [meals], the photo meal
+/// with the most at stake, unless the user corrected it or is [done] with
+/// it. The grams are what its numbers hold of the oil or the sugar, 0 when
+/// the question is how much was eaten. Null when no meal has
+/// [kMealCheckChipKcal] at stake.
+({int mealId, MealCheckRow row, double grams})? mealCheckForToday(
+    Iterable<Meal> meals,
+    {required Set<int> done,
+    required DateTime now}) {
+  ({int mealId, MealCheckRow row, double grams})? best;
+  num most = 0;
+  for (final meal in meals) {
+    if (meal.corrected || done.contains(meal.id) || !mealCheckFromPhoto(meal)) {
+      continue;
+    }
+    final check = readMealCheck(meal.analysis, now: now);
+    final stake = mealCheckAtStake(check);
+    if (stake == null ||
+        stake.kcal < kMealCheckChipKcal ||
+        stake.kcal <= most) {
+      continue;
+    }
+    most = stake.kcal;
+    best = (
+      mealId: meal.id,
+      row: stake.row,
+      grams: switch (stake.row) {
+        MealCheckRow.share => 0,
+        MealCheckRow.oil => check.oil!.grams,
+        MealCheckRow.sugar => check.sugar!.grams,
+      },
+    );
+  }
+  return best;
+}
 
 bool _isChoice(double? v, List<double> choices) =>
     v == null || choices.contains(v);

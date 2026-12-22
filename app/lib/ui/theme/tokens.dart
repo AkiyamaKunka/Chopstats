@@ -760,11 +760,20 @@ abstract final class AppMotion {
   static const Duration ring = Duration(milliseconds: 600);
   static const Curve curve = Curves.easeOutCubic;
 
-  /// [d], or zero when the user turned animations off.
+  /// Whether the user turned animations off: Android's Remove animations,
+  /// or the iPhone's Reduce Motion, which Flutter passes on as a flag of its
+  /// own that MediaQuery does not carry.
+  static bool isOff(BuildContext context) =>
+      (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+      (View.maybeOf(context)
+              ?.platformDispatcher
+              .accessibilityFeatures
+              .reduceMotion ??
+          false);
+
+  /// [d], or zero when the user turned animations off ([isOff]).
   static Duration of(BuildContext context, Duration d) =>
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false
-          ? Duration.zero
-          : d;
+      isOff(context) ? Duration.zero : d;
 }
 
 /// `context.colors`, `context.type`, `context.nums`.

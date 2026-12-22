@@ -11,7 +11,8 @@
 ///   * Part 3, "My usual foods": [UsualFoods.frequentMeals],
 ///     [UsualFoods.loggedRecently], [UsualFoods.logAgain] and
 ///     [UsualFoods.undoLog], [UsualFoods.hide] / [UsualFoods.unhide] /
-///     [UsualFoods.hiddenMeals].
+///     [UsualFoods.hiddenMeals]. The first three take the day to log on
+///     (the + of a day in History); none, or today, is now.
 ///
 /// The index ([buildUsualIndex] over the last 90 days) is built only when
 /// asked: never per photo, in the pipeline, in the background engine or at
@@ -331,11 +332,15 @@ class UsualFoods {
 
   // ─── Part 3: My usual foods ─────────────────────────────────────────
 
-  /// The list (spec §4.2), ranked for now. Call [invalidate] first when
-  /// the screen opens.
-  Future<UsualList> frequentMeals() async {
+  /// The list (spec §4.2), ranked for now; for another [day] nothing in it
+  /// is "Around this time". Call [invalidate] first when the screen opens.
+  Future<UsualList> frequentMeals({String? day}) async {
     final index = await this.index();
-    return usualMealList(index, now: _clock(), choices: _choices.view());
+    final now = _clock();
+    return usualMealList(index,
+        now: now,
+        choices: _choices.view(),
+        aroundNow: otherDay(day, now) == null);
   }
 
   /// The hidden meals the Hidden foods sheet can show again.
@@ -363,24 +368,30 @@ class UsualFoods {
   }
 
   /// A food meal logged within [kUsualAgainWindow] of now (across
-  /// midnight) that loosely shares a food with [m] ([usualLooselyShares]),
-  /// or null; the latest when several. Reads the meals table FRESH at
-  /// every call (M1): a meal the watcher saved a minute ago bumps no
-  /// signal.
-  Future<Meal?> loggedRecently(UsualMeal m) async {
+  /// midnight), or at any time of another [day], that loosely shares a
+  /// food with [m] ([usualLooselyShares]), or null; the latest when
+  /// several. Reads the meals table FRESH at every call (M1): a meal the
+  /// watcher saved a minute ago bumps no signal.
+  Future<Meal?> loggedRecently(UsualMeal m, {String? day}) async {
     final now = _clock();
+    final other = otherDay(day, now);
     final yesterday = isoDate(DateTime(now.year, now.month, now.day - 1));
-    final meals = await _dao.mealsBetween(yesterday, isoDate(now));
+    final meals =
+        await _dao.mealsBetween(other ?? yesterday, other ?? isoDate(now));
     Meal? found;
     DateTime? foundAt;
     for (final x in meals) {
       if (!isFoodTruthy(x.analysis['is_food'])) continue;
       final at = _mealClock(x);
-      if (at == null || now.difference(at).abs() > kUsualAgainWindow) {
+      if (other == null &&
+          (at == null || now.difference(at).abs() > kUsualAgainWindow)) {
         continue;
       }
       if (!usualLooselyShares(m.template.analysis, x.analysis)) continue;
-      if (foundAt == null || at.isAfter(foundAt)) {
+      // A meal of another day counts with a clock that cannot be read too,
+      // as earlier than those that can.
+      if (found == null ||
+          (at != null && (foundAt == null || at.isAfter(foundAt)))) {
         found = x;
         foundAt = at;
       }
@@ -396,22 +407,29 @@ class UsualFoods {
         int.parse(d.group(3)!), c.hour, c.minute);
   }
 
-  /// Logs [m] again, now (spec §4.3): one plain insert with source
-  /// app_repeat, no photo hash, no file id, no ledger row, corrected 0,
-  /// and the whitelisted analysis ([usualLogAnalysis]). Signals the meals
-  /// change. Null — nothing written — while another log is still running
-  /// (a double tap logs once); throws when the save fails.
-  Future<UsualLogResult?> logAgain(UsualMeal m) async {
+  /// Logs [m] again, now (spec §4.3), or on another [day] at the clock it
+  /// was last eaten ([UsualMeal.lastTime]; now's when that one cannot be
+  /// read): one plain insert with source app_repeat, no photo hash, no
+  /// file id, no ledger row, corrected 0, and the whitelisted analysis
+  /// ([usualLogAnalysis]). Signals the meals change. Null — nothing
+  /// written — while another log is still running (a double tap logs
+  /// once); throws when the save fails.
+  Future<UsualLogResult?> logAgain(UsualMeal m, {String? day}) async {
     if (_logging) return null;
     _logging = true;
     try {
       final now = _clock();
+      final other = otherDay(day, now);
+      final last = other == null ? null : parseClock(m.lastTime);
       final index = await this.index();
       final analysis = usualLogAnalysis(m, index, now: now);
       final id = await _dao.saveMeal(Meal(
         id: 0,
-        date: isoDate(now),
-        time: formatClock(now),
+        date: other ?? isoDate(now),
+        // UTC: a clock of its own, which no change to summer time moves.
+        time: formatClock(last == null
+            ? now
+            : DateTime.utc(2000, 1, 1, last.hour, last.minute)),
         timestamp: now.toIso8601String(),
         source: MealSource.appRepeat,
         imageHash: '',

@@ -207,6 +207,28 @@
       }
     }
   },
+  "bodyChartSemantics": "Weight chart from {from} to {to}: highest {highest}, lowest {lowest}",
+  "@bodyChartSemantics": {
+    "description": "Body: what a screen reader says for the weight chart, a picture. The first and the last date drawn, and the two weights that have their number on it. Not shown on screen.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Sep 23"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 21"
+      },
+      "highest": {
+        "type": "String",
+        "example": "80.0 kg"
+      },
+      "lowest": {
+        "type": "String",
+        "example": "78.0 kg"
+      }
+    }
+  },
   "bodyWaist": "Waist",
   "bodyChest": "Chest",
   "bodyHip": "Hip",
@@ -566,11 +588,40 @@
       }
     }
   },
+  "settingsRowHelp": "Help & Feedback",
+  "@settingsRowHelp": {
+    "description": "The row at the end of Settings that opens the help page in the browser: how things work, what to try when they do not, and where to write to the developer."
+  },
+  "settingsRowVersion": "Version",
+  "versionNewOnGitHub": "New versions are on GitHub",
+  "@versionNewOnGitHub": {
+    "description": "Second line of the Version row at the end of Settings, only in the Android app installed from GitHub, which no store updates; a tap opens the releases page. The app does not check for a new version itself."
+  },
+  "pageOpenFailed": "Could not open the page. It is at {url}",
+  "@pageOpenFailed": {
+    "description": "Snackbar when the browser could not open the page behind Help & Feedback or Version, with a Copy button (privacyCopyAction). As privacyOpenFailed, for any page.",
+    "placeholders": {
+      "url": {
+        "type": "String",
+        "example": "https://github.com/AkiyamaKunka/Chopstats/releases/latest"
+      }
+    }
+  },
   "settingsRowLanguage": "Language",
   "languageSystem": "System",
   "languageSheetTitle": "Language",
   "lookbackSheetTitle": "Backfill lookback",
   "lookbackSheetHint": "How many days catch-up scans look back. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.",
+  "lookbackSheetHintSends": "With more days, the photos of the added days that were not checked yet are sent to {provider} too, one AI request each.",
+  "@lookbackSheetHintSends": {
+    "description": "A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Gemini"
+      }
+    }
+  },
   "lookbackSet": "Set {count, plural, =1{1 day} other{{count} days}}",
   "@lookbackSet": {
     "placeholders": {
@@ -716,6 +767,15 @@
   "profileFooter": "Preferences and cultural context the AI reads alongside every photo — e.g. \"vegetarian\", \"Cantonese home cooking, light oil\", \"cutting, high protein\". Saves as you type.",
   "profileHint": "Nothing yet — the AI assumes no special preferences.",
   "addSheetTitle": "Log a meal",
+  "addSheetDayTitle": "Log a meal · {date}",
+  "@addSheetDayTitle": {
+    "description": "Title of the Log sheet opened by the + of a day in History that is not today (dayAddMealTooltip): what is logged from it goes on that day. {date} is the day as its page is titled: 'Sunday, Dec 20', with the year for another year's ('Sat, Dec 20, 2025').",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "addFromPhotos": "From recent photos",
   "addDescribe": "Describe a meal",
   "addDescribeNote": "any language",
@@ -726,6 +786,10 @@
   "addPhotosTip": "Tip: chopsticks or a hand in the shot helps the AI judge portion sizes.",
   "addNoPhotos": "No recent photos found.",
   "addPhotosLimited": "Only the photos you allowed are shown — photos you take later won't appear here. Allow access to all photos in system settings.",
+  "addPhotosChooseMore": "Choose more photos",
+  "@addPhotosChooseMore": {
+    "description": "iPhone, Log › From recent photos and Leftovers, while Chopstats may see only the photos the user chose: the button under addPhotosLimited. It opens Apple's page for choosing which photos the app may see."
+  },
   "analyzing": "Analyzing…",
   "analyzingLeaveNote": "You can go back. The result is shown when it is ready.",
   "@analyzingLeaveNote": {
@@ -776,6 +840,7 @@
   "unitsFooter": "How body weight and measurements are shown and entered. Food stays in grams and kcal either way.",
   "bodySince": "since {date}",
   "@bodySince": {
+    "description": "Body: on the weight card, under the change ('▼ 0.4 kg' or bodyNoChange), the day of the weigh-in it counts from. It stands alone, so it must read as a whole without the change.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -1013,7 +1078,7 @@
   "diagFixNetwork": "Check your network connection and try again.",
   "diagKeyAccepted": "The provider accepted your key.",
   "diagOutOfCredit": "The key works, but the account cannot pay right now.",
-  "diagFixTopUp": "Add credit or turn on billing at the provider. On a free tier, wait for the daily limit to reset.",
+  "diagFixTopUp": "Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.",
   "diagRateLimited": "The key works, but the provider is rate-limiting right now.",
   "diagFixWaitRateLimit": "Wait a minute and re-run; photos are kept and retried automatically meanwhile.",
   "diagKeyRejected": "The key was not accepted.",
@@ -1382,6 +1447,10 @@
     }
   },
   "photoPermissionDenied": "Chopstats isn't allowed to see your photos.",
+  "photoPermissionShareInstead": "You can still share a photo to Chopstats from the Photos app.",
+  "@photoPermissionShareInstead": {
+    "description": "iPhone, Log › From recent photos and Leftovers: under photoPermissionDenied. Sharing from Apple's Photos app works with no photo access."
+  },
   "openSystemSettings": "Open system settings",
   "outcomeSaved": "Meal logged",
   "resultDone": "Done",
@@ -1439,7 +1508,7 @@
   },
   "outcomeSavedOnDayMsg": "Meal logged for {day}: {summary}",
   "@outcomeSavedOnDayMsg": {
-    "description": "Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary).",
+    "description": "Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.",
     "placeholders": {
       "day": {
         "type": "String"
@@ -1510,9 +1579,13 @@
   "errNetwork": "Could not reach the provider (network or service issue). The photo is kept and retried later.",
   "errBadModel": "The provider rejected the model — check the model name in Settings.",
   "errBadModelDoubao": "Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.",
+  "errBadModelQwen": "The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.",
+  "@errBadModelQwen": {
+    "description": "The failure line for a photo or a chat message, and the key row of Test AI provider, when Qwen accepts the key but does not let it use the selected model: Alibaba Cloud Model Studio is not activated yet, the key's workspace has no permission for the model, or the key is limited to other models. Never says the key was rejected or that the model does not exist."
+  },
   "errBadModelOpenRouter": "OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.",
-  "errBilling": "The provider account is out of balance or credits — top it up in the provider's console. After topping up you can analyze this photo again.",
-  "errBillingText": "The provider account is out of balance or credits — top it up in the provider's console.",
+  "errBilling": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console, then you can analyze this photo again.",
+  "errBillingText": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console.",
   "errBadResponse": "The AI answered in a form the app could not use.",
   "errAnswerCutOff": "The AI's answer was too long and was cut off. Try fewer foods at a time.",
   "@errAnswerCutOff": {
@@ -1687,7 +1760,7 @@
   },
   "editorSimilarLogSeparately": "Log as a separate meal",
   "@editorSimilarLogSeparately": {
-    "description": "Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own."
+    "description": "Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own. Also in the add flow's outcomeAlreadyTracked dialog, for a picked photo that the log counts as the meal of another file (a copy of it that was shared, or the photo before an edit)."
   },
   "editorAdd": "Add",
   "editorItemLabel": "Item",
@@ -2193,6 +2266,10 @@
       }
     }
   },
+  "setupLinkAnother": "Another setup link came in. This question is about the first one. To use the other, cancel and open it again.",
+  "@setupLinkAnother": {
+    "description": "First paragraph of the setup-link dialog, only when another setup link arrived while this one was being asked about. The other link is not kept."
+  },
   "setupLinkConfirm": "Use this server",
   "setupLinkDone": "Server configured — your server will analyze the photos.",
   "setupLinkInvalid": "That setup link is not valid.",
@@ -2272,7 +2349,7 @@
   },
   "reasonRateLimited": "the provider is rate-limiting",
   "reasonQuotaPaused": "the daily quota was hit",
-  "reasonBilling": "the provider account is out of balance — top it up first",
+  "reasonBilling": "the provider account needs credit or a higher spending limit",
   "reasonNetwork": "network or service issue",
   "reasonServerBusy": "your server is busy with another analysis",
   "reasonServerFailed": "your server could not analyze it",
@@ -2290,9 +2367,9 @@
     }
   },
   "errContentBlocked": "The provider declined to analyze this photo — you can log it manually.",
-  "errProjectBlocked": "The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.",
+  "errProjectBlocked": "The key is fine, but Google does not let this project use the API. Verify it or turn on billing in AI Studio, or enable the API in Google Cloud; a new key in the same project does not help.",
   "@errProjectBlocked": {
-    "description": "The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing."
+    "description": "The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, denied it access, or the Gemini API is not enabled for it. Never says the key was rejected: re-copying or replacing it changes nothing."
   },
   "reasonRegionBlocked": "{provider} is not available from this network region",
   "@reasonRegionBlocked": {
@@ -2330,6 +2407,15 @@
       }
     }
   },
+  "autoScanPausedModelMissing": "Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).",
+  "@autoScanPausedModelMissing": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the AI provider does not have the selected model: a wrong name, one it switched off, or one it does not offer this account yet. Another model, key or provider in AI Provider lifts the pause, as does Test This Provider when it passes: its key check asks the model. autoScanPausedModel is the same for the user's own server, where that check never runs the model.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "autoScanPausedKeyUnsendable": "Watch Camera Roll is paused: the saved key has a character that can't be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: {time}).",
   "@autoScanPausedKeyUnsendable": {
     "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the saved API key holds a character no request can carry (errKeyUnsendable says it for one photo). The app sent nothing, so it never says the AI service rejected the key (autoScanPausedKey). Saving the key again lifts the pause. Test This Provider is not offered: it cannot pass with such a key.",
@@ -2350,7 +2436,7 @@
       }
     }
   },
-  "autoScanPausedBilling": "Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
+  "autoScanPausedBilling": "Watch Camera Roll is paused: the {provider} account is out of credit or at a spending limit. Photos are kept — once you add credit or raise the limit, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
   "@autoScanPausedBilling": {
     "placeholders": {
       "provider": {
@@ -2363,7 +2449,7 @@
   },
   "autoScanPausedAccount": "Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider's console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
   "@autoScanPausedAccount": {
-    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated. Test This Provider names the reason.",
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated, a Qwen model that is not open to the key. Test This Provider names the reason.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -3131,9 +3217,9 @@
       }
     }
   },
-  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it would count twice.",
+  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it may count twice.",
   "@assistWhyOverlap": {
-    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap)."
+    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap). Only the names are compared (chips and guacamole match the bowl's guacamole), so it says 'may'."
   },
   "assistWhyDeclined": "You turned these numbers down before, so they were not used by themselves.",
   "@assistWhyDeclined": {
@@ -3423,6 +3509,15 @@
   "@usualScreenHint": {
     "description": "My usual foods screen footer."
   },
+  "usualScreenHintDay": "Tap a food to log it on {day} with these numbers, at the time you last had it. No photo, no AI.",
+  "@usualScreenHintDay": {
+    "description": "My usual foods screen footer in place of usualScreenHint, when the screen was opened from the + of a day in History that is not today: a tap logs on that day. {day} is the day as its page is titled ('Sunday, Dec 20').",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
   "usualLoggedSnack": "Logged {name} · {kcal} kcal",
   "@usualLoggedSnack": {
     "description": "Snackbar after a one-tap log on My usual foods, with Undo: name is the meal's title; kcal is already formatted.",
@@ -3474,11 +3569,11 @@
   },
   "usualAgainTitle": "Log it again?",
   "@usualAgainTitle": {
-    "description": "Title of the dialog before a one-tap log, when a similar meal was logged in the last 3 hours."
+    "description": "Title of the dialog before a one-tap log, when a similar meal was logged in the last 3 hours, or on the other day the food would be logged on."
   },
   "usualAgainBody": "You logged {name} at {time}.",
   "@usualAgainBody": {
-    "description": "Body of that dialog: name is the earlier meal's title; time is its clock time.",
+    "description": "Body of that dialog: name is the earlier meal's title; time is its clock time. For another day than today, that day stands on a line above it.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -3704,7 +3799,7 @@
       }
     }
   },
-  "backupRestoreNotIncluded": "Your goals, units and API keys are not in the backup.",
+  "backupRestoreNotIncluded": "Your goals, dietary profile, units, API keys and other settings are not in the backup. Set them again in Settings.",
   "@backupRestoreNotIncluded": {
     "description": "Restore sheet: what a restore does not bring back."
   },
@@ -4003,7 +4098,7 @@
   },
   "latePickPhoto": "Android closed Chopstats while you were choosing. Choose the photo again.",
   "@latePickPhoto": {
-    "description": "Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
+    "description": "Android: snackbar, as the user comes back from the photo picker. Android closed the app while that picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
   },
   "latePickFile": "Android closed Chopstats while you were choosing. Choose the file again.",
   "@latePickFile": {
@@ -4757,7 +4852,7 @@
   },
   "autoScanPausedModel": "Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).",
   "@autoScanPausedModel": {
-    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.",
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected model for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). autoScanPausedModelMissing is the line for a model the AI provider does not have. Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.",
     "placeholders": {
       "time": {
         "type": "String"
@@ -4869,7 +4964,11 @@
   },
   "assistWhyLeftover": "Leftovers were deducted from this meal — the published number is one whole serving, so it can't be used here.",
   "@assistWhyLeftover": {
-    "description": "Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay."
+    "description": "Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay. Also the meal editor's snackbar when 'Look up restaurant nutrition' is tapped on such a meal, and nothing is looked up."
+  },
+  "assistWhyShare": "You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.",
+  "@assistWhyShare": {
+    "description": "In the two places of assistWhyLeftover, for a meal the user set their own share of ('I ate ½' under Quick check, mealCheckAte): no leftovers were deducted, and choosing All again (mealCheckAteAll) lets the published number be used."
   },
   "errServerKeyUnsendable": "The upload key in Settings has a character that can't be sent — copy the key again.",
   "@errServerKeyUnsendable": {
@@ -5055,7 +5154,7 @@
   },
   "autoScanWaiting": "Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.",
   "@autoScanWaiting": {
-    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take two of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
+    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
     "placeholders": {
       "reason": {
         "type": "String"
