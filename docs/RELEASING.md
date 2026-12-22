@@ -421,7 +421,7 @@ All done; this is what each one is and where it lives.
    is asked:
    - before a picked photo's bytes are read, before Describe/Fix a meal,
      Leftovers, *Test This Provider*, Photo Coverage *Log all / Retry* and
-     a note in *Edit meal* (*Correct with AI*);
+     a note in *Edit meal* (*Correct with AI*, *Estimate again*);
    - for a photo shared into the app, which is held until answered (Not
      now drops it and says so);
    - when *Watch Camera Roll* is turned on (with the camera-roll notice),

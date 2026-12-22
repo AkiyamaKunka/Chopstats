@@ -6473,7 +6473,7 @@ abstract class AppLocalizations {
   /// First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing.
   ///
   /// In en, this message translates to:
-  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
+  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
 
   /// Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.
@@ -6493,6 +6493,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}'**
   String editorItemFieldNamed(String label, String field, String item);
+
+  /// Edit meal, under a food whose name was changed to another food's while its numbers were not: whose numbers they still are. {name} is the old name without its portion (Grilled chicken breast). Gone once a number is typed, the old name is put back or the AI's answer fills the row.
+  ///
+  /// In en, this message translates to:
+  /// **'Still the numbers for {name}.'**
+  String editorOldNumbers(String name);
+
+  /// Edit meal, the button under editorOldNumbers: asks the AI for the numbers of the food the row now names, by the path of a note (mealNoteSend), with editorRenamedNote as the note. A screen reader hears the new name after it. Named in aiConsentUpdateLeadMealNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimate again'**
+  String get editorEstimateAgain;
+
+  /// The note editorEstimateAgain sends to the AI, also kept with the meal like a note the user typed and shown on the changes card (mealNoteYourNote). {before} is the food's old name (Grilled chicken breast), {after} the name typed over it, with its portion (Roast duck (~140 g)).
+  ///
+  /// In en, this message translates to:
+  /// **'{before} was actually {after}'**
+  String editorRenamedNote(String before, String after);
 
   /// Edit meal, an item row's Portion field: what a screen reader calls it (never drawn). It starts with the field's visible label (editorPortionLabel), because Voice Control users say what they see, then says for which item, by its name as the form shows it, as editorItemFieldNamed does. With no name yet, editorItemFieldPortion.
   ///
