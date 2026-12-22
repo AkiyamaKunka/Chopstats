@@ -14,7 +14,7 @@
 /// The chain, in order ([decodeForUpload]):
 ///   iOS: 1. ImageIO over a platform channel
 ///           (ios/Runner/ImageIOPlugin.swift) — CPU only;
-///        2. pure Dart in an isolate;
+///        2. pure Dart in an isolate, under [dartDecodeTimeoutFor];
 ///        3. the engine codec (dart:ui), which decodes whatever the OS can
 ///           (HEIC/HEIF/AVIF), with orientation applied, at a reduced
 ///           target size — never in the background engine or while the
@@ -22,7 +22,8 @@
 ///           [kPlatformDecodeTimeout].
 ///   Android: 1. the engine codec, the same way (HEIC/HEIF/AVIF on modern
 ///               Android), under the same deadline, in both engines;
-///            2. pure Dart in an isolate, for what it could not decode.
+///            2. pure Dart in an isolate, for what it could not decode,
+///               under [dartDecodeTimeoutFor].
 ///
 /// WHY IMAGEIO FIRST ON iOS (run 7, P1): until then pure Dart ran first
 /// everywhere, so on iOS only HEIC (which it cannot read) reached ImageIO,
@@ -58,6 +59,7 @@
 library;
 
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -150,6 +152,22 @@ Duration nativeDecodeTimeoutFor({bool? headless}) =>
     (headless ?? isHeadlessEngine)
         ? kHeadlessNativeDecodeTimeout
         : kNativeDecodeTimeout;
+
+/// Pure Dart's deadline in the app's engine, and in Android's background
+/// run. A 50 MP photo takes it up to 8 s on a desktop, and a slow phone
+/// several times that. Past it its isolate is stopped: a crafted file of
+/// 1 MB can send its reader to the same part of the file thousands of times.
+const Duration kDartDecodeTimeout = Duration(seconds: 60);
+
+/// Pure Dart's deadline in the headless background engine, where it has its
+/// turn after ImageIO, inside what iOS gives the whole run
+/// ([kHeadlessNativeDecodeTimeout]).
+const Duration kHeadlessDartDecodeTimeout = Duration(seconds: 8);
+
+/// Pure Dart's deadline for this engine: [kHeadlessDartDecodeTimeout] in the
+/// headless one on iOS ([headless]), otherwise [kDartDecodeTimeout].
+Duration dartDecodeTimeoutFor({required bool headless}) =>
+    headless ? kHeadlessDartDecodeTimeout : kDartDecodeTimeout;
 
 /// True in the headless background engine. Set first thing by
 /// runHeadlessBackfill (ui/background_glue.dart) and never cleared: a
@@ -309,8 +327,9 @@ Future<Uint8List?> makeMealThumbAny(Uint8List original) =>
 /// codec, then pure Dart. Null when every allowed step failed — the caller
 /// reports an undecodable photo. Never throws.
 ///
-/// The seams default to production: [isolate] runs [pureDart] (compute),
-/// [native] is [downscaleViaImageIO], [engine] is [decodeViaPlatform];
+/// The seams default to production: [isolate] runs [pureDart] and stops it
+/// at [dartTimeout] ([dartDecodeTimeoutFor]), [native] is
+/// [downscaleViaImageIO], [engine] is [decodeViaPlatform];
 /// [ios] / [headless] / [backgrounded] default to the target platform,
 /// [isHeadlessEngine] and [isEngineBackgrounded]. The native step is
 /// bounded here as well
@@ -346,6 +365,7 @@ Future<Uint8List?> decodeForUpload(
   bool? headless,
   bool? backgrounded,
   Duration engineTimeout = kPlatformDecodeTimeout,
+  Duration? dartTimeout,
 }) async {
   final onIOS = ios ?? defaultTargetPlatform == TargetPlatform.iOS;
   final inHeadless = onIOS && (headless ?? isHeadlessEngine);
@@ -372,10 +392,13 @@ Future<Uint8List?> decodeForUpload(
     } catch (_) {}
   }
   try {
-    final viaDart = await (isolate ?? _inIsolate)(pureDart, original);
+    final viaDart = isolate != null
+        ? await isolate(pureDart, original)
+        : await _inIsolate(pureDart, original,
+            dartTimeout ?? dartDecodeTimeoutFor(headless: inHeadless));
     if (viaDart != null) return viaDart;
   } catch (_) {
-    // compute() can fail to spawn on a low-memory device: try the others.
+    // An isolate can fail to start on a low-memory device: try the others.
   }
   if (onIOS) {
     // The iOS background engine, or the app's own while it is in the
@@ -408,9 +431,30 @@ Future<Uint8List?> decodeForUpload(
   }
 }
 
-Future<Uint8List?> _inIsolate(
-        Uint8List? Function(Uint8List) callback, Uint8List original) =>
-    compute(callback, original);
+/// [callback] of [original] in an isolate of its own, as compute() runs it,
+/// but stopped after [limit]; null then, and when it fails.
+Future<Uint8List?> _inIsolate(Uint8List? Function(Uint8List) callback,
+    Uint8List original, Duration limit) async {
+  final port = ReceivePort();
+  Isolate? isolate;
+  try {
+    isolate = await Isolate.spawn(
+        _answerAndExit, (port.sendPort, callback, original),
+        onExit: port.sendPort);
+    return await orNullAfter(
+        port.first.then((answer) => answer as Uint8List?), limit);
+  } finally {
+    isolate?.kill(priority: Isolate.immediate);
+    port.close();
+  }
+}
+
+/// Hands the answer over without a copy, and ends the isolate.
+void _answerAndExit(
+    (SendPort, Uint8List? Function(Uint8List), Uint8List) job) {
+  final (port, callback, original) = job;
+  Isolate.exit(port, callback(original));
+}
 
 /// ImageIO's downscale (ios/Runner/ImageIOPlugin.swift): orientation baked,
 /// long side ≤ [longSidePx], JPEG at [jpegQuality], no source metadata.
