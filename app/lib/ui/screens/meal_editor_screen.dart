@@ -115,6 +115,7 @@ import '../../services/assist/meal_assist.dart'
         AssistUserAction,
         kAssistEditorPollInterval,
         kAssistPollWindow;
+import '../../services/photo/background_time.dart' show appEngineBackgrounded;
 import '../../services/photo/filename_dates.dart'
     show captureWallClock, exifWallAndOffset;
 import '../../services/photo/glasses.dart'
@@ -1767,12 +1768,6 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   bool get _assistOn =>
       widget.settings != null && widget.settings!.restaurantAssist != 'off';
 
-  /// The app has left the foreground (unknown counts as foreground).
-  static bool _inBackground() {
-    final state = WidgetsBinding.instance.lifecycleState;
-    return state != null && state != AppLifecycleState.resumed;
-  }
-
   void _say(String text, {Key? key}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -2193,6 +2188,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// recipient, then MealAssist.lookupNow — asked again every
   /// [MealEditorScreen.assistPollInterval] while the owner's server still
   /// runs it, for up to [kAssistPollWindow] (later, the sweep collects it).
+  /// Leaving the app does not end the wait: nothing is asked from the
+  /// background, and the first ask after the return gets the answer.
   ///
   /// [fresh] is Search again (usual foods §2.4): the provider is asked,
   /// never a saved lookup answer. The press right after a saved answer
@@ -2241,12 +2238,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         if (i > 0) {
           await Future<void>.delayed(widget.assistPollInterval);
           if (!mounted) return;
-          // Foreground only: in the background the server's job is left
-          // to the sweep, which collects it when the app is back.
-          if (_inBackground()) {
-            run = const AssistRun(AssistSkip.background);
-            break;
-          }
+          // Not the end of the wait: the sweep passes over a meal open in
+          // an editor, so the answer would stay on the server until this
+          // one is closed.
+          if (appEngineBackgrounded()) continue;
         }
         run = await lookupNow(meal.id,
             useLocation: useLocation, chainKey: chainKey, fresh: f);

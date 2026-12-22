@@ -1192,6 +1192,21 @@ void main() {
         outcome: AssistOutcome.suggest,
         reason: AssistReason.sourceTypeNotOfficial,
       ),
+      // Only the contract's official types count, never an unknown one.
+      for (final (type, official) in [
+        ('official_pdf', true),
+        ('official_app', true),
+        ('other', false),
+        ('blog', false),
+      ])
+        (
+          name: '$type on the chain host → ${official ? 'apply' : 'suggest'}',
+          run: () => decide(r: result(type: type)),
+          outcome: official ? AssistOutcome.apply : AssistOutcome.suggest,
+          reason: official
+              ? AssistReason.ok
+              : AssistReason.sourceTypeNotOfficial,
+        ),
       (
         name: 'a 2019 PDF (year in its address) → suggest',
         run: () {
@@ -1574,6 +1589,7 @@ void main() {
         run: () => decide(
           r: result(
             matches: [
+              match(menu: ''),
               match(options: [option(kcal: null)]),
               match(index: 5),
               match(type: 'guess'),
@@ -1759,6 +1775,25 @@ void main() {
         expect(d.newKcal, 1050);
       },
     );
+
+    test('a year the model claims counts from 1990 to next year', () {
+      for (final (year, want) in [
+        (1850, null),
+        (1989, null),
+        (1990, 1990),
+        (now.year + 1, now.year + 1),
+        (now.year + 2, null),
+      ]) {
+        final d = decide(r: result(year: year));
+        expect(d.sourceYear, want, reason: '$year');
+        // Only a year that counts can make the source out of date.
+        expect(
+          d.reason,
+          want == 1990 ? AssistReason.sourceOld : AssistReason.ok,
+          reason: '$year',
+        );
+      }
+    });
 
     test('location_confirmed evidence is derived, not taken on trust', () {
       final d = decide(

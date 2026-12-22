@@ -3,7 +3,9 @@
 /// in free text (NlExecutor.describeMeal → estimate → the meal editor as a
 /// preview → insert), enter numbers manually, or FIX/delete a logged meal
 /// (FixMealScreen → handleText, spec §4). Since 2026-07-31 this sheet is
-/// the ONE owner of every meal action — the Today chat bar is gone.
+/// the ONE owner of every meal action — the Today chat bar is gone. The +
+/// of a day in History opens it for that day, with the ways in that log on
+/// a day.
 library;
 
 import 'dart:async' show unawaited;
@@ -13,7 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
-import '../../core/coerce.dart' show isoDate, safeNumber;
+import '../../core/coerce.dart' show isoDate, otherDay, safeNumber;
 import '../../core/contracts.dart';
 import '../../core/shared_generated.dart' show SharedConstants;
 import '../../core/leftover_logic.dart' show revertedLeftover;
@@ -43,6 +45,7 @@ import '../widgets/photo_access.dart';
 import '../widgets/picked_photo_view.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/states.dart';
+import 'day_detail_screen.dart' show dayTitle;
 import 'fix_meal_screen.dart';
 import 'leftover_flow.dart';
 import 'meal_editor_screen.dart';
@@ -53,8 +56,19 @@ import '../widgets/small_spinner.dart';
 /// Entry point wired to the FAB. [onChanged] refreshes the Today screen.
 /// The app ends on the meal that was logged, or whose leftovers were
 /// deducted: its card on screen, ringed ([_showLogged]).
+///
+/// [day] ('YYYY-MM-DD') is the day of the page whose + was tapped; null is
+/// Today's own button. For another day than today the title names it, what
+/// is logged goes on it (a photo keeps the day it was taken, so a day to
+/// come has no photo row), and Leftovers and Fix are left out: they act on
+/// the recent meals, whatever the day. [now] is the clock that says which
+/// day is today; null is the device's (tests inject).
 Future<void> openAddFlow(BuildContext context, UiServices services,
-    {Future<void> Function()? onChanged}) async {
+    {String? day,
+    DateTime Function()? now,
+    Future<void> Function()? onChanged}) async {
+  final at = (now ?? DateTime.now)();
+  final other = otherDay(day, at);
   // Native-ized in loop cycle 2 (interaction lens #1): drag handle, a
   // title, and the same grouped-row language as Settings — the sheet is
   // the app's single logging entry point and looked stock-Material.
@@ -65,7 +79,9 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
   // fixing a meal is not a fault, so not red.
   final choice = await showGroupedSheet<String>(
     context,
-    title: context.l10n.addSheetTitle,
+    title: other == null
+        ? context.l10n.addSheetTitle
+        : context.l10n.addSheetDayTitle(dayTitle(context, other, at)),
     // Scrolls inside the sheet since the 5th tile (leftovers, 2026-08-05):
     // on a short viewport the fixed Column overflowed instead of scrolling.
     builder: (ctx) => Column(
@@ -74,22 +90,24 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
       children: [
         GroupedSection(
           children: [
-            GroupedRow(
-              key: const Key('addFromPhotos'),
-              icon: Icons.photo_library_outlined,
-              iconColor: Theme.of(ctx).colorScheme.primary,
-              title: ctx.l10n.addFromPhotos,
-              onTap: () => Navigator.of(ctx).pop('photos'),
-            ),
+            if (other == null || other.compareTo(isoDate(at)) < 0)
+              GroupedRow(
+                key: const Key('addFromPhotos'),
+                icon: Icons.photo_library_outlined,
+                iconColor: Theme.of(ctx).colorScheme.primary,
+                title: ctx.l10n.addFromPhotos,
+                onTap: () => Navigator.of(ctx).pop('photos'),
+              ),
             if (services.usualFoods != null) usualFoodsRow(ctx),
-            GroupedRow(
-              key: const Key('addLeftover'),
-              icon: Icons.restaurant_outlined,
-              iconColor: Theme.of(ctx).colorScheme.secondary,
-              title: ctx.l10n.addLeftover,
-              value: ctx.l10n.addLeftoverNote,
-              onTap: () => Navigator.of(ctx).pop('leftover'),
-            ),
+            if (other == null)
+              GroupedRow(
+                key: const Key('addLeftover'),
+                icon: Icons.restaurant_outlined,
+                iconColor: Theme.of(ctx).colorScheme.secondary,
+                title: ctx.l10n.addLeftover,
+                value: ctx.l10n.addLeftoverNote,
+                onTap: () => Navigator.of(ctx).pop('leftover'),
+              ),
             GroupedRow(
               key: const Key('addFromText'),
               icon: Icons.edit_note,
@@ -115,18 +133,19 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
         // Corrections lived in a chat bar pinned to Today until
         // 2026-07-31 — the user's verdict: one button owns ALL meal
         // actions, adding and fixing alike.
-        GroupedSection(
-          footer: ctx.l10n.addFixFooter,
-          children: [
-            GroupedRow(
-              key: const Key('addFixMeal'),
-              icon: Icons.build_outlined,
-              iconColor: Theme.of(ctx).colorScheme.tertiary,
-              title: ctx.l10n.addFix,
-              onTap: () => Navigator.of(ctx).pop('fix'),
-            ),
-          ],
-        ),
+        if (other == null)
+          GroupedSection(
+            footer: ctx.l10n.addFixFooter,
+            children: [
+              GroupedRow(
+                key: const Key('addFixMeal'),
+                icon: Icons.build_outlined,
+                iconColor: Theme.of(ctx).colorScheme.tertiary,
+                title: ctx.l10n.addFix,
+                onTap: () => Navigator.of(ctx).pop('fix'),
+              ),
+            ],
+          ),
       ],
     ),
   );
@@ -145,7 +164,8 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
             services: services,
             onLogged: logged.add,
             systemPicker: platformSystemPhotoPicker(),
-            onChangedAfterClose: onChanged)));
+            onChangedAfterClose: onChanged,
+            day: day)));
     // The meal is saved, and its signal sent, before the result is on
     // screen: Android's notifications question waits for Today, where the
     // reload below sends the signal again.
@@ -164,17 +184,25 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
             onLogged: logged.add,
             dao: services.dao,
             settings: services.settings,
-            draft: services.describeDraft)));
+            draft: services.describeDraft,
+            initialDate: day)));
   } else if (choice == 'usual') {
     // Logged again with saved numbers: no model, so no AI consent.
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => UsualFoodsScreen(
-            usual: services.usualFoods!, onLogged: logged.add)));
+            usual: services.usualFoods!,
+            onLogged: logged.add,
+            day: day,
+            now: now)));
   } else if (choice == 'manual') {
-    // Defaults to today/now inside the editor (MealDraft.blank).
+    // Without a day: today, inside the editor (MealDraft.blank). The time
+    // is now's either way.
     final editor = MaterialPageRoute<void>(
-        builder: (_) =>
-            MealEditorScreen(dao: services.dao, onLogged: logged.add));
+        builder: (_) => MealEditorScreen(
+            dao: services.dao,
+            onLogged: logged.add,
+            initialDate: day,
+            now: now));
     editorGone = editor.completed;
     await Navigator.of(context).push(editor);
   } else if (choice == 'fix') {
@@ -188,7 +216,7 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
   } else {
     return;
   }
-  await _showLogged(services, logged, editorGone);
+  await _showLogged(services, logged, editorGone, day);
   await onChanged?.call();
 }
 
@@ -202,14 +230,18 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
 /// waits for [editorGone]. As the editor closes, its Save button flies back
 /// to + Log, which goes away with its tab when the day opens, and Flutter
 /// cannot send a button on from a place that is gone.
-Future<void> _showLogged(
-    UiServices services, List<int> logged, Future<void>? editorGone) async {
+///
+/// Nothing for a meal of [day], the page the sheet was opened from: that
+/// page is what is on the screen again, and it rings the meal itself.
+Future<void> _showLogged(UiServices services, List<int> logged,
+    Future<void>? editorGone, String? day) async {
   final reveals = services.mealReveals;
   if (reveals == null || reveals.waiting != null) return;
   try {
     for (final id in logged.reversed) {
       final meal = (await services.dao.mealSnapshot(id))?.meal;
       if (meal == null) continue;
+      if (meal.date == day) return;
       if (meal.date != isoDate(DateTime.now())) await editorGone;
       if (reveals.waiting == null) reveals.request(MealReveal(id));
       return;
@@ -243,12 +275,18 @@ class AddPhotoScreen extends StatefulWidget {
 
   /// Told the id of a meal logged by hand for a photo.
   final void Function(int mealId)? onLogged;
+
+  /// The day of the History page this was opened from ('YYYY-MM-DD'); null
+  /// from Today's button. It files nothing: a photo goes under the day it
+  /// was taken.
+  final String? day;
   const AddPhotoScreen(
       {super.key,
       required this.services,
       this.onLogged,
       this.systemPicker,
-      this.onChangedAfterClose});
+      this.onChangedAfterClose,
+      this.day});
 
   @override
   State<AddPhotoScreen> createState() => _AddPhotoScreenState();
@@ -837,19 +875,26 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         stored: stored,
         photo: photo,
         note: _oldPhotoNote(photo, outcome));
-    _leaveFor(MealReveal(stored.meal.id));
+    // The page this was opened from is the meal's own day: it shows the
+    // meal itself, and Back from it leads where it did.
+    _leaveFor(stored.meal.date == widget.day
+        ? null
+        : MealReveal(stored.meal.id));
   }
 
   /// Closes this screen, and the app goes to [meal]'s card, as it does for
   /// a tap on a meal's notification. A card the user tapped meanwhile wins.
+  /// Null: only closes it.
   ///
   /// Nothing is awaited in here: the shell acts on the request after this
   /// frame and closes what is still open over it, so a wait in between
   /// could close one screen too many.
-  void _leaveFor(MealReveal meal) {
+  void _leaveFor(MealReveal? meal) {
     if (!mounted || _popped) return;
     final reveals = widget.services.mealReveals;
-    if (reveals != null && reveals.waiting == null) reveals.request(meal);
+    if (meal != null && reveals != null && reveals.waiting == null) {
+      reveals.request(meal);
+    }
     _closeThis();
   }
 
@@ -1128,6 +1173,10 @@ class AddTextScreen extends StatefulWidget {
   /// FakeSettings, which allows every recipient.
   final SettingsStore settings;
 
+  /// The day the preview opens on ('YYYY-MM-DD'); null is today. It is not
+  /// part of what is sent.
+  final String? initialDate;
+
   /// Keeps what is typed while the user is in another app, where the phone
   /// may close this one. Null keeps nothing (tests about something else).
   final DescribeDraft? draft;
@@ -1137,6 +1186,7 @@ class AddTextScreen extends StatefulWidget {
       this.onLogged,
       required this.dao,
       required this.settings,
+      this.initialDate,
       this.draft});
 
   @override
@@ -1255,6 +1305,7 @@ class _AddTextScreenState extends State<AddTextScreen>
       builder: (_) => MealEditorScreen(
         dao: widget.dao,
         initialAnalysis: outcome.analysis,
+        initialDate: widget.initialDate,
         newMealSource: MealSource.manualText, // spec §4.6 parity
         onLogged: widget.onLogged,
       ),

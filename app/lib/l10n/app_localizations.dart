@@ -1404,6 +1404,12 @@ abstract class AppLocalizations {
   /// **'Log a meal'**
   String get addSheetTitle;
 
+  /// Title of the Log sheet opened by the + of a day in History that is not today (dayAddMealTooltip): what is logged from it goes on that day. {date} is the day as its page is titled: 'Sunday, Dec 20', with the year for another year's ('Sat, Dec 20, 2025').
+  ///
+  /// In en, this message translates to:
+  /// **'Log a meal · {date}'**
+  String addSheetDayTitle(String date);
+
   /// No description provided for @addFromPhotos.
   ///
   /// In en, this message translates to:
@@ -2904,7 +2910,7 @@ abstract class AppLocalizations {
   /// **'Meal logged: {summary}'**
   String outcomeSavedMsg(String summary);
 
-  /// Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary).
+  /// Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.
   ///
   /// In en, this message translates to:
   /// **'Meal logged for {day}: {summary}'**
@@ -3831,6 +3837,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This replaces your server, {host}, and its upload key.'**
   String setupLinkReplacesServer(String host);
+
+  /// First paragraph of the setup-link dialog, only when another setup link arrived while this one was being asked about. The other link is not kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Another setup link came in. This question is about the first one. To use the other, cancel and open it again.'**
+  String get setupLinkAnother;
 
   /// No description provided for @setupLinkConfirm.
   ///
@@ -5295,6 +5307,12 @@ abstract class AppLocalizations {
   /// **'Tap a food to log it now with these numbers. No photo, no AI.'**
   String get usualScreenHint;
 
+  /// My usual foods screen footer in place of usualScreenHint, when the screen was opened from the + of a day in History that is not today: a tap logs on that day. {day} is the day as its page is titled ('Sunday, Dec 20').
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a food to log it on {day} with these numbers, at the time you last had it. No photo, no AI.'**
+  String usualScreenHintDay(String day);
+
   /// Snackbar after a one-tap log on My usual foods, with Undo: name is the meal's title; kcal is already formatted.
   ///
   /// In en, this message translates to:
@@ -5349,13 +5367,13 @@ abstract class AppLocalizations {
   /// **'All your usual foods are hidden.'**
   String get usualAllHidden;
 
-  /// Title of the dialog before a one-tap log, when a similar meal was logged in the last 3 hours.
+  /// Title of the dialog before a one-tap log, when a similar meal was logged in the last 3 hours, or on the other day the food would be logged on.
   ///
   /// In en, this message translates to:
   /// **'Log it again?'**
   String get usualAgainTitle;
 
-  /// Body of that dialog: name is the earlier meal's title; time is its clock time.
+  /// Body of that dialog: name is the earlier meal's title; time is its clock time. For another day than today, that day stands on a line above it.
   ///
   /// In en, this message translates to:
   /// **'You logged {name} at {time}.'**

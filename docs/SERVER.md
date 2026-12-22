@@ -90,7 +90,7 @@ bash scripts/check_public_safety.sh
 | Always | For the app | For the Telegram chat | Optional |
 | --- | --- | --- | --- |
 | Python 3.10+ | Claude Code CLI, signed in ([how](#a-server-for-the-app-only)) or with a [GLM or Doubao plan key](#subscription-backends-claude--glm--doubao) | Telegram bot token | GCP/Linux VM with `systemd` |
-| Long random `ANDROID_API_KEY` | | Numeric Telegram chat ID | Reverse proxy, HTTPS, or VPN for phone uploads |
+| Long random `ANDROID_API_KEY` | An `https://` address ([how](SERVER_TLS.md)) | Numeric Telegram chat ID | Reverse proxy, HTTPS, or VPN for uploads from the phone scripts |
 | | | Google Gemini API key | Claude Code CLI, to analyze photos with Claude first (`CLAUDE_ANALYZER_ENABLED=1`) |
 | | | | PushPlus token/topic for WeChat forwarding |
 | | | | Android Termux and iOS Shortcuts clients |
@@ -149,7 +149,9 @@ curl -fsSL https://claude.ai/install.sh | bash
 ~/.local/bin/claude --version
 ```
 
-Then sign it in with your Claude subscription, in one of two ways:
+The app refuses a plain `http://` address, so give the server an `https://` one: [SERVER_TLS.md](SERVER_TLS.md).
+
+Then sign the CLI in with your Claude subscription, in one of two ways:
 
 - Start the server and tap **Connect Claude** in the app.
 - Run `claude setup-token` on a computer with a browser. It prints a token that is good for a year: put it into `.env` as `CLAUDE_CODE_OAUTH_TOKEN`.
@@ -342,6 +344,7 @@ What happens when parts of the pipeline are down:
 | Strangers find the bot and write to it | Each chat gets one "not authorized" reply and one log line a day, and at most 32 chats get one in a day. Every other message is dropped at once, so a flood does not hold up yours. Your own chat has no limit. |
 | Phone stops reaching the server | The bot warns you in Telegram once the heartbeat is older than `HEARTBEAT_STALE_WARNING_HOURS` (default 2h). |
 | Gemini daily quota exhausted | Circuit breaker until Google's daily count starts again (midnight Pacific time), at most 12h; failed uploads are kept with keep/discard buttons instead of being dropped. |
+| `meals.db` does not open when the server starts (damaged, or a full disk) | The bot says why in the chat, tries again every minute, and answers nothing until then. A server for the app only (`TELEGRAM_POLLING=0`) starts without the file. |
 | Machine asleep at report time | The next `daily_report.py` run catches up on the missed day (deduped via the health ledger). |
 | iOS upload fails | Not retried — the Shortcut is best-effort, one photo per camera close, with no queue or sync. Re-open the Camera or send the photo via Telegram. |
 
@@ -433,7 +436,7 @@ The security shape is deliberate:
 - A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) does carry its prompt from the phone. That endpoint runs the CLI with its tools off, and with its commands off too (`--disable-slash-commands`), so a text that begins with `/` is text and not a command of the CLI.
 - What a prompt says stays text. A prompt can hold words from outside (a text request, the name of a meal), and the CLI gives `@` and a path a meaning of its own. Every analysis run and every lookup turns that off (`CLAUDE_CODE_DISABLE_ATTACHMENTS=1`).
 - Every CLI run works in a private folder under `~/CalorieTracker/logs/cli_runs/`, which only the server's user can open (mode 700), and that folder goes with everything in it when the run ends. Photo, leftover and text runs all work in one folder there, `~/CalorieTracker/logs/cli_runs/run/`, made anew for each run, and a photo copy that a run needs as a file is made in it. A restaurant lookup and the Connect Claude sign-in get a new folder of their own each time. One folder, because the CLI names its working folder in the instructions it keeps in the API's prompt cache for an hour: with a new name for each run, no run could read what the run before it had cached. A private folder, because the CLI reads files from where it starts and, run headless, asks no one first: the settings in `.claude/` of its working folder (their hooks run commands), and `CLAUDE.md`, `.claude/` skills, commands and agents and `.mcp.json` servers from that folder and from every folder above it. So every folder from `/` down to `~/CalorieTracker/logs` must be writable only by the server's user and root ([check](SERVER_DEPLOY.md#before-you-start)). Until 2026-11-28 a Telegram or `/upload` photo that took the Read-file path, the one run with the CLI's Read tool, ran in the system's temporary directory (`/tmp` on Linux), where any local user could plant such a file. A GLM photo or leftover ran in a new folder of its own inside `/tmp`: from there the CLI still read `/tmp/CLAUDE.md` and started the servers of `/tmp/.mcp.json`, and npx would have run a package planted in `/tmp/node_modules`, with the GLM plan key in its environment.
-- One run has a CLI tool while it looks at a photo: the Read-file run, the second try for a Telegram or `/upload` photo whose first run gave no usable answer, and the only try under `CLAUDE_ANALYZER_DISPATCH=file`. A photo can hold text that asks for another file. So this run has one tool, Read, and may use it in the run's own folder, where the photo is the only file. The CLI refuses `.env` and every other file of yours on the server. The CLI's own settings files are left out of this run, so an approval you once saved there does not widen it.
+- One run has a CLI tool while it looks at a photo: the Read-file run, the second try for a Telegram or `/upload` photo whose first run gave no usable answer (not when the AI service itself gave none), and the only try under `CLAUDE_ANALYZER_DISPATCH=file`. A photo can hold text that asks for another file. So this run has one tool, Read, and may use it in the run's own folder, where the photo is the only file. The CLI refuses `.env` and every other file of yours on the server. The CLI's own settings files are left out of this run, so an approval you once saved there does not widen it.
 - A GLM photo or leftover run has one tool too, Zhipu's vision tool; the CLI's own tools are off. The tool comes from an npm package that npx fetches, so the server runs one exact version of it (`ZAI_MCP_PACKAGE` in `claude_analyzer.py`), not whatever was published last, and gives the run the GLM key and no other key. The package still runs as the server's user and can read that user's files, so look at what changed before you raise the version, then try one GLM photo.
 - Replies carry an `analyzed_by` receipt and the app refuses a mismatch, so the wrong plan can never silently pay.
 - When the subscription token expires, the app drives the server's official OAuth re-connect from the phone. The secret never travels. The server writes a new `.env` beside the old one and then gives it the name, with the same owner and mode, so a full disk or a kill during the save leaves the old file, with every key in it. It needs write access to the file and to its folder; when it has none, the new token works until the next restart and the journal says so.

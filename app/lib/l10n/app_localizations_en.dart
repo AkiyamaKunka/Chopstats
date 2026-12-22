@@ -864,6 +864,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addSheetTitle => 'Log a meal';
 
   @override
+  String addSheetDayTitle(String date) {
+    return 'Log a meal · $date';
+  }
+
+  @override
   String get addFromPhotos => 'From recent photos';
 
   @override
@@ -2544,6 +2549,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get setupLinkAnother =>
+      'Another setup link came in. This question is about the first one. To use the other, cancel and open it again.';
+
+  @override
   String get setupLinkConfirm => 'Use this server';
 
   @override
@@ -3553,6 +3562,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get usualScreenHint =>
       'Tap a food to log it now with these numbers. No photo, no AI.';
+
+  @override
+  String usualScreenHintDay(String day) {
+    return 'Tap a food to log it on $day with these numbers, at the time you last had it. No photo, no AI.';
+  }
 
   @override
   String usualLoggedSnack(String name, String kcal) {

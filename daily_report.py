@@ -220,42 +220,43 @@ def _section_diet_targets(lines, chat_id, target_date, profile, anchor_weight):
             lines.append(block)
 
 
+def _activity_sums(activities):
+    """(active burn, whole-day burn, steps, km) of the day's activity rows."""
+    active = 0
+    total = 0
+    steps = 0
+    distance_km = 0
+    for row in activities or []:
+        if not isinstance(row, dict):
+            continue
+        active += max(0, safe_number(row.get("active_calories")))
+        total += _row_extra_number(row, "total_calories", "totalKilocalories", "totalCalories")
+        steps += _row_extra_number(row, "steps", "totalSteps")
+        distance_km += safe_number(row.get("distance_km"))
+    return active, total, steps, distance_km
+
+
 def _section_energy_balance(lines, activities_today, grand_cal):
     """Append Energy Balance — when any burn, steps or distance exists today.
 
     A distance/steps-only day (e.g. "ran 9.2 km" logged without a kcal
     figure) still renders its lines; the burn and Net lines stay gated on
     active burn > 0 so the net math never runs off a burn that was never
-    logged.
+    logged. No Net line either when [grand_cal] is None (not known).
     """
-    active = 0
-    total = 0
-    steps = 0
-    distance_km = 0
-    has_active = False
-    for row in activities_today or []:
-        if not isinstance(row, dict):
-            continue
-        row_active = safe_number(row.get("active_calories"))
-        if row_active > 0:
-            has_active = True
-            active += row_active
-        total += _row_extra_number(row, "total_calories", "totalKilocalories", "totalCalories")
-        steps += _row_extra_number(row, "steps", "totalSteps")
-        distance_km += safe_number(row.get("distance_km"))
-
-    if not (has_active or steps > 0 or distance_km > 0):
+    active, total, steps, distance_km = _activity_sums(activities_today)
+    if not (active > 0 or steps > 0 or distance_km > 0):
         return
 
     lines.append("")
     lines.append("<b>⚡ Energy Balance</b>")
-    if has_active:
+    if active > 0:
         lines.append(f"🔥 Active burn: ~{int(round(active)):,} kcal")
     if steps > 0:
         lines.append(f"👟 Steps: {int(round(steps)):,}")
     if distance_km > 0:
         lines.append(f"📏 Distance: {distance_km:.1f} km")
-    if has_active:
+    if active > 0 and grand_cal is not None:
         use_total = _net_use_total() and total > 0
         burn = total if use_total else active
         net = safe_number(grand_cal) - burn
@@ -314,6 +315,9 @@ def _fitness_sections(chat_id, target_date, grand_cal):
     guarded and omitted when its own inputs are absent. Every number flows
     through utils.safe_number and every user/model string is html-escaped so a
     hostile value can never raise here nor break _html_to_plain downstream.
+
+    [grand_cal] is the day's calories eaten, or None when this server does
+    not know them: then nothing is compared with them.
     """
     try:
         profile = database.get_fitness_profile(chat_id)
@@ -352,7 +356,8 @@ def _fitness_sections(chat_id, target_date, grand_cal):
 
     # 1. Diet Targets — only when a diet_mode is configured.
     try:
-        _section_diet_targets(lines, chat_id, target_date, profile, anchor_weight)
+        if grand_cal is not None:
+            _section_diet_targets(lines, chat_id, target_date, profile, anchor_weight)
     except Exception:
         pass
 
@@ -406,6 +411,12 @@ def generate_report(target_date: str) -> str:
         f"📅 {day_name}",
         "",
     ]
+
+    if not food_meals and not telegram_polling_enabled():
+        # The server serves the app, which keeps its meals on the phone.
+        lines.append("<i>Meals logged in the app are not on this server.</i>")
+        lines.extend(_fitness_sections(chat_id, target_date, None))
+        return "\n".join(lines)
 
     if not food_meals:
         lines.append("No meals logged today. 🍽️")
@@ -681,17 +692,20 @@ def _sync_garmin_activity(target_date: str):
 
 def _nothing_to_report(target_date: str) -> bool:
     """Whether the server serves the app only (TELEGRAM_POLLING=0) and has
-    no meal and no activity of the day. The app keeps its meals on the
-    phone, so "No meals logged today" would come every night, whatever was
-    eaten."""
+    no meal, activity or workout of the day. The app keeps its meals on the
+    phone, so a report with nothing in it would come every night. A Garmin
+    row without a burn, a step or a distance (the watch was not worn) does
+    not count: the report has no line for it."""
     if telegram_polling_enabled():
         return False
     try:
         chat_id = int(CHAT_ID)
     except ValueError:
         return False  # generate_report says what is wrong
+    active, _, steps, distance_km = _activity_sums(
+        database.get_activities(chat_id, target_date, target_date))
     return not (_food_meals(chat_id, target_date)
-                or database.get_activities(chat_id, target_date, target_date)
+                or active > 0 or steps > 0 or distance_km > 0
                 or database.get_workouts(chat_id, target_date, target_date))
 
 

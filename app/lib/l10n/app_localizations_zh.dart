@@ -815,6 +815,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addSheetTitle => '记录一餐';
 
   @override
+  String addSheetDayTitle(String date) {
+    return '记录一餐 · $date';
+  }
+
+  @override
   String get addFromPhotos => '从最近照片选择';
 
   @override
@@ -2320,6 +2325,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get setupLinkAnother => '又收到一个配置链接。这里问的仍是第一个。要用另一个，请取消后重新打开它。';
+
+  @override
   String get setupLinkConfirm => '使用这台服务器';
 
   @override
@@ -3213,6 +3221,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get usualScreenHint => '点一下，就按这些数值现在记一餐。不用拍照，也不用 AI。';
+
+  @override
+  String usualScreenHintDay(String day) {
+    return '点一下，就按这些数值记到$day，时间沿用上次的。不用拍照，也不用 AI。';
+  }
 
   @override
   String usualLoggedSnack(String name, String kcal) {

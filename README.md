@@ -444,6 +444,7 @@ CI runs all four on every pull request and on every push to `main`. The Python s
 - `docs/ARCHITECTURE.md`: how the app is built and kept in step with the server, plus the server runbook.
 - `docs/APP_PORT_SPEC.md`: the behavior spec that both implementations follow.
 - `docs/SERVER.md`: running your own server. Analysis backends, Telegram bot and app API.
+- `docs/ACCURACY.md`: a tool that compares the estimates with weighed food, and what its numbers do and do not mean.
 - `docs/RELEASING.md`: the signed release lane for the App Store and Android, and the owner's checklist.
 - `docs/PRIVACY.md` and `docs/SUPPORT.md`: the privacy policy and the support page, both linked from the App Store listing.
 - `docs/readme/`: the slides on this page and the source they are rendered from.
