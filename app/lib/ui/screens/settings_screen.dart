@@ -268,23 +268,32 @@ class _SettingsScreenState extends State<SettingsScreen>
     DateTime? when;
     bool? refresh;
     var stuck = false;
-    BackgroundSchedule? schedule;
     try {
       when = await probe?.call();
       refresh = await refreshProbe?.call();
       stuck = await widget.backgroundScanStuck?.call() ?? false;
-      schedule = await widget.backgroundSchedule?.call();
     } catch (_) {
       return;
     }
     if (!mounted) return;
     setState(() {
+      // Switched on since the last look: what iOS refused while it was off
+      // says nothing any more, and its new answer comes below.
+      if (_backgroundRefreshOff && refresh != false) _backgroundSchedule = null;
       _lastBackgroundScan = when;
       _lastBackgroundProbed = true;
       _backgroundRefreshOff = refresh == false;
       _backgroundStuck = stuck;
-      _backgroundSchedule = schedule;
     });
+    // Behind the rest, which must not wait with it: at the app's start this
+    // answer comes once iOS has been asked (di.dart).
+    BackgroundSchedule? schedule;
+    try {
+      schedule = await widget.backgroundSchedule?.call();
+    } catch (_) {
+      return;
+    }
+    if (mounted) setState(() => _backgroundSchedule = schedule);
   }
 
   /// "Next summary: today 21:30" — or "not scheduled", which is the whole

@@ -32,6 +32,11 @@
 ///     the app is not opened would otherwise have no summary (main posted
 ///     one every night). Any arm rebuilds the whole set; switching the
 ///     summary off withdraws it;
+///   * a card the OS already holds just as it is now (slot, day and text)
+///     is left alone: a visit to the app arms up to four times, and each
+///     card handed over is a call to the alarm service. Handed over all the
+///     same: every card by the first arm of a start of the app, and a card
+///     whose slot has come closer since ([_ArmSerial.mayStay]);
 ///   * titles name the day ('Thu: 1,850 kcal'), since a card can come late;
 ///   * a card still pending past its slot (a late inexact alarm, or one a
 ///     force stop took) is posted before the set replaces it — once, by
@@ -86,6 +91,16 @@ const String summaryLastDeliveredSlotPrefsKey = 'summary.last_delivered_slot';
 /// catch-up may run ([armOsDailySummary]).
 const String summaryOsSchemePrefsKey = 'summary.os_android_scheme';
 
+/// Android: a card is handed over again, changed or not, once the time left
+/// to its slot is below this share of what it was when the card was last
+/// handed over. How late an inexact alarm may come is settled when it is
+/// set: three quarters of the time then left, and since Android 12 an hour
+/// at most (AlarmManagerService.maxTriggerTime). Set at 08:00 and never
+/// again, the 21:30 card may come ten hours late on Android 11; so a later
+/// visit to the app brings it closer to its time, unless that gains next to
+/// nothing.
+const double summaryCardRefreshBelow = 0.9;
+
 /// One arm at a time per notifier: every lifecycle transition, launch,
 /// meal saved and background run arms, and a resume alone sends three
 /// (hidden, inactive, resumed). Arms overlapping each read the same
@@ -98,6 +113,22 @@ class _ArmSerial {
   bool _busy = false;
   Future<void> Function()? _next;
   Completer<void>? _nextDone;
+
+  /// By id, when the card on it was last handed to the OS. Empty at each
+  /// start of the app, and of a background run, whose notifier is its own:
+  /// a force stop takes the alarms and tells nobody, and the plugin's own
+  /// list, which is all the app can ask, still names the cards. So the
+  /// first arm hands over all of them.
+  final Map<int, DateTime> handedAt = {};
+
+  /// Whether the OS may keep the card it holds on [id], if it is just the
+  /// one this arm has for [slot]: little of the time to it has passed since
+  /// it was handed over ([summaryCardRefreshBelow]).
+  bool mayStay(int id, DateTime slot, DateTime now) {
+    final at = handedAt[id];
+    return at != null &&
+        slot.difference(now) >= slot.difference(at) * summaryCardRefreshBelow;
+  }
 
   Future<void> run(Future<void> Function() job) {
     if (!_busy) return _drive(job);
@@ -139,18 +170,23 @@ Future<void> armOsDailySummary({
   DateTime Function() now = DateTime.now,
   bool android = false,
   Future<SharedPreferences> Function()? prefs,
-}) => (_arms[notifier] ??= _ArmSerial()).run(
-  () => _armOnce(
-    dao: dao,
-    settings: settings,
-    notifier: notifier,
-    now: now,
-    android: android,
-    prefs: prefs ?? SharedPreferences.getInstance,
-  ),
-);
+}) {
+  final serial = _arms[notifier] ??= _ArmSerial();
+  return serial.run(
+    () => _armOnce(
+      serial: serial,
+      dao: dao,
+      settings: settings,
+      notifier: notifier,
+      now: now,
+      android: android,
+      prefs: prefs ?? SharedPreferences.getInstance,
+    ),
+  );
+}
 
 Future<void> _armOnce({
+  required _ArmSerial serial,
   required MealsDao dao,
   required AppSettings settings,
   required ReportNotifier notifier,
@@ -188,7 +224,8 @@ Future<void> _armOnce({
 
   // 0. The cards of the last arm the OS has delivered since are said.
   final p = await _freshPrefs(prefs);
-  await _noteDelivered(p, notifier, at);
+  final pending = await notifier.pendingDailyCards();
+  await _noteDelivered(p, pending, at);
 
   // 1. A card to post: on Android the update day's, or one the OS still
   //    holds past its time; on both phones today's, armed for a later
@@ -201,7 +238,7 @@ Future<void> _armOnce({
     toPost ??= await _overdueCard(
       dao,
       settings,
-      notifier,
+      pending,
       strings,
       naming!,
       time,
@@ -212,7 +249,7 @@ Future<void> _armOnce({
   toPost ??= await _unsaidCard(
     dao,
     settings,
-    notifier,
+    pending,
     strings,
     naming,
     time,
@@ -302,14 +339,21 @@ Future<void> _armOnce({
   // Noted before the OS is handed them: an arm cut short leaves a card
   // the next arm may say again, never one it takes for delivered.
   await _noteArmed(p, cards);
+  final held = {for (final c in pending) c.id: c};
   for (final (k, c) in cards.indexed) {
+    final id = ReportNotifier.dailyReportNotificationId + k;
+    final mayStay = android && serial.mayStay(id, c.slot, at);
     await notifier.scheduleDailyAt(
-      id: ReportNotifier.dailyReportNotificationId + k,
+      id: id,
       when: c.slot,
       title: c.card.title,
       body: c.card.body,
       day: c.day,
+      held: mayStay ? held[id] : null,
     );
+    // One that changed while it might have stayed keeps the older time: it
+    // is at most handed over again a little sooner.
+    if (!mayStay) serial.handedAt[id] = at;
   }
 
   // 5. Post (claimed in step 1, so once across both engines).
@@ -360,7 +404,7 @@ Future<({DateTime slot, PendingDailyCard? pending, CoachSummary card})?>
 _overdueCard(
   MealsDao dao,
   AppSettings settings,
-  ReportNotifier notifier,
+  List<PendingDailyCard> pending,
   CoachStrings strings,
   SummaryDayNaming naming,
   ({int hour, int minute}) time,
@@ -368,7 +412,7 @@ _overdueCard(
   SharedPreferences? p,
 ) async {
   final due = [
-    for (final c in await notifier.pendingDailyCards())
+    for (final c in pending)
       if (!c.slot.isAfter(at) && at.difference(c.slot) <= kSummaryGraceWindow)
         c,
   ];
@@ -402,7 +446,7 @@ Future<({DateTime slot, PendingDailyCard? pending, CoachSummary card})?>
 _unsaidCard(
   MealsDao dao,
   AppSettings settings,
-  ReportNotifier notifier,
+  List<PendingDailyCard> pending,
   CoachStrings strings,
   SummaryDayNaming? naming,
   ({int hour, int minute}) time,
@@ -415,7 +459,7 @@ _unsaidCard(
   );
   DateTime dayOf(PendingDailyCard c) => c.day ?? summaryDayFor(c.slot);
   final unsaid = [
-    for (final c in await notifier.pendingDailyCards())
+    for (final c in pending)
       if (c.slot.isAfter(at) && calendarDaysBetween(dayOf(c), firstDay) > 0) c,
   ];
   if (unsaid.isEmpty) return null;
@@ -494,15 +538,12 @@ _updateDayCard(
 /// time only, so a card recorded here is the latest yet.
 Future<void> _noteDelivered(
   SharedPreferences? p,
-  ReportNotifier notifier,
+  List<PendingDailyCard> pending,
   DateTime at,
 ) async {
   final armed = p?.getStringList(summaryArmedSlotsPrefsKey);
   if (p == null || armed == null || armed.isEmpty) return;
-  final held = {
-    for (final c in await notifier.pendingDailyCards())
-      c.slot.millisecondsSinceEpoch,
-  };
+  final held = {for (final c in pending) c.slot.millisecondsSinceEpoch};
   String? latest;
   DateTime? latestSlot;
   for (final mark in armed) {

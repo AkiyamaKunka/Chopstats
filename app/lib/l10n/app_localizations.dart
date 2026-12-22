@@ -264,6 +264,18 @@ abstract class AppLocalizations {
   /// **'Each bar is one month\'s daily average.'**
   String get historyBarsMonthly;
 
+  /// Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it.
+  ///
+  /// In en, this message translates to:
+  /// **'Search meals'**
+  String get historySearch;
+
+  /// Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'No meals match “{query}”.'**
+  String historySearchNone(String query);
+
   /// No description provided for @retry.
   ///
   /// In en, this message translates to:
@@ -2268,10 +2280,10 @@ abstract class AppLocalizations {
     int later,
   );
 
-  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because a meal already has each one as its photo. iPhone only.
+  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because an earlier scan had already checked each one (it is a meal, or is not food, and so on).
   ///
   /// In en, this message translates to:
-  /// **'Already logged, not read again: {count}'**
+  /// **'Already checked, not read again: {count}'**
   String diagBgRunAlreadyLogged(int count);
 
   /// Diagnostics › Recent background scans, under the counts line of a scan that left photos for later (the 'left for later' number of diagBgRunCounts). {reasons} is one or more of the diagBgLeft* phrases, each with its count, joined by diagBgLeftJoin.
@@ -3222,6 +3234,18 @@ abstract class AppLocalizations {
   /// **'What was it?'**
   String get editorDescriptionLabel;
 
+  /// Edit meal: what a screen reader calls the small picture beside the description, a button that opens the photo full screen, and the photo there. Never drawn.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo of this meal'**
+  String get mealPhotoLabel;
+
+  /// The full-screen photo of a meal, one line at the bottom, only when the photo itself cannot be shown (deleted from the library, no access to photos, not downloaded from iCloud in time). What shows is the small copy the app keeps with the meal, so it looks blurred.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the small copy saved with this meal is available.'**
+  String get mealPhotoSmallOnly;
+
   /// No description provided for @editorTotalsHeader.
   ///
   /// In en, this message translates to:
@@ -3275,6 +3299,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Item'**
   String get editorItemLabel;
+
+  /// Edit meal, an open item row: the label of the field above its protein, carbs and fat, which shows how much of the food the numbers are for, as its name says it (140, with the unit beside it), and scales them when another amount is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'Portion'**
+  String get editorPortionLabel;
 
   /// Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.
   ///
@@ -3377,6 +3407,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Item {n} fat'**
   String editorItemFieldFat(int n);
+
+  /// Edit meal: the Portion field of item {n} (its position on screen, from 1), as the errors Save shows name it (editorErrNotNumber and the others), and what a screen reader calls it while the item has no name.
+  ///
+  /// In en, this message translates to:
+  /// **'Item {n} portion'**
+  String editorItemFieldPortion(int n);
 
   /// No description provided for @editorItemKcalLabel.
   ///
@@ -6421,6 +6457,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}'**
   String editorItemFieldNamed(String label, String field, String item);
+
+  /// Edit meal, an item row's Portion field: what a screen reader calls it (never drawn). It starts with the field's visible label (editorPortionLabel), because Voice Control users say what they see, then says for which item, by its name as the form shows it, as editorItemFieldNamed does. With no name yet, editorItemFieldPortion.
+  ///
+  /// In en, this message translates to:
+  /// **'Portion for {item}'**
+  String editorPortionNamed(String item);
 
   /// editorItemFieldNamed for a row with no name yet. {n} is the row's position on screen, from 1.
   ///

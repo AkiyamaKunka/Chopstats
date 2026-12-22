@@ -248,9 +248,9 @@ final _Case _editMealNote = (
   name: 'Edit meal\'s note',
   field: 'mealNoteField',
   atEnd: true,
-  open: (tester) {
+  open: (tester) async {
     final dao = FakeDao()..seed(_bowl);
-    return _pump(
+    await _pump(
         tester,
         MealEditorScreen(
           dao: dao,
@@ -261,6 +261,11 @@ final _Case _editMealNote = (
         ),
         size: _phone,
         keyboard: 0);
+    // The form builds its end once it is scrolled there.
+    final form =
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    form.jumpTo(form.maxScrollExtent);
+    await tester.pumpAndSettle();
   },
 );
 

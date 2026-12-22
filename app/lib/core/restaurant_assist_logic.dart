@@ -2295,6 +2295,28 @@ void _writeNumbers(Map<String, dynamic> target, Map<String, Object?> values) {
   }
 }
 
+/// The chain whose published numbers stand on the meal as they were applied
+/// ([assistStampValid]), by the names a person may look for it under: the
+/// table's English and Chinese ones, or the block's own for a chain the
+/// table no longer holds (as the meal's card names it, ui/assist_view.dart).
+/// Empty without such numbers.
+List<String> appliedChainNames(dynamic analysis) {
+  final block = _block(analysis);
+  if (block == null ||
+      block['status'] != AssistStatus.applied ||
+      !assistStampValid(analysis)) {
+    return const [];
+  }
+  final key = block['chain_key'];
+  final chain = key is String ? chainByKey(key) : null;
+  return [
+    for (final name in [chain?.name ?? block['brand_name'], chain?.zhName])
+      if (sanitizeAssistText(name, kAssistBrandNameMax) case final clean
+          when clean.isNotEmpty)
+        clean,
+  ];
+}
+
 /// [analysis] with an intact applied block undone: covered items back to
 /// their before stamps (without `published`), totals back to the stamped
 /// before totals, and no assist block. Assumes [assistStampValid].

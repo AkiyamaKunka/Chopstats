@@ -119,6 +119,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyBarsMonthly => 'Each bar is one month\'s daily average.';
 
   @override
+  String get historySearch => 'Search meals';
+
+  @override
+  String historySearchNone(String query) {
+    return 'No meals match “$query”.';
+  }
+
+  @override
   String get retry => 'Retry';
 
   @override
@@ -859,10 +867,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String reportMeals(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count meals',
+      other: '$countString meals',
       one: '1 meal',
     );
     return '$_temp0';
@@ -1391,7 +1403,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String diagBgRunAlreadyLogged(int count) {
-    return 'Already logged, not read again: $count';
+    return 'Already checked, not read again: $count';
   }
 
   @override
@@ -2001,6 +2013,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorDescriptionLabel => 'What was it?';
 
   @override
+  String get mealPhotoLabel => 'Photo of this meal';
+
+  @override
+  String get mealPhotoSmallOnly =>
+      'Only the small copy saved with this meal is available.';
+
+  @override
   String get editorTotalsHeader => 'Totals';
 
   @override
@@ -2034,6 +2053,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorItemLabel => 'Item';
+
+  @override
+  String get editorPortionLabel => 'Portion';
 
   @override
   String editorItemShowMacros(String item) {
@@ -2112,6 +2134,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String editorItemFieldFat(int n) {
     return 'Item $n fat';
+  }
+
+  @override
+  String editorItemFieldPortion(int n) {
+    return 'Item $n portion';
   }
 
   @override
@@ -4434,6 +4461,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'other': 'fat',
     });
     return '$label, $_temp0 for $item';
+  }
+
+  @override
+  String editorPortionNamed(String item) {
+    return 'Portion for $item';
   }
 
   @override

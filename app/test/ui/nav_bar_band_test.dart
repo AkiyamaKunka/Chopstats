@@ -6,7 +6,9 @@
 // now paints the bar's height in the scrim's colour itself, opaque, above
 // its navigator (NavBarBand, app.dart _SystemNavBarStyle), so nothing of a
 // screen shows under the buttons; each scroll still ends past the bar
-// (scroll_end_inset_test.dart). The gesture bar gets no band: the screens
+// (scroll_end_inset_test.dart). Edit meal's form has since come to end above
+// its Save button, so a day's page, which runs under the bar as the form
+// did, stands in for it here. The gesture bar gets no band: the screens
 // stay edge to edge under it. The band takes the colour Android is given,
 // dimmed with it under a dialog or the analyzing overlay, which reach
 // neither.
@@ -14,6 +16,7 @@
 import 'dart:ui' as ui;
 
 import 'package:calorie_tracker/ui/app.dart';
+import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/theme/tokens.dart' show AppColors;
 import 'package:calorie_tracker/ui/widgets/nav_bar_band.dart';
@@ -90,8 +93,8 @@ Future<void> _pumpApp(WidgetTester tester, {FakeDao? dao}) async {
   await tester.pumpAndSettle();
 }
 
-/// One meal of six items on Today: at rest, Edit meal has items in the
-/// bar's rows, as QA's four-item meal had on the phones.
+/// One meal of six items on Today: Edit meal's form runs past the screen,
+/// as QA's four-item meal did on the phones.
 FakeDao _mealOfSix() => FakeDao()
   ..seed(foodMeal(id: 1, date: _today(), items: [
     foodItem('Rice (~200 g)', 260),
@@ -101,6 +104,17 @@ FakeDao _mealOfSix() => FakeDao()
     foodItem('Miso soup (~200 ml)', 40),
     foodItem('Green tea (~300 ml)', 2),
   ]));
+
+/// Fourteen meals today: at rest, the day's page has some in the bar's
+/// rows.
+FakeDao _longDay() {
+  final dao = FakeDao();
+  for (var id = 1; id <= 14; id++) {
+    dao.seed(foodMeal(
+        id: id, date: _today(), items: [foodItem('Rice (~200 g)', 260)]));
+  }
+  return dao;
+}
 
 /// The screen as the phone shows it, in physical pixels: RGBA rows.
 Future<({ByteData bytes, int width, int height})> _capture(
@@ -160,17 +174,45 @@ Future<void> _openEditMeal(WidgetTester tester) async {
   expect(find.byType(MealEditorScreen), findsOneWidget);
 }
 
-/// The editor's text that lies in the bar's rows at rest: what QA saw
-/// through the scrim.
-List<Rect> _textUnderBar(WidgetTester tester, double barTop) => [
-      for (final e in find
-          .descendant(
-              of: find.byType(MealEditorScreen),
-              matching: find.byWidgetPredicate(
-                  (w) => w is RichText || w is EditableText))
-          .evaluate())
-        if (_box(e) case final r when r.bottom > barTop && r.top < _height) r,
-    ];
+/// Opens today's page, with the meals of [dao].
+Future<void> _openDay(WidgetTester tester, FakeDao dao) async {
+  Navigator.of(tester.element(find.byType(HomeShell))).push(
+      MaterialPageRoute<void>(
+          builder: (_) => DayDetailScreen(dao: dao, date: _today())));
+  await tester.pumpAndSettle();
+}
+
+/// The text of [screen] that lies in the bar's rows at rest, as its list
+/// shows it: what QA saw through the scrim.
+List<Rect> _textUnderBar(WidgetTester tester, Type screen, double barTop) {
+  final list = find.descendant(
+      of: find.byType(screen), matching: find.byType(Scrollable));
+  final shown = tester.getRect(list.first);
+  return [
+    for (final e in find
+        .descendant(
+            of: list.first,
+            matching: find
+                .byWidgetPredicate((w) => w is RichText || w is EditableText))
+        .evaluate())
+      if (_box(e).intersect(shown) case final r
+          when r.height > 0 && r.bottom > barTop)
+        r,
+  ];
+}
+
+/// Scrolls [screen] to its very end: its list estimates its end until it
+/// has laid out its last child.
+Future<void> _toEnd(WidgetTester tester, Type screen) async {
+  final scroll = tester.state<ScrollableState>(find
+      .descendant(of: find.byType(screen), matching: find.byType(Scrollable))
+      .first);
+  for (var end = -1.0; end != scroll.position.maxScrollExtent;) {
+    end = scroll.position.maxScrollExtent;
+    scroll.position.jumpTo(end);
+    await tester.pumpAndSettle();
+  }
+}
 
 Rect _box(Element e) {
   final box = e.renderObject! as RenderBox;
@@ -353,57 +395,60 @@ void main() {
   }
 
   for (final theme in Brightness.values) {
-    testWidgets('Android, 3-button bar, $theme: Edit meal at rest shows '
-        'nothing under the buttons (KAA-1), and still scrolls its last item '
+    testWidgets("Android, 3-button bar, $theme: a day's page at rest shows "
+        'nothing under the buttons (KAA-1), and still scrolls its last meal '
         'clear of them', (tester) async {
       _phone(tester, _Nav.threeButton);
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
       tester.platformDispatcher.platformBrightnessTestValue = theme;
-      await _pumpApp(tester, dao: _mealOfSix());
-      await _openEditMeal(tester);
+      final dao = _longDay();
+      await _pumpApp(tester, dao: dao);
+      await _openDay(tester, dao);
       const barTop = _height - 48;
-      expect(_textUnderBar(tester, barTop), isNotEmpty,
-          reason: 'at rest, item fields lie in the bar\'s rows: the case '
-              'QA found');
+      expect(_textUnderBar(tester, DayDetailScreen, barTop), isNotEmpty,
+          reason: 'at rest, meals lie in the bar\'s rows: the case QA '
+              'found');
       final shot = await _capture(tester);
       expect(shot.height, greaterThanOrEqualTo(2400));
       // The bar's rows, 2274 to 2400 (its edge rows left out): every pixel
-      // is the band's colour, so no field, border or text shows under the
+      // is the band's colour, so no row, border or text shows under the
       // buttons.
       expect(_offColour(shot, 2275, 2399, _chrome(theme)), 0);
-      // The rows just above it are the screen's own (its fields).
+      // The rows just above it are the screen's own (its meals).
       expect(_offColour(shot, 2200, 2274, _chrome(theme)), greaterThan(0));
 
-      // The end of the scroll: the last control ends above the band —
-      // Correct with AI, the note's button, since the shell's executor
-      // corrects a meal from a note (it was Add item before).
-      final scroll = tester.state<ScrollableState>(find
-          .descendant(
-              of: find.byType(MealEditorScreen),
-              matching: find.byType(Scrollable))
-          .first);
-      // The list estimates its end until it has laid out its last child
-      // (the note's block, one child): jump until the end holds.
-      for (var end = -1.0; end != scroll.position.maxScrollExtent;) {
-        end = scroll.position.maxScrollExtent;
-        scroll.position.jumpTo(end);
-        await tester.pumpAndSettle();
-      }
-      expect(find.byKey(const Key('mealNoteSend')), findsOneWidget);
-      expect(tester.getRect(find.byKey(const Key('mealNoteSend'))).bottom,
-          lessThanOrEqualTo(barTop));
-      expect(tester.getRect(find.byKey(const Key('addItemRow'))).bottom,
-          lessThanOrEqualTo(barTop));
+      // The end of the scroll: the last meal ends above the band.
+      await _toEnd(tester, DayDetailScreen);
+      expect(_textUnderBar(tester, DayDetailScreen, barTop), isEmpty);
     });
   }
 
-  testWidgets('Android, gesture bar: Edit meal at rest runs under the bar, '
-      'edge to edge, with no band', (tester) async {
-    _phone(tester, _Nav.gesture);
+  testWidgets('Android, 3-button bar: nothing of Edit meal lies under the '
+      'buttons, at rest or at its end', (tester) async {
+    _phone(tester, _Nav.threeButton);
     await _pumpApp(tester, dao: _mealOfSix());
     await _openEditMeal(tester);
+    const barTop = _height - 48;
+    expect(_textUnderBar(tester, MealEditorScreen, barTop), isEmpty);
+    // The last control is Correct with AI, the note's button, since the
+    // shell's executor corrects a meal from a note.
+    await _toEnd(tester, MealEditorScreen);
+    expect(find.byKey(const Key('mealNoteSend')), findsOneWidget);
+    expect(_textUnderBar(tester, MealEditorScreen, barTop), isEmpty);
+    expect(tester.getRect(find.byKey(const Key('mealNoteSend'))).bottom,
+        lessThanOrEqualTo(barTop));
+    expect(tester.getRect(find.byKey(const Key('addItemRow'))).bottom,
+        lessThanOrEqualTo(barTop));
+  });
+
+  testWidgets("Android, gesture bar: a day's page at rest runs under the "
+      'bar, edge to edge, with no band', (tester) async {
+    _phone(tester, _Nav.gesture);
+    final dao = _longDay();
+    await _pumpApp(tester, dao: dao);
+    await _openDay(tester, dao);
     const barTop = _height - 24;
-    expect(_textUnderBar(tester, barTop), isNotEmpty);
+    expect(_textUnderBar(tester, DayDetailScreen, barTop), isNotEmpty);
     expect(tester.getSize(_band).height, 0);
     final shot = await _capture(tester);
     // The gesture bar's rows, 2337 to 2400, show the screen.

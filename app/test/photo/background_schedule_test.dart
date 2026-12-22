@@ -26,7 +26,8 @@ class FakeRequests implements BackgroundRequests {
   /// `submit` cannot be asked at all.
   bool submitUnanswered = false;
 
-  /// Holds each `pending` answer back until completed.
+  /// Holds each `pending` answer back until completed: what iOS held when
+  /// it was asked.
   Completer<void>? gate;
 
   final List<String> calls = [];
@@ -34,8 +35,9 @@ class FakeRequests implements BackgroundRequests {
   @override
   Future<int?> pending() async {
     calls.add('pending');
+    final count = held;
     await gate?.future;
-    return held;
+    return count;
   }
 
   @override
@@ -72,8 +74,8 @@ void main() {
   BackgroundSchedule? stored() =>
       BackgroundSchedule.decode(prefs.getString(backgroundSchedulePrefsKey));
 
-  Future<BackgroundSchedule?> keep({bool wanted = true}) =>
-      keepBackgroundRequest(wanted: wanted, clock: () => t0);
+  Future<BackgroundSchedule?> keep({bool wanted = true, bool fresh = false}) =>
+      keepBackgroundRequest(wanted: wanted, fresh: fresh, clock: () => t0);
 
   group('keepBackgroundRequest (iOS)', () {
     test(
@@ -162,6 +164,39 @@ void main() {
       ios.gate = null;
       await keep();
       expect(ios.calls, ['pending', 'submit', 'pending']);
+    });
+
+    // The app is on screen while its start replaces the request, so the
+    // shell's own check can be on its way then.
+    test('a fresh check does not take the answer of the one in flight, '
+        'which may have counted a request that is gone since', () async {
+      final counted = Completer<void>();
+      ios
+        ..held = 1
+        ..gate = counted;
+      final before = keep();
+      // Cancelled meanwhile, and iOS refused the next one.
+      ios
+        ..held = 0
+        ..gate = Completer<void>();
+      final fresh = keep(fresh: true);
+      expect(ios.calls, ['pending'], reason: 'one check at a time');
+      const shared = 'who asks meanwhile gets the later answer';
+      expect(identical(keep(), fresh), isTrue, reason: shared);
+      counted.complete();
+      expect((await before)?.submitted, isFalse);
+      await pumpEventQueue();
+      expect(ios.calls, ['pending', 'pending']);
+      expect(identical(keep(), fresh), isTrue, reason: shared);
+      ios.gate!.complete();
+      expect((await fresh)?.submitted, isTrue);
+      expect(ios.calls, ['pending', 'pending', 'submit']);
+      expect((ios.held, stored()?.submitted), (1, true));
+      // With none in flight it is a check like any other.
+      expect((await keep(fresh: true))?.submitted, isFalse);
+      expect(ios.calls.skip(3), ['pending']);
+      await keep();
+      expect(ios.calls.skip(4), ['pending']);
     });
 
     test('Settings reads the answer of the check in flight, not the one '
@@ -321,9 +356,8 @@ void main() {
       expect(prefs.getString(backgroundSchedulePrefsKey), before);
     });
 
-    // The app's launch and the Watch Camera Roll switch wait for the
-    // answer (syncBackgroundScan): a channel that never replies must not
-    // hold either.
+    // The Watch Camera Roll switch waits for the answer
+    // (syncBackgroundScan): a channel that never replies must not hold it.
     testWidgets('a channel that never replies is given up on', (tester) async {
       answer((_) => Completer<Object?>().future);
       Object? count = 'waiting', taken = 'waiting';

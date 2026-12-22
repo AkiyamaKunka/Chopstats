@@ -185,7 +185,7 @@ class SliverHistoryBody extends StatelessWidget {
     final kcal = day.kcal;
     final stacked = isLargeText(context);
     final Widget value = kcal != null
-        ? _kcalValue(context, kcal, stacked: stacked)
+        ? kcalValue(context, formatKcal(kcal), stacked: stacked)
         : Text(l.historyNoMeals,
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: colors.secondaryLabel));
@@ -264,32 +264,6 @@ class SliverHistoryBody extends StatelessWidget {
     ]));
   }
 
-  /// '~1,585 kcal'. Stacked (large text) it may need two lines: the
-  /// break then falls between the number and the unit only. As one Text,
-  /// Chinese breaks INSIDE the unit ('~1,751 千' / '卡').
-  Widget _kcalValue(BuildContext context, num kcal, {required bool stacked}) {
-    final style = context.nums.value.copyWith(color: context.colors.label);
-    final number = formatKcal(kcal);
-    final l = context.l10n;
-    final full = '~${l.kcalAmount(number)}';
-    final at = full.indexOf(number);
-    if (!stacked || at < 0) return unitText(l, full, style: style);
-    final head = full.substring(0, at + number.length).trim();
-    final unit = full.substring(at + number.length).trim();
-    return Semantics(
-      label: full,
-      excludeSemantics: true,
-      child: Wrap(
-        spacing: MediaQuery.textScalerOf(context).scale(4),
-        children: [
-          Text(head, style: style),
-          // 千卡 itself never splits either.
-          if (unit.isNotEmpty) unitText(l, unit, style: style),
-        ],
-      ),
-    );
-  }
-
   /// The thin bar under a row with meals: [kcal] against the list's highest
   /// row. The track is decorative; the accent fill carries the contrast
   /// against it (4.57:1 light, 5.62:1 dark).
@@ -319,4 +293,30 @@ class SliverHistoryBody extends StatelessWidget {
       ),
     );
   }
+}
+
+/// '~1,585 kcal' in a row that opens a day: [number] is what is known of it.
+/// Stacked (large text) it may need two lines: the break then falls between
+/// the number and the unit only. As one Text, Chinese breaks INSIDE the unit
+/// ('~1,751 千' / '卡').
+Widget kcalValue(BuildContext context, String number, {required bool stacked}) {
+  final style = context.nums.value.copyWith(color: context.colors.label);
+  final l = context.l10n;
+  final full = '~${l.kcalAmount(number)}';
+  final at = full.indexOf(number);
+  if (!stacked || at < 0) return unitText(l, full, style: style);
+  final head = full.substring(0, at + number.length).trim();
+  final unit = full.substring(at + number.length).trim();
+  return Semantics(
+    label: full,
+    excludeSemantics: true,
+    child: Wrap(
+      spacing: MediaQuery.textScalerOf(context).scale(4),
+      children: [
+        Text(head, style: style),
+        // 千卡 itself never splits either.
+        if (unit.isNotEmpty) unitText(l, unit, style: style),
+      ],
+    ),
+  );
 }

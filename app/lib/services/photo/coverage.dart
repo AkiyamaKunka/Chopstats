@@ -3,10 +3,12 @@
 ///
 /// The check is md5-based like all photo identity (spec §6.2): each library
 /// photo's ORIGINAL bytes are hashed and looked up in the ingestion ledger.
-/// That means the audit reads bytes (unavoidable — identity IS the bytes)
-/// but never calls a model: it only CLASSIFIES. Acting on the result
-/// (logging missing photos, retrying failed ones) goes through the normal
-/// pipeline, one photo at a time.
+/// That means the audit reads bytes (unavoidable — identity IS the bytes),
+/// once: a photo whose md5 is remembered from an earlier read, a scan's or
+/// an audit's, and whose verdict the ledger holds, is not read again
+/// ([CoverageAuditor.photoHashes]). It never calls a model: it only
+/// CLASSIFIES. Acting on the result (logging missing photos, retrying
+/// failed ones) goes through the normal pipeline, one photo at a time.
 library;
 
 // ignore_for_file: prefer_initializing_formals
@@ -17,6 +19,7 @@ import '../../core/coerce.dart' show isoDate, normalizeImageHash;
 import '../../core/contracts.dart';
 import 'filename_dates.dart';
 import 'glasses.dart' show captureMetaFor;
+import 'photo_hash_memory.dart';
 import 'photo_library.dart';
 import 'watcher.dart'
     show
@@ -143,6 +146,7 @@ class CoverageAuditor {
     required MealsDao dao,
     required PhotoHasher hasher,
     DateTime Function()? clock,
+    this.photoHashes,
     this.includeGlasses,
     this.metaAlbumIds,
     this.nearCopyOriginalOf,
@@ -155,6 +159,15 @@ class CoverageAuditor {
   final MealsDao _dao;
   final PhotoHasher _hasher;
   final DateTime Function() _clock;
+
+  /// The md5 of the photos read before (photo_hash_memory.dart), shared
+  /// with the scans. A photo known there counts by its ledger row without
+  /// being read, while that row holds a verdict; with no row, or one an
+  /// analysis still holds, it is read like a photo that is not known. So a
+  /// photo that cannot be read now, its original in iCloud and the phone
+  /// offline, still counts by the verdict it has. Null (tests): every
+  /// photo is read.
+  final PhotoHashMemory? photoHashes;
 
   /// The 'Meta glasses photos' switch (AppSettings.watchGlasses), read
   /// live as PhotoPipeline.includeGlasses reads it. Off, a Meta glasses
@@ -196,6 +209,18 @@ class CoverageAuditor {
     }
   }
 
+  /// The md5 and the ledger row of [asset] when both are known without a
+  /// read ([photoHashes]) and the row holds a verdict; else null.
+  Future<(String, ({IngestionStatus status, int? mealId}))?> _settled(
+      LibraryAsset asset) async {
+    final hash = await photoHashes?.hashOf(asset);
+    if (hash == null) return null;
+    final row = await _dao.photoStatus(hash);
+    return row == null || row.status == IngestionStatus.processing
+        ? null
+        : (hash, row);
+  }
+
   /// Sequential sweep: one photo's bytes resident at a time (the same
   /// backpressure lesson as the intake path — a parallel map would hold the
   /// whole window's originals in memory).
@@ -203,6 +228,16 @@ class CoverageAuditor {
     required int lookbackDays,
     void Function(int done, int total)? onProgress,
   }) async {
+    photoHashes?.reload(); // the background run may have read photos since
+    try {
+      return await _audit(lookbackDays, onProgress);
+    } finally {
+      await photoHashes?.save();
+    }
+  }
+
+  Future<CoverageReport> _audit(int lookbackDays,
+      void Function(int done, int total)? onProgress) async {
     final days = clampLookbackDays(lookbackDays);
     final cutoff = lookbackCutoff(_clock(), days);
     final assets =
@@ -249,16 +284,24 @@ class CoverageAuditor {
 
     for (final asset in assets) {
       onProgress?.call(done++, assets.length);
-      final bytes = await _originalOrNull(asset);
-      if (bytes == null || bytes.isEmpty) {
-        unreadable++;
-        continue;
-      }
-      // Size gate BEFORE hashing: intake refuses these by design (§8), so
-      // spending an md5 over 25+ MB just to learn that is pure waste.
-      if (bytes.length > maxPhotoBytes) {
-        tooLarge++;
-        continue;
+      var (hash, row) = await _settled(asset) ?? (null, null);
+      Uint8List? bytes; // of a photo that is read
+      if (hash == null) {
+        final readFrom = _clock();
+        bytes = await _originalOrNull(asset);
+        if (bytes == null || bytes.isEmpty) {
+          unreadable++;
+          continue;
+        }
+        // Size gate BEFORE hashing: intake refuses these by design (§8), so
+        // spending an md5 over 25+ MB just to learn that is pure waste.
+        if (bytes.length > maxPhotoBytes) {
+          tooLarge++;
+          continue;
+        }
+        hash = await _hasher(bytes);
+        photoHashes?.remember(asset, hash, readFrom: readFrom);
+        row = await _dao.photoStatus(hash);
       }
       String name;
       try {
@@ -271,8 +314,6 @@ class CoverageAuditor {
         fileName: name,
         createDate: asset.createDateTime,
       );
-      final hash = await _hasher(bytes);
-      var row = await _dao.photoStatus(hash);
       // The md5 the leftovers check reads: the photo's own, or for a
       // near-copy its original's.
       var key = normalizeImageHash(hash);
@@ -300,7 +341,8 @@ class CoverageAuditor {
             createDate: asset.createDateTime,
             mealId: mealId,
           ));
-        } else if (await glassesSwitchedOff(bytes, name, asset)) {
+        } else if (bytes != null &&
+            await glassesSwitchedOff(bytes, name, asset)) {
           glassesOff.add(item);
         } else {
           missing.add(item);

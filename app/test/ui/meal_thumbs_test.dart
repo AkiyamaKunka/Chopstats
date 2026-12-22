@@ -1,6 +1,8 @@
 // Thumb resolution (spec §9): stored thumb wins, library backfill persists
 // exactly once (for an Android id only from the meal's own photo), text
-// meals resolve null, negative results are cached.
+// meals resolve null, negative results are cached. And the photo itself,
+// to look at full size (viewFor): only the meal's own, never a prompt,
+// nothing kept.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -67,6 +69,35 @@ class _LibraryWithVideos extends FakePhotoLibrary {
         for (final id in ids)
           if (videos.containsKey(id)) id: null,
       };
+}
+
+/// A library that notes every question it is asked.
+class _WatchedLibrary extends FakePhotoLibrary {
+  final List<String> asked = [];
+
+  @override
+  Future<Uint8List?> thumbnailByAssetId(String assetId, {int size = 160}) {
+    asked.add('thumbnail $assetId $size');
+    return super.thumbnailByAssetId(assetId, size: size);
+  }
+
+  @override
+  Future<Uint8List?> originBytesByAssetId(String assetId) {
+    asked.add('original $assetId');
+    return super.originBytesByAssetId(assetId);
+  }
+
+  @override
+  Future<Map<String, LibraryAsset?>> imagesByIds(List<String> ids) {
+    asked.add('images ${ids.join(' ')}');
+    return super.imagesByIds(ids);
+  }
+
+  @override
+  Future<bool> requestPermission() {
+    asked.add('permission');
+    return super.requestPermission();
+  }
 }
 
 void main() {
@@ -234,4 +265,170 @@ void main() {
     resolver.evict(8);
     expect(await resolver.thumbFor(photoMeal(8)), [3]);
   });
+
+  // Edit meal shows the photo full size. The meal keeps a 160 px copy; the
+  // photo itself is read from the library each time it is looked at.
+  group('the photo itself (viewFor)', () {
+    late _WatchedLibrary library;
+    late bool? access;
+    late int accessAsked;
+    late MealThumbResolver resolver;
+
+    setUp(() {
+      library = _WatchedLibrary();
+      access = true;
+      accessAsked = 0;
+      resolver = MealThumbResolver(
+          dao: dao,
+          library: library,
+          hasher: testHash,
+          access: () async {
+            accessAsked++;
+            return access;
+          });
+    });
+
+    test('an iOS id: the library makes a 2048 px picture; no original is '
+        'read', () async {
+      // photo_manager copies an iPhone original into tmp for each read.
+      final reads = <String>[];
+      library.thumbnails[iosId] = bytesOf(6, 40);
+      library.assets = [
+        FakeAsset(iosId, 'IMG_0042.HEIC', DateTime(2026, 7, 26), bytesOf(1),
+            onRead: () => reads.add(iosId)),
+      ];
+      expect(await resolver.viewFor(photoMeal(3, fileId: iosId)),
+          bytesOf(6, 40));
+      expect(library.asked, ['thumbnail $iosId 2048']);
+      expect(reads, isEmpty);
+    });
+
+    test("an Android id: the meal's own original, checked, and nothing else "
+        'is asked for', () async {
+      // The very bytes that were checked are the ones shown. A 2048 px
+      // thumbnail would be a second read, and Android's image loader keeps
+      // a copy of each thumbnail it makes.
+      library.thumbnails[androidId] = bytesOf(5);
+      library.assets = [ownPhoto()];
+      expect(await resolver.viewFor(photoMeal(3)), bytesOf(1));
+      expect(library.asked, ['images $androidId']);
+    });
+
+    test('an Android id that names another photo here: no picture',
+        () async {
+      library.thumbnails[androidId] = bytesOf(7);
+      library.assets = [ownPhoto(n: 9)]; // the same id, another photo
+      expect(await resolver.viewFor(photoMeal(3)), isNull);
+      expect(library.asked, ['images $androidId']);
+    });
+
+    test('an Android original over the intake cap is never the meal photo',
+        () async {
+      final big = Uint8List(maxPhotoBytes + 1)..[0] = 1;
+      library.assets = [
+        FakeAsset(androidId, 'IMG_1.jpg', DateTime(2026, 7, 26), big),
+      ];
+      expect(await resolver.viewFor(photoMeal(3)), isNull);
+    });
+
+    for (final (what, answer) in [('denied', false), ('unknown', null)]) {
+      test('photo access $what: the library is not asked, nor for access',
+          () async {
+        access = answer;
+        library.thumbnails[iosId] = bytesOf(6);
+        library.assets = [ownPhoto()];
+        expect(await resolver.viewFor(photoMeal(3, fileId: iosId)), isNull);
+        expect(await resolver.viewFor(photoMeal(3)), isNull);
+        expect(library.asked, isEmpty);
+        expect(library.permissionRequests, 0);
+      });
+    }
+
+    test('gone from the library, or not in the part the user shares: null',
+        () async {
+      expect(await resolver.viewFor(photoMeal(3, fileId: iosId)), isNull);
+      expect(await resolver.viewFor(photoMeal(3)), isNull);
+    });
+
+    test('a photo without a library id, a typed meal, a build with no photo '
+        'library: null, with nothing asked', () async {
+      expect(await resolver.viewFor(photoMeal(3, fileId: '')), isNull);
+      expect(await resolver.viewFor(textMeal(4)), isNull);
+      expect(await resolver.viewFor(photoMeal(5, fileId: iosId, hash: '')),
+          isNull);
+      final none = MealThumbResolver(
+          dao: dao,
+          access: () async {
+            accessAsked++;
+            return true;
+          });
+      expect(await none.viewFor(photoMeal(3)), isNull);
+      expect(library.asked, isEmpty);
+      expect(accessAsked, 0);
+    });
+
+    test('a library that fails is a photo that is not there', () async {
+      final failing = MealThumbResolver(
+          dao: dao,
+          library: _FailingLibrary(),
+          hasher: testHash,
+          access: () async => true);
+      expect(await failing.viewFor(photoMeal(3)), isNull);
+      expect(await failing.viewFor(photoMeal(3, fileId: iosId)), isNull);
+      final unsaid = MealThumbResolver(
+          dao: dao,
+          library: library,
+          access: () async => throw StateError('no answer'));
+      expect(await unsaid.viewFor(photoMeal(3, fileId: iosId)), isNull);
+    });
+
+    test('nothing of it is kept: not in the database, not for the cards',
+        () async {
+      dao.thumbs[3] = bytesOf(2);
+      library.thumbnails[iosId] = bytesOf(6, 40);
+      final meal = photoMeal(3, fileId: iosId);
+      await resolver.viewFor(meal);
+      expect(dao.thumbs, {3: bytesOf(2)});
+      expect(await resolver.thumbFor(meal), bytesOf(2));
+      // Looked at again, it is read again.
+      library.asked.clear();
+      await resolver.viewFor(meal);
+      expect(library.asked, ['thumbnail $iosId 2048']);
+    });
+
+    test('it does not wait for the cards\' photo checks', () async {
+      // Those run one at a time, and a list can ask for many.
+      final hashing = <Completer<String>>[];
+      final slow = MealThumbResolver(
+          dao: dao,
+          library: library,
+          access: () async => true,
+          hasher: (bytes) {
+            hashing.add(Completer<String>());
+            return hashing.last.future;
+          });
+      library.thumbnails['101'] = bytesOf(1);
+      library.assets = [ownPhoto(id: '101'), ownPhoto(id: '102', n: 2)];
+      unawaited(slow.thumbFor(photoMeal(1, fileId: '101')));
+      await pumpEventQueue();
+      expect(hashing, hasLength(1));
+      final view = slow.viewFor(photoMeal(2, fileId: '102', hash: 'h2'));
+      await pumpEventQueue();
+      expect(hashing, hasLength(2), reason: 'the photo is checked now');
+      hashing.last.complete('h2');
+      expect(await view, bytesOf(2));
+      hashing.first.complete('h1');
+    });
+  });
+}
+
+/// A library whose every answer is an error.
+class _FailingLibrary extends FakePhotoLibrary {
+  @override
+  Future<Uint8List?> thumbnailByAssetId(String assetId, {int size = 160}) =>
+      Future.error(StateError('gone'));
+
+  @override
+  Future<Map<String, LibraryAsset?>> imagesByIds(List<String> ids) =>
+      Future.error(StateError('gone'));
 }

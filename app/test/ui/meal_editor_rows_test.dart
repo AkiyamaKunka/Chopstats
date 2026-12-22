@@ -1,9 +1,10 @@
 // Edit meal's item rows (owner 2026-12-04): an item is one line, its name,
-// its kcal and a button, and opens to show its protein, carbs and fat and
-// Remove. Every item showed four number boxes before, the totals over
-// again. A loaded row starts closed and a row Add item made starts open; a
-// row opens by itself when one of its hidden numbers stops a save; and a
-// row stays as the user left it while it is in the form.
+// its kcal and a button, and opens to show its portion, its protein, carbs
+// and fat, and Remove. Every item showed four number boxes before, the
+// totals over again. A loaded row starts closed and a row Add item made
+// starts open; a row opens by itself when one of its hidden numbers stops a
+// save; and a row stays as the user left it while it is in the form. (The
+// Portion field has its own file: meal_editor_portion_test.dart.)
 //
 // Nothing here pins what typing a number does to the other numbers.
 import 'dart:async';
@@ -167,7 +168,13 @@ void main() {
               reason: 'the kcal field says its unit');
           expect(_key('itemToggle$i'), findsOneWidget);
           // Not on the page at all, off stage either.
-          for (final k in ['itemPro', 'itemCarb', 'itemFat', 'removeItem']) {
+          for (final k in [
+            'itemPortion',
+            'itemPro',
+            'itemCarb',
+            'itemFat',
+            'removeItem',
+          ]) {
             expect(find.byKey(Key('$k$i'), skipOffstage: false), findsNothing,
                 reason: '$k$i');
           }
@@ -531,7 +538,7 @@ void main() {
 
       await _tap(tester, 'itemToggle0');
       expect(itemRowIsOpen(tester, 0), isTrue);
-      for (final k in ['itemPro0', 'itemCarb0', 'itemFat0']) {
+      for (final k in ['itemPortion0', 'itemPro0', 'itemCarb0', 'itemFat0']) {
         expect(tester.widget<TextField>(_key(k)).readOnly, isTrue, reason: k);
       }
       expect(tester.widget<IconButton>(_key('removeItem0')).onPressed, isNull);
@@ -758,10 +765,11 @@ void main() {
         await _open(tester, scale: scale, size: const Size(390, 4000));
         // The first row open, the second closed.
         await _tap(tester, 'itemToggle0');
-        expect(await _focusWalk(tester, 'itemName0', 11), [
+        expect(await _focusWalk(tester, 'itemName0', 12), [
           'itemName0',
           'itemCal0',
           'itemToggle0',
+          'itemPortion0',
           'itemPro0',
           'itemCarb0',
           'itemFat0',
@@ -785,7 +793,8 @@ void main() {
       for (final width in [375.0, 320.0]) {
         testWidgets(
             '${locale.languageCode} at ${width.round()} pt, "$chicken": '
-            'name, kcal and button on one line; open, the three under them',
+            'name, kcal and button on one line; open, the portion under '
+            'them, and the three under that',
             (tester) async {
           await _open(tester,
               meal: _bowl(chicken: chicken),
@@ -824,12 +833,17 @@ void main() {
           await _tap(tester, 'itemToggle0');
           expect(tester.takeException(), isNull);
           expectLine(0);
+          final portion = r('itemPortion0');
           final pro = r('itemPro0');
           final carb = r('itemCarb0');
           final fat = r('itemFat0');
           final remove = r('removeItem0');
-          expect(pro.top, greaterThan(r('itemName0').bottom));
-          expect(pro.top, greaterThan(r('itemCal0').bottom));
+          expect(portion.top, greaterThan(r('itemName0').bottom));
+          expect(portion.top, greaterThan(r('itemCal0').bottom));
+          expect(portion.left, edge);
+          expect(portion.right,
+              moreOrLessEquals(r('itemCal0').right, epsilon: 0.01));
+          expect(pro.top, greaterThan(portion.bottom));
           expect(carb.top, pro.top);
           expect(fat.top, pro.top);
           expect(pro.left, edge);
@@ -844,7 +858,12 @@ void main() {
               moreOrLessEquals(r('itemToggle0').left, epsilon: 0.01));
           expect(remove.right, moreOrLessEquals(width - edge, epsilon: 0.01));
           expect(remove.center.dy, moreOrLessEquals(fat.center.dy, epsilon: 1));
-          for (final k in ['itemPro0', 'itemCarb0', 'itemFat0']) {
+          for (final k in const [
+            'itemPortion0',
+            'itemPro0',
+            'itemCarb0',
+            'itemFat0',
+          ]) {
             _expectUncut(tester, k);
           }
           // The next row starts under the open one.
@@ -876,7 +895,7 @@ void main() {
       }
     });
 
-    testWidgets('a closed row is one line high, an open row two',
+    testWidgets('a closed row is one line high, an open row three',
         (tester) async {
       await _open(tester, meal: _bowl(chicken: 'Egg', rice: 'Rice'));
       double pitch() =>
@@ -887,7 +906,11 @@ void main() {
       final closed = pitch();
       expect(closed, moreOrLessEquals(line + 12, epsilon: 0.01));
       await _tap(tester, 'itemToggle0');
-      expect(pitch(), moreOrLessEquals(closed + 6 + line, epsilon: 0.01));
+      // The portion's line has no button beside it.
+      final portion = _rect(tester, 'itemPortion0').height;
+      expect(portion, _rect(tester, 'itemCal0').height);
+      expect(pitch(),
+          moreOrLessEquals(closed + 6 + portion + 6 + line, epsilon: 0.01));
       await _tap(tester, 'itemToggle0');
       expect(pitch(), closed);
     });
@@ -897,7 +920,7 @@ void main() {
         testWidgets(
             '${locale.languageCode} at ${scale.toStringAsFixed(2)}x on '
             '375 pt: the name takes a line, kcal and the button sit under '
-            "it; open, the three stack as the totals' do", (tester) async {
+            "it; open, the four stack as the totals' do", (tester) async {
           await _open(tester,
               locale: locale, scale: scale, size: const Size(375, 6000));
           expect(tester.takeException(), isNull);
@@ -936,7 +959,12 @@ void main() {
           // One a line, as wide as the totals' protein, carbs and fat.
           final total = r('editorProtein');
           var above = r('itemCal0');
-          for (final k in ['itemPro0', 'itemCarb0', 'itemFat0']) {
+          for (final k in const [
+            'itemPortion0',
+            'itemPro0',
+            'itemCarb0',
+            'itemFat0',
+          ]) {
             final field = r(k);
             expect(field.top, greaterThan(above.bottom), reason: k);
             expect(field.left, total.left, reason: k);

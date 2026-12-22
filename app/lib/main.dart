@@ -2,7 +2,7 @@
 /// services, wired in ui/di.dart), then the Material app shell.
 library;
 
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
@@ -344,6 +344,12 @@ Future<void> _boot() async {
       notifyView: showAppSnackbarWithView,
     );
     runApp(CalorieTrackerApp(services: services.ui, messengerKey: messengerKey));
+    // Photos and the phone's background scheduler are asked once the app is
+    // on its way to the screen, and never waited for. Asked here and not
+    // from a frame's callback: when iOS launches the app in the background
+    // it may draw no frame, and the next background scan has to be asked
+    // for in that launch too.
+    unawaited(services.startWatching());
   } catch (e) {
     // Startup must never leave a blank screen; surface the failure.
     // Only a keychain failure (PlatformException from the settings load,

@@ -9,9 +9,10 @@
 /// not, private ones included, GPS EXIF and all) stayed on disk as a
 /// full-size copy, growing "Documents & Data" until iOS purged tmp.
 ///
-/// NOT a full wipe: the cache is what makes each launch and resume
-/// catch-up re-read its window cheaply, and a wipe racing an in-flight read
-/// would drop a photo from that scan. Instead, once per app launch, only
+/// NOT a full wipe: the cache is what makes it cheap to read a photo of the
+/// window again (one with no verdict yet, or whose md5 is not remembered,
+/// photo_hash_memory.dart), and a wipe racing an in-flight read would drop
+/// a photo from that scan. Instead, once per app launch, only
 /// the files of photos the automatic window cannot reach are deleted
 /// ([originCachePruneCutoff]): no automatic scan can ask for those photos
 /// again, so nothing it reads is ever pulled from under it. That is a file

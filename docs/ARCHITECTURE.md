@@ -112,6 +112,13 @@ The md5 of a photo's original bytes drives a five-state reservation ledger:
   reclaims a failed row. A person who adds the photo again may.
 - All intake is serialized through one FIFO tail, so one photo's bytes are in
   memory at a time and the app does not rate-limit itself.
+- A photo is read once to learn its md5. The phone remembers it with the
+  photo's library id and the two dates the library gives (creation and last
+  change, both must match), in a file that no backup carries
+  (`app/lib/services/photo/photo_hash_memory.dart`). The next scan, or Photo
+  Coverage, then asks the ledger by that md5 and does not read a photo that
+  has its verdict. The ledger is asked each time, never remembered, so a
+  verdict taken back counts at once. Whatever is not certain is read.
 
 Identity is byte-exact. The same picture saved again or re-compressed by
 another app has different bytes and counts as a new photo. Two shots of
@@ -404,9 +411,12 @@ the previous 7 days, so under-logged days do not drag it down. History opens
 on 30 days and also shows 7, 90 or all of them. A long log is drawn in weeks
 or months, by the average of their days with meals, and a tap on one opens its
 days. A day with nothing logged is shown dimmed as "no meals logged" and does
-not vanish, so a broken watcher looks broken. The meal screen draws protein,
-carbs and fat as shares of energy (4, 4 and 9 kcal per gram) and updates as
-you edit.
+not vanish, so a broken watcher looks broken. The search button in History's
+title bar finds a meal in the whole log by its name, a food in it or its
+restaurant. It reads the names of every meal once, in pages, and compares them
+in memory, so a letter typed reads nothing, and what is typed stays on that
+page. The meal screen draws protein, carbs and fat as shares of energy (4, 4
+and 9 kcal per gram) and updates as you edit.
 
 A photo becomes a meal only when its analysis answers, one photo at a time, so
 a day's backlog used to read as an empty day while the catch-up worked through
