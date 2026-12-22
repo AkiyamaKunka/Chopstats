@@ -5,25 +5,26 @@ This page opens with four slides (hero, how it works, numbers you control,
 privacy), then a short feature list ("What else it does") and the reference
 sections. On 2026-11-13 the owner found the page too much like a slide deck
 and asked for fewer slides; four were kept. Add new features to the list,
-not as new slides. It describes the App Store version, 1.9.0. Merge a change that names a new version only
+not as new slides. It describes the App Store version, 1.10.0. Merge a change that names a new version only
 once that version is live on the App Store. "Android" is the exception: it
 describes the newest Android version's GitHub release (item 5 below).
 
 Lines tied to a release. Re-read them when a new App Store version ships:
 1. The hero has no "New in" line. 1.6 had one, with "new in 1.6" in the
    tags in "What else it does"; both went when 1.8.0 shipped. New features
-   lead that list without a version tag: 1.9.0's linked numbers in Edit
-   meal come first, then 1.8.0's iCloud Backup and Correct with a note;
-   1.9.0's near-identical photos are in the Watch Camera Roll bullet. If a
+   lead that list without a version tag: 1.10.0's Quick check, Portion (in
+   one bullet with 1.9.0's linked numbers) and History come first, then
+   1.8.0's iCloud Backup and Correct with a note; 1.9.0's near-identical
+   photos are in the Watch Camera Roll bullet. If a
    "New in" line comes back, drop it and its tags when that version is no
    longer the newest.
 2. The caption under the hero slide names the version the screens show:
    1.8, since the slides were shot again from 1.8.0 (docs/readme/src/
    README.md, "Slides tied to a release"). When a version changes the look
    before the slides are shot again, the caption keeps the old version and
-   says the new one looks different. 1.9.0 changed Edit meal (02-how and
-   03-control show it), so the caption says 1.9's Edit meal looks
-   different until those slides are shot again.
+   says the new one looks different. 1.9.0 and 1.10.0 changed Edit meal
+   (02-how and 03-control show it), so the caption says 1.10's Edit meal
+   looks different until those slides are shot again.
 3. "Coming next" listed what was on main but not in the App Store version.
    1.8.0 shipped all three of its items (the native iOS look, iCloud Backup
    and Correct with a note): they moved into "What else it does" and "More
@@ -57,9 +58,9 @@ The slides:
    rendered slides stay in the folders, unused here.
 2. Every phone on these four slides is a screenshot of version 1.8.0 with
    demo data (the App Store screenshots' demo file), its status bar left
-   out. Of what they show, 1.9.0 changed only Edit meal (02-how,
-   03-control): each food takes one line, and the legend under the color
-   bar gives percentages only. Since iCloud Backup copies the log to the
+   out. What later versions changed of it, most of all Edit meal (02-how,
+   03-control), is listed in docs/readme/src/README.md, "Slides tied to a
+   release". Since iCloud Backup copies the log to the
    user's own iCloud Drive, no slide says the log stays on the phone:
    01-hero's chip says the developer never sees your log, and 10-privacy's
    diagram includes iCloud Drive (docs/readme/src/README.md, "Slides tied
@@ -110,7 +111,7 @@ You need a key from the AI service you choose. Google Gemini, the default, has a
 
 [Get started](#get-started) · [What it costs](#what-it-costs) · [Privacy](#privacy) · [Android](#android)
 
-<sub>Screens of version 1.8, with demo data; Edit meal looks different in 1.9. Food photos from Unsplash, credited at the end.</sub>
+<sub>Screens of version 1.8, with demo data; Edit meal looks different in 1.10. Food photos from Unsplash, credited at the end.</sub>
 
 </div>
 
@@ -140,7 +141,7 @@ Take meal photos the way you already do, then pick one in Chopstats or share it 
 
 ### Numbers you control
 
-Every food shows the portion your AI assumed, such as "Grilled chicken breast (~130 g)", so a wrong guess is easy to spot. Change any number, or type a fix in plain words, such as "the salad had no dressing".
+Every food shows the portion your AI assumed, such as "Grilled chicken breast (~130 g)", so a wrong guess is easy to spot. Change the portion or any number, or type a fix in plain words, such as "the salad had no dressing".
 
 <sub>Didn't finish? Photograph what is left under Today › Log › Leftovers, and the meal shrinks to what you ate. The app asks the AI to read a nutrition label or printed weight before it estimates by eye. Estimates can be wrong, and nobody has measured this app's accuracy.</sub>
 
@@ -166,15 +167,17 @@ Your meals, weight and settings stay on your phone, and the developer receives n
 
 ## What else it does
 
-- **Calories and macros that move together.** In Edit meal, change the calories and the protein, carbs and fat follow in proportion; change the protein, carbs or fat and the calories move with it, by 4 kcal for each gram of protein or carbs and 9 for each gram of fat. Each food takes one line, with its name and calories, and opens to show its protein, carbs and fat.
+- **Quick check.** A photo cannot show everything. After you pick one, its meal opens with a card that asks how much of it you ate and, where your AI counted some, how much oil and sauce went in and how sweet the drink was. A tap changes the numbers on your phone, and nothing is sent. Edit meal has the same card for a meal logged from a photo, and Today points to one such meal at a time.
+- **Portions and numbers that move together.** In Edit meal, open a food and change its Portion, say from 140 g to 200 g, and its calories, protein, carbs and fat follow. Change the calories and the protein, carbs and fat follow in proportion; change the protein, carbs or fat and the calories move with it, by 4 kcal for each gram of protein or carbs and 9 for each gram of fat.
+- **All your days in History.** Look back over 7, 30 or 90 days or over everything you logged, with a page for each week or month in the longer views. Search finds a meal by its name, by a food in it or by the restaurant chain whose numbers it uses. Open a past day and tap + to add a meal to it.
 - **iCloud Backup** (on by default, after a notice). Everything an export holds, meal pictures included, is copied to a Chopstats folder in your own iCloud Drive, so they come back after a reinstall or on a new iPhone signed in to the same iCloud account. Nothing is uploaded until you answer the notice. API keys are never in it, and the developer receives nothing. Turn it off under Settings › Your Data.
 - **Correct a meal with a note.** In Edit meal, tell your AI what was different, such as "only half the rice" or "add a fried egg", and tap Correct with AI. The answer fills in the foods and numbers, and nothing is saved until you tap Save. Your note goes with that meal's description, foods, numbers and earlier notes, never its photo, and it stays with the meal.
-- **My usual foods.** Meals you logged on at least 2 of the last 90 days wait under Today › Log › My usual foods. Tap one to log it again: no photo, no AI, nothing sent. If you set a food's numbers yourself, the app may offer them as Your usual numbers on later photos of it; nothing changes until you tap Use my numbers.
+- **My usual foods.** Meals you logged on at least 2 of the last 90 days, and those since yesterday, wait under Today › Log › My usual foods. Up to two that you often eat at this hour are on the Log sheet itself. Tap one to log it again: no photo, no AI, nothing sent. If you set a food's numbers yourself, the app may offer them as Your usual numbers on later photos of it; nothing changes until you tap Use my numbers.
 - **Restaurant nutrition** (off by default). For a meal photo from a US chain restaurant, your AI can look up the nutrition the chain publishes and use it in place of its own estimate. The meal names its source, and you can undo the change or tap Wrong restaurant. US meals only, from a built-in list of 403 chains. Needs an Anthropic or OpenRouter key, or your own server on the Claude plan; not available with Gemini yet. Your AI's numbers are replaced only when the chain's own website publishes them and the match is clear; otherwise, and always with your own server, you get a suggestion. The published serving may not match what you ate.
 - **Watch Camera Roll** (off by default). New food photos are logged without opening the app. While it is on, every new photo, food or not, goes to your AI, which decides whether it shows a meal. Of two near-identical photos taken within 3 minutes of each other, usually only one is sent, so the meal is logged once; Settings › Photos › Skip near-copy photos turns this off. iOS decides when background scans run, so a photo is not always logged right away; opening the app catches up, and a line on Today counts the photos it is checking. Needs full photo access and Background App Refresh. Switching it on also sends recent photos, as far back as the Backfill Lookback setting says (2 days by default).
 - **Meta glasses photos.** With Watch Camera Roll on, photos that the Meta AI app saves from your glasses to your library are checked for food on your iPhone first. Photos with food go to your AI and are logged; photos without food are not sent. Chopstats does not connect to the glasses. The check can be wrong, and if it cannot run, the photo is sent like any other. Switch it off under Settings › Photos › Meta glasses photos; photos you pick or share are still sent.
 - **No photo needed.** Describe a meal in words, such as "two eggs and toast with butter", in any language your AI reads; that sends your text and today's date. Or enter the numbers yourself: no AI, no key, and it works offline.
-- **Your day and your trend.** Today shows what you ate next to your typical day, which comes from your previous 7 days. History charts the last 30 days, and Body tracks your weight along with your waist, chest and hip. If you set a daily calorie goal, the daily summary notification compares your day with it.
+- **Your day and your trend.** Today shows what you ate next to your typical day, which comes from your previous 7 days. Body charts your weight, shows its average over the last 7 days (from three weigh-ins on), and tracks your waist, chest and hip. If you set a daily calorie goal, the daily summary notification compares your day with it.
 - **English and 简体中文.** Every screen comes in English and Simplified Chinese. Pick one under Settings › Language, or let it follow your iPhone. Not on the mainland China App Store.
 - **Your own AI key.** Chopstats works with Google Gemini (the default, with a free tier), OpenAI, Anthropic, xAI, OpenRouter, DeepSeek, Alibaba Qwen, ByteDance Doubao and Zhipu GLM, or your own server. The app itself is free, with no subscription; more under [What it costs](#what-it-costs).
 
@@ -201,19 +204,22 @@ Everything here is in the App Store version.
 - **Leftovers, two ways.** If your AI recognizes the remains of a meal you logged earlier that day (or, for a photo taken before 4 a.m., the day before), the app reduces that meal and adds no second one. You can also pick the meal and the leftover photo yourself under **Today › Log › Leftovers**, for meals from today and yesterday.
 - **Fixes in your own words.** Under **Today › Log › Fix or delete a meal**, type "the noodles were roast duck rice" or "delete the coffee I just logged". The app always asks you to confirm before it deletes a meal.
 - **Notes on a meal.** **Edit meal** lists the notes you sent to correct that meal, and a later correction sends them again, marked as already applied. To remove one, tap the × next to it, then **Save**.
+- **A food under another name.** Rename a food in **Edit meal** and the app says that its numbers are still those of the old name. **Estimate again** asks your AI for new ones, and nothing is saved until you tap **Save**.
 - **Foods you stopped eating.** In **My usual foods**, **Hide from this list** takes one off the list.
 
 **Photos**
 
+- **Several photos.** Under **Today › Log › From recent photos**, tap one photo after another. They are checked in turn, one request to your AI each, and a mark on each photo shows what became of it. You can also share up to 10 photos at once from Photos.
 - **One analysis per photo.** The app does not analyze the same photo file twice.
-- **The photo's own date.** A meal lands on the day its photo was taken, if that day is within the last 45 days. A photo from Saturday that you log on Monday lands on Saturday.
-- **Thumbnails that stay.** Each meal logged from a photo keeps a small thumbnail in the app, even after you delete the photo from your photo library.
+- **The photo's own date.** A meal lands on the day its photo was taken, if that day is within the last 45 days. A photo from Saturday that you log on Monday lands on Saturday. An older photo lands on its own day when you add it with the + on that day in History.
+- **Thumbnails that stay.** Each meal logged from a photo keeps a small thumbnail in the app, even after you delete the photo from your photo library. In **Edit meal**, tap it to see the photo full screen while it is still in your library.
 - **Photo Coverage.** A screen that lists recent photos, shows which were logged, and can retry the rest.
+- **Photos that had to wait.** When a pause or a missing network keeps Watch Camera Roll from checking photos, it checks them later, up to 30 days back. If more than 20 wait, it leaves the older ones to you: Today says so and opens Photo Coverage.
 - **Near-identical photos.** When Watch Camera Roll leaves out a near-copy of a meal's photo, **Edit meal** shows "+1 similar photo, not counted". If it was a second serving, **Log as a separate meal** logs it too. Photos you pick or share are never held back as near-copies.
 
 **Your day and your trend**
 
-- **Empty days.** History labels a day with nothing logged as "no meals logged".
+- **Empty days, and today.** History labels a day with nothing logged as "no meals logged", and its average leaves today out until the day is over.
 - **Protein, carbs and fat shares.** Each meal shows how its calories divide between protein, carbs and fat.
 - **Calorie goal and daily summary.** One notification a day, at the time you set, compares the day with your calorie goal. If you set no goal, it compares the day with your typical day, which the app works out from your previous 7 days. You can turn it off.
 - **Metric or imperial units.** The English interface can show weight and body measurements in pounds and inches. A new install starts with them when the phone's region and time zone are those of the United States.
@@ -274,7 +280,7 @@ This list covers the App Store version. Apart from Restaurant nutrition and iClo
 - **You log leftovers:** the leftover photo and the meal you picked.
 - **You describe a meal:** your text and today's date.
 - **You type a fix or ask to delete a meal:** your text, today's date and your meals from the last 7 days.
-- **You correct a meal with a note:** in **Edit meal**, your note, the notes you sent about that meal before, and that one meal's description and foods with their calories, protein, carbs and fat. No photo, no date or time, and no other meal.
+- **You correct a meal with a note:** in **Edit meal**, your note, the notes you sent about that meal before, and that one meal's description and foods with their calories, protein, carbs and fat. No photo, no date or time, and no other meal. **Estimate again**, under a food you renamed, sends the same, with a note that the app writes from the old and the new name.
 - **You tap Test This Provider:** a fixed message and a built-in test image, plus your dietary profile if you wrote one. None of your photos or meals.
 - **You turn on Restaurant nutrition:** for a meal eaten in the US, up to three chain names from the app's built-in list, the food names with their amounts, the country code US and the reply language. They go to your AI service, which searches the web for the chain's published nutrition: Anthropic; or OpenRouter, which passes them to the maker of the model you picked and searches with its partner Exa; or your own server, which searches with Claude web search. No other provider gets lookups. A chain found nearby shows that you were near it. A lookup never sends the photo, its location, your dietary profile or your meal history. With **Use photo location** on, the iPhone reads where a restaurant or takeout photo was taken, and for a restaurant meal it asks Apple Maps which food places are nearby. Apple receives that location, as when you use Maps.
 - **You use your own server:** the same data goes to the server you run. While a server address is saved, the app also sends the server the date, to ask for that day's Garmin activity summary.
@@ -288,7 +294,7 @@ Export your data to a file at any time. The [privacy policy](docs/PRIVACY.md) ha
 
 ## Android
 
-Chopstats is not on Google Play. The newest Android version, 1.10.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0) as an APK, the Android install file: `Chopstats-v1.10.0-b@@BUILD@@-arm64-v8a.apk`, about 11 MB. This repository's release workflow built and signed it from the commit tagged `v1.10.0`. It is newer than the iPhone app in the App Store, which this page describes: after you pick a photo, Quick check asks how much of the meal you ate; in Edit meal, each food has a Portion field; and History goes back to your first meal, has a search, and lets you add a meal to a past day.
+Chopstats is not on Google Play. The newest Android version, 1.10.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0) as an APK, the Android install file: `Chopstats-v1.10.0-b@@BUILD@@-arm64-v8a.apk`, about 11 MB. This repository's release workflow built and signed it from the commit tagged `v1.10.0`. It is the same version as the iPhone app in the App Store, which this page describes.
 
 - **arm64 phones only.** A phone with a 32-bit processor refuses it.
 - **You install it yourself.** Android asks you to allow installs from your browser or file manager. The app does not update itself: **Settings › Version** opens the Releases page, and you install the next APK from there when one comes out.
@@ -304,7 +310,7 @@ Developers can also [build the app from source](#build-from-source).
 
 They are estimates, and they can be wrong. Nobody has measured this app's accuracy, so this page claims no figure.
 
-The app does three things about errors. It asks the AI to prefer printed numbers over guesses. It asks the AI to put the portion it assumed in each food's name, so you can see a wrong assumption. And you can change every number.
+The app does four things about errors. It asks the AI to prefer printed numbers over guesses. It asks the AI to put the portion it assumed in each food's name, so you can see a wrong assumption. Quick check asks you what a photo cannot show, such as how much of the meal you ate. And you can change every number.
 
 The preference for printed numbers is an [instruction to the AI](shared/prompts/estimation_priority.txt). How well it works depends on the AI you choose. Apart from Restaurant nutrition, which names the chain's page its numbers came from, the app does not show where a number came from, such as a label or a visual estimate.
 
@@ -315,7 +321,7 @@ The preference for printed numbers is an [instruction to the AI](shared/prompts/
 
 Yes, with Watch Camera Roll on. It needs an API key, full access to your photos and, on iPhone, Background App Refresh switched on.
 
-On iPhone, iOS decides when the app may scan for new photos in the background, so a new photo is not always logged right away. Each background scan checks the photos you just took first. If you swipe the app away, scanning stops until you open it again. Opening it catches up on the photos you took in between. If **Settings › Photos › Background scan** says *Not scheduled*, iOS has no background scan scheduled for the app; the app asks again each time you open or leave it. If you allow notifications, one tells you when the app logged a meal in the background, and tapping it opens that meal.
+On iPhone, iOS decides when the app may scan for new photos in the background, so a new photo is not always logged right away. Each background scan checks the photos you just took first. If you swipe the app away, scanning stops until you open it again. Opening it catches up on the photos you took in between. If **Settings › Photos › Background scan** says *Not scheduled*, iOS has no background scan scheduled for the app; the app asks again each time you open or leave it. A tap on that row shows what the last background scans did. If you allow notifications, one tells you when the app logged a meal in the background, and tapping it opens that meal.
 
 On Android, the phone decides when the scan runs, and hours can pass between two scans. Some phones hold it back until you open App info, set the app's battery use to Unrestricted and, if there is such a switch, allow the app to start by itself. Opening the app catches up here too.
 
@@ -338,7 +344,7 @@ Something not working? Start with **Settings › AI Provider › Test This Provi
 
 ## For developers
 
-Chopstats is a Flutter app for iPhone and Android in `app/`, with an optional self-hosted Python server at the repository root. The App Store version, 1.9.0, was built from the tag [`v1.9.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.9.0), so you can check this page against the code that shipped. `main` may already be ahead of it.
+Chopstats is a Flutter app for iPhone and Android in `app/`, with an optional self-hosted Python server at the repository root. The App Store version, 1.10.0, was built from the tag [`v1.10.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.10.0), so you can check this page against the code that shipped. `main` may already be ahead of it.
 
 <p>
   <a href="https://apps.apple.com/app/id6828989410"><img src="https://img.shields.io/itunes/v/6828989410?label=version" width="96" alt="Current App Store version"></a>
