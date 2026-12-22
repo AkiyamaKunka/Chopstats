@@ -64,7 +64,11 @@ import '../widgets/small_spinner.dart';
 /// come has no photo row), and Leftovers and Fix are left out: they act on
 /// the recent meals, whatever the day. [now] is the clock that says which
 /// day is today; null is the device's (tests inject).
-Future<void> openAddFlow(BuildContext context, UiServices services,
+///
+/// Returns the ids of the meals logged from here, or cut by leftovers, in
+/// order: the page of [day] rings the last one it has. Without a photo's
+/// meal of another day, which the app goes to by itself.
+Future<List<int>> openAddFlow(BuildContext context, UiServices services,
     {String? day,
     DateTime Function()? now,
     Future<void> Function()? onChanged}) async {
@@ -150,7 +154,7 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
       ],
     ),
   );
-  if (!context.mounted) return;
+  if (!context.mounted) return const [];
   // The meals logged from here, in order; a photo that was analyzed goes to
   // its meal by itself (AddPhotoScreen).
   final logged = <int>[];
@@ -217,10 +221,11 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
             // A fix sent and left with Back lands after the reload below.
             onChangedAfterClose: onChanged)));
   } else {
-    return;
+    return logged;
   }
   await _showLogged(services, logged, editorGone, day, taken);
   await onChanged?.call();
+  return logged;
 }
 
 /// The app goes to the last of [logged] that is still in the log (Undo
@@ -279,7 +284,8 @@ class AddPhotoScreen extends StatefulWidget {
   /// shown. Null: nothing to tell.
   final Future<void> Function()? onChangedAfterClose;
 
-  /// Told the id of a meal logged by hand for a photo.
+  /// Told the id of a meal logged by hand for a photo, and of a meal of
+  /// [day] that a photo was logged as or took leftovers off.
   final void Function(int mealId)? onLogged;
 
   /// The day of the History page this was opened from ('YYYY-MM-DD'); null
@@ -906,7 +912,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     if (outcome.kind == PhotoOutcomeKind.leftoverApplied &&
         choice != 'undoLeftover') {
       final cut = revealForMeal(outcome);
-      if (cut != null) _leaveFor(cut);
+      if (cut != null) _leaveWith(cut, outcome.mealDate);
     }
   }
 
@@ -941,9 +947,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
         meal = (await widget.services.dao.mealSnapshot(meal.id))?.meal ?? meal;
       } catch (_) {} // the day it was logged on, then
     }
-    // The page this was opened from is the meal's own day: it shows the
-    // meal itself, and Back from it leads where it did.
-    _leaveFor(meal.date == widget.day ? null : MealReveal(meal.id));
+    _leaveWith(MealReveal(meal.id), meal.date);
+  }
+
+  /// [_leaveFor] a meal of [date]. When the page this was opened from is
+  /// that day's, it shows the meal itself, and Back from it leads where it
+  /// did: it is only told which meal, to ring it.
+  void _leaveWith(MealReveal meal, String? date) {
+    final here = widget.day != null && date == widget.day;
+    if (here && mounted && !_popped) widget.onLogged?.call(meal.mealId!);
+    _leaveFor(here ? null : meal);
   }
 
   /// Closes this screen, and the app goes to [meal]'s card, as it does for
