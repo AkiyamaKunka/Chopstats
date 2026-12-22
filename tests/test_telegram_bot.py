@@ -9,7 +9,6 @@ import logging
 import pytest
 import shutil
 import socket
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from html import unescape
 from pathlib import Path
