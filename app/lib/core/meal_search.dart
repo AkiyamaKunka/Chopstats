@@ -6,7 +6,8 @@
 /// is not compared as it is written ([_folded]): lower case, accents off,
 /// full-width letters and digits as plain ones, "&" as "and", no apostrophes,
 /// and one space for whatever else stands between two words. A Chinese
-/// character is a word of its own, so 牛肉 is found inside 红烧牛肉面.
+/// character is a word of its own, so 牛肉 is found inside 红烧牛肉面. The items
+/// of a list are on a line each, so 鸡蛋 is not found in 炸鸡、蛋挞.
 library;
 
 import 'chain_match.dart' show chainTokens;
@@ -22,7 +23,7 @@ final class MealName {
     required this.title,
     this.otherNames = const [],
     this.kcal,
-  })  : _comparable = [title, ...otherNames].map(_folded).join('\n'),
+  })  : _comparable = _lines([title, ...otherNames]),
         _minute = switch (parseClock(time)) {
           final clock? => clock.hour * 60 + clock.minute,
           null => -1,
@@ -42,8 +43,9 @@ final class MealName {
   /// in use.
   final List<String> otherNames;
 
-  /// Null when the meal has no calories stored.
-  final num? kcal;
+  /// Its calories as they are stored: a number, or the text a model or an
+  /// import left there. Null when there is nothing.
+  final Object? kcal;
 
   /// Every name as it is compared, each on a line of its own, so that no word
   /// is found across two.
@@ -73,9 +75,8 @@ final class MealQuery {
 
   final List<String> _words;
 
-  /// Spaces, and what stands between the items of an English or a Chinese
-  /// list.
-  static final RegExp _between = RegExp(r'[\s,，、;；]+');
+  /// Spaces, and what stands between the items of a list.
+  static final RegExp _between = RegExp('[\\s$_listMarks]+');
 
   /// Nothing is asked for: every meal matches.
   bool get isEmpty => _words.isEmpty;
@@ -84,10 +85,15 @@ final class MealQuery {
   /// of a longer word.
   bool matches(MealName meal) => _words.every(meal._comparable.contains);
 
+  /// Whether each word can be read in one of [names]: what a row shows of a
+  /// meal's.
+  bool isIn(Iterable<String> names) => _words.every(_lines(names).contains);
+
   /// Why [meal] matches, where its title does not say it: the other names
   /// that hold the words the title lacks, each word by the first that does.
-  List<String> why(MealName meal) {
-    final title = _folded(meal.title);
+  /// Of a title that is cut, [shown] is the part that can be seen.
+  List<String> why(MealName meal, {String? shown}) {
+    final title = _folded(shown ?? meal.title);
     final lacking = _words.where((word) => !title.contains(word)).toList();
     final names = <String>[];
     for (final name in meal.otherNames) {
@@ -101,10 +107,17 @@ final class MealQuery {
   }
 }
 
+/// What stands between the items of an English or a Chinese list, or of one
+/// with an item on each line.
+const String _listMarks = ',，、;；\n';
+
 /// A letter, a digit or an emoji; not ®, ™ and ©, which are symbols to Unicode
 /// as an emoji is. A word without any, a "-" or "&" typed on its own, is no
 /// word.
 final RegExp _says = RegExp(r'(?![®™℠©])[\p{L}\p{N}\p{So}]', unicode: true);
+
+/// [names] as they are compared, each on a line of its own.
+String _lines(Iterable<String> names) => names.map(_folded).join('\n');
 
 /// [text] as it is compared (see the library doc).
 String _folded(String text) {
@@ -135,6 +148,7 @@ final Map<int, ({String folded, bool apart})> _folds = {};
 /// an emoji are kept, and not taken for a space.
 ({String folded, bool apart}) _foldOf(int rune) {
   final lower = String.fromCharCode(rune).toLowerCase();
+  if (_listMarks.contains(lower)) return (folded: '\n', apart: true);
   if (_accent.hasMatch(lower)) return (folded: '', apart: false);
   final char = _plainLetters[lower] ?? lower;
   final around = chainTokens('a${char}a').join(' ');

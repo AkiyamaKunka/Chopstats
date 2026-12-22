@@ -484,7 +484,8 @@ All done; this is what each one is and where it lives.
    ITMS-90683 scan runs per bundle, so its `Info.plist` and en/zh-Hans
    `InfoPlist.strings` carry Runner's `NSPhotoLibraryUsageDescription`
    (pinned by `app/test/share_extension_plist_test.dart`). The extension
-   never asks at runtime.
+   never asks at runtime. What it makes of a share is checked on a Mac by
+   `bash scripts/test_share_extension.sh` (local only, no CI job runs it).
 
 ---
 
@@ -696,7 +697,7 @@ The manifests mirror the answer, pinned by
   `NSPrivacyCollectedDataTypePurposeAppFunctionality`.
 - `ShareExtension/PrivacyInfo.xcprivacy` keeps an empty array on purpose:
   the extension sends nothing itself. It copies the shared photo into the
-  App Group container and opens the app (`RSIShareViewController`); the app
+  App Group container and opens the app (`ShareViewController`); the app
   asks for consent and does the sending, and the app's manifest covers
   that data.
 

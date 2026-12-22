@@ -382,6 +382,10 @@ abstract class MealsDao {
   /// second helping) comes in.
   Future<ImportSummary> importJson(String json);
 
+  /// How many meals the user logged: every one but those the app logged on
+  /// its own ([MealSource.appWatch]).
+  Future<int> mealsLoggedByUser();
+
   // ------------------------------------------------- iCloud Backup (1.7.0)
 
   /// How many records each backed-up table holds, the meal date range and
@@ -839,8 +843,8 @@ class IntakePhoto {
   /// Null: not a shared photo.
   final int? shareDelivery;
 
-  /// A shared photo whose copy waits on disk until its turn ends (Android:
-  /// share_intake.dart): whoever ends the turn calls this — the pipeline
+  /// A shared photo whose copy waits on disk until its turn ends
+  /// (share_intake.dart): whoever ends the turn calls this — the pipeline
   /// once process() has returned for it (PhotoPipeline.bindStream: its
   /// verdict written, or the photo let go, released or never sent, as
   /// after a transient failure, a refused http:// address, not allowed or
@@ -849,8 +853,7 @@ class IntakePhoto {
   /// then. Until then the copy stays, so a photo whose engine stopped
   /// mid-analysis (a swipe from Recents, Android stopped the process) is
   /// offered again at the next start rather than lost. A second call does
-  /// nothing. Null: nothing waits (iOS deletes its copy as it reads it;
-  /// picked and watched photos have none).
+  /// nothing. Null: nothing waits (picked and watched photos have no copy).
   final void Function()? onSettled;
 
   /// Told the photo's md5 once the pipeline has it, whatever the verdict

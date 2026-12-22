@@ -4,9 +4,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/data/db.dart';
+import 'package:calorie_tracker/data/meals_dao_impl.dart';
 import 'package:calorie_tracker/services/describe_draft.dart';
 import 'package:calorie_tracker/services/local_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../support/source_code.dart';
 
@@ -49,6 +53,43 @@ void main() {
     meals = 4;
     expect(await draft().read(), isNull);
     expect(file().existsSync(), isFalse);
+  });
+
+  // Watch Camera Roll logs photos while the user is away. Such a meal
+  // took the words with it.
+  test('a photo the app logged on its own meanwhile: they come back; a meal '
+      'the user logged: they do not', () async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final db = await openAppDatabase(path: '${support.path}/meals.db');
+    addTearDown(db.close);
+    final dao = SqfliteMealsDao(db, clock: () => now);
+    Future<void> log(String source, [String hash = '']) => dao.saveMeal(Meal(
+        id: 0,
+        date: '2026-12-21',
+        time: '6:40 PM',
+        timestamp: '2026-12-21T18:40:00.000',
+        source: source,
+        imageHash: hash,
+        analysis: const {'is_food': true, 'total_calories': 500}));
+
+    await log(MealSource.manualText);
+    await draft(count: dao.mealsLoggedByUser).keep('half a roast duck');
+    await log(MealSource.appWatch, 'h1');
+    expect(await draft(count: dao.mealsLoggedByUser).read(),
+        'half a roast duck');
+    for (final (i, source) in const [
+      MealSource.appPhoto,
+      MealSource.manualText,
+      MealSource.appManual,
+      MealSource.appManualPhoto,
+      MealSource.appRepeat,
+    ].indexed) {
+      await draft(count: dao.mealsLoggedByUser).keep('half a roast duck');
+      await log(source, 'u$i');
+      expect(await draft(count: dao.mealsLoggedByUser).read(), isNull,
+          reason: source);
+    }
   });
 
   test('a meal deleted since then changes nothing', () async {
@@ -111,7 +152,7 @@ void main() {
         init,
         contains('final describeDraft = DescribeDraft('
             'LocalNoBackupStore.platform(), '
-            'meals: () async => (await dao.backupCounts()).meals); '
+            'meals: dao.mealsLoggedByUser); '
             'unawaited(describeDraft.read());'));
     expect(init, contains('describeDraft: describeDraft,'));
   });
