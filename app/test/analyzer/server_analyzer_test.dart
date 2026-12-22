@@ -16,7 +16,8 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
-import 'package:calorie_tracker/ui/background_glue.dart' show aiSendGateFor;
+import 'package:calorie_tracker/ui/background_glue.dart'
+    show aiSendGateFor, autoScanLatchFor;
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/diagnostics.dart'
     show DiagStatus, ProviderDiagnostics;
@@ -486,6 +487,48 @@ void main() {
       expect(calls, 1, reason: body);
       expect(sleeps, isEmpty, reason: body);
     }
+  });
+
+  test('the own server is told which photos the automatic scan found, but '
+      'for the first one of a look the user asked for', () async {
+    final s = await serverSettings();
+    final marked = <Object?>[];
+    final analyzer = ServerAnalyzer(
+      s,
+      normalizer: (b) async => b,
+      sleep: (_) async {},
+      client: MockClient((req) async {
+        marked.add((jsonDecode(req.body) as Map)['automatic']);
+        return http.Response(
+            jsonEncode({
+              'ok': true,
+              'analysis': {'is_food': false},
+              'analyzed_by': 'claude',
+            }),
+            200);
+      }),
+    );
+    final latch = autoScanLatchFor(s);
+    final pipeline = PhotoPipeline(
+        dao: FakeDao(),
+        analyzer: analyzer,
+        latch: latch,
+        hasher: (bytes) async => 'hash-${bytes.first}',
+        thumbnailer: (_) async => null);
+    Future<void> photo(int n, {bool byHand = false}) =>
+        pipeline.process(IntakePhoto(Uint8List.fromList([n, 0, 0]), 'p$n',
+            'IMG_$n.jpg', deliberate: byHand));
+    await photo(1);
+    await photo(2, byHand: true);
+    await s.endScanWait(); // Retry on Today
+    await photo(3);
+    await photo(4);
+    expect(marked, [true, null, null, true]);
+    // Its text requests and its own test photo say nothing of the kind.
+    marked.clear();
+    await analyzer.textIntent('make lunch 600 kcal');
+    await analyzer.analyzePhoto(jpeg());
+    expect(marked, [null, null]);
   });
 
   test('the own server says when a closed usage window opens (Retry-After)',

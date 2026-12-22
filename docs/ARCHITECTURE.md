@@ -488,24 +488,29 @@ is not food is a photo checked and says nothing. The row is fed by
 `app/lib/services/photo/scan_status.dart`.
 
 When the AI service cannot answer one photo it will hardly answer the next,
-and each costs its own upload, up to three times. So two automatic photos in a
-row that end in "not now" (service busy, over its limit, failing or out of
-reach) end the round (`app/lib/services/photo/scan_wait.dart`). The others stay
-unread and unmarked, and the next round takes them in the same order. It waits
-5 minutes, then 10, 20 and at most 30 while nothing is answered, or as long as
-the service's `Retry-After` header says (1 to 30 minutes).
+and each costs its own upload, up to three times. So three automatic photos in
+a row that end in "not now" (service busy, over its limit, failing or out of
+reach) end the round, or two when the service names a time of a minute or more
+for both with a `Retry-After` header (`app/lib/services/photo/scan_wait.dart`).
+The others stay unread and unmarked, and the next round takes them in the same
+order.
 
-- With the app open, the app looks again by itself when the wait is over.
-- Opening the app shortens a wait that the service did not name to 5 minutes
-  after the last refusal, and such a wait never holds a background run: that
-  may be the last one for hours, and it asks about two photos. Runs are half
-  an hour apart as it is.
-- An answer about any photo, a change of the AI settings, Retry on Today and
-  switching Watch Camera Roll on end the wait. Photos added by hand, shared or
+- With the app open, the app looks again by itself: after 1 minute, then 5, 10,
+  20 and at most 30 while nothing is answered, but not before the time the
+  service named (30 minutes at most).
+- Opening the app, a return to it and a background run always start a round.
+  The connection may be back, and the next visit or run can be hours away. Only
+  a time the service named holds them too, 30 minutes at most.
+- An answer about any photo, Retry on Today and switching Watch Camera Roll on
+  end the wait. A change of the AI settings ends it too, and the look that was
+  planned comes a minute after the last edit. Photos added by hand, shared or
   sent from Photo Coverage never ask for it.
-- Two photos that the service can never answer for do not block the ones behind
-  them: each round asks about the oldest photo and then about one not asked
-  about before.
+- Photos that the service can never answer for do not block the ones behind
+  them. The last try of a round goes to the oldest photo not refused in two
+  rounds yet, the tries before it to the oldest ones; once it is answered, the
+  scan goes on. So the order can change only when the oldest photos are refused
+  and a later one is answered in the same round. Leftovers checked before their
+  meal are then logged as a meal of their own.
 
 Today counts the photos that wait, and Settings says why and until when. Both
 engines read the same record.
