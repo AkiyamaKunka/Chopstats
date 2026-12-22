@@ -25,6 +25,13 @@ import 'dart:typed_data';
   return null;
 }
 
+/// How far into an EXIF block is read, in bytes: as far as one in a JPEG can
+/// reach. A block names lists of entries by their place, and nothing stops
+/// it from naming the same list many times, or one behind its own end: a
+/// file of 850 KB can list 12 million entries, and reading them all stops
+/// the app for seconds and takes over 1 GB of memory.
+const int kMaxExifBytes = 64 * 1024;
+
 /// The longest side of a picture stored with a meal, in pixels. The app
 /// makes its own 160 (normalize.dart kThumbLongSidePx); a file someone
 /// imports can hold others.

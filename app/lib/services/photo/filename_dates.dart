@@ -7,6 +7,7 @@
 /// test_parse_captured_at_age_boundary_inclusive_at_max_age.
 library;
 
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:image/image.dart'
@@ -175,7 +176,7 @@ final RegExp _exifDateTimeRe =
 /// [validateCapturedAt]. Never throws: hostile bytes return null.
 DateTime? exifCapturedAt(Uint8List jpegBytes) {
   try {
-    final exif = decodeJpgExif(jpegBytes);
+    final exif = _jpegExif(jpegBytes);
     if (exif == null) return null;
     return _parseExifDateTime(
         (exif.exifIfd['DateTimeOriginal'] ?? exif.imageIfd['DateTime'])
@@ -211,7 +212,7 @@ final RegExp _exifOffsetRe = RegExp(r'^([+-])(\d{2}):(\d{2})');
 ({DateTime wall, Duration offset})? exifWallAndOffset(Uint8List bytes) {
   try {
     final isJpeg = bytes.length >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8;
-    final exif = isJpeg ? decodeJpgExif(bytes) : _embeddedExif(bytes);
+    final exif = isJpeg ? _jpegExif(bytes) : _embeddedExif(bytes);
     if (exif == null) return null;
     final wall =
         _parseExifDateTime(exif.exifIfd['DateTimeOriginal']?.toString());
@@ -258,7 +259,7 @@ ExifCapture? exifCapture(Uint8List bytes) {
     final isJpeg = bytes.length >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8;
     ExifData? exif;
     try {
-      exif = isJpeg ? decodeJpgExif(bytes) : _embeddedExif(bytes);
+      exif = isJpeg ? _jpegExif(bytes) : _embeddedExif(bytes);
     } catch (_) {
       exif = null; // a broken EXIF block still leaves the frame size
     }
@@ -400,33 +401,52 @@ DateTime? _gpsFixUtc(IfdValue? date, IfdValue? time) {
   return fix;
 }
 
+/// A JPEG's EXIF block, read no further than [kMaxExifBytes]: decodeJpgExif
+/// follows what the block names to any place in the file it is given.
+ExifData? _jpegExif(Uint8List b) {
+  if (b.length < 2 || b[0] != 0xff || b[1] != 0xd8) return null;
+  final name = _exifName(b, 0);
+  if (name < 0) return null;
+  final end = min(b.length, name + 6 + kMaxExifBytes);
+  return decodeJpgExif(Uint8List.sublistView(b, 0, end));
+}
+
 /// The EXIF block of a non-JPEG original (HEIC/HEIF): decodeJpgExif
 /// refuses anything without a JPEG SOI. A HEIF Exif item's payload is
 /// 'Exif\0\0' followed by a TIFF header ('MM\0*' or 'II*\0'); requiring the
 /// TIFF header skips the iinf box's 'Exif' item-type name, which is followed
 /// by the next box header instead. The whole buffer is scanned: where the
 /// writer puts the Exif item inside mdat is not fixed, and a few MB is
-/// cheap.
+/// cheap. The block is read no further than [kMaxExifBytes].
 ExifData? _embeddedExif(Uint8List b) {
-  for (var i = 0; i + 10 <= b.length; i++) {
-    if (b[i] != 0x45 || // E
-        b[i + 1] != 0x78 || // x
-        b[i + 2] != 0x69 || // i
-        b[i + 3] != 0x66 || // f
-        b[i + 4] != 0 ||
-        b[i + 5] != 0) {
-      continue;
-    }
+  for (var i = _exifName(b, 0); i >= 0; i = _exifName(b, i + 1)) {
     final t = i + 6;
     final bigEndianTiff =
         b[t] == 0x4d && b[t + 1] == 0x4d && b[t + 2] == 0 && b[t + 3] == 0x2a;
     final littleEndianTiff =
         b[t] == 0x49 && b[t + 1] == 0x49 && b[t + 2] == 0x2a && b[t + 3] == 0;
     if (!bigEndianTiff && !littleEndianTiff) continue;
+    final end = min(b.length, t + kMaxExifBytes);
     return ExifData.fromInputBuffer(
-        InputBuffer(Uint8List.sublistView(b, t), bigEndian: true));
+        InputBuffer(Uint8List.sublistView(b, t, end), bigEndian: true));
   }
   return null;
+}
+
+/// Where 'Exif\0\0', the name in front of an EXIF block, is next in [b],
+/// from [from] on and with room for a TIFF header behind it; else -1.
+int _exifName(Uint8List b, int from) {
+  for (var i = from; i + 10 <= b.length; i++) {
+    if (b[i] == 0x45 && // E
+        b[i + 1] == 0x78 && // x
+        b[i + 2] == 0x69 && // i
+        b[i + 3] == 0x66 && // f
+        b[i + 4] == 0 &&
+        b[i + 5] == 0) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 /// The meal-dating clock for a photo whose [capturedAt] is an INSTANT shown
