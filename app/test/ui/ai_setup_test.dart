@@ -274,6 +274,34 @@ void main() {
       expect(find.text(_l(_en).outcomeNotSetUp), findsOneWidget);
     });
 
+    // Without it, a server that is not signed in to Claude could not be
+    // set up to the end from here.
+    testWidgets('the own server\'s page has its Claude sign-in, as from '
+        'Settings', (tester) async {
+      final base = _World(_fresh(provider: 'server')).services;
+      await _pick(
+          tester,
+          UiServices(
+              dao: base.dao,
+              analyzer: base.analyzer,
+              executor: base.executor,
+              settings: base.settings,
+              picker: base.picker,
+              requestPhotoPermission: base.requestPhotoPermission,
+              processPhoto: base.processPhoto,
+              startClaudeAuth: () async => (url: null, error: 'not asked for'),
+              completeClaudeAuth: (_) async => null,
+              serverLoginState: () async => 'none'));
+      await _tap(tester, _setUp);
+      final l = _l(_en);
+      expect(find.text(l.serverLoginMissing), findsOneWidget);
+      final connect = find.byKey(const Key('connectClaudeButton'));
+      await tester.ensureVisible(connect);
+      await tester.pumpAndSettle();
+      await _tap(tester, connect);
+      expect(find.text(l.connectNeedsServer), findsOneWidget);
+    });
+
     testWidgets('a photo from Android\'s own picker goes again as well, and '
         'the picker does not open a second time', (tester) async {
       final w = _World(_fresh());
@@ -420,10 +448,34 @@ void main() {
       expect(find.byType(SubscriptionProviderPage), findsOneWidget);
     });
 
+    /// Restaurant lookups on, for a server that is not the one the user
+    /// agreed to; the own server refuses the key once.
+    _World lookupsOn() {
+      final settings = FakeSettings(keys: {'server': 'half-a-key'})
+        ..provider = 'server'
+        ..serverBaseUrl = 'https://old.example'
+        ..restaurantAssist = 'auto'
+        ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
+        ..restaurantAssistConsentRecipient = 'claude_plan:first.example';
+      var rejected = true;
+      return _World(settings, verdict: () {
+        final outcome = rejected ? _rejected : _outcomeNotFood;
+        rejected = false;
+        return outcome;
+      },
+          restaurantAssist: RestaurantAssistControls(
+              lookupSupport: () => LookupSupport(
+                  supported: true,
+                  recipient: LookupRecipient.claudePlan,
+                  locationAllowed: true,
+                  recipientHostTag: Uri.parse(settings.serverBaseUrl).host),
+              clearLearnedPlaces: () async => true));
+    }
+
     // As on the way back from AI Provider in Settings: the restaurant
     // lookups stay paused until the user agrees to the new recipient. They
-    // are paused already here, for a server the user did not agree to; that
-    // question is not asked again when the page changed nothing about it.
+    // are paused already here; that question is not asked again when the
+    // page changed nothing about it.
     for (final (what, address, asked) in [
       ('another server', 'https://new.example', true),
       ('the same server', 'https://old.example/', false),
@@ -431,25 +483,7 @@ void main() {
       testWidgets('restaurant lookups are on, and the page is left with '
           '$what: ${asked ? 'the' : 'no'} restaurant question, and the photo '
           'goes ${asked ? 'after it' : 'at once'}', (tester) async {
-        final settings = FakeSettings(keys: {'server': 'half-a-key'})
-          ..provider = 'server'
-          ..serverBaseUrl = 'https://old.example'
-          ..restaurantAssist = 'auto'
-          ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
-          ..restaurantAssistConsentRecipient = 'claude_plan:first.example';
-        var rejected = true;
-        final w = _World(settings, verdict: () {
-          final outcome = rejected ? _rejected : _outcomeNotFood;
-          rejected = false;
-          return outcome;
-        },
-            restaurantAssist: RestaurantAssistControls(
-                lookupSupport: () => LookupSupport(
-                    supported: true,
-                    recipient: LookupRecipient.claudePlan,
-                    locationAllowed: true,
-                    recipientHostTag: Uri.parse(settings.serverBaseUrl).host),
-                clearLearnedPlaces: () async => true));
+        final w = lookupsOn();
         await _pick(tester, w.services);
         await _tap(tester, _setUp);
         await tester.enterText(
@@ -469,6 +503,21 @@ void main() {
         expect(find.text(_l(_en).outcomeSkipped), findsOneWidget);
       });
     }
+
+    testWidgets('restaurant lookups are on, and everything is closed over '
+        'another server: no question on a screen that is gone', (tester) async {
+      final w = lookupsOn();
+      await _pick(tester, w.services);
+      await _tap(tester, _setUp);
+      await tester.enterText(
+          find.byKey(const Key('serverUrlField')), 'https://new.example');
+      _nav(tester).popUntil((route) => route.isFirst);
+      await tester.pumpAndSettle();
+      expect(w.settings.serverBaseUrl, 'https://new.example');
+      expect(find.text('home'), findsOneWidget);
+      expect(find.byKey(const Key('restaurantConsentSheet')), findsNothing);
+      expect(w.processed, hasLength(1));
+    });
 
     for (final (what, outcome) in [
       ('a rate limit', _failed('Rate limited — try again in a minute.')),
@@ -768,6 +817,29 @@ void main() {
       expect(find.textContaining('food.example'), findsWidgets);
       expect(sender.sent, isEmpty);
       await _tap(tester, find.byKey(const Key('aiConsentAllow')));
+      expect(sender.sent, ['server up-key [9]']);
+    });
+
+    testWidgets('an address the page refuses typed last: Back stays there and '
+        'says why; put right, the photo goes to it', (tester) async {
+      await settings.setProvider(AiProvider.server);
+      await _pick(tester, build());
+      await _tap(tester, _setUp);
+      await tester.enterText(
+          find.byKey(const Key('serverUploadKeyField')), 'up-key');
+      final address = find.byKey(const Key('serverUrlField'));
+      await tester.enterText(address, 'food.example');
+      await tester.pump();
+      await _back(tester);
+      expect(find.byType(SubscriptionProviderPage), findsOneWidget);
+      expect(find.text(_l(_en).serverNeedsHttpsField), findsOneWidget);
+      expect(_question, findsNothing);
+      await tester.enterText(address, 'https://food.example');
+      await _back(tester);
+      expect(_question, findsOneWidget);
+      expect(sender.sent, isEmpty);
+      await _tap(tester, find.byKey(const Key('aiConsentAllow')));
+      expect(settings.serverBaseUrl, 'https://food.example');
       expect(sender.sent, ['server up-key [9]']);
     });
 
