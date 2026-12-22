@@ -259,8 +259,9 @@ bool isModelMissingCode(String body, {required String providerLabel}) =>
 /// "Project … does not have access to model …", with the code of its 404 for
 /// a model it does not have (github.com/scotty2hottyy/cozy_sidekick issue 40).
 ///
-/// Read by the photo analyzers alone, as there is no restaurant lookup
-/// through either.
+/// Read by the photo analyzers alone: there is no restaurant lookup through
+/// Qwen, and the one through OpenAI is switched off
+/// (ProviderLookupRouter.enableResponsesProviders).
 bool isModelClosed(int status, String body, {required String providerLabel}) =>
     status == 403 &&
     switch (providerLabel) {
