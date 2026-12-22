@@ -799,6 +799,12 @@ void dropSpentShare(Map<String, dynamic> analysis) {
     return;
   }
   final foods = safeFoodItems(analysis);
+  // Another amount of a food is still the same part of it, not a number typed.
+  if (foods.any((food) =>
+      (rowNumber(food['estimated_calories']) ?? 0) >= kUsualMinKcal &&
+      eatenPartOf(analysis, food) != null)) {
+    return;
+  }
   if (!foods.every((food) =>
       (rowNumber(food['estimated_calories']) ?? 0) < kUsualMinKcal ||
       usualMarkValid(food, null))) {

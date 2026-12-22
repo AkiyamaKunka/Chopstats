@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
 import '../support/app_theme_harness.dart';
+import '../support/declared_pictures.dart';
 
 Finder _key(String k) => find.byKey(Key(k));
 
@@ -92,6 +93,8 @@ void main() {
       ('cannot be read', () async => throw StateError('no')),
       ('is no picture the phone can draw',
           () async => Uint8List.fromList(List.filled(400, 7))),
+      ('says it is larger than a phone can hold',
+          () async => flatPng(8000, 7000)),
     ]) {
       testWidgets('the photo $what: the small copy stays, and one line says '
           'so', (tester) async {
@@ -104,6 +107,18 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('a 108 MP camera photo shows: the codec makes it smaller '
+        'while it reads it', (tester) async {
+      await pumpApp(
+          tester,
+          MealPhotoScreen(
+              small: small, photo: () async => declaredJpeg(12000, 9000)),
+          settle: false);
+      await _decode(tester);
+      expect(_drawn(tester), const Size(2048, 1536));
+      expect(find.text(_line), findsNothing);
+    });
 
     testWidgets('no answer for 20 seconds (iCloud, a poor connection): the '
         'line; a photo that comes later still shows', (tester) async {

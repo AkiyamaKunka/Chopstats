@@ -649,6 +649,33 @@ void main() {
           reason: 'a rename alone marks no numbers, only the old name');
     });
 
+    test('what was left of a food stays with another portion or name of it, '
+        'not with a number of the user\'s', () {
+      Map chips(void Function(MealItemDraft row) edit) {
+        final d = MealDraft.fromMeal(mealWith({
+          ...stored,
+          'leftover': {'leftover_photo_md5': 'left', 'item_macros_scaled': true},
+        }));
+        expect(d.items[0].eaten, isNull, reason: 'nothing of it was left');
+        expect(d.items[1].eaten, (share: 0.5, byPhoto: true));
+        edit(d.items[1]);
+        return (d.toAnalysis()['food_items'] as List)[1] as Map;
+      }
+
+      expect(
+          chips((row) {
+            row.calories = '200';
+            row.scaled = (numbers: row.numbers, by: 2);
+          })['leftover_left_fraction'],
+          0.5);
+      expect(chips((row) => row.name = 'Tortilla chips'),
+          containsPair('leftover_left_fraction', 0.5));
+      expect(
+          chips((row) => row.calories = '200')
+              .containsKey('leftover_left_fraction'),
+          isFalse);
+    });
+
     test('a row typed back to its loaded text counts as untouched; added '
         'rows carry nothing', () {
       final d = MealDraft.fromMeal(mealWith(stored));

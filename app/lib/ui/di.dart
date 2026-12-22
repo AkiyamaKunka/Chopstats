@@ -38,6 +38,7 @@ import '../services/nl/executor.dart';
 import '../services/garmin_client.dart';
 import '../services/local_store.dart' show LocalNoBackupStore;
 import '../services/meal_checks_done.dart' show MealChecksDone;
+import '../services/photo/app_open.dart' show watchAppOpen;
 import '../services/photo/background.dart' show backgroundRunIsIOS;
 import '../services/photo/background_restriction.dart'
     show androidBackgroundAllowed;
@@ -119,7 +120,8 @@ class AppServices {
 
   /// Starts what looks for photos, in this order: the live watcher and the
   /// launch's catch-up, the restaurant assist's look, and the job that
-  /// scans while the app is closed.
+  /// scans while the app is closed. Last, what is remembered of photos past
+  /// their 31 days goes (PhotoHashMemory.pruneWhileOpen).
   ///
   /// main.dart calls it right behind runApp and does not wait: Photos may
   /// ask its permission question first, and the phone's scheduler may be
@@ -137,6 +139,9 @@ class AppServices {
           notifyView}) async {
     if (_instance != null) return _instance!;
 
+    // Android: first of all, as the scan that is overdue may start with
+    // the app (app_open.dart).
+    if (Platform.isAndroid) watchAppOpen();
     final settings = await AppSettings.load();
     // Android: an install from before in-context asking counts as asked —
     // read before anything this launch writes (notification_permission).
@@ -378,7 +383,7 @@ class AppServices {
     // The words typed in Describe while the user is in another app
     // (describe_draft.dart). The look deletes those of an earlier day.
     final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
-        meals: () async => (await dao.backupCounts()).meals);
+        meals: dao.mealsLoggedByUser);
     unawaited(describeDraft.read());
 
     // Photo pipeline glue (spec §2.3/§3/§6): intake streams → md5 → reserve
@@ -904,6 +909,10 @@ class AppServices {
       // may have landed behind the switch's own, so once more, as it is now.
       if (settings.watcherEnabled != watching) await syncJob();
       scanAsked.complete();
+      // What is remembered of photos past their 31 days goes, also when
+      // nothing scans any more: Watch Camera Roll is off, or this is the
+      // Play build, installed over one that had it.
+      photoHashes.pruneWhileOpen();
     }
 
     return _instance = AppServices._(

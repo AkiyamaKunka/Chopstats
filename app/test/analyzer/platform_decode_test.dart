@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:io' show sleep;
 import 'dart:isolate';
+import 'dart:ui' as ui show ImmutableBuffer;
 
 import 'package:calorie_tracker/services/analyzer/normalize.dart';
 import 'package:calorie_tracker/services/analyzer/platform_decode.dart';
@@ -259,6 +260,26 @@ void main() {
 
         expect(await timesOpened(declaredHeic(12000, 9000)), 1);
         expect(await timesOpened(declaredHeic(12000, 12000)), 0);
+      });
+
+      test('a photo the app draws itself has the same limits', () async {
+        var opened = 0;
+        Future<bool> drawn(Uint8List photo) => codecCanDraw(photo, open: (b) {
+              opened++;
+              return ui.ImmutableBuffer.fromUint8List(b);
+            });
+        expect(await drawn(flatPng(7000, 7000)), isTrue);
+        expect(await drawn(flatPng(12000, 12000)), isFalse);
+        expect(await drawn(declaredJpeg(12000, 9000)), isTrue);
+        expect(
+            await drawn(
+                declaredJpeg(12000, 9000, scans: JpegScans.progressive)),
+            isFalse);
+        expect(await drawn(Uint8List.fromList(List.filled(400, 7))), isFalse,
+            reason: 'no picture at all');
+        opened = 0;
+        expect(await drawn(declaredHeic(12000, 12000)), isFalse);
+        expect(opened, 0, reason: 'as above');
       });
     });
   });

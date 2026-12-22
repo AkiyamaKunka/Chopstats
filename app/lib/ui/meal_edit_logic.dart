@@ -483,6 +483,8 @@ class MealItemDraft {
   ///     mark, else the stored name when the name changed. `user` is
   ///     written only when it says something: `set`, `ai_name`, or a
   ///     count other than 1.
+  ///     Its `leftover_left_fraction` stays while its numbers are still
+  ///     that part's ([eaten], [scaleOf]).
   /// [now] stamps `at` (UTC, ms); null reads the device clock.
   ///
   /// [typedAt]: the row is of a meal typed by hand before 1.6.0 and never
@@ -539,6 +541,11 @@ class MealItemDraft {
       return out;
     }
     final out = toMap();
+    // Another portion of a food that was not eaten up is still a part of
+    // what was served, and the form says so again when it opens the meal.
+    if (eaten != null && scaleOf(this.numbers) != null) {
+      out[kLeftFractionKey] = src?[kLeftFractionKey];
+    }
     final when = now ?? DateTime.now();
     final numbers = [
       out['estimated_calories'] as num,
