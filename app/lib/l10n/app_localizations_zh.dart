@@ -1291,7 +1291,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String diagBgRunAlreadyLogged(int count) {
-    return '之前已记录，不再读取：$count';
+    return '之前已检查，不再读取：$count';
   }
 
   @override

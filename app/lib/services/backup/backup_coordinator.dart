@@ -249,7 +249,7 @@ class BackupCoordinator {
         _writer = BackupFileWriter(dao: dao, platform: platform, clock: clock) {
     _status = ValueNotifier(_statusFromPrefs());
     // The launch's look for a backup to offer: the shell starts it after
-    // the first frame, and init asks about the photo catch-up before that.
+    // the first frame, and the launch's photo catch-up can ask before that.
     if (uiEngine) {
       _deciding = Completer<void>();
       _holdForLook();
@@ -330,7 +330,7 @@ class BackupCoordinator {
   /// and the catch-ups waiting for it ([holdsCatchUp]), one deadline for
   /// both: [gatherWait] + [lookSlack] after the latest of when this engine
   /// was built, when the look began (after the first frame, however long
-  /// init took) and when a catch-up began waiting for it. A look that never
+  /// that took) and when a catch-up began waiting for it. A look that never
   /// decides holds nothing past it.
   DateTime? _lookHoldsUntil;
 
@@ -1234,8 +1234,7 @@ class BackupCoordinator {
 
   Future<void> _launchCheck({bool startWatching = false}) async {
     // Its window counts from now: the launch's look begins after the first
-    // frame, however long init spent after building this engine (the
-    // Photos access sheet, say).
+    // frame, however long that took after this engine was built.
     _deciding ??= Completer<void>();
     _holdForLook();
     final bool nothingToAsk;
@@ -1473,7 +1472,7 @@ class BackupCoordinator {
     final window = gatherWait + lookSlack;
     if (_deciding != null) _holdForLook();
     // The window moves on once if the look begins while this waits (the
-    // launch catch-up asks before the first frame); a look that never ends
+    // launch catch-up can ask before the first frame); a look that never ends
     // holds nothing past it, and no wait is longer than [window].
     for (var waits = 0; waits < 2; waits++) {
       final deciding = _deciding;

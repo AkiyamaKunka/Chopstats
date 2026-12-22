@@ -71,6 +71,29 @@ bool isScreenshotAsset(LibraryAsset asset) {
   }
 }
 
+/// When the library says an image was created and last changed, each in
+/// whole seconds since the epoch, as it gave them; 0: it gave none.
+typedef LibraryDates = ({int created, int changed});
+
+/// A [LibraryAsset] whose library gives its [LibraryDates]. Its own
+/// interface, not a [LibraryAsset] member, for [ScreenshotMarked]'s reason;
+/// only the remembered hashes ask (photo_hash_memory.dart).
+abstract class LibraryDated {
+  LibraryDates get libraryDates;
+}
+
+/// [asset]'s [LibraryDates]; null unless the library gives both (a test
+/// fake that is not [LibraryDated] gives none). Never throws.
+LibraryDates? libraryDatesOf(LibraryAsset asset) {
+  try {
+    if (asset is! LibraryDated) return null;
+    final dates = (asset as LibraryDated).libraryDates;
+    return dates.created > 0 && dates.changed > 0 ? dates : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 abstract class PhotoLibrary {
   /// Request read access; limited/partial grants count as access.
   Future<bool> requestPermission();
@@ -157,7 +180,8 @@ abstract class AssetLocationSource {
   Future<({double latitude, double longitude})?> assetLatLng(String assetId);
 }
 
-class _PhotoManagerAsset implements LibraryAsset, ScreenshotMarked {
+class _PhotoManagerAsset
+    implements LibraryAsset, ScreenshotMarked, LibraryDated {
   _PhotoManagerAsset(this._entity);
   final AssetEntity _entity;
 
@@ -187,6 +211,15 @@ class _PhotoManagerAsset implements LibraryAsset, ScreenshotMarked {
     }
     return _entity.createDateTime;
   }
+
+  /// photo_manager's own two numbers: PHAsset's creation and modification
+  /// date on iOS (0 for one it has not), and MediaStore's date taken (or
+  /// added) and DATE_MODIFIED, the file's own, on Android.
+  @override
+  LibraryDates get libraryDates => (
+        created: _entity.createDateSecond ?? 0,
+        changed: _entity.modifiedDateSecond ?? 0,
+      );
 
   @override
   Future<String> fileName() => _entity.titleAsync;

@@ -766,6 +766,13 @@ class IntakePhoto {
   /// picked and watched photos have none).
   final void Function()? onSettled;
 
+  /// Told the photo's md5 once the pipeline has it, whatever the verdict
+  /// then is: the camera-roll scans remember it with the photo's library
+  /// dates, so that a photo that has its verdict is not read again only to
+  /// learn that (photo_hash_memory.dart). Not called for a photo let go
+  /// before it was hashed. A throw changes nothing. Null: nobody asks.
+  final void Function(String hash)? onHashed;
+
   /// Not a photo: the files of share [shareDelivery] that gave none
   /// ([IntakePhoto.refusedNote]). Null for every photo.
   final RefusedShareFiles? refused;
@@ -809,6 +816,7 @@ class IntakePhoto {
       this.glassesQuota,
       this.shareDelivery,
       this.onSettled,
+      this.onHashed,
       this.screenshot = false,
       this.separateMeal = false,
       this.callerAnnounces = false})
@@ -831,6 +839,7 @@ class IntakePhoto {
         capture = null,
         glassesQuota = null,
         onSettled = null,
+        onHashed = null,
         screenshot = false,
         separateMeal = false,
         callerAnnounces = false;
@@ -1223,7 +1232,7 @@ abstract class PhotoIntake {
   /// Scan the lookback window and emit every photo in it. [since], when
   /// LATER than the window cutoff, narrows the scan to photos created after
   /// it — the periodic background job passes its persisted watermark so a
-  /// 30-minute cadence doesn't re-read the whole window's bytes every run.
+  /// 30-minute cadence doesn't go through the whole window every run.
   /// Returns the coverage FRONTIER: the newest createDate with everything
   /// at/before it terminally handled (a retryable release or transient read
   /// failure halts it) — watermarks must never advance past it. Photos

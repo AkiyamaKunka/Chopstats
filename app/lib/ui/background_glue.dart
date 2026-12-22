@@ -12,8 +12,8 @@
 ///
 /// The periodic job runs in a FRESH isolate each time (empty session
 /// dedup), so it scans from a persisted watermark instead of the whole
-/// window — otherwise every run would re-read the original bytes of every
-/// window photo just to rediscover them in the md5 ledger.
+/// window — otherwise every run would go through every window photo again
+/// just to rediscover them in the md5 ledger.
 library;
 
 import 'dart:async';
@@ -45,6 +45,7 @@ import '../services/photo/food_prefilter.dart' show foodScoreViaImageIO;
 import '../services/photo/glasses_check.dart' show recordGlassesCheckLocally;
 import '../services/photo/near_print.dart'
     show LibraryNearLooks, nearCopyThumbSize;
+import '../services/photo/photo_hash_memory.dart' show PhotoHashMemory;
 import '../services/photo/photo_library.dart'
     show PhotoLibrary, PhotoManagerLibrary, photoLibraryAccess;
 import '../services/photo/run_traffic.dart';
@@ -110,23 +111,24 @@ DateTime? _usableWatermark(String? stored, DateTime now) {
 ///
 /// The watermark is the newest COVERED photo's createDate (the intake's
 /// frontier), not the scan start, so every run lists each photo from this
-/// hour before it again until a newer photo is covered. On iOS the ones a
-/// meal already names are counted covered without a read (2026-11-28,
-/// LibraryPhotoIntake.scanSkipsLogged); every other one — a photo that
-/// was not food, failed or was deleted, and on Android the logged ones too
-/// — is re-read and re-hashed, and the ledger answers it with no model
-/// call. Typically well under a second, but a very dense hour of such
-/// photos (100+) can spend iOS's offer budget before a newer photo is
-/// reached; the next app open's catch-up clears it (run 7, P5). The hour
-/// itself is unchanged. An iOS run that has a photo of its last 15 minutes
-/// to offer first leaves this hour out once the library's change history
-/// has started (core/contracts.dart RecentFirst): that history hands over
-/// the photos the hour is there to catch.
+/// hour before it again until a newer photo is covered. One that has its
+/// verdict is counted covered without a read: its md5 is remembered from
+/// the last read (LibraryPhotoIntake.photoHashes), or, on iOS, a meal names
+/// it (2026-11-28, LibraryPhotoIntake.scanSkipsLogged). Any other is read
+/// and hashed again, and the ledger answers one with a verdict with no
+/// model call. Typically well under a second, but a very dense hour of
+/// photos not remembered (100+) can spend iOS's offer budget before a newer
+/// photo is reached; the next app open's catch-up clears it (run 7, P5).
+/// The hour itself is unchanged. An iOS run that has a photo of its last 15
+/// minutes to offer first leaves this hour out once the library's change
+/// history has started (core/contracts.dart RecentFirst): that history
+/// hands over the photos the hour is there to catch.
 const Duration backgroundScanOverlap = Duration(hours: 1);
 
 /// Periodic cadence. WorkManager's floor is 15 min; 30 keeps EMUI battery
 /// stats friendly while the watermark keeps each run cheap when nothing
-/// new was shot: no model call, only [backgroundScanOverlap]'s re-reads.
+/// new was shot: no model call, only [backgroundScanOverlap]'s photos to
+/// look up.
 const Duration backgroundScanFrequency = Duration(minutes: 30);
 
 /// iOS BGAppRefreshTask wall budget. The OS grants roughly 30 s and then
@@ -738,9 +740,9 @@ Future<bool> headlessBackfillWith({
   // Final watermark: ONLY the intake's frontier — no scanStart fast path.
   // Outcomes can't see photos whose byte read failed (they never reach the
   // sink), so "no retryable outcomes" does NOT mean full coverage; the
-  // frontier is the single honest source. Cost: the next run re-offers
-  // every photo in the overlap hour before it (backgroundScanOverlap), not
-  // just the newest; the ledger absorbs them without a model call.
+  // frontier is the single honest source. Cost: the next run lists every
+  // photo in the overlap hour before it again (backgroundScanOverlap), not
+  // just the newest; the ledger answers for them without a model call.
   if (drain.frontier != null) await checkpoint(drain.frontier!);
   await recorder?.releasedUnprocessed(drain.deadlineReleases);
   // A pause armed while this run went on (it started unpaused — see the
@@ -1036,6 +1038,12 @@ class RunInFlight {
     return dao == null ? const <String>{} : dao.loggedAssetIds(assetIds);
   }
 
+  /// The ledger's word on the photo with md5 [hash], through the same
+  /// handle (LibraryPhotoIntake.ledgerStatus); null: no row, or no pipeline
+  /// yet, and the photo is read.
+  Future<IngestionStatus?> ledgerStatus(String hash) async =>
+      (await pipeline?.dao.photoStatus(hash))?.status;
+
   /// Releases the photo in flight ([PhotoPipeline.abandon]). It stays
   /// eligible, and the next run offers it again.
   ///
@@ -1194,11 +1202,16 @@ Future<bool> _runAfterLaunch({
           loggedAssetIds: inFlight.loggedAssetIds,
           // iOS: a photo a meal already names is counted covered without
           // a read, by the scan as by the late-import pass, so the 15 s
-          // in which this run may start a photo go to new ones. Android's
-          // run reads them as it always did (LibraryPhotoIntake
+          // in which this run may start a photo go to new ones. Not on
+          // Android, whose ids can repeat (LibraryPhotoIntake
           // .scanSkipsLogged says why).
           scanSkipsLogged: ios,
-          onScanSkippedLogged: recorder.alreadyLogged),
+          onScanSkippedLogged: recorder.alreadyLogged,
+          // Both phones: so is a photo that was read before, has not
+          // changed since and has its verdict, whichever it is
+          // (LibraryPhotoIntake.photoHashes).
+          photoHashes: PhotoHashMemory(store: localStore),
+          ledgerStatus: inFlight.ledgerStatus),
       pipeline: () async => inFlight.pipeline = PhotoPipeline(
           dao: await createMealsDao(),
           // A meal saved, or cut for leftovers: the open app, if there is
@@ -1499,14 +1512,21 @@ void appBackgroundDispatcher() {
 ///
 /// iOS: the plugin only logs a submit iOS refuses, so what iOS made of
 /// this one is asked and recorded right after it
-/// ([keepBackgroundScanScheduled]); Android asks nothing more.
+/// ([keepBackgroundScanScheduled]); Android asks nothing more. Asked also
+/// when a call of the plugin's fails: it cancels the request iOS holds
+/// before it makes the new one, so a failure in between left none. And
+/// asked anew: the shell may be asking just now (the app is on screen while
+/// its start gets here), and may have counted the request just cancelled.
 Future<void> syncBackgroundScan(AppSettings settings) async {
-  await enableBackgroundScan(
-      backgroundJobWanted(watcherEnabled: settings.watcherEnabled),
-      lookbackDays: settings.lookbackDays,
-      frequency: backgroundScanFrequency,
-      dispatcher: appBackgroundDispatcher);
-  await keepBackgroundScanScheduled(settings);
+  try {
+    await enableBackgroundScan(
+        backgroundJobWanted(watcherEnabled: settings.watcherEnabled),
+        lookbackDays: settings.lookbackDays,
+        frequency: backgroundScanFrequency,
+        dispatcher: appBackgroundDispatcher);
+  } finally {
+    await keepBackgroundScanScheduled(settings, fresh: true);
+  }
 }
 
 /// iOS: the request for the next background scan, made again when iOS
@@ -1520,10 +1540,13 @@ Future<void> syncBackgroundScan(AppSettings settings) async {
 ///
 /// A request iOS already holds is never replaced. Android: nothing at all
 /// — no channel call, no scheduler call, nothing written; WorkManager
-/// keeps its own chain. Never throws.
-Future<BackgroundSchedule?> keepBackgroundScanScheduled(AppSettings settings) =>
+/// keeps its own chain. Never throws. [fresh]: never the answer of a check
+/// already on its way (keepBackgroundRequest).
+Future<BackgroundSchedule?> keepBackgroundScanScheduled(AppSettings settings,
+        {bool fresh = false}) =>
     keepBackgroundRequest(
-        wanted: backgroundJobWanted(watcherEnabled: settings.watcherEnabled));
+        wanted: backgroundJobWanted(watcherEnabled: settings.watcherEnabled),
+        fresh: fresh);
 
 /// Settings' "the background scan is stuck" probe (2026-10-19): the
 /// stored runs and the watermark, both read FRESH (the background engine

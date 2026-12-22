@@ -176,11 +176,12 @@ class BackgroundRunRecord {
   /// before 2026-11-28.
   final Map<String, int> left;
 
-  /// Photos the scan counted covered without reading them, because a meal
-  /// already names each one (LibraryPhotoIntake.scanSkipsLogged, the iOS
-  /// run, 2026-11-28). In [enumerated] and in no other count: they used to
-  /// be read and processed again by every run, an hour behind the
-  /// watermark.
+  /// Photos the scan counted covered without reading them: a meal already
+  /// names each one (LibraryPhotoIntake.scanSkipsLogged, the iOS run,
+  /// 2026-11-28), or it was read before and has its verdict in the ledger,
+  /// whichever it is (LibraryPhotoIntake.photoHashes, both phones). In
+  /// [enumerated] and in no other count: they used to be read and processed
+  /// again by every run, an hour behind the watermark.
   final int alreadyLogged;
   final String? stopReason;
 
@@ -506,8 +507,8 @@ class BackgroundRunRecorder {
                 : null));
   }
 
-  /// Photos the scan counted covered without a read, because a meal
-  /// already names them ([BackgroundRunRecord.alreadyLogged]).
+  /// Photos the scan counted covered without a read
+  /// ([BackgroundRunRecord.alreadyLogged]).
   Future<void> alreadyLogged(int count) => count <= 0
       ? Future.value()
       : _update((r) => r.copyWith(alreadyLogged: r.alreadyLogged + count));

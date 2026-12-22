@@ -11,7 +11,7 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart'
-    show Listenable, compute, visibleForTesting;
+    show Listenable, compute, debugPrint, visibleForTesting;
 
 import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
 import 'package:permission_handler/permission_handler.dart';
@@ -35,6 +35,7 @@ import '../services/backup/save_file_channel.dart' show takeLateSaveResult;
 import '../services/nl/executor.dart';
 import '../services/garmin_client.dart';
 import '../services/local_store.dart' show LocalNoBackupStore;
+import '../services/photo/background.dart' show backgroundRunIsIOS;
 import '../services/photo/background_restriction.dart'
     show androidBackgroundAllowed;
 import '../services/photo/background_schedule.dart'
@@ -49,6 +50,7 @@ import '../services/photo/glasses.dart' show captureMetaFor;
 import '../services/photo/glasses_check.dart' show recordGlassesCheckLocally;
 import '../services/photo/photo_changes.dart' show platformPhotoChangeSource;
 import '../services/photo/photo_hash.dart' show originalBytesMd5;
+import '../services/photo/photo_hash_memory.dart' show PhotoHashMemory;
 import '../services/photo/origin_cache.dart' show pruneOriginCacheAtLaunch;
 import '../services/photo/photo_library.dart';
 import '../services/photo/photo_location.dart';
@@ -96,10 +98,29 @@ class AppServices {
   final MealAssist mealAssist;
 
   AppServices._(this.ui, this.pipeline, this.settings, this.mealInUse,
-      this.mealAssist);
+      this.mealAssist, this._startWatching);
 
   static AppServices? _instance;
   static AppServices get instance => _instance!;
+
+  /// Tests: the next [init] builds the services again, as a new process
+  /// would.
+  @visibleForTesting
+  static void debugForget() => _instance = null;
+
+  final Future<void> Function() _startWatching;
+  late final Future<void> _watching = _startWatching();
+
+  /// Starts what looks for photos, in this order: the live watcher and the
+  /// launch's catch-up, the restaurant assist's look, and the job that
+  /// scans while the app is closed.
+  ///
+  /// main.dart calls it right behind runApp and does not wait: Photos may
+  /// ask its permission question first, and the phone's scheduler may be
+  /// slow, and the app is on screen meanwhile. A step that fails ends
+  /// alone, logged by its type, and the next one still runs; the future
+  /// never fails. Once per app start: a later call gets the same future.
+  Future<void> startWatching() => _watching;
 
   static Future<AppServices> init(
       {void Function(String)? notify,
@@ -187,9 +208,15 @@ class AppServices {
     // photo it let go waiting is looked up in the ledger again (below).
     final scanStatus = PhotoScanStatus(
         ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status);
+    // A photo that was read before and has its verdict in the ledger is not
+    // read again only to find that out: not by the scans, not by Photo
+    // Coverage below.
+    final photoHashes = PhotoHashMemory(store: LocalNoBackupStore.platform());
     final photoIntake = createPhotoIntake(settings,
         loggedAssetIds: dao.loggedAssetIds,
         liveHeld: () => cloudBackup?.holdsPhotosNow ?? false,
+        photoHashes: photoHashes,
+        ledgerStatus: scanStatus.ledgerStatus,
         scanStatus: scanStatus,
         checkedThrough: () => cachedBackgroundWatermark(prefs));
     final shareIntake = createShareIntake(settings);
@@ -281,6 +308,11 @@ class AppServices {
     // the catch-up) and in `finally`, so a denial or a junk hh:mm resolves
     // the probe instead of leaving it pending.
     final summaryArmed = Completer<void>();
+    // The same for what Settings says of the next background scan. The
+    // screen is built with the first frame, before this start has asked
+    // iOS ([startWatching] below), and the stored answer is the last
+    // visit's until then.
+    final scanAsked = Completer<void>();
     // A tap on a Logged meals card that started the app goes to its meal
     // too, and on Android one on their group summary to the day of their
     // newest meal (the shell takes the request once it is up).
@@ -630,6 +662,7 @@ class AppServices {
               // back-to-back — synchronous md5 on the UI isolate would
               // freeze scrolling for the whole sweep.
               hasher: (bytes) => compute(originalBytesMd5, bytes),
+              photoHashes: photoHashes,
               // Design G3: the switch the pipeline reads, live, and the
               // albums: a glasses photo kept out of automatic intake is not
               // "never scanned", and Log all never sends it.
@@ -681,7 +714,12 @@ class AppServices {
       // WorkManager chain is left exactly as it was: no hook, no probe.
       keepBackgroundScan:
           Platform.isIOS ? () => keepBackgroundScanScheduled(settings) : null,
-      backgroundSchedule: Platform.isIOS ? lastBackgroundSchedule : null,
+      backgroundSchedule: backgroundRunIsIOS()
+          ? () async {
+              await scanAsked.future;
+              return lastBackgroundSchedule();
+            }
+          : null,
       // Both phones: a background run can save a meal while the app is
       // open. Only while Watch Camera Roll is on, which is the only time
       // one scans; never in the Play build, which has none. Each look
@@ -744,65 +782,103 @@ class AppServices {
     pipeline.bindStream(
         shareConsent.gate(shareIntake.photos(), deliveries: shareIntake));
     mealAssist.start();
-    var catchingUp = false;
-    // Never in the Play build, whatever the setting (core/app_channel.dart).
-    if (settings.watcherEnabled && photoLibraryInBuild) {
-      await photoIntake.start();
-      // Launch catch-up over the FULL lookback window: change-notify only
-      // fires while the process lives, and EMUI-class OS freezing kills it
-      // minutes after backgrounding — photos taken since are picked up here.
-      // Fire-and-forget: startup must not block on Gemini analyses. Key
-      // guard: without a key nothing can succeed, so don't read photo bytes
-      // (nor while a rejected key / blocked region latched the scan).
-      // It also moves the background watermark over what it covers, so the
-      // next background run starts from here (foregroundCatchUp).
-      // iCloud Backup: held while a restore offer or a restore is open
-      // (a lease left by a crash lapses in 30 minutes). Asked inside the
-      // catch-up, never awaited here: the shell starts the look for a
-      // backup to offer after the first frame, and the answer waits for
-      // that look (a catch-up begun before the offer exists would log the
-      // backup's photos afresh, and the restore would keep those over its
-      // own, maybe corrected, meals). One running stops before its next
-      // photo once an offer or a restore holds it; one held is caught up
-      // once the hold ends (catchUpAfterHold), and the pipeline holds the
-      // live watcher's photos meanwhile.
-      if (settings.canAutoAnalyze) {
-        catchingUp = true;
-        Future<void> launchCatchUp() async {
-          if (await cloudBackup?.holdsCatchUp() ?? false) return;
-          // A photo of it that pauses the scan (a rejected key, a region
-          // or balance refused) ends it: the rest of the window was read
-          // in full only for the pause to let each photo go (h4 review).
-          await foregroundCatchUp(photoIntake,
-              shouldContinue: Platform.isIOS
-                  ? () =>
-                      settings.canAutoAnalyze &&
-                      appEngineInForeground() &&
-                      !(cloudBackup?.holdsCatchUpNow ?? false)
-                  : () => settings.canAutoAnalyze);
-        }
 
-        // The assist looks once the catch-up's photos are in (design R6b).
-        unawaited(launchCatchUp()
-            .whenComplete(() => unawaited(mealAssist.sweep()))
-            .then((_) {},
-            onError: (Object e) {
-          // Truncation must not vanish silently: >2000 window images means
-          // the catch-up cannot promise full coverage.
-          if (e is BackfillWindowTruncated) {
-            notify?.call(localizationsFor(settings.appLanguage)
-                .backlogTruncatedWarning);
+    // From here on, what [startWatching] runs once the app is on its way to
+    // the screen. The live watcher first, then the catch-up over what it
+    // could not see, then the assist's look.
+    Future<void> watchPhotos() async {
+      var catchingUp = false;
+      // Never in the Play build, whatever the setting (core/app_channel.dart).
+      if (settings.watcherEnabled && photoLibraryInBuild) {
+        await _contained('the photo watcher', photoIntake.start);
+        // Launch catch-up over the FULL lookback window: change-notify only
+        // fires while the process lives, and EMUI-class OS freezing kills it
+        // minutes after backgrounding — photos taken since are picked up here.
+        // Fire-and-forget: startup must not block on Gemini analyses. Key
+        // guard: without a key nothing can succeed, so don't read photo bytes
+        // (nor while a rejected key / blocked region latched the scan). The
+        // switch is read again: Settings is within reach while Photos' own
+        // question waits for its answer.
+        // It also moves the background watermark over what it covers, so the
+        // next background run starts from here (foregroundCatchUp).
+        // iCloud Backup: held while a restore offer or a restore is open
+        // (a lease left by a crash lapses in 30 minutes). Asked inside the
+        // catch-up, never awaited here: the shell starts the look for a
+        // backup to offer after the first frame, and the answer waits for
+        // that look (a catch-up begun before the offer exists would log the
+        // backup's photos afresh, and the restore would keep those over its
+        // own, maybe corrected, meals). One running stops before its next
+        // photo once an offer or a restore holds it; one held is caught up
+        // once the hold ends (catchUpAfterHold), and the pipeline holds the
+        // live watcher's photos meanwhile.
+        if (settings.watcherEnabled && settings.canAutoAnalyze) {
+          catchingUp = true;
+          Future<void> launchCatchUp() async {
+            if (await cloudBackup?.holdsCatchUp() ?? false) return;
+            // A photo of it that pauses the scan (a rejected key, a region
+            // or balance refused) ends it: the rest of the window was read
+            // in full only for the pause to let each photo go (h4 review).
+            await foregroundCatchUp(photoIntake,
+                shouldContinue: Platform.isIOS
+                    ? () =>
+                        settings.canAutoAnalyze &&
+                        appEngineInForeground() &&
+                        !(cloudBackup?.holdsCatchUpNow ?? false)
+                    : () => settings.canAutoAnalyze);
           }
-        }));
-      }
-    }
-    if (!catchingUp) unawaited(mealAssist.sweep());
-    // Reconcile the periodic WorkManager backfill (background_glue) with the
-    // persisted toggle so it also runs while the app is closed.
-    await syncBackgroundScan(settings);
 
-    return _instance =
-        AppServices._(ui, pipeline, settings, mealInUse, mealAssist);
+          // The assist looks once the catch-up's photos are in (design R6b).
+          unawaited(launchCatchUp()
+              .whenComplete(() => unawaited(mealAssist.sweep()))
+              .then((_) {},
+              onError: (Object e) {
+            // Truncation must not vanish silently: >2000 window images means
+            // the catch-up cannot promise full coverage.
+            if (e is BackfillWindowTruncated) {
+              notify?.call(localizationsFor(settings.appLanguage)
+                  .backlogTruncatedWarning);
+            }
+          }));
+        }
+      }
+      if (!catchingUp) unawaited(mealAssist.sweep());
+    }
+
+    Future<void> startWatching() async {
+      // Photos' question can wait for its answer as long as the user likes,
+      // and a launch iOS makes in the background cannot even show it. The
+      // job below is how most photos are logged, so it does not wait with
+      // it; the watcher and the catch-up still follow the answer.
+      await watchPhotos().timeout(photosAnswerLimit, onTimeout: () {});
+      // Reconcile the periodic WorkManager backfill (background_glue) with
+      // the persisted toggle so it also runs while the app is closed.
+      Future<void> syncJob() =>
+          _contained('the background scan', () => syncBackgroundScan(settings));
+      final watching = settings.watcherEnabled;
+      await syncJob();
+      // Switched in Settings while the calls above were on their way: they
+      // may have landed behind the switch's own, so once more, as it is now.
+      if (settings.watcherEnabled != watching) await syncJob();
+      scanAsked.complete();
+    }
+
+    return _instance = AppServices._(
+        ui, pipeline, settings, mealInUse, mealAssist, startWatching);
+  }
+}
+
+/// How long the job that scans while the app is closed waits for Photos'
+/// answer at the app's start ([AppServices.startWatching]).
+@visibleForTesting
+const Duration photosAnswerLimit = Duration(seconds: 3);
+
+/// One step of [AppServices.startWatching]: a failure ends this step alone.
+/// Logged by its type, never its text, which is the phone's.
+Future<void> _contained(String what, Future<void> Function() step) async {
+  try {
+    await step();
+  } catch (e) {
+    debugPrint('App start: $what failed (${e.runtimeType})');
   }
 }
 
