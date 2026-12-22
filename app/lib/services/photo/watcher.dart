@@ -15,6 +15,7 @@ import '../../core/contracts.dart';
 import '../local_store.dart';
 import '../settings/app_settings.dart' show AppSettings;
 import 'background_time.dart' show appEngineInForeground;
+import 'catch_up_reach.dart' show ReachesBack;
 import 'filename_dates.dart';
 import 'glasses.dart';
 import 'photo_changes.dart';
@@ -23,7 +24,9 @@ import 'photo_library.dart';
 import 'scan_status.dart';
 
 /// §8: SYNC_LOOKBACK_DAYS range 1–30.
-int clampLookbackDays(int days) => days < 1 ? 1 : (days > 30 ? 30 : days);
+const int widestLookbackDays = 30;
+int clampLookbackDays(int days) =>
+    days < 1 ? 1 : (days > widestLookbackDays ? widestLookbackDays : days);
 
 /// Backfill query cap. The library query returns the NEWEST assets first,
 /// so hitting the cap means the window's oldest photos were not seen.
@@ -205,7 +208,8 @@ class _EmitTally {
   final Set<String> skippedLogged = <String>{};
 }
 
-class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
+class LibraryPhotoIntake
+    implements PhotoIntake, ReportsPhotoScans, ReachesBack {
   LibraryPhotoIntake(
       {required this._lookbackDays,
       required this._library,
@@ -719,14 +723,20 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       Future<void> Function(DateTime safeFrontier)? onCovered,
       bool newestDayFirst = false,
       RecentFirst? recentFirst}) async {
+    _leftUnread = true; // until this scan has come to its end
     // 0 (unset) → the configured §8 default from settings.
     final days = lookbackDays > 0 ? lookbackDays : _lookbackDays();
     final scanStart = _clock();
     var cutoff = lookbackCutoff(scanStart, days);
-    // A watermark can only NARROW the window, never widen it past §8's
-    // lookback clamp.
+    // [since] is where the scan starts: later than the window (the
+    // background run's watermark), or earlier, when photos had to wait
+    // since before it (catch_up_reach.dart), but never earlier than §8's
+    // widest window.
     final narrowed = since != null && since.isAfter(cutoff);
-    if (narrowed) cutoff = since;
+    if (since != null) {
+      final widest = lookbackCutoff(scanStart, widestLookbackDays);
+      cutoff = since.isBefore(widest) ? widest : since;
+    }
     // The switch as it stands before this scan's first wait: a stop() while
     // the library is being listed ends the scan before it reads a photo,
     // as one during a pass does (below, where the passes begin).
@@ -906,6 +916,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       scan?.end();
       await photoHashes?.save();
     }
+    _leftUnread = tally.unread > 0 || tally.stopped;
     // Signal AFTER emitting: the caller processes what was seen, but a
     // watermark must not advance over the unseen tail.
     if (truncated) throw const BackfillWindowTruncated();
@@ -958,6 +969,51 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     } catch (_) {
       return capture;
     }
+  }
+
+  @override
+  DateTime get windowStart => lookbackCutoff(_clock(), _lookbackDays());
+
+  @override
+  DateTime get widestStart => lookbackCutoff(_clock(), widestLookbackDays);
+
+  @override
+  bool get leftUnread => _leftUnread;
+  bool _leftUnread = false;
+
+  /// The estimate behind Today's row ([_lookUnchecked]), for the photos a
+  /// catch-up may start with (catch_up_reach.dart), without the ones known
+  /// to have their verdict ([photoHashes]): behind one photo that fails each
+  /// time lie all the others taken since.
+  @override
+  Future<({int beforeWindow, int all, bool capped})> uncheckedSince(
+      DateTime from,
+      {DateTime? checkedThrough}) async {
+    final window = windowStart;
+    final listed =
+        await _library.imagesCreatedAfter(from, limit: backfillQueryLimit);
+    final unchecked = (await _lookUnchecked([
+      for (final a in listed)
+        if (checkedThrough == null || a.createDateTime.isAfter(checkedThrough))
+          a,
+    ]))
+        .toSet();
+    photoHashes?.reload();
+    // A ledger that does not answer (the other engine holds it) is waited
+    // for once here, not once for each photo.
+    final asking = Stopwatch()..start();
+    var beforeWindow = 0, all = 0;
+    for (final a in listed) {
+      if (!unchecked.contains(a.id)) continue;
+      if (asking.elapsed < loggedTimeout && await _settledBefore(a)) continue;
+      all++;
+      if (a.createDateTime.isBefore(window)) beforeWindow++;
+    }
+    return (
+      beforeWindow: beforeWindow,
+      all: all,
+      capped: listedCount(listed) >= backfillQueryLimit,
+    );
   }
 
   /// Those of [assets] a scan is about to read that look unchecked, for

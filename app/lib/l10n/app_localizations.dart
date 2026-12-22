@@ -579,7 +579,7 @@ abstract class AppLocalizations {
   /// Photos section footer. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.
   ///
   /// In en, this message translates to:
-  /// **'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.'**
+  /// **'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.'**
   String settingsPhotosFooter(int days);
 
   /// No description provided for @settingsRowWatch.
@@ -951,7 +951,7 @@ abstract class AppLocalizations {
   /// No description provided for @lookbackSheetHint.
   ///
   /// In en, this message translates to:
-  /// **'How many days catch-up scans look back.'**
+  /// **'How many days catch-up scans look back. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.'**
   String get lookbackSheetHint;
 
   /// No description provided for @lookbackSet.
@@ -3137,6 +3137,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 photo is not checked yet ({reason}).} other{{count} photos are not checked yet ({reason}).}}'**
   String todayScanWaitingReason(int count, String reason);
+
+  /// Today, the status row when photos had to wait longer than the lookback window (a refused key, no network, the app not opened) and are not sent by themselves, because there are many or the user has changed the AI service since. date is a short date (Dec 16 / 12月16日): the photos from that day on are checked as usual. Up to: a few of the {count} may have been checked and were not food. The Photo Coverage button (settingsRowCoverage) follows.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo taken before {date} is not checked yet.} other{Up to {count} photos taken before {date} are not checked yet.}}'**
+  String todayScanUnchecked(int count, String date);
 
   /// History tab error state when the query fails; shown with a Retry button.
   ///

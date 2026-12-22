@@ -1296,6 +1296,10 @@ abstract class PhotoIntake {
   /// that second only once every one of them is handled. Null = nothing
   /// covered.
   ///
+  /// A [since] EARLIER than the window cutoff starts the scan there, at
+  /// most 30 days back: photos had to wait since before the window
+  /// (services/photo/catch_up_reach.dart decides it).
+  ///
   /// [shouldContinue] (the iOS background run's time budget) is asked
   /// before each photo's original bytes are read. False leaves that photo
   /// UNREAD: not offered, not marked seen, not covered — the frontier stops

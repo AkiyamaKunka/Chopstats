@@ -10,6 +10,7 @@ import '../core/ai_consent.dart' show aiConsentRoute, aiRoutesInMainlandChina;
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/app_locales.dart' show systemAppLanguage;
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
+import '../core/coerce.dart' show calendarDaysBetween;
 import '../core/contracts.dart' show Meal, noteCorrectorOf;
 import '../core/server_transport.dart' show serverKeyHostOf;
 import '../core/setup_link.dart';
@@ -27,6 +28,8 @@ import 'package:flutter/services.dart' show MethodChannel, SystemUiOverlayStyle;
 import '../services/backup/backup_coordinator.dart';
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
 import '../services/photo/background_time.dart' show appEngineInForeground;
+import '../services/photo/catch_up_reach.dart' show forgetUncheckedPhotos;
+import '../services/photo/watcher.dart' show clampLookbackDays;
 import 'ai_consent.dart'
     show
         aiConsentCompanyName,
@@ -37,6 +40,7 @@ import 'ai_consent.dart'
 import 'ai_setup.dart' show openAiSetup;
 import 'background_glue.dart' show foregroundCatchUp;
 import 'backup_sheets.dart';
+import 'coverage_route.dart' show photoCoverageRoute;
 import 'format.dart' show PhoneClockScope, isoDate;
 import 'meal_reveal.dart';
 import 'screens/add_flow.dart';
@@ -1169,6 +1173,29 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  /// Today's line about photos no scan sends by itself
+  /// (PhotoScanStatus.unchecked): Photo Coverage, back to the day the first
+  /// of them was taken. The line goes: it has told the user.
+  void _showUncheckedPhotos() {
+    final s = widget.services;
+    final status = s.photoScanStatus;
+    final photos = status?.unchecked;
+    if (status == null || photos == null) return;
+    status.unchecked = null;
+    unawaited(forgetUncheckedPhotos());
+    unawaited(Navigator.of(context).push(photoCoverageRoute(
+      auditor: s.coverage!,
+      processPhoto: s.processPhoto!,
+      requestPhotoPermission: s.requestPhotoPermission,
+      settings: s.settings,
+      dao: s.dao,
+      lookbackDays: clampLookbackDays(
+          calendarDaysBetween(photos.from, DateTime.now()) + 1),
+      library: s.photoLibrary,
+      keepAlive: s.analysisKeepAlive,
+    )));
+  }
+
   /// The tab widgets as last placed in the IndexedStack.
   List<Widget>? _tabs;
 
@@ -1212,6 +1239,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 noteCorrector: noteCorrectorOf(s.executor),
                 scanStatus: s.photoScanStatus,
                 onRetryScan: s.retryPhotoScan,
+                onShowUncheckedPhotos:
+                    s.coverage == null || s.processPhoto == null
+                        ? null
+                        : _showUncheckedPhotos,
                 similarPhotos: s.similarPhotos,
                 usual: s.usualFoods),
             HistoryScreen(

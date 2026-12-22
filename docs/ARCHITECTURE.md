@@ -446,6 +446,17 @@ watermark until a later run or the app checks it. A run with no photo of its
 last 15 minutes checks its whole window in the order the photos were taken,
 as before.
 
+A scan covers the look-back window (2 days unless the user sets another). When
+photos have waited for longer than that (the key was refused, the balance was
+empty, there was no network, the app was not opened), the next scan that can
+work starts at the watermark instead, at most 30 days back. It never starts
+before the window that applied when Watch Camera Roll was switched on, so
+photos from a time when it was off are not sent. With more than 20 photos
+waiting, or with an AI service the user has agreed to since, the ones from
+before the window are not sent either: Today says how many there may be and
+opens Photo Coverage. The rules are in
+`app/lib/services/photo/catch_up_reach.dart`.
+
 ### Today and History
 
 Today compares the running total with a typical day, which is the median of

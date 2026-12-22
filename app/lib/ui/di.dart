@@ -40,6 +40,8 @@ import '../services/photo/background_restriction.dart'
 import '../services/photo/background_schedule.dart'
     show lastBackgroundSchedule;
 import '../services/photo/background_time.dart';
+import '../services/photo/catch_up_reach.dart'
+    show askBeforeSending, startCatchUpsAt;
 import '../services/photo/deferred_assets.dart'
     show clearDeferredAsset, holdGlassesPreview;
 import '../services/photo/coverage.dart';
@@ -944,16 +946,19 @@ Future<bool> Function() otherEngineLookFor({
 /// is exercised by the report suite.
 SettingsStore createSettingsStore(AppSettings settings,
         {ReportNotifier? notifier,
-        Future<void> Function()? onReportTimeChanged}) =>
+        Future<void> Function()? onReportTimeChanged,
+        DateTime Function() clock = DateTime.now}) =>
     _AppSettingsStore(settings, notifier ?? ReportNotifier(dailyBody: null),
-        onReportTimeChanged: onReportTimeChanged);
+        onReportTimeChanged: onReportTimeChanged, clock: clock);
 
 /// Adapts the persistent AppSettings onto the UI's SettingsStore, keeping
 /// the background job and the daily-report schedule in lockstep with edits.
 class _AppSettingsStore implements SettingsStore {
   final AppSettings _s;
   final ReportNotifier _notifier;
-  _AppSettingsStore(this._s, this._notifier, {this.onReportTimeChanged});
+  final DateTime Function() _clock;
+  _AppSettingsStore(this._s, this._notifier,
+      {this.onReportTimeChanged, this._clock = DateTime.now});
 
   /// Re-arm the OS-scheduled summary card when the slot moves, the summary
   /// is switched back on or Watch Camera Roll is switched (both phones).
@@ -992,8 +997,27 @@ class _AppSettingsStore implements SettingsStore {
   @override
   bool hasAiConsent(String route) => _s.hasAiConsent(route);
   @override
-  Future<void> setAiConsent(String route, {required bool granted}) =>
-      _s.setAiConsent(route, granted: granted);
+  Future<void> setAiConsent(String route, {required bool granted}) async {
+    // A service the user agrees to only now gets no photo from before the
+    // look-back window unasked, however long photos had to wait
+    // (catch_up_reach.dart).
+    if (granted && !_s.hasAiConsent(route)) {
+      final now = _clock();
+      await askBeforeSending(await SharedPreferences.getInstance(),
+          lookbackCutoff(now, _s.lookbackDays),
+          now: now);
+    }
+    await _s.setAiConsent(route, granted: granted);
+  }
+
+  /// From now on no catch-up starts before the look-back window of
+  /// [lookbackDays] days as it is now (catch_up_reach.dart).
+  Future<void> _catchUpsStartNow(int lookbackDays) async {
+    final now = _clock();
+    await startCatchUpsAt(await SharedPreferences.getInstance(),
+        lookbackCutoff(now, lookbackDays),
+        now: now);
+  }
   @override
   int aiConsentVersion(String route) => _s.aiConsentVersion(route);
   @override
@@ -1158,6 +1182,9 @@ class _AppSettingsStore implements SettingsStore {
       };
     }
     if (lookbackDays != null) {
+      // Fewer days: none of the older photos, not even those that had to
+      // wait. Before the setting, so no scan sees the one without the other.
+      if (lookbackDays < _s.lookbackDays) await _catchUpsStartNow(lookbackDays);
       await _s.setLookbackDays(lookbackDays);
       await syncBackgroundScan(_s);
     }
@@ -1182,6 +1209,11 @@ class _AppSettingsStore implements SettingsStore {
       }
     }
     if (watcherEnabled != null) {
+      // Switched on: the photos taken while it was off stay unsent, but
+      // for those of the look-back window, as the question says.
+      if (watcherEnabled && !_s.watcherEnabled) {
+        await _catchUpsStartNow(_s.lookbackDays);
+      }
       await _s.setWatcherEnabled(watcherEnabled);
       await syncBackgroundScan(_s); // register/cancel the periodic job
       // The OS card holds the text it was armed with, and its empty-day

@@ -40,6 +40,7 @@ import '../services/local_store.dart' show LocalNoBackupStore;
 import '../services/photo/background.dart';
 import '../services/photo/background_runs.dart';
 import '../services/photo/background_schedule.dart';
+import '../services/photo/catch_up_reach.dart' show CatchUpReach, ReachesBack;
 import '../services/photo/deferred_assets.dart';
 import '../services/photo/food_prefilter.dart' show foodScoreViaImageIO;
 import '../services/photo/glasses_check.dart' show recordGlassesCheckLocally;
@@ -49,6 +50,7 @@ import '../services/photo/photo_hash_memory.dart' show PhotoHashMemory;
 import '../services/photo/photo_library.dart'
     show PhotoLibrary, PhotoManagerLibrary, photoLibraryAccess;
 import '../services/photo/run_traffic.dart';
+import '../services/photo/scan_status.dart' show ReportsPhotoScans, ScanVerdict;
 import '../services/photo/watcher.dart';
 import '../services/report/notifications.dart';
 import '../l10n/app_localizations.dart';
@@ -473,7 +475,9 @@ DateTime? cachedBackgroundWatermark(SharedPreferences prefs,
 /// also moves the BACKGROUND watermark over what it covered. It used to
 /// leave it days behind: the next background run then spent its grant
 /// re-reading and re-hashing every photo the app had just logged before
-/// it reached a new one (2026-10-19). Then the intake's late-import pass
+/// it reached a new one (2026-10-19). When photos had to wait since before
+/// the window, the scan starts at the watermark instead
+/// (catch_up_reach.dart). Then the intake's late-import pass
 /// ([PhotoIntake.lateImportScan], design G1b), which moves nothing.
 ///
 /// The newest day's photos go first, so a quick open logs today's meal
@@ -526,11 +530,29 @@ Future<DateTime?> foregroundCatchUp(PhotoIntake intake,
   }
 
   try {
+    final status = intake is ReportsPhotoScans
+        ? (intake as ReportsPhotoScans).scanStatus
+        : null;
+    CatchUpReach? reach;
+    if (intake is ReachesBack) {
+      try {
+        final prefs = await (loadPrefs ?? SharedPreferences.getInstance)();
+        reach = await CatchUpReach.begin(intake, prefs,
+            mark: () => cachedBackgroundWatermark(prefs, clock: clock),
+            now: scanStart);
+        status?.unchecked = reach.unchecked;
+      } catch (_) {
+        // No preferences: the window alone.
+      }
+    }
     final frontier = await intake.backfillScan(
+        since: reach?.from,
         onCovered: checkpoint,
         newestDayFirst: true,
         shouldContinue: shouldContinue);
     if (frontier != null) await checkpoint(frontier);
+    await reach?.scanned(
+        answered: (status?.checkedCount ?? 0) > 0, now: clock());
     return frontier;
   } finally {
     try {
@@ -661,6 +683,12 @@ Future<bool> headlessBackfillWith({
   final since =
       _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), scanStart);
   await recorder?.stage(BackgroundRunStage.scan);
+  // Photos that had to wait since before the look-back window: the scan
+  // starts at the watermark all the same, for the checkpoints below would
+  // leave them behind for good (catch_up_reach.dart).
+  final reach = await CatchUpReach.begin(intake, prefs,
+      mark: () => cachedBackgroundWatermark(prefs, clock: clock),
+      now: scanStart);
 
   Future<void> checkpoint(DateTime mark) async {
     // Monotonic forward only, never past this scan's start.
@@ -676,7 +704,8 @@ Future<bool> headlessBackfillWith({
   final drain = await drainBackfill(
     intake,
     run,
-    since: since?.subtract(backgroundScanOverlap),
+    since:
+        reach.from ?? reach.inWindow(since?.subtract(backgroundScanOverlap)),
     deadline: budget == null ? null : (startedAt ?? scanStart).add(budget),
     finishBy: finishBy,
     clock: clock,
@@ -746,6 +775,10 @@ Future<bool> headlessBackfillWith({
   // photo in the overlap hour before it again (backgroundScanOverlap), not
   // just the newest; the ledger answers for them without a model call.
   if (drain.frontier != null) await checkpoint(drain.frontier!);
+  await reach.scanned(
+      answered:
+          drain.outcomes.any((o) => scanVerdictOf(o) == ScanVerdict.checked),
+      now: clock());
   await recorder?.releasedUnprocessed(drain.deadlineReleases);
   // A pause armed while this run went on (it started unpaused — see the
   // guard above), by this run or by the app's own engine: the background

@@ -98,6 +98,10 @@ class TodayScreen extends StatefulWidget {
   /// over. Null shows no Retry.
   final Future<void> Function()? onRetryScan;
 
+  /// That row's Photo Coverage button, for photos no scan sends by itself.
+  /// Null shows no button.
+  final VoidCallback? onShowUncheckedPhotos;
+
   /// Edit meal's near-copies (similar_photos.dart); null shows none.
   final SimilarPhotos? similarPhotos;
   const TodayScreen(
@@ -114,6 +118,7 @@ class TodayScreen extends StatefulWidget {
       this.now,
       this.scanStatus,
       this.onRetryScan,
+      this.onShowUncheckedPhotos,
       this.similarPhotos});
 
   @override
@@ -645,7 +650,8 @@ class TodayScreenState extends State<TodayScreen>
           if (widget.scanStatus != null)
             PhotoScanRow(
                 status: widget.scanStatus!,
-                onRetry: widget.onRetryScan == null ? null : _retryScan),
+                onRetry: widget.onRetryScan == null ? null : _retryScan,
+                onShowUnchecked: widget.onShowUncheckedPhotos),
           if (foodMeals.isEmpty)
             _empty(context)
           else
