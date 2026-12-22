@@ -330,8 +330,7 @@ class AppServices {
     // → analyze → save/skip/fail, notification-style snackbar on save.
     // Worded HERE, in the app language read live at each call, so a
     // language switch applies to the next snackbar; main.dart stays a
-    // plain String sink. The add flow gets the same sink for a verdict
-    // that lands after the user backed out.
+    // plain String sink.
     // Android: a shared photo's save or leftover deduction offers View
     // (outcomeAnnouncer). iPhone keeps the plain line.
     final void Function(PhotoOutcome)? announce = notify == null
@@ -340,6 +339,17 @@ class AppServices {
             l10n: () => localizationsFor(settings.appLanguage),
             notify: notify,
             reveals: Platform.isAndroid ? mealReveals : null,
+            notifyView: notifyView);
+    // A photo picked in the app whose screen was closed before its verdict:
+    // the same lines, with View on both phones. The user asked for that
+    // meal, and nothing else shows it.
+    final void Function(PhotoOutcome)? announcePicked = notify == null
+        ? null
+        : outcomeAnnouncer(
+            l10n: () => localizationsFor(settings.appLanguage),
+            notify: notify,
+            reveals: mealReveals,
+            revealFor: revealForMeal,
             notifyView: notifyView);
     final photoLibrary = PhotoManagerLibrary();
     final pipeline = PhotoPipeline(
@@ -636,7 +646,7 @@ class AppServices {
       // The audit's log/retry actions share the pipeline's global FIFO —
       // enqueue() chains onto the tail; process() would race it.
       processPhoto: pipeline.enqueue,
-      announceOutcome: announce,
+      announceOutcome: announcePicked,
       sharedPhotoConsent: shareConsent,
       // Android: Back at the root keeps the app running while a shared
       // photo is on its way to a meal (SharedPhotosBackGuard).
@@ -796,19 +806,24 @@ class AppServices {
   }
 }
 
-/// The photo pipeline's snackbar sink (AppServices.init's `announce`): [o]
-/// in the app language of the moment ([l10n]). On Android ([reveals] set)
-/// a shared photo's save or leftover deduction comes with a View that asks
-/// the shell to go to the meal (meal_reveal.dart), offered while the shell
-/// could go there at once ([MealReveals.canShowNow], read as the message
-/// is shown and again at each [MealReveals.availability] change while it
-/// is up: [notifyView]). Every other verdict, and every one on iPhone, is
-/// the plain line it always was.
+/// A snackbar sink for photo verdicts: [o] in the app language of the
+/// moment ([l10n]). With [reveals], a verdict that [revealFor] names a meal
+/// for comes with a View that asks the shell to go to that meal
+/// (meal_reveal.dart), offered while the shell could go there at once
+/// ([MealReveals.canShowNow], read as the message is shown and again at each
+/// [MealReveals.availability] change while it is up: [notifyView]). Every
+/// other verdict is the plain line.
+///
+/// AppServices.init builds two. The photo pipeline's own (`announce`) has
+/// [reveals] on Android only, and a View on a shared photo's save or
+/// leftover deduction. The add flow's (`announcePicked`), for a picked
+/// photo whose screen was closed before the verdict, has one on both phones.
 @visibleForTesting
 void Function(PhotoOutcome o) outcomeAnnouncer({
   required AppLocalizations Function() l10n,
   required void Function(String message) notify,
   MealReveals? reveals,
+  MealReveal? Function(PhotoOutcome o) revealFor = revealForShared,
   void Function(String message, String action, void Function() onAction,
           bool Function() available, Listenable changes)?
       notifyView,
@@ -816,7 +831,7 @@ void Function(PhotoOutcome o) outcomeAnnouncer({
     (o) {
       final l = l10n();
       final line = outcomeSnackbar(l, o);
-      final reveal = reveals == null ? null : revealForShared(o);
+      final reveal = reveals == null ? null : revealFor(o);
       if (reveals != null && notifyView != null && reveal != null) {
         notifyView(line, l.mealViewAction, () => reveals.request(reveal),
             () => reveals.canShowNow, reveals.availability);
@@ -1165,13 +1180,12 @@ class _ShareIntakePicker implements RecentPhotoPicker {
         : RecentAsset(picked.id, await _nameOf(picked.id), picked.createdAt);
     final bytes = await _library.originBytesByAssetId(asset.id);
     if (bytes == null || bytes.isEmpty) return null;
-    // §8 25 MB cap, as every other intake path enforces: the eager
-    // pickFromRecent skipped oversize photos, and the lazy rewrite lost
-    // that guard — a 40 MP original would hit the analyzer's normalizer
-    // and the base64 upload on a phone that cannot afford either.
+    // §8 25 MB cap, as every other intake path enforces: a 40 MP original
+    // would hit the analyzer's normalizer and the base64 upload on a phone
+    // that cannot afford either.
     if (bytes.length > maxPhotoBytes) return null;
-    // §6.3 dating from the asset's own metadata, same rule the eager path
-    // applied; deliberate=true (user-picked, spec §2.3).
+    // §6.3 dating from the asset's own metadata; deliberate=true
+    // (user-picked, spec §2.3).
     return IntakePhoto(bytes, asset.id, asset.fileName,
         capturedAt: deriveCapturedAt(
             fileName: asset.fileName, assetCreateDate: asset.createdAt),

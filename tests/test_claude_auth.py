@@ -342,8 +342,11 @@ def test_an_owner_that_cannot_be_kept_is_not_replaced(
 
     def not_the_same(fd):
         st = real(fd)
-        return SimpleNamespace(st_uid=st.st_uid + (other == "owner"),
-                               st_gid=st.st_gid + 1)
+        # Every other field stays: Python 3.10 reads st_size of a file it reads.
+        fields = {n: getattr(st, n) for n in dir(st) if n.startswith("st_")}
+        fields["st_uid"] += other == "owner"
+        fields["st_gid"] += 1
+        return SimpleNamespace(**fields)
 
     def refused(fd, uid, gid):
         raise PermissionError(1, "Operation not permitted")

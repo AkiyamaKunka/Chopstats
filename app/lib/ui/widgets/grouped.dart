@@ -934,18 +934,21 @@ class _SheetDragHandleState extends State<SheetDragHandle> {
 /// the in-sheet colours ([AppColors.inSheet]), so GroupedSection and
 /// GroupedCard draw sheet cells inside it. [dragHandle] draws a
 /// [SheetDragHandle] above the scrolling content, for a sheet opened
-/// without Material's own handle.
+/// without Material's own handle. [footer] stays in view under the
+/// scrolling content (the result sheet's buttons), with a hairline above it.
 class GroupedSheet extends StatelessWidget {
   const GroupedSheet({
     super.key,
     this.title,
     this.subtitle,
     this.dragHandle = false,
+    this.footer,
     required this.children,
   });
   final String? title;
   final String? subtitle;
   final bool dragHandle;
+  final Widget? footer;
   final List<Widget> children;
 
   @override
@@ -953,7 +956,11 @@ class GroupedSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
     final type = AppTypography.of(context);
-    final inSheet = colors.inSheet();
+    final sheetTheme = theme.copyWith(extensions: [
+      ...theme.extensions.values.where((e) => e is! AppColors),
+      colors.inSheet(),
+    ]);
+    final footer = this.footer;
     final scroll = SingleChildScrollView(
       // A sheet's decimal pad has no Return key (Log body): a drag of the
       // sheet puts the keyboard away.
@@ -979,11 +986,7 @@ class GroupedSheet extends StatelessWidget {
                       ?.copyWith(color: colors.secondaryLabel)),
             ),
           Theme(
-            data: theme.copyWith(extensions: [
-              ...theme.extensions.values
-                  .where((e) => e is! AppColors),
-              inSheet,
-            ]),
+            data: sheetTheme,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -999,13 +1002,17 @@ class GroupedSheet extends StatelessWidget {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         top: false,
-        child: dragHandle
+        child: dragHandle || footer != null
             ? Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SheetDragHandle(),
+                  if (dragHandle) const SheetDragHandle(),
                   Flexible(child: scroll),
+                  if (footer != null) ...[
+                    _separator(context, 0),
+                    Theme(data: sheetTheme, child: footer),
+                  ],
                 ],
               )
             : scroll,

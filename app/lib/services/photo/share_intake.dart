@@ -1,5 +1,4 @@
-/// Deliberate intake: share-sheet stream + in-app "recent photos" picker
-/// source (spec §6, §2.3 caller policy).
+/// Deliberate intake: the share-sheet stream (spec §6, §2.3 caller policy).
 ///
 /// Every photo emitted here carries `deliberate=true`: a human re-sending a
 /// photo may reclaim failed/skipped/deleted ledger rows (the "deliberate
@@ -373,7 +372,6 @@ void _deleteSharedFile(String path) {
 /// uniform and future-proof.)
 ShareIntake createShareIntake(AppSettings settings) => ShareIntake(
     source: ReceiveSharingIntentSource(),
-    library: PhotoManagerLibrary(),
     readBytes: _readFileBytes,
     listening: Platform.isAndroid ? androidShareIntakeReady : null,
     sharedFolder: Platform.isAndroid ? androidSharedPhotoFolder : null);
@@ -381,7 +379,6 @@ ShareIntake createShareIntake(AppSettings settings) => ShareIntake(
 class ShareIntake implements ShareDeliveries {
   ShareIntake(
       {required this._source,
-      required this._library,
       required this._readBytes,
       SharedFileCleanup? cleanup,
       DateTime Function()? clock,
@@ -410,7 +407,6 @@ class ShareIntake implements ShareDeliveries {
   /// has a path of its own (Android's share folder). See [photos].
   bool get _copiesWait => _sharedFolder != null;
   final SharedMediaSource _source;
-  final PhotoLibrary _library;
   final FileBytesReader _readBytes;
   final SharedFileCleanup _cleanup;
   final DateTime Function() _clock;
@@ -961,33 +957,6 @@ class ShareIntake implements ShareDeliveries {
       _discardNow(path);
       _notePending();
     };
-  }
-
-  /// Recent library assets for the UI's own picker grid (the UI renders the
-  /// grid; this module only supplies the data). deliberate=true — a picked
-  /// photo is a user decision, reclaiming failed/skipped/deleted (§2.3).
-  Future<List<IntakePhoto>> pickFromRecent(int limit) async {
-    if (limit <= 0) return const [];
-    if (!await _library.requestPermission()) return const [];
-    final assets = await _library.recentImages(limit);
-    final out = <IntakePhoto>[];
-    for (final asset in assets.take(limit)) {
-      final bytes = await asset.originBytes(); // ORIGINAL bytes (§6.2)
-      if (bytes == null || bytes.isEmpty) continue;
-      if (bytes.length > maxPhotoBytes) continue;
-      final name = await asset.fileName();
-      final capturedAt = deriveCapturedAt(
-          fileName: name,
-          assetCreateDate: asset.createDateTime,
-          now: _clock(),
-          maxAgeDays: _capturedAtMaxAgeDays);
-      out.add(IntakePhoto(bytes, asset.id, name,
-          capturedAt: capturedAt,
-          deliberate: true,
-          capture: captureMetaFor(bytes, name,
-              createDate: asset.createDateTime)));
-    }
-    return out;
   }
 }
 

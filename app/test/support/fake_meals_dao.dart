@@ -1,9 +1,9 @@
 /// ONE in-memory MealsDao for the whole suite.
 ///
 /// Before this existed the 18-method contract was hand-faked three times
-/// (test/ui/fakes.dart, test/nl/fakes.dart, test/report/builders_test.dart —
-/// 368 lines), and two of the last four feature commits had to edit all
-/// three in lockstep. Adding a contract method is now a one-file change.
+/// (for the ui, the nl and the report tests, 368 lines), and two of the last
+/// four feature commits had to edit all three in lockstep. Adding a contract
+/// method is now a one-file change.
 ///
 /// Deliberate shape, from the design-review judging:
 ///   * NO `seed` here. The ui suite's `void seed(Meal)` and the nl suite's
@@ -22,6 +22,8 @@ import 'package:calorie_tracker/core/coerce.dart' show finiteAnalysis;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/near_copy.dart';
 import 'package:calorie_tracker/data/meals_logic.dart';
+
+export 'meal_writes.dart';
 
 class BaseFakeDao implements MealsDao, NearCopyStore {
   final List<Meal> meals = [];
@@ -130,23 +132,6 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     return (id: id, inserted: true);
   }
 
-  @override
-  Future<void> updateMealAnalysis(
-      int mealId, Map<String, dynamic> analysis) async {
-    if (throwOnUpdate) throw StateError('boom');
-    updates.add((mealId, analysis));
-    _patch(mealId, analysis: analysis);
-  }
-
-  @override
-  Future<void> updateMealFields(int mealId,
-      {Map<String, dynamic>? analysis, String? date, String? time}) async {
-    if (throwOnUpdate) throw StateError('boom');
-    fieldUpdates.add((mealId, analysis, date, time));
-    if (analysis != null) updates.add((mealId, analysis));
-    _patch(mealId, analysis: analysis, date: date, time: time);
-  }
-
   void _patch(int mealId,
       {Map<String, dynamic>? analysis,
       String? date,
@@ -251,7 +236,7 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
       String? time}) async {
     if (throwOnUpdate) throw StateError('boom');
     if (!await _unchanged(mealId, expectedRaw)) return false;
-    // Recorded like updateMealFields: the editor suites read fieldUpdates.
+    // The editor suites read fieldUpdates.
     fieldUpdates.add((mealId, analysis, date, time));
     if (analysis != null) updates.add((mealId, analysis));
     _patch(mealId, analysis: analysis, date: date, time: time);
@@ -353,7 +338,9 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     if (expectedRaw != null && !await _unchanged(mealId, expectedRaw)) {
       return false;
     }
-    await updateMealAnalysis(mealId, analysis);
+    if (throwOnUpdate) throw StateError('boom');
+    updates.add((mealId, analysis));
+    _patch(mealId, analysis: analysis);
     if (imageHash.isNotEmpty) {
       ledger[imageHash] = IngestionStatus.skipped;
       stamps.remove(imageHash);

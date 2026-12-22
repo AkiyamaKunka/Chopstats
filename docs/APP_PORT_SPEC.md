@@ -603,8 +603,10 @@ consumers never trust shapes:
   replace it with `safe_food_items(analysis)` **before** saving so a hostile shape is never stored
   (`telegram_bot.py:4003-4004`, `4102-4103`).
 - **Display fallbacks** in the meal card (`format_food_result`, `telegram_bot.py:2875-2919`):
-  item `estimated_calories` is shown via `safe_number` when numeric but rendered as the raw
-  (escaped) string when non-numeric; totals use `analysis.get(...) or "?"` for calories and
+  item `estimated_calories` is shown via `safe_number` when numeric (on the app's screens whole
+  and with a thousands separator, as the meal's total: `ui/format.dart` `displayItemCalories`)
+  but rendered as the raw (escaped) string when non-numeric; totals use
+  `analysis.get(...) or "?"` for calories and
   `or 0` for macros. Negative clamps: daily running totals clamp each meal's contribution to
   `max(0, safe_number(...))` (`telegram_bot.py:2927-2932`, `2951-2952`).
   The app's screens draw macro grams whole from 10 g up and to at most one decimal under 10 g
@@ -815,8 +817,9 @@ From `tests/test_telegram_bot.py` (line numbers are test-def lines):
 
 ## 5. VIEWS / REPORTS
 
-All server views emit Telegram-HTML; the app renders native widgets with the **same content,
-formulas, and number formatting**. Formatting rules used throughout: totals accumulate through
+All server views emit Telegram-HTML; the app renders Today (§5.1, §5.2) and History (§5.3) as native
+widgets with the **same content, formulas, and number formatting**, and has no copy of the reports'
+text. Formatting rules used throughout: totals accumulate through
 `safe_number`; per-day totals clamp each meal to ≥ 0; estimates are prefixed `~`; thousands
 separators on calorie totals; averages/medians rendered as ints (truncation via `int()` for the
 history average, `round()` where noted).
@@ -829,7 +832,7 @@ Otherwise:
 - Totals: `total_cal/p/c/f = Σ safe_number(analysis.total_*)` (no negative clamp here).
 - Lines: `🔥 {total_cal:,} kcal`, `Protein: {p}g`, `Carbs: {c}g`, `Fat: {f}g`,
   `Meals: {count}`. Each printed sum, and the typical-day gap below, goes through
-  `report_number` / `reportNumber`: a float is rounded to 6 decimals, so a sum drops its binary
+  `report_number`: a float is rounded to 6 decimals, so a sum drops its binary
   noise (`0.3g`, never `0.30000000000000004g`) and keeps its own decimals (`12.25g`); a
   noise-sized negative prints `0.0`; an int is unchanged (h1213 review of r4math-1/2).
 - Activity: `(burned, steps, km) = _activity_totals(today's activities)`
@@ -888,8 +891,8 @@ sum printed through `report_number`, §5.1).
 
 ### 5.5 Daily report (`daily_report.py:347-494`)
 
-Generated per target date (app: a "Daily report" screen / scheduled local notification).
-Structure, in order:
+Generated per target date, by the server only (the app's daily reminder has a short text of its
+own, `services/report/coach_summary.dart`). Structure, in order:
 
 1. **Header**: `📊 Daily Calorie Report`, date as `strftime("%A, %B %d, %Y")`.
 2. No food meals → "No meals logged today." (+ fitness sections) and stop.
@@ -1163,7 +1166,7 @@ one SQLite file). Each is pinned by tests named alongside.
 | Textual meal evidence | photo content only | order screenshots / receipts / nutrition labels count as meals; menus, ads, recipes, feeds, cancelled orders do not | a tracker should log what was EATEN, and a phantom meal is worse than a missing one | `test_shared_sync.py` (both rule sets) |
 | In-app refresh signal | n/a (Telegram pushes) | `mealsChangedSignal` — any save re-queries open screens | a meal saved while a screen was open stayed invisible (live report 07-26) | `tab_refresh_test` |
 | Body page (2026-08-02) | weight readable only through chat (`/weight`, reports) | a Body tab shows the `body_weight` history (which the executor had been writing with NO UI to read it), a date-proportional trend chart, and add/edit/delete; UI writes carry `source='manual'` (server weigh-ins only ever arrive via chat, `source='nl'`) | the data existed and was invisible — a tracker that hides its own record teaches users to stop weighing | `body_screen_test`, `body_metrics_test` |
-| Garmin energy balance (2026-08-02) | garmin.py feeds the DAILY REPORT (Telegram) | the app asks the server's `/api/garmin_daily` (pure read, per-date 10-min cache, `GARMIN_IS_CN` for garmin.cn accounts) and Today renders a cosmetic 'Active burn · net' line; fetch is injected, fire-and-forget, date-guarded, and NEVER blocks or errors the screen — zero burn or any failure just means no line | the report's consumer is retired (Telegram off); the phone is where the energy-balance answer is useful now. Health Connect was ruled out on-device: absent on the China-market Honor phone | `today_garmin_test`, `test_api_analyze_endpoints.py`, `test_garmin.py` |
+| Garmin energy balance (2026-08-02) | garmin.py feeds the DAILY REPORT (Telegram) | the app asks the server's `/api/garmin_daily` (pure read, per-date 10-min cache, `GARMIN_IS_CN` for garmin.cn accounts) and Today renders a cosmetic 'Active burn · net' line; fetch is injected, fire-and-forget, date-guarded, and NEVER blocks or errors the screen — zero burn or any failure just means no line. Today calls it at every reload, so it keeps the last answer for 10 min itself (a failed request for 1; one with no reply within 8 s is sent again at the next reload), used only after the address, the key and the consent were checked for that call | the report's consumer is retired (Telegram off); the phone is where the energy-balance answer is useful now. Health Connect was ruled out on-device: absent on the China-market Honor phone | `today_garmin_test`, `test_api_analyze_endpoints.py`, `test_garmin.py` |
 | Day-report share image (2026-08-02) | n/a (reports arrive as Telegram TEXT) | Today's app bar shares the day as ONE tall PNG (ui/widgets/day_report.dart): ring + reconciling arithmetic + macro trio + every meal with thumbnail, per-item lines and portion assumptions; rendered in a detached render tree (synchronous paint, pre-decoded thumbs) at 3x and handed to the system share sheet | the user reports intake to a coach in chat apps — an image travels where a database cannot | `day_report_test` (content, PNG magic bytes, button visibility) |
 | `body_measurements` table (2026-08-02) | none — the server tracks weight only | app-only table: waist_cm/chest_cm/hip_cm nullable, one canonical row per day (same chat_id+date upsert shape as `body_weight`); FULL-ROW upsert (null overwrites — the sheet prefills, so unchanged fields carry through and a cleared field clears); all-empty save = delete; exported/imported with chat_id+date dedup; girth bounds 20–300 cm are app-local (weight keeps the SHARED 30–300 kg parity bounds) | girth tracking was requested for the app; inventing a server half for a chat interface nobody uses for this would be parity theater | `body_metrics_test` (incl. v2→v3 migration + round-trip) |
 | Claude-plan model & effort (2026-08-05) | server model fixed by CLAUDE_ANALYZER_MODEL env (owner-set) | Subscription▸Claude plan gains Model (server default/opus/sonnet/haiku) + Thinking effort (server default/low/medium/high) rows; stored as `settings.server_model`/`server_effort` ('' = default), sent with analyze_photo/text_intent/analyze_leftover ONLY on the claude backend; the server validates against CLOSED whitelists (claude_analyzer.CLAUDE_PLAN_MODELS/_EFFORTS — the values become CLI argv, so anything else 400s BEFORE a CLI run, and the argv builder refuses off-list values as defense in depth); vendor plans (glm/doubao) map model names server-side, so overrides are rejected for them and the UI hides the rows | the user wants per-request speed/accuracy control over their own subscription without ssh-ing to change an env var | `plan_choice_test` (bodies claude-only), `settings_validation_test` planTuningTests (UI), `test_plan_model_effort.py` (endpoint 400s, argv whitelists) |

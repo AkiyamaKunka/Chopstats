@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../support/declared_pictures.dart';
+import '../support/meal_writes.dart';
 
 Uint8List _jpeg(int tag, {int size = 64}) => smallJpeg(tag, size: size);
 

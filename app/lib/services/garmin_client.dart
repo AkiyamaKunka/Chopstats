@@ -4,10 +4,12 @@
 /// pure read: POST /api/garmin_daily {date}. This client is deliberately
 /// dumb — configured-or-null, available-or-null — because its ONE consumer
 /// is a cosmetic line on Today that must never block or error the screen.
-/// The server caches per date (10 min), so calling on every tab select is
-/// fine.
+/// Today calls the fetch at every reload. The server repeats its answer for
+/// a date for 10 minutes, so the fetch keeps the last one as long and sends
+/// nothing meanwhile.
 library;
 
+import 'dart:async' show TimeoutException;
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -35,6 +37,31 @@ class GarminDaily {
 
 typedef GarminDailyFetch = Future<GarminDaily?> Function(String date);
 
+/// How long a reply is waited for.
+const Duration _replyLimit = Duration(seconds: 8);
+
+/// The last request, kept so that the calls after it get its reply instead
+/// of sending the same one again.
+class _LastRequest {
+  _LastRequest(this.what, this.sentAt, this.reply);
+
+  /// The address, the key that may go to it, and the date.
+  final (Uri, String?, String) what;
+  final DateTime sentAt;
+  final Future<http.Response> reply;
+
+  /// How long after [sentAt] the next calls take this reply: 10 minutes once
+  /// the server answered, a minute when the request failed, and while it is
+  /// out only as long as it is waited for. A server that needs longer than
+  /// that finishes all the same, and has its answer ready for a later call.
+  Duration holds = _replyLimit;
+
+  bool holdsAt(DateTime now) {
+    final age = now.difference(sentAt);
+    return !age.isNegative && age < holds; // negative: the clock was set back
+  }
+}
+
 /// Build the fetch, or return null when the server is not configured —
 /// callers treat null-fetch and null-result identically (no line drawn).
 ///
@@ -51,47 +78,80 @@ typedef GarminDailyFetch = Future<GarminDaily?> Function(String date);
 /// or a fragment, which would swallow /api/garmin_daily and send the date
 /// and the upload key to the server's root; or one that does not parse),
 /// as ServerAnalyzer sends nothing there.
+///
+/// All of that is checked at every call, also when the reply kept from the
+/// last request ([_LastRequest]) is used instead of a new one: no line shows
+/// where nothing would be sent. [clock] is for tests.
 GarminDailyFetch makeGarminDailyFetch(AppSettings settings,
-    {http.Client? client}) {
+    {http.Client? client, DateTime Function()? clock}) {
   final http.Client c = HttpsOnlyServerClient.wrap(client,
       keyFor: settings.serverKeyFor);
+  final now = clock ?? DateTime.now;
+  _LastRequest? last;
   return (String date) async {
     final base = settings.serverBaseUrl.trim();
     final key = settings.serverApiKey?.trim() ?? '';
-    if (base.isEmpty || key.isEmpty || serverAddressUnusable(base)) {
+    if (base.isEmpty ||
+        key.isEmpty ||
+        serverAddressUnusable(base) ||
+        !settings.hasAiConsent(
+            aiConsentRoute('server', settings.serverBackend))) {
+      last = null; // nothing may be asked, so nothing is kept
       return null;
     }
-    if (!settings.hasAiConsent(
-        aiConsentRoute('server', settings.serverBackend))) {
-      return null;
-    }
+    _LastRequest? request;
     try {
-      final req = http.Request('POST', Uri.parse('$base/api/garmin_daily'))
-        ..headers['Content-Type'] = 'application/json'
-        ..headers['X-API-Key'] = key
-        ..body = jsonEncode({'date': date});
-      final resp = await c
-          .send(req)
-          .then(readReply)
-          .timeout(const Duration(seconds: 8));
+      final url = Uri.parse('$base/api/garmin_daily');
+      // The key as the client above lets it go to that host: none when it
+      // was saved for another.
+      final what = (url, settings.serverKeyFor(url.host), date);
+      final at = now();
+      request = last;
+      if (request == null || request.what != what || !request.holdsAt(at)) {
+        final req = http.Request('POST', url)
+          ..headers['Content-Type'] = 'application/json'
+          ..headers['X-API-Key'] = key
+          ..body = jsonEncode({'date': date});
+        request = last = _LastRequest(
+            what, at, c.send(req).then(readReply).timeout(_replyLimit));
+      }
+      final resp = await request.reply;
+      final answered = _serverAnswer(resp.statusCode, resp.body) != null;
+      request.holds = Duration(minutes: answered ? 10 : 1);
       return parseGarminDailyBody(resp.statusCode, resp.body);
+    } on TimeoutException {
+      return null; // not held: the next call asks again
     } catch (_) {
+      // Held for a minute, but not one that failed later than a reply is
+      // waited for: the app was away then and its connection was cut, which
+      // says nothing of the server.
+      if (request != null && request.holdsAt(now())) {
+        request.holds = const Duration(minutes: 1);
+      }
       return null; // cosmetic feature: any failure means "no line today"
     }
   };
 }
 
-/// Pure response → summary mapping (exported for tests): anything that is
-/// not a 200 with available:true is "no data", never an error.
-GarminDaily? parseGarminDailyBody(int statusCode, String body) {
+/// What the server says of a day, with or without numbers; null when the
+/// reply is not its answer (an error, a Wi-Fi sign-in page).
+Map<String, dynamic>? _serverAnswer(int statusCode, String body) {
   if (statusCode != 200) return null;
-  final Object? decoded;
   try {
-    decoded = jsonDecode(body);
+    final decoded = jsonDecode(body);
+    return decoded is Map<String, dynamic> && decoded['available'] is bool
+        ? decoded
+        : null;
   } catch (_) {
     return null;
   }
-  if (decoded is! Map || decoded['available'] != true) return null;
+}
+
+/// Pure response → summary mapping (exported for tests): anything that is
+/// not a 200 with available:true is "no data", never an error.
+GarminDaily? parseGarminDailyBody(int statusCode, String body) {
+  final decoded = _serverAnswer(statusCode, body);
+  if (decoded == null || decoded['available'] != true) return null;
   // safeNumber shape: NaN/Infinity/absurd magnitudes → 0. Infinity passed
   // the Today screen's `> 0` guard and crashed formatKcal (pressure-test
   // find, 2026-08-03) — this parser exists to treat responses as

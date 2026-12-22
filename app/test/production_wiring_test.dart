@@ -2058,6 +2058,29 @@ void main() {
       );
     });
 
+    // The add flow says the verdict of a photo whose screen was closed
+    // (add_flow.dart _sayWhenGone) through a sink of its own. With the
+    // pipeline's there, a picked photo's meal has no View on any phone.
+    test('a picked photo left before its verdict has a sink of its own, '
+        'which offers View on both phones', () {
+      final source = init();
+      expect(
+        source,
+        _wired(
+          r'final void Function\(PhotoOutcome\)\? announcePicked = '
+          r'notify == null \? null : '
+          r'outcomeAnnouncer\( l10n: \(\) => '
+          r'localizationsFor\(settings\.appLanguage\), notify: notify, '
+          r'reveals: mealReveals, revealFor: revealForMeal, '
+          r'notifyView: notifyView\)',
+        ),
+      );
+      expect(source, _wired(r'\n\s*announceOutcome: announcePicked,'));
+      // The pipeline and the similar photos keep the first.
+      expect(source, _wired(r'\n\s*notify: announce,'));
+      expect(source, _wired(r'announce: announce\)'));
+    });
+
     test('a card tapped while the app runs, and one that started it, ask '
         'for its meal, on both phones', () {
       final source = init();

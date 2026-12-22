@@ -214,8 +214,8 @@ def test_generate_report_totals_and_delta_carry_no_float_noise(monkeypatch):
 
 
 def test_report_number_drops_only_float_noise():
-    """The report's number cleaner (utils.report_number), pinned with the
-    same values as the app's reportNumber (builders_test.dart)."""
+    """The report's number cleaner (utils.report_number): a float loses the
+    noise of its sum and keeps its decimals, an int stays as it is."""
     from utils import report_number
     assert repr(report_number(23.7 + 69.4 + 14.9)) == "108.0"
     assert repr(report_number(0.1 + 0.2)) == "0.3"
