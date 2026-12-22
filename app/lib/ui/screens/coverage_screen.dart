@@ -24,6 +24,7 @@ import '../large_text.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
+import '../widgets/headings.dart';
 import '../widgets/message_bar.dart';
 import '../widgets/reply_note.dart';
 
@@ -413,6 +414,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
               children: [
                 Semantics(
                   header: true,
+                  headingLevel: sectionHeadingLevel,
                   container: true,
                   child: Text(title,
                       style: theme.textTheme.titleSmall
@@ -484,7 +486,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
     final canDecrease = !busy && _days > _minDays;
     return Scaffold(
       backgroundColor: pageColor(context),
-      appBar: AppBar(title: Text(context.l10n.covTitle)),
+      appBar: AppBar(title: PageTitle(context.l10n.covTitle)),
       body: ListView(
         padding: EdgeInsets.only(bottom: scrollEndInset(context)),
         children: [

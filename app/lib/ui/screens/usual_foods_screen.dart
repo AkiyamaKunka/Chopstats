@@ -34,6 +34,7 @@ import '../own_route.dart';
 import '../theme/tokens.dart';
 import '../usual_log.dart';
 import '../widgets/grouped.dart';
+import '../widgets/headings.dart';
 import '../widgets/states.dart';
 import '../widgets/usual_offer_card.dart'
     show
@@ -278,7 +279,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen>
     final l = context.l10n;
     return Scaffold(
       backgroundColor: pageColor(context),
-      appBar: AppBar(title: Text(l.addUsual)),
+      appBar: AppBar(title: PageTitle(l.addUsual)),
       body: _body(context),
     );
   }

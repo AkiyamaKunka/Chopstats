@@ -21,6 +21,7 @@ import '../unit_text.dart';
 import '../restaurant_assist_controls.dart' show RestaurantLookupsDiagnostics;
 import '../theme/tokens.dart' show AppThemeContext;
 import '../widgets/grouped.dart' show scrollEndInset;
+import '../widgets/headings.dart';
 import '../widgets/small_spinner.dart';
 import 'settings/background_scan_page.dart';
 
@@ -164,7 +165,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     final problems =
         _results.where((r) => r.status != DiagStatus.pass).length;
     return Scaffold(
-      appBar: AppBar(title: Text(l.diagTitle)),
+      appBar: AppBar(title: PageTitle(l.diagTitle)),
       body: ListView(
         // Its last card scrolls clear of a 3-button bar (scrollEndInset).
         padding: EdgeInsets.fromLTRB(16, 16, 16, scrollEndInset(context, 16)),

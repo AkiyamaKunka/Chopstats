@@ -47,6 +47,7 @@ import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
+import '../widgets/headings.dart';
 import '../widgets/meal_result_sheet.dart';
 import '../widgets/message_bar.dart';
 import '../widgets/photo_access.dart';
@@ -1434,7 +1435,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.addPhotosTitle)),
+      appBar: AppBar(title: PageTitle(context.l10n.addPhotosTitle)),
       // Not with the overlay, which says the same about its own photo.
       bottomNavigationBar: PickedPhotosBar.isNeeded(_line) && !_analyzing
           ? PickedPhotosBar(line: _line, onRetry: _retry, onView: _view)
@@ -1884,7 +1885,7 @@ class _AddTextScreenState extends State<AddTextScreen>
     final error = _error;
     _shownTyped = _typed;
     return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.describeTitle)),
+      appBar: AppBar(title: PageTitle(context.l10n.describeTitle)),
       // SCROLLABLE: the field is autofocused (keyboard up on entry) and the
       // inline messages can run several lines — the quota-pause refusal is
       // four paragraphs. In a fixed Column that pushed the primary button

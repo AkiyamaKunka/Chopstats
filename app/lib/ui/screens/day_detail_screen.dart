@@ -22,6 +22,7 @@ import '../refresh_signal.dart';
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
 import '../widgets/day_report.dart' show reportDateLabel;
+import '../widgets/headings.dart';
 import '../widgets/macro_chart.dart';
 import '../widgets/meal_thumb.dart';
 import 'meal_editor_screen.dart';
@@ -286,7 +287,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       onPopInvokedWithResult: (didPop, _) {},
       child: Scaffold(
         appBar: AppBar(
-          title: Text(dayTitle(context, widget.date, _now)),
+          title: PageTitle(dayTitle(context, widget.date, _now)),
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
