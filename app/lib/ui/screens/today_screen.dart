@@ -21,6 +21,7 @@ import 'dart:ui' as ui show Image;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../ai_setup.dart' show aiSetUp;
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../widgets/calorie_ring.dart';
@@ -64,8 +65,14 @@ class TodayScreen extends StatefulWidget {
   /// editor's source card. Null (tests) shows neither.
   final RestaurantAssistControls? restaurantAssist;
 
-  /// The assist's mode and consent, for the editor's lookup.
+  /// The assist's mode and consent, for the editor's lookup; and whether an
+  /// AI service is set up, for [onSetUpAi].
   final SettingsStore? settings;
+
+  /// Opens the page that sets up an AI service (ui/ai_setup.dart): the
+  /// button Today shows when it has no meal and none is set up. Null shows
+  /// no button, and the usual hint.
+  final VoidCallback? onSetUpAi;
 
   /// Usual foods: a chip on a photo meal of today offering the numbers
   /// the user set for a food before (Use / Review), and the editor's card.
@@ -100,6 +107,7 @@ class TodayScreen extends StatefulWidget {
       this.mealInUse,
       this.restaurantAssist,
       this.settings,
+      this.onSetUpAi,
       this.noteCorrector,
       this.usual,
       this.now,
@@ -621,19 +629,7 @@ class TodayScreenState extends State<TodayScreen>
                 status: widget.scanStatus!,
                 onRetry: widget.onRetryScan == null ? null : _retryScan),
           if (foodMeals.isEmpty)
-            // Empty copy per spec §5.1; the hint below is app-only (§9) —
-            // the bare sentence was a dead-ish end for a user who just
-            // finished setup.
-            EmptyState(
-              key: const Key('todayEmpty'),
-              icon: Icons.restaurant_rounded,
-              title: context.l10n.todayEmptyTitle,
-              // The Play build has no Watch Camera Roll to point to
-              // (core/app_channel.dart).
-              message: photoLibraryInBuild
-                  ? context.l10n.todayEmptyHint
-                  : context.l10n.todayEmptyHintPlay,
-            )
+            _empty(context)
           else
             for (final meal in foodMeals)
               // Under its reveal key (RevealsCards): the card's identity
@@ -657,6 +653,40 @@ class TodayScreenState extends State<TodayScreen>
           ]),
         ),
       ]),
+    );
+  }
+
+  /// No meal yet. Empty copy per spec §5.1; the hint below is app-only (§9)
+  /// — the bare sentence was a dead-ish end for a user who just finished
+  /// setup.
+  ///
+  /// With no AI service set up, the photo and the description the usual hint
+  /// offers lead nowhere: this one says so, with the way to set one up. It
+  /// follows the settings, so it is right from the moment the user is back.
+  Widget _empty(BuildContext context) {
+    EmptyState hint({required bool noAi}) {
+      final l = context.l10n;
+      return EmptyState(
+        key: const Key('todayEmpty'),
+        icon: Icons.restaurant_rounded,
+        title: l.todayEmptyTitle,
+        message: noAi
+            ? l.todayEmptyHintNoAi
+            // The Play build has no Watch Camera Roll to point to
+            // (core/app_channel.dart).
+            : photoLibraryInBuild
+                ? l.todayEmptyHint
+                : l.todayEmptyHintPlay,
+        actionLabel: noAi ? l.setUpAi : null,
+        onAction: noAi ? widget.onSetUpAi : null,
+      );
+    }
+
+    final settings = widget.settings;
+    if (settings == null || widget.onSetUpAi == null) return hint(noAi: false);
+    return ListenableBuilder(
+      listenable: settings.changes,
+      builder: (_, _) => hint(noAi: !aiSetUp(settings)),
     );
   }
 

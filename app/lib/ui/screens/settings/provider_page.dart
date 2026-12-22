@@ -21,6 +21,7 @@ import '../../../core/app_channel.dart'
     show appChannel, photoLibraryInBuild;
 import '../../../core/contracts.dart';
 import '../../ai_consent.dart';
+import '../../ai_setup.dart' show aiKeyMissing;
 import '../../diagnostics.dart';
 import '../../format.dart' show isoDate, phoneUses24HourClockIn;
 import '../../restaurant_assist_controls.dart';
@@ -242,6 +243,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
     final scheme = theme.colorScheme;
     final settings = widget.settings;
     final planActive = settings.provider == 'server';
+    final keyActive = !planActive && !aiKeyMissing(settings);
     return GroupedPage(
       title: context.l10n.providerPageTitle,
       children: [
@@ -282,11 +284,15 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
               icon: Icons.vpn_key_outlined,
               iconColor: scheme.primary,
               title: context.l10n.typeApiKey,
-              value: planActive ? null : providerLabel(settings.provider),
-              selected: !planActive,
-              trailing: planActive
+              value: planActive
                   ? null
-                  : Icon(Icons.check, size: 20, color: scheme.primary),
+                  : keyActive
+                      ? providerLabel(settings.provider)
+                      : context.l10n.profileNotSet,
+              selected: keyActive,
+              trailing: keyActive
+                  ? Icon(Icons.check, size: 20, color: scheme.primary)
+                  : null,
               showChevron: true,
               onTap: () async {
                 await Navigator.of(context).push(MaterialPageRoute(

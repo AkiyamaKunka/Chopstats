@@ -33,6 +33,7 @@ import 'ai_consent.dart'
         askAiConsentUpdate,
         askSharedPhotoConsent,
         ensureAiConsent;
+import 'ai_setup.dart' show openAiSetup;
 import 'background_glue.dart' show foregroundCatchUp;
 import 'backup_sheets.dart';
 import 'format.dart' show PhoneClockScope, isoDate;
@@ -1206,6 +1207,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 mealInUse: s.mealInUse,
                 restaurantAssist: s.restaurantAssist,
                 settings: s.settings,
+                onSetUpAi: () => openAiSetup(context, s),
                 noteCorrector: noteCorrectorOf(s.executor),
                 scanStatus: s.photoScanStatus,
                 onRetryScan: s.retryPhotoScan,

@@ -210,6 +210,18 @@ abstract class AppLocalizations {
   /// **'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.'**
   String get todayEmptyHint;
 
+  /// Today with no meal yet, instead of todayEmptyHint (and of todayEmptyHintPlay), while no AI service is set up: no API key, or no address or upload key for the user's own server. The setUpAi button stands under it. Uses fabLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.'**
+  String get todayEmptyHintNoAi;
+
+  /// Button that opens the settings page where the missing API key (or the own server's address and upload key) goes: under todayEmptyHintNoAi on Today, and in the picked-photo dialog titled outcomeNotSetUp, where the photo is analyzed after the user comes back.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up AI'**
+  String get setUpAi;
+
   /// No description provided for @fabLog.
   ///
   /// In en, this message translates to:
@@ -1293,7 +1305,7 @@ abstract class AppLocalizations {
   /// No description provided for @subInactiveFooter.
   ///
   /// In en, this message translates to:
-  /// **'An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.'**
+  /// **'This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.'**
   String get subInactiveFooter;
 
   /// No description provided for @connectDialogTitle.

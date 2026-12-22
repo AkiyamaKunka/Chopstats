@@ -17,9 +17,12 @@ import '../../core/contracts.dart';
 import '../../core/shared_generated.dart' show SharedConstants;
 import '../../core/leftover_logic.dart' show revertedLeftover;
 import '../../core/outcome_kind.dart';
+import '../../services/analyzer/api_key_chars.dart'
+    show isApiKeyUnsendableMessage;
 import '../../services/analyzer/platform_decode.dart';
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
+import '../ai_setup.dart';
 import '../outcome_text.dart';
 import '../overflow_scroll_physics.dart';
 import '../photo_pipeline.dart';
@@ -225,6 +228,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// Set while the picker is open: one pick at a time.
   bool _picking = false;
 
+  /// Set from "Set up AI" until the page it opened has slid away: before
+  /// that, a tap already reaches the grid under it.
+  bool _settingUp = false;
+
   /// The listing error last written to the debug log: once, not at every
   /// rebuild of the error.
   Object? _loggedLoadError;
@@ -232,7 +239,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// One photo at a time, from the grid or the picker: a grid tap while
   /// the picker was opening ran a second analysis beside the picked
   /// photo's, two dialogs stacked (review 2026-11-13).
-  bool get _busy => _analyzing || _askingConsent || _picking;
+  bool get _busy => _analyzing || _askingConsent || _picking || _settingUp;
 
   @override
   void initState() {
@@ -601,6 +608,17 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         !quotaPaused &&
         !badAddress;
     final l = context.l10n;
+    // What only the AI's settings can put right: the key or the server is
+    // missing, was refused, or cannot be used. The way there is the main
+    // button then, and the photo waits for the user to come back.
+    final setUpLabel = notSetUp
+        ? l.setUpAi
+        : failed &&
+                (badAddress ||
+                    outcome.errorKind == AnalysisErrorKind.rejectedKey ||
+                    isApiKeyUnsendableMessage(outcome.message))
+            ? l.fixAction
+            : null;
     final String body;
     if (quotaPaused) {
       final until = widget.services.settings.quotaPauseUntil;
@@ -656,7 +674,18 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
               onPressed: () => Navigator.of(ctx).pop('retry'),
               child: Text(l.retry),
             ),
-          if (canLogManually)
+          if (setUpLabel != null) ...[
+            TextButton(
+              key: const Key('logManuallyButton'),
+              onPressed: () => Navigator.of(ctx).pop('manual'),
+              child: Text(l.logManually),
+            ),
+            FilledButton(
+              key: const Key('setUpAiButton'),
+              onPressed: () => Navigator.of(ctx).pop('setUp'),
+              child: Text(setUpLabel),
+            ),
+          ] else if (canLogManually)
             FilledButton(
               key: const Key('logManuallyButton'),
               onPressed: () => Navigator.of(ctx).pop('manual'),
@@ -672,7 +701,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       ),
     );
     if (!mounted) return;
-    if (choice == 'retry') {
+    if (choice == 'setUp') {
+      _settingUp = true;
+      try {
+        await openAiSetup(context, widget.services);
+      } finally {
+        _settingUp = false;
+      }
+      if (!mounted || _popped) return;
+    }
+    if (choice == 'retry' || choice == 'setUp') {
       // The consent first, as for the pick itself: the recipient may have
       // been stopped or switched since (that is one reason a photo comes
       // back unsent — photo_pipeline.dart AiSendGate), and a Retry that
