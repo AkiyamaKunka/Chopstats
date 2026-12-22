@@ -138,6 +138,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.regionBlocked =>
           joinCjkSpaces(l.errRegionBlocked(regionProvider(l, o.message))),
         AnalysisErrorKind.contentBlocked => l.errContentBlocked,
+        AnalysisErrorKind.answerCutOff => l.errAnswerCutOff,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
         AnalysisErrorKind.quotaPaused => l.errQuotaPaused,
         AnalysisErrorKind.billing => l.errBilling,
@@ -602,7 +603,9 @@ String? autoScanPausedLine(AppLocalizations l,
       // A dietary profile too long for the own server (r171 C22).
       'profileTooLong' =>
         l.autoScanPausedProfile(dayTimeLabel(l, until, now: now)),
-      // A model the own server's plan refuses for good (r4contract-1).
+      // A model the provider does not have, or one the own server's plan
+      // refuses for good (r4contract-1).
+      'badModel' ||
       'modelRefused' =>
         l.autoScanPausedModel(dayTimeLabel(l, until, now: now)),
       _ => null,

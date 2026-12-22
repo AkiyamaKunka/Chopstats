@@ -95,6 +95,7 @@ from utils import (
     safe_food_items,
     safe_number,
     telegram_message_chunks,
+    telegram_polling_enabled,
     utf16_len,
 )
 # Values shared with the app via shared/constants.json (single source of
@@ -3403,7 +3404,12 @@ def format_daily_totals(chat_id: int) -> str:
 # ─── Formatting ────────────────────────────────────────────────────
 def _daily_calorie_totals(chat_id: int, start_date: str, end_date: str) -> Dict[str, int]:
     """Sum food-meal calories per user-local day over an inclusive date window."""
-    meals = database.get_meals(chat_id, start_date, end_date)
+    return day_calorie_totals(database.get_meals(chat_id, start_date, end_date))
+
+
+def day_calorie_totals(meals: List[Dict]) -> Dict[str, int]:
+    """Food-meal calories per day. The app's dailyCalorieTotals is the same
+    rule, and the cases in shared/vectors/report_formulas.json test both."""
     totals: Dict[str, int] = {}
     for m in meals:
         analysis = m.get("analysis", {})
@@ -3413,6 +3419,16 @@ def _daily_calorie_totals(chat_id: int, start_date: str, end_date: str) -> Dict[
         # max(0, ...): negative hallucinated totals must not subtract from a day.
         totals[d] = totals.get(d, 0) + max(0, safe_number(analysis.get("total_calories")))
     return totals
+
+
+def typical_day_median(day_totals: Dict[str, int]) -> Optional[int]:
+    """The median of the day totals, cut to whole kcal, or None under two
+    logged days. Median rather than mean: under-logged days would bias a
+    mean low. The app's typicalDayKcal is the same rule, tested by the same
+    cases as day_calorie_totals."""
+    if len(day_totals) < 2:
+        return None
+    return int(statistics.median(day_totals.values()))
 
 
 # ─── Fitness & diet command surface ────────────────────────────────
@@ -4359,15 +4375,13 @@ def format_today_summary(chat_id: int) -> str:
         lines.append("🏃 Activity: " + " · ".join(bits))
 
     # Typical-day comparison over the prior 7 user-local days (today excluded).
-    # Median rather than mean: under-logged days would bias a mean low.
     local_today = database.user_local_today()
-    prior_totals = _daily_calorie_totals(
+    typical = typical_day_median(_daily_calorie_totals(
         chat_id,
         (local_today - timedelta(days=7)).isoformat(),
         (local_today - timedelta(days=1)).isoformat(),
-    )
-    if len(prior_totals) >= 2:
-        typical = int(statistics.median(prior_totals.values()))
+    ))
+    if typical is not None:
         lines.append("")
         lines.append(f"📊 Typical day: ~{typical:,} kcal")
         if total_cal <= typical:
@@ -5417,8 +5431,13 @@ def _make_api_server(app, host: str, port: int) -> _ApiServer:
 
 
 def _serve_api(app, host: str, port: int) -> None:
-    """Serve the phone API until the process ends (main()'s API thread)."""
-    _make_api_server(app, host, port).serve_forever()
+    """Serve the phone API on a thread of its own until the process ends.
+
+    The port is opened on the caller's thread: when werkzeug cannot open it,
+    it prints the reason and raises SystemExit, which ends only the thread
+    it is raised on."""
+    server = _make_api_server(app, host, port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 # ─── Flask REST API ───────────────────────────────────────────────
@@ -6465,6 +6484,12 @@ def _sleep_with_progress_stamps(seconds):
             _stamp_progress()
 
 
+def _if_chat_answers(sentence: str) -> str:
+    """[sentence], which names a chat command, for a message that a start
+    sends; nothing while TELEGRAM_POLLING=0, when a command gets no answer."""
+    return sentence if telegram_polling_enabled() else ""
+
+
 def _sweep_stranded_pending_uploads(bot: TelegramBot):
     """Recover uploads stranded mid-processing by a previous shutdown.
 
@@ -6535,8 +6560,9 @@ def _sweep_stranded_pending_uploads(bot: TelegramBot):
         lines.append(f"• <code>{escape(name)}</code>")
     if len(moved) > 10:
         lines.append(f"...and {len(moved) - 10} more.")
-    lines.append("\nRecover them with <code>/retry_failed latest</code> or <code>/retry_all_failed 3</code>.")
-    bot.send_message(ALLOWED_CHAT_ID, "\n".join(lines))
+    lines.append(_if_chat_answers(
+        "\nRecover them with <code>/retry_failed latest</code> or <code>/retry_all_failed 3</code>."))
+    bot.send_message(ALLOWED_CHAT_ID, "\n".join(lines).rstrip())
 
 
 # ─── Main Bot Loop ────────────────────────────────────────────────
@@ -6725,7 +6751,8 @@ def _record_boot_and_maybe_alert(bot: TelegramBot):
                 ALLOWED_CHAT_ID,
                 f"⚠️ <b>I have crash-restarted {state['n']} times in the last 10 minutes.</b>\n\n"
                 "Something may be crashing me repeatedly. "
-                "Check recent errors with <code>/logs 20</code>.",
+                + (_if_chat_answers("Check recent errors with <code>/logs 20</code>.")
+                   or "The server's journal says why."),
             )
         except Exception:
             log.error("Could not send the rapid-restart alert.")
@@ -7023,7 +7050,7 @@ def main():
     # process exists to serve the phone's /api/* endpoints, and demanding
     # a Telegram token or a Gemini key for that would mean a deleted
     # credential takes the app's analysis down with it.
-    polling_enabled = parse_boolish(os.environ.get("TELEGRAM_POLLING", "1")) is not False
+    polling_enabled = telegram_polling_enabled()
 
     if polling_enabled and not BOT_TOKEN:
         log.error(
@@ -7081,6 +7108,10 @@ def main():
     # must still count as a crash boot, or a boot-time crash loop restarts
     # forever without ever feeding the alert.
     _record_boot_and_maybe_alert(bot)
+    if database.init_error:
+        log.error(f"The meal database cannot be opened: {database.init_error}")
+        if polling_enabled:
+            sys.exit(1)
     # The pause belonged to the key the last process used; this start may
     # run on a new one (#186). The bot process only, never daily_report.
     _clear_gemini_quota_pause_at_start()
@@ -7095,7 +7126,8 @@ def main():
     # non-daemon upload threads so in-flight uploads finish before exit.
     signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
 
-    _sweep_stranded_pending_uploads(bot)
+    if not database.init_error:
+        _sweep_stranded_pending_uploads(bot)
     # Parked (slot-denied) photos survive a restart only as failed-dir files;
     # the in-memory drain queue does not. One boot notice keeps the "queued —
     # will analyze automatically" promise from becoming silent meal loss.
@@ -7104,18 +7136,29 @@ def main():
         bot.send_message(
             ALLOWED_CHAT_ID,
             f"📂 <b>{leftover_failed} saved upload(s) on disk from before the restart</b> "
-            "(including any photos that were queued for auto-analysis).\n\n"
-            "Drain them with <code>/retry_all_failed 3</code>.",
+            "(including any photos that were queued for auto-analysis)."
+            + _if_chat_answers("\n\nDrain them with <code>/retry_all_failed 3</code>."),
         )
 
     app = _build_api_app(bot, gemini_client)
 
-    # Start Flask in a background thread
     bind_host = _api_bind_host()
-    threading.Thread(target=lambda: _serve_api(app, bind_host, 5000),
-                     daemon=True).start()
-    log.info("🚀 Flask REST API started on port 5000"
-             + (" (loopback only)" if ipaddress.ip_address(bind_host).is_loopback else ""))
+    try:
+        _serve_api(app, bind_host, 5000)
+    except SystemExit:
+        log.error(f"The phone API is not running: port 5000 on {bind_host} "
+                  "could not be opened (the reason is printed above).")
+        if not polling_enabled:
+            raise
+        bot.send_message(
+            ALLOWED_CHAT_ID,
+            "⚠️ <b>The app cannot reach this server.</b>\n\n"
+            "Port 5000 could not be opened, so only this chat works. "
+            "<code>/logs 20</code> says why; restart the server afterwards.",
+        )
+    else:
+        log.info("🚀 Flask REST API started on port 5000"
+                 + (" (loopback only)" if ipaddress.ip_address(bind_host).is_loopback else ""))
     # A photo after a quiet hour must not wait for the CLI's program to be
     # read back from the disk.
     claude_analyzer.start_cli_keep_warm()
@@ -7127,7 +7170,7 @@ def main():
     # stamps progress: the watchdog kills a process whose stamp goes stale
     # (WATCHDOG_HANG_THRESHOLD_SECONDS), and "idle on purpose" must not
     # look like "hung".
-    if parse_boolish(os.environ.get("TELEGRAM_POLLING", "1")) is False:
+    if not polling_enabled:
         log.info("Telegram polling is OFF (TELEGRAM_POLLING=0) — serving "
                  "the phone API only. Chat commands will not be answered.")
         try:

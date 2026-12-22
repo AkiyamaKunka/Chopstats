@@ -80,7 +80,7 @@ void main() {
     final o = await _client(s).submit(bigMacRequest);
     expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
     expect(o.provider, LookupRecipient.openrouter);
-    expect(o.result!.matches.single.options.single.calories, 590);
+    expect(onlyOption(o.result!)['calories'], 590);
     expect(o.citedUrls, hasLength(3));
     expect(o.evidence, hasLength(3));
     expect(o.evidence.every((e) => e.verbatim), isTrue);
@@ -195,7 +195,7 @@ void main() {
       test(label, () async {
         final o = await answer(content);
         expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
-        expect(o.result!.matches.single.options.single.calories, 590);
+        expect(onlyOption(o.result!)['calories'], 590);
         expect(o.result!.sourceUrl, page);
         expect(o.rawText, content, reason: 'the reply is kept as sent');
       });
@@ -206,7 +206,7 @@ void main() {
       final o =
           await answer(json.replaceFirst('"notes": ""', '"notes": "$link"'));
       expect(o.isDone, isTrue, reason: '${o.failure}');
-      expect(o.result!.notes, link);
+      expect(o.result!.json['notes'], link);
     });
 
     test('prose with only a link is still malformed', () async {

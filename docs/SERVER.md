@@ -26,7 +26,7 @@ flowchart LR
 
     Upload --> Guard["Photo hash<br>reservation guard"]
     Bot --> Guard
-    Guard --> Gemini["Gemini 2.5 Flash<br>vision + correction parsing"]
+    Guard --> Gemini["Google Gemini<br>vision + correction parsing"]
     Gemini --> DB["SQLite<br>meals + health state"]
     Bot --> DB
     DB --> Report["Daily report<br>local-time summary"]
@@ -50,7 +50,7 @@ flowchart LR
 | --- | --- | --- |
 | Bot interface | Telegram Bot API, long polling | User commands, corrections, photo feedback, operational alerts |
 | Upload API | Flask | Authenticated phone uploads, heartbeat pings, Android reconciliation |
-| AI analysis | Google Gemini 2.5 Flash (default) + optional Claude-first analyzer | Food detection, calorie and macro estimation, correction parsing; photo analysis can run Claude-first via the Claude Code CLI on a Claude subscription, with Gemini as automatic fallback |
+| AI analysis | Google Gemini (default) + optional Claude-first analyzer | Food detection, calorie and macro estimation, correction parsing; photo analysis can run Claude-first via the Claude Code CLI on a Claude subscription, with Gemini as automatic fallback |
 | Persistence | SQLite | Meals, hashes, correction state, Android heartbeat, photo ingestion guard, fitness data (weight, workouts, activities, profile) |
 | Mobile clients | Android Termux, iOS Shortcuts | Camera automation, VPN evidence headers, offline queueing |
 | Scheduling | systemd or launchd | Always-on bot service and local-time daily reports |
@@ -67,7 +67,7 @@ flowchart LR
 - Reports flag meals whose item calories contradict their total and likely duplicates; the daily report includes a 7-day average and `/today` shows your typical-day intake.
 - Uploads from Telegram photos, Android Termux, and iOS Shortcuts.
 - Natural-language meal corrections and deletions in Telegram (deletions ask for inline confirmation before touching data).
-- Meals are dated in the phone's reported timezone, so a midnight snack lands on the right day even when the server runs in UTC.
+- Telegram meals and the daily report go by your clock, so a midnight snack lands on the right day even when the server runs in UTC. Name your time zone in `USER_TIMEZONE` (such as `America/Chicago`); without it the server uses the one an Android phone last reported, and UTC+8 when none did.
 - Daily Telegram reports with missed-day catch-up, plus optional PushPlus/WeChat forwarding.
 - Saved failed uploads with user-controlled retry or delete.
 - Graceful shutdown, plus a startup sweep that recovers uploads stranded mid-analysis by a crash.
@@ -87,14 +87,14 @@ bash scripts/check_public_safety.sh
 
 ## Requirements
 
-| Required | Optional |
-| --- | --- |
-| Python 3.10+ | GCP/Linux VM with `systemd` |
-| Google Gemini API key | PushPlus token/topic for WeChat forwarding |
-| Telegram bot token | Reverse proxy, HTTPS, or VPN for phone uploads |
-| | Claude Code CLI + `claude setup-token` credential for Claude-first photo analysis (`CLAUDE_ANALYZER_ENABLED=1`) |
-| Numeric Telegram chat ID | Android Termux and iOS Shortcuts clients |
-| Long random `ANDROID_API_KEY` | Personal `dietary_profile.txt` |
+| Always | For the app | For the Telegram chat | Optional |
+| --- | --- | --- | --- |
+| Python 3.10+ | Claude Code CLI, signed in ([how](#a-server-for-the-app-only)) or with a [GLM or Doubao plan key](#subscription-backends-claude--glm--doubao) | Telegram bot token | GCP/Linux VM with `systemd` |
+| Long random `ANDROID_API_KEY` | | Numeric Telegram chat ID | Reverse proxy, HTTPS, or VPN for phone uploads |
+| | | Google Gemini API key | Claude Code CLI, to analyze photos with Claude first (`CLAUDE_ANALYZER_ENABLED=1`) |
+| | | | PushPlus token/topic for WeChat forwarding |
+| | | | Android Termux and iOS Shortcuts clients |
+| | | | Personal `dietary_profile.txt` |
 
 ## Setup
 
@@ -132,7 +132,31 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 
 The server refuses to start while `ANDROID_API_KEY` is still the `replace-with-…` example above: everyone who has read this page knows that value.
 
-Optional dietary context:
+### A server for the app only
+
+When only the app's **Your own server** uses it, the server needs no Telegram and no Gemini key. Three lines in `.env` are enough to start it:
+
+```env
+ANDROID_API_KEY=replace-with-random-upload-api-key
+TELEGRAM_POLLING=0
+CLAUDE_ANALYZER_ENABLED=1
+```
+
+The analysis runs in the Claude Code CLI. Install it as the user the service runs as (`ubuntu` in the [example](#run-locally) below):
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+~/.local/bin/claude --version
+```
+
+Then sign it in with your Claude subscription, in one of two ways:
+
+- Start the server and tap **Connect Claude** in the app.
+- Run `claude setup-token` on a computer with a browser. It prints a token that is good for a year: put it into `.env` as `CLAUDE_CODE_OAUTH_TOKEN`.
+
+The server looks for `claude` on its `PATH`. When it is somewhere else, write its full path into `CLAUDE_ANALYZER_BIN`.
+
+### Dietary context (optional)
 
 ```bash
 cp dietary_profile.example.txt dietary_profile.txt
@@ -175,10 +199,16 @@ After=network.target
 User=ubuntu
 WorkingDirectory=/home/ubuntu/CalorieTracker
 EnvironmentFile=/home/ubuntu/CalorieTracker/.env
-Environment="PATH=/home/ubuntu/CalorieTracker/venv/bin"
+# The server finds `claude` on this PATH (its installer puts it in
+# ~/.local/bin), and the `npx` that a GLM photo needs.
+Environment="PATH=/home/ubuntu/CalorieTracker/venv/bin:/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin"
 ExecStart=/home/ubuntu/CalorieTracker/venv/bin/python3 telegram_bot.py
 Restart=always
 RestartSec=5
+# When a small server runs out of memory, the kernel kills the CLI run of
+# one photo, and the app sends that photo again later. Without this line
+# systemd then stops the whole server too.
+OOMPolicy=continue
 # Type=notify requires the bot's READY=1 (sent before the boot sweep, so a
 # slow sweep cannot trip the start timeout); WatchdogSec restarts a hung —
 # not just dead — bot. A dedicated heartbeat thread pets WATCHDOG=1 every
@@ -349,7 +379,7 @@ python3 daily_report.py
 python3 daily_report.py 2026-06-28
 ```
 
-When run without a date, `daily_report.py` resolves the target date from the last phone-reported timezone: at 23:00 local or later it reports on the current day; earlier in the day it catches up on the previous day instead. A date the scheduler already sent successfully is skipped (tracked in `logs/service_health.json`), so a machine that was asleep at report time delivers the missed report on its next run rather than dropping it. Schedule it around 23:30 local time with cron/systemd timers/launchd. Failures are recorded in the health ledger and alerted to Telegram.
+When run without a date, `daily_report.py` resolves the target date from your clock (`USER_TIMEZONE`, or the zone a phone reported): at 23:00 local or later it reports on the current day; earlier in the day it catches up on the previous day instead. A date the scheduler already sent successfully is skipped (tracked in `logs/service_health.json`), so a machine that was asleep at report time delivers the missed report on its next run rather than dropping it. Schedule it around 23:30 local time with cron/systemd timers/launchd. Failures are recorded in the health ledger and alerted to Telegram. With `TELEGRAM_POLLING=0`, a scheduled run sends nothing for a day with no meal and no activity on the server: the app keeps its meals on the phone.
 
 ## Runtime Data
 
@@ -365,7 +395,7 @@ Ignored local data:
 - `*.wflow`
 - `__pycache__/`
 
-Keep backups of `meals.db`, `logs/failed_uploads/`, and reports separately if you care about the data. The app exports its own database to a JSON file (Settings → Export) and can merge one back (Settings → Import), which is how you move to a new phone.
+Keep backups of `meals.db`, `logs/failed_uploads/`, and reports separately if you care about the data. The app exports its own database to a JSON file (Settings → Your Data → Export Data) and can merge one back (Import Data), which is how you move to a new phone.
 
 No analysis run leaves a session file of the Claude Code CLI behind. The server passes `--no-session-persistence` on every analysis run (photos, leftover photos and text, on all three plans), as the restaurant lookup always did. Without it, `claude -p` saves each run as a session file under `~/.claude/projects/` of the user the server runs as: the prompt, the photo and the reply, kept until someone deletes them or the CLI's own cleanup does (its `cleanupPeriodDays` setting, 30 days by default). A copy of the flag in `CLAUDE_ANALYZER_EXTRA_FLAGS` is dropped, so the CLI gets it once. The CLI must know the flag ([SERVER_DEPLOY.md](SERVER_DEPLOY.md#no-session-files-of-analysis-runs)).
 
@@ -428,6 +458,7 @@ sent again (below).
 | `POST /api/text_intent` | Natural-language intent parsing for corrections and text-described meals, and per-meal note corrections from Edit meal (the phone composes the prompt; nothing changes on the server). |
 | `POST /api/restaurant_lookup` | Queue a published-nutrition lookup for chain-restaurant items (off unless `CLAUDE_LOOKUP_ENABLED=1`). Structured fields only; `202 {job_id}` or `200` from the 24 h cache. |
 | `POST /api/restaurant_lookup/status` | `{job_id}` → `queued` / `running` / `done` (with the result) / `failed` / `unknown`. |
+| `POST /api/garmin_daily` | One day's activity from the server's Garmin sign-in, for the app's energy line: `{"date": "YYYY-MM-DD"}` → calories, steps and distance, or `{"available": false}`. |
 | `POST /api/claude_auth/start` / `complete` / `cancel` | Phone-initiated OAuth re-connect for the server's Claude subscription. The PKCE verifier and token never leave the server. |
 
 Response contract worth knowing:
@@ -550,9 +581,8 @@ a network tool, so it is fenced separately from the photo and text paths:
 
 Knobs, the owner-run `scripts/lookup_smoke.py` and the order to switch
 it on in are in [SERVER_DEPLOY.md](SERVER_DEPLOY.md#restaurant-lookup-websearch-on-your-server).
-Put HTTPS in front first ([SERVER_TLS.md](SERVER_TLS.md)): over plain
-HTTP the app looks up only the chains a printed brand or the receipt
-names, never chains found from the photo's location.
+Put HTTPS in front first ([SERVER_TLS.md](SERVER_TLS.md)): the app sends
+nothing to a plain `http://` address, lookups included.
 
 ## Subscription backends (Claude / GLM / Doubao)
 

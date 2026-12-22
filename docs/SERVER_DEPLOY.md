@@ -87,17 +87,23 @@ a2dea15a. A server commit in an open pull request is not waiting yet.
 | #203 | An uploaded image is checked against a decoded-size budget from its header before any decode: a small PNG that claims 9000 × 9000 pixels no longer makes the server decode hundreds of MB (about 1.4 GB at PIL's own limit). The app API answers `413` `{"error": "image_too_large"}`, a Telegram image gets a short reply. A photo inside the budget is made small before its EXIF turn. One new optional knob, `IMAGE_DECODE_BUDGET_MB` (default 200, clamp 16..2048); nothing to set. |
 | #210 | The server reads the Claude CLI's program file every 30 s, so that a photo after a quiet while does not wait 6 to 10 s for the disk: [The first photo after a quiet while](#the-first-photo-after-a-quiet-while-the-cli-is-kept-in-memory). The journal's line of each photo and text run also says where the time and the tokens went. One new optional knob, `CLAUDE_CLI_KEEP_WARM_SECONDS` (default 30, clamp 10..3600, `0` = off); nothing to set. |
 | #216 | Only JPEG, PNG, WebP, HEIC/HEIF and GIF files are decoded. The decode budget counts what the decoder needs too, so at the default a HEIC over about 26 megapixels or a WebP over 13 is refused; both used to pass and could take more memory than the VM has free. An uploaded HEIC that is refused is kept on the server, and the bot says so. The metadata of a photo no longer costs memory. Everything in a request is plain text for the CLI, also `@` and a path or a `/` at the start. The Read-file run can read its photo and no other file. A GLM photo or leftover runs one fixed version of the vision package, with the GLM key and no other key. A new Claude sign-in is written to a new file that then takes the name `.env`, so a full disk or a kill leaves the old one whole. A stranger gets one reply a day from the bot. |
-| Quick check | The photo prompt asks for two more numbers per food: the oil and the sugar that were added to it (`added_fat_g`, `added_sugar_g`). The app's Quick check needs them to ask about oil and about the sugar in a drink. Until the deploy, a photo analyzed by this server gets only the question how much was eaten. Nothing to set. |
+| #227 | A run gives up on an AI service that is down or overloaded after 5 more tries, about 20 s, and the journal says why. It used to take the whole 120 s, during which the CLI was busy, and read as "timed out". A service that takes the request and never answers still costs the 120 s. A server that cannot open port 5000 ends with an error, which `systemctl status` shows; it used to say "started". With the chat bot on, it goes on and says so in the chat. A server without the chat bot (`TELEGRAM_POLLING=0`) also starts without its `meals.db`, which the app's API never uses, sends no daily report of a day with no meal and no activity, and names no chat command in its messages. `scripts/mint_garmin_token.py` works with garminconnect 0.3. Two optional settings, nothing to set: `CLAUDE_CODE_MAX_RETRIES` (default 5), and `USER_TIMEZONE`, the clock that dates Telegram meals. |
+| #225 | The photo prompt asks for two more numbers per food: the oil and the sugar that were added to it (`added_fat_g`, `added_sugar_g`). The app's Quick check needs them to ask about oil and about the sugar in a drink. Until the deploy, a photo analyzed by this server gets only the question how much was eaten. Nothing to set. |
 
 These need no new pip package, no new required env var and no database
-migration. The two new knobs, `IMAGE_DECODE_BUDGET_MB` and
-`CLAUDE_CLI_KEEP_WARM_SECONDS`, have defaults, so the VM can leave them
+migration. Every new knob has a default, so the VM can leave them all
 unset. The service's user must now be able to write in the folder of
-`.env` too, not only in the file. On the VM that is the app folder, where
-the extraction (step 5) needs the same.
+`.env` too, not only in the file. On the VM that is the app folder,
+where the extraction (step 5) needs the same.
 
 ## Before you start
 
+- `systemctl show caloriebot -p OOMPolicy` should print
+  `OOMPolicy=continue`. With `stop`, systemd's default, the whole server
+  stops when the kernel kills one CLI run for memory: systemd starts it
+  again, but every request it was working on is lost. To change it, with
+  the owner's OK and at a quiet moment: `sudo systemctl edit caloriebot`, the
+  two lines `[Service]` and `OOMPolicy=continue`, then a restart.
 - `pillow_heif` must import in the VM venv (step 2). Without it the server
   still starts, but HEIC uploads from old iOS builds get `bad_image_format`.
 - HEIC decoding is memory-hungry on a 1 GB VM: measured on a Mac, a
@@ -649,6 +655,9 @@ sudo journalctl -u caloriebot --since '-24h' --no-pager \
 sudo -u ubuntu $APP/venv/bin/python -c 'import json; d=json.load(open("/home/ubuntu/CalorieTracker/logs/service_health.json")).get("daily_report", {}); print("report", d.get("last_target_date"), "ok=", d.get("last_ok"), "at", d.get("last_attempt_at"))'
 ```
 
+While `TELEGRAM_POLLING=0`, a day with no meal and no activity on the
+server says `ok= True` as well, and no message is sent.
+
 `waited` counts the app requests that the busy wait saved from a `503`,
 `refused` those that still got one, and `falling back to Gemini` the
 Telegram or `/upload` photos that found the CLI busy. `init_timeout`
@@ -957,8 +966,7 @@ The recommended order for a server that is already live:
    If `.env` sets `CLAUDE_ANALYZER_BIN`, write that path in place of
    `claude` in `C=claude`. The line takes nothing from the service's
    `PATH` but the CLI itself, so it also works where that `PATH` holds
-   little else (the example unit in [SERVER.md](SERVER.md) has only the
-   venv's `bin`).
+   little else.
 
    A different CLI version changes the photo path too, because it is
    the same program. After any CLI change, check
@@ -968,6 +976,7 @@ The recommended order for a server that is already live:
    Why "no photo and no lookup": for about a second the smoke runs a
    second CLI process next to the service's, on a VM that has no memory
    to spare. If the kernel kills a photo's CLI run for memory, the server
+   (with `OOMPolicy=continue`: [Before you start](#before-you-start))
    answers that no model answered (`retry: "later"`), and the phone
    keeps that photo for its next scan; before 2026-12-12 it answered
    `retry: false`, and the phone gave up on the photo. An idle phone is

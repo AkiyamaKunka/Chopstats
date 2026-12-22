@@ -1286,8 +1286,8 @@ void main() {
       expect(
           text,
           contains('picking or sharing a photo, tapping Describe, Fix, '
-              'Leftovers or Test This Provider, or Correct with AI in *Edit '
-              'meal*.'));
+              'Leftovers or Test This Provider, or Correct with AI or '
+              'Estimate again in *Edit meal*.'));
     });
   });
 

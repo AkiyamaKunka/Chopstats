@@ -5,6 +5,7 @@ Shared utilities for CalorieTracker.
 import json
 import logging
 import math
+import os
 import re
 import socket
 import socketserver
@@ -268,6 +269,13 @@ def parse_boolish(value) -> Optional[bool]:
     if normalized in {"0", "false", "no", "n", "off"}:
         return False
     return None
+
+
+def telegram_polling_enabled() -> bool:
+    """Whether the chat bot runs: yes, unless TELEGRAM_POLLING switches it
+    off. Then the server serves the app only, and no command sent to the
+    chat gets an answer."""
+    return parse_boolish(os.environ.get("TELEGRAM_POLLING")) is not False
 
 
 # How often, at most, a server says it closed connections at its cap.

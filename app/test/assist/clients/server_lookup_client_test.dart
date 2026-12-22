@@ -284,9 +284,10 @@ void main() {
       expect(o.jobId, 'fixtureJob_0001');
       expect(o.result!.status, 'found');
       expect(o.result!.chainKey, 'chipotle');
-      expect(o.result!.matches.single.matchType, 'components_sum');
-      expect(o.result!.matches.single.options, isEmpty);
-      expect([for (final c in o.result!.matches.single.components) c.calories],
+      final match = onlyMatch(o.result!);
+      expect(match['match_type'], 'components_sum');
+      expect(match['options'], isEmpty);
+      expect([for (final c in match['components'] as List) c['calories']],
           [180, 210, 130]);
       expect(o.citedUrls, ['https://www.chipotle.com/nutrition-calculator']);
       expect(o.evidence.single.url, o.citedUrls.single);

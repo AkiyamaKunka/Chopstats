@@ -17,9 +17,12 @@ import '../../core/contracts.dart';
 import '../../core/shared_generated.dart' show SharedConstants;
 import '../../core/leftover_logic.dart' show revertedLeftover;
 import '../../core/outcome_kind.dart';
+import '../../services/analyzer/api_key_chars.dart'
+    show isApiKeyUnsendableMessage;
 import '../../services/analyzer/platform_decode.dart';
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
+import '../ai_setup.dart';
 import '../outcome_text.dart';
 import '../overflow_scroll_physics.dart';
 import '../photo_pipeline.dart';
@@ -225,6 +228,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// Set while the picker is open: one pick at a time.
   bool _picking = false;
 
+  /// Set from "Set up AI" until the page it opened has slid away: before
+  /// that, a tap already reaches the grid under it.
+  bool _settingUp = false;
+
   /// The listing error last written to the debug log: once, not at every
   /// rebuild of the error.
   Object? _loggedLoadError;
@@ -232,7 +239,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// One photo at a time, from the grid or the picker: a grid tap while
   /// the picker was opening ran a second analysis beside the picked
   /// photo's, two dialogs stacked (review 2026-11-13).
-  bool get _busy => _analyzing || _askingConsent || _picking;
+  bool get _busy => _analyzing || _askingConsent || _picking || _settingUp;
 
   @override
   void initState() {
@@ -502,7 +509,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     } catch (_) {}
   }
 
-  Future<void> _analyze(IntakePhoto picked) async {
+  /// [notLeftovers]: the user said so of this photo, taken for an earlier
+  /// meal's leftovers ([_undoLeftover]). It is sent as a meal of its own.
+  Future<void> _analyze(IntakePhoto picked,
+      {bool notLeftovers = false}) async {
     // Up already for a grid photo, whose screen may be gone by now ([_pick]).
     if (!_analyzing) {
       setState(() {
@@ -515,7 +525,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     }
     // This screen answers for the photo, so the pipeline's snackbar does
     // not repeat it behind the answer. A Retry hands in the same object.
-    final deliberate = picked.withCallerAnnouncing();
+    final deliberate = (notLeftovers ? picked.asSeparateMeal() : picked)
+        .withCallerAnnouncing();
     // Through the APP'S ONE pipeline (services.processPhoto → enqueue), not
     // a private instance: a second analyzer call concurrent with the
     // watcher self-inflicts rate limits and doubles resident photo bytes.
@@ -525,6 +536,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         : await PhotoPipeline(
                 dao: widget.services.dao, analyzer: widget.services.analyzer)
             .process(deliberate);
+    if (notLeftovers && outcome.retryable) await _keepFromScan(deliberate);
     // Popped and still mounted for the exit transition counts as gone:
     // the dialog came up over Today with buttons that did nothing once
     // the screen was disposed (h1212 race-2).
@@ -601,6 +613,17 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         !quotaPaused &&
         !badAddress;
     final l = context.l10n;
+    // What only the AI's settings can put right: the key or the server is
+    // missing, was refused, or cannot be used. The way there is the main
+    // button then, and the photo waits for the user to come back.
+    final setUpLabel = notSetUp
+        ? l.setUpAi
+        : failed &&
+                (badAddress ||
+                    outcome.errorKind == AnalysisErrorKind.rejectedKey ||
+                    isApiKeyUnsendableMessage(outcome.message))
+            ? l.fixAction
+            : null;
     final String body;
     if (quotaPaused) {
       final until = widget.services.settings.quotaPauseUntil;
@@ -656,7 +679,18 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
               onPressed: () => Navigator.of(ctx).pop('retry'),
               child: Text(l.retry),
             ),
-          if (canLogManually)
+          if (setUpLabel != null) ...[
+            TextButton(
+              key: const Key('logManuallyButton'),
+              onPressed: () => Navigator.of(ctx).pop('manual'),
+              child: Text(l.logManually),
+            ),
+            FilledButton(
+              key: const Key('setUpAiButton'),
+              onPressed: () => Navigator.of(ctx).pop('setUp'),
+              child: Text(setUpLabel),
+            ),
+          ] else if (canLogManually)
             FilledButton(
               key: const Key('logManuallyButton'),
               onPressed: () => Navigator.of(ctx).pop('manual'),
@@ -672,7 +706,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       ),
     );
     if (!mounted) return;
-    if (choice == 'retry') {
+    if (choice == 'setUp') {
+      _settingUp = true;
+      try {
+        await openAiSetup(context, widget.services);
+      } finally {
+        _settingUp = false;
+      }
+      if (!mounted || _popped) return;
+    }
+    if (choice == 'retry' || choice == 'setUp') {
       // The consent first, as for the pick itself: the recipient may have
       // been stopped or switched since (that is one reason a photo comes
       // back unsent — photo_pipeline.dart AiSendGate), and a Retry that
@@ -684,7 +727,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       }
       // Same photo, same shared FIFO: the hash was released, so this is a
       // fresh reservation, never a second one.
-      await _analyze(deliberate);
+      await _analyze(deliberate, notLeftovers: notLeftovers);
       return;
     }
     if (choice == 'undoLeftover') {
@@ -709,6 +752,18 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       };
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(said)));
+      // The photo goes to the AI once more, as a meal of its own: with no
+      // earlier meal shown, it cannot be taken for that meal's leftovers
+      // again. The consent first, as for Retry above; without it nothing
+      // is sent, and the form below takes the meal by hand. A try that
+      // fails offers that form too (Log manually).
+      if (await ensureAiConsent(context, widget.services.settings)) {
+        if (mounted && !_popped) {
+          await _analyze(deliberate, notLeftovers: true);
+        }
+        return;
+      }
+      if (!mounted || _popped) return;
     }
     if (choice == 'manual' || choice == 'undoLeftover') {
       final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
@@ -725,12 +780,27 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     }
     if (outcome.kind == PhotoOutcomeKind.saved) _closeThis();
     // Deducted, and not taken back: done here too. After "Not leftovers"
-    // the photo is not logged yet, and this screen stays.
+    // and a Back from the form the photo is not logged yet, and this
+    // screen stays.
     if (outcome.kind == PhotoOutcomeKind.leftoverApplied &&
         choice != 'undoLeftover') {
       final cut = revealForMeal(outcome);
       if (cut != null) _leaveFor(cut);
     }
+  }
+
+  /// A photo the user said shows no leftovers, let go by a try that failed:
+  /// its ledger row goes back to 'skipped', as the leftover verdict had
+  /// left it. With no row, the scan of the library would send it with the
+  /// day's meals, and the same wrong verdict would cut the meal again with
+  /// nobody there to undo it. Retry and Log manually still take it.
+  Future<void> _keepFromScan(IntakePhoto photo) async {
+    try {
+      final dao = widget.services.dao;
+      final hash = await widget.services.hashPhoto(photo.bytes);
+      if (await dao.photoStatus(hash) != null) return;
+      await dao.markPhotoHash(hash, IngestionStatus.skipped);
+    } catch (_) {}
   }
 
   /// The meal the photo was logged as, on the result sheet. Once that has
@@ -798,8 +868,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// and compare-and-set against the text it read (design R6a), so a write
   /// landing in between (a restaurant lookup, a chat fix) is never undone
   /// with it. The write keeps corrected=1 (spec §2.4); the photo's ledger
-  /// row stays 'skipped', which the editor's photo save turns into
-  /// 'saved'.
+  /// row stays 'skipped', which the photo's own meal, analyzed again or
+  /// typed in, turns into 'saved'.
   ///
   /// The snackbar says what the write did: an undo that put calories back
   /// undid a cut, one that lowered or kept the total undid an update (a

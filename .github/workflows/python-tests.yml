@@ -91,7 +91,7 @@ jobs:
 
     - name: Pub get
       working-directory: app
-      run: flutter pub get
+      run: flutter pub get --enforce-lockfile
 
     - name: Analyze
       if: matrix.part == 1
@@ -151,7 +151,7 @@ jobs:
 
     - name: Pub get
       working-directory: app
-      run: flutter pub get
+      run: flutter pub get --enforce-lockfile
 
     - name: Test
       working-directory: app

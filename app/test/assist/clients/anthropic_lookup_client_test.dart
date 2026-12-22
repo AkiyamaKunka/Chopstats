@@ -154,8 +154,8 @@ void main() {
       expect(o.model, 'claude-haiku-5-5');
       final r = o.result!;
       expect(r.status, 'found');
-      expect(r.matches.single.menuItem, 'Big Mac');
-      expect(r.matches.single.options.single.calories, 590);
+      expect(onlyMatch(r)['menu_item'], 'Big Mac');
+      expect(onlyOption(r)['calories'], 590);
       expect(r.sourceUrl, _bigMac);
       expect(o.citedUrls, [
         _bigMac,
@@ -216,7 +216,7 @@ void main() {
       // Citations from the second reply, results from the first.
       expect(o.citedUrls.first, _bigMac);
       expect(o.evidence, isNotEmpty);
-      expect(o.result!.matches.single.options.single.calories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
       expect(o.cost.httpCalls, 2);
       expect(o.cost.searches, 1);
     });
@@ -258,7 +258,7 @@ void main() {
         'content': _pausedWithCallPending()['content'],
       });
       expect(o.searches, 2, reason: 'the refused call is not a search');
-      expect(o.result!.matches.single.options.single.calories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
       expect(o.evidence, isNotEmpty);
     });
 
@@ -432,7 +432,7 @@ void main() {
       final s = ScriptedClient([(_) => fixture200('anthropic_max_uses.json')]);
       final o = await _client(s).submit(bigMacRequest);
       expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
-      expect(o.result!.matches.single.options.single.calories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
     });
 
     test('a source the search never returned is flagged, not applied',
@@ -465,7 +465,7 @@ void main() {
       final s =
           ScriptedClient([(_) => fixture200('anthropic_third_party.json')]);
       final o = await _client(s).submit(bigMacRequest);
-      expect(o.result!.sourceType, 'third_party_db');
+      expect(o.result!.json['source_type'], 'third_party_db');
       final d = decide(o);
       expect(d.source!.cited, isTrue);
       expect(d.source!.official, isFalse);

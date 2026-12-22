@@ -14,6 +14,7 @@ real sockets on 127.0.0.1, with the timeout and the cap made small.
 import contextlib
 import json
 import socket
+import sqlite3
 import threading
 import time
 from types import SimpleNamespace
@@ -392,17 +393,28 @@ def test_a_keyed_body_that_stops_part_way_gets_a_503_the_app_retries(
 
 
 def test_serve_api_serves_what_make_api_server_builds(monkeypatch):
-    """_serve_api (what main() starts on its thread) serves the server
-    _make_api_server builds: the limits above are the ones in production."""
+    """_serve_api (what main() calls) serves the server _make_api_server
+    builds: the limits above are the ones in production. The port is opened
+    on the caller's thread, which alone can tell main() that it failed; the
+    requests are served on another, since main() goes on."""
     built, served = [], []
-    server = SimpleNamespace(serve_forever=lambda: served.append(True))
+    done = threading.Event()
+
+    def serve_forever():
+        served.append(threading.current_thread())
+        done.set()
+
+    server = SimpleNamespace(serve_forever=serve_forever)
     monkeypatch.setattr(
         telegram_bot, "_make_api_server",
-        lambda app, host, port: built.append((app, host, port)) or server)
+        lambda app, host, port: built.append(
+            (app, host, port, threading.current_thread())) or server)
     app = object()
     telegram_bot._serve_api(app, "0.0.0.0", 5000)
-    assert built == [(app, "0.0.0.0", 5000)]
-    assert served == [True]
+    assert built == [(app, "0.0.0.0", 5000, threading.current_thread())]
+    assert done.wait(5), "nothing serves the API"
+    assert served[0] is not threading.current_thread()
+    assert served[0].daemon, "a thread that never ends would stop the exit"
 
 
 # ── The legacy meal relay ────────────────────────────────────────────────
@@ -608,3 +620,13 @@ def test_the_relay_main_serves_through_its_factory(monkeypatch):
     monkeypatch.setattr(meal_relay.sys, "argv", ["meal_relay.py"])
     meal_relay.main()
     assert made == [(meal_relay.HOST, meal_relay.PORT), "closed"]
+
+
+def test_the_relay_does_not_start_without_its_database(monkeypatch):
+    """All it does is store meals: it must not take one that it cannot."""
+    broken = sqlite3.DatabaseError("file is not a database")
+    monkeypatch.setattr(meal_relay.database, "init_error", broken)
+    monkeypatch.setattr(meal_relay, "make_server", None)
+    monkeypatch.setattr(meal_relay.sys, "argv", ["meal_relay.py"])
+    with pytest.raises(sqlite3.DatabaseError, match="not a database"):
+        meal_relay.main()

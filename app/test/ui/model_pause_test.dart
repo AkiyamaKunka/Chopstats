@@ -26,7 +26,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'background_glue_test.dart' show EmittingIntake, photo;
-import 'fakes.dart' show FakeDao;
+import 'fakes.dart' show FakeAnalyzer, FakeDao;
 
 class _MemKeys implements SecureKeyStore {
   final Map<String, String> data = {};
@@ -346,6 +346,178 @@ void main() {
       expect(editor.analysisBlockedKind, isNull, reason: 'bg $background');
       expect(server.uploads, ['fable'], reason: 'bg $background');
     }
+  });
+
+  // A provider that does not have the chosen model (a wrong name, or one it
+  // switched off) refuses every photo alike: each was uploaded, marked
+  // failed for good and announced, or the key was called wrong.
+  group('a model the provider does not have', () {
+    const served = 'qwen3.7-plus';
+
+    /// [cfg]'s provider, which has only the model [served]; asked for
+    /// another, it answers [status] with [code] and [message].
+    (OpenAiCompatAnalyzer, List<String>) provider(
+        OpenAiCompatAnalyzer cfg, AppSettings s, int status, String code,
+        [String message = 'refused']) {
+      final uploads = <String>[];
+      final client = MockClient((r) async {
+        final model = '${(jsonDecode(r.body) as Map)['model']}';
+        uploads.add(model);
+        if (model != served) {
+          return http.Response(
+              jsonEncode({
+                'error': {'code': code, 'type': code, 'message': message}
+              }),
+              status);
+        }
+        return http.Response(
+            jsonEncode({
+              'choices': [
+                {
+                  'finish_reason': 'stop',
+                  'message': {
+                    'content': jsonEncode({
+                      'is_food': true,
+                      'total_calories': 420,
+                      'meal_description': 'Fried rice',
+                    }),
+                  },
+                }
+              ],
+            }),
+            200);
+      });
+      return (
+        OpenAiCompatAnalyzer(s,
+            endpoint: cfg.endpoint,
+            label: cfg.label,
+            keyOf: cfg.keyOf,
+            modelOf: cfg.modelOf,
+            notFoundHint: cfg.notFoundHint,
+            client: client,
+            sleep: (_) async {},
+            normalizer: (b) async => b),
+        uploads,
+      );
+    }
+
+    Future<AppSettings> onQwen(String model) async {
+      final s = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: _MemKeys());
+      await s.setProvider(AiProvider.qwen);
+      await s.setQwenApiKey('k');
+      await s.setQwenModel(model);
+      return s;
+    }
+
+    for (final (status, code, message) in [
+      (404, 'model_not_found', 'The model `gone` does not exist.'),
+      // Alibaba's 403s for a model it switched off, or one that is not open
+      // to the key's workspace.
+      (403, 'access_denied', 'Access denied.'),
+      (403, 'Endpoint.AccessDenied', 'Workspace endpoint access denied.'),
+      (403, 'Model.AccessDenied', 'Model access denied.'),
+    ]) {
+      test('$status $code: one upload and one notice across scans; photos '
+          'kept; another model lifts the pause', () async {
+        final s = await onQwen('gone');
+        final (analyzer, uploads) =
+            provider(createQwenAnalyzer(s), s, status, code, message);
+        final notes = <PhotoOutcome>[];
+        final dao = FakeDao();
+        final pipeline = PhotoPipeline(
+            dao: dao,
+            analyzer: analyzer,
+            notify: notes.add,
+            latch: autoScanLatchFor(s));
+        for (var scan = 0; scan < 2; scan++) {
+          for (var n = 1; n <= 3; n++) {
+            final out = await pipeline.process(_auto(n));
+            expect((out.kind, out.retryable, out.errorKind),
+                (PhotoOutcomeKind.failed, true, AnalysisErrorKind.badModel),
+                reason: 'scan $scan photo $n');
+          }
+        }
+        expect(uploads, ['gone']);
+        expect(dao.ledger, isEmpty, reason: 'released, not marked failed');
+        expect(notes, hasLength(1));
+        final en = AppLocalizationsEn();
+        expect(outcomeSnackbar(en, notes.single), contains(en.errBadModel));
+        expect(s.analysisBlockedKind, 'badModel');
+        final until = s.analysisBlockedUntil!;
+        expect(
+            autoScanPausedLine(en,
+                kind: s.analysisBlockedKind,
+                until: until,
+                provider: 'qwen',
+                serverBackend: 'claude'),
+            en.autoScanPausedModel(dayTimeLabel(en, until)));
+
+        await s.setQwenModel(served);
+        expect(s.analysisBlockedKind, isNull);
+        final again = await pipeline.process(_auto(1));
+        expect(again.kind, PhotoOutcomeKind.saved);
+        expect(uploads, ['gone', served]);
+      });
+    }
+
+    test('a passing key check, which asks the model, lifts it too', () async {
+      final s = await onQwen('gone');
+      await s.blockAutomaticAnalysis('badModel',
+          revision: s.credentialRevision);
+      expect(s.analysisBlockedKind, 'badModel');
+      await s.credentialsProven(reachedGeneration: false);
+      expect(s.analysisBlockedKind, isNull);
+    });
+
+    test('a photo the user picks gets its own verdict and pauses nothing',
+        () async {
+      final s = await onQwen('gone');
+      final (analyzer, _) =
+          provider(createQwenAnalyzer(s), s, 404, 'model_not_found');
+      final pipeline = PhotoPipeline(
+          dao: FakeDao(), analyzer: analyzer, latch: autoScanLatchFor(s));
+      final out = await pipeline.process(IntakePhoto(
+          Uint8List.fromList([1, 1, 1]), 'm1', 'IMG_1.jpg',
+          deliberate: true));
+      expect((out.kind, out.retryable, out.errorKind),
+          (PhotoOutcomeKind.failed, false, AnalysisErrorKind.badModel));
+      expect(s.analysisBlockedKind, isNull);
+    });
+
+    test("Gemini's model error pauses nothing: Google answers so to one bad "
+        'request, too', () async {
+      final s = await onQwen('gone');
+      final pipeline = PhotoPipeline(
+          dao: FakeDao(),
+          analyzer: FakeAnalyzer()
+            ..nextPhotoOutcome = const AnalysisOutcome(
+                error: 'Gemini model error — check the model name in '
+                    'Settings.',
+                wall: Duration.zero),
+          latch: autoScanLatchFor(s));
+      final out = await pipeline.process(_auto(1));
+      expect((out.kind, out.retryable, out.errorKind),
+          (PhotoOutcomeKind.failed, false, AnalysisErrorKind.badModel));
+      expect(s.analysisBlockedKind, isNull);
+    });
+
+    test("only Qwen's codes for a model are read so: any other 403 is "
+        "still the key's", () async {
+      final s = await onQwen('gone');
+      for (final (cfg, code, result) in [
+        (createQwenAnalyzer(s), 'access_denied', KeyProbeResult.modelNotFound),
+        (createQwenAnalyzer(s), 'AccessDenied.Unpurchased',
+            KeyProbeResult.rejected),
+        (createQwenAnalyzer(s), 'forbidden', KeyProbeResult.rejected),
+        (createDoubaoAnalyzer(s), 'AccessDenied', KeyProbeResult.rejected),
+        (createDeepseekAnalyzer(s), 'access_denied', KeyProbeResult.rejected),
+      ]) {
+        final (analyzer, _) = provider(cfg, s, 403, code);
+        expect((await analyzer.probeKey('k')).result, result,
+            reason: '${cfg.label} $code');
+      }
+    });
   });
 
   test('zh: the pause line follows its siblings', () {

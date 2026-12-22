@@ -104,6 +104,12 @@ Map<String, dynamic> bigMacMeal() => {
       'order_merchant': '',
     };
 
+/// The only match of [r], and that match's only size, as the model sent
+/// them.
+Map onlyMatch(LookupResult r) => (r.json['matches'] as List).single as Map;
+Map onlyOption(LookupResult r) =>
+    (onlyMatch(r)['options'] as List).single as Map;
+
 /// What the app does with a client's answer: [o] goes into decideAssist as
 /// is (LookupOutcome.toAssistLookup), for a meal logged at 12:30 and
 /// decided at 14:00 the same day. Nothing about the meal stands in the

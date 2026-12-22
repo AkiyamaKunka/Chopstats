@@ -90,6 +90,14 @@
   },
   "todayEmptyTitle": "No meals logged yet today.",
   "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.",
+  "todayEmptyHintNoAi": "Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.",
+  "@todayEmptyHintNoAi": {
+    "description": "Today with no meal yet, instead of todayEmptyHint (and of todayEmptyHintPlay), while no AI service is set up: no API key, or no address or upload key for the user's own server. The setUpAi button stands under it. Uses fabLog."
+  },
+  "setUpAi": "Set up AI",
+  "@setUpAi": {
+    "description": "Button that opens the settings page where the missing API key (or the own server's address and upload key) goes: under todayEmptyHintNoAi on Today, and in the picked-photo dialog titled outcomeNotSetUp, where the photo is analyzed after the user comes back."
+  },
   "fabLog": "Log",
   "shareDayTooltip": "Share today as an image",
   "shareDayFailed": "Couldn't share today as an image. Try again.",
@@ -574,7 +582,7 @@
       }
     }
   },
-  "modelHelperQwen": "Default: {model}. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.",
+  "modelHelperQwen": "Default: {model}. It is the cheap one — qwen3.7-plus is stronger and costs more.",
   "@modelHelperQwen": {
     "placeholders": {
       "model": {
@@ -647,7 +655,7 @@
   "@connectNeedsServer": {
     "description": "Snackbar when Connect Claude is tapped on the Your own server page while the server address or the upload key is empty: nothing is sent, and the user is pointed at the two fields above the button."
   },
-  "subInactiveFooter": "An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.",
+  "subInactiveFooter": "This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.",
   "connectDialogTitle": "Finish connecting Claude",
   "connectDialogBody": "Sign in on the Anthropic page that just opened. It will show you a code — paste it here.",
   "connectCodeLabel": "Authorization code",
@@ -1453,6 +1461,14 @@
   "errBilling": "The provider account is out of balance or credits — top it up in the provider's console. After topping up you can analyze this photo again.",
   "errBillingText": "The provider account is out of balance or credits — top it up in the provider's console.",
   "errBadResponse": "The AI answered in a form the app could not use.",
+  "errAnswerCutOff": "The AI's answer was too long and was cut off. Try fewer foods at a time.",
+  "@errAnswerCutOff": {
+    "description": "A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedKeptMsg, in a snackbar."
+  },
+  "errDeclinedText": "The provider declined to answer. Try other words.",
+  "@errDeclinedText": {
+    "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that the AI provider refused to answer, in place of nlErrorContactingAi. errContentBlocked is the same for a photo."
+  },
   "errBadPhoto": "This photo could not be processed (it could not be decoded).",
   "errLeftoverUnsure": "It looks like the leftovers of an earlier meal, but the AI wasn't sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.",
   "@errLeftoverUnsure": {
@@ -2094,6 +2110,24 @@
       }
     }
   },
+  "setupLinkReplacesAi": "This replaces {provider}, which you use now. Its key stays saved.",
+  "@setupLinkReplacesAi": {
+    "description": "Paragraph of the setup-link dialog, only while another AI service is in use: {provider} is its name (Gemini, OpenAI, …). Its key stays in Settings.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "setupLinkReplacesServer": "This replaces your server, {host}, and its upload key.",
+  "@setupLinkReplacesServer": {
+    "description": "Paragraph of the setup-link dialog, only when the app holds the upload key of another server: {host} is that server's name or IP address. The link's address and key are saved over it.",
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "setupLinkConfirm": "Use this server",
   "setupLinkDone": "Server configured — your server will analyze the photos.",
   "setupLinkInvalid": "That setup link is not valid.",
@@ -2190,7 +2224,7 @@
       }
     }
   },
-  "errContentBlocked": "Gemini declined to analyze this photo — you can log it manually.",
+  "errContentBlocked": "The provider declined to analyze this photo — you can log it manually.",
   "reasonRegionBlocked": "{provider} is not available from this network region",
   "@reasonRegionBlocked": {
     "placeholders": {
@@ -2760,7 +2794,7 @@
   "@restaurantConsentBrandOnly": {
     "description": "Consent sheet bullet (iPhone): what the Brand only button means."
   },
-  "restaurantConsentHttps": "Chain names found from the photo's location go to your server only over https. With an http address, lookups use printed brands only.",
+  "restaurantConsentHttps": "Chain names found from the photo's location go to your server only over https.",
   "@restaurantConsentHttps": {
     "description": "Consent sheet bullet (iPhone, Claude Plan): the https rule for the own server."
   },
@@ -4492,7 +4526,7 @@
   "@mealNoteRemoveLabel": {
     "description": "What the button beside a note kept on a meal was called beside every note, before each was named by its note (mealNoteRemoveNamed, C33). No screen shows it now: docs/SUPPORT.md quotes it for the App Store version, and copy_consistency_test checks the page against it, until a version with mealNoteRemoveNamed is live; then the page names the button as mealNoteRemoveNamed does, and this key can go."
   },
-  "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.",
+  "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.",
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
   },
@@ -4525,6 +4559,31 @@
         "type": "String"
       },
       "item": {
+        "type": "String"
+      }
+    }
+  },
+  "editorOldNumbers": "Still the numbers for {name}.",
+  "@editorOldNumbers": {
+    "description": "Edit meal, under a food whose name was changed to another food's while its numbers were not: whose numbers they still are. {name} is the old name without its portion (Grilled chicken breast). Gone once a number is typed, the old name is put back or the AI's answer fills the row.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "editorEstimateAgain": "Estimate again",
+  "@editorEstimateAgain": {
+    "description": "Edit meal, the button under editorOldNumbers: asks the AI for the numbers of the food the row now names, by the path of a note (mealNoteSend), with editorRenamedNote as the note. A screen reader hears the new name after it. Named in aiConsentUpdateLeadMealNote."
+  },
+  "editorRenamedNote": "{before} was actually {after}",
+  "@editorRenamedNote": {
+    "description": "The note editorEstimateAgain sends to the AI, also kept with the meal like a note the user typed and shown on the changes card (mealNoteYourNote). {before} is the food's old name (Grilled chicken breast), {after} the name typed over it, with its portion (Roast duck (~140 g)).",
+    "placeholders": {
+      "before": {
+        "type": "String"
+      },
+      "after": {
         "type": "String"
       }
     }
@@ -4566,9 +4625,9 @@
       }
     }
   },
-  "autoScanPausedModel": "Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).",
+  "autoScanPausedModel": "Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).",
   "@autoScanPausedModel": {
-    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected Claude-plan model for good (it needs usage credits the plan does not include: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider's key check is not offered: it never runs the model.",
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.",
     "placeholders": {
       "time": {
         "type": "String"

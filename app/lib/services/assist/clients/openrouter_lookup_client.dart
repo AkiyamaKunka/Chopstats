@@ -188,7 +188,7 @@ class OpenRouterLookupClient extends HttpLookupClient {
         ));
       }
     }
-    final result = parseResult(text, request);
+    final result = parseResult(text);
     return LookupAnswer(
         result: result,
         text: text,

@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "android"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import daily_report  # noqa: E402
 import telegram_bot  # noqa: E402
 import upload_photo  # noqa: E402
 import utils  # noqa: E402
@@ -109,9 +110,8 @@ def test_captured_at_vectors(payload, case):
     if fn == "captured_at_from_filename":
         assert upload_photo._captured_at_from_filename(case["input"]) == case["expected"]
     elif fn == "captured_at_valid":
-        actual = gen.captured_at_valid(
-            case["captured_at"], case["now"], payload["max_age_days"])
-        assert actual == case["expected_valid"]
+        accepted = gen.captured_at_accepted(case["captured_at"], case["now"])
+        assert accepted == case["expected_valid"]
     else:
         pytest.fail(f"unknown fn {fn!r} in captured_at.json")
 
@@ -137,14 +137,14 @@ def test_report_formula_vectors(payload, case):
     fn = case["fn"]
     value = gen.decode_value(case["input"])
     if fn == "day_calorie_totals":
-        assert gen.day_calorie_totals(value) == gen.decode_value(case["expected"])
+        assert telegram_bot.day_calorie_totals(value) == gen.decode_value(case["expected"])
     elif fn == "typical_day_median":
-        assert gen.typical_day_median(value) == case["expected"]
+        assert telegram_bot.typical_day_median(value) == case["expected"]
     elif fn == "report_prior_avg":
-        totals = gen.report_prior_day_totals(value)
+        totals = daily_report.prior_day_totals(value)
         expected = gen.decode_value(case["expected"])
         assert totals == expected["day_totals"]
-        assert gen.report_seven_day_avg(totals) == expected["avg"]
+        assert daily_report.seven_day_average(totals) == expected["avg"]
     else:
         pytest.fail(f"unknown fn {fn!r} in report_formulas.json")
 

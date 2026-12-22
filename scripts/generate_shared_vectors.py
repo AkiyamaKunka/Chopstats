@@ -3,11 +3,11 @@
 
 The Python server is the reference for all behavior shared with the Dart app.
 This script calls the REAL Python functions (utils, telegram_bot,
-android/upload_photo, plus pure extractions of DB-coupled report formulas)
-and records input -> expected-output pairs as JSON under shared/vectors/.
-pytest (tests/test_shared_vectors.py) replays every vector through the same
-implementations, so a behavior change without regeneration fails the suite;
-`flutter test` replays the same files through the Dart ports.
+daily_report, android/upload_photo) and records input -> expected-output
+pairs as JSON under shared/vectors/. pytest (tests/test_shared_vectors.py)
+replays every vector through the same implementations, so a behavior change
+without regeneration fails the suite; `flutter test` replays the same files
+through the Dart ports.
 
 Deterministic by construction: no network, no clocks (validation cases carry
 an explicit `now`), no randomness. Re-running on unchanged code is a no-op.
@@ -18,24 +18,23 @@ NaN/Infinity floats, so those inputs are encoded as
 and decoded before the function call. An expected side of a case that raises
 is encoded as {"__raises__": true}.
 
-For functions that need DB/state (telegram_bot._daily_calorie_totals, the
-typical-day median in format_daily_summary, daily_report's 7-day-average
-filter, telegram_bot._parse_captured_at's clock comparison), the pure
-sub-logic is extracted below — same approach the Dart port took — and the
-extraction, not the vector, is what must be kept in sync by eye with the
-DB-coupled original.
+Never copy a rule into this file: the cases would go on testing the copy
+while the server's own rule changes. A rule that sits between database reads
+gets a function of its own beside them (telegram_bot.day_calorie_totals,
+daily_report.prior_day_totals), and that function is called here.
 """
 import copy
 import json
-import statistics
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "android"))
 
+import daily_report  # noqa: E402
 import telegram_bot  # noqa: E402
 import upload_photo  # noqa: E402
 import nutrition
@@ -79,92 +78,6 @@ def decode_value(value):
     if isinstance(value, list):
         return [decode_value(item) for item in value]
     return value
-
-
-# ─── Pure extractions of DB/clock-coupled logic ────────────────────
-# Each mirrors the named production code path exactly; the vectors pin the
-# extraction, and the extraction must be kept in sync with the original.
-
-def captured_at_valid(captured_at, now, max_age_days):
-    """Pure mirror of telegram_bot._parse_captured_at's validation rule.
-
-    The original compares against database.user_local_now(); here `now` is an
-    explicit 'YYYY-MM-DD HH:MM:SS' wall-clock string. Both boundaries are
-    inclusive: exactly now+1h and exactly now-max_age_days are valid.
-    """
-    try:
-        captured = datetime.strptime((captured_at or "").strip(), "%Y-%m-%d %H:%M:%S")
-    except (TypeError, ValueError):
-        return False
-    now_dt = datetime.strptime(now, "%Y-%m-%d %H:%M:%S")
-    if captured > now_dt + timedelta(hours=1):
-        return False
-    if captured < now_dt - timedelta(days=max_age_days):
-        return False
-    return True
-
-
-def day_calorie_totals(meals):
-    """Pure mirror of telegram_bot._daily_calorie_totals' aggregation loop.
-
-    Input: meal rows [{"date": str, "analysis": dict}]. Non-food meals are
-    skipped; hostile calorie values coerce through utils.safe_number and
-    negative values clamp to 0 so they can never subtract from a day.
-    """
-    totals = {}
-    for m in meals:
-        analysis = m.get("analysis", {})
-        if not analysis.get("is_food"):
-            continue
-        d = m.get("date", "")
-        totals[d] = totals.get(d, 0) + max(0, utils.safe_number(analysis.get("total_calories")))
-    return totals
-
-
-def typical_day_median(day_totals):
-    """Pure mirror of format_daily_summary's typical-day rule (telegram_bot).
-
-    Median of the prior days' totals; fewer than 2 logged days -> None
-    (median over sparse data would just echo one day).
-    """
-    if len(day_totals) < 2:
-        return None
-    return int(statistics.median(day_totals.values()))
-
-
-def report_prior_day_totals(meals):
-    """Pure mirror of daily_report's 7-day-average filter + aggregation.
-
-    Unlike day_calorie_totals this uses the report's own bounds check
-    (0 < cal < 1e9, bools excluded, falsy -> 0 via `or 0`), matching
-    daily_report.py line-for-line.
-    """
-    totals = {}
-    for m in meals:
-        analysis = m.get("analysis", {})
-        if not analysis.get("is_food"):
-            continue
-        cal = analysis.get("total_calories") or 0
-        if not (
-            isinstance(cal, (int, float))
-            and not isinstance(cal, bool)
-            and 0 < cal < 1e9
-        ):
-            continue
-        day = m.get("date")
-        totals[day] = totals.get(day, 0) + cal
-    return totals
-
-
-def report_seven_day_avg(day_totals):
-    """Pure mirror of daily_report's average rule: >=2 days -> round(mean).
-
-    Python round() is banker's rounding (round-half-even) — a case below
-    pins that so the Dart port cannot silently use round-half-up.
-    """
-    if len(day_totals) < 2:
-        return None
-    return round(sum(day_totals.values()) / len(day_totals))
 
 
 # ─── coerce.json ───────────────────────────────────────────────────
@@ -522,6 +435,16 @@ def build_nl_normalize():
 
 # ─── captured_at.json ──────────────────────────────────────────────
 
+def captured_at_accepted(captured_at, user_now):
+    """Whether telegram_bot._parse_captured_at takes this photo time when the
+    user's clock shows `user_now`. The rule reads that clock itself, so the
+    clock is set here."""
+    clock = datetime.strptime(user_now, "%Y-%m-%d %H:%M:%S")
+    with mock.patch.object(telegram_bot.database, "user_local_now",
+                           return_value=clock):
+        return telegram_bot._parse_captured_at(captured_at) is not None
+
+
 def build_captured_at():
     cases = []
 
@@ -569,7 +492,7 @@ def build_captured_at():
         cases.append({
             "id": f"validation_{case_id}", "fn": "captured_at_valid",
             "captured_at": captured_at, "now": case_now,
-            "expected_valid": captured_at_valid(captured_at, case_now, max_age_days),
+            "expected_valid": captured_at_accepted(captured_at, case_now),
         })
 
     valid("exactly_now", "2026-07-16 12:00:00")
@@ -686,7 +609,7 @@ def build_report_formulas():
     def dt_case(case_id, meals):
         cases.append({"id": f"day_totals_{case_id}", "fn": "day_calorie_totals",
                       "input": encode_value(meals),
-                      "expected": encode_value(day_calorie_totals(meals))})
+                      "expected": encode_value(telegram_bot.day_calorie_totals(meals))})
 
     dt_case("two_days", [
         meal("2026-07-14", 500), meal("2026-07-14", 700), meal("2026-07-15", 1800),
@@ -720,7 +643,7 @@ def build_report_formulas():
     def med_case(case_id, day_totals):
         cases.append({"id": f"typical_median_{case_id}", "fn": "typical_day_median",
                       "input": encode_value(day_totals),
-                      "expected": typical_day_median(day_totals)})
+                      "expected": telegram_bot.typical_day_median(day_totals)})
 
     med_case("two_days", {"2026-07-14": 1800, "2026-07-15": 2200})
     med_case("even_count_averages_middle_pair",
@@ -732,11 +655,11 @@ def build_report_formulas():
     med_case("empty_null", {})
 
     def avg_case(case_id, meals):
-        totals = report_prior_day_totals(meals)
+        totals = daily_report.prior_day_totals(meals)
         cases.append({"id": f"prior_avg_{case_id}", "fn": "report_prior_avg",
                       "input": encode_value(meals),
                       "expected": {"day_totals": encode_value(totals),
-                                   "avg": report_seven_day_avg(totals)}})
+                                   "avg": daily_report.seven_day_average(totals)}})
 
     avg_case("two_days", [
         meal("2026-07-14", 1400), meal("2026-07-14", 600), meal("2026-07-15", 1800),
