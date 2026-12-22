@@ -41,6 +41,10 @@ Meal _lunch(List<Object?> items) => foodMeal(
     items: items.whereType<Map<String, dynamic>>().toList())
   ..analysis['food_items'] = items;
 
+/// A screen on which Quick check, "Your usual numbers" and the first foods of
+/// Edit meal are all laid out at once.
+const _tall = Size(440, 1250);
+
 /// Today with one meal of [items], out of [dao].
 Future<void> _today(WidgetTester tester, List<Object?> items,
     {FakeDao? dao,
@@ -177,7 +181,7 @@ void main() {
 
   testWidgets('a row that is on the screen as the page opens stays where it '
       'is', (tester) async {
-    await _today(tester, _items(3), size: const Size(440, 956));
+    await _today(tester, _items(3), size: _tall);
     await _tapLine(tester, _foods[0]);
     expect(_open(tester), [0]);
     _expectRowInView(tester, 0);
@@ -214,31 +218,37 @@ void main() {
     });
   }
 
-  for (final (what, act) in <(String, Future<void> Function(WidgetTester))>[
+  // On the tall screen the card pushes the row down where it is seen. On the
+  // usual one it comes in above what is laid out, and the form can scroll.
+  for (final (what, size, act)
+      in <(String, Size, Future<void> Function(WidgetTester))>[
     (
       'scrolled',
+      const Size(390, 844),
       (tester) async {
         final before = _form(tester).pixels;
         await tester.dragFrom(const Offset(8, 400), const Offset(0, 80));
         expect(_form(tester).pixels, lessThan(before));
       }
     ),
-    ('gone into a field', (tester) => tester.tap(_key('itemPortion1'))),
-    ('closed the row', (tester) => tester.tap(_key('itemToggle1'))),
+    ('gone into a field', _tall, (tester) => tester.tap(_key('itemPortion1'))),
+    ('closed the row', _tall, (tester) => tester.tap(_key('itemToggle1'))),
   ]) {
     testWidgets('the card comes in once the user has $what: the page stays '
         'where they have it', (tester) async {
       final dao = _typed(1);
       final usual = await _usual(dao, held: true);
-      await _today(tester, _items(3), dao: dao, usual: usual);
+      await _today(tester, _items(3), dao: dao, usual: usual, size: size);
       await _tapLine(tester, _foods[1]);
       await act(tester);
       await tester.pumpAndSettle();
       final there = _form(tester).pixels;
       usual.arrives.complete();
       await tester.pumpAndSettle();
-      expect(_key('usualOfferCard'), findsOneWidget);
       expect(_form(tester).pixels, there);
+      _form(tester).jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(_key('usualOfferCard'), findsOneWidget);
     });
   }
 
