@@ -54,6 +54,7 @@ import '../assist/clients/http_failure.dart'
         isOutputLimitReached,
         isRateLimit,
         isRegionBlocked,
+        isRequestTimeout,
         isServiceNotOpen,
         providerSentence;
 import '../assist/clients/lookup_client.dart';
@@ -73,9 +74,13 @@ part 'openai_style_analyzers.dart';
 part 'server_analyzer.dart';
 
 /// Transient failure classes shared by both providers: HTTP 429 (rate or
-/// spend limits), 5xx/overloaded, client deadline, transport errors.
+/// spend limits), 5xx/overloaded, a request that timed out there
+/// ([isRequestTimeout]), client deadline, transport errors.
 bool _isTransientStatus(int status) =>
-    status == 429 || status == 529 || (status >= 500 && status < 600);
+    status == 429 ||
+    isRequestTimeout(status) ||
+    status == 529 ||
+    (status >= 500 && status < 600);
 
 /// Pure-Dart decode in an isolate, then the platform codec for what Dart
 /// cannot read (HEIC — i.e. every iPhone camera photo).
@@ -349,9 +354,9 @@ abstract class _HttpVisionAnalyzer
     // reason as billing: OpenAI answers a Hong Kong VPN exit with a 403
     // whose error code is `unsupported_country_region_territory`, and
     // "key rejected" sent the user — every ten minutes — to fix a key
-    // that works. Matched on the documented code only. Retryable (a
-    // different VPN node fixes it) but never in place.
-    if (isRegionBlocked(body)) {
+    // that works; so did Claude's. Retryable (a different VPN node fixes
+    // it) but never in place.
+    if (isRegionBlocked(body, providerLabel: providerLabel)) {
       throw _ProviderException(
           '$providerLabel is not available from your current network '
           'region (check the VPN).',
@@ -442,7 +447,7 @@ abstract class _HttpVisionAnalyzer
       // A wrong / retired model id answered as a 400, not a 404
       // ([isModelMissingCode]) — the vendor's prose never reaches the
       // message.
-      if (isModelMissingCode(body)) {
+      if (isModelMissingCode(body, providerLabel: providerLabel)) {
         throw _ProviderException(
             notFound ??
                 '$providerLabel model not found — check the model name '

@@ -2219,6 +2219,12 @@ abstract class AppLocalizations {
   /// **'Wait a minute and re-run; photos are kept and retried automatically meanwhile.'**
   String get diagFixWaitRateLimit;
 
+  /// The key row of Test AI provider (a warning; the checks go on) when the short check request got no verdict on the key: the connection dropped, no answer came in time, or the provider failed (HTTP 408 or 5xx). Must not say that the key works or that anything is rate-limited. diagServerKeyNotChecked is the same for the own server.
+  ///
+  /// In en, this message translates to:
+  /// **'The key could not be checked: no usable answer came from the provider.'**
+  String get diagKeyNotChecked;
+
   /// No description provided for @diagKeyRejected.
   ///
   /// In en, this message translates to:
@@ -3106,6 +3112,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.'**
   String get errBillingText;
+
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. {time} names the day and the clock, such as Tomorrow 2:05 AM.
+  ///
+  /// In en, this message translates to:
+  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.'**
+  String errQuotaPausedText(String time);
 
   /// No description provided for @errBadResponse.
   ///
