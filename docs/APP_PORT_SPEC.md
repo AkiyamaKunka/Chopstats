@@ -632,6 +632,9 @@ crash-loop on a compound correction+delete message (`telegram_bot.py:4359-4367`)
    roast duck rice'." (`telegram_bot.py:4325-4333`).
 6. Execute each action through the intent table; **per-action failure containment** (§4.9).
 
+The replies quoted in this section are the bot's. The app says the same in its own words (the `nl…`
+strings of `app_en.arb`), and names no meal by its number: none of its screens shows one.
+
 ### 4.1 `_normalize_nl_actions` (`telegram_bot.py:4184-4237`)
 
 Accepted top-level shapes: a single object, `{"intent":"multi","actions":[...]}`, or a **bare JSON
@@ -676,7 +679,8 @@ null; anything else null. (`test_nl_correction_hostile_index_never_crashes`,
 2. Coerce `meal_index` (default key value 0). Null or out of `[0, len)` → error reply showing the
    raw model value **escaped and truncated to 40 chars** — hallucinated markup must neither inject
    formatting nor break the send (`telegram_bot.py:3983-3988`,
-   `test_nl_correction_invalid_index_reply_escapes_model_meal_index`). App: render as plain text.
+   `test_nl_correction_invalid_index_reply_escapes_model_meal_index`). App: the reply leaves the
+   value out and asks which meal is meant.
 3. **Silent-delete guard**: if the new `analysis` is not a map or `is_food` is falsy, REFUSE and
    leave the meal unchanged — overwriting with a non-food analysis would make every is_food view
    drop the meal, i.e. a delete that skipped the delete confirmation

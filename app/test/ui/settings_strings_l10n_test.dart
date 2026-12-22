@@ -65,7 +65,8 @@ const _en = (
   importedKept: 'Imported 2 meals (2 rows total); 1 already here.',
   nothingNew: 'Nothing new to import — everything in that file is already '
       'here.',
-  notJson: 'That file is not JSON.',
+  notJson: "Chopstats can't read this. Choose the file that Export Data saved; "
+      'if you pasted it, paste all of it.',
   importFailed: 'Import failed. Try again.',
   exportFailed: 'Export failed. Try again.',
 );
@@ -86,7 +87,7 @@ const _zh = (
   imported: '已导入 1 餐（共 1 行）。',
   importedKept: '已导入 2 餐（共 2 行）；1 条已存在。',
   nothingNew: '没有可导入的新内容 —— 那个文件里的记录这里都已经有了。',
-  notJson: '这个文件不是 JSON。',
+  notJson: '筷拍无法读取这些内容。请选择「导出数据」保存的文件；如果是粘贴的，请粘贴完整。',
   importFailed: '导入失败，请再试一次。',
   exportFailed: '导出失败，请再试一次。',
 );

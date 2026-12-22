@@ -870,7 +870,7 @@ void importExportTests() {
     await tester.tap(find.byKey(const Key('importConfirm')));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('not JSON'), findsOneWidget);
+    expect(find.textContaining("Chopstats can't read this"), findsOneWidget);
   });
 
   testWidgets('import: cancelling after PASTING writes nothing', (tester) async {

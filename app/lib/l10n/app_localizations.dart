@@ -1539,7 +1539,7 @@ abstract class AppLocalizations {
   /// No description provided for @leftoverPickMeal.
   ///
   /// In en, this message translates to:
-  /// **'Which meal was this?'**
+  /// **'Which meal are the leftovers from?'**
   String get leftoverPickMeal;
 
   /// No description provided for @leftoverPickPhoto.
@@ -3141,7 +3141,7 @@ abstract class AppLocalizations {
   /// No description provided for @fixNamingTip.
   ///
   /// In en, this message translates to:
-  /// **'Naming the food is safest — meal numbers count across the last 7 days, not just today.'**
+  /// **'This works for meals from the last 7 days. Naming the food is safest.'**
   String get fixNamingTip;
 
   /// No description provided for @fixLabel.
@@ -4063,7 +4063,7 @@ abstract class AppLocalizations {
   /// No description provided for @importErrNotJson.
   ///
   /// In en, this message translates to:
-  /// **'That file is not JSON.'**
+  /// **'Chopstats can\'t read this. Choose the file that Export Data saved; if you pasted it, paste all of it.'**
   String get importErrNotJson;
 
   /// No description provided for @importErrNotExport.
@@ -4072,23 +4072,11 @@ abstract class AppLocalizations {
   /// **'That file is not a Chopstats export.'**
   String get importErrNotExport;
 
-  /// No description provided for @importErrWrongFormatTag.
+  /// Import refused a file that says it is a Chopstats export but has no usable version or no records. Export Data is the row settingsRowExport.
   ///
   /// In en, this message translates to:
-  /// **'That file is not a Chopstats export (wrong format tag).'**
-  String get importErrWrongFormatTag;
-
-  /// No description provided for @importErrBadVersion.
-  ///
-  /// In en, this message translates to:
-  /// **'That export has an unusable version tag.'**
-  String get importErrBadVersion;
-
-  /// No description provided for @importErrNoTables.
-  ///
-  /// In en, this message translates to:
-  /// **'That export has no tables section.'**
-  String get importErrNoTables;
+  /// **'This export is damaged. Make a new one with Export Data, then import that.'**
+  String get importErrDamaged;
 
   /// No description provided for @importFromClipboard.
   ///
@@ -4150,17 +4138,17 @@ abstract class AppLocalizations {
   /// **'🚫 I couldn\'t detect food in that description.'**
   String get nlNoFoodDetected;
 
-  /// shown is the model's raw meal_index, already truncated to 40 chars.
+  /// The reply in Fix or delete a meal when the AI's answer points at no meal of the last 7 days. The app shows no meal numbers, so neither does this.
   ///
   /// In en, this message translates to:
-  /// **'❌ Invalid meal index ({shown}). You have {count, plural, =1{1 recent meal} other{{count} recent meals}}.'**
-  String nlInvalidMealIndex(String shown, int count);
+  /// **'❌ I couldn\'t tell which meal you mean. Name the food, for example \"the noodles\".'**
+  String get nlInvalidMealIndex;
 
-  /// No description provided for @nlCorrectedMeal.
+  /// The first line of the reply in Fix or delete a meal once a meal was corrected. The lines under it name its day, its time and its food.
   ///
   /// In en, this message translates to:
-  /// **'✏️ Corrected meal {n}!'**
-  String nlCorrectedMeal(int n);
+  /// **'✏️ Meal corrected!'**
+  String get nlCorrectedMeal;
 
   /// oldKcal/newKcal are already kcalAmount-formatted; diff is the signed delta.
   ///
@@ -4272,19 +4260,19 @@ abstract class AppLocalizations {
   /// No description provided for @nlCannotCorrectNoMeals.
   ///
   /// In en, this message translates to:
-  /// **'❌ Cannot correct because no meals are logged recently.'**
+  /// **'❌ There is no meal from the last 7 days to change.'**
   String get nlCannotCorrectNoMeals;
 
   /// Silent-delete guard: an empty or non-food analysis would hide the meal without the delete confirmation.
   ///
   /// In en, this message translates to:
-  /// **'❌ That correction didn\'t include a usable updated analysis, so I left the meal unchanged. Try restating it, e.g. “the noodles were roast duck rice, ~780 kcal”.'**
+  /// **'❌ The AI\'s answer could not be used, so I left the meal unchanged. Try saying it another way, e.g. “the noodles were roast duck rice, ~780 kcal”.'**
   String get nlCorrectionUnusable;
 
   /// No description provided for @nlCannotDeleteNoMeals.
   ///
   /// In en, this message translates to:
-  /// **'❌ Cannot delete because no meals are logged recently.'**
+  /// **'❌ There is no meal from the last 7 days to delete.'**
   String get nlCannotDeleteNoMeals;
 
   /// No description provided for @nlDeleteWhich.

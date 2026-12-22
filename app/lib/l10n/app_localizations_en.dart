@@ -928,7 +928,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get leftoverTitle => 'Leftovers';
 
   @override
-  String get leftoverPickMeal => 'Which meal was this?';
+  String get leftoverPickMeal => 'Which meal are the leftovers from?';
 
   @override
   String get leftoverPickPhoto =>
@@ -1956,7 +1956,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fixNamingTip =>
-      'Naming the food is safest — meal numbers count across the last 7 days, not just today.';
+      'This works for meals from the last 7 days. Naming the food is safest.';
 
   @override
   String get fixLabel => 'What should change?';
@@ -2697,20 +2697,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exportShareSubject => 'Chopstats data export';
 
   @override
-  String get importErrNotJson => 'That file is not JSON.';
+  String get importErrNotJson =>
+      'Chopstats can\'t read this. Choose the file that Export Data saved; if you pasted it, paste all of it.';
 
   @override
   String get importErrNotExport => 'That file is not a Chopstats export.';
 
   @override
-  String get importErrWrongFormatTag =>
-      'That file is not a Chopstats export (wrong format tag).';
-
-  @override
-  String get importErrBadVersion => 'That export has an unusable version tag.';
-
-  @override
-  String get importErrNoTables => 'That export has no tables section.';
+  String get importErrDamaged =>
+      'This export is damaged. Make a new one with Export Data, then import that.';
 
   @override
   String get importFromClipboard => 'Import from clipboard';
@@ -2751,20 +2746,11 @@ class AppLocalizationsEn extends AppLocalizations {
       '🚫 I couldn\'t detect food in that description.';
 
   @override
-  String nlInvalidMealIndex(String shown, int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count recent meals',
-      one: '1 recent meal',
-    );
-    return '❌ Invalid meal index ($shown). You have $_temp0.';
-  }
+  String get nlInvalidMealIndex =>
+      '❌ I couldn\'t tell which meal you mean. Name the food, for example \"the noodles\".';
 
   @override
-  String nlCorrectedMeal(int n) {
-    return '✏️ Corrected meal $n!';
-  }
+  String get nlCorrectedMeal => '✏️ Meal corrected!';
 
   @override
   String nlKcalChange(String oldKcal, String newKcal, String diff) {
@@ -2872,15 +2858,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nlCannotCorrectNoMeals =>
-      '❌ Cannot correct because no meals are logged recently.';
+      '❌ There is no meal from the last 7 days to change.';
 
   @override
   String get nlCorrectionUnusable =>
-      '❌ That correction didn\'t include a usable updated analysis, so I left the meal unchanged. Try restating it, e.g. “the noodles were roast duck rice, ~780 kcal”.';
+      '❌ The AI\'s answer could not be used, so I left the meal unchanged. Try saying it another way, e.g. “the noodles were roast duck rice, ~780 kcal”.';
 
   @override
   String get nlCannotDeleteNoMeals =>
-      '❌ Cannot delete because no meals are logged recently.';
+      '❌ There is no meal from the last 7 days to delete.';
 
   @override
   String get nlDeleteWhich =>

@@ -27,6 +27,7 @@ import '../../../services/backup/save_file_channel.dart';
 import '../../backup_sheets.dart';
 import '../../format.dart' show isoDate;
 import '../../l10n.dart';
+import '../../message_time.dart';
 import '../../overflow_scroll_physics.dart';
 import '../../theme/app_dialog.dart';
 import '../../theme/tokens.dart';
@@ -302,8 +303,9 @@ class _DataSectionState extends State<DataSection> {
           SnackBar(content: Text(importSummaryText(l10n, summary))));
     } on FormatException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_refusalText(l10n, e))));
+      final refusal = _refusalText(l10n, e);
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(duration: messageTime(refusal), content: Text(refusal)));
     } catch (e) {
       // One translated sentence (L4). The log gets the error's type, never
       // its text: sqflite's carries the statement's arguments, the rows
@@ -420,8 +422,9 @@ class _DataSectionState extends State<DataSection> {
       if (picked.failed > 0) l10n.importPickUnavailable,
     ];
     if (lines.isEmpty) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(lines.join(' '))));
+    final said = lines.join(' ');
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(duration: messageTime(said), content: Text(said)));
   }
 
   /// A chosen file's text. File.readAsString wraps a file that is not
@@ -450,10 +453,12 @@ class _DataSectionState extends State<DataSection> {
     }
     return switch (e.refusal) {
       ExportRefusal.notJson => l10n.importErrNotJson,
-      ExportRefusal.notExport => l10n.importErrNotExport,
-      ExportRefusal.wrongFormatTag => l10n.importErrWrongFormatTag,
-      ExportRefusal.badVersion => l10n.importErrBadVersion,
-      ExportRefusal.noTables => l10n.importErrNoTables,
+      ExportRefusal.notExport ||
+      ExportRefusal.wrongFormatTag =>
+        l10n.importErrNotExport,
+      ExportRefusal.badVersion ||
+      ExportRefusal.noTables =>
+        l10n.importErrDamaged,
     };
   }
 

@@ -46,6 +46,15 @@ void main() {
       for (final text in [l.addFixFooter, l.nlNoActions, l.nlCorrectionUnusable]) {
         expect(mealNumber.hasMatch(text), isFalse, reason: '$tag: $text');
       }
+      // No screen numbers the meals, so no reply or tip speaks of a number.
+      for (final text in [
+        l.nlCorrectedMeal,
+        l.nlInvalidMealIndex,
+        l.fixNamingTip,
+      ]) {
+        expect(text, isNot(matches(RegExp('number|index|编号|第'))),
+            reason: tag);
+      }
     }
     expect(en.addFixFooter, contains('the noodles were roast duck rice'));
     expect(zh.addFixFooter, contains('那碗面其实是烧鸭饭'));
@@ -164,8 +173,7 @@ void main() {
 
   // Review r171: Log all on one never-scanned photo asked "Log 1 photo?",
   // then said "Logging done (1 photos)."; the summary card read "1 logged
-  // as meals · … · 1 leftover photos", and Fix with one recent meal said
-  // "You have 1 recent meals."
+  // as meals · … · 1 leftover photos".
   test('a count of one reads as one', () {
     expect(en.covDone(en.covProgLogging, 1), 'Logging done (1 photo).');
     expect(en.covDone(en.covProgLogging, 3), 'Logging done (3 photos).');
@@ -176,10 +184,6 @@ void main() {
         '1 leftover photo (deducted from its meal)');
     expect(en.covLeftoverCount(2),
         '2 leftover photos (deducted from their meal)');
-    expect(en.nlInvalidMealIndex('3', 1),
-        '❌ Invalid meal index (3). You have 1 recent meal.');
-    expect(en.nlInvalidMealIndex('9', 4),
-        '❌ Invalid meal index (9). You have 4 recent meals.');
     // These four printed 'meal(s)', 'action(s)' and 'item(s)'.
     expect(en.nlDeleteAsk(1), '🗑️ Delete 1 meal?');
     expect(en.nlDeleteAsk(2), '🗑️ Delete 2 meals?');
@@ -195,7 +199,6 @@ void main() {
     expect(zh.covDone('记录', 1), '记录完成（1 张照片）。');
     expect(zh.covLoggedAsMeals(1), '已记录 1 餐');
     expect(zh.covLeftoverCount(1), '1 张剩菜照片（已从原餐扣除）');
-    expect(zh.nlInvalidMealIndex('3', 1), '❌ 餐次编号无效（3）。你最近有 1 顿餐。');
     expect(zh.nlDeleteAsk(1), '🗑️ 删除 1 顿餐？');
     expect(zh.nlDeletedMeals(1), '🗑️ 已删除 1 顿餐：');
     expect(zh.nlSomeActionsFailed(1, 2), '⚠️ 请求的 2 项操作中有 1 项失败——其余已生效。');

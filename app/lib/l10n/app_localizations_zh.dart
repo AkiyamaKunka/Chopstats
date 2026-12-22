@@ -1803,7 +1803,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '说出要改或要删的内容 —— 用你习惯的方式描述那一餐（「那碗面」、「早餐」、「600 千卡那个」），任何语言都可以。要把某餐挪到别的日期或时间，请在「今天」或「历史」里点开那一餐，修改日期或时间。';
 
   @override
-  String get fixNamingTip => '最稳妥的是说出食物名 —— 餐次编号是按最近 7 天算的，不只是今天。';
+  String get fixNamingTip => '最近 7 天的餐都可以修改或删除。说出食物名最稳妥。';
 
   @override
   String get fixLabel => '要改什么？';
@@ -2443,19 +2443,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exportShareSubject => '筷拍数据导出';
 
   @override
-  String get importErrNotJson => '这个文件不是 JSON。';
+  String get importErrNotJson => '筷拍无法读取这些内容。请选择「导出数据」保存的文件；如果是粘贴的，请粘贴完整。';
 
   @override
   String get importErrNotExport => '这个文件不是筷拍的导出文件。';
 
   @override
-  String get importErrWrongFormatTag => '这个文件不是筷拍的导出文件（格式标记不对）。';
-
-  @override
-  String get importErrBadVersion => '这份导出文件的版本标记无法使用。';
-
-  @override
-  String get importErrNoTables => '这份导出文件没有 tables 部分。';
+  String get importErrDamaged => '这份导出文件已损坏。请用「导出数据」重新导出一份，再导入。';
 
   @override
   String get importFromClipboard => '从剪贴板导入';
@@ -2492,14 +2486,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nlNoFoodDetected => '🚫 这段描述里没有识别出食物。';
 
   @override
-  String nlInvalidMealIndex(String shown, int count) {
-    return '❌ 餐次编号无效（$shown）。你最近有 $count 顿餐。';
-  }
+  String get nlInvalidMealIndex => '❌ 没听清你说的是哪一餐。请说出食物名，例如「那碗面」。';
 
   @override
-  String nlCorrectedMeal(int n) {
-    return '✏️ 已修正第 $n 顿餐！';
-  }
+  String get nlCorrectedMeal => '✏️ 已修正这一餐！';
 
   @override
   String nlKcalChange(String oldKcal, String newKcal, String diff) {
@@ -2587,14 +2577,14 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get nlCannotCorrectNoMeals => '❌ 最近没有记录任何餐，无法修正。';
+  String get nlCannotCorrectNoMeals => '❌ 最近 7 天没有可以修改的餐。';
 
   @override
   String get nlCorrectionUnusable =>
-      '❌ 这次修正没有给出可用的新分析，所以这顿餐保持不变。请换个说法，比如「那碗面其实是烧鸭饭，大约 780 千卡」。';
+      '❌ AI 的回答无法使用，所以这一餐没有修改。请换个说法，比如「那碗面其实是烧鸭饭，大约 780 千卡」。';
 
   @override
-  String get nlCannotDeleteNoMeals => '❌ 最近没有记录任何餐，无法删除。';
+  String get nlCannotDeleteNoMeals => '❌ 最近 7 天没有可以删除的餐。';
 
   @override
   String get nlDeleteWhich => '❌ 没听清要删除哪几顿餐，请说得具体一点。';

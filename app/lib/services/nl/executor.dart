@@ -445,11 +445,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       return NlReply(_l.nlCannotCorrectNoMeals);
     }
     if (mealIndex == null || mealIndex < 0 || mealIndex >= meals.length) {
-      // meal_index is raw model output: truncate to 40 chars so hallucinated
-      // markup cannot flood the reply (spec §4.4.2; app renders plain text).
-      var shown = '${action['meal_index']}';
-      if (shown.length > 40) shown = shown.substring(0, 40);
-      return NlReply(_l.nlInvalidMealIndex(shown, meals.length));
+      // meal_index is raw model output, and no screen numbers the meals:
+      // the reply asks which meal instead of showing it (spec §4.4.2).
+      return NlReply(_l.nlInvalidMealIndex);
     }
 
     // Silent-delete guard (spec §4.4.3): an empty or non-food analysis would
@@ -591,7 +589,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     ownWrites[target.id] = sanitized;
 
     final lines = <String>[
-      _l.nlCorrectedMeal(mealIndex + 1),
+      _l.nlCorrectedMeal,
       '📅 $when',
       '',
       '$oldDesc → $newDesc',

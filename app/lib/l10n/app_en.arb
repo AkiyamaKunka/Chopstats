@@ -718,7 +718,7 @@
   "addLeftover": "Leftovers",
   "addLeftoverNote": "deduct what's left",
   "leftoverTitle": "Leftovers",
-  "leftoverPickMeal": "Which meal was this?",
+  "leftoverPickMeal": "Which meal are the leftovers from?",
   "leftoverPickPhoto": "Pick the photo of what's left over — the meal's calories shrink to what you ate.",
   "leftoverChangeMeal": "Change",
   "leftoverNotSame": "This doesn't look like the same meal",
@@ -1565,7 +1565,7 @@
   },
   "fixTitle": "Fix a meal",
   "fixIntro": "Say what to change or delete — describe the meal however you like (\"the noodles\", \"breakfast\", \"the 600 kcal one\"), in any language. To move a meal to another day or time, tap it on Today or in History and change its date or time.",
-  "fixNamingTip": "Naming the food is safest — meal numbers count across the last 7 days, not just today.",
+  "fixNamingTip": "This works for meals from the last 7 days. Naming the food is safest.",
   "fixLabel": "What should change?",
   "fixHint": "e.g. \"the noodles were roast duck rice\"\nor \"delete the coffee I just logged\"",
   "working": "Working…",
@@ -2290,11 +2290,12 @@
     "description": "Settings › Your Data › Export snackbar when the export file could not be read from the database, written (a full disk) or handed to the share sheet (the raw error goes to the debug log only, its type)."
   },
   "exportShareSubject": "Chopstats data export",
-  "importErrNotJson": "That file is not JSON.",
+  "importErrNotJson": "Chopstats can't read this. Choose the file that Export Data saved; if you pasted it, paste all of it.",
   "importErrNotExport": "That file is not a Chopstats export.",
-  "importErrWrongFormatTag": "That file is not a Chopstats export (wrong format tag).",
-  "importErrBadVersion": "That export has an unusable version tag.",
-  "importErrNoTables": "That export has no tables section.",
+  "importErrDamaged": "This export is damaged. Make a new one with Export Data, then import that.",
+  "@importErrDamaged": {
+    "description": "Import refused a file that says it is a Chopstats export but has no usable version or no records. Export Data is the row settingsRowExport."
+  },
   "importFromClipboard": "Import from clipboard",
   "importFieldHint": "Or paste a small export here",
   "importClipboardRead": "Read {size} from the clipboard",
@@ -2322,25 +2323,13 @@
   "nlTypeFirst": "Type what you ate first.",
   "nlErrorContactingAi": "❌ Error contacting AI. Please try again.",
   "nlNoFoodDetected": "🚫 I couldn't detect food in that description.",
-  "nlInvalidMealIndex": "❌ Invalid meal index ({shown}). You have {count, plural, =1{1 recent meal} other{{count} recent meals}}.",
+  "nlInvalidMealIndex": "❌ I couldn't tell which meal you mean. Name the food, for example \"the noodles\".",
   "@nlInvalidMealIndex": {
-    "description": "shown is the model's raw meal_index, already truncated to 40 chars.",
-    "placeholders": {
-      "shown": {
-        "type": "String"
-      },
-      "count": {
-        "type": "int"
-      }
-    }
+    "description": "The reply in Fix or delete a meal when the AI's answer points at no meal of the last 7 days. The app shows no meal numbers, so neither does this."
   },
-  "nlCorrectedMeal": "✏️ Corrected meal {n}!",
+  "nlCorrectedMeal": "✏️ Meal corrected!",
   "@nlCorrectedMeal": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
+    "description": "The first line of the reply in Fix or delete a meal once a meal was corrected. The lines under it name its day, its time and its food."
   },
   "nlKcalChange": "🔥 {oldKcal} → {newKcal} ({diff})",
   "@nlKcalChange": {
@@ -2494,12 +2483,12 @@
       }
     }
   },
-  "nlCannotCorrectNoMeals": "❌ Cannot correct because no meals are logged recently.",
-  "nlCorrectionUnusable": "❌ That correction didn't include a usable updated analysis, so I left the meal unchanged. Try restating it, e.g. “the noodles were roast duck rice, ~780 kcal”.",
+  "nlCannotCorrectNoMeals": "❌ There is no meal from the last 7 days to change.",
+  "nlCorrectionUnusable": "❌ The AI's answer could not be used, so I left the meal unchanged. Try saying it another way, e.g. “the noodles were roast duck rice, ~780 kcal”.",
   "@nlCorrectionUnusable": {
     "description": "Silent-delete guard: an empty or non-food analysis would hide the meal without the delete confirmation."
   },
-  "nlCannotDeleteNoMeals": "❌ Cannot delete because no meals are logged recently.",
+  "nlCannotDeleteNoMeals": "❌ There is no meal from the last 7 days to delete.",
   "nlDeleteWhich": "❌ Didn't catch which meals to delete. Try being more specific.",
   "nlDeleteNoMatch": "❌ Couldn't match those meals to the recent list.",
   "nlDescribedMultiple": "That described {count} meals — only the first is shown. Describe the others one at a time.",
