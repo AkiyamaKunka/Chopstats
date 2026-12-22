@@ -12,7 +12,7 @@ import '../l10n.dart';
 /// Says why photos are missing and offers the rest. Shown above the photos
 /// AND in place of "no recent photos": with none chosen, the camera roll is
 /// not empty.
-class LimitedPhotosNote extends StatelessWidget {
+class LimitedPhotosNote extends StatefulWidget {
   const LimitedPhotosNote(
       {super.key,
       required this.onChosen,
@@ -24,24 +24,39 @@ class LimitedPhotosNote extends StatelessWidget {
   final Future<void> Function()? openSystemSettings;
   final EdgeInsetsGeometry padding;
 
+  @override
+  State<LimitedPhotosNote> createState() => _LimitedPhotosNoteState();
+}
+
+class _LimitedPhotosNoteState extends State<LimitedPhotosNote> {
+  /// Set from the tap until Apple's page is closed again. A second tap before
+  /// it has come up would put another one on top of it.
+  bool _choosing = false;
+
   /// Apple's page for choosing which photos Chopstats may see, or system
   /// settings when it can't be shown. The call comes back when the page
   /// closes.
-  Future<void> _chooseMore(BuildContext context) async {
-    if (await reselectPhotoAccess() == PhotoAccessFix.openSettings) {
-      await openSystemSettings?.call();
+  Future<void> _chooseMore() async {
+    if (_choosing) return;
+    _choosing = true;
+    try {
+      if (await reselectPhotoAccess() == PhotoAccessFix.openSettings) {
+        await widget.openSystemSettings?.call();
+      }
+    } finally {
+      _choosing = false;
     }
-    if (context.mounted) onChosen();
+    if (mounted) widget.onChosen();
   }
 
   @override
   Widget build(BuildContext context) {
-    final open = openSystemSettings;
+    final open = widget.openSystemSettings;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final style = TextButton.styleFrom(
         padding: EdgeInsets.zero, visualDensity: VisualDensity.compact);
     return Padding(
-      padding: padding,
+      padding: widget.padding,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -63,7 +78,7 @@ class LimitedPhotosNote extends StatelessWidget {
                 TextButton(
                   key: const Key('addPhotosChooseMore'),
                   style: style,
-                  onPressed: () => _chooseMore(context),
+                  onPressed: _chooseMore,
                   child: Text(context.l10n.addPhotosChooseMore),
                 ),
                 if (open != null)

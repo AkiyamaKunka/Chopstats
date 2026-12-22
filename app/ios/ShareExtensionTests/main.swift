@@ -134,6 +134,7 @@ switch CommandLine.arguments.dropFirst(2).first {
 case "chinese":
   let said = [
     ShareText.copying, ShareText.cancel, ShareText.ok, ShareText.failed(1), ShareText.failed(2),
+    ShareText.failed(1, late: true),
   ]
   print(said.joined(separator: " | "))
   check(
@@ -282,16 +283,103 @@ do {
   check(read([image], freeMemory: 900 * 700 * 5).1 != [.unreadable], "one that fits is read")
 }
 
-print("- a sender that never answers")
+// MARK: - slow senders
+
+/// A photo whose sender does [answering] when it is asked for it, with the
+/// answer to give. By itself it never answers.
+func asked(_ answering: @escaping (@escaping (Data) -> Void) -> Void = { _ in }) -> NSItemProvider {
+  let photo = NSItemProvider()
+  photo.registerDataRepresentation(forTypeIdentifier: UTType.jpeg.identifier, visibility: .all) {
+    answer in
+    answering { answer($0, nil) }
+    return nil
+  }
+  return photo
+}
+
+/// How many files are left in [folder], with all that is in it.
+func left(in folder: URL) -> Int {
+  let all = files.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey])
+  return (all?.allObjects as? [URL] ?? []).filter {
+    (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+  }.count
+}
+
+print("- photos that never come, the others ready")
 do {
-  let silent = NSItemProvider()
-  silent.registerDataRepresentation(forTypeIdentifier: UTType.jpeg.identifier, visibility: .all) {
-    _ in nil
+  let got = share([asked(), bytes(png, .png), asked(), bytes(png, .png)], patience: 4)
+  check(got.map(\.type) == ["file", "image", "file", "image"], "those that are ready arrive: \(got)")
+  let started = Date()
+  check(share((0..<10).map { _ in asked() }, patience: 1).isEmpty, "none of ten")
+  let took = Date().timeIntervalSince(started)
+  check(took > 1 && took < 8, "ten that never come do not take ten waits: \(took) s")
+}
+
+print("- a photo that comes while a later one is waited for")
+do {
+  let lock = NSLock()
+  var answerFirst: ((Data) -> Void)?
+  let first = asked { answer in lock.withLock { answerFirst = answer } }
+  let second = asked { answer in
+    lock.withLock { answerFirst }?(jpeg)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { answer(jpeg) }
+  }
+  let got = share([first, second], patience: 4)
+  check(got.map(\.type) == ["image", "image"], "it still counts: \(got)")
+}
+
+print("- the user in another app for longer than a photo is waited for")
+do {
+  // iOS stops this process with the sender's.
+  let slow = asked { answer in
+    let wake = "sleep 3; kill -CONT \(getpid())"
+    var arguments = ["/bin/sh", "-c", wake].map { strdup($0) } + [nil]
+    var waker = pid_t()
+    check(posix_spawn(&waker, "/bin/sh", nil, nil, &arguments, nil) == 0, "something to wake it")
+    kill(getpid(), SIGSTOP)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { answer(jpeg) }
   }
   let started = Date()
-  let got = share([bytes(png, .png), silent, silent, bytes(png, .png)], patience: 0.5)
-  check(got.map(\.type) == ["image", "file", "file", "file"], "the first one arrives: \(got)")
-  check(Date().timeIntervalSince(started) < 5, "one wait for all that are missing")
+  let got = share([slow, bytes(png, .png)], patience: 2)
+  check(Date().timeIntervalSince(started) >= 3, "it was away")
+  check(got.map(\.type) == ["image", "image"], "no photo is given up over it: \(got)")
+}
+do {
+  // Only the sender's is stopped, and iOS says that the user is away.
+  var answer: ((Data) -> Void)?
+  let slow = asked { given in DispatchQueue.main.async { answer = given } }
+  let reader = SharedPhotoReader([slow], patience: 1, staging: folder("staging"))
+  var got: [SharedPhoto]?
+  reader.start { got = $0 }
+  NotificationCenter.default.post(name: .NSExtensionHostDidEnterBackground, object: nil)
+  spin(3) { got != nil }
+  check(got == nil, "it is waited for as long as the user is away")
+  NotificationCenter.default.post(name: .NSExtensionHostWillEnterForeground, object: nil)
+  answer?(jpeg)
+  spin { got != nil }
+  if case .copied? = got?.first {} else { check(false, "and arrives: \(got ?? [])") }
+}
+
+print("- a photo that comes after the share has ended")
+for cancelled in [true, false] {
+  let staging = folder("staging")
+  var answerLate: ((Data) -> Void)?
+  let late = asked { answer in DispatchQueue.main.async { answerLate = answer } }
+  let reader = SharedPhotoReader([bytes(png, .png), late], patience: 1, staging: staging)
+  var got: [SharedPhoto]?
+  reader.start { got = $0 }
+  spin { answerLate != nil }
+  if cancelled {
+    reader.cancel()
+  } else {
+    spin { got != nil }
+    check(reader.hand(got ?? [], to: folder("group")).count == 2, "handed over without it")
+  }
+  answerLate?(jpeg)
+  spin(0.5) { false }
+  check(left(in: staging) == 0, "no copy of it stays behind")
+  check(!files.fileExists(atPath: staging.path), "nor its folder")
+  check((got == nil) == cancelled, "nothing is said after Cancel")
 }
 
 // MARK: - the folder the app takes them from
@@ -357,20 +445,39 @@ method_exchangeImplementations(
     #selector(FileManager.containerURL(forSecurityApplicationGroupIdentifier:)))!,
   class_getInstanceMethod(FileManager.self, #selector(FileManager.testContainer(_:)))!)
 
+/// What UIKit has on the page while an alert slides away.
+final class Leaving: UIViewController {
+  override var isBeingDismissed: Bool { true }
+}
+
 /// The page with a request of its own and no window: what it would show and
-/// hand over is kept here.
+/// hand over is kept here. Its alerts behave as UIKit's do: one at a time, and
+/// the action of a tapped button runs once the alert has slid away.
 final class Page: ShareViewController {
   let context = Context()
   let sheet = UIView()
+  /// All it has shown, and what is on it now.
   var alerts: [UIAlertController] = []
+  var shown: UIViewController?
   var list: [Handed]?
   var opened: [String] = []
+  private let seconds: TimeInterval
+  override var patience: TimeInterval { seconds }
   override var extensionContext: NSExtensionContext? { context }
-  override var presentedViewController: UIViewController? { nil }
+  override var presentedViewController: UIViewController? { shown }
   override func present(
     _ page: UIViewController, animated: Bool, completion: (() -> Void)? = nil
   ) {
+    guard shown == nil else { return check(false, "one alert at a time") }
+    shown = page
     alerts.append(page as! UIAlertController)
+  }
+  override func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
+    shown = Leaving()
+    DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.3 : 0)) {
+      self.shown = nil
+      completion?()
+    }
   }
   override func handOver(_ files: [SharedMediaFile]) -> Bool {
     list = handed(files)
@@ -378,7 +485,8 @@ final class Page: ShareViewController {
   }
   override func openApp(_ url: URL) { opened.append(url.absoluteString) }
 
-  init(_ items: [[NSItemProvider]]) {
+  init(_ items: [[NSItemProvider]], patience: TimeInterval = 60) {
+    seconds = patience
     super.init(nibName: nil, bundle: nil)
     sheet.backgroundColor = .white
     context.items = items.map {
@@ -392,11 +500,18 @@ final class Page: ShareViewController {
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  func tap(_ alert: UIAlertController) {
+  /// Taps the one button of the alert on it and gives what the alert said.
+  /// [meanwhile] happens while it slides away.
+  @discardableResult
+  func tap(meanwhile: () -> Void = {}) -> String {
+    guard let alert = shown as? UIAlertController else { return "nothing" }
     typealias Handler = @convention(block) (UIAlertAction) -> Void
     let action = alert.actions[0]
     let handler = action.value(forKey: "handler") as AnyObject
-    unsafeBitCast(handler, to: Handler.self)(action)
+    dismiss(animated: true) { unsafeBitCast(handler, to: Handler.self)(action) }
+    meanwhile()
+    spin { self.shown == nil }
+    return "\(alert.title ?? alert.message ?? "") [\(action.title ?? "")]"
   }
 }
 
@@ -417,25 +532,41 @@ do {
 print("- the page: no photo it can read")
 for count in [1, 2] {
   let page = Page([(0..<count).map { _ in bytes(Data(), .png) }])
-  spin { !page.alerts.isEmpty }
-  let said = page.alerts.first?.message ?? "nothing"
-  print("  \(said) [\(page.alerts.first?.actions.first?.title ?? "")]")
-  check(said == ShareText.failed(count), "it says so")
-  check(page.opened.isEmpty && page.context.ended == 0, "and stays until it is read")
-  if let alert = page.alerts.first { page.tap(alert) }
+  spin { page.shown != nil }
+  check(page.opened.isEmpty && page.context.ended == 0, "it stays until the line is read")
+  let said = page.tap()
+  print("  \(said)")
+  check(said == "\(ShareText.failed(count)) [\(ShareText.ok)]", "it says so")
   check(page.context.ended == 1, "OK ends the request")
 }
 
-print("- the page: a slow photo")
-do {
-  let page = Page([[offered(file(jpeg, camera), after: 2)]])
-  spin { !page.alerts.isEmpty }
-  print("  \(page.alerts.first?.title ?? "nothing") [\(page.alerts.first?.actions.first?.title ?? "")]")
-  check(page.alerts.first?.title == ShareText.copying, "it says what it does")
-  if let alert = page.alerts.first { page.tap(alert) }
+print("- the page: photos that never come")
+for count in [1, 2] {
+  let page = Page([(0..<count).map { _ in asked() }], patience: 1.5)
+  spin { page.alerts.count == 2 }
+  check(page.alerts.first?.title == ShareText.copying, "the card, then the line in its place")
+  let said = page.tap()
+  print("  \(said)")
+  check(said == "\(ShareText.failed(count, late: true)) [\(ShareText.ok)]", "it says so")
+  check(page.context.ended == 1, "OK ends the request")
+}
+
+print("- the page: Cancel")
+for lastMoment in [false, true] {
+  var answer: ((Data) -> Void)?
+  let page = Page([[bytes(png, .png), asked { given in DispatchQueue.main.async { answer = given } }]])
+  spin { page.shown != nil && answer != nil }
+  let said = page.tap {
+    // The last photo comes while the card slides away.
+    if lastMoment { answer?(jpeg) }
+  }
+  print("  \(said)")
+  check(said == "\(ShareText.copying) [\(ShareText.cancel)]", "it says what it does")
   check(page.context.ended == 1, "Cancel ends the request")
-  spin(1.5) { false }
-  check(page.opened.isEmpty && page.list == nil && page.context.ended == 1, "and nothing is shared")
+  if !lastMoment { answer?(jpeg) }
+  spin(0.5) { false }
+  check(page.opened.isEmpty && page.list == nil, "and nothing is shared")
+  check(page.context.ended == 1, "the request ends once")
 }
 
 print(failures == 0 ? "All checks passed." : "\(failures) checks failed.")

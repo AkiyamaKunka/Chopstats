@@ -316,30 +316,33 @@ Future<void> androidShareIntakeReady(
   }
 }
 
-/// Whether the absolute POSIX [path] lies inside [folder] once '.' and '..'
-/// are resolved; a relative path never does. iOS has two spellings of its
-/// data folders, /var/… and /private/var/…: the same here.
-bool isWithinFolder(String path, String folder) {
-  List<String>? segments(String p) {
-    if (!p.startsWith('/')) return null;
-    final out = <String>[];
-    for (final s in p.split('/')) {
-      if (s.isEmpty || s == '.') continue;
-      if (s == '..') {
-        if (out.isEmpty) return null;
-        out.removeLast();
-      } else {
-        out.add(s);
-      }
+/// The parts of the absolute POSIX [path] once '.' and '..' are resolved;
+/// null for a relative path and for one that climbs over the root. iOS has
+/// two spellings of its data folders, /var/… and /private/var/…: the same
+/// here.
+List<String>? _segments(String path) {
+  if (!path.startsWith('/')) return null;
+  final out = <String>[];
+  for (final s in path.split('/')) {
+    if (s.isEmpty || s == '.') continue;
+    if (s == '..') {
+      if (out.isEmpty) return null;
+      out.removeLast();
+    } else {
+      out.add(s);
     }
-    if (out.length > 1 && out[0] == 'private' && out[1] == 'var') {
-      out.removeAt(0);
-    }
-    return out;
   }
+  if (out.length > 1 && out[0] == 'private' && out[1] == 'var') {
+    out.removeAt(0);
+  }
+  return out;
+}
 
-  final inner = segments(path);
-  final outer = segments(folder);
+/// Whether the absolute POSIX [path] lies inside [folder] once both are
+/// resolved ([_segments]); a relative path never does.
+bool isWithinFolder(String path, String folder) {
+  final inner = _segments(path);
+  final outer = _segments(folder);
   if (inner == null || outer == null || inner.length <= outer.length) {
     return false;
   }
@@ -349,19 +352,10 @@ bool isWithinFolder(String path, String folder) {
   return true;
 }
 
-/// [path] with '.' and '..' resolved, for comparing two spellings of one
-/// file.
+/// [path] resolved ([_segments]), for comparing two spellings of one file.
 String _normalized(String path) {
-  final out = <String>[];
-  for (final s in path.split('/')) {
-    if (s.isEmpty || s == '.') continue;
-    if (s == '..') {
-      if (out.isNotEmpty) out.removeLast();
-    } else {
-      out.add(s);
-    }
-  }
-  return '/${out.join('/')}';
+  final segments = _segments(path);
+  return segments == null ? path : '/${segments.join('/')}';
 }
 
 typedef FileBytesReader = Future<Uint8List?> Function(String path);

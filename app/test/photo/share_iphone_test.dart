@@ -5,6 +5,7 @@
 // scripts/test_share_extension.sh.
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart'
     show IntakePhoto, ShareRefusal;
@@ -78,6 +79,31 @@ void main() {
       expect(isWithinFolder('$path/a.jpg', '$inside/shared_photos'), isFalse);
     }
     expect(isWithinFolder('/private/a.jpg', '/a'), isFalse);
+  });
+
+  test('one copy named in both spellings is one photo', () async {
+    const group = '/var/mobile/Containers/Shared/AppGroup/G';
+    final source = FakeShareSource();
+    final got = <IntakePhoto>[];
+    final sub = ShareIntake(
+            source: source,
+            readBytes: (_) async => Uint8List.fromList([1]),
+            cleanup: (_) {},
+            sharedFolder: () =>
+                iosSharedPhotoFolder(appGroup: () async => group))
+        .photos()
+        .listen(got.add);
+    await pumpEventQueue();
+    // As the extension names it, and as the sweep at the app's start finds it.
+    for (final at in ['/private$group', group]) {
+      source.controller.add(['$at/shared_photos/1/a.jpg']);
+    }
+    source.controller.add(['/private$group/shared_photos/2/a.jpg']);
+    await _until(() => got.length > 1);
+    await pumpEventQueue(times: 50);
+    expect(got.map((p) => p.shareDelivery), [1, 2],
+        reason: 'the photo of each folder, once');
+    await sub.cancel();
   });
 
   test('photos of one name, in one share and the next, are all logged, one '

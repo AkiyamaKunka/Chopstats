@@ -1,6 +1,7 @@
 // What the two photo steps, Recent photos and Leftovers, say on an iPhone
 // when Chopstats may see only the photos the user chose, or none
 // (widgets/photo_access.dart).
+import 'dart:async' show Completer;
 import 'dart:io' show File;
 import 'dart:typed_data';
 
@@ -149,6 +150,31 @@ void main() {
         expect(find.byKey(step.photo), findsOneWidget);
         expect(find.byKey(_chooseMore), findsOneWidget,
             reason: 'the next new photo needs it again');
+      });
+
+      testWidgets('a double tap opens Apple\'s page once', (tester) async {
+        final pages = <Completer<PhotoAccessFix>>[];
+        debugReselectPhotoAccess = () {
+          pages.add(Completer());
+          return pages.last.future;
+        };
+        await open(tester, step);
+        Future<void> tap() async {
+          await tester.tap(find.byKey(_chooseMore));
+          await tester.pump(const Duration(milliseconds: 120));
+        }
+
+        await tap();
+        await tap();
+        expect(pages, hasLength(1));
+
+        // Closed again, the button opens it again.
+        pages.single.complete(PhotoAccessFix.answered);
+        await tester.pumpAndSettle();
+        await tap();
+        expect(pages, hasLength(2));
+        pages.last.complete(PhotoAccessFix.answered);
+        await tester.pumpAndSettle();
       });
 
       testWidgets('all photos allowed there: the note goes', (tester) async {

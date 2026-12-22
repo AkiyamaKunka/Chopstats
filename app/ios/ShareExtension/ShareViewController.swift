@@ -20,6 +20,9 @@ class ShareViewController: UIViewController {
   private var reader: SharedPhotoReader?
   private var ended = false
 
+  /// How many seconds a photo is waited for ([SharedPhotoReader]).
+  var patience: TimeInterval { 60 }
+
   override func viewIsAppearing(_ animated: Bool) {
     super.viewIsAppearing(animated)
     // iOS puts the page in a sheet of its own colour: cleared too, so the
@@ -39,7 +42,7 @@ class ShareViewController: UIViewController {
       .compactMap { $0 as? NSExtensionItem }
       .flatMap { $0.attachments ?? [] }
       .filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
-    let reader = SharedPhotoReader(photos)
+    let reader = SharedPhotoReader(photos, patience: patience)
     self.reader = reader
     reader.start { [weak self] read in self?.finish(read) }
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.showProgress() }
@@ -53,21 +56,26 @@ class ShareViewController: UIViewController {
     let card = UIAlertController(
       title: ShareText.copying, message: nil, preferredStyle: .alert)
     card.addAction(UIAlertAction(title: ShareText.cancel, style: .cancel) { [weak self] _ in
-      guard let self, !self.ended else { return }
-      self.reader?.cancel()
-      self.end()
+      self?.cancel()
     })
     present(card, animated: true)
   }
 
+  private func cancel() {
+    guard !ended else { return }
+    reader?.cancel()
+    end()
+  }
+
   /// No photo reached the app: said here, as the app has nothing to open for.
-  private func showFailure(count: Int) {
+  private func showFailure(_ read: [SharedPhoto]) {
     guard presentedViewController == nil else {
       // The progress card goes first.
-      return dismiss(animated: false) { [weak self] in self?.showFailure(count: count) }
+      return dismiss(animated: false) { [weak self] in self?.showFailure(read) }
     }
     let line = UIAlertController(
-      title: nil, message: ShareText.failed(count), preferredStyle: .alert)
+      title: nil, message: ShareText.failed(read.count, late: read.contains(.late)),
+      preferredStyle: .alert)
     line.addAction(UIAlertAction(title: ShareText.ok, style: .default) { [weak self] _ in
       self?.end()
     })
@@ -78,12 +86,15 @@ class ShareViewController: UIViewController {
 
   private func finish(_ read: [SharedPhoto]) {
     guard !ended else { return }
+    // A button's action runs once its card has slid away. Until then this is
+    // what tells that Cancel was tapped: nothing else takes the card away.
+    if presentedViewController?.isBeingDismissed == true { return cancel() }
     let shares = appGroup.flatMap {
       FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
     }.map { $0.appendingPathComponent(SharedPhotoReader.shareFolder, isDirectory: true) }
     let files = shares.flatMap { reader?.hand(read, to: $0) } ?? []
     guard !files.isEmpty, let url = appURL, handOver(files) else {
-      return showFailure(count: read.count)
+      return showFailure(read)
     }
     openApp(url)
     end()
@@ -149,7 +160,15 @@ enum ShareText {
   static let cancel = chinese ? "取消" : "Cancel"
   static let ok = chinese ? "好" : "OK"
 
-  static func failed(_ count: Int) -> String {
+  /// [late]: the sender did not hand a photo over in time, as with one that
+  /// is still in iCloud.
+  static func failed(_ count: Int, late: Bool = false) -> String {
+    if late {
+      if chinese { return "等了一会儿，照片还是没有传过来。请检查网络，然后再分享一次。" }
+      return count > 1
+        ? "These photos did not arrive in time. Check your connection, then share them again."
+        : "This photo did not arrive in time. Check your connection, then share it again."
+    }
     if chinese {
       return count > 1
         ? "筷拍没能复制这些照片。可以先把它们存到「照片」，再从那里分享。"
@@ -168,12 +187,14 @@ enum SharedPhoto: Equatable {
   /// Over the size the app takes, so not copied; its file name's extension.
   case tooBig(String)
   case unreadable
+  /// The sender had not handed it over when the share ended.
+  case late
 }
 
 /// Copies shared photos, whatever the sender hands over: a file, bytes or a
 /// UIImage. A file and bytes are kept as they are, so the photo keeps its date
-/// and its size. One photo at a time: iOS stops an extension that uses more
-/// than about 120 MB, and bytes are in memory whole.
+/// and its size. The sender is asked for one photo at a time: iOS stops an
+/// extension that uses more than about 120 MB, and bytes are in memory whole.
 final class SharedPhotoReader {
   /// The App Group's folder for the copies, one folder per photo, as on
   /// Android (iosSharedPhotoFolder in share_intake.dart, which lets the app
@@ -190,25 +211,41 @@ final class SharedPhotoReader {
   private let patience: TimeInterval
   /// Copies are made here, out of the app's sight, until all are whole.
   private let staging: URL
-  private var read: [SharedPhoto] = []
+  /// What each photo gave, nil without an answer. On the main queue, as all
+  /// that follows.
+  private var read: [SharedPhoto?]
+  /// How many photos the sender was asked for; the last of them is waited for.
+  private var asked = 0
+  /// Whether the user is in another app.
+  private var away = false
   private var done: (([SharedPhoto]) -> Void)?
 
-  /// With no word from the sender for [patience] seconds, the photos still
-  /// missing are given up.
+  /// A photo that has not come after [patience] seconds is waited for no
+  /// longer: the next is asked for. It still counts if it comes before the
+  /// last one is done with.
   init(
-    _ photos: [NSItemProvider], patience: TimeInterval = 60,
+    _ photos: [NSItemProvider], patience: TimeInterval,
     staging: URL = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
   ) {
     self.photos = photos
     self.patience = patience
     self.staging = staging
+    read = Array(repeating: nil, count: photos.count)
   }
 
   /// Reads every photo. [done] comes once, on the main queue, with what each
   /// gave, in their order; not after [cancel].
   func start(_ done: @escaping ([SharedPhoto]) -> Void) {
     self.done = done
+    for (change, away) in [
+      (Notification.Name.NSExtensionHostDidEnterBackground, true),
+      (.NSExtensionHostWillEnterForeground, false),
+    ] {
+      NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) {
+        [weak self] _ in self?.away = away
+      }
+    }
     readNext()
   }
 
@@ -219,25 +256,43 @@ final class SharedPhotoReader {
 
   private func readNext() {
     guard let done else { return }
-    guard read.count < photos.count else {
+    guard asked < photos.count else {
       self.done = nil
-      return done(read)
+      return done(read.map { $0 ?? .late })
     }
-    let index = read.count
-    let silence = DispatchWorkItem { [weak self] in
-      guard let self, self.read.count == index else { return }
-      self.read += Array(repeating: .unreadable, count: self.photos.count - index)
-      self.readNext()
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + patience, execute: silence)
+    let index = asked
+    // After one that did not come the others get less time, or ten that never
+    // come would take ten minutes. Those the sender has ready come at once.
+    wait(for: index, steps: read.prefix(index).contains(nil) ? 10 : 60)
+    asked += 1
     copy(photos[index]) { [weak self] photo in
       DispatchQueue.main.async {
-        guard let self, self.read.count == index else { return }
-        silence.cancel()
-        self.read.append(photo)
-        self.readNext()
+        guard let self, self.done != nil else { return Self.discard(photo) }
+        self.read[index] = photo
+        if self.asked == index + 1 { self.readNext() }
       }
     }
+  }
+
+  /// Goes on without photo [index] when it has not come after so many
+  /// [steps], 60 of them to [patience]. The time the user is in another app
+  /// does not count: iOS stops the sender then. It may stop this process too,
+  /// while the clock goes on; with a wait in steps that is one step at most.
+  private func wait(for index: Int, steps: Int) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + patience / 60) { [weak self] in
+      guard let self, self.done != nil, self.asked == index + 1 else { return }
+      let left = self.away ? steps : steps - 1
+      if left > 0 { self.wait(for: index, steps: left) } else { self.readNext() }
+    }
+  }
+
+  /// Deletes a copy that came after the share had ended.
+  private static func discard(_ photo: SharedPhoto) {
+    guard case .copied(let copy) = photo else { return }
+    let folder = copy.deletingLastPathComponent()
+    try? FileManager.default.removeItem(at: folder)
+    // [staging], which was gone already, when nothing else is in it.
+    rmdir(folder.deletingLastPathComponent().path)
   }
 
   /// [then] comes on the queue the sender's answer comes on, never the main
@@ -374,7 +429,7 @@ final class SharedPhotoReader {
       do { try files.moveItem(at: from, to: to) } catch { return .unreadable }
       return .copied(to.appendingPathComponent(copy.lastPathComponent))
     }
-    if moved.allSatisfy({ $0 == .unreadable }) { return [] }
+    if moved.allSatisfy({ $0 == .unreadable || $0 == .late }) { return [] }
     return moved.map { photo in
       switch photo {
       case .copied(let copy):
@@ -384,7 +439,7 @@ final class SharedPhotoReader {
           mimeType: UTType(filenameExtension: copy.pathExtension)?.preferredMIMEType,
           type: .image)
       case .tooBig(let ext): return Self.refused("too_big/\(ext)")
-      case .unreadable: return Self.refused("unreadable")
+      case .unreadable, .late: return Self.refused("unreadable")
       }
     }
   }
