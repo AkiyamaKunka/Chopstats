@@ -32,10 +32,8 @@ import '../ai_consent.dart';
 import '../ai_setup.dart' show aiKeyMissing;
 import '../coverage_route.dart' show photoCoverageRoute;
 import '../photo_pipeline.dart';
-import '../outcome_text.dart' show autoScanPausedLine, dayTimeLabel;
 import '../outcome_text.dart'
     show autoScanPausedLine, dayTimeLabel, retryReason;
-import '../refresh_signal.dart' show signalMealsChanged;
 import '../restaurant_assist_controls.dart';
 import '../widgets/restaurant_consent_sheet.dart'
     show restaurantAssistStopFor, stopRestaurantAssistFor;

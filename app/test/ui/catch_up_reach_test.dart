@@ -148,7 +148,10 @@ class _Phone {
     await settings.setAiConsent('gemini', granted: true);
     final files = Directory.systemTemp.createTempSync('catch_up_reach_test');
     addTearDown(() => files.deleteSync(recursive: true));
-    return _Phone._(settings, prefs, files);
+    final phone = _Phone._(settings, prefs, files);
+    // The scan's rest after two photos in a row that got no answer.
+    settings.scanWaitClock = () => phone.now;
+    return phone;
   }
 
   static Future<_Phone> withWatcherOn({int lookback = 2}) => setUp(stored: {
