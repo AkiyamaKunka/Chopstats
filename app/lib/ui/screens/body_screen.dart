@@ -232,7 +232,6 @@ class BodyScreenState extends State<BodyScreen> {
   /// day (see [_BodySheetHost]).
   Future<void> _openSheet({String? date}) async {
     final imperial = _imperial; // resolved before the sheet detaches
-    final now = _now;
     // A save that failed part-way (the weight written, the measurements
     // not) keeps the sheet open, and the page re-reads the day at once:
     // the sheet's Delete and its date row read the page, which kept the
@@ -255,9 +254,9 @@ class BodyScreenState extends State<BodyScreen> {
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (_) => _BodySheetHost(
         dao: widget.dao,
-        initialDate: date ?? isoDate(now),
+        initialDate: date ?? isoDate(_now),
         imperial: imperial,
-        now: now,
+        clock: widget.clock ?? DateTime.now,
         firstDate: _firstLoggable(),
         weightOn: (day) => _weightOn(day)?.kg,
         measurementsOn: _measurementsOn,
@@ -506,7 +505,7 @@ class _BodySheetHost extends StatefulWidget {
     required this.dao,
     required this.initialDate,
     required this.imperial,
-    required this.now,
+    required this.clock,
     required this.firstDate,
     required this.weightOn,
     required this.measurementsOn,
@@ -517,7 +516,10 @@ class _BodySheetHost extends StatefulWidget {
   final MealsDao dao;
   final String initialDate;
   final bool imperial;
-  final DateTime now;
+
+  /// The page's clock, not one moment of it: left open overnight, the sheet
+  /// can be moved to the new day.
+  final DateTime Function() clock;
 
   /// The picker's first day; its last is today (no future weigh-ins).
   final DateTime firstDate;
@@ -578,7 +580,7 @@ class _BodySheetHostState extends State<_BodySheetHost> {
   }
 
   Future<void> _changeDate(BodySheetDraft typed) async {
-    final today = DateUtils.dateOnly(widget.now);
+    final today = DateUtils.dateOnly(widget.clock());
     final parsed = isRealIsoDate(_day) ? DateTime.parse(_day.trim()) : null;
     var initial = parsed ?? today;
     if (initial.isAfter(today)) initial = today;
@@ -610,7 +612,7 @@ class _BodySheetHostState extends State<_BodySheetHost> {
       context: context,
       builder: (context) => appAlertDialog(
         title: Text(l.bodySheetSwitchTitle(
-            AppFormats.shortDate(context, day, now: widget.now))),
+            AppFormats.shortDate(context, day, now: widget.clock()))),
         content: Text(l.bodySheetSwitchBody),
         actions: [
           TextButton(
@@ -631,7 +633,7 @@ class _BodySheetHostState extends State<_BodySheetHost> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final day = _day;
-    final shown = AppFormats.shortDate(context, day, now: widget.now);
+    final shown = AppFormats.shortDate(context, day, now: widget.clock());
     final hasData = _hasData;
     return GroupedSheet(
       dragHandle: true,

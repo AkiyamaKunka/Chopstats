@@ -376,6 +376,7 @@ void main() {
       final dao = await _open(tester);
       for (final (typed, said) in [
         ('5..5', 'Item 1 portion must be a number.'),
+        ('1.200', 'Item 1 portion must be a number.'),
         ('-2', 'Item 1 portion cannot be negative.'),
         ('99999', 'Item 1 portion looks too large (max 10000).'),
       ]) {
@@ -636,6 +637,70 @@ void main() {
       expect(chicken['user'], isNotNull);
       expect(rice, _item('Rice (~100 g)', 100, 7.5, 10, 2));
     });
+
+    // What Quick check asks about (core/meal_check_logic.dart).
+    for (final (what, keys, kcal, oil)
+        in <(String, List<(String, String)>, num, num?)>[
+      (
+        'as many times less for less of the food',
+        [('itemPortion0', '250')],
+        443,
+        12.9
+      ),
+      (
+        'for the amount in all, typed in two goes, with a new name between',
+        [
+          ('itemPortion0', '250'),
+          ('itemName0', 'Egg fried rice (~250 g)'),
+          ('itemPortion0', '700'),
+        ],
+        1240,
+        36
+      ),
+      (
+        'gone once a number is typed',
+        [('itemPortion0', '250'), ('itemCal0', '500')],
+        500,
+        null
+      ),
+      (
+        'gone also with the number typed first',
+        [('itemCal0', '500'), ('itemPortion0', '700')],
+        1000,
+        null
+      ),
+    ]) {
+      testWidgets('the oil in the AI\'s numbers: $what', (tester) async {
+        final dao = await _open(tester,
+            meal: _meal([
+              620,
+              18,
+              78,
+              26
+            ], [
+              {
+                ..._item('Fried rice (~350 g)', 620, 18, 78, 26),
+                'added_fat_g': 18,
+                'added_sugar_g': 0,
+              }
+            ]));
+        for (final (key, text) in keys) {
+          await _type(tester, key,
+              [for (var n = 1; n <= text.length; n++) text.substring(0, n)]);
+          await _leaveField(tester);
+        }
+        await _save(tester);
+        final rice = _savedItems(dao).single;
+        expect(rice['estimated_calories'], kcal);
+        expect(rice['added_fat_g'], oil);
+        final user = rice['user'] as Map;
+        expect(user['by'], oil == null ? isNull : 'portion');
+        expect(user['n'], [
+          for (final k in ['estimated_calories', 'protein_g', 'carbs_g', 'fat_g'])
+            rice[k],
+        ]);
+      });
+    }
 
     testWidgets('typed there and back: every row as it was stored',
         (tester) async {

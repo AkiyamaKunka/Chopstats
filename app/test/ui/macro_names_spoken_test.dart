@@ -1,6 +1,6 @@
-/// The one-letter macro labels are for the eye. Read aloud, 'P: 53g' named
-/// nothing, and in Chinese 蛋 alone is 'egg' and 碳 'carbon' (C31). Today's
-/// macro trio reads each macro's full name since #139; so do a meal card's
+/// The short macro labels are for the eye. Read aloud, 'P: 53g' named
+/// nothing (C31). Today's macro trio reads each macro's full name; so do a
+/// meal card's
 /// chips (Today, History), a My usual foods row, the editor's "Your usual
 /// numbers" card and Today's usual chip on an offer of macros alone, and
 /// the restaurant source card's numbers. What is drawn is unchanged.
@@ -65,11 +65,11 @@ UsualOffer _macroOffer() => UsualOffer(
 
 void main() {
   // [sep]: between a meal card's (or a My usual foods row's) label and
-  // its grams, as nlMacroAmount draws them: 'P: 25g', '蛋 25g' (no ASCII
+  // its grams, as nlMacroAmount draws them: 'P: 25g', '蛋白 25g' (no ASCII
   // colon after a Chinese label, r3l10n-4).
   for (final (lang, protein, carbs, fat, shortP, sep) in const [
     ('en', 'Protein', 'Carbs', 'Fat', 'P', ': '),
-    ('zh', '蛋白质', '碳水', '脂肪', '蛋', ' '),
+    ('zh', '蛋白质', '碳水', '脂肪', '蛋白', ' '),
   ]) {
     group(lang, () {
       testWidgets("a meal card's chips (Today, History)", (tester) async {

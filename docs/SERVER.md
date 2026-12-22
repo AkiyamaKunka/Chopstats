@@ -483,7 +483,7 @@ Response contract worth knowing:
   the chosen plan cannot run on this server: it is switched off, or its
   key or a command it needs is missing, and `reason` names which. The
   phone keeps the photo, says what is missing, and pauses its automatic
-  scan for up to two hours; "Test AI provider" resumes it at once after
+  scan for up to two hours; "Test This Provider" resumes it at once after
   the server is fixed.
 - On the GLM plan, a photo or leftover run whose vision tool did not
   start (a blind run: the model answered without seeing the photo, and
@@ -625,5 +625,5 @@ Anthropic subscription. Check your plan's acceptable-use terms before
 routing app traffic through it.
 
 `/api/auth_check` reports per-backend availability, and the app's
-diagnostics page ("Test AI provider") walks the whole chain when
+diagnostics page ("Test This Provider") walks the whole chain when
 something is off.

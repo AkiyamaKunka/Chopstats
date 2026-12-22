@@ -3,6 +3,7 @@
 // the answer changes. The row itself is tested in
 // meal_editor_rename_test.dart.
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/ui/item_rename.dart';
 import 'package:calorie_tracker/ui/meal_edit_logic.dart';
@@ -62,6 +63,17 @@ MealDraft _meal(List<String> names) => MealDraft.fromMeal(Meal(
             },
         ],
       },
+    ));
+
+/// [_meal] once the user said they ate half of it.
+MealDraft _halfEaten(List<String> names) => MealDraft.fromMeal(Meal(
+      id: 1,
+      date: '2026-12-04',
+      time: '10:04 AM',
+      timestamp: '2026-12-04T10:04:00.000',
+      source: MealSource.appPhoto,
+      analysis:
+          withEatenShare(_meal(names).base, 0.5, atIso: '2026-12-04T11:00:00Z'),
     ));
 
 /// The first food of [_meal] renamed to [typed].
@@ -277,6 +289,33 @@ void main() {
           everyElement(lessThanOrEqualTo(kMealNoteNameMax)));
     });
 
+    test('the amounts that were eaten, where the names say what was served',
+        () {
+      final form = _halfEaten([_chicken, 'Fries (large)'])
+        ..items[0].name = 'Roast duck (~200 g)'
+        ..items[1].name = 'Onion rings';
+      final duck = RenamedFood.of(form, 0)!;
+      expect((duck.before, duck.after),
+          ('Grilled chicken breast', 'Roast duck (~100 g)'));
+      expect(duck.input().items[0].name, 'Grilled chicken breast (~70 g)');
+      // A new name without an amount is at the old food's.
+      final rings = RenamedFood.of(form, 1)!;
+      expect((rings.before, rings.after), ('Fries (large)', 'Onion rings'));
+      expect(rings.input().items[1].name, 'Fries (large) (0.5 serving)');
+      expect(
+          [for (final i in form.items) i.name],
+          ['Roast duck (~200 g)', 'Onion rings'],
+          reason: 'the form keeps what was typed');
+    });
+
+    test('the old name as the meal was sent, where it needs its portion', () {
+      final form = _halfEaten([_chicken, 'Grilled chicken breast (~60 g)'])
+        ..items[1].name = 'Roast duck (~60 g)';
+      final duck = RenamedFood.of(form, 1)!;
+      expect(duck.before, 'Grilled chicken breast (~30 g)');
+      expect(duck.input().items[1].name, duck.before);
+    });
+
     test('nothing for a food that kept its name, or for none', () {
       final form = _meal([_chicken]);
       expect(RenamedFood.of(form, 0), isNull);
@@ -452,6 +491,22 @@ void main() {
       expect(
           all(duck, [_food(duck)], changed: _food('Duck, roasted (~140 g)')),
           [duck, 470, 26, 0, 40]);
+    });
+
+    test('is for what was eaten: the name takes that amount with it', () {
+      final form = _halfEaten([_chicken, 'Steamed rice (~180 g)'])
+        ..items[0].name = 'Roast duck (~200 g)';
+      // 235 kcal for the 70 g the note asked about, for 100 g.
+      expect(
+          read(RenamedFood.of(form, 0)!,
+              _food('Roast duck (~70 g)', 235, 13, 0, 20)),
+          ['Roast duck (~100 g)', 336, 18.6, 0, 28.6]);
+      // Without an amount in the new name, the one that was asked about.
+      form.items[0].name = 'Roast duck';
+      expect(
+          read(RenamedFood.of(form, 0)!,
+              _food('Grilled chicken breast (~70 g)', 235, 13, 0, 20)),
+          ['Roast duck (~70 g)', 235, 13, 0, 20]);
     });
 
     test('finds the food behind a blank row, which is not sent', () {

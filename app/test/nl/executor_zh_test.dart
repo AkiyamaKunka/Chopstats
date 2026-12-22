@@ -56,7 +56,7 @@ void main() {
     final r = replies.single;
     expect(r.needsDeleteConfirmation, isTrue);
     expect(r.pendingDeleteIds, [dinnerId]);
-    expect(r.text, startsWith('🗑️ 删除 1 顿餐？'));
+    expect(r.text, startsWith('🗑️ 删除 1 餐？'));
     expect(r.pendingDeleteLabels.single, contains('米饭'));
     expect(r.pendingDeleteLabels.single, contains('19:00'),
         reason: 'zh clocks are 24-hour');
@@ -69,7 +69,7 @@ void main() {
     // Cancel and confirm lines.
     expect(await exec.confirmPendingDelete(const []), '👍 已取消——没有删除任何记录。');
     final done = await exec.confirmPendingDelete([dinnerId]);
-    expect(done, startsWith('🗑️ 已删除 1 顿餐：'));
+    expect(done, startsWith('🗑️ 已删除 1 餐：'));
     expect(done, contains('19:00'));
     expect(dao.deletedIds, [dinnerId]);
   });
@@ -82,7 +82,7 @@ void main() {
       {'intent': 'correction', 'meal_index': 1, 'reason': '第二顿改为烧鸭饭', 'analysis': roastDuckAnalysis},
     ], '第二顿是烧鸭饭', snapshot);
     final text = replies.single.text;
-    expect(text, startsWith('✏️ 已修正第 2 顿餐！\n📅 2026-07-17 12:30\n'),
+    expect(text, startsWith('✏️ 已修正这一餐！\n📅 2026-07-17 12:30\n'),
         reason: 'the rewritten row\'s date and 24-hour clock');
     expect(text, contains('面条 → 烧鸭饭'));
     expect(text, contains('🔥 550 千卡 → 780 千卡（+230）'));
@@ -228,7 +228,8 @@ void main() {
           reason: 'a blank name is no name, as in the delete line');
 
       for (final text in [renamed, kept, done, added]) {
-        expect(text, isNot(contains('Meal')));
+        expect(text.replaceFirst(l10n.nlCorrectedMeal, ''),
+            isNot(contains('Meal')));
       }
     });
 
@@ -474,7 +475,7 @@ void main() {
     final bad = await exec.executeParsed(
         [{'intent': 'correction', 'meal_index': 7, 'analysis': roastDuckAnalysis}],
         'x', snapshot);
-    expect(bad.single.text, '❌ 餐次编号无效（7）。你最近有 1 顿餐。');
+    expect(bad.single.text, '❌ 没弄清你说的是哪一餐。请说出食物名，例如「那碗面」。');
 
     final noFood = await exec.executeParsed(
         [{'intent': 'new_meal', 'analysis': {'is_food': false}}], 'x', snapshot);
@@ -505,8 +506,8 @@ void main() {
     final text = added.single.text;
     expect(text, contains('  • 烧鸭饭：~780 千卡'));
     expect(text, contains('📊 这一餐：~780 千卡'));
-    expect(text, contains('🥩 蛋 35g | 🍞 碳 90g | 🧈 脂 28g'));
-    expect(text, contains('    蛋 35g | 碳 90g | 脂 28g'));
+    expect(text, contains('🥩 蛋白 35g | 🍞 碳水 90g | 🧈 脂肪 28g'));
+    expect(text, contains('    蛋白 35g | 碳水 90g | 脂肪 28g'));
     for (final english in ['This meal', 'kcal', 'reply', 'P:', 'C:', 'F:']) {
       expect(text, isNot(contains(english)), reason: english);
     }
@@ -638,20 +639,20 @@ void main() {
     final action = [{'intent': 'correction', 'meal_index': 9, 'analysis': roastDuckAnalysis}];
     await settings.setAppLanguage('en');
     expect((await live.executeParsed(action, 'x', snapshot)).single.text,
-        '❌ Invalid meal index (9). You have 1 recent meal.');
+        AppLocalizationsEn().nlInvalidMealIndex);
     await settings.setAppLanguage('zh'); // switched at runtime, same executor
     expect((await live.executeParsed(action, 'x', snapshot)).single.text,
-        '❌ 餐次编号无效（9）。你最近有 1 顿餐。');
+        AppLocalizationsZh().nlInvalidMealIndex);
   });
   test('delete refusals are Chinese: no meals, no indices, no match', () async {
     final noMeals = await exec.executeParsed(
         [{'intent': 'delete', 'meal_indices': [0]}], '删除', const []);
-    expect(noMeals.single.text, '❌ 最近没有记录任何餐，无法删除。');
+    expect(noMeals.single.text, '❌ 最近 7 天没有可以删除的餐。');
 
     dao.seed('白粥', 150);
     final snapshot = await dao.recentMeals();
     final which = await exec.executeParsed([{'intent': 'delete'}], '删除', snapshot);
-    expect(which.single.text, '❌ 没听清要删除哪几顿餐，请说得具体一点。');
+    expect(which.single.text, '❌ 没弄清要删除哪几餐，请说得具体一点。');
     expect(which.single.needsDeleteConfirmation, isFalse);
 
     final noMatch = await exec.executeParsed(
@@ -665,14 +666,14 @@ void main() {
     final noMeals = await exec.executeParsed(
         [{'intent': 'correction', 'meal_index': 0, 'analysis': roastDuckAnalysis}],
         '改', const []);
-    expect(noMeals.single.text, '❌ 最近没有记录任何餐，无法修正。');
+    expect(noMeals.single.text, '❌ 最近 7 天没有可以修改的餐。');
 
     dao.seed('白粥', 150);
     final snapshot = await dao.recentMeals();
     final guarded = await exec.executeParsed(
         [{'intent': 'correction', 'meal_index': 0, 'analysis': {'is_food': false}}],
         '改', snapshot);
-    expect(guarded.single.text, startsWith('❌ 这次修正没有给出可用的新分析'));
+    expect(guarded.single.text, startsWith('❌ AI 的回答无法使用，所以这一餐没有修改。'));
     expect(guarded.single.text, contains('780 千卡'));
     expect(guarded.single.text, isNot(contains('kcal')));
     expect(dao.updates, isEmpty, reason: 'the guard refuses, it does not write');
@@ -689,7 +690,7 @@ void main() {
         [{'intent': 'correction', 'meal_index': 0, 'analysis': roastDuckAnalysis}],
         '那碗面其实是烧鸭饭', snapshot);
     expect(replies.single.applied, isFalse);
-    expect(replies.single.text, '❌ 处理修正期间那顿餐被改动了，所以没有应用这次修正。请再发一次。');
+    expect(replies.single.text, '❌ 处理修正期间那一餐被改动了，所以没有应用这次修正。请再发一次。');
     expect(dao.byId(id).analysis['total_calories'], 650);
   });
 
@@ -702,7 +703,7 @@ void main() {
         [{'intent': 'correction', 'meal_index': 0, 'analysis': roastDuckAnalysis}],
         '那碗面其实是烧鸭饭', snapshot);
     expect(replies.single.applied, isFalse);
-    expect(replies.single.text, '❌ 处理修正期间那顿餐被删除了，所以没有做任何改动。');
+    expect(replies.single.text, '❌ 处理修正期间那一餐被删除了，所以没有做任何改动。');
   });
 
   test('weight and activity replies are Chinese with 公斤 / 步 / 公里', () async {
@@ -782,7 +783,7 @@ void main() {
 
     final blank =
         await exec.executeParsed({'intent': 'chat', 'reply': '  '}, 'x', const []);
-    expect(blank.single.text, '我不太明白你的意思。试着描述一顿餐，或者说说要改什么吧！');
+    expect(blank.single.text, '我不太明白你的意思。试着描述一餐，或者说说要改什么吧！');
   });
 
   test('describe-meal multi-meal warning is Chinese', () async {
@@ -794,6 +795,6 @@ void main() {
     };
     final out = await exec.describeMeal('烧鸭饭和一碗粥');
     expect(out.ok, isTrue);
-    expect(out.warning, '这段描述包含 2 顿餐——这里只显示第一顿。其余的请一次描述一顿。');
+    expect(out.warning, '这段描述包含 2 餐，这里只显示第一餐。其余的请一次描述一餐。');
   });
 }

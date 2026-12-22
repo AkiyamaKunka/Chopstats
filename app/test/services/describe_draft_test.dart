@@ -48,6 +48,18 @@ void main() {
     expect(file().existsSync(), isFalse, reason: 'old words are deleted');
   });
 
+  test('the day they are for comes back with them; words kept without one, '
+      'as by an earlier version, have none', () async {
+    await draft().keep('half a roast duck', day: '2026-12-20');
+    expect(await draft().words(),
+        (text: 'half a roast duck', day: '2026-12-20'));
+    expect(await draft().read(), 'half a roast duck');
+    await draft().keep('eggs');
+    expect(await draft().words(), (text: 'eggs', day: null));
+    await draft().delete();
+    expect(await draft().words(), isNull);
+  });
+
   test('a meal logged since then: they do not come back', () async {
     await draft().keep('half a roast duck');
     meals = 4;

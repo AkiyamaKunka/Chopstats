@@ -88,6 +88,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.';
 
   @override
+  String get todayEmptyHintWatching =>
+      'Tap \"Log\" below to add one from a photo, a description or by hand.';
+
+  @override
   String get todayEmptyHintNoAi =>
       'Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.';
 
@@ -349,7 +353,7 @@ class AppLocalizationsEn extends AppLocalizations {
       other: '$days days',
       one: 'day',
     );
-    return 'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last $_temp0 — are sent to the AI service you chose.';
+    return 'Watch Camera Roll logs new food photos by itself. It also checks earlier photos, as many days back as you choose here (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last $_temp0 — are sent to the AI service you chose.';
   }
 
   @override
@@ -629,7 +633,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lookbackSheetTitle => 'Backfill lookback';
 
   @override
-  String get lookbackSheetHint => 'How many days catch-up scans look back.';
+  String get lookbackSheetHint =>
+      'How many days catch-up scans look back. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.';
 
   @override
   String lookbackSheetHintSends(String provider) {
@@ -777,6 +782,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get modelFreeMark => 'FREE';
+
+  @override
+  String modelNote(String note, String words) {
+    String _temp0 = intl.Intl.selectLogic(note, {'other': '$words'});
+    return '$_temp0';
+  }
 
   @override
   String modelHelperDeepseek(String model) {
@@ -1025,7 +1036,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get leftoverTitle => 'Leftovers';
 
   @override
-  String get leftoverPickMeal => 'Which meal was this?';
+  String get leftoverPickMeal => 'Which meal are the leftovers from?';
 
   @override
   String get leftoverPickPhoto =>
@@ -1248,11 +1259,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorKcalSuffix => 'kcal';
 
   @override
-  String get diagTitle => 'Test AI provider';
+  String get diagTitle => 'Test This Provider';
 
   @override
   String get diagIntro =>
-      'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test spends two small AI calls.';
+      'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.';
 
   @override
   String get diagRunning => 'Testing…';
@@ -1265,7 +1276,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagVerdictOk =>
-      'Everything works. If a photo still fails, it is photo-specific — try \"Analyze again\" on it.';
+      'Everything works. If one photo still fails, the problem is that photo: add it again, or enter the meal yourself.';
 
   @override
   String diagVerdictProblems(int count) {
@@ -1367,6 +1378,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The key works, but the account cannot pay right now.';
 
   @override
+  String get diagDailyQuotaUsed =>
+      'The key works, but today\'s quota is used up.';
+
+  @override
   String get diagFixTopUp =>
       'Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.';
 
@@ -1377,6 +1392,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagFixWaitRateLimit =>
       'Wait a minute and re-run; photos are kept and retried automatically meanwhile.';
+
+  @override
+  String get diagKeyNotChecked =>
+      'The key could not be checked: no usable answer came from the provider.';
 
   @override
   String get diagKeyRejected => 'The key was not accepted.';
@@ -1740,6 +1759,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get pickedPhotoWaiting => 'Waiting';
+
+  @override
   String get photoPermissionDenied =>
       'Chopstats isn\'t allowed to see your photos.';
 
@@ -1869,6 +1891,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String outcomeFailedFinalMsg(String reason) {
+    return 'Photo not logged. $reason Find the photo in Settings › Photo Coverage.';
+  }
+
+  @override
   String get backlogTruncatedWarning =>
       'Photo library backlog is very large — some older photos may need to be added manually.';
 
@@ -1943,8 +1970,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.';
 
   @override
-  String get errBadResponse =>
-      'The AI answered in a form the app could not use.';
+  String errQuotaPausedText(String time) {
+    return 'Gemini\'s daily limit was reached, so requests are paused until $time. To go on now, change the key or provider in Settings.';
+  }
+
+  @override
+  String get errBadResponse => 'The AI\'s answer could not be used.';
 
   @override
   String get errAnswerCutOff =>
@@ -1955,12 +1986,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider declined to answer. Try other words.';
 
   @override
-  String get errBadPhoto =>
-      'This photo could not be processed (it could not be decoded).';
+  String get errBadPhoto => 'This photo could not be read.';
 
   @override
   String get errLeftoverUnsure =>
-      'It looks like the leftovers of an earlier meal, but the AI wasn\'t sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.';
+      'This photo looks like the leftovers of an earlier meal, but the AI wasn\'t sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.';
 
   @override
   String get errServerBusy =>
@@ -2041,6 +2071,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String todayScanUnchecked(int count, String date) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Up to $count photos taken before $date are not checked yet.',
+      one: '1 photo taken before $date is not checked yet.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get historyLoadFailed => 'Couldn\'t load your history.';
 
   @override
@@ -2070,7 +2111,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fixNamingTip =>
-      'Naming the food is safest — meal numbers count across the last 7 days, not just today.';
+      'This works for meals from the last 7 days. Naming the food is safest.';
 
   @override
   String get fixLabel => 'What should change?';
@@ -2262,7 +2303,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get covNoAnalysis =>
-      'No analysis is possible right now — add a key for the selected provider, or wait for the quota pause to end.';
+      'The AI can\'t be used right now. Finish its setup in Settings › AI Provider, or wait until the daily limit resets.';
 
   @override
   String covBulkTitle(String verb, int count) {
@@ -2286,8 +2327,8 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp1 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count model calls',
-      one: '1 model call',
+      other: '$count AI requests',
+      one: '1 AI request',
     );
     return 'Each photo is analyzed separately, one after another — expect roughly $_temp0 and $_temp1. You can leave this screen; the work continues.';
   }
@@ -2306,7 +2347,7 @@ class AppLocalizationsEn extends AppLocalizations {
       other: '$days days',
       one: 'day',
     );
-    return 'Checks every photo of the last $_temp0 against the log: each one is fingerprinted and looked up — nothing is sent to the AI by the check itself.';
+    return 'Checks every photo of the last $_temp0 against your log. The check itself sends nothing to the AI.';
   }
 
   @override
@@ -2338,7 +2379,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get covNotFoodHelp =>
-      'Drinks, order screenshots and unusual dishes land here. \"Analyze again\" re-asks the AI (useful after the rules improve); tap a row to enter it yourself.';
+      'The AI saw no food in these photos. If one was a meal, tap it to enter it yourself, or use \"Analyze again\" to ask the AI again.';
 
   @override
   String covFailedEarlier(int count) {
@@ -2386,7 +2427,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get covTruncated =>
-      'Note: over 2000 photos in this window — older ones were not checked. Shorten the window for a complete answer.';
+      'There are more than 2,000 photos in these days, so the oldest were not checked. Choose fewer days for a complete check.';
 
   @override
   String get covVerbLog => 'Log';
@@ -2668,6 +2709,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String pickedPhotosNotSent(String line, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'The $count photos picked after it were not sent.',
+      one: 'The photo picked after it was not sent.',
+    );
+    return '$line $_temp0';
+  }
+
+  @override
   String outcomeShareFixAddressMsg(String reason) {
     return 'The shared photo was not analyzed. $reason Then share it again.';
   }
@@ -2742,15 +2794,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get watcherPermissionDenied =>
-      'Photo library permission is required for automatic intake.';
+      'Chopstats needs access to your photos to log them automatically.';
 
   @override
   String get watcherOnQuotaPaused =>
-      'Watching is on, but analyses are paused by the daily quota — new photos will wait.';
+      'Watch Camera Roll is on, but the AI\'s daily limit is used up. New photos wait until it resets.';
 
   @override
   String get watcherOnNoKey =>
-      'Watching is on, but photos won\'t be analyzed until a working API key is set above.';
+      'Watch Camera Roll is on, but nothing is logged until AI Provider above is set up.';
 
   @override
   String autoScanPausedKey(String time) {
@@ -2854,20 +2906,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exportShareSubject => 'Chopstats data export';
 
   @override
-  String get importErrNotJson => 'That file is not JSON.';
+  String get importErrNotJson =>
+      'Chopstats can\'t read this. Choose the file that Export Data saved; if you pasted it, paste all of it.';
 
   @override
   String get importErrNotExport => 'That file is not a Chopstats export.';
 
   @override
-  String get importErrWrongFormatTag =>
-      'That file is not a Chopstats export (wrong format tag).';
-
-  @override
-  String get importErrBadVersion => 'That export has an unusable version tag.';
-
-  @override
-  String get importErrNoTables => 'That export has no tables section.';
+  String get importErrDamaged =>
+      'This export is damaged. Make a new one with Export Data, then import that.';
 
   @override
   String get importFromClipboard => 'Import from clipboard';
@@ -2908,20 +2955,11 @@ class AppLocalizationsEn extends AppLocalizations {
       '🚫 I couldn\'t detect food in that description.';
 
   @override
-  String nlInvalidMealIndex(String shown, int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count recent meals',
-      one: '1 recent meal',
-    );
-    return '❌ Invalid meal index ($shown). You have $_temp0.';
-  }
+  String get nlInvalidMealIndex =>
+      '❌ I couldn\'t tell which meal you mean. Name the food, for example \"the noodles\".';
 
   @override
-  String nlCorrectedMeal(int n) {
-    return '✏️ Corrected meal $n!';
-  }
+  String get nlCorrectedMeal => '✏️ Meal corrected!';
 
   @override
   String nlKcalChange(String oldKcal, String newKcal, String diff) {
@@ -3029,15 +3067,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nlCannotCorrectNoMeals =>
-      '❌ Cannot correct because no meals are logged recently.';
+      '❌ There is no meal from the last 7 days to change.';
 
   @override
   String get nlCorrectionUnusable =>
-      '❌ That correction didn\'t include a usable updated analysis, so I left the meal unchanged. Try restating it, e.g. “the noodles were roast duck rice, ~780 kcal”.';
+      '❌ The AI\'s answer could not be used, so I left the meal unchanged. Try saying it another way, e.g. “the noodles were roast duck rice, ~780 kcal”.';
 
   @override
   String get nlCannotDeleteNoMeals =>
-      '❌ Cannot delete because no meals are logged recently.';
+      '❌ There is no meal from the last 7 days to delete.';
 
   @override
   String get nlDeleteWhich =>
@@ -3596,6 +3634,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usualNowHeader => 'Around this time';
 
   @override
+  String get usualRecentHeader => 'Since yesterday';
+
+  @override
   String get usualMoreHeader => 'More';
 
   @override
@@ -3644,6 +3685,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get usualEmpty =>
+      'Meals since yesterday, and foods you log on at least 2 of the last 90 days, show up here. Keep logging as usual.';
+
+  @override
+  String get usualEmptyDay =>
       'Foods you log on at least 2 of the last 90 days show up here. Keep logging as usual.';
 
   @override
@@ -3663,6 +3708,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String usualItemLineMacros(String name, String ai, String mine) {
     return '$name: AI $ai → your usual $mine';
+  }
+
+  @override
+  String usualItemLineAmount(String line, String amount) {
+    return '$line ($amount)';
   }
 
   @override
@@ -4314,7 +4364,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String outcomeFailedKeptMsgPlay(String reason) {
-    return 'Photo analysis failed. $reason';
+    return 'Photo not logged. $reason Add the photo again, or log the meal by hand.';
   }
 
   @override

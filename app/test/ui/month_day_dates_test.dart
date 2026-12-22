@@ -63,7 +63,7 @@ void main() {
 
   for (final (lang, short, day, photo) in const [
     ('en', 'Dec 4', 'Friday, Dec 4', 'Friday, Dec 4 8:05 AM'),
-    ('zh', '12月4日', '12月4日 星期五', '12月4日 星期五 08:05'),
+    ('zh', '12月4日', '12月4日周五', '12月4日周五 08:05'),
   ]) {
     testWidgets('$lang: Body, History, My usual foods and a photo name one '
         'day alike', (tester) async {

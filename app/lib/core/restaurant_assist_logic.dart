@@ -63,6 +63,7 @@ library;
 import 'chain_match.dart';
 import 'coerce.dart';
 import 'contracts.dart';
+import 'leftover_logic.dart' show eatenInPart;
 import 'meal_correction.dart' show kUserNotesKey;
 import 'restaurant_lookup_contract.dart'
     show
@@ -2192,7 +2193,7 @@ AssistDecision decideAssist(Meal meal, AssistLookup lookup, AssistContext ctx) {
   // A leftover deduction counts what was EATEN; published numbers are one
   // whole serving, and writing them would wipe the deduction. Not even a
   // one-tap suggestion.
-  if (base['leftover'] is Map) {
+  if (eatenInPart(base)) {
     return _terminal(
       AssistOutcome.contextOnly,
       AssistStatus.contextOnly,
@@ -2783,6 +2784,30 @@ List<String> appliedChainNames(dynamic analysis) {
   ];
 }
 
+/// The published size each food's numbers are for, by the food's place in
+/// the meal ([safeFoodItems]), while they stand on it as they were applied
+/// ([assistStampValid]): the texts that may state its amount, the serving
+/// ("10 pieces") before the label. The food's name may state another amount,
+/// the one the photo model saw: applying changes no name. Left out where a
+/// size counts more than once: the name may then state the amount of one.
+Map<int, List<String>> appliedSizes(dynamic analysis) {
+  final block = _block(analysis);
+  if (block == null ||
+      block['status'] != AssistStatus.applied ||
+      !assistStampValid(analysis)) {
+    return const {};
+  }
+  final foods = (analysis as Map)['food_items'] as List;
+  return {
+    for (final match in (block['matches'] as List).cast<Map>())
+      if (coerceQty(match['qty']) == 1)
+        foods.take(match['item_index'] as int).whereType<Map>().length: [
+          for (final key in const ['serving', 'option_label'])
+            if (match[key] case final String text) text,
+        ],
+  };
+}
+
 /// [analysis] with an intact applied block undone: covered items back to
 /// their before stamps (without `published`), totals back to the stamped
 /// before totals, and no assist block. Assumes [assistStampValid].
@@ -2943,7 +2968,7 @@ Map<String, dynamic>? applyAssist(
   final base = assistBase(analysis);
   // A leftover deduction landed (before or after the decision): published
   // whole-serving numbers would wipe it.
-  if (base['leftover'] is Map) return null;
+  if (eatenInPart(base)) return null;
   final raw = base['food_items'];
   if (raw is! List) return null;
   final seen = <int>{};
@@ -3176,7 +3201,7 @@ bool assistSuggestionUsable(dynamic analysis) {
   }
   final key = block['chain_key'];
   if (key is! String || chainByKey(key) == null) return false;
-  if ((analysis as Map)['leftover'] is Map) return false;
+  if (eatenInPart(analysis as Map)) return false;
   // assistStampValid read every match as a map.
   return (block['matches'] as List).any((m) {
     final pub = (m as Map)['published'];

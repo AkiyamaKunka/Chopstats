@@ -446,8 +446,10 @@ void main() {
             402,
             '{"error":{"message":"Insufficient Balance","type":'
             '"unknown_error","param":null,"code":"invalid_request_error"}}'),
+        // A 400, not a 404, as posted (github.com/AstrBotDevs/AstrBot
+        // issue 7286): the sentence is what marks it as the model.
         Scenario.modelNotFound: const Fx(
-            404,
+            400,
             '{"error":{"message":"Model Not Exist","type":'
             '"invalid_request_error","param":null,"code":'
             '"invalid_request_error"}}',
@@ -477,6 +479,15 @@ void main() {
             429,
             '{"code":"Some resource has been exhausted","error":"Too many '
             'requests: rate limit reached."}',
+            expectCalls: 1),
+        // A rejected key's status, as posted (github.com/plow-pbc/
+        // plow-hermes-agent issue 60); the same sentence comes with a 429.
+        Scenario.billing: const Fx(
+            403,
+            '{"code":"permission-denied","error":"Your team 0 has either used '
+            'all available credits or reached its monthly spending limit. To '
+            'continue making API requests, please purchase more credits or '
+            'raise your spending limit."}',
             expectCalls: 1),
         Scenario.modelNotFound: const Fx(
             404,

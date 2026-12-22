@@ -1259,6 +1259,7 @@ void main() {
         'server address': () => s.setServerBaseUrl('http://host.test'),
         'server plan': () => s.setServerBackend('glm'),
         'server model': () => s.setServerModel('sonnet'),
+        'server sign-in': s.claudeSignedIn,
         'openai model': () => s.setOpenaiModel('m'),
         'anthropic model': () => s.setAnthropicModel('m'),
         'qwen model': () => s.setQwenModel('m'),

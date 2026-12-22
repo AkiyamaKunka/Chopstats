@@ -252,10 +252,17 @@ class MealReveals {
     return w.reveal;
   }
 
+  /// How many requests the shell has taken. A flow that is closed for one
+  /// of them reads here that the app is on its way to another meal than its
+  /// own: the request itself no longer waits by then.
+  int get taken => _taken;
+  int _taken = 0;
+
   /// Takes [waiting] (the shell shows it now).
   MealReveal? take() {
     final r = waiting;
     _waiting = null;
+    if (r != null) _taken++;
     return r;
   }
 
