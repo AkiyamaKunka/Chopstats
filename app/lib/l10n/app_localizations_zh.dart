@@ -560,6 +560,20 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get settingsRowHelp => '帮助与反馈';
+
+  @override
+  String get settingsRowVersion => '版本';
+
+  @override
+  String get versionNewOnGitHub => '新版本在 GitHub 上发布';
+
+  @override
+  String pageOpenFailed(String url) {
+    return '无法打开网页，网址：$url';
+  }
+
+  @override
   String get settingsRowLanguage => '语言';
 
   @override
@@ -573,6 +587,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lookbackSheetHint => '补扫时往回检查多少天的照片。';
+
+  @override
+  String lookbackSheetHintSends(String provider) {
+    return '天数调多后，新增那几天里还没检查过的照片也会发送给 $provider，每张一次 AI 请求。';
+  }
 
   @override
   String lookbackSet(int count) {
@@ -858,6 +877,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get addPhotosLimited => '只显示你允许访问的照片，之后拍的照片不会出现在这里。请在系统设置里允许访问所有照片。';
+
+  @override
+  String get addPhotosChooseMore => '选择更多照片';
 
   @override
   String get analyzing => '分析中…';
@@ -1250,7 +1272,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagOutOfCredit => 'Key 有效，但账户当前无法扣费。';
 
   @override
-  String get diagFixTopUp => '给服务账户充值，或改用免费额度（智谱 GLM 的默认视觉模型免费，在中国大陆也无需 VPN）。';
+  String get diagFixTopUp =>
+      '到服务商控制台充值、开通付费或调高消费上限；用免费额度时，等每天的额度重置后再试。也可以改用智谱 GLM（默认视觉模型免费，在中国大陆无需 VPN）。';
 
   @override
   String get diagRateLimited => 'Key 有效，但服务正在限流。';
@@ -1604,6 +1627,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get photoPermissionDenied => '筷拍没有获得访问照片的权限。';
 
   @override
+  String get photoPermissionShareInstead => '你仍然可以在「照片」里把照片分享给筷拍。';
+
+  @override
   String get openSystemSettings => '打开系统设置';
 
   @override
@@ -1773,10 +1799,11 @@ class AppLocalizationsZh extends AppLocalizations {
       'OpenRouter 找不到这个模型 —— 请用 openrouter.ai/models 上的完整模型 ID（厂商/模型），并选择支持图片的模型。';
 
   @override
-  String get errBilling => '账户余额或额度已用完 —— 请到服务商控制台充值。充值后可以重新分析这张照片。';
+  String get errBilling =>
+      '账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限，然后可以重新分析这张照片。';
 
   @override
-  String get errBillingText => '账户余额或额度已用完 —— 请到服务商控制台充值。';
+  String get errBillingText => '账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。';
 
   @override
   String get errBadResponse => 'AI 返回的内容应用无法使用。';
@@ -2416,7 +2443,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reasonQuotaPaused => '今天的额度已用完';
 
   @override
-  String get reasonBilling => '账户余额或额度已用完，请先充值';
+  String get reasonBilling => '服务账户需要充值或调高消费上限';
 
   @override
   String get reasonNetwork => '网络或服务问题';
@@ -2453,7 +2480,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errProjectBlocked =>
-      'Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费；在同一个项目里新建 Key 没有用。';
+      'Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费，或到 Google Cloud 启用这个 API；在同一个项目里新建 Key 没有用。';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -2504,7 +2531,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String autoScanPausedBilling(String provider, String time) {
-    return '监控相册已暂停：$provider 账户的余额或额度已用完。照片都会保留 —— 充值后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+    return '监控相册已暂停：$provider 账户的余额或额度已用完，或已达到消费上限。照片都会保留 —— 充值或调高上限后「测试当前服务」通过，或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
   }
 
   @override
@@ -3069,7 +3096,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，会被重复计算。';
+  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，可能会被重复计算。';
 
   @override
   String get assistWhyDeclined => '你之前拒绝过这些数值，所以没有自动采用。';
@@ -3425,7 +3452,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get backupRestoreNotIncluded => '目标、单位和 API Key 不在备份里。';
+  String get backupRestoreNotIncluded =>
+      '目标、饮食偏好、单位、API Key 和其他设置不在备份里，需要在「设置」里重新填写。';
 
   @override
   String get backupRestoreTakesOver =>
@@ -4187,6 +4215,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get assistWhyLeftover => '这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。';
+
+  @override
+  String get assistWhyShare => '这餐你只吃了一部分 — 公布的数值是一整份，按整餐计算时才能采用。';
 
   @override
   String get errServerKeyUnsendable => '设置里的上传密钥含有无法发送的字符 —— 请重新复制密钥。';

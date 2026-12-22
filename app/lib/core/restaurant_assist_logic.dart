@@ -128,6 +128,9 @@ const int kAssistTitleMax = 120;
 /// cap, never changes the words the check sees).
 const int kAssistComponentNameMax = 200;
 
+/// At most this much of a food's name is read for a size in words.
+const int kAssistNameReadMax = 200;
+
 /// Evidence text read per entry (the server caps at 1,500 characters).
 const int kAssistEvidenceTextMax = 20000;
 
@@ -970,12 +973,15 @@ final RegExp _xlRe = RegExp(r'\b(?:extra[\s-]*large|x[\s-]?large)\b');
 final RegExp _footLongRe = RegExp(r'\bfoot[\s-]*long\b');
 
 /// A size word that says something else: large eggs, medium rare, whole
-/// wheat, half and half.
+/// wheat, half and half, cut in half, half-eaten, half-pound, 吃了半个.
 final RegExp _otherSenseRe = RegExp(
   r'\b(?:(?:small|medium|large|xl)(?=\s+eggs?\b)'
   r'|medium(?=[\s-]+(?:rare|well)\b)'
-  r'|whole(?=[\s-]+(?:wheat|grain|milk|bean)\b)'
-  r'|half\s*(?:and|&|n)\s*half\b)',
+  r'|whole(?=[\s-]+(?:wheat|grains?|milk|beans?)\b)'
+  r'|half\s*(?:and|&|n)\s*half\b'
+  r'|in(?:to)?\s+(?:(?:two|2)\s+)?hal(?:f|ves)\b'
+  r'|half(?=-[a-z]+ed\b|[\s-]+(?:eaten|finished|pound|lb)\b))'
+  r'|[吃喝剩切][了掉下成]*(?:两[块份个])?半[份个只张块条根]',
   caseSensitive: false,
 );
 
@@ -1016,10 +1022,17 @@ Set<String> _zhSizeTags(String text, Set<String> published) {
   };
 }
 
-/// What only measures ("12 oz", "~1.5 cups"): no size's own word.
+/// What only measures: "12 oz", "~1.5 cups", "half a cup", "one and a half",
+/// 约1.5杯, 两杯. No size's own word. One cup in words ("a cup of soup", 一杯)
+/// may still be the size Cup.
 final RegExp _measureRe = RegExp(
-  r'[0-9]+(?:[.,/][0-9]+)*\s*(?:fl\.?\s*)?'
-  r'(?:oz|ounces?|ml|l|g|grams?|lbs?|pounds?|cups?|k?cal|calories)\b',
+  r'(?:[0-9]+(?:[.,/][0-9]+)*\s*[¼½¾⅓⅔]?|[¼½¾⅓⅔])[\s-]*'
+  r'(?:(?:fl\.?\s*)?(?:oz|ounces?|ml|l|g|grams?|lbs?|pounds?|cups?|k?cal|'
+  r'calories)\b|杯(?!子))'
+  r'|\b(?:(?:an?|one)\s+cup|[0-9]+|one|two|three)\s+and\s+a\s+half\b'
+  r'|\b(?:half|quarter|third)s?\s+(?:of\s+)?(?:an?\s+)?cup\b'
+  r'|\bcups\b'
+  r'|一杯半|[两二三四五六七八九十几半]\s*杯(?!子)',
   caseSensitive: false,
 );
 
@@ -1032,18 +1045,19 @@ final Map<RegExp, String> _zhLabelWords = {
   RegExp('整[份个只张块条根]'): 'whole',
   RegExp('单[层份]'): 'single',
   RegExp('双[层份]'): 'double',
-  RegExp('三[层份]'): 'triple',
-  RegExp('单球|[1一]个?球'): '1 scoop',
-  RegExp('双球|[2两]个?球'): '2 scoop',
-  RegExp('[3三]个?球'): '3 scoop',
+  RegExp('三层'): 'triple',
+  RegExp('单球|(?<![0-9])[1一]个?球'): '1 scoop',
+  RegExp('双球|(?<![0-9])[2两]个?球'): '2 scoop',
+  RegExp('(?<![0-9])[3三]个?球'): '3 scoop',
 };
 
 /// The words of a name or a label, singular, part by part: brackets and
-/// commas part them.
-List<List<String>> _labelParts(String text) {
-  var t = nfkcLite(text)
-      .replaceAll(_otherSenseRe, ' ')
-      .replaceAll(_measureRe, ' ');
+/// commas part them. [literal] keeps the words [_otherSenseRe] takes out: a
+/// chain may publish "Whole Milk" as a size.
+List<List<String>> _labelParts(String text, {bool literal = false}) {
+  var t = nfkcLite(text);
+  if (!literal) t = t.replaceAll(_otherSenseRe, ' ');
+  t = t.replaceAll(_measureRe, ' ');
   for (final MapEntry(key: zh, value: words) in _zhLabelWords.entries) {
     t = t.replaceAll(zh, ' $words ');
   }
@@ -1054,49 +1068,90 @@ List<List<String>> _labelParts(String text) {
   ];
 }
 
-bool _startsWith(List<String> part, List<String> words) {
-  if (words.length > part.length) return false;
+/// [words] stand in [part] from the place [at] on.
+bool _standsAt(List<String> part, int at, List<String> words) {
+  if (at < 0 || at + words.length > part.length) return false;
   for (var i = 0; i < words.length; i++) {
-    if (part[i] != words[i]) return false;
+    if (part[at + i] != words[i]) return false;
   }
   return true;
 }
 
-bool _endsWith(List<String> part, List<String> words) =>
-    words.length <= part.length &&
-    _startsWith(part.sublist(part.length - words.length), words);
+bool _holds(List<String> part, List<String> words) {
+  for (var at = 0; at + words.length <= part.length; at++) {
+    if (_standsAt(part, at, words)) return true;
+  }
+  return false;
+}
 
-bool _holds(List<String> part, List<String> words) => [
-  for (var i = 0; i < part.length; i++) part.sublist(i),
-].any((rest) => _startsWith(rest, words));
+/// Words that may come before a label standing on its own: "a cup", "(in a
+/// bread bowl)", 一碗, （配面包碗）.
+const Set<String> _leadWords = {
+  'in', 'with', 'a', 'an', 'one', '1', '一', '配', //
+};
+
+/// The places in [part] where a label may stand first: at its start, and
+/// after its lead words.
+Set<int> _starts(List<String> part) => {
+  0,
+  part.takeWhile(_leadWords.contains).length,
+};
+
+/// Words that make the label right after them another amount or size, or
+/// only what the food is served in: 两碗, 半碗, "extra large", "small bowl",
+/// 纸杯.
+const Set<String> _otherAmountWords = {
+  '两', '二', '三', '四', '五', '六', '七', '八', '九', '十', '几', //
+  '半', 'half', 'quarter', 'extra', 'x',
+  'small', 'medium', 'large', 'big', 'little', 'mini', '小', '中', '大',
+  'paper', 'plastic', '纸', '料',
+};
+
+/// The word before the label at [at], past a Chinese unit (两块半份), is one
+/// of [_otherAmountWords] or a number other than one.
+bool _otherAmount(List<String> part, int at) {
+  var i = at - 1;
+  if (i > 0 && const {'个', '块', '份', '片'}.contains(part[i])) i--;
+  if (i < 0) return false;
+  final word = part[i];
+  final n = int.tryParse(word) ?? _numberWords[word];
+  return _otherAmountWords.contains(word) || (n != null && n != 1);
+}
 
 /// The index of the one option whose label the food's [name] says as its
 /// size: first ("A bowl of soup"), last ("soup in a bread bowl") or on its
 /// own ("soup (bowl)"). The longest label wins ("Bread Bowl" over "Bowl").
 /// Null when none is said, or when the name holds another option's label as
 /// well. Inside the name such a word is about something else ("burger with
-/// double cheese"), and a label that only repeats [menuItem] ("Taco" beside
-/// "Taco Supreme") is no size.
+/// double cheese"), as it is beside others in brackets ("(ate half)", 小碗),
+/// and a label that only repeats [menuItem] ("Taco" beside "Taco Supreme")
+/// is no size.
 int? _saidOption(List<_Option> options, String name, String menuItem) {
-  final parts = _labelParts(name);
-  if (parts.isEmpty) return null;
-  final start = const {'a', 'an', 'one', '1', '一'}.contains(parts.first.first)
-      ? parts.first.sublist(1)
-      : parts.first;
-  final dish = {for (final part in _labelParts(menuItem)) ...part};
+  final plain = _labelParts(name);
+  final literal = _labelParts(name, literal: true);
+  final dish = {
+    for (final part in _labelParts(menuItem, literal: true)) ...part,
+  };
   final held = <int, List<String>>{};
   int? found;
   for (final o in options) {
-    final label = [for (final part in _labelParts(o.label)) ...part];
+    final label = [
+      for (final part in _labelParts(o.label, literal: true)) ...part,
+    ];
     if (dish.containsAll(label)) continue;
+    final parts = _otherSenseRe.hasMatch(o.label) ? literal : plain;
     if (!parts.any((part) => _holds(part, label))) continue;
     held[o.index] = label;
+    final first = parts.first;
+    final last = first.length - label.length;
     final said =
-        _startsWith(parts.first, label) ||
-        _startsWith(start, label) ||
-        _endsWith(parts.first, label) ||
-        _endsWith(parts.last, label) ||
-        parts.any((p) => p.length == label.length && _startsWith(p, label));
+        _starts(first).any((at) => _standsAt(first, at, label)) ||
+        (_standsAt(first, last, label) && !_otherAmount(first, last)) ||
+        parts.any(
+          (p) => _starts(p).any(
+            (at) => p.length - at == label.length && _standsAt(p, at, label),
+          ),
+        );
     if (said && label.length > (held[found]?.length ?? 0)) found = o.index;
   }
   final longest = held[found];
@@ -1461,7 +1516,8 @@ AssistPick? _pickFrom(
       if (_inRatio(c.kcal, vision, kAssistApplyRatioMin, kAssistApplyRatioMax))
         c.o.index,
   }.length;
-  final name = item is Map && item['name'] is String ? item['name'] : '';
+  final raw = item is Map ? item['name'] : null;
+  final name = raw is String ? raw : '';
   final text = '$name ${fields.unit}';
   final anyCounted = candidates.any((c) => c.counted);
   final plausible = candidates.where(
@@ -1511,21 +1567,35 @@ AssistPick? _pickFrom(
     );
   }
 
+  // Broken replies repeat themselves for thousands of characters.
+  final start = String.fromCharCodes(name.runes.take(kAssistNameReadMax));
   final full = read({
     ..._sizeTags(text.replaceAll(_otherSenseRe, ' ')),
-    ..._zhSizeTags(text, {for (final o in options) ...o.sizeTags}),
-  }, anyCounted ? null : _saidOption(options, name, menuItem));
+    ..._zhSizeTags('$start ${fields.unit}', {
+      for (final o in options) ...o.sizeTags,
+    }),
+  }, anyCounted ? null : _saidOption(options, start, menuItem));
   final plain = read(_sizeTags(text));
   final chosen = full.pick;
   final o = chosen.o;
-  // How many of [x] the food is: as many as of the pick, unless [x] counts
-  // another way (the food's two tacos are one "2 tacos" and twice "1 taco").
+  // How many of [x] the food is: its own count when the pick has it, unless
+  // [x] counts another way (the food's two tacos are one "2 tacos" and twice
+  // "1 taco"). A pick that is one for the lot says nothing about the other
+  // sizes (one Large lies near two Small): each is as many as comes nearest
+  // the estimate, in proportion.
   num qtyOf(_Option x) {
+    if (x.index == o.index) return chosen.multiplier;
     final own = [
       for (final c in candidates)
         if (c.o.index == x.index) c.multiplier,
     ];
-    return own.contains(chosen.multiplier) ? chosen.multiplier : own.first;
+    if (chosen.multiplier == qty && own.contains(qty)) return qty;
+    double off(num count) {
+      final ratio = x.kcal * count / vision;
+      return ratio < 1 ? 1 / ratio : ratio;
+    }
+
+    return own.reduce((a, b) => off(b) < off(a) ? b : a);
   }
 
   return AssistPick(

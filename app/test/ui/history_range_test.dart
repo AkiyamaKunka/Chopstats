@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/app_theme_harness.dart';
 import '../support/spoken_order.dart';
 import 'fakes.dart';
+import 'theme_contrast_test.dart' show contrast;
 
 /// A Monday, past midday.
 final _now = DateTime(2026, 12, 21, 15);
@@ -898,6 +899,46 @@ void main() {
         expect(tops, hasLength(1), reason: 'one line on a wide screen');
       }
       handle.dispose();
+    });
+
+    testWidgets('the range that is on stands out from the others without its '
+        'hue, and every name reads, in all four colour sets', (tester) async {
+      for (final brightness in Brightness.values) {
+        for (final highContrast in const [false, true]) {
+          final set = '${brightness.name}${highContrast ? ', high contrast' : ''}';
+          await tester.pumpWidget(MaterialApp(
+            theme: iphoneAppTheme(brightness, highContrast: highContrast),
+            home: Scaffold(
+                body: HistoryScreen(
+                    key: ValueKey(set),
+                    dao: _Dao(_daily(3)),
+                    clock: () => _now)),
+          ));
+          await tester.pumpAndSettle();
+
+          /// What a range is drawn on, and the colour of its name.
+          (Color, Color) drawn(Object range) {
+            Color of(Finder material) =>
+                tester.widget<Material>(material.first).color!;
+            final control = of(find.ancestor(
+                of: _segment(range), matching: find.byType(Material)));
+            final own = of(find.descendant(
+                of: _segment(range), matching: find.byType(Material)));
+            final name = tester.widget<Text>(find.descendant(
+                of: _segment(range), matching: find.byType(Text)));
+            return (Color.alphaBlend(own, control), name.style!.color!);
+          }
+
+          final (on, onName) = drawn(30);
+          final (off, offName) = drawn(90);
+          expect(contrast(on, off), greaterThanOrEqualTo(3),
+              reason: '$set: the one that is on, against the others');
+          expect(contrast(onName, on), greaterThanOrEqualTo(4.5),
+              reason: '$set: its name');
+          expect(contrast(offName, off), greaterThanOrEqualTo(4.5),
+              reason: '$set: the names of the others');
+        }
+      }
     });
 
     testWidgets('a tap that chooses another range is felt', (tester) async {

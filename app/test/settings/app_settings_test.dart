@@ -1024,6 +1024,49 @@ void main() {
       expect(s.analysisBlockSaid, isFalse);
     });
 
+    test("a pause's card: one a day for the same thing, and none is held "
+        'back by a pause that is gone', () async {
+      final (s, prefs, keys) = await freshSettings();
+      final now = DateTime.now();
+      expect(s.analysisBlockCardDue(now: now), isFalse, reason: 'no pause');
+      await s.blockAutomaticAnalysis('billing', now: now);
+      expect(s.analysisBlockCardDue(now: now), isTrue);
+      await s.markAnalysisBlockCard(now: now);
+      expect(s.analysisBlockCardDue(now: now), isFalse);
+      final almost =
+          now.add(AppSettings.analysisBlockCardEvery - const Duration(minutes: 1));
+      expect(s.analysisBlockCardDue(now: almost), isFalse);
+      expect(
+          s.analysisBlockCardDue(
+              now: now.add(AppSettings.analysisBlockCardEvery)),
+          isTrue);
+      expect(
+          s.analysisBlockCardDue(now: now.subtract(const Duration(days: 1))),
+          isTrue,
+          reason: 'the clock was set back');
+
+      // Another thing to fix is said at once.
+      await s.blockAutomaticAnalysis('regionBlocked', now: now);
+      expect(s.analysisBlockCardDue(now: now), isTrue);
+      await s.blockAutomaticAnalysis('billing', now: now);
+      expect(s.analysisBlockCardDue(now: now), isFalse);
+
+      // The pauses that last a day are said once a day, as ever.
+      expect(AppSettings.analysisBlockCardEvery,
+          lessThan(AppSettings.rejectedKeyBlockTtl));
+
+      // The card is the background engine's; the key is edited in the open
+      // app, whose copy of the store has never seen it.
+      SharedPreferences.resetStatic();
+      final openPrefs = await SharedPreferences.getInstance();
+      final open = await AppSettings.load(prefs: openPrefs, keyStore: keys);
+      await s.markAnalysisBlockCard(now: now);
+      await open.setGeminiApiKey('another-key');
+      await prefs.reload();
+      await s.blockAutomaticAnalysis('billing', now: now);
+      expect(s.analysisBlockCardDue(now: now), isTrue);
+    });
+
     // A key with a character no request can carry is refused on the phone
     // (services/analyzer/api_key_chars.dart), so its pause has a kind of its
     // own. On disk it is a rejected key's: a kind a reader does not know is
@@ -1450,7 +1493,7 @@ void main() {
     });
 
     test('clearAnalysisBlock writes nothing when no pause is set', () async {
-      // Every successful photo calls it: three removes per meal for nothing.
+      // Every successful photo calls it: four removes per meal for nothing.
       final store = _CountingStore();
       SharedPreferencesStorePlatform.instance = store;
       SharedPreferences.resetStatic();
@@ -1462,7 +1505,8 @@ void main() {
       await s.blockAutomaticAnalysis('rejectedKey');
       store.writes = 0;
       await s.clearAnalysisBlock();
-      expect(store.writes, 3, reason: 'a set pause is removed');
+      expect(store.writes, 4,
+          reason: 'a set pause is removed, and its last card');
       expect(s.isAnalysisBlocked, isFalse);
     });
 

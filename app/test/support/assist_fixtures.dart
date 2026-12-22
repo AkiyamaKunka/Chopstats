@@ -220,24 +220,30 @@ Map<String, dynamic> friesMatch({int index = 0}) {
   };
 }
 
-/// A suggestion whose size the photo cannot tell: McDonald's fries
-/// published in three sizes (reason size_ambiguous, every size listed).
-Map<String, dynamic> suggestedFriesSizes() {
+/// A suggestion for McDonald's fries published in three sizes, every size
+/// listed. As it is, nothing tells which size it was (reason
+/// size_ambiguous).
+Map<String, dynamic> suggestedFriesSizes({
+  String name = 'French Fries',
+  int kcal = 320,
+  num qty = 1,
+  String unit = 'serving',
+}) {
   final a = {
     ...bigMacAnalysis(),
     'food_items': [
       {
-        'name': 'French Fries',
-        'estimated_calories': 320,
+        'name': name,
+        'estimated_calories': kcal,
         'protein_g': 4,
         'carbs_g': 42,
         'fat_g': 15,
         'brand': "McDonald's",
-        'qty': 1,
-        'unit': 'serving',
+        'qty': qty,
+        'unit': unit,
       },
     ],
-    'total_calories': 320,
+    'total_calories': kcal,
     'total_protein_g': 4,
     'total_carbs_g': 42,
     'total_fat_g': 15,
@@ -247,7 +253,67 @@ Map<String, dynamic> suggestedFriesSizes() {
     'matches': [friesMatch()],
   });
   assert(d.outcome == AssistOutcome.suggest);
-  assert(d.reason == AssistReason.sizeAmbiguous);
+  return recordAssistDecision(a, d)!;
+}
+
+/// A Panera sandwich "cut in half", 540 kcal by the photo model, published
+/// as Half 340 and Whole 680.
+Map<String, dynamic> suggestedCutSandwich() {
+  const url = 'https://www.panerabread.com/nutrition';
+  final a = {
+    ...bigMacAnalysis(),
+    'food_items': [
+      {
+        'name': 'Turkey sandwich, cut in half',
+        'estimated_calories': 540,
+        'protein_g': 30,
+        'carbs_g': 55,
+        'fat_g': 22,
+        'brand': 'Panera Bread',
+        'qty': 1,
+        'unit': 'sandwich',
+      },
+    ],
+    'total_calories': 540,
+    'total_protein_g': 30,
+    'total_carbs_g': 55,
+    'total_fat_g': 22,
+    'meal_description': 'A turkey sandwich',
+  };
+  Map<String, Object?> size(String label, int kcal, num p, num c, num f) => {
+    'label': label,
+    'serving': '1 $label sandwich',
+    'unit': 'sandwich',
+    'calories': kcal,
+    'calories_range': null,
+    'protein_g': p,
+    'carbs_g': c,
+    'fat_g': f,
+  };
+  final d = decideFixture(
+    a,
+    {
+      ...bigMacFound(url: url),
+      'chain_key': 'panera',
+      'restaurant_name': 'Panera Bread',
+      'matches': [
+        {
+          'item_index': 0,
+          'menu_item': 'Roasted Turkey Sandwich',
+          'match_type': 'exact_item',
+          'is_drink': false,
+          'components': <Object>[],
+          'options': [
+            size('Half', 340, 20, 34, 14),
+            size('Whole', 680, 40, 68, 28),
+          ],
+        },
+      ],
+    },
+    verbatim: false,
+    provider: 'claude_plan',
+  );
+  assert(d.outcome == AssistOutcome.suggest);
   return recordAssistDecision(a, d)!;
 }
 

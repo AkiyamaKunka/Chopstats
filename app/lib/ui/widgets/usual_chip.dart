@@ -69,7 +69,6 @@ class UsualChip extends StatelessWidget {
         ? TextButton(
             key: const Key('usualChipUse'),
             onPressed: busy ? null : onUse,
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             // A screen reader hears which food it changes, not a bare "Use".
             child: Text(
               l.usualChipUse,
@@ -79,7 +78,6 @@ class UsualChip extends StatelessWidget {
         : TextButton(
             key: const Key('usualChipReview'),
             onPressed: onReview,
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             child: Text(l.usualChipReview),
           );
     final lead = Row(

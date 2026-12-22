@@ -57,7 +57,8 @@ class MainActivity : FlutterActivity() {
 
     /// What was chosen in a picker whose call is gone and is to be chosen
     /// again: LATE_PHOTO or LATE_FILE, until the restarted app asks
-    /// ("takeLatePick"). Main thread only.
+    /// ("takeLatePick": at its start and at each return to it). Main thread
+    /// only.
     private var latePick: String? = null
 
     /// The open saveFile call and its number. Main thread only.
@@ -1243,8 +1244,11 @@ class MainActivity : FlutterActivity() {
     }
 
     /// The photos of a pick whose call is gone (onPhotosPicked): Android
-    /// closed the app while the picker was up, and recreated the activity
-    /// for its result. They used to be dropped without a word
+    /// closed the app while the picker was up, and recreated the activity,
+    /// for the result or already as the user came back to the picker, which
+    /// leaves some of the app in view: Dart may have asked for a late pick
+    /// before there was one, so it asks again at each return to the app
+    /// (lib/ui/app.dart). They used to be dropped without a word
     /// (IntakeRules.latePick). Photos for the log go the way of photos
     /// shared to the app: copied into the share folder and held until share
     /// intake listens (onNewIntent), which asks the same permission

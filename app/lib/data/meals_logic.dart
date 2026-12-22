@@ -224,7 +224,7 @@ MealName? mealNameOf(
           name.trim(),
       ...appliedChainNames(analysis),
     ],
-    kcal: safeNumberOr(analysis['total_calories'], null),
+    kcal: analysis['total_calories'],
   );
 }
 

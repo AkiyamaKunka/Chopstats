@@ -1459,7 +1459,11 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
             } else {
               s++;
             }
-          } catch (_) {
+          } catch (e) {
+            // No room for this row, nor for the rest: SQLite has undone
+            // the import by now, and the next statement would fail for
+            // that, no longer saying why.
+            if (isStorageFull(e)) rethrow;
             // A row whose shape does not fit this schema version is
             // skipped, never fatal: a partial import beats none. The
             // lookups above are inside too: a badly typed value (a number
@@ -1664,7 +1668,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
         if (table == 'meals' && !photo) {
           await _notePhotoless(txn, id, row, photoless);
         }
-      } catch (_) {
+      } catch (e) {
+        if (isStorageFull(e)) rethrow; // as in [importJson]
         // A badly typed value an earlier import stored: the row stays.
       }
     }
@@ -1782,6 +1787,15 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   /// services/backup/backup_format.dart kMaxThumbBytes (the data layer
   /// does not import the services).
   static const int _maxThumbBytes = 64 * 1024;
+
+  @override
+  Future<int> mealsLoggedByUser() async {
+    // IS NOT: a row without a source counts.
+    final rows = await _db.rawQuery(
+        'SELECT COUNT(*) AS n FROM meals WHERE source IS NOT ?',
+        [MealSource.appWatch]);
+    return (rows.first['n'] as num?)?.toInt() ?? 0;
+  }
 
   // ------------------------------------------------- iCloud Backup (1.7.0)
 

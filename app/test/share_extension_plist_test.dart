@@ -29,6 +29,23 @@ void main() {
   final ios = '${_appRoot().path}/ios';
   const key = 'NSPhotoLibraryUsageDescription';
 
+  // The share sheet offers Chopstats for this many photos at once. More than
+  // one needs the extension's own page: the plugin's gave up or lost photos
+  // of a share of several.
+  test('Chopstats is offered for a share of up to 10 photos', () {
+    final ext = File('$ios/ShareExtension/Info.plist').readAsStringSync();
+    expect(
+        RegExp('<key>NSExtensionActivationSupportsImageWithMaxCount</key>'
+                r'\s*<integer>(\d+)</integer>')
+            .firstMatch(ext)
+            ?.group(1),
+        '10');
+    expect(
+        File('$ios/ShareExtension/ShareViewController.swift')
+            .readAsStringSync(),
+        contains('class ShareViewController: UIViewController {'));
+  });
+
   test('the share extension has the photo purpose string, same as Runner',
       () {
     final runner = File('$ios/Runner/Info.plist').readAsStringSync();

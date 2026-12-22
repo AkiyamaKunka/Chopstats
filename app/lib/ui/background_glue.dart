@@ -37,6 +37,7 @@ import '../services/analyzer/provider_analyzers.dart';
 import '../services/backup/backup_coordinator.dart';
 import '../services/backup/backup_prefs.dart' show backupHoldsCatchUp;
 import '../services/local_store.dart' show LocalNoBackupStore;
+import '../services/photo/app_open.dart' show appIsOpen;
 import '../services/photo/background.dart';
 import '../services/photo/background_runs.dart';
 import '../services/photo/background_schedule.dart';
@@ -71,7 +72,9 @@ const String backgroundWatermarkPrefsKey = 'background.last_scan_iso';
 /// When the OS last LAUNCHED a background run (before any guard) — the
 /// Settings "background scan" row. On iOS this is the only visible proof
 /// that BGAppRefresh fires on a given phone; the OS decides the cadence
-/// and no debugger is needed to read this (2026-09-30).
+/// and no debugger is needed to read this (2026-09-30). On Android a run
+/// that began while the app was open does not move it, once there is a
+/// time ([runHeadlessBackfill]).
 const String backgroundLastRunPrefsKey = 'background.last_run_iso';
 
 /// Reads an instant stored by this file. Both keys are WRITTEN as UTC
@@ -789,17 +792,20 @@ Future<bool> headlessBackfillWith({
   // guard above), by this run or by the app's own engine: the background
   // has no snackbar, and without a word the scan just stops for up to a
   // day. One notice per arm: every later run is guarded out above until
-  // the pause lifts. Not for a pause the open app said on screen, in its
-  // snackbar ([AppSettings.analysisBlockSaid]): a card on top announced
-  // it twice (h4 r4scan-3). One the app's engine armed in the background
-  // (Android analyzes there) is still said here: its snackbar waits for
-  // the user's return and dies with the process. Re-read from disk first:
-  // a key edited in the foreground during this run has already lifted the
-  // pause there, and a notice about it would be stale.
+  // the pause lifts. One a day at most for the same thing: an empty balance
+  // is tried and refused again every two hours
+  // ([AppSettings.analysisBlockCardDue]), and a run without a card for that
+  // reason ends as paused all the same. Not for a pause the open app said on
+  // screen, in its snackbar ([AppSettings.analysisBlockSaid]): a card on top
+  // announced it twice (h4 r4scan-3). One the app's engine armed in the
+  // background (Android analyzes there) is still said here: its snackbar
+  // waits for the user's return and dies with the process. Re-read from disk
+  // first: a key edited in the foreground during this run has already lifted
+  // the pause there, and a notice about it would be stale.
   await settings.reloadAnalysisBlock();
   final blockedUntil = settings.analysisBlockedUntil;
   final pausedUntil = settings.analysisBlockSaid ? null : blockedUntil;
-  if (pausedUntil != null) {
+  if (pausedUntil != null && settings.analysisBlockCardDue()) {
     final l = localizationsFor(settings.appLanguage);
     final line = autoScanPausedLine(l,
         kind: settings.analysisBlockedKind,
@@ -809,6 +815,7 @@ Future<bool> headlessBackfillWith({
     if (line != null) {
       try {
         await showMealCard(l.autoScanPausedTitle, line);
+        await settings.markAnalysisBlockCard();
       } catch (_) {}
     }
   }
@@ -951,7 +958,16 @@ Future<bool> runHeadlessBackfill({
       ? backgroundRunStart(
           prefs.getString(backgroundNativeLaunchPrefsKey), enteredDart)
       : enteredDart;
-  await recordBackgroundLaunch(prefs, clock);
+  // Android starts an overdue run as soon as the app is opened, on a phone
+  // too that starts none while the app is closed. Settings knows such a
+  // phone by this time (no background scan for a day), so a run that begins
+  // while the app is open does not move it. The first one is written all
+  // the same: the day is counted from there.
+  if (ios ||
+      !appIsOpen() ||
+      prefs.getString(backgroundLastRunPrefsKey) == null) {
+    await recordBackgroundLaunch(prefs, clock);
+  }
   // This run's diagnostics entry, rewritten at every step so a run iOS
   // kills still shows how far it got (background_runs.dart).
   final recorder = BackgroundRunRecorder(prefs,

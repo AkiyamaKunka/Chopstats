@@ -19,6 +19,7 @@ import '../core/leftover_logic.dart';
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
 import '../data/db.dart' show isStorageFull;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
+import '../services/analyzer/consent_watch.dart' show sendNotAllowedMessage;
 import '../services/analyzer/platform_decode.dart';
 import '../services/photo/background_time.dart';
 import '../services/photo/capture_dating.dart'
@@ -676,6 +677,12 @@ class PhotoPipeline {
   /// The 'processing' reservation the photo in flight holds right now, and
   /// that photo's asset id — what [abandon] gives back.
   ({String hash, String stamp, String assetId})? _held;
+
+  /// Photos this pipeline is done with whose ledger row it could not
+  /// settle (the phone's storage was full): hash → the ownership stamp the
+  /// row still has. The row goes on saying "being analyzed" until it is
+  /// stale (appProcessingStaleAge); [_settleLate] puts it right.
+  final Map<String, String> _unsettled = {};
 
   /// Set by [abandon]: nothing more is uploaded, settled or saved.
   bool _abandoned = false;
@@ -1460,6 +1467,7 @@ class PhotoPipeline {
 
       // Reservation: deliberate adds reclaim failed/skipped/deleted rows;
       // automated watch intake is strict (spec §2.3 caller policies).
+      if (photo.deliberate) await _settleLate(hash);
       final source =
           photo.deliberate ? MealSource.appPhoto : MealSource.appWatch;
       // Automatic intake also names the photo's asset: an edited copy of a
@@ -1732,7 +1740,11 @@ class PhotoPipeline {
         try {
           await dao.markPhotoHash(hash, IngestionStatus.failed,
               ownerStamp: stamp);
-        } catch (_) {}
+        } on ReservationLost {
+          // Another run's photo by now.
+        } catch (_) {
+          if (stamp != null) _unsettled[hash] = stamp;
+        }
       }
       // The type only: a DatabaseException's text names the statement and
       // the meal's values.
@@ -1754,6 +1766,24 @@ class PhotoPipeline {
       if (reserved) _say(photo, failed);
       return failed;
     }
+  }
+
+  /// Gives [hash]'s ledger row the 'failed' that could not be written when
+  /// its run ended ([_unsettled]), so a photo the user picks again is
+  /// analyzed again instead of being called "still being analyzed". Throws
+  /// while the row still cannot be written, and the user is told why.
+  ///
+  /// For deliberate photos only: an automatic one is offered again by a
+  /// later scan once its row is stale, and 'failed' would end that.
+  Future<void> _settleLate(String hash) async {
+    final stamp = _unsettled[hash];
+    if (stamp == null) return;
+    try {
+      await dao.markPhotoHash(hash, IngestionStatus.failed, ownerStamp: stamp);
+    } on ReservationLost {
+      // Another run took it meanwhile: the row is that run's.
+    }
+    _unsettled.remove(hash);
   }
 
   /// Whether the key, model, plan or provider was saved since [revision]
@@ -1810,6 +1840,11 @@ class PhotoPipeline {
     required int? revision,
     required int gpuOffSkips,
   }) async {
+    // The consent went while the analyzer decoded the photo: as at the gate.
+    if (outcome.error == sendNotAllowedMessage) {
+      await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      return _notAllowed;
+    }
     final why = outcome.error ?? 'Analysis failed.';
     final errorKind = classifyAnalysisError(outcome.error);
     // A model the provider does not have refuses every automatic photo, as
@@ -2308,9 +2343,8 @@ class PhotoPipeline {
   /// picked one is announced by its caller (unannouncedOutcome,
   /// pickedOutcomeToSay), which asks for it again — and adding it again
   /// asks for the consent first.
-  static const _notAllowed = PhotoOutcome(PhotoOutcomeKind.failed,
-      'Nothing was sent: this AI service is not allowed to receive your '
-      'photos. Chopstats asks first the next time you add one.',
+  static const _notAllowed = PhotoOutcome(
+      PhotoOutcomeKind.failed, sendNotAllowedMessage,
       retryable: true,
       errorKind: AnalysisErrorKind.unknown,
       detail: 'not allowed',
