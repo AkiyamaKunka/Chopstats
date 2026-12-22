@@ -163,7 +163,7 @@ class AppServices {
     // A new install starts in pounds and inches on an American phone. It
     // asks for the app's language and the phone's region, which the step
     // above settles on Android, and it writes a preference too.
-    await settings.startUnits(phoneRegionNow());
+    await settings.startUnits(phoneRegionNow(), DateTime.now().timeZoneOffset);
     if (Platform.isAndroid) {
       // Android 10: the same copies of originals as on the iPhone below.
       unawaited(pruneAndroidOriginCacheAtLaunch(settings.lookbackDays));
