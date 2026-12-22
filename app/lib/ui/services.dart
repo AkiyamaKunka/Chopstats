@@ -345,7 +345,7 @@ class RecentAsset {
 /// engine's own stream, whether the process had a link before or not.
 /// iPhone only, rare, and older than this wrapper, as every shell read the
 /// plugin before it (LINK-1 review, 2026-11-23; read from app_links
-/// 7.2.2's and Flutter 3.44.2's sources, not seen on a device).
+/// 7.2.2's and Flutter 3.47.9's sources, not seen on a device).
 ///
 /// A throw from [read] fails the first call's future, which HomeShell
 /// handles, instead of escaping the call.

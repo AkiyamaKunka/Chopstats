@@ -679,7 +679,8 @@ CLOSED = "You have hit your usage limit. It resets at 3pm."
 def _closed(resets_at=None):
     """A run the plan refused: its usage window is closed. [resets_at] is
     when the CLI says it opens again; None, it does not say."""
-    info = {"status": "rejected"}
+    info = {"status": "rejected", "rateLimitType": "five_hour",
+            "isUsingOverage": False}
     if resets_at is not None:
         info["resetsAt"] = resets_at
     return (1, _stream(INIT, {"type": "rate_limit_event",
@@ -782,14 +783,39 @@ def test_only_true_marks_an_automatic_photo(
     assert len(cli.runs) == 2
 
 
+@pytest.mark.parametrize("events", [
+    [],
+    [{"type": "rate_limit_event", "rate_limit_info": {
+        "status": "rejected", "isUsingOverage": False}}],
+], ids=["bare", "as_the_cli_writes_it"])
 def test_a_short_limit_of_the_service_is_no_closed_window(
-        client, server, monkeypatch, window_clock):
+        client, server, monkeypatch, window_clock, events):
     """A 429 with no word about the plan's window: the service limits
-    requests for a moment, and the next photo may go through at once."""
+    requests for a moment, and the next photo may go through at once. The
+    CLI writes a rejected rate_limit_info for it as well, one that names
+    no window and no time (2.1.354)."""
     words = ("API Error: Server is temporarily limiting requests "
              "(not your usage limit)")
-    cli = _Cli(monkeypatch, (1, _stream(INIT, _api_error(429, words))))
+    cli = _Cli(monkeypatch,
+               (1, _stream(INIT, *events, _api_error(429, words))))
     assert _later(_scanned(client)) == words
+    assert _scanned(client).status_code == 200
+    assert len(cli.runs) == 2
+
+
+def test_a_run_that_usage_credits_pay_for_is_no_closed_window(
+        client, server, monkeypatch, window_clock):
+    """The plan's window is used up, but credits let the run through: when
+    the service then limits requests for a moment, the scan's next photo
+    may go through at once too."""
+    cli = _Cli(monkeypatch, (1, _stream(
+        INIT, {"type": "rate_limit_event", "rate_limit_info": {
+            "status": "rejected", "resetsAt": NOW + 300,
+            "rateLimitType": "five_hour", "overageStatus": "allowed",
+            "isUsingOverage": True}},
+        _api_error(429, "API Error: Server is temporarily limiting "
+                        "requests (not your usage limit)"))))
+    _later(_scanned(client))
     assert _scanned(client).status_code == 200
     assert len(cli.runs) == 2
 
