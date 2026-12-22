@@ -7,15 +7,17 @@
 ///
 /// Design rules follow the app's chart idiom (macro_chart.dart): hand-drawn
 /// CustomPainter, one hue per series, recessive axes, selective labels
-/// (min / max / latest), identity never colour-alone. Dates are shown
-/// short ('Oct 30' / '10月30日'); storage keeps ISO.
+/// (min / max), identity never colour-alone. Dates are shown short
+/// ('Oct 30' / '10月30日'); storage keeps ISO.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/services.dart' show HapticFeedback;
 
-import '../../core/coerce.dart' show isoDate;
+import '../../core/coerce.dart' show addCalendarDays, isoDate;
 import '../../core/contracts.dart';
+import '../../core/history_logic.dart' show HistoryRange;
 import '../app_formats.dart';
 import '../l10n.dart';
 import '../large_text.dart';
@@ -24,9 +26,11 @@ import '../services.dart' show SettingsStore;
 import '../theme/app_dialog.dart';
 import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart';
+import '../unit_text.dart' show unitText;
 import '../units.dart';
 import '../widgets/grouped.dart';
 import '../widgets/pickers.dart';
+import '../widgets/range_tabs.dart';
 import '../widgets/states.dart';
 import '../widgets/weight_trend_painter.dart';
 import 'log_body_sheet.dart';
@@ -75,6 +79,10 @@ class BodyScreenState extends State<BodyScreen> {
   /// The last read failed: the page shows the error and Retry instead of
   /// data it may not have, and no Log button (see build).
   bool _loadFailed = false;
+
+  /// The weight chart's range, null until one is chosen. The choice stays
+  /// while the app is open, as History's does.
+  HistoryRange? _range;
 
   DateTime get _now => (widget.clock ?? DateTime.now)();
 
@@ -309,7 +317,13 @@ class BodyScreenState extends State<BodyScreen> {
         else ...[
           SliverList.list(children: [
             if (hasWeightCard)
-              _WeightCard(weights: _weights, imperial: imperial, now: now),
+              _WeightCard(
+                weights: _weights,
+                imperial: imperial,
+                now: now,
+                range: _range,
+                onRange: (range) => setState(() => _range = range),
+              ),
             if (hasMeasurementsCard)
               _MeasurementsCard(
                 measurements: _measurements,
@@ -589,15 +603,44 @@ bool _onCalendarDay(String date) {
 
 final _isoDayShape = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
+/// The average weight of the last 7 days, [now]'s the last of them, and of
+/// the 7 days before those, in the unit shown and as printed. Null with
+/// fewer than three weigh-ins in the 7 days: one or two say no more than
+/// the scale did, and a weight moves more from one day to the next than
+/// most weeks change it.
+({double? week, double? weekBefore}) _weekAverages(
+    List<WeightEntry> weights, DateTime now, bool imperial) {
+  double? average(DateTime last) {
+    final from = isoDate(addCalendarDays(last, -6)), to = isoDate(last);
+    final kg = [
+      for (final w in weights)
+        if (w.date.compareTo(from) >= 0 && w.date.compareTo(to) <= 0) w.kg,
+    ];
+    if (kg.length < 3) return null;
+    final mean = kg.reduce((a, b) => a + b) / kg.length;
+    return _asPrinted(weightForDisplay(mean, imperial));
+  }
+
+  return (week: average(now), weekBefore: average(addCalendarDays(now, -7)));
+}
+
 class _WeightCard extends StatelessWidget {
   const _WeightCard(
-      {required this.weights, required this.imperial, required this.now});
+      {required this.weights,
+      required this.imperial,
+      required this.now,
+      required this.range,
+      required this.onRange});
 
   /// As stored, ascending by date text; the card reads only those on
   /// calendar days (see build).
   final List<WeightEntry> weights;
   final bool imperial;
   final DateTime now;
+
+  /// The chart's range as chosen, null until one is.
+  final HistoryRange? range;
+  final ValueChanged<HistoryRange> onRange;
 
   @override
   Widget build(BuildContext context) {
@@ -634,17 +677,25 @@ class _WeightCard extends StatelessWidget {
           key: const Key('bodyWeightHeadline'),
           style: context.nums.hero.copyWith(color: colors.label)),
     );
-    final unitText = Text(unit,
+    final unitLabel = Text(unit,
         key: const Key('bodyWeightUnit'),
         style: theme.textTheme.bodyLarge
             ?.copyWith(color: colors.secondaryLabel));
-    final chip = delta == null
+    final caption = theme.textTheme.bodySmall
+        ?.copyWith(color: colors.secondaryLabel);
+    final date = Text(context.l10n.bodyOnDate(short(latest.date)),
+        key: const Key('bodyWeightDate'), style: caption);
+    // The change, and under it the day it counts from: the last weigh-in
+    // can be a day ago or a year.
+    final change = delta == null
         ? null
-        : _DeltaChip(
-            key: const Key('bodyWeightDelta'),
-            delta: delta,
-            unit: unit,
-            since: short(previous!.date));
+        : [
+            _DeltaChip(
+                key: const Key('bodyWeightDelta'), delta: delta, unit: unit),
+            const SizedBox(height: AppSpace.s2),
+            Text(context.l10n.bodySince(short(previous!.date)),
+                key: const Key('bodyWeightSince'), style: caption),
+          ];
     // Accessibility sizes: the number and unit wrap, and the chip takes
     // its own line — side by side they overflowed the card by 185 px at
     // AX5 (stress shot 40, A5).
@@ -660,44 +711,55 @@ class _WeightCard extends StatelessWidget {
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.end,
                 spacing: AppSpace.s4,
-                children: [number, unitText],
+                children: [number, unitLabel],
               ),
-              if (chip != null) ...[
+              const SizedBox(height: AppSpace.s2),
+              date,
+              if (change != null) ...[
                 const SizedBox(height: AppSpace.s8),
-                chip,
+                ...change,
               ],
             ],
           )
-        // The chip at the right edge, on the number's line where both fit;
-        // where they do not (320-pt phones at the largest standard sizes,
-        // 1.5x on a 360-pt Android phone) it wraps under the number — one
-        // Row overflowed there and clipped the chip. Full width, or the
-        // Wrap is only as wide as its line and spaceBetween has no room.
+        // The change at the right edge, beside the number and its date
+        // where both fit; where they do not (320-pt phones at the largest
+        // standard sizes, 1.5x on a 360-pt Android phone) it wraps under
+        // them — one Row overflowed there and clipped the chip. Full width,
+        // or the Wrap is only as wide as its line and spaceBetween has no
+        // room.
         : SizedBox(
             width: double.infinity,
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.end,
               spacing: AppSpace.s8,
               runSpacing: AppSpace.s8,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    number,
-                    const SizedBox(width: AppSpace.s4),
-                    unitText,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        number,
+                        const SizedBox(width: AppSpace.s4),
+                        unitLabel,
+                      ],
+                    ),
+                    const SizedBox(height: AppSpace.s2),
+                    date,
                   ],
                 ),
-                ?chip,
+                if (change != null)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: change,
+                  ),
               ],
             ),
           );
-    final labelScaler =
-        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 2.0);
-    final labelStyle = context.type.caption2;
     return GroupedCard(
       key: const Key('bodyWeightCard'),
       margin: const EdgeInsets.symmetric(horizontal: kGroupInset),
@@ -710,54 +772,165 @@ class _WeightCard extends StatelessWidget {
                   ?.copyWith(color: colors.secondaryLabel)),
           const SizedBox(height: AppSpace.s4),
           value,
-          const SizedBox(height: AppSpace.s2),
-          Text(context.l10n.bodyOnDate(short(latest.date)),
-              key: const Key('bodyWeightDate'),
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: colors.secondaryLabel)),
+          ?_average(context, weights),
           if (weights.length >= 2) ...[
             const SizedBox(height: AppSpace.s16),
-            SizedBox(
-              height: WeightTrendPainter.preferredHeight(
-                  labelStyle, labelScaler),
-              width: double.infinity,
-              child: CustomPaint(
-                key: const Key('weightTrendChart'),
-                painter: WeightTrendPainter(
-                  entries: weights,
-                  // Weight is its own entity — it wears the accent, not
-                  // protein's borrowed blue (one hue per entity).
-                  line: colors.accent,
-                  axis: colors.separator,
-                  label: colors.secondaryLabel,
-                  dotRing: cellColor(context),
-                  labelStyle: labelStyle,
-                  textScaler: labelScaler,
-                  textDirection: Directionality.of(context),
-                  startLabel: short(weights.first.date),
-                  endLabel: short(latest.date),
-                  imperial: imperial,
-                ),
-              ),
+            _WeightChart(
+              weights: weights,
+              imperial: imperial,
+              now: now,
+              chosen: range,
+              onChosen: onRange,
             ),
           ],
         ],
       ),
     );
   }
+
+  /// '7-day average: 78.4 kg' and 'down 0.4 kg from the 7 days before': the
+  /// change is between the two averages as printed, as the chip's is. They
+  /// are two texts, so that a line too short for both breaks between them.
+  Widget? _average(BuildContext context, List<WeightEntry> weights) {
+    final l = context.l10n;
+    final style = Theme.of(context).textTheme.bodySmall;
+    final (:week, :weekBefore) = _weekAverages(weights, now, imperial);
+    if (week == null) return null;
+    String printed(double v) =>
+        '${v.toStringAsFixed(1)} ${weightUnitLabel(imperial)}';
+    final change = weekBefore == null ? null : week - weekBefore;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.s8),
+      child: Wrap(
+        spacing: AppSpace.s8,
+        children: [
+          unitText(l, l.bodyAverage(printed(week)),
+              key: const Key('bodyWeightAverage'), style: style),
+          if (change != null)
+            unitText(
+              l,
+              l.bodyAverageChange(
+                  change > 0 ? 'up' : (change < 0 ? 'down' : 'same'),
+                  printed(change.abs())),
+              key: const Key('bodyWeightAverageChange'),
+              style: style?.copyWith(color: context.colors.secondaryLabel),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The weigh-ins as a line. Once the log is longer than 30 days a control
+/// above it says how far back the line goes: over a year on one phone's
+/// width, the last week is 5 pt wide.
+class _WeightChart extends StatelessWidget {
+  const _WeightChart(
+      {required this.weights,
+      required this.imperial,
+      required this.now,
+      required this.chosen,
+      required this.onChosen});
+
+  /// At least two, ascending, each on a calendar day.
+  final List<WeightEntry> weights;
+  final bool imperial;
+  final DateTime now;
+
+  /// Null until the user chooses a range.
+  final HistoryRange? chosen;
+  final ValueChanged<HistoryRange> onChosen;
+
+  List<WeightEntry> _inside(HistoryRange range) {
+    final from = range.window(now).from;
+    return from == null
+        ? weights
+        : weights.where((w) => w.date.compareTo(from) >= 0).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final l = context.l10n;
+    final longLog = _inside(HistoryRange.days30).length < weights.length;
+    // It opens on 90 days, or on All where they hold fewer than five
+    // weigh-ins: someone who steps on the scale once a month sees all of
+    // them, not three.
+    final range = !longLog
+        ? HistoryRange.all
+        : chosen ??
+            (_inside(HistoryRange.days90).length < 5
+                ? HistoryRange.all
+                : HistoryRange.days90);
+    final shown = _inside(range);
+    final labelScaler =
+        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 2.0);
+    final labelStyle = context.type.caption2;
+    final height = WeightTrendPainter.preferredHeight(labelStyle, labelScaler);
+    String short(WeightEntry w) =>
+        AppFormats.shortDate(context, w.date, now: now);
+    return Column(
+      children: [
+        if (longLog) ...[
+          RangeTabs(
+            keyPrefix: 'bodyRange',
+            selected: range,
+            onSelected: (tapped) {
+              if (tapped == range) return;
+              HapticFeedback.selectionClick();
+              onChosen(tapped);
+            },
+          ),
+          const SizedBox(height: AppSpace.s12),
+        ],
+        if (shown.length < 2)
+          // As tall as the chart, so that the page stays where it is.
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: height),
+            child: Center(
+              child: Text(
+                l.bodyRangeFew(shown.length, range.days!),
+                key: const Key('bodyRangeFew'),
+                textAlign: TextAlign.center,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: colors.secondaryLabel),
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: height,
+            width: double.infinity,
+            child: CustomPaint(
+              key: const Key('weightTrendChart'),
+              painter: WeightTrendPainter(
+                entries: shown,
+                // Weight is its own entity — it wears the accent, not
+                // protein's borrowed blue (one hue per entity).
+                line: colors.accent,
+                axis: colors.separator,
+                label: colors.secondaryLabel,
+                dotRing: cellColor(context),
+                labelStyle: labelStyle,
+                textScaler: labelScaler,
+                textDirection: Directionality.of(context),
+                startLabel: short(shown.first),
+                endLabel: short(shown.last),
+                imperial: imperial,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _DeltaChip extends StatelessWidget {
-  const _DeltaChip(
-      {super.key,
-      required this.delta,
-      required this.unit,
-      required this.since});
+  const _DeltaChip({super.key, required this.delta, required this.unit});
   final double delta;
   final String unit;
-
-  /// The previous weigh-in's date, already short.
-  final String since;
 
   @override
   Widget build(BuildContext context) {
@@ -773,20 +946,17 @@ class _DeltaChip extends StatelessWidget {
     final text = magnitude == '0.0'
         ? context.l10n.bodyNoChange
         : '$sign$magnitude $unit';
-    return Tooltip(
-      message: context.l10n.bodySince(since),
-      child: DecoratedBox(
-        decoration:
-            ShapeDecoration(color: colors.fill, shape: const StadiumBorder()),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.s8, vertical: AppSpace.s4),
-          child: Text(text,
-              style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.label,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: const [FontFeature.tabularFigures()])),
-        ),
+    return DecoratedBox(
+      decoration:
+          ShapeDecoration(color: colors.fill, shape: const StadiumBorder()),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.s8, vertical: AppSpace.s4),
+        child: Text(text,
+            style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.label,
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()])),
       ),
     );
   }

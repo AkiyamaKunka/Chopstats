@@ -9,7 +9,7 @@ library;
 import 'coerce.dart';
 import 'contracts.dart';
 
-/// How far back History looks.
+/// How far back History looks, and Body's weight chart.
 enum HistoryRange {
   days7(7),
   days30(30),

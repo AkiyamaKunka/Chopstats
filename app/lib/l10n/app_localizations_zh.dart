@@ -152,6 +152,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bodyNoChange => '无变化';
 
   @override
+  String bodyAverage(String average) {
+    return '最近 7 天平均 $average';
+  }
+
+  @override
+  String bodyAverageChange(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比之前 7 天多 $change',
+      'down': '比之前 7 天少 $change',
+      'other': '和之前 7 天一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeFew(int count, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '过去 $days 天只有一次体重记录。',
+      zero: '过去 $days 天没有体重记录。',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get bodyWaist => '腰围';
 
   @override

@@ -10,12 +10,13 @@ import '../../core/contracts.dart';
 import '../units.dart';
 
 /// Weight over time: a line through date-proportional x positions (a gap in
-/// logging shows as a long segment, not a lie of continuity), dots on the
-/// data, selective labels on min / max / latest, and the first and last
-/// dates under the baseline (U18: the window can be a week or a year).
+/// logging shows as a long segment, not a lie of continuity), a dot on each
+/// weigh-in with room for one, the numbers of the highest and the lowest,
+/// and the first and last dates under the baseline (U18: the window can be
+/// a week or a year). The latest weight is the card's own big number.
 ///
-/// Layout, top to bottom, each band one label line tall: the max label,
-/// the plot, the min/latest labels, the dates. The bands are measured
+/// Layout, top to bottom, each band one label line tall: the highest's
+/// number, the plot, the lowest's number, the dates. The bands are measured
 /// from the label style at the caller's (clamped) text scale, so labels
 /// never collide at large text sizes; [preferredHeight] gives the box.
 class WeightTrendPainter extends CustomPainter {
@@ -148,28 +149,46 @@ class WeightTrendPainter extends CustomPainter {
           ..strokeWidth = 2
           ..strokeJoin = StrokeJoin.round
           ..strokeCap = StrokeCap.round);
-    final ring = dotRing == null ? null : (Paint()..color = dotRing!);
-    final dot = Paint()..color = line;
-    for (var i = 0; i < charted.length; i++) {
-      if (ring != null) canvas.drawCircle(at(i), reach, ring);
-      canvas.drawCircle(at(i), _dotRadius, dot);
-    }
 
-    // Selective labels: min, max, latest (dedup indices). The max sits
-    // above its dot, the others under theirs — never in the date band.
-    // A label under its dot that would reach the baseline drops into the
-    // band below it: the half-kilo domain floor lifts the lowest dot
-    // about 10 pt off the baseline, and a label just under it was struck
-    // through by the axis line. The latest is placed first and wins a
-    // collision, as the latest date does below.
+    // The lowest and the highest; of equals, the latest.
     var minI = 0, maxI = 0;
     for (var i = 1; i < values.length; i++) {
-      if (values[i] < values[minI]) minI = i;
-      if (values[i] > values[maxI]) maxI = i;
+      if (values[i] <= values[minI]) minI = i;
+      if (values[i] >= values[maxI]) maxI = i;
     }
+
+    // A dot where its ring meets neither neighbour's, and always on the
+    // highest, the lowest and the latest. Rings any closer wipe out the
+    // line between the dots: a year of daily weigh-ins, less than 1 pt
+    // apart, would show little else. The rings come first, so that none
+    // covers a dot.
+    final last = charted.length - 1;
+    bool roomy(int i) =>
+        (i == 0 || at(i).dx - at(i - 1).dx >= 2 * reach) &&
+        (i == last || at(i + 1).dx - at(i).dx >= 2 * reach);
+    final dots = [
+      for (var i = 0; i <= last; i++)
+        if (i == minI || i == maxI || i == last || roomy(i)) at(i),
+    ];
+    if (dotRing case final color?) {
+      final ring = Paint()..color = color;
+      for (final p in dots) {
+        canvas.drawCircle(p, reach, ring);
+      }
+    }
+    final dot = Paint()..color = line;
+    for (final p in dots) {
+      canvas.drawCircle(p, _dotRadius, dot);
+    }
+
+    // The highest's number stands above its dot and the lowest's under its
+    // own, where the line never is; the latest's would often stand on it.
+    // A number that would reach the baseline drops into the band below it:
+    // the half-kilo domain floor lifts the lowest dot about 10 pt off the
+    // baseline, and a number just under it was struck through by the axis
+    // line.
     final valueFloor = plot.bottom + band;
-    final placed = <Rect>[];
-    for (final i in {values.length - 1, maxI, minI}) {
+    for (final i in {maxI, minI}) {
       final tp =
           _text(weightForDisplay(values[i], imperial).toStringAsFixed(1));
       final p = at(i);
@@ -182,11 +201,7 @@ class WeightTrendPainter extends CustomPainter {
         y = math.max(y, plot.bottom + _labelGap);
       }
       y = y.clamp(0.0, math.max(0.0, valueFloor - tp.height)).toDouble();
-      final rect = Rect.fromLTWH(x, y, tp.width, tp.height);
-      if (!placed.any((r) => r.inflate(_labelGap / 2).overlaps(rect))) {
-        tp.paint(canvas, Offset(x, y));
-        placed.add(rect);
-      }
+      tp.paint(canvas, Offset(x, y));
       tp.dispose();
     }
 

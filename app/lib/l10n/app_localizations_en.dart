@@ -159,6 +159,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bodyNoChange => 'no change';
 
   @override
+  String bodyAverage(String average) {
+    return '7-day average: $average';
+  }
+
+  @override
+  String bodyAverageChange(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': 'up $change from the 7 days before',
+      'down': 'down $change from the 7 days before',
+      'other': 'the same as the 7 days before',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeFew(int count, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Only one weight logged in the past $days days.',
+      zero: 'No weight logged in the past $days days.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get bodyWaist => 'Waist';
 
   @override

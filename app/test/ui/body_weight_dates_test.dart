@@ -47,12 +47,6 @@ void main() {
           matching: find.byType(Text)))
       .data!;
 
-  String chipSince(WidgetTester tester) => tester
-      .widget<Tooltip>(find.descendant(
-          of: find.byKey(const Key('bodyWeightDelta')),
-          matching: find.byType(Tooltip)))
-      .message!;
-
   WeightTrendPainter chart(WidgetTester tester) => tester
       .widget<CustomPaint>(find.byKey(const Key('weightTrendChart')))
       .painter! as WeightTrendPainter;
@@ -72,7 +66,7 @@ void main() {
       expect(text(tester, 'bodyWeightHeadline'), '71.5');
       expect(text(tester, 'bodyWeightDate'), 'on Oct 26');
       expect(chip(tester), '▼ 0.5 kg');
-      expect(chipSince(tester), 'since Oct 24');
+      expect(text(tester, 'bodyWeightSince'), 'since Oct 24');
       final painter = chart(tester);
       expect([for (final e in painter.entries) e.date],
           ['2026-10-24', '2026-10-26']);
@@ -95,7 +89,7 @@ void main() {
       expect(text(tester, 'bodyWeightHeadline'), '71.6');
       expect(text(tester, 'bodyWeightDate'), 'on Nov 10');
       expect(chip(tester), '▼ 0.4 kg');
-      expect(chipSince(tester), 'since Oct 24');
+      expect(text(tester, 'bodyWeightSince'), 'since Oct 24');
       final painter = chart(tester);
       expect([for (final e in painter.entries) e.date],
           ['2026-10-24', '2026-11-10']);
@@ -141,7 +135,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(text(tester, 'bodyWeightHeadline'), '71.5');
       expect(chip(tester), '▼ 0.5 kg');
-      expect(chipSince(tester), 'since Oct 24');
+      expect(text(tester, 'bodyWeightSince'), 'since Oct 24');
       final painter = chart(tester);
       expect([for (final e in painter.entries) e.date],
           ['2026-10-24', '2026-10-26']);

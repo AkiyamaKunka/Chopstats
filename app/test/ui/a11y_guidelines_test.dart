@@ -220,6 +220,8 @@ void main() {
       final handle = tester.ensureSemantics();
       final dao = FakeDao();
       for (final (date, kg) in const [
+        // Older than 30 days: the chart has its range control.
+        ('2026-05-04', 72.9),
         ('2026-07-26', 71.4),
         ('2026-07-29', 71.0),
         ('2026-08-01', 70.6),
