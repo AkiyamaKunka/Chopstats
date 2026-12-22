@@ -1,9 +1,9 @@
 /// History: the calories of each day (spec §5.3 — the past 30 days up to
-/// today, days sorted descending, average over days WITH data), and of
-/// tomorrow too when it has meals. A control above them picks 7 days, 30
-/// days (what the app opens on), 90 days or All; what a bar and a row stand
-/// for is core/history_logic.dart's. Its title bar opens Search
-/// (meal_search_page.dart).
+/// today, days sorted descending, average over the days WITH data before
+/// today), and of tomorrow too when it has meals. A control above them
+/// picks 7 days, 30 days (what the app opens on), 90 days or All; what a
+/// bar and a row stand for is core/history_logic.dart's. Its title bar opens
+/// Search (meal_search_page.dart).
 library;
 
 import 'dart:async' show Timer;

@@ -4,6 +4,7 @@
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart'
     show AssistDecision, AssistReason;
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/assist/meal_assist.dart'
     show AssistRun, AssistSkip;
 import 'package:calorie_tracker/ui/assist_lookup_text.dart';
@@ -96,6 +97,28 @@ void main() {
         say(AssistRun(AssistReason.notGrounded, decision: _planBigMac()),
             fresh: true, kind: AssistViewKind.contextOnly),
         l.assistContextOnly);
+  });
+
+  test('numbers found, all too far from the estimate: that is said, not '
+      '"nothing found"', () {
+    final far = _planBigMac(kcal: 1600);
+    expect(far.reason, AssistReason.ratioImplausible);
+    for (final (texts, line) in [
+      (
+        l,
+        "Published numbers found, but too far from the AI's estimate to use "
+            '— AI estimate kept',
+      ),
+      (AppLocalizationsZh(), '找到了公布的数值，但与 AI 估算相差太大，没有采用 — 保留 AI 估算'),
+    ]) {
+      expect(
+        manualLookupMessage(texts, AssistRun(far.reason, decision: far),
+            fresh: false,
+            beforeKind: AssistViewKind.none,
+            before: bigMacAnalysis()),
+        line,
+      );
+    }
   });
 
   // What stands before the search: published numbers in use, or a

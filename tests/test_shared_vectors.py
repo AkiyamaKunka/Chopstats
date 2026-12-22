@@ -16,6 +16,7 @@ can't slip through either.
 import copy
 import json
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,7 @@ VECTOR_FILES = [
     # Replayed case by case in tests/test_restaurant_lookup_compose.py.
     "restaurant_lookup.json",
     "lookup_sanitizer.json",
+    "gemini_errors.json",
 ]
 
 
@@ -195,3 +197,20 @@ def test_lookup_sanitizer_vectors(payload, case):
 
     assert lookup_contract.sanitize_lookup(
         copy.deepcopy(case["raw"]), case["request"]) == case["sanitized"]
+
+
+# ─── gemini_errors.json ────────────────────────────────────────────
+
+@pytest.mark.parametrize("payload,case", _cases("gemini_errors.json"))
+def test_gemini_error_vectors(payload, case):
+    if case["fn"] == "quota_pause_end":
+        assert telegram_bot._gemini_quota_pause_end(
+            datetime.fromisoformat(case["now"]), timedelta(hours=12),
+        ).isoformat() == case["expected"]
+        return
+    assert case["fn"] == "classify"
+    error = gen.gemini_error(case["status"], case["body"])
+    assert {
+        "class": telegram_bot._classify_gemini_error(error),
+        "retry": telegram_bot._is_retryable_gemini_error(error),
+    } == case["expected"]

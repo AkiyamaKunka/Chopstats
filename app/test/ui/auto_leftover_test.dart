@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/leftover_logic.dart';
+import 'package:calorie_tracker/core/meal_check_logic.dart' show withMealCheck;
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
@@ -483,6 +484,47 @@ void main() {
           'Leftovers deducted: Cafeteria tray 1 — −266 kcal, now ~399 kcal');
       expect(outcomeBody(zh, out),
           '已扣除剩菜：Cafeteria tray 1 —— 减 266 千卡，现约 399 千卡');
+    });
+  });
+
+  // Quick check: the user said how much of the food on the table they ate.
+  // What a photo shows is left there was mostly not theirs.
+  group('a meal the user gave their share of', () {
+    late Map<String, dynamic> quarter;
+    setUp(() async {
+      dao.put(_meal(1, '01:34 PM', 1060));
+      quarter = withMealCheck(dao.byId(1).analysis,
+          share: 0.25, now: DateTime.now())!;
+      await dao.updateMealAnalysis(1, quarter);
+      expect(dao.byId(1).analysis['total_calories'], 265);
+      analyzer.nextPhotoOutcome = AnalysisOutcome(
+          analysis: _leftoverReply(), isFood: true, wall: Duration.zero);
+    });
+
+    test('keeps its numbers, and the leftovers are no meal of their own',
+        () async {
+      final out = await pipeline.process(photo());
+      expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+      final meal = dao.meals.single.analysis;
+      expect(meal, {...quarter, 'leftover': meal['leftover']});
+      expect(eatenShareOf(meal), 0.25);
+      expect(leftoverPhotoOf(meal), 'leftover-hash-1');
+      expect(dao.ledger['leftover-hash-1'], IngestionStatus.skipped);
+      expect(out.message,
+          'Leftovers updated: Cafeteria tray 1 — no change, still ~265 kcal');
+      expect(outcomeBody(AppLocalizationsZh(), out),
+          '已更新剩菜：Cafeteria tray 1 —— 没有变化，仍约 265 千卡');
+    });
+
+    test('is as it was once the photo was not leftovers after all', () async {
+      final out = await pipeline.process(IntakePhoto(
+          Uint8List.fromList([7]), 'w1', 'IMG_7.jpg',
+          capturedAt: _lateToday(), deliberate: true));
+      expect(out.kind, PhotoOutcomeKind.leftoverApplied);
+      expect(
+          revertedLeftover(dao.byId(1).analysis,
+              applied: out.analysis!, before: out.previousAnalysis!),
+          quarter);
     });
   });
 

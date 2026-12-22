@@ -307,6 +307,9 @@ const String starbucksUrl =
 const String mcdUrl =
     'https://www.mcdonalds.com/us/en-us/product/world-famous-fries.html';
 const String qdobaUrl = 'https://www.qdoba.com/nutrition';
+const String subwayUrl = 'https://www.subway.com/en-us/nutrition';
+const String paneraUrl = 'https://www.panerabread.com/nutrition';
+const String tacoBellUrl = 'https://www.tacobell.com/nutrition/info';
 
 typedef Row = ({
   String name,
@@ -1925,6 +1928,217 @@ void main() {
       expect(named.items.single.pick.sizeNamed, isTrue);
     });
 
+    // The own server's answers are suggestions at most, so what a food's
+    // number needs checked must reach the card whatever else kept the
+    // numbers from being used by themselves.
+    group('what the user should check before using a suggestion', () {
+      Map stored(Map<String, dynamic> a, AssistDecision d) =>
+          recordAssistDecision(a, d)!['assist'] as Map;
+      Object? checksOf(Object? match) => (match as Map)['checks'];
+
+      for (final friesFirst in [false, true]) {
+        for (final (day, date, reason) in [
+          ('today', '2026-10-23', null),
+          ('yesterday', '2026-10-22', AssistReason.notToday),
+        ]) {
+          test('a Big Mac and fries in three sizes, '
+              '${friesFirst ? 'fries' : 'Big Mac'} first, $day: the fries '
+              'keep their unclear size', () {
+            final a = bigMacAndFries(friesFirst: friesFirst);
+            final d = decide(
+              meal: mealOf(a, date: date, timestamp: '${date}T12:30:00'),
+              lookup: AssistLookup(
+                result: bigMacAndFriesResult(friesFirst: friesFirst),
+                provider: 'claude_plan',
+                citedUrls: const [mcdUrl],
+              ),
+              ctx: ctxOf(request: const ['mcdonalds']),
+            );
+            expect(d.outcome, AssistOutcome.suggest);
+            if (reason != null) expect(d.reason, reason);
+            expect(d.checks, isEmpty);
+            final block = stored(a, d);
+            expect(block.containsKey('checks'), isFalse);
+            final matches = block['matches'] as List;
+            expect(checksOf(matches[friesFirst ? 0 : 1]), [
+              AssistReason.sizeAmbiguous,
+            ]);
+            expect((matches[friesFirst ? 1 : 0] as Map)['menu_item'],
+                'Big Mac');
+            expect(checksOf(matches[friesFirst ? 1 : 0]), isNull);
+          });
+        }
+      }
+
+      test('a shared plate keeps its check whatever is said about the page', () {
+        final a = analysis(portion: 'shared');
+        final d = decide(
+          a: a,
+          lookup: lookupOf(result(), cited: const ['https://chipotle.com/menu']),
+        );
+        expect(d.reason, AssistReason.sourceNotCited);
+        expect(d.checks, [AssistReason.portionNotWhole]);
+        expect(stored(a, d)['checks'], [AssistReason.portionNotWhole]);
+        // The day a saved answer was fetched is added to a copy, checks and
+        // all.
+        expect(d.withFetchedOn('2026-10-20').checks, d.checks);
+      });
+
+      test('another country\'s page, an old one, and a part counted twice '
+          'are checks of the meal', () {
+        const ukFile =
+            'https://www.mcdonalds.com/content/dam/sites/uk/nfl/pdf/'
+            'nutrition/menu.pdf';
+        final uk = decideFries(fries(name: 'Large fries'), url: ukFile);
+        expect(uk.outcome, AssistOutcome.suggest);
+        expect(uk.reason, AssistReason.sourceForeign);
+        expect(uk.checks, [AssistReason.sourceForeign]);
+
+        final a = analysis(portion: 'shared');
+        final old = decide(a: a, r: result(year: 2016));
+        expect(old.reason, AssistReason.sourceOld);
+        expect(old.checks, [
+          AssistReason.sourceOld,
+          AssistReason.portionNotWhole,
+        ]);
+        expect(stored(a, old)['checks'], old.checks);
+
+        final twice = decide(
+          a: analysis(
+            items: [
+              food(kcal: 800),
+              food(name: 'Sour cream (~60 g)', kcal: 110, unit: 'cup'),
+            ],
+          ),
+          r: result(matches: [chipotleComponents()]),
+        );
+        expect(twice.reason, AssistReason.componentsOverlap);
+        expect(twice.checks, [AssistReason.componentsOverlap]);
+
+        // Another site's page is nobody's "page for another country".
+        const other = 'https://www.menuwiki.example/gb/chipotle';
+        final wiki = decide(
+          lookup: lookupOf(result(url: other), cited: const [other]),
+        );
+        expect(wiki.reason, AssistReason.sourceNotOfficial);
+        expect(wiki.checks, isEmpty);
+      });
+
+      test('a food has every check that holds, not only the first', () {
+        final a = fries();
+        final r = friesResult();
+        ((r['matches'] as List).single as Map)['match_type'] = 'closest_item';
+        final d = decide(
+          a: a,
+          lookup: lookupOf(r, cited: const [mcdUrl]),
+          ctx: ctxOf(request: const ['mcdonalds']),
+        );
+        expect(d.items.single.reason, AssistReason.closestItem);
+        expect(d.items.single.checks, [
+          AssistReason.closestItem,
+          AssistReason.sizeAmbiguous,
+        ]);
+        // A combo counted in another unit than the photo's.
+        final two = decide(
+          a: analysis(items: [food(qty: 2, unit: 'box')]),
+          r: result(matches: [match(menu: 'Bowl Combo')]),
+        );
+        expect(two.items.single.checks, [
+          AssistReason.combo,
+          AssistReason.unitMismatch,
+        ]);
+      });
+
+      test('a number far from the photo is something to check, one near it '
+          'is not', () {
+        AssistDecision bowl(int published) => decide(
+          a: thousandKcalBowl(),
+          r: bowlAt(published, p: 80, c: 180, f: 75),
+        );
+        for (final far in [590, 1710, 2270]) {
+          expect(bowl(far).items.single.checks, [
+            AssistReason.ratioOutOfBand,
+          ], reason: '$far');
+        }
+        for (final near in [600, 1700]) {
+          expect(bowl(near).items.single.checks, isEmpty, reason: '$near');
+        }
+      });
+
+      test('a meal saved as one food is a combo, though the chain answered '
+          'with one of its items', () {
+        for (final name in [
+          'Big Mac Meal (medium fries, medium Coke)',
+          'Big Mac combo',
+          '巨无霸套餐',
+          '巨无霸套餐（中薯、中可乐）',
+        ]) {
+          final a = analysis(
+            items: [
+              food(
+                name: name,
+                kcal: 950,
+                p: 30,
+                c: 110,
+                f: 42,
+                brand: "McDonald's",
+                unit: 'meal',
+              ),
+            ],
+          );
+          final d = decide(
+            a: a,
+            lookup: lookupOf(
+              result(
+                chain: 'mcdonalds',
+                url: mcdUrl,
+                matches: [
+                  match(
+                    menu: 'Big Mac',
+                    options: [
+                      option(
+                        label: '',
+                        serving: '1 burger',
+                        unit: 'burger',
+                        kcal: 590,
+                        p: 25,
+                        c: 46,
+                        f: 34,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              cited: const [mcdUrl],
+            ),
+            ctx: ctxOf(request: const ['mcdonalds']),
+          );
+          expect(d.outcome, AssistOutcome.suggest, reason: name);
+          expect(d.reason, AssistReason.combo, reason: name);
+          expect(d.items.single.checks.first, AssistReason.combo, reason: name);
+        }
+      });
+
+      test('nothing to check, or numbers in use: no checks are stored', () {
+        final a = analysis();
+        final plain = decide(
+          a: a,
+          lookup: AssistLookup(
+            result: result(),
+            provider: 'claude_plan',
+            citedUrls: const [chipotleCited],
+          ),
+        );
+        expect(plain.reason, AssistReason.notGrounded);
+        expect(stored(a, plain).containsKey('checks'), isFalse);
+        expect(checksOf((stored(a, plain)['matches'] as List).single), isNull);
+        final sized = fries();
+        final used = applyAssist(sized, decideFries(sized))!['assist'] as Map;
+        expect(used.containsKey('checks'), isFalse);
+        expect(checksOf((used['matches'] as List).single), isNull);
+      });
+    });
+
     test('request items read back from a persisted job still match', () {
       final a = twoSlices();
       final persisted =
@@ -1957,16 +2171,31 @@ void main() {
           (recordAssistDecision(a, d)!['assist'] as Map)['matches'].single
               as Map;
       expect(match['option_label'], 'Medium');
+      // Each with its own numbers and how many of it the food is, so the
+      // user can choose another than the one offered.
+      Map<String, Object?> size(String label, String g, int kcal, num p, num c,
+              num f) =>
+          {
+            'label': label,
+            'serving': g,
+            'calories': kcal,
+            'protein_g': p,
+            'carbs_g': c,
+            'fat_g': f,
+            'qty': 1,
+          };
       expect(match['sizes'], [
-        {'label': 'Small', 'serving': '71 g', 'calories': 230},
-        {'label': 'Medium', 'serving': '111 g', 'calories': 320},
-        {'label': 'Large', 'serving': '150 g', 'calories': 480},
+        size('Small', '71 g', 230, 3, 31, 11),
+        size('Medium', '111 g', 320, 5, 43, 15),
+        size('Large', '150 g', 480, 7, 65, 23),
       ]);
+      expect(match['size_index'], 1);
       // An application never stores them: it used exactly one size.
       final applied = applyAssist(a, d)!;
       final stamped =
           ((applied['assist'] as Map)['matches'] as List).single as Map;
       expect(stamped.containsKey('sizes'), isFalse);
+      expect(stamped.containsKey('size_index'), isFalse);
     });
 
     test('a single published size lists no sizes', () {
@@ -2457,6 +2686,447 @@ void main() {
     });
   });
 
+  // With the app in Chinese every food name is written in Chinese (the reply
+  // rule), so a size read off a cup or an order screen arrives as 大杯.
+  group('sizes, counts and units in a Chinese food name', () {
+    List<Map<String, dynamic>> sizes(
+      Map<String, int> kcal, {
+      String unit = 'serving',
+    }) => [
+      for (final MapEntry(key: label, value: k) in kcal.entries)
+        option(label: label, serving: '', unit: unit, kcal: k),
+    ];
+    final friesSizes = sizes({'Small': 230, 'Medium': 320, 'Large': 480});
+    final latteSizes = sizes({
+      'Tall': 100,
+      'Grande': 130,
+      'Venti': 180,
+    }, unit: 'cup');
+    final subSizes = sizes({'6-inch': 400, 'Footlong': 800}, unit: 'sub');
+
+    // Each estimate lies nearest to another size than the one named.
+    for (final (name, unit, kcal, options, want) in [
+      ('大份薯条（约150克）', '份', 380, friesSizes, 'Large'),
+      ('大薯条', '份', 380, friesSizes, 'Large'),
+      ('薯条（大）', '份', 380, friesSizes, 'Large'),
+      ('薯条（大，约150克）', '份', 380, friesSizes, 'Large'),
+      ('薯条', '大份', 380, friesSizes, 'Large'),
+      ('小份薯条（约75克）', '份', 300, friesSizes, 'Small'),
+      ('中薯', '', 420, friesSizes, 'Medium'),
+      ('中号薯条', '份', 420, friesSizes, 'Medium'),
+      ('中杯全脂冰拿铁', '杯', 140, latteSizes, 'Tall'),
+      ('冰拿铁，大杯（约470毫升）', '杯', 170, latteSizes, 'Grande'),
+      ('超大杯冰拿铁', '杯', 140, latteSizes, 'Venti'),
+      ('6英寸火鸡三明治', '个', 620, subSizes, '6-inch'),
+      ('火鸡三明治（12寸）', '个', 560, subSizes, 'Footlong'),
+      ('麦乐鸡（6块）', '盒', 340, countedNuggetOptions(), '6 piece'),
+      ('麦乐鸡6块', '盒', 340, countedNuggetOptions(), '6 piece'),
+      ('6块装麦乐鸡', '盒', 340, countedNuggetOptions(), '6 piece'),
+      ('6块麦乐鸡', '份', 340, countedNuggetOptions(), '6 piece'),
+      ('麦乐鸡（约10个）', '盒', 300, countedNuggetOptions(), '10 piece'),
+    ]) {
+      test('$name, $kcal kcal → $want', () {
+        final pick = pickOption(
+          food(name: name, kcal: kcal, unit: unit),
+          options,
+        )!;
+        expect(pick.label, want);
+        expect(pick.sizeNamed, isTrue);
+        expect(pick.sizeUnambiguous, isTrue);
+      });
+    }
+
+    test('a size the chain does not publish is no other size', () {
+      final pick = pickOption(
+        food(name: '超大份薯条', kcal: 470, unit: '份'),
+        friesSizes,
+      )!;
+      expect(pick.label, 'Large');
+      expect(pick.sizeUnambiguous, isFalse);
+    });
+
+    test('big and small in a dish\'s own name, and a count of what is in it, '
+        'are no size', () {
+      for (final name in [
+        '大盘鸡',
+        '大碗宽面',
+        '小盒牛奶',
+        '小笼包',
+        '中式炒饭',
+        '大虾沙拉',
+        '小龙虾',
+        '大包子',
+        '小薯饼',
+        '大杯子蛋糕',
+        '大份量沙拉',
+        '大小份薯条',
+        '切成6块的披萨',
+        '煎蛋卷（3个鸡蛋）',
+        '汉堡配2片芝士',
+        // The photo model's count, where the chain publishes none.
+        '薯条（约30根）',
+      ]) {
+        final pick = pickOption(food(name: name, kcal: 330, unit: '份'), [
+          option(label: 'Regular', serving: '', unit: 'serving', kcal: 320),
+        ])!;
+        expect(pick.sizeNamed, isFalse, reason: name);
+        expect(pick.sizeConflict, isFalse, reason: name);
+      }
+    });
+
+    for (final (name, qty, unit, kcal, menuUnit, perOne) in [
+      ('牛肉软塔可', 3, '个', 500, 'taco', 170),
+      ('巨无霸', 2, '个', 1100, 'sandwich', 590),
+      ('烤鸡腿', 2, '只', 500, 'piece', 240),
+      ('炸鸡柳', 4, '根', 500, 'tender', 130),
+      ('意式辣香肠披萨', 2, '片', 600, 'slice', 290),
+      ('意式辣香肠披萨', 2, '块', 600, 'slice', 290),
+      ('炸鸡', 2, '块', 600, 'piece', 290),
+      ('炸鸡', 3, '件', 800, 'piece', 290),
+      ('冰拿铁', 2, '杯', 250, 'cup', 130),
+      ('可口可乐', 2, '大杯', 550, 'cup', 290),
+      ('番茄汤', 2, '碗', 500, 'bowl', 240),
+      ('薯条', 2, '份', 700, 'serving', 320),
+    ]) {
+      test('$qty $unit $name, published per $menuUnit → $qty times it', () {
+        final pick = pickOption(
+          food(name: name, kcal: kcal, qty: qty, unit: unit),
+          [option(label: '', serving: '', unit: menuUnit, kcal: perOne)],
+        )!;
+        expect(pick.unitsAgree, isTrue);
+        expect(pick.multiplier, qty);
+        expect(pick.kcal, qty * perOne);
+      });
+    }
+
+    test('6 块 against sizes counted in pieces → the 6 piece, once', () {
+      final pick = pickOption(
+        food(name: '麦乐鸡', kcal: 340, qty: 6, unit: '块'),
+        countedNuggetOptions(),
+      )!;
+      expect(pick.label, '6 piece');
+      expect(pick.multiplier, 1);
+      expect(pick.unitsAgree, isTrue);
+      expect(pick.sizeNamed, isTrue);
+    });
+
+    test('个 that must count something else than the published unit: one of '
+        'it, and a question', () {
+      final ribs = pickOption(
+        food(name: '猪肋排', kcal: 900, qty: 6, unit: '根'),
+        [option(label: '', serving: '', unit: 'slab', kcal: 1000)],
+      )!;
+      expect(ribs.multiplier, 1);
+      expect(ribs.unitsAgree, isFalse);
+    });
+
+    test('个 counts whole things: never an order, a slice or an ounce', () {
+      for (final unit in [
+        '',
+        'order',
+        'serving',
+        'basket',
+        'box',
+        'meal',
+        'slice',
+        'roll',
+        'oz',
+        'fl oz',
+        'half sandwich',
+      ]) {
+        final pick = pickOption(
+          food(name: '鸡翅', kcal: 700, qty: 2, unit: '个'),
+          [option(label: '', serving: '', unit: unit, kcal: 350)],
+        )!;
+        expect(pick.unitsAgree, isFalse, reason: unit);
+      }
+      // Two pieces of a pizza are not two pizzas.
+      for (final unit in ['片', '块']) {
+        final pieces = pickOption(
+          food(name: '披萨', kcal: 600, qty: 2, unit: unit),
+          [option(label: '', serving: '', unit: 'pizza', kcal: 640)],
+        )!;
+        expect(pieces.unitsAgree, isFalse, reason: unit);
+        expect(pieces.kcal, 640, reason: unit);
+      }
+    });
+
+    test('decided: a 6-inch sub is never the footlong, and one that only '
+        'names no size asks', () {
+      AssistDecision sub(String name, int kcal) => decide(
+        a: analysis(
+          items: [
+            food(name: name, kcal: kcal, brand: 'Subway', unit: '个'),
+          ],
+        ),
+        lookup: lookupOf(
+          result(
+            chain: 'subway',
+            url: subwayUrl,
+            matches: [
+              match(
+                menu: 'Oven-Roasted Turkey',
+                options: [
+                  option(label: '6-inch', serving: '1 sub', unit: 'sub',
+                      kcal: 400, p: 30, c: 40, f: 13),
+                  option(label: 'Footlong', serving: '1 sub', unit: 'sub',
+                      kcal: 800, p: 60, c: 80, f: 26),
+                ],
+              ),
+            ],
+          ),
+          cited: const [subwayUrl],
+        ),
+        ctx: ctxOf(request: const ['subway']),
+      );
+      final six = sub('6英寸火鸡三明治', 700);
+      expect(six.outcome, AssistOutcome.suggest);
+      expect(six.items.single.proposed.calories, 400);
+      final footlong = sub('12英寸火鸡三明治', 700);
+      expect(footlong.outcome, AssistOutcome.apply);
+      expect(footlong.items.single.proposed.calories, 800);
+      final unnamed = sub('火鸡三明治', 600);
+      expect(unnamed.outcome, AssistOutcome.suggest);
+      expect(unnamed.items.single.checks, [AssistReason.sizeAmbiguous]);
+    });
+
+    test('a size or a count read from Chinese is offered with nothing to '
+        'check, and is never used without a tap', () {
+      final large = decideFries(fries(name: '大份薯条', kcal: 480));
+      expect(large.outcome, AssistOutcome.suggest);
+      expect(large.reason, AssistReason.sizeRead);
+      expect(large.items.single.pick.label, 'Large');
+      expect(large.items.single.checks, isEmpty);
+      expect(large.items.single.pick.inBand, 2);
+      // The only size near the estimate needs no name in any language.
+      final alone = decideFries(fries(name: '大份薯条', kcal: 700));
+      expect(alone.outcome, AssistOutcome.apply);
+      expect(alone.items.single.pick.label, 'Large');
+
+      AssistDecision tacos(String name, String unit) => decide(
+        a: analysis(
+          items: [
+            food(name: name, kcal: 500, qty: 3, unit: unit, brand: 'Taco Bell'),
+          ],
+        ),
+        lookup: lookupOf(
+          result(
+            chain: 'taco_bell',
+            url: tacoBellUrl,
+            matches: [
+              match(
+                menu: 'Soft Taco',
+                options: [
+                  option(label: '', serving: '1 taco', unit: 'taco',
+                      kcal: 180, p: 9, c: 18, f: 9),
+                ],
+              ),
+            ],
+          ),
+          cited: const [tacoBellUrl],
+        ),
+        ctx: ctxOf(request: const ['taco_bell']),
+      );
+      expect(tacos('Soft taco', 'tacos').outcome, AssistOutcome.apply);
+      final three = tacos('软塔可', '个');
+      expect(three.outcome, AssistOutcome.suggest);
+      expect(three.reason, AssistReason.sizeRead);
+      expect(three.items.single.proposed.calories, 540);
+      expect(three.items.single.checks, isEmpty);
+    });
+
+    test('a bottled or canned drink is not what the café serves', () {
+      for (final (name, unit) in [
+        ('瓶装摩卡星冰乐', '份'),
+        ('摩卡星冰乐', '瓶'),
+        ('罐装摩卡咖啡', '份'),
+        ('摩卡咖啡', '罐'),
+      ]) {
+        final d = decide(
+          a: analysis(
+            items: [
+              food(
+                name: name,
+                kcal: 280,
+                p: 9,
+                c: 46,
+                f: 4.5,
+                brand: 'Starbucks',
+                unit: unit,
+              ),
+            ],
+          ),
+          lookup: lookupOf(frappuccinoResult(), cited: const [starbucksUrl]),
+          ctx: ctxOf(request: const ['starbucks']),
+        );
+        expect(d.outcome, AssistOutcome.suggest, reason: '$name $unit');
+        expect(d.reason, AssistReason.itemPackaged, reason: '$name $unit');
+      }
+    });
+  });
+
+  group('sizes named in the words of their own label', () {
+    List<Map<String, dynamic>> sizes(Map<String, int> kcal) => [
+      for (final MapEntry(key: label, value: k) in kcal.entries)
+        option(label: label, serving: '', unit: 'serving', kcal: k),
+    ];
+    final soup = sizes({'Cup': 280, 'Bowl (12 oz)': 420, 'Bread Bowl': 930});
+    final salad = sizes({'Half': 350, 'Whole': 710});
+    final burger = sizes({'Single': 500, 'Double': 760});
+    final custard = sizes({'1 Scoop': 330, '2 Scoops': 640});
+
+    // Each estimate lies nearest to another size than the one named.
+    for (final (name, unit, kcal, options, want) in [
+      ('Broccoli cheddar soup (bowl)', 'bowl', 330, soup, 'Bowl (12 oz)'),
+      ('Bowl of broccoli cheddar soup', '', 330, soup, 'Bowl (12 oz)'),
+      ('A cup of broccoli cheddar soup', '', 370, soup, 'Cup'),
+      ('Broccoli cheddar soup, cup (~240 g)', '', 370, soup, 'Cup'),
+      ('Broccoli cheddar soup in a bread bowl', '', 640, soup, 'Bread Bowl'),
+      ('西兰花切达浓汤（碗）', '份', 330, soup, 'Bowl (12 oz)'),
+      ('一杯西兰花切达浓汤', '份', 370, soup, 'Cup'),
+      ('西兰花切达浓汤配面包碗', '份', 640, soup, 'Bread Bowl'),
+      ('Fuji apple chicken salad (half)', 'serving', 560, salad, 'Half'),
+      ('Whole Fuji apple chicken salad', 'serving', 500, salad, 'Whole'),
+      ('富士苹果鸡肉沙拉（半份）', '份', 560, salad, 'Half'),
+      ('一整份富士苹果鸡肉沙拉', '份', 500, salad, 'Whole'),
+      ('Double cheeseburger', 'burger', 600, burger, 'Double'),
+      ('Cheeseburger, single', 'burger', 650, burger, 'Single'),
+      ('双层芝士汉堡', '个', 600, burger, 'Double'),
+      ('Vanilla custard, 2 scoops', '', 480, custard, '2 Scoops'),
+      ('2 scoop vanilla custard', '', 480, custard, '2 Scoops'),
+      ('香草冰淇淋（2个球）', '份', 480, custard, '2 Scoops'),
+      ('香草冰淇淋双球', '份', 480, custard, '2 Scoops'),
+    ]) {
+      test('$name ($unit), $kcal kcal → $want', () {
+        final pick = pickOption(
+          food(name: name, kcal: kcal, unit: unit),
+          options,
+        )!;
+        expect(pick.label, want);
+        expect(pick.sizeNamed, isTrue);
+        expect(pick.sizeUnambiguous, isTrue);
+      });
+    }
+
+    for (final (name, options) in [
+      // A volume is the photo model's own guess, like any other measure.
+      ('Broccoli cheddar soup (~1.5 cups)', soup),
+      ('Turkey sandwich on whole wheat', salad),
+      ('Turkey sandwich on whole-grain bread', salad),
+      ('Coffee with half and half', salad),
+      ('Coffee with half & half', salad),
+      ('半熟蛋沙拉', salad),
+      // Of something else than the food.
+      ('Cheeseburger with double cheese', burger),
+      ('Cobb salad with half an avocado', salad),
+      ('汉堡配双份芝士', burger),
+      // Two labels.
+      ('Soup, a cup and a bowl', soup),
+      ('Half turkey sandwich, whole apple', salad),
+      ('Omelette with 3 large eggs', sizes({'Regular': 400, 'Large': 550})),
+      ('Sirloin, medium rare', sizes({'Medium': 400, 'Large': 550})),
+    ]) {
+      test('$name names no size', () {
+        final pick = pickOption(
+          food(name: name, kcal: 460, unit: 'serving'),
+          options,
+        )!;
+        expect(pick.sizeNamed, isFalse);
+        expect(pick.sizeUnambiguous, isFalse);
+      });
+    }
+
+    test('a unit is only the photo model\'s word for a dish, no size', () {
+      for (final unit in ['bowl', 'cup', '碗', '杯']) {
+        final pick = pickOption(
+          food(name: 'Broccoli cheddar soup', kcal: 400, unit: unit),
+          soup,
+        )!;
+        expect(pick.sizeNamed, isFalse, reason: unit);
+      }
+    });
+
+    test('a size the estimate alone would not pick is never used without a '
+        'tap, though it is the only one near enough', () {
+      final sizesOf = sizes({'Half': 295, 'Whole': 840});
+      for (final name in ['Whole cobb salad', '一整份科布沙拉']) {
+        final pick = pickOption(
+          food(name: name, kcal: 500, unit: 'serving'),
+          sizesOf,
+        )!;
+        expect(pick.label, 'Whole', reason: name);
+        expect(pick.inBand, 1, reason: name);
+        expect(pick.sizeUnambiguous, isTrue, reason: name);
+        expect(pick.sizeRead, isTrue, reason: name);
+      }
+      final unnamed = pickOption(
+        food(name: 'Cobb salad', kcal: 800, unit: 'serving'),
+        sizesOf,
+      )!;
+      expect(unnamed.label, 'Whole');
+      expect(unnamed.sizeRead, isFalse);
+    });
+
+    test('a label that only repeats the dish is no size: the photo may have '
+        'missed the other one', () {
+      final tacos = sizes({'Taco': 180, 'Taco Supreme': 230});
+      AssistPick pick(String name) => pickOption(
+        food(name: name, kcal: 200, unit: 'taco'),
+        tacos,
+        menuItem: 'Crunchy Taco',
+      )!;
+      expect(pick('Crunchy beef taco').sizeUnambiguous, isFalse);
+      expect(pick('Crunchy taco supreme').label, 'Taco Supreme');
+      expect(pick('Crunchy taco supreme').sizeUnambiguous, isTrue);
+    });
+
+    test('a named size far from the photo is not taken, and the one offered '
+        'instead is a question', () {
+      final pick = pickOption(
+        food(name: 'Broccoli cheddar soup (cup)', kcal: 900, unit: 'serving'),
+        soup,
+      )!;
+      expect(pick.label, 'Bread Bowl');
+      expect(pick.inBand, 1);
+      expect(pick.sizeUnambiguous, isFalse);
+    });
+
+    test('the named size is offered with nothing to check, and is never used '
+        'without a tap', () {
+      final d = decide(
+        a: analysis(
+          items: [
+            food(name: 'Broccoli cheddar soup (bowl)', kcal: 330, p: 10,
+                c: 30, f: 18, brand: 'Panera Bread', unit: 'bowl'),
+          ],
+        ),
+        lookup: lookupOf(
+          result(
+            chain: 'panera',
+            url: paneraUrl,
+            matches: [
+              match(
+                menu: 'Broccoli Cheddar Soup',
+                options: [
+                  option(label: 'Cup', serving: '1 cup', unit: 'cup',
+                      kcal: 280, p: 10, c: 22, f: 17),
+                  option(label: 'Bowl', serving: '1 bowl', unit: 'bowl',
+                      kcal: 420, p: 15, c: 33, f: 25),
+                ],
+              ),
+            ],
+          ),
+          cited: const [paneraUrl],
+        ),
+        ctx: ctxOf(request: const ['panera']),
+      );
+      expect(d.outcome, AssistOutcome.suggest);
+      expect(d.reason, AssistReason.sizeRead);
+      expect(d.items.single.proposed.calories, 420);
+      expect(d.items.single.checks, isEmpty);
+    });
+  });
+
   group('grounded', () {
     final rows = <(num, String, bool)>[
       (1050, '1050 Cal', true),
@@ -2574,6 +3244,22 @@ void main() {
         'https://www.starbucks.com/uk/menu',
         'https://ca.starbucks.com/menu',
         'https://www.kfc.com/content/dam/nutrition/en-au/menu.pdf',
+        // Another country's files on the chain's main site: its folder, or
+        // the country in the file's own name.
+        'https://www.mcdonalds.com/content/dam/sites/uk/nfl/pdf/nutrition/'
+            'allergen-booklet-12012025.pdf',
+        'https://www.mcdonalds.com/content/dam/sites/ArabiaGWS/english/nfl/'
+            'html/nutrition-info-en-new.pdf',
+        'https://www.wendys.com/sites/default/files/2026-10/'
+            'United-Kingdom-National-Nutrition-Information---11.3.2026.pdf',
+        'https://www.wendys.com/sites/default/files/2026-01/'
+            'United%20Kingdom%20National%20Nutrition%20Information.pdf',
+        'https://www.wendys.com/sites/default/files/2025-05/'
+            "Wendy's%20UK%20Menu%20Nutrition%20-%20Kids%20Update.pdf",
+        'https://www.panerabread.com/content/dam/panerabread/documents/'
+            'nutrition/Panera-Nutrition-CDN.pdf',
+        'https://www.panerabread.com/content/dam/panerabread/documents/'
+            'nutrition/Panera-Nutrition-Canada.pdf',
       ]) {
         final v = verifySource(
           url,
@@ -2584,6 +3270,10 @@ void main() {
               ? 'starbucks'
               : url.contains('kfc')
               ? 'kfc'
+              : url.contains('wendys')
+              ? 'wendys'
+              : url.contains('panerabread')
+              ? 'panera'
               : 'mcdonalds',
         );
         expect(v.official, isTrue, reason: url);
@@ -2597,6 +3287,16 @@ void main() {
         'https://www.chipotle.com/nutrition-calculator',
         'https://order.chipotle.com/menu',
         'https://chipotle.com',
+        'https://www.wendys.com/sites/default/files/2026-02/'
+            'US-Core-Nutrition-Guide.pdf',
+        'https://www.mcdonalds.com/content/dam/sites/usa/nfl/nutrition/'
+            'nutrition-facts.pdf',
+        'https://www.panerabread.com/content/dam/panerabread/documents/'
+            'c8-26-nutrition-guide.pdf',
+        // A dish, and a state.
+        'https://www.dominos.com/menu/canadian-bacon-pizza',
+        'https://www.dominos.com/files/Canadian-Bacon-Nutrition.pdf',
+        'https://www.chipotle.com/files/New-Mexico-Menu-Nutrition.pdf',
       ]) {
         expect(verifySource(url, [url], null).foreign, isFalse, reason: url);
       }
@@ -3370,6 +4070,131 @@ void main() {
       }
       // A terminal block is carried as it is.
       expect(supersedeAssist(undone['assist'])!['trigger'], 'auto_branding');
+    });
+  });
+
+  group('the size the user chooses', () {
+    Map<String, dynamic> suggested(Map<String, dynamic> a) {
+      final d = decideFries(a);
+      expect(d.outcome, AssistOutcome.suggest);
+      return recordAssistDecision(a, d)!;
+    }
+
+    Map<String, dynamic>? choose(Map<String, dynamic> a, int size) =>
+        acceptAssistSuggestion(a, now: now, sizes: {0: size});
+    Map matchOf(Map<String, dynamic> a) =>
+        ((a['assist'] as Map)['matches'] as List).first as Map;
+
+    test('another size than the one offered: its four numbers, its name, and '
+        'an exact way back', () {
+      final photo = fries();
+      final a = suggested(photo);
+      expect(matchOf(a)['option_label'], 'Medium');
+      final large = choose(a, 2)!;
+      final item = (large['food_items'] as List).single as Map;
+      expect(item['estimated_calories'], 480);
+      expect(item['protein_g'], 7);
+      expect(item['carbs_g'], 65);
+      expect(item['fat_g'], 23);
+      expect(item['published'], isTrue);
+      expect(large['total_calories'], 480);
+      expect(large['total_protein_g'], 7);
+      expect(matchOf(large)['option_label'], 'Large');
+      expect(matchOf(large)['serving'], '150 g');
+      expect(large['assist']['status'], AssistStatus.applied);
+      expect(large['assist']['reason'], AssistReason.userAccepted);
+      final back = revertAssist(large)!;
+      expect(back['food_items'], photo['food_items']);
+      expect(back['total_calories'], photo['total_calories']);
+      expect(back['total_protein_g'], photo['total_protein_g']);
+
+      // The one offered, chosen or not, is the same write.
+      expect(choose(a, 1), acceptAssistSuggestion(a, now: now));
+    });
+
+    test('several of it: the chosen size as often as the one offered', () {
+      // Counted in the published unit, and in another one.
+      for (final unit in ['serving', 'box']) {
+        final a = suggested(fries(qty: 2, kcal: 700, unit: unit));
+        expect(matchOf(a)['option_label'], 'Medium', reason: unit);
+        expect(
+          [for (final z in matchOf(a)['sizes'] as List) (z as Map)['qty']],
+          [2, 2, 2],
+          reason: unit,
+        );
+        final large = choose(a, 2)!;
+        expect(large['total_calories'], 960, reason: unit);
+        expect(matchOf(large)['qty'], 2);
+      }
+    });
+
+    test('a size that is itself several of it is taken once', () {
+      Map<String, dynamic> tacos(String label, String serving, int kcal) =>
+          option(label: label, serving: serving, unit: 'taco', kcal: kcal);
+      final two = analysis(
+        items: [food(name: 'Chicken tacos', kcal: 380, qty: 2, unit: 'tacos')],
+      );
+      final d = decide(
+        a: two,
+        r: result(
+          matches: [
+            match(
+              menu: 'Chicken tacos',
+              options: [
+                tacos('One', '1 taco', 170),
+                tacos('Two', '2 tacos', 340),
+                tacos('Three', '3 tacos', 510),
+              ],
+            ),
+          ],
+        ),
+      );
+      final a = recordAssistDecision(two, d)!;
+      expect(matchOf(a)['option_label'], 'Two');
+      expect(
+        [for (final z in matchOf(a)['sizes'] as List) (z as Map)['qty']],
+        [2, 1, 1],
+      );
+    });
+
+    test('a suggestion stored before sizes could be chosen: only the one '
+        'offered', () {
+      final a = suggested(fries());
+      for (final z in matchOf(a)['sizes'] as List) {
+        (z as Map)
+          ..remove('qty')
+          ..remove('protein_g')
+          ..remove('carbs_g')
+          ..remove('fat_g');
+      }
+      expect(choose(a, 2), isNull);
+      expect(acceptAssistSuggestion(a, now: now)!['total_calories'], 320);
+    });
+
+    test('a choice the stored sizes cannot honor writes nothing', () {
+      for (final size in [-1, 3, 99]) {
+        expect(choose(suggested(fries()), size), isNull, reason: '$size');
+      }
+      // Another food's.
+      expect(
+        acceptAssistSuggestion(suggested(fries()), now: now, sizes: {4: 0}),
+        isNull,
+      );
+      for (final bad in <Object?>[
+        null,
+        'Large',
+        {'label': 'Large', 'calories': '480', 'qty': 1},
+        {'label': 'Large', 'calories': -480, 'qty': 1},
+        {'label': 'Large', 'calories': 480, 'qty': '1'},
+        {'label': 'Large', 'calories_range': [440, 520], 'qty': 1},
+      ]) {
+        final a = suggested(fries());
+        matchOf(a)['sizes'] = [...(matchOf(a)['sizes'] as List).take(2), bad];
+        expect(choose(a, 2), isNull, reason: '$bad');
+      }
+      final noList = suggested(fries());
+      matchOf(noList)['sizes'] = 'Large';
+      expect(choose(noList, 0), isNull);
     });
   });
 
@@ -4385,6 +5210,8 @@ Map<String, dynamic> frappuccinoResult() => result(
 Map<String, dynamic> fries({
   String name = 'French fries (~120 g)',
   num kcal = 360,
+  num qty = 1,
+  String unit = 'carton',
 }) => analysis(
   items: [
     food(
@@ -4394,7 +5221,8 @@ Map<String, dynamic> fries({
       c: 48,
       f: 17,
       brand: "McDonald's",
-      unit: 'carton',
+      qty: qty,
+      unit: unit,
     ),
   ],
   description: 'French fries',
@@ -4438,6 +5266,52 @@ Map<String, dynamic> friesResult({String url = mcdUrl}) => result(
     ),
   ],
 );
+
+/// A Big Mac (560 kcal) and fries with no size in their name (390 kcal).
+Map<String, dynamic> bigMacAndFries({bool friesFirst = false}) {
+  final items = [
+    food(
+      name: 'Big Mac',
+      kcal: 560,
+      p: 25,
+      c: 45,
+      f: 32,
+      brand: "McDonald's",
+      unit: 'burger',
+    ),
+    (fries(kcal: 390)['food_items'] as List).single as Map<String, dynamic>,
+  ];
+  return analysis(items: friesFirst ? items.reversed.toList() : items);
+}
+
+/// McDonald's answer for [bigMacAndFries]: one Big Mac, fries in three
+/// sizes.
+Map<String, dynamic> bigMacAndFriesResult({bool friesFirst = false}) {
+  final sizes = (friesResult()['matches'] as List).single as Map;
+  final matches = [
+    match(
+      index: friesFirst ? 1 : 0,
+      menu: 'Big Mac',
+      options: [
+        option(
+          label: '',
+          serving: '1 burger',
+          unit: 'burger',
+          kcal: 590,
+          p: 25,
+          c: 46,
+          f: 34,
+        ),
+      ],
+    ),
+    {...sizes, 'item_index': friesFirst ? 0 : 1}.cast<String, dynamic>(),
+  ];
+  return result(
+    chain: 'mcdonalds',
+    url: mcdUrl,
+    matches: friesFirst ? matches.reversed.toList() : matches,
+  );
+}
 
 AssistDecision decideFries(Map<String, dynamic> a, {String url = mcdUrl}) =>
     decide(

@@ -24,6 +24,7 @@
   "shareDayTooltip": "把今天分享为图片",
   "shareDayFailed": "没能把今天分享为图片，请再试一次。",
   "historyAverage": "平均：约 {kcal} 千卡 / 天",
+  "historyAverageWithoutToday": "暂不含今天。",
   "historyNoMeals": "无记录",
   "historyEmpty": "过去 {days} 天没有记录。",
   "historyRangeAll": "全部",
@@ -38,6 +39,9 @@
   "bodyOnDate": "{date}",
   "bodyAsOf": "截至 {date}",
   "bodyNoChange": "无变化",
+  "bodyAverage": "最近 7 天平均 {average}",
+  "bodyAverageChange": "{direction, select, up{比之前 7 天多 {change}} down{比之前 7 天少 {change}} other{和之前 7 天一样}}",
+  "bodyRangeFew": "{count, plural, =0{过去 {days} 天没有体重记录。} other{过去 {days} 天只有一次体重记录。}}",
   "bodyWaist": "腰围",
   "bodyChest": "胸围",
   "bodyHip": "臀围",
@@ -361,6 +365,7 @@
   "diagFixWaitRateLimit": "等一分钟再试；期间照片会被保留并自动重试。",
   "diagKeyRejected": "Key 未被接受。",
   "diagFixRecopyKey": "从服务商控制台重新复制 Key —— 并确认它属于当前这个服务（不同服务的 Key 不能混用）。",
+  "diagKeyCheckUnclear": "服务在检查 Key 时返回了与 Key 无关的错误。下面的检查会显示哪些功能可用。",
   "diagModelNotFound": "Key 有效，但找不到模型「{model}」。",
   "diagTextOk": "模型返回了 JSON —— 「文字描述一餐」和「修改或删除某餐」都可用。",
   "diagTextBad": "文字请求没有成功（服务器忙、限流或额度窗口未开、超时，或模型没有返回 JSON）。",
@@ -714,6 +719,7 @@
     }
   },
   "errContentBlocked": "服务拒绝分析这张照片 —— 可以手动记录。",
+  "errProjectBlocked": "Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费；在同一个项目里新建 Key 没有用。",
   "reasonRegionBlocked": "{provider} 在当前网络地区不可用",
   "@reasonRegionBlocked": {
     "placeholders": {
@@ -764,6 +770,17 @@
   },
   "autoScanPausedBilling": "监控相册已暂停：{provider} 账户的余额或额度已用完。照片都会保留 —— 充值后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
   "@autoScanPausedBilling": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanPausedAccount": "监控相册已暂停：Key 有效，但 {provider} 还不允许你的账户使用这项服务。照片都会保留 —— 在服务商控制台处理好后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
+  "@autoScanPausedAccount": {
     "placeholders": {
       "provider": {
         "type": "String"
@@ -902,6 +919,7 @@
   "assistStale": "使用餐厅数值后，这餐又被修改过。",
   "assistSuggestionStale": "提出这条建议后，这餐又被修改过。",
   "assistContextOnly": "未找到公布的营养信息 — 保留 AI 估算",
+  "assistContextFar": "找到了公布的数值，但与 AI 估算相差太大，没有采用 — 保留 AI 估算",
   "assistPickerTitle": "是哪家餐厅？",
   "assistPickerSearch": "搜索连锁店",
   "assistPickerNone": "没有匹配的连锁店。",
@@ -920,6 +938,11 @@
   "assistWhyCombo": "这看起来是套餐或可选搭配 — 公布的数值可能和你吃的不一样。",
   "assistWhyClosest": "这是最接近的菜单项，不是完全一致的。",
   "assistWhyUnits": "公布的份量可能和照片里的量不一致。",
+  "assistWhySizeChoose": "照片看不出是哪种份量，请选择你点的那一种。",
+  "assistWhyFar": "与 AI 对这份食物的估算相差很大，请确认是同一道菜、同样的份量。",
+  "assistWhyForeign": "这是该品牌其他国家的页面，份量和配方可能不同。",
+  "assistWhyOld": "这个页面是 {year} 年的，数值可能已经变了。",
+  "assistWhyOverlap": "有道菜的一部分也单独列成了一种食物，会被重复计算。",
   "assistWhyDeclined": "你之前拒绝过这些数值，所以没有自动采用。",
   "assistSizes": "公布的份量：{sizes}",
   "assistChipSuggestedWhole": "{brand}：整份 {kcal} 千卡",
@@ -1059,6 +1082,9 @@
   "leftoverSaveFailed": "没能完成剩菜扣除，请再试一次。",
   "covWindowLabel": "检查天数",
   "bodyDeleteFailed": "没能删除，请再试一次。",
+  "errStorageFull": "手机存储空间已满。请清理一些空间，然后再试一次。",
+  "reasonStorageFull": "手机存储空间已满",
+  "startStorageFull": "手机存储空间已满，筷拍打不开饮食记录。记录还在这台手机上。请清理一些空间，然后点「重试」。",
   "serverHttpConsentNote": "这个服务器地址以 http:// 开头，筷拍发送的内容和你的上传密钥都会以未加密的方式经过网络。",
   "serverHttpsRequiredConsentNote": "这个服务器地址不是以 https:// 开头的。在你把地址改成 https:// 之前，筷拍不会向它发送任何内容。",
   "serverHttpFooter": "这个地址以 http:// 开头：照片、餐食文字和上传密钥都会以未加密的方式传输。服务器有了证书后，请改成 https://。",
@@ -1233,5 +1259,23 @@
   "diagFixRecopyKeyFrom": "从 {site} 重新复制 Key，粘贴到设置里，然后重新测试。",
   "errPhotoNotSaved": "筷拍没能把这张照片的记录保存到手机上。",
   "reasonPhotoNotSaved": "无法保存到手机上",
-  "mealNoteReloadFailed": "没能读取更新后的这一餐，备注没有发送，请再试一次。"
+  "mealNoteReloadFailed": "没能读取更新后的这一餐，备注没有发送，请再试一次。",
+  "mealCheckTitle": "快速核对",
+  "mealCheckHint": "照片看不出这些，点一下就能修正数字。",
+  "mealCheckAte": "我吃了",
+  "mealCheckAteAll": "全部",
+  "mealCheckShareSpoken": "{share, select, quarter{四分之一} half{一半} threeQuarters{四分之三} other{全部}}",
+  "mealCheckOil": "油和酱料",
+  "mealCheckOilNone": "没放",
+  "mealCheckOilLight": "少放",
+  "mealCheckOilNormal": "正常",
+  "mealCheckOilHeavy": "多放",
+  "mealCheckSugar": "饮料糖度",
+  "mealCheckSugarNone": "无糖",
+  "mealCheckSugarFull": "全糖",
+  "mealCheckCounted": "已算入约 {grams} 克，{kcal} 千卡",
+  "mealCheckChipOil": "核对油和酱料（约 {grams} 克）",
+  "mealCheckChipSugar": "核对糖量（约 {grams} 克）",
+  "mealCheckChipShare": "合吃的？选你吃了多少",
+  "mealCardAte": "吃了 {share}"
 }

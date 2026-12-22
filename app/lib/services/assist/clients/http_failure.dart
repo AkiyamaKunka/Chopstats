@@ -18,17 +18,85 @@ import 'lookup_client.dart';
 /// disagree on the status code: OpenAI 429 insufficient_quota, Zhipu GLM
 /// 429 code "1113" (余额不足, not a rate limit), Ark/Doubao 403
 /// AccountOverdueError (not an auth failure), 402 Payment Required
-/// (DeepSeek "Insufficient Balance", OpenRouter's out-of-credits answer),
-/// DashScope 400 Arrearage and Anthropic 400 "credit balance is too low"
-/// (not client bugs).
-bool isBillingExhausted(int status, String body) =>
+/// (DeepSeek "Insufficient Balance", OpenRouter's out-of-credits answer;
+/// one of OpenRouter's is a short wait, [isRateLimit]), DashScope 400
+/// Arrearage and Anthropic 400 "credit balance is too low" (not client
+/// bugs).
+///
+/// A Claude spending limit too, which no wait shorter than the date in its
+/// message gets past: the limit the customer set, for the organization or
+/// for one workspace, is a 400 ("You have reached your specified … API usage
+/// limits"), and the one of the customer's usage tier a 429 with the error
+/// code `enforced_spend_limit_reached`.
+///
+/// And three 403s that name the account, not the key: OpenRouter's for a
+/// spending limit of the key or the workspace (`error.metadata.limit_source`),
+/// Qwen's for a free quota used up (`AllocationQuota.FreeTierOnly`) and
+/// Ark's `OperationDenied.ServiceOverdue`.
+///
+/// [providerLabel] tells Qwen from OpenAI, whose words for an empty balance
+/// (429 `insufficient_quota`) Qwen sends for its limits per second and per
+/// minute: Alibaba's error page has them as throttling, and only "Free
+/// allocated quota exceeded" under that status as a quota used up.
+bool isBillingExhausted(int status, String body, {String? providerLabel}) =>
     (status == 429 &&
-        (body.contains('insufficient_quota') || body.contains('"1113"'))) ||
-    (status == 403 && body.contains('AccountOverdue')) ||
-    status == 402 ||
+        (body.contains('"1113"') ||
+            body.contains('enforced_spend_limit_reached') ||
+            (body.contains('insufficient_quota') &&
+                (providerLabel != 'Qwen' ||
+                    body.contains('Free allocated quota exceeded'))))) ||
+    (status == 403 &&
+        (body.contains('AccountOverdue') ||
+            body.contains('OperationDenied.ServiceOverdue') ||
+            body.contains('AllocationQuota.FreeTierOnly') ||
+            _errorMetadata(body).containsKey('limit_source'))) ||
+    (status == 402 && !isRateLimit(status, body)) ||
     (status == 400 &&
         (body.contains('Arrearage') ||
-            body.contains('credit balance is too low')));
+            body.contains('credit balance is too low') ||
+            (body.contains('You have reached your specified') &&
+                body.contains('API usage limits'))));
+
+/// A limit that a short wait gets past: a 429, and OpenRouter's 402 for a
+/// balance that is there but lent to the requests still running or being
+/// settled (`openrouter_in_flight_budget`;
+/// openrouter.ai/docs/api_reference/limits).
+bool isRateLimit(int status, String body) =>
+    status == 429 ||
+    (status == 402 &&
+        _errorMetadata(body)['limit_source'] == 'openrouter_in_flight_budget');
+
+/// `error.metadata`, where OpenRouter says what a refusal is about; empty for
+/// a reply that has none.
+Map<String, dynamic> _errorMetadata(String body) {
+  try {
+    if (jsonDecode(body)
+        case {'error': {'metadata': final Map<String, dynamic> metadata}}) {
+      return metadata;
+    }
+  } on FormatException {
+    // Not a provider's reply.
+  }
+  return const {};
+}
+
+/// One request was declined for its content, not the key: OpenRouter answers
+/// 403, a rejected key's status, when a content filter or the model behind it
+/// declines (`error_type`), or its own moderation does (`flagged_input`).
+/// openrouter.ai/docs/api_reference/errors-and-debugging. The next photo may
+/// well be answered.
+bool isContentDeclined(int status, String body) {
+  if (status != 403) return false;
+  final metadata = _errorMetadata(body);
+  return metadata.containsKey('flagged_input') ||
+      metadata['error_type'] == 'content_policy_violation' ||
+      metadata['error_type'] == 'refusal';
+}
+
+/// Ark's 403 for a model service the account has not activated in the
+/// console (开通管理): the key was accepted, and no other key helps.
+bool isServiceNotOpen(int status, String body) =>
+    status == 403 && body.contains('OperationDenied.ServiceNotOpen');
 
 /// The provider does not serve the network's region (OpenAI's documented
 /// code `unsupported_country_region_territory`, at any status): the key was
@@ -43,6 +111,39 @@ bool isJsonObjectBody(String body) {
     return jsonDecode(body) is Map;
   } on FormatException {
     return false;
+  }
+}
+
+/// OpenAI refuses an output limit too small for its thinking model to write
+/// anything in: "Could not finish the message because max_tokens or model
+/// output limit was reached." The key was accepted and the model ran. The
+/// sentence is from what people posted, not from OpenAI's pages: gpt-6-luna
+/// refuses a limit of 1 or 2 and takes 4, 8 and 16 (github.com/xiaolai/vmark
+/// issue 1829), and another model refused 16 now and then
+/// (github.com/jonasyr/Platee.Johann issue 84).
+bool isOutputLimitReached(int status, String body) =>
+    status == 400 &&
+    body.contains('max_tokens or model output limit was reached');
+
+/// The sentence of a provider's error reply (`error.message`, or an `error`
+/// that is the sentence itself), at most 200 characters of it and without
+/// [key], should it quote the key; null for a reply without a sentence.
+String? providerSentence(String body, {String key = ''}) {
+  try {
+    var said = switch (jsonDecode(body)) {
+      {'error': {'message': final String message}} => message,
+      {'error': final String message} => message,
+      _ => '',
+    }
+        .trim();
+    if (said.isEmpty) return null;
+    if (key.isNotEmpty) said = said.replaceAll(key, '…');
+    final runes = said.runes.toList();
+    return runes.length <= 200
+        ? said
+        : '${String.fromCharCodes(runes.take(199))}…';
+  } on FormatException {
+    return null;
   }
 }
 
@@ -80,7 +181,7 @@ LookupFailure classifyHttpFailure(int status, String body,
   // Exhausted billing first: the providers disagree on the status code.
   // The key authenticated; the account cannot pay. Transient: a recharge
   // fixes it.
-  if (isBillingExhausted(status, body)) {
+  if (isBillingExhausted(status, body, providerLabel: providerLabel)) {
     return LookupFailure(LookupFailureCode.billing,
         transient: true,
         message: 'Provider balance or credits exhausted — check your '
@@ -99,6 +200,10 @@ LookupFailure classifyHttpFailure(int status, String body,
         transient: true,
         message: 'HTTP $status non-JSON reply (captive portal or proxy page)');
   }
+  if (isContentDeclined(status, body)) {
+    return const LookupFailure(LookupFailureCode.refused,
+        transient: false, message: 'content filter');
+  }
   if (isKeyRejected(status, body)) {
     return const LookupFailure(LookupFailureCode.auth,
         transient: false, message: 'key rejected');
@@ -114,9 +219,9 @@ LookupFailure classifyHttpFailure(int status, String body,
         transient: true,
         message: 'HTTP $status redirect (captive portal or proxy)');
   }
-  if (status == 429) {
-    return const LookupFailure(LookupFailureCode.rateLimited,
-        transient: true, message: 'HTTP 429');
+  if (isRateLimit(status, body)) {
+    return LookupFailure(LookupFailureCode.rateLimited,
+        transient: true, message: 'HTTP $status');
   }
   if (status == 529 || (status >= 500 && status < 600)) {
     return LookupFailure(LookupFailureCode.server,

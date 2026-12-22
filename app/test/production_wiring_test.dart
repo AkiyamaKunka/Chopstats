@@ -595,6 +595,22 @@ void main() {
       expect(_source('lib/ui/background_glue.dart'),
           isNot(contains('AppLanguageSync')));
     });
+
+    // app_settings_test covers which installs start in pounds. It asks for
+    // the app's language, so it comes after the step above, which also
+    // reads the phone's own region; and it writes a preference, so it too
+    // comes after the notification ask's settling.
+    test("a new install takes its region's units at launch", () {
+      final body = init();
+      const start = 'await settings.startUnits(phoneRegionNow());';
+      expect(start.allMatches(body), hasLength(1));
+      expect(body.indexOf(start),
+          greaterThan(body.indexOf('await AppLanguageSync.startForApp(')));
+      expect(body.indexOf(start),
+          lessThan(body.indexOf('final analyzer =')));
+      expect(_source('lib/ui/background_glue.dart'),
+          isNot(contains('startUnits')));
+    });
   });
 
   // R6b: the restaurant assist lives in the app engine, reads the real
@@ -642,11 +658,9 @@ void main() {
         // (review 2026-10-25: a region-less 'zh_Hans' read as not the US);
         // on Android 13 and later from the phone's own languages, which a
         // language picked for the app never changes (review of PR 79:
-        // 中文 (中国) picked in Android's settings read as CN).
-        r'country: \(\) => phoneRegion\( phoneLocales: '
-            r'PhoneSettings\.locales, localeName: Platform\.localeName, '
-            r'countryCodes: PlatformDispatcher\.instance\.locales\.map\(\(l\) '
-            r'=> l\.countryCode\) \),',
+        // 中文 (中国) picked in Android's settings read as CN): the shared
+        // reading, pinned below.
+        r'country: phoneRegionNow,',
         r'repliesInChinese: \(\) => settings\.repliesInChinese,',
         // R6c: the location path is iOS only; Android is brand-only.
         r'location: Platform\.isIOS \? PhotoLocationReader\(photoLibrary\) '
@@ -660,6 +674,15 @@ void main() {
       ]) {
         expect(build, _wired(wire), reason: wire);
       }
+      expect(
+        _source('lib/ui/phone_region.dart'),
+        _wired(
+          r'String\? phoneRegionNow\(\) => phoneRegion\( phoneLocales: '
+          r'PhoneSettings\.locales, localeName: Platform\.localeName, '
+          r'countryCodes: PlatformDispatcher\.instance\.locales\.map\(\(l\) '
+          r'=> l\.countryCode\) \);',
+        ),
+      );
       expect(
         source,
         _wired(
@@ -1353,7 +1376,7 @@ void main() {
         _wired(
           r'final settings = await AppSettings\.load\(\);\s*'
           r'(//[^\n]*\n\s*)*await settleNotificationAskAtLaunch\(\);\s*'
-          r'final MealsDao dao = await createMealsDao\(\);',
+          r'(//[^\n]*\n\s*)*final MealsDao dao = await openFoodLog\(\);',
         ),
       );
       final glue = _source('lib/ui/background_glue.dart');
@@ -1879,7 +1902,7 @@ void main() {
       expect(
         body,
         _wired(
-          r'await dao\.reclaimStaleProcessing\(\);\s*'
+          r'final MealsDao dao = await openFoodLog\(\);\s*'
           r'(//[^\n]*\n\s*)*'
           r'final prefs = await SharedPreferences\.getInstance\(\);\s*'
           r'try \{ await retireWatchCameraRoll\(settings, prefs\); \}',

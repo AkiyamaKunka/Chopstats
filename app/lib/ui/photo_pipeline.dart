@@ -17,6 +17,7 @@ import '../core/near_copy.dart';
 import '../core/outcome_kind.dart';
 import '../core/leftover_logic.dart';
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
+import '../data/db.dart' show isStorageFull;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../services/analyzer/platform_decode.dart';
 import '../services/photo/background_time.dart';
@@ -230,6 +231,10 @@ const String settledElsewhereReason = 'settled_elsewhere';
 /// is never shown; outcome_text.dart says a fixed sentence instead.
 const String intakeFailedReason = 'intake_failed';
 
+/// [intakeFailedReason] when the phone's storage is full, which the
+/// sentence then says too.
+const String intakeStorageFullReason = 'intake_storage_full';
+
 /// The Glasses check card's outcome (glasses_check.dart) for [o], or null
 /// for a verdict that is not this photo's own: already logged, being
 /// analyzed by another run, a deliberate duplicate of minutes ago.
@@ -437,7 +442,8 @@ class AutoScanLatch {
   /// The armed latch's kind ([AnalysisErrorKind.badModel],
   /// [AnalysisErrorKind.rejectedKey],
   /// [AnalysisErrorKind.unsendableKey], [AnalysisErrorKind.regionBlocked],
-  /// [AnalysisErrorKind.billing], or [AnalysisErrorKind.profileTooLong] or
+  /// [AnalysisErrorKind.billing], [AnalysisErrorKind.accountBlocked], or
+  /// [AnalysisErrorKind.profileTooLong] or
   /// [AnalysisErrorKind.modelRefused] once the store knows it); null
   /// while automatic analysis may run. Read right after [block] to learn
   /// whether the arm held.
@@ -801,12 +807,15 @@ class PhotoPipeline {
   /// server's plan refuses for good (it needs usage credits, r4contract-1):
   /// the same, and a closed-app run burned the backlog in silence. And a
   /// key with a character no request can carry, which the app itself
-  /// refuses: nothing is sent for any photo until the key is changed.
+  /// refuses: nothing is sent for any photo until the key is changed. And an
+  /// account or project the provider does not let use the API or the model:
+  /// all are refused until that is settled in its console.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
       k == AnalysisErrorKind.unsendableKey ||
       k == AnalysisErrorKind.regionBlocked ||
       k == AnalysisErrorKind.billing ||
+      k == AnalysisErrorKind.accountBlocked ||
       k == AnalysisErrorKind.profileTooLong ||
       k == AnalysisErrorKind.modelRefused;
 
@@ -1710,7 +1719,9 @@ class PhotoPipeline {
       final failed = PhotoOutcome(
           PhotoOutcomeKind.failed, 'Photo intake failed: $e',
           retryable: !reserved, errorKind: AnalysisErrorKind.unknown,
-          detail: '$e', reason: intakeFailedReason);
+          detail: '$e',
+          reason:
+              isStorageFull(e) ? intakeStorageFullReason : intakeFailedReason);
       // Burned to failed under our reservation: a permanent failure, which
       // process() announces like every other (unannouncedOutcome leaves
       // those to it). Unsaid, a meal the automatic scan could not
@@ -1928,7 +1939,7 @@ class PhotoPipeline {
     for (var attempt = 0; attempt < 2 && cut == null; attempt++) {
       final snap = await dao.mealSnapshot(candidate.id);
       if (snap == null) break;
-      final applied = applyLeftover(snap.meal.analysis, analysis,
+      final applied = applyFoundLeftover(snap.meal.analysis, analysis,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
       if (applied == null) {
         unusable = true;

@@ -13,6 +13,7 @@ import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/contracts.dart' show Meal, noteCorrectorOf;
 import '../core/server_transport.dart' show serverKeyHostOf;
 import '../core/setup_link.dart';
+import '../l10n/app_localizations.dart' show lookupAppLocalizations;
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'package:flutter/foundation.dart'
@@ -1414,9 +1415,14 @@ class _TopHairline extends StatelessWidget {
 class StartupErrorApp extends StatefulWidget {
   final String error;
 
+  /// The food log did not open because the phone's storage is full: that is
+  /// said, with what to do, in the place of [error].
+  final bool storageFull;
+
   /// Another startup attempt; run on resume and from the Retry button.
   final Future<void> Function()? onRetry;
-  const StartupErrorApp({super.key, required this.error, this.onRetry});
+  const StartupErrorApp(
+      {super.key, required this.error, this.storageFull = false, this.onRetry});
 
   @override
   State<StartupErrorApp> createState() => _StartupErrorAppState();
@@ -1456,7 +1462,7 @@ class _StartupErrorAppState extends State<StartupErrorApp>
 
   @override
   Widget build(BuildContext context) {
-    // No AppLocalizations exists yet when startup fails, so the two lines
+    // No AppLocalizations exists yet when startup fails, so the lines
     // follow the phone's languages directly, in the language the app shows
     // on 'system' (core/app_locales.dart).
     final language =
@@ -1503,10 +1509,17 @@ class _StartupErrorAppState extends State<StartupErrorApp>
                             textAlign: TextAlign.center,
                             style: text.titleMedium),
                         const SizedBox(height: 8),
-                        Text(widget.error,
-                            textAlign: TextAlign.center,
-                            style: text.bodySmall
-                                ?.copyWith(color: colors.secondaryLabel)),
+                        if (widget.storageFull)
+                          Text(
+                              lookupAppLocalizations(Locale(language))
+                                  .startStorageFull,
+                              textAlign: TextAlign.center,
+                              style: text.bodyMedium)
+                        else
+                          Text(widget.error,
+                              textAlign: TextAlign.center,
+                              style: text.bodySmall
+                                  ?.copyWith(color: colors.secondaryLabel)),
                         if (widget.onRetry != null) ...[
                           const SizedBox(height: 20),
                           FilledButton(

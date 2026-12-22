@@ -5,6 +5,7 @@
 // the home indicator, and still sits centred when it fits.
 import 'dart:io';
 
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -42,7 +43,8 @@ void main() {
   Future<List<int>> pumpAt(WidgetTester tester,
       {required Size size,
       required double scale,
-      required EdgeInsets insets}) async {
+      required EdgeInsets insets,
+      bool storageFull = false}) async {
     tester.view.physicalSize = size * 3;
     tester.view.devicePixelRatio = 3;
     tester.view.padding = FakeViewPadding(
@@ -54,22 +56,38 @@ void main() {
     });
     final attempts = <int>[];
     await tester.pumpWidget(StartupErrorApp(
-        error: _keychainError, onRetry: () async => attempts.add(1)));
+        error: _keychainError,
+        storageFull: storageFull,
+        onRetry: () async => attempts.add(1)));
     await tester.pumpAndSettle();
     return attempts;
   }
 
-  for (final (phone, size, insets) in const [
-    ('an SE (1st gen)', Size(320, 568), EdgeInsets.only(top: 20)),
-    ('an iPhone 15', Size(393, 852), EdgeInsets.only(top: 59, bottom: 34)),
+  for (final (phone, size, insets, storageFull) in const [
+    ('an SE (1st gen)', Size(320, 568), EdgeInsets.only(top: 20), false),
+    (
+      'an iPhone 15',
+      Size(393, 852),
+      EdgeInsets.only(top: 59, bottom: 34),
+      false
+    ),
+    // The food log's own text, when the phone's storage is full.
+    (
+      'an SE whose storage is full',
+      Size(320, 568),
+      EdgeInsets.only(top: 20),
+      true
+    ),
   ]) {
     testWidgets('AX5 on $phone: nothing overflows, the error reads whole and '
         'Retry scrolls into reach, clear of the system bars', (tester) async {
-      final attempts =
-          await pumpAt(tester, size: size, scale: _ax5, insets: insets);
+      final attempts = await pumpAt(tester,
+          size: size, scale: _ax5, insets: insets, storageFull: storageFull);
       expect(tester.takeException(), isNull,
           reason: 'font: ${sf ? 'SF' : 'test'}');
-      final error = tester.getRect(find.text(_keychainError));
+      final error = tester.getRect(find.text(storageFull
+          ? AppLocalizationsEn().startStorageFull
+          : _keychainError));
       final title = tester.getRect(find.text('Chopstats could not start.'));
       expect(title.top, greaterThanOrEqualTo(insets.top),
           reason: 'the title starts below the status bar');

@@ -351,7 +351,7 @@ void main() {
             [
               weights.length == 1
                   ? 'Weight | 81.6 | kg | on Aug 2'
-                  : 'Weight | 81.6 | kg | ▼ 0.8 kg | on Aug 2',
+                  : 'Weight | 81.6 | kg | on Aug 2 | ▼ 0.8 kg | since Jul 28',
             ],
             reason: '${weights.length} weigh-in(s)');
         expect(spokenLabels(tester), isNot(contains('81.6 | kg')),

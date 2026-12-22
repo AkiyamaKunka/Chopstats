@@ -26,16 +26,17 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 
 import '../support/app_theme_harness.dart';
+import '../support/full_phone.dart';
 import 'fakes.dart';
 
-/// What sqflite throws when the phone's storage is full, as a stand-in:
-/// sqflite_common's SqfliteDatabaseException.toString() appends the
-/// statement and its arguments, and MealsDaoImpl inserts the whole
-/// analysis JSON.
-class _DiskFull implements Exception {
+/// What sqflite throws when a write fails, as a stand-in: sqflite_common's
+/// SqfliteDatabaseException.toString() appends the statement and its
+/// arguments, and MealsDaoImpl inserts the whole analysis JSON. (A phone
+/// whose storage is full has its own lines, below.)
+class _WriteFailed implements Exception {
   @override
   String toString() =>
-      "DatabaseException(database or disk is full (code 13 SQLITE_FULL)) "
+      "DatabaseException(disk I/O error (code 778 SQLITE_IOERR_WRITE)) "
       "sql 'INSERT INTO meals (chat_id, date, time, analysis) VALUES "
       "(?, ?, ?, ?)' args [0, 2026-12-13, 12:30 PM, "
       "{\"meal_description\":\"牛肉面\"}]";
@@ -43,22 +44,28 @@ class _DiskFull implements Exception {
 
 /// The meal's write fails AFTER the analysis, under the reservation.
 class _SaveFailsDao extends FakeDao {
+  _SaveFailsDao([this.error]);
+  final Object? error;
+
   @override
   Future<int> saveMeal(Meal meal,
           {IngestionStatus? markStatus, String? ownerStamp}) =>
-      Future.error(_DiskFull());
+      Future.error(error ?? _WriteFailed());
 }
 
 /// The reservation itself fails: nothing is held, so the photo is released
 /// (retryable) and asked for again.
 class _ReserveFailsDao extends FakeDao {
+  _ReserveFailsDao([this.error]);
+  final Object? error;
+
   @override
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
           {required String source,
           bool reclaimDeliberate = false,
           String assetId = '',
           DateTime? capturedAt}) =>
-      Future.error(_DiskFull());
+      Future.error(error ?? _WriteFailed());
 }
 
 /// Another run takes the row and burns it to 'failed' each time this run
@@ -94,7 +101,7 @@ class _BurnedElsewhereDao extends FakeDao {
 /// The deliberate path's duplicate check fails, before any reservation.
 class _DuplicateCheckFailsDao extends FakeDao {
   @override
-  Future<bool> isDuplicatePhoto(String imageHash) => Future.error(_DiskFull());
+  Future<bool> isDuplicatePhoto(String imageHash) => Future.error(_WriteFailed());
 }
 
 FakeAnalyzer _ramen() => FakeAnalyzer()
@@ -452,6 +459,45 @@ void main() {
         }
       });
     }
+  });
+
+  // SQLite's own error for a full disk: the lines say that, and what to do.
+  group("the phone's storage is full", () {
+    late Object full;
+    setUpAll(() async => full = await storageFullError());
+
+    test('the meal could not be written', () async {
+      final out = await PhotoPipeline(
+              dao: _SaveFailsDao(full), analyzer: _ramen())
+          .process(_photo());
+      expect(out.retryable, isFalse);
+      for (final (l, sentence) in [
+        (
+          en as AppLocalizations,
+          "Your phone's storage is full. Free some space, then try again.",
+        ),
+        (zh, '手机存储空间已满。请清理一些空间，然后再试一次。'),
+      ]) {
+        expect(outcomeBody(l, out, deliberate: true), sentence);
+        expect(outcomeBody(l, out), sentence);
+        expect(outcomeSnackbar(l, out), l.outcomeFailedFinalMsg(sentence));
+      }
+    });
+
+    test('nothing was reserved: asked for again, with why', () async {
+      final out = await PhotoPipeline(
+              dao: _ReserveFailsDao(full), analyzer: _ramen())
+          .process(_photo());
+      expect(out.retryable, isTrue);
+      expect(outcomeBody(en, out, deliberate: true),
+          "This photo was not analyzed this time (your phone's storage is "
+          'full) — tap Retry, or pick it again later.');
+      expect(outcomeBody(zh, out, deliberate: true),
+          '这次没有分析成功（手机存储空间已满）—— 可以点「重试」，或稍后再选这张照片。');
+      expect(outcomeSnackbar(en, unannouncedOutcome(out, shared: true)!),
+          "The shared photo was not analyzed this time (your phone's storage "
+          'is full) — share it again later.');
+    });
   });
 
   // The real path: Log › From recent photos, tap a photo, the analysis
