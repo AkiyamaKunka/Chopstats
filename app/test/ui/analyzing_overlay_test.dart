@@ -310,13 +310,18 @@ void main() {
           await _pickOwn(tester, w, locale: locale, size: size, scale: scale);
           expect(_picture, findsNothing);
           expect(tester.takeException(), isNull);
-          await tester.ensureVisible(_note);
+          // From the first word to the last, by a scroll where they are
+          // taller than the screen: how many lines they take is the font's.
+          final body = tester.getRect(_overlay);
+          await Scrollable.ensureVisible(tester.element(_note), alignment: 1);
           await tester.pump();
           final note = tester.getRect(_note);
-          final body = tester.getRect(_overlay);
           expect(note.bottom, lessThanOrEqualTo(body.bottom));
           expect(note.left, greaterThanOrEqualTo(0));
           expect(note.right, lessThanOrEqualTo(size.width));
+          await Scrollable.ensureVisible(tester.element(_label));
+          await tester.pump();
+          expect(tester.getRect(_label).top, greaterThanOrEqualTo(body.top));
           w.answer.complete(_notFood);
           await tester.pumpAndSettle();
         });

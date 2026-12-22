@@ -407,7 +407,10 @@ void main() {
         final w = _World([_nearCopy]);
         await _open(tester, w,
             locale: locale, size: const Size(320, 568), scale: 3.12);
-        await tester.ensureVisible(_tile(0));
+        await tester.scrollUntilVisible(_tile(0), 100,
+            scrollable: find.descendant(
+                of: find.byKey(const Key('addPhotoScroll')),
+                matching: find.byType(Scrollable)));
         await tester.pumpAndSettle();
         await _tap(tester, _tile(0));
         expect(tester.takeException(), isNull);
