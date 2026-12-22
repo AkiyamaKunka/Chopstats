@@ -2327,21 +2327,23 @@ void main() {
     );
   });
 
-  // Review 171, C5: on Android, share intake reads and deletes only the
-  // copies MainActivity makes in the cache's share folder (share_intake
-  // _test pins the folder). Without this argument a path of the sender's
-  // making (a '..' name, a share's text) was read and deleted again: the
-  // meal database, the settings.
-  test('createShareIntake keeps Android\'s share intake to the share '
-      'folder', () {
+  // Review 171, C5: share intake reads and deletes only the copies in the
+  // share folder: MainActivity's in the cache on Android (share_intake_test
+  // pins the folder), the share extension's in the App Group on iPhone
+  // (share_iphone_test). Without this argument a path of the sender's
+  // making (a '..' name, a share's text) was read and deleted again on
+  // Android: the meal database, the settings. On iPhone the photos of one
+  // share were all read at once, and a photo whose analysis was cut off was
+  // lost.
+  test('createShareIntake keeps share intake to the share folder', () {
     expect(
       _call(
         _source('lib/services/photo/share_intake.dart'),
         'createShareIntake(AppSettings settings) => ShareIntake(',
       ),
       _wired(
-        r'sharedFolder: Platform\.isAndroid \? androidSharedPhotoFolder '
-        r': null\)$',
+        r'sharedFolder: Platform\.isIOS \? iosSharedPhotoFolder '
+        r': androidSharedPhotoFolder\)$',
       ),
     );
   });

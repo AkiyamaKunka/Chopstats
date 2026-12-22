@@ -105,6 +105,19 @@ void main() {
     ]);
   });
 
+  test('a restaurant the chain table no longer holds, by the name its numbers '
+      'were stored with', () async {
+    final meal = appliedBigMac();
+    final assist = {
+      ...meal['assist'] as Map,
+      'chain_key': 'no_such_chain',
+      'brand_name': 'Hank’s Burgers',
+    };
+    await insert({...meal, 'assist': assist});
+    final found = (await dao.mealNames()).where(MealQuery('hanks').matches);
+    expect(found.single.otherNames, ['Big Mac', 'Hank’s Burgers']);
+  });
+
   test('no name is none: missing, blank or the placeholder Edit meal stores',
       () async {
     await insertAll([
@@ -219,18 +232,11 @@ void main() {
     expect({for (final m in meals) ...m.otherNames}, {'Udon'});
   });
 
-  test('calories as a number, or none', () async {
-    for (final (i, (stored, want)) in const [
-      (910, 910),
-      (512.5, 512.5),
-      (0, 0),
-      (null, null),
-      ('910', null),
-      (true, null),
-      (2e9, null),
-    ].indexed) {
+  test('calories as they are stored: what is shown for them is the page\'s',
+      () async {
+    for (final (i, stored) in [910, 512.5, 0, null, '910', '约910'].indexed) {
       await insert(food('Ramen', kcal: stored), time: '0${i + 1}:00 PM');
-      expect((await dao.mealNames()).first.kcal, want, reason: '$stored');
+      expect((await dao.mealNames()).first.kcal, stored, reason: '$stored');
     }
   });
 
