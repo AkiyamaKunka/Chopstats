@@ -11,6 +11,9 @@
 /// ('Oct 30' / '10月30日'); storage keeps ISO.
 library;
 
+import 'dart:async' show Timer;
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -85,6 +88,9 @@ class BodyScreenState extends State<BodyScreen> {
   /// while the app is open, as History's does.
   HistoryRange? _range;
 
+  /// The reload a second past the next local midnight ([_armDayRoll]).
+  Timer? _dayRoll;
+
   DateTime get _now => (widget.clock ?? DateTime.now)();
 
   @override
@@ -93,10 +99,37 @@ class BodyScreenState extends State<BodyScreen> {
     reload();
   }
 
+  @override
+  void dispose() {
+    _dayRoll?.cancel();
+    super.dispose();
+  }
+
+  /// The weight card counts its 7-day average back from today, so a page
+  /// left open is read again a second past the next LOCAL midnight, by the
+  /// rules of History's roll (history_screen.dart _armDayRoll). Every
+  /// reload arms the next one: a tap on the tab, and a return to the app
+  /// with Body on screen (app.dart didChangeAppLifecycleState).
+  void _armDayRoll(DateTime now) {
+    _dayRoll?.cancel();
+    if (!mounted) return;
+    var wait =
+        addCalendarDays(now, 1).difference(now) + const Duration(seconds: 1);
+    if (wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
+    _dayRoll = Timer(wait, () {
+      if (!mounted) return;
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != null && state != AppLifecycleState.resumed) return;
+      reload();
+    });
+  }
+
   /// Re-query both tables. Public: the shell calls this on tab selection,
   /// same as the other data tabs (IndexedStack keeps stale state alive).
   Future<void> reload() async {
-    final end = isoDate(_now);
+    final now = _now;
+    _armDayRoll(now);
+    final end = isoDate(now);
     try {
       final weights = await widget.dao.listBodyWeights(_kAllTime, end);
       final measurements =
@@ -589,6 +622,10 @@ class _BodySheetHostState extends State<_BodySheetHost> {
 /// 72.4 where the page prints 72.3.
 double _asPrinted(double v) => double.parse(v.toStringAsFixed(1));
 
+/// [v], a weight in the unit shown, as the card prints it: '78.4 kg'.
+String _withUnit(double v, bool imperial) =>
+    '${v.toStringAsFixed(1)} ${weightUnitLabel(imperial)}';
+
 /// Whether [date] is a calendar day in isoDate's own form, with a
 /// four-digit year: the cards read what the weight chart draws (C17). An
 /// import of 1.9.0 or before stored any date text. The parse must
@@ -670,15 +707,9 @@ class _WeightCard extends StatelessWidget {
         : _asPrinted(weightForDisplay(latest.kg, imperial)) -
             _asPrinted(weightForDisplay(previous.kg, imperial));
     final unit = weightUnitLabel(imperial);
-    // The hero numeral stops growing at 2x (68 pt): linear Dynamic Type
-    // took a 34-pt number to 105 pt at AX5, wider than an iPhone SE card
-    // for '102.4'. iOS's own large numerals stop well short of that too.
-    final number = MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 2.0,
-      child: Text(fmtBodyValue(weightForDisplay(latest.kg, imperial)),
-          key: const Key('bodyWeightHeadline'),
-          style: context.nums.hero.copyWith(color: colors.label)),
-    );
+    final number = Text(fmtBodyValue(weightForDisplay(latest.kg, imperial)),
+        key: const Key('bodyWeightHeadline'),
+        style: context.nums.hero.copyWith(color: colors.label));
     final unitLabel = Text(unit,
         key: const Key('bodyWeightUnit'),
         style: theme.textTheme.bodyLarge
@@ -687,81 +718,21 @@ class _WeightCard extends StatelessWidget {
         ?.copyWith(color: colors.secondaryLabel);
     final date = Text(context.l10n.bodyOnDate(short(latest.date)),
         key: const Key('bodyWeightDate'), style: caption);
-    // The change, and under it the day it counts from: the last weigh-in
-    // can be a day ago or a year.
-    final change = delta == null
+    // The change, and the day it counts from: the last weigh-in can be a
+    // day ago or a year.
+    final change = previous == null
         ? null
-        : [
-            _DeltaChip(
-                key: const Key('bodyWeightDelta'), delta: delta, unit: unit),
-            const SizedBox(height: AppSpace.s2),
-            Text(context.l10n.bodySince(short(previous!.date)),
+        : (
+            chip: _DeltaChip(
+                key: const Key('bodyWeightDelta'), delta: delta!, unit: unit),
+            since: Text(context.l10n.bodySince(short(previous.date)),
                 key: const Key('bodyWeightSince'), style: caption),
-          ];
-    // Accessibility sizes: the number and unit wrap, and the chip takes
-    // its own line — side by side they overflowed the card by 185 px at
-    // AX5 (stress shot 40, A5).
-    //
+          );
     // The number and unit are no node of their own: the card is one stop,
     // read in the order drawn. Merged apart, they were read after the
     // change and the date — a node's own label comes before its children
     // ("Weight, ▼ 0.5 kg, on Nov 13", then "71.9 kg") (C34).
-    final Widget value = isLargeText(context)
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.end,
-                spacing: AppSpace.s4,
-                children: [number, unitLabel],
-              ),
-              const SizedBox(height: AppSpace.s2),
-              date,
-              if (change != null) ...[
-                const SizedBox(height: AppSpace.s8),
-                ...change,
-              ],
-            ],
-          )
-        // The change at the right edge, beside the number and its date
-        // where both fit; where they do not (320-pt phones at the largest
-        // standard sizes, 1.5x on a 360-pt Android phone) it wraps under
-        // them — one Row overflowed there and clipped the chip. Full width,
-        // or the Wrap is only as wide as its line and spaceBetween has no
-        // room.
-        : SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.end,
-              spacing: AppSpace.s8,
-              runSpacing: AppSpace.s8,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        number,
-                        const SizedBox(width: AppSpace.s4),
-                        unitLabel,
-                      ],
-                    ),
-                    const SizedBox(height: AppSpace.s2),
-                    date,
-                  ],
-                ),
-                if (change != null)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: change,
-                  ),
-              ],
-            ),
-          );
+    final value = _headline(number, unitLabel, date, change);
     return GroupedCard(
       key: const Key('bodyWeightCard'),
       margin: const EdgeInsets.symmetric(horizontal: kGroupInset),
@@ -790,6 +761,72 @@ class _WeightCard extends StatelessWidget {
     );
   }
 
+  /// The latest weight with its day, and the change: at the right edge,
+  /// beside the weight, where both fit on one line. Where they do not (a
+  /// 320-pt phone at the largest standard text sizes, most phones at the
+  /// larger ones) the change goes under the weight and starts at the left
+  /// edge, like everything else in the card.
+  Widget _headline(Text number, Text unit, Text date,
+      ({_DeltaChip chip, Text since})? change) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final large = isLargeText(context);
+      // The hero numeral stops growing at 2x (68 pt): linear Dynamic Type
+      // took a 34-pt number to 105 pt at AX5, wider than an iPhone SE card
+      // for '102.4'. iOS's own large numerals stop well short of that too.
+      final hero =
+          MediaQuery.withClampedTextScaling(maxScaleFactor: 2.0, child: number);
+      final weight = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Accessibility sizes: the unit may take its own line — in one
+          // Row with the chip they overflowed the card by 185 px at AX5
+          // (stress shot 40, A5).
+          if (large)
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: AppSpace.s4,
+              children: [hero, unit],
+            )
+          else
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [hero, const SizedBox(width: AppSpace.s4), unit],
+            ),
+          const SizedBox(height: AppSpace.s2),
+          date,
+        ],
+      );
+      if (change == null) return weight;
+      double width(Text text) => textWidth(context, text.data!, text.style);
+      final beside = !large &&
+          math.max(width(number) + AppSpace.s4 + width(unit), width(date)) +
+                  AppSpace.s8 +
+                  math.max(change.chip.width(context), width(change.since)) <=
+              constraints.maxWidth;
+      final changed = Column(
+        crossAxisAlignment:
+            beside ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          change.chip,
+          const SizedBox(height: AppSpace.s2),
+          change.since,
+        ],
+      );
+      return beside
+          ? Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [weight, changed],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [weight, const SizedBox(height: AppSpace.s8), changed],
+            );
+    });
+  }
+
   /// '7-day average: 78.4 kg' and 'down 0.4 kg from the 7 days before': the
   /// change is between the two averages as printed, as the chip's is. They
   /// are two texts, so that a line too short for both breaks between them.
@@ -798,22 +835,20 @@ class _WeightCard extends StatelessWidget {
     final style = Theme.of(context).textTheme.bodySmall;
     final (:week, :weekBefore) = _weekAverages(weights, now, imperial);
     if (week == null) return null;
-    String printed(double v) =>
-        '${v.toStringAsFixed(1)} ${weightUnitLabel(imperial)}';
     final change = weekBefore == null ? null : week - weekBefore;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpace.s8),
       child: Wrap(
         spacing: AppSpace.s8,
         children: [
-          unitText(l, l.bodyAverage(printed(week)),
+          unitText(l, l.bodyAverage(_withUnit(week, imperial)),
               key: const Key('bodyWeightAverage'), style: style),
           if (change != null)
             unitText(
               l,
               l.bodyAverageChange(
                   change > 0 ? 'up' : (change < 0 ? 'down' : 'same'),
-                  printed(change.abs())),
+                  _withUnit(change.abs(), imperial)),
               key: const Key('bodyWeightAverageChange'),
               style: style?.copyWith(color: context.colors.secondaryLabel),
             ),
@@ -871,6 +906,9 @@ class _WeightChart extends StatelessWidget {
     final height = WeightTrendPainter.preferredHeight(labelStyle, labelScaler);
     String short(WeightEntry w) =>
         AppFormats.shortDate(context, w.date, now: now);
+    String most(double Function(double, double) of) => _withUnit(
+        weightForDisplay([for (final w in shown) w.kg].reduce(of), imperial),
+        imperial);
     return Column(
       children: [
         if (longLog) ...[
@@ -885,42 +923,57 @@ class _WeightChart extends StatelessWidget {
           ),
           const SizedBox(height: AppSpace.s12),
         ],
+        // The chart, or the note in its place, is a stop of its own for a
+        // screen reader, after the ranges. Without one a tap on another
+        // range changes nothing that is heard: the chart is a picture, and
+        // the note would be read with the card, before the ranges. The note
+        // is also said as soon as it appears.
         if (shown.length < 2)
-          // As tall as the chart, so that the page stays where it is.
-          ConstrainedBox(
-            constraints: BoxConstraints(minHeight: height),
-            child: Center(
-              child: Text(
-                l.bodyRangeFew(shown.length, range.days!),
-                key: const Key('bodyRangeFew'),
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: colors.secondaryLabel),
+          Semantics(
+            container: true,
+            liveRegion: true,
+            // As tall as the chart, so that the page stays where it is.
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: height),
+              child: Center(
+                child: Text(
+                  l.bodyRangeFew(shown.length, range.days!),
+                  key: const Key('bodyRangeFew'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: colors.secondaryLabel),
+                ),
               ),
             ),
           )
         else
-          SizedBox(
-            height: height,
-            width: double.infinity,
-            child: CustomPaint(
-              key: const Key('weightTrendChart'),
-              painter: WeightTrendPainter(
-                entries: shown,
-                // Weight is its own entity — it wears the accent, not
-                // protein's borrowed blue (one hue per entity).
-                line: colors.accent,
-                axis: colors.separator,
-                label: colors.secondaryLabel,
-                dotRing: cellColor(context),
-                labelStyle: labelStyle,
-                textScaler: labelScaler,
-                textDirection: Directionality.of(context),
-                startLabel: short(shown.first),
-                endLabel: short(shown.last),
-                imperial: imperial,
+          Semantics(
+            container: true,
+            image: true,
+            label: l.bodyChartSemantics(short(shown.first), short(shown.last),
+                most(math.max), most(math.min)),
+            child: SizedBox(
+              height: height,
+              width: double.infinity,
+              child: CustomPaint(
+                key: const Key('weightTrendChart'),
+                painter: WeightTrendPainter(
+                  entries: shown,
+                  // Weight is its own entity — it wears the accent, not
+                  // protein's borrowed blue (one hue per entity).
+                  line: colors.accent,
+                  axis: colors.separator,
+                  label: colors.secondaryLabel,
+                  dotRing: cellColor(context),
+                  labelStyle: labelStyle,
+                  textScaler: labelScaler,
+                  textDirection: Directionality.of(context),
+                  startLabel: short(shown.first),
+                  endLabel: short(shown.last),
+                  imperial: imperial,
+                ),
               ),
             ),
           ),
@@ -934,10 +987,7 @@ class _DeltaChip extends StatelessWidget {
   final double delta;
   final String unit;
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = context.colors;
+  String _text(BuildContext context) {
     // Direction glyph + sign carried in TEXT (never colour-alone); colour is
     // deliberately neutral — for weight, neither direction is universally
     // "good", so green/red would editorialize.
@@ -945,20 +995,30 @@ class _DeltaChip extends StatelessWidget {
     // No-change is judged at DISPLAY precision: a 0.02 delta rendered
     // '▲ +0.0' contradicts itself (arrow says gain, number says none).
     final magnitude = delta.abs().toStringAsFixed(1);
-    final text = magnitude == '0.0'
+    return magnitude == '0.0'
         ? context.l10n.bodyNoChange
         : '$sign$magnitude $unit';
+  }
+
+  TextStyle? _style(BuildContext context) =>
+      Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: context.colors.label,
+          fontWeight: FontWeight.w600,
+          fontFeatures: const [FontFeature.tabularFigures()]);
+
+  /// How wide the chip is with its text on one line.
+  double width(BuildContext context) =>
+      textWidth(context, _text(context), _style(context)) + 2 * AppSpace.s8;
+
+  @override
+  Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration:
-          ShapeDecoration(color: colors.fill, shape: const StadiumBorder()),
+      decoration: ShapeDecoration(
+          color: context.colors.fill, shape: const StadiumBorder()),
       child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: AppSpace.s8, vertical: AppSpace.s4),
-        child: Text(text,
-            style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.label,
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()])),
+        child: Text(_text(context), style: _style(context)),
       ),
     );
   }

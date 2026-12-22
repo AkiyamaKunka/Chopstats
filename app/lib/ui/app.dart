@@ -1114,6 +1114,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       s.cloudBackup?.onLifecycle(true);
       _onBackupPrompt();
     }
+    // Body, when it is the tab on screen: its 7-day average counts back
+    // from today, which can be another day by now. It shows no meals, so it
+    // does not wait for the look for them below, and what that finds
+    // reloads only the tabs that do.
+    if (_index == 2) _bodyKey.currentState?.reload();
     // The background job may have logged meals while we were away — the
     // IndexedStack keeps stale screens alive, so refresh them now.
     _startOtherEnginePoll();

@@ -207,6 +207,28 @@
       }
     }
   },
+  "bodyChartSemantics": "Weight chart from {from} to {to}: highest {highest}, lowest {lowest}",
+  "@bodyChartSemantics": {
+    "description": "Body: what a screen reader says for the weight chart, a picture. The first and the last date drawn, and the two weights that have their number on it. Not shown on screen.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Sep 23"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 21"
+      },
+      "highest": {
+        "type": "String",
+        "example": "80.0 kg"
+      },
+      "lowest": {
+        "type": "String",
+        "example": "78.0 kg"
+      }
+    }
+  },
   "bodyWaist": "Waist",
   "bodyChest": "Chest",
   "bodyHip": "Hip",
@@ -785,6 +807,7 @@
   "unitsFooter": "How body weight and measurements are shown and entered. Food stays in grams and kcal either way.",
   "bodySince": "since {date}",
   "@bodySince": {
+    "description": "Body: on the weight card, under the change ('▼ 0.4 kg' or bodyNoChange), the day of the weigh-in it counts from. It stands alone, so it must read as a whole without the change.",
     "placeholders": {
       "date": {
         "type": "String"
