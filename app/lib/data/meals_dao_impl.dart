@@ -1122,6 +1122,32 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     return rows.isEmpty ? null : rows.first['copy_of'] as String?;
   }
 
+  @override
+  Future<Set<String>> settledAssetIds(List<String> assetIds) async {
+    final settled = <String>{};
+    const chunk = 500; // as [loggedAssetIds]
+    for (var i = 0; i < assetIds.length; i += chunk) {
+      final part = assetIds.sublist(
+          i, i + chunk < assetIds.length ? i + chunk : assetIds.length);
+      final rows = await _db.rawQuery(
+          'SELECT DISTINCT p.asset_id FROM near_copy_photos p '
+          'JOIN photo_ingestions i '
+          'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+          'WHERE p.chat_id = ? AND i.status IN (?, ?, ?, ?) '
+          'AND p.asset_id IN (${List.filled(part.length, '?').join(',')})',
+          [
+            localChatId,
+            IngestionStatus.saved.name,
+            IngestionStatus.skipped.name,
+            IngestionStatus.failed.name,
+            IngestionStatus.deleted.name,
+            ...part,
+          ]);
+      settled.addAll([for (final row in rows) row['asset_id'] as String]);
+    }
+    return settled;
+  }
+
   // ------------------------------------------------------------- fitness
 
   @override

@@ -278,6 +278,39 @@ void main() {
     }
   });
 
+  // The live scan reads a photo within a second or two of the shutter, too
+  // soon for its md5 to be remembered (PhotoHashMemory), so the next start
+  // of the app cannot tell by it that the photo was checked.
+  test('a start without a connection: the photos checked yesterday are not '
+      'counted as waiting', () async {
+    final s = await onServer();
+    final rig = app(s, 8, (_) => _notNow());
+    for (var n = 1; n <= 6; n++) {
+      rig.dao.ledger['hash-$n'] =
+          n.isEven ? IngestionStatus.skipped : IngestionStatus.failed;
+      rig.dao.nearRows['hash-$n'] = (
+        assetId: 'p$n',
+        takenAt: yesterdayAt(8, n),
+        claimedAt: yesterdayAt(8, n),
+        copyOf: null,
+      );
+    }
+    // The two new ones are of today, which the scan takes first.
+    rig.library.assets = [
+      for (var n = 1; n <= 6; n++) rig.photo('p$n', n, yesterdayAt(8, n)),
+      for (var n = 7; n <= 8; n++)
+        rig.photo('p$n', n, DateTime.now().subtract(Duration(minutes: 9 - n))),
+    ];
+    // Named, so that two refusals end the look.
+    for (final n in const [7, 8]) {
+      rig.analyzer.script[n] =
+          (_) => _notNow(named: const Duration(minutes: 5));
+    }
+    await rig.catchUp(shouldContinue: () => s.canAutoAnalyze);
+    expect(rig.analyzer.sent, [7, 8]);
+    expect(rig.row.last, 'waiting 2 network');
+  });
+
   // A pause: nothing is sent until it is over, so Retry could do nothing,
   // and the network is not why.
   group('a pause stops the scan while photos wait', () {

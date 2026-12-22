@@ -271,6 +271,40 @@ void main() {
         IngestionStatus.processing);
   });
 
+  test('which library photos have a verdict: one being analyzed, one let go '
+      'and one never claimed have none', () async {
+    await logged('meal', taken);
+    for (final (hash, status) in const [
+      ('notfood', IngestionStatus.skipped),
+      ('failed', IngestionStatus.failed),
+      ('deleted', IngestionStatus.deleted),
+    ]) {
+      final stamp = await reserve(hash);
+      await claimUnlike(hash, taken, stamp);
+      await dao.markPhotoHash(hash, status);
+    }
+    await claimUnlike('inflight', taken, await reserve('inflight'));
+    final released = await reserve('released');
+    await claimUnlike('released', taken, released);
+    await dao.releasePhotoHash('released', ownerStamp: released);
+    expect(
+        await dao.settledAssetIds([
+          for (final hash in const [
+            'meal',
+            'notfood',
+            'failed',
+            'deleted',
+            'inflight',
+            'released',
+            'new',
+          ])
+            'asset-$hash',
+          for (var i = 0; i < 1200; i++) 'other$i',
+        ]),
+        {'asset-meal', 'asset-notfood', 'asset-failed', 'asset-deleted'});
+    expect(await dao.settledAssetIds(const []), isEmpty);
+  });
+
   // One scan after the other asks about the first shot and gets no answer.
   test('a photo that is never answered holds its near-copy back for 30 '
       'minutes from its first try, not from each', () async {

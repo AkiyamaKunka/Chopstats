@@ -127,11 +127,17 @@ class PhotoScanStatus extends ChangeNotifier {
   /// empty balance). The photos wait as in a rest, but for this reason,
   /// whatever they were let go for, and a Retry could do nothing
   /// ([canRetry]).
-  PhotoScanStatus({this.ledgerStatus, this.resting, this.held});
+  ///
+  /// [settledIds]: those of some library ids whose photo is known to have a
+  /// verdict (NearCopyStore.settledAssetIds). The scan leaves them out of
+  /// the photos it says look unchecked.
+  PhotoScanStatus(
+      {this.ledgerStatus, this.resting, this.held, this.settledIds});
 
   final Future<IngestionStatus?> Function(String hash)? ledgerStatus;
   final AnalysisErrorKind? Function()? resting;
   final AnalysisErrorKind? Function()? held;
+  final Future<Set<String>> Function(List<String> assetIds)? settledIds;
 
   /// Scans running now. They nest: the catch-up holds one around the
   /// window scan and the late-import pass, and a scan the live watcher

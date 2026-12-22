@@ -222,7 +222,10 @@ class AppServices {
     final scanStatus = PhotoScanStatus(
         ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status,
         resting: () => settings.autoScanRestKind,
-        held: () => settings.autoScanHeldKind);
+        held: () => settings.autoScanHeldKind,
+        settledIds: dao is NearCopyStore
+            ? (dao as NearCopyStore).settledAssetIds
+            : null);
     // A pause armed or lifted changes why they wait, and whether Retry can
     // do anything.
     settings.addListener(scanStatus.refresh);

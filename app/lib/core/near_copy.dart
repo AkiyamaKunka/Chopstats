@@ -305,4 +305,11 @@ abstract interface class NearCopyStore {
   /// never offered for the second shot of a logged meal or of leftovers
   /// already deducted. Read-only.
   Future<String?> nearCopyOriginalOf(String imageHash);
+
+  /// Those of the library ids [assetIds] whose photo has a verdict, as far
+  /// as the rule's rows tell: they name the library photo, which the ledger
+  /// does not. For Today's count of unchecked photos only, never to decide
+  /// what is sent: the photo can have been edited since, or its id be
+  /// another photo's by now. Read-only.
+  Future<Set<String>> settledAssetIds(List<String> assetIds);
 }

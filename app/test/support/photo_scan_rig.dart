@@ -172,7 +172,8 @@ class PhotoScanRig {
   late final PhotoScanStatus status = PhotoScanStatus(
       ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status,
       resting: resting,
-      held: held);
+      held: held,
+      settledIds: dao.settledAssetIds);
   late final LibraryPhotoIntake intake;
   late final PhotoPipeline pipeline;
 

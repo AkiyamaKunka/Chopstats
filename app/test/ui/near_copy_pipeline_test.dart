@@ -106,6 +106,8 @@ class _BrokenStore implements NearCopyStore {
   Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId) async => const [];
   @override
   Future<String?> nearCopyOriginalOf(String imageHash) async => null;
+  @override
+  Future<Set<String>> settledAssetIds(List<String> assetIds) async => const {};
 }
 
 /// [inner], except that each read of the window waits until [readers]
@@ -132,6 +134,9 @@ class _BarrierStore implements NearCopyStore {
   @override
   Future<String?> nearCopyOriginalOf(String imageHash) =>
       inner.nearCopyOriginalOf(imageHash);
+  @override
+  Future<Set<String>> settledAssetIds(List<String> assetIds) =>
+      inner.settledAssetIds(assetIds);
 }
 
 /// Two shots of the plate ("plate…") look alike, nothing else does; it
