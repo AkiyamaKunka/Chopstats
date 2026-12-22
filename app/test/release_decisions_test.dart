@@ -724,11 +724,21 @@ void main() {
           final shown = modelChoiceLabel(en, label);
           expect(_cjk.hasMatch(shown), isFalse, reason: '$provider $id');
           expect(shown, isNot(contains('{')), reason: '$provider $id');
+          expect(shown, label.replaceAll('{free}', en.modelFreeMark));
+          // In Chinese every note is translated: none of its English words
+          // is left (a version, 'V4.1', is no word).
+          final note = modelChoiceLabel(zh, label)
+              .split(' — ')
+              .skip(1)
+              .join()
+              .replaceAll(zh.modelFreeMark, '');
+          expect(RegExp('[A-Za-z]{2}|, ').hasMatch(note), isFalse,
+              reason: '$provider $id: "$note" (add it to modelNote)');
         }
       }
       final glm = kKnownModels['glm']!.first.$2;
       expect(modelChoiceLabel(en, glm), 'glm-4.6v-flash — FREE, default');
-      expect(modelChoiceLabel(zh, glm), 'glm-4.6v-flash — FREE 免费, default');
+      expect(modelChoiceLabel(zh, glm), 'glm-4.6v-flash — FREE 免费，默认');
     });
   });
 

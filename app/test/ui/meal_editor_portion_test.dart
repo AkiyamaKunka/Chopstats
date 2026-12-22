@@ -11,6 +11,7 @@
 import 'dart:async';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/widgets/discard_guard.dart';
@@ -348,11 +349,34 @@ void main() {
       expect(_unsaved(tester), isFalse);
     });
 
+    testWidgets('zh: the amount right after a Chinese comma, which takes no '
+        'space', (tester) async {
+      final dao = await _open(tester,
+          locale: const Locale('zh'),
+          meal: _meal([
+            190,
+            10,
+            18,
+            8
+          ], [
+            _item('拿铁（大杯，480毫升）', 190, 10, 18, 8),
+          ]));
+      expect(_text(tester, 'itemPortion0'), '480');
+      expect(_unit(tester, 0), '毫升');
+      await _type(tester, 'itemPortion0', ['2', '24', '240']);
+      expect(_text(tester, 'itemName0'), '拿铁（大杯，240毫升）');
+      expect(_totals(tester), ['95', '5', '9', '4']);
+      await _save(tester);
+      expect(dao.fieldUpdates.single.$2!['total_calories'], 95);
+      expect(_savedItems(dao).single['name'], '拿铁（大杯，240毫升）');
+    });
+
     testWidgets('a text that is no amount: the meal as it was; the text '
         'stays, and Save names it', (tester) async {
       final dao = await _open(tester);
       for (final (typed, said) in [
         ('5..5', 'Item 1 portion must be a number.'),
+        ('1.200', 'Item 1 portion must be a number.'),
         ('-2', 'Item 1 portion cannot be negative.'),
         ('99999', 'Item 1 portion looks too large (max 10000).'),
       ]) {
@@ -614,6 +638,70 @@ void main() {
       expect(rice, _item('Rice (~100 g)', 100, 7.5, 10, 2));
     });
 
+    // What Quick check asks about (core/meal_check_logic.dart).
+    for (final (what, keys, kcal, oil)
+        in <(String, List<(String, String)>, num, num?)>[
+      (
+        'as many times less for less of the food',
+        [('itemPortion0', '250')],
+        443,
+        12.9
+      ),
+      (
+        'for the amount in all, typed in two goes, with a new name between',
+        [
+          ('itemPortion0', '250'),
+          ('itemName0', 'Egg fried rice (~250 g)'),
+          ('itemPortion0', '700'),
+        ],
+        1240,
+        36
+      ),
+      (
+        'gone once a number is typed',
+        [('itemPortion0', '250'), ('itemCal0', '500')],
+        500,
+        null
+      ),
+      (
+        'gone also with the number typed first',
+        [('itemCal0', '500'), ('itemPortion0', '700')],
+        1000,
+        null
+      ),
+    ]) {
+      testWidgets('the oil in the AI\'s numbers: $what', (tester) async {
+        final dao = await _open(tester,
+            meal: _meal([
+              620,
+              18,
+              78,
+              26
+            ], [
+              {
+                ..._item('Fried rice (~350 g)', 620, 18, 78, 26),
+                'added_fat_g': 18,
+                'added_sugar_g': 0,
+              }
+            ]));
+        for (final (key, text) in keys) {
+          await _type(tester, key,
+              [for (var n = 1; n <= text.length; n++) text.substring(0, n)]);
+          await _leaveField(tester);
+        }
+        await _save(tester);
+        final rice = _savedItems(dao).single;
+        expect(rice['estimated_calories'], kcal);
+        expect(rice['added_fat_g'], oil);
+        final user = rice['user'] as Map;
+        expect(user['by'], oil == null ? isNull : 'portion');
+        expect(user['n'], [
+          for (final k in ['estimated_calories', 'protein_g', 'carbs_g', 'fat_g'])
+            rice[k],
+        ]);
+      });
+    }
+
     testWidgets('typed there and back: every row as it was stored',
         (tester) async {
       final stored = {
@@ -650,6 +738,135 @@ void main() {
       expect(_savedItems(dao)[0]['estimated_calories'], 0);
       expect(dao.fieldUpdates.single.$2!['total_calories'], 250);
     });
+  });
+
+  // A leftovers photo, or the user's own share in Quick check, takes what was
+  // left off a food's numbers. Its name keeps the amount that was served.
+  group('a food that was not eaten up', () {
+    Meal after(Map<String, dynamic> analysis) => Meal(
+          id: 1,
+          date: '2026-12-04',
+          time: '10:04 AM',
+          timestamp: '2026-12-04T10:04:00.000',
+          source: MealSource.appPhoto,
+          imageHash: 'h1',
+          analysis: analysis,
+        );
+
+    Map<String, dynamic> lunch() => _meal([
+          459,
+          46.3,
+          51,
+          5.5
+        ], [
+          _item(_chicken, 225, 42.3, 0, 5),
+          _item(_rice, 234, 4, 51, 0.5),
+        ]).analysis;
+
+    /// Half of the chicken still on the plate, and no rice.
+    Meal photoCut() => after(applyLeftover(
+          lunch(),
+          {
+            'items': [
+              {'name': _chicken, 'left_fraction': 0.5},
+              {'name': _rice, 'left_fraction': 0},
+            ],
+          },
+          leftoverPhotoMd5: 'left',
+          appliedAtIso: '2026-12-04T11:00:00.000Z',
+        )!
+            .adjusted);
+
+    testWidgets('after a leftovers photo a line says how much of the amount '
+        'was eaten, and says it again once saved', (tester) async {
+      final line = find.text('Leftovers deducted. Ate ~50%');
+      final dao = await _open(tester, meal: photoCut());
+      expect(_text(tester, 'itemPortion0'), '140');
+      expect(_row(tester, 0), ['113', '21.1', '0', '2.5']);
+      expect(line, findsOneWidget);
+      await openItemRow(tester, 1);
+      expect(find.textContaining('Ate'), findsOneWidget,
+          reason: 'the rice was eaten up');
+
+      // Another amount served, half of it eaten.
+      await _type(tester, 'itemPortion0', ['280']);
+      expect(_text(tester, 'itemCal0'), '226');
+      expect(line, findsOneWidget);
+      // A number the user types is what they ate, whatever was left.
+      await _type(tester, 'itemCal0', ['300']);
+      expect(line, findsNothing);
+      await _type(tester, 'itemCal0', ['226']);
+      expect(line, findsOneWidget);
+
+      await _save(tester);
+      final saved = dao.fieldUpdates.single.$2!;
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: after(saved));
+      expect(_text(tester, 'itemPortion0'), '280');
+      expect(line, findsOneWidget);
+    });
+
+    testWidgets('the share the user gave, as drawn and as read aloud',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _open(tester,
+          meal: after(withEatenShare(lunch(), 0.5,
+              atIso: '2026-12-04T11:00:00.000Z')));
+      expect(find.text('Ate ½'), findsOneWidget);
+      expect(find.bySemanticsLabel('Ate half'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('the share the user gave of a meal of one food stays with '
+        'another amount of it, once saved too', (tester) async {
+      final line = find.text('Ate ½');
+      final dao = await _open(tester,
+          meal: after(withEatenShare(
+              _meal([
+                226,
+                42.4,
+                0,
+                5
+              ], [
+                _item(_chicken, 226, 42.4, 0, 5),
+              ]).analysis,
+              0.5,
+              atIso: '2026-12-04T11:00:00.000Z')));
+      expect(_text(tester, 'itemCal0'), '113');
+      await _type(tester, 'itemPortion0', ['280']);
+      expect(_text(tester, 'itemCal0'), '226');
+      expect(line, findsOneWidget);
+      await _save(tester);
+      final saved = dao.fieldUpdates.single.$2!;
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: after(saved));
+      expect(_text(tester, 'itemPortion0'), '280');
+      expect(line, findsOneWidget);
+    });
+
+    testWidgets('a meal eaten whole says nothing, and leaves no gap',
+        (tester) async {
+      await _open(tester);
+      expect(find.textContaining('Ate'), findsNothing);
+      expect(tester.getSize(_key('itemEaten0')).height, 0);
+    });
+
+    for (final scale in [1.0, 3.1]) {
+      testWidgets('zh, ${scale}x on a narrow phone: the whole line is drawn',
+          (tester) async {
+        await _open(tester,
+            meal: photoCut(),
+            locale: const Locale('zh'),
+            scale: scale,
+            size: const Size(320, 6000));
+        final line = find.text('已扣除剩菜。吃了 ~50%');
+        expect(line, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        expect(tester.getRect(line).right, lessThan(320));
+        expect(tester.getRect(line).top,
+            greaterThanOrEqualTo(tester.getRect(_key('itemPortion0')).bottom));
+      });
+    }
   });
 
   // From the sheet that shows a new meal's result, a tap on a food opens the

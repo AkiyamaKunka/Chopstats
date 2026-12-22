@@ -574,8 +574,10 @@ void main() {
       expect(find.byKey(const Key('aiConsentDialog')), findsNothing,
           reason: 'allowed at the pick');
       expect(
-          find.textContaining('this AI service is not allowed to receive '
-              'your photos'),
+          find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.textContaining('this AI service is not allowed '
+                  'to receive your photos')),
           findsOneWidget);
       expect(turns, 1);
 
@@ -588,7 +590,8 @@ void main() {
       expect(turns, 1, reason: 'Not now: the photo is not offered again');
       expect(find.text('Nothing was sent.'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      // The bar under the photos has it too, and asks as well.
+      await tester.tap(find.byKey(const Key('pickedPhotosRetry')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('aiConsentAllow')));
       await tester.pumpAndSettle();

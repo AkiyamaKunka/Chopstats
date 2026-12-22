@@ -751,10 +751,11 @@ void main() {
       expect(out.retryable, isFalse);
       final zh = outcomeSnackbar(AppLocalizationsZh(), notes.single);
       expect(zh, contains('Fable 5 requires usage credits'));
-      // A credits refusal repeats on every retry: it names the model
-      // switch, not 照片覆盖检查.
-      expect(zh, contains('设置 › AI 服务 › 你自己的服务器 › 模型'));
-      expect(zh, isNot(contains('覆盖检查')));
+      // A credits refusal repeats on every retry until another model is
+      // chosen: where to choose one comes before where the photo waits.
+      const model = '设置 › AI 服务 › 你自己的服务器 › 模型';
+      expect(zh, contains(model));
+      expect(zh.indexOf('照片覆盖检查'), greaterThan(zh.indexOf(model)));
       expect(zh, isNot(contains('自动重试')));
       expect(outcomeSnackbar(AppLocalizationsEn(), notes.single),
           isNot(contains('retried later')));

@@ -2,7 +2,7 @@
 // the form can produce, the multi-error snackbar, and the item-row field
 // labels must come from the app language. Found 2026-10-07: a zh user who
 // typed '300千卡' got 'Calories must be a number.' and the item rows read
-// 'kcal' / 'P g' while the meal cards one screen back say 蛋/碳/脂.
+// 'kcal' / 'P g' while the meal cards one screen back say 蛋白/碳水/脂肪.
 // The English values stay byte-identical (meal_editor_screen_test.dart and
 // meal_edit_logic_test.dart pin them without delegates).
 import 'package:calorie_tracker/core/contracts.dart';
@@ -87,7 +87,7 @@ void main() {
     expect(dao.fieldUpdates, isEmpty);
   });
 
-  testWidgets('zh: item rows use 千卡/蛋/碳/脂 and name the row in Chinese',
+  testWidgets('zh: item rows use 千卡/蛋白/碳水/脂肪 and name the row in Chinese',
       (tester) async {
     useTallSurface(tester);
     final dao = FakeDao();
@@ -102,9 +102,9 @@ void main() {
     // rows, plus the Calories total's 千卡 suffix, which is in the tree
     // (transparent) until a number is typed.
     expect(find.text('千卡'), findsNWidgets(3));
-    expect(find.text('蛋 g'), findsNWidgets(2));
-    expect(find.text('碳 g'), findsNWidgets(2));
-    expect(find.text('脂 g'), findsNWidgets(2));
+    expect(find.text('蛋白 g'), findsNWidgets(2));
+    expect(find.text('碳水 g'), findsNWidgets(2));
+    expect(find.text('脂肪 g'), findsNWidgets(2));
     expect(find.text('kcal'), findsNothing);
     expect(find.text('P g'), findsNothing);
 
@@ -229,7 +229,7 @@ void main() {
       await open(tester, contextOnlyBigMac());
       expect(find.text('未找到公布的营养信息 — 保留 AI 估算'), findsOneWidget);
       expect(find.textContaining('麦当劳'), findsNothing);
-      expect(find.text('查找餐厅营养'), findsOneWidget);
+      expect(find.text('查询餐厅营养'), findsOneWidget);
     });
 
     testWidgets('Wrong restaurant: the chain search in Chinese, Chinese '

@@ -168,10 +168,10 @@ void main() {
     expect(find.text('F 0g'), findsOneWidget);
   });
 
-  testWidgets('macro trio labels follow the app language (zh 蛋/碳/脂, as '
+  testWidgets('macro trio labels follow the app language (zh 蛋白/碳水/脂肪, as '
       'the meal-card chips below it)', (tester) async {
     // The bars said a literal 'P'/'C'/'F' in every language, so the zh
-    // Today screen read 'P 120g' in the hero and '蛋' on the cards.
+    // Today screen read 'P 120g' in the hero and '蛋白' on the cards.
     await tester.pumpWidget(MaterialApp(
         locale: const Locale('zh'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -186,18 +186,17 @@ void main() {
                     carbsColor: Colors.orange,
                     fatColor: Colors.green)))));
     await tester.pumpAndSettle();
-    expect(find.text('蛋 50g'), findsOneWidget);
-    expect(find.text('碳 100g'), findsOneWidget);
-    expect(find.text('脂 0g'), findsOneWidget);
+    expect(find.text('蛋白 50g'), findsOneWidget);
+    expect(find.text('碳水 100g'), findsOneWidget);
+    expect(find.text('脂肪 0g'), findsOneWidget);
     expect(find.text('P 50g'), findsNothing);
   });
 
-  // The short labels are for the eye. Read aloud, 'P 53g' named nothing,
-  // and in Chinese 蛋 alone is 'egg' and 碳 'carbon' (C31): a screen reader
-  // hears each macro's full name.
+  // The short labels are for the eye. Read aloud, 'P 53g' named nothing
+  // (C31): a screen reader hears each macro's full name.
   for (final (lang, protein, carbs, fat, short) in const [
     ('en', 'Protein 50 g', 'Carbs 100 g', 'Fat 0 g', 'P 50g'),
-    ('zh', '蛋白质 50 g', '碳水 100 g', '脂肪 0 g', '蛋 50g'),
+    ('zh', '蛋白质 50 g', '碳水 100 g', '脂肪 0 g', '蛋白 50g'),
   ]) {
     testWidgets('$lang: VoiceOver reads the trio by full name (C31)',
         (tester) async {

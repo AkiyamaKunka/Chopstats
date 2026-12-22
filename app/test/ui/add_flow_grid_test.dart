@@ -145,9 +145,9 @@ void main() {
   });
 
   testWidgets('a double tap runs ONE analysis, not two', (tester) async {
-    // onTap reads _analyzing from the last BUILD, so two taps in the same
-    // frame both passed that gate — two model calls and two ledger
-    // reservations for one meal.
+    // onTap reads the state of the last BUILD, so two taps in the same
+    // frame both got past it — two model calls and two ledger reservations
+    // for one meal.
     final picker = FakePicker()..photos = [_photo('a0')];
     final processed = <IntakePhoto>[];
     final services = makeServices(
@@ -235,7 +235,8 @@ void main() {
 
     expect(find.text('分析失败'), findsOneWidget);
     expect(find.textContaining('自动重试'), findsNothing);
-    expect(find.textContaining('服务正在限流'), findsOneWidget);
+    // In the dialog, and in the bar under it, which keeps it.
+    expect(find.textContaining('AI 服务暂时限制了请求次数'), findsNWidgets(2));
     await tester.tap(find.byKey(const Key('retryAnalysisButton')));
     await tester.pumpAndSettle();
 
@@ -521,7 +522,7 @@ void main() {
       final f = await notLeftovers(tester, noNetwork);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      expect(f.dao.ledger[f.hash], IngestionStatus.skipped);
+      expect(f.dao.ledger[f.hash], IngestionStatus.failed);
       final scanned = await f.pipeline.process(_photo('a0'));
       expect(scanned.kind, PhotoOutcomeKind.alreadyTracked);
       expect(f.model.shown, [1, 0]);
@@ -916,7 +917,7 @@ void main() {
 
   // VoiceOver/TalkBack read the grid as thirty identical unlabeled
   // 'image's, so a blind user could not find the photo of a given meal,
-  // and the '分析中…' overlay was silent (a11y find 2026-10-08).
+  // and the wait for a picked photo was silent (a11y find 2026-10-08).
   group('screen reader', () {
     Future<FakePicker> pumpGrid(WidgetTester tester,
         {Locale? locale, Future<PhotoOutcome> Function(IntakePhoto)? process}) async {
@@ -935,6 +936,7 @@ void main() {
               ? const [Locale('en', 'US')]
               : AppLocalizations.supportedLocales,
           home: AddPhotoScreen(
+              clock: () => DateTime(2026, 8, 1, 9),
               services: makeServices(
                   picker: picker,
                   processPhoto: process ??
@@ -949,7 +951,7 @@ void main() {
       final handle = tester.ensureSemantics();
       final picker = await pumpGrid(tester, locale: const Locale('zh'));
 
-      final second = find.semantics.byLabel('第 2/3 张照片，7月30日 星期四 13:05');
+      final second = find.semantics.byLabel('第 2/3 张照片，7月30日周四 13:05');
       expect(second, findsOne);
       expect(second.evaluate().single,
           isSemantics(isImage: true, hasTapAction: true));
@@ -972,7 +974,7 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('the analyzing overlay is a live region', (tester) async {
+    testWidgets('the wait for a photo is a live region', (tester) async {
       final handle = tester.ensureSemantics();
       final gate = Completer<PhotoOutcome>();
       await pumpGrid(tester, process: (_) => gate.future);
@@ -981,7 +983,10 @@ void main() {
 
       expect(
           tester.getSemantics(find.byKey(const Key('photoAnalyzingText'))),
-          isSemantics(label: 'Analyzing…', isLiveRegion: true));
+          isSemantics(
+              label: 'Checking 1 photo\n'
+                  'You can go back. The result is shown when it is ready.',
+              isLiveRegion: true));
       gate.complete(const PhotoOutcome(PhotoOutcomeKind.saved, 'ok'));
       await tester.pumpAndSettle();
       handle.dispose();

@@ -90,6 +90,10 @@
   },
   "todayEmptyTitle": "No meals logged yet today.",
   "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.",
+  "todayEmptyHintWatching": "Tap \"Log\" below to add one from a photo, a description or by hand.",
+  "@todayEmptyHintWatching": {
+    "description": "todayEmptyHint while Watch Camera Roll is on: without the advice to turn it on. Uses fabLog."
+  },
   "todayEmptyHintNoAi": "Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.",
   "@todayEmptyHintNoAi": {
     "description": "Today with no meal yet, instead of todayEmptyHint (and of todayEmptyHintPlay), while no AI service is set up: no API key, or no address or upload key for the user's own server. The setUpAi button stands under it. Uses fabLog."
@@ -336,7 +340,7 @@
   "settingsAiFooter": "Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.",
   "settingsRowAiProvider": "AI Provider",
   "settingsSectionPhotos": "Photos",
-  "settingsPhotosFooter": "The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.",
+  "settingsPhotosFooter": "Watch Camera Roll logs new food photos by itself. It also checks earlier photos, as many days back as you choose here (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.",
   "@settingsPhotosFooter": {
     "description": "Photos section footer. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.",
     "placeholders": {
@@ -611,7 +615,7 @@
   "languageSystem": "System",
   "languageSheetTitle": "Language",
   "lookbackSheetTitle": "Backfill lookback",
-  "lookbackSheetHint": "How many days catch-up scans look back.",
+  "lookbackSheetHint": "How many days catch-up scans look back. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.",
   "lookbackSheetHintSends": "With more days, the photos of the added days that were not checked yet are sent to {provider} too, one AI request each.",
   "@lookbackSheetHintSends": {
     "description": "A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.",
@@ -702,6 +706,18 @@
   "modelFreeMark": "FREE",
   "@modelFreeMark": {
     "description": "Replaces {free} in the model picker's curated labels (provider_page.dart kKnownModels), e.g. \"glm-4.6v-flash — FREE, default\". English carries no Chinese text (owner decision R-F11, 2026-10-29)."
+  },
+  "modelNote": "{note, select, other{{words}}}",
+  "@modelNote": {
+    "description": "One note of a model in the model picker's open list (provider_page.dart kKnownModels, modelChoiceLabel): what follows the dash in \"gemini-3.5-flash-lite — cheapest, free tier\", split at its commas. {words} is the note as the list has it, in English; {note} is the same with _ for every other character, to choose the translation. A note with no translation is shown as it is.",
+    "placeholders": {
+      "note": {
+        "type": "String"
+      },
+      "words": {
+        "type": "String"
+      }
+    }
   },
   "@modelHelperGlm": {
     "placeholders": {
@@ -809,7 +825,7 @@
   "reportFooter": "Logged with Chopstats",
   "historyDayPattern": "EEEE, MMM d",
   "@historyDayPattern": {
-    "description": "intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: \"Friday, Dec 4\"; zh: \"12月4日 星期五\"."
+    "description": "intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: \"Friday, Dec 4\"; zh: \"12月4日周五\"."
   },
   "garminBurnLine": "Active burn: ~{burn} kcal (Garmin) · net ~{net} kcal",
   "@garminBurnLine": {
@@ -850,7 +866,7 @@
   "addLeftover": "Leftovers",
   "addLeftoverNote": "deduct what's left",
   "leftoverTitle": "Leftovers",
-  "leftoverPickMeal": "Which meal was this?",
+  "leftoverPickMeal": "Which meal are the leftovers from?",
   "leftoverPickPhoto": "Pick the photo of what's left over — the meal's calories shrink to what you ate.",
   "leftoverChangeMeal": "Change",
   "leftoverNotSame": "This doesn't look like the same meal",
@@ -1007,12 +1023,18 @@
   "editorFatLabel": "Fat",
   "editorGramsSuffix": "g",
   "editorKcalSuffix": "kcal",
-  "diagTitle": "Test AI provider",
-  "diagIntro": "Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test spends two small AI calls.",
+  "diagTitle": "Test This Provider",
+  "@diagTitle": {
+    "description": "The title of the page that the row testProvider opens: the same words. The notes in this file also call the page Test AI provider."
+  },
+  "diagIntro": "Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.",
+  "@diagIntro": {
+    "description": "Under the title of the page that tests the AI setup. The count: with an API key, the key check, a text and a photo; with the own server, whose key check asks no AI, two."
+  },
   "diagRunning": "Testing…",
   "diagRunAgain": "Run again",
   "diagRunChecks": "Run the checks",
-  "diagVerdictOk": "Everything works. If a photo still fails, it is photo-specific — try \"Analyze again\" on it.",
+  "diagVerdictOk": "Everything works. If one photo still fails, the problem is that photo: add it again, or enter the meal yourself.",
   "diagVerdictProblems": "{count, plural, =1{1 problem found — its row below says what to do.} other{{count} problems found — their rows below say what to do.}}",
   "@diagVerdictProblems": {
     "description": "Test AI provider: the verdict above the checks when some did not pass. Names no colour: the status signs are the theme's status colours, and the warning sign is amber in light mode and yellow in dark.",
@@ -1078,9 +1100,14 @@
   "diagFixNetwork": "Check your network connection and try again.",
   "diagKeyAccepted": "The provider accepted your key.",
   "diagOutOfCredit": "The key works, but the account cannot pay right now.",
+  "diagDailyQuotaUsed": "The key works, but today's quota is used up.",
   "diagFixTopUp": "Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.",
   "diagRateLimited": "The key works, but the provider is rate-limiting right now.",
   "diagFixWaitRateLimit": "Wait a minute and re-run; photos are kept and retried automatically meanwhile.",
+  "diagKeyNotChecked": "The key could not be checked: no usable answer came from the provider.",
+  "@diagKeyNotChecked": {
+    "description": "The key row of Test AI provider (a warning; the checks go on) when the short check request got no verdict on the key: the connection dropped, no answer came in time, or the provider failed (HTTP 408 or 5xx). Must not say that the key works or that anything is rate-limited. diagServerKeyNotChecked is the same for the own server."
+  },
   "diagKeyRejected": "The key was not accepted.",
   "diagFixRecopyKey": "Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).",
   "diagKeyCheckUnclear": "The provider answered the key check with an error that is not about the key. The checks below show what works.",
@@ -1446,6 +1473,10 @@
       }
     }
   },
+  "pickedPhotoWaiting": "Waiting",
+  "@pickedPhotoWaiting": {
+    "description": "Screen-reader words for a photo picked on Recent photos whose turn to be checked is still to come, said after its place and time (photoCellLabel): 'Photo 2 of 30, Today 08:05 PM, Waiting'. On the screen the photo has its number in the line instead."
+  },
   "photoPermissionDenied": "Chopstats isn't allowed to see your photos.",
   "photoPermissionShareInstead": "You can still share a photo to Chopstats from the Photos app.",
   "@photoPermissionShareInstead": {
@@ -1508,7 +1539,7 @@
   },
   "outcomeSavedOnDayMsg": "Meal logged for {day}: {summary}",
   "@outcomeSavedOnDayMsg": {
-    "description": "Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.",
+    "description": "Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日周日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.",
     "placeholders": {
       "day": {
         "type": "String"
@@ -1561,6 +1592,15 @@
       }
     }
   },
+  "outcomeFailedFinalMsg": "Photo not logged. {reason} Find the photo in Settings › Photo Coverage.",
+  "@outcomeFailedFinalMsg": {
+    "description": "Snackbar for a photo that failed for good: no scan takes it again by itself (outcomeFailedKeptMsg is for one that was let go and will be). {reason} is the failure line, a whole sentence. The photo waits in Photo Coverage (settingsRowCoverage), where it can be retried or its meal entered by hand. Name the photo, never 'it': many reasons end with a key, a model name or an account to check, and 'enter it' would mean that. Keep it short: at the largest text sizes the message has to scroll. A line that already says what to do with the photo (errContentBlocked, errLeftoverUnsure, errProfileTooLong, errServerFailedFinal, errServerRejected) is shown alone, and outcomeFailedKeptMsgPlay is for a photo Photo Coverage may not list.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "backlogTruncatedWarning": "Photo library backlog is very large — some older photos may need to be added manually.",
   "outcomeNotFoodMsg": "No food detected in this photo.",
   "outcomeDuplicateMsg": "Looks like a duplicate of a photo logged minutes ago.",
@@ -1572,7 +1612,7 @@
   "errRejectedKey": "The provider rejected the API key. Check the key in Settings.",
   "errKeyUnsendable": "The API key in Settings has a character that can't be sent — copy the key again.",
   "@errKeyUnsendable": {
-    "description": "A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for four seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key."
+    "description": "A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedFinalMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for a few seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key."
   },
   "errRateLimited": "The provider is rate-limiting right now — the photo is kept and retried later.",
   "errQuotaPaused": "Analysis is paused: the daily quota was hit. The photo is kept and retried later.",
@@ -1586,19 +1626,31 @@
   "errBadModelOpenRouter": "OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.",
   "errBilling": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console, then you can analyze this photo again.",
   "errBillingText": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console.",
-  "errBadResponse": "The AI answered in a form the app could not use.",
+  "errQuotaPausedText": "Gemini's daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.",
+  "@errQuotaPausedText": {
+    "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. {time} names the day and the clock, such as Tomorrow 2:05 AM.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errBadResponse": "The AI's answer could not be used.",
   "errAnswerCutOff": "The AI's answer was too long and was cut off. Try fewer foods at a time.",
   "@errAnswerCutOff": {
-    "description": "A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedKeptMsg, in a snackbar."
+    "description": "A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedFinalMsg, in a snackbar."
   },
   "errDeclinedText": "The provider declined to answer. Try other words.",
   "@errDeclinedText": {
     "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that the AI provider refused to answer, in place of nlErrorContactingAi. errContentBlocked is the same for a photo."
   },
-  "errBadPhoto": "This photo could not be processed (it could not be decoded).",
-  "errLeftoverUnsure": "It looks like the leftovers of an earlier meal, but the AI wasn't sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.",
+  "errBadPhoto": "This photo could not be read.",
+  "@errBadPhoto": {
+    "description": "Why a photo was not analyzed: the app could not decode it, or it was sent and the AI provider could not process it. Names neither, as the line is the same for both."
+  },
+  "errLeftoverUnsure": "This photo looks like the leftovers of an earlier meal, but the AI wasn't sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.",
   "@errLeftoverUnsure": {
-    "description": "Why a photo was not logged: the AI answered that it shows the leftovers of an earlier meal, but the app could not apply that answer (the AI was unsure, or named a meal that was not in the list). Shown after outcomeFailedKeptMsg. 'Leftovers' is the Add screen's tile (addLeftover)."
+    "description": "Why a photo was not logged: the AI answered that it shows the leftovers of an earlier meal, but the app could not apply that answer (the AI was unsure, or named a meal that was not in the list). Said alone, as it names what to do, also for a photo the app logs by itself: it has to say that it is about a photo. photo_pipeline.dart holds the English word for word. 'Leftovers' is the Add screen's tile (addLeftover)."
   },
   "errServerBusy": "Your server is busy with another analysis — the photo is kept and retried later.",
   "mealCardAutoTitle": "🍽️ Meal logged automatically",
@@ -1681,6 +1733,18 @@
       }
     }
   },
+  "todayScanUnchecked": "{count, plural, =1{1 photo taken before {date} is not checked yet.} other{Up to {count} photos taken before {date} are not checked yet.}}",
+  "@todayScanUnchecked": {
+    "description": "Today, the status row when photos had to wait longer than the lookback window (a refused key, no network, the app not opened) and are not sent by themselves, because there are many or the user has changed the AI service since. date is a short date (Dec 16 / 12月16日): the photos from that day on are checked as usual. Up to: a few of the {count} may have been checked and were not food. The Photo Coverage button (settingsRowCoverage) follows.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "historyLoadFailed": "Couldn't load your history.",
   "@historyLoadFailed": {
     "description": "History tab error state when the query fails; shown with a Retry button."
@@ -1702,7 +1766,7 @@
   },
   "fixTitle": "Fix a meal",
   "fixIntro": "Say what to change or delete — describe the meal however you like (\"the noodles\", \"breakfast\", \"the 600 kcal one\"), in any language. To move a meal to another day or time, tap it on Today or in History and change its date or time.",
-  "fixNamingTip": "Naming the food is safest — meal numbers count across the last 7 days, not just today.",
+  "fixNamingTip": "This works for meals from the last 7 days. Naming the food is safest.",
   "fixLabel": "What should change?",
   "fixHint": "e.g. \"the noodles were roast duck rice\"\nor \"delete the coffee I just logged\"",
   "working": "Working…",
@@ -1893,7 +1957,7 @@
   "@covCheckFailed": {
     "description": "Photo Coverage error line when the check itself fails (reading the photo library or the log); Run check runs it again (the raw error goes to the debug log only)."
   },
-  "covNoAnalysis": "No analysis is possible right now — add a key for the selected provider, or wait for the quota pause to end.",
+  "covNoAnalysis": "The AI can't be used right now. Finish its setup in Settings › AI Provider, or wait until the daily limit resets.",
   "covBulkTitle": "{verb} {count, plural, =1{1 photo} other{{count} photos}}?",
   "@covBulkTitle": {
     "placeholders": {
@@ -1905,7 +1969,7 @@
       }
     }
   },
-  "covBulkBody": "Each photo is analyzed separately, one after another — expect roughly {minutes, plural, =1{1 minute} other{{minutes} minutes}} and {count, plural, =1{1 model call} other{{count} model calls}}. You can leave this screen; the work continues.",
+  "covBulkBody": "Each photo is analyzed separately, one after another — expect roughly {minutes, plural, =1{1 minute} other{{minutes} minutes}} and {count, plural, =1{1 AI request} other{{count} AI requests}}. You can leave this screen; the work continues.",
   "@covBulkBody": {
     "placeholders": {
       "minutes": {
@@ -1918,7 +1982,7 @@
   },
   "covPhotoUnreadable": "That photo is no longer readable.",
   "covTitle": "Photo coverage",
-  "covIntro": "Checks every photo of the last {days, plural, =1{day} other{{days} days}} against the log: each one is fingerprinted and looked up — nothing is sent to the AI by the check itself.",
+  "covIntro": "Checks every photo of the last {days, plural, =1{day} other{{days} days}} against your log. The check itself sends nothing to the AI.",
   "@covIntro": {
     "placeholders": {
       "days": {
@@ -1954,7 +2018,7 @@
     }
   },
   "covAnalyzeAgain": "Analyze again",
-  "covNotFoodHelp": "Drinks, order screenshots and unusual dishes land here. \"Analyze again\" re-asks the AI (useful after the rules improve); tap a row to enter it yourself.",
+  "covNotFoodHelp": "The AI saw no food in these photos. If one was a meal, tap it to enter it yourself, or use \"Analyze again\" to ask the AI again.",
   "covFailedEarlier": "Failed earlier ({count})",
   "@covFailedEarlier": {
     "placeholders": {
@@ -1993,12 +2057,12 @@
     }
   },
   "covLimitedAccess": "Note: the app has limited photo access, so only the selected photos can be checked. Grant full access in system settings for a complete answer.",
-  "covTruncated": "Note: over 2000 photos in this window — older ones were not checked. Shorten the window for a complete answer.",
+  "covTruncated": "There are more than 2,000 photos in these days, so the oldest were not checked. Choose fewer days for a complete check.",
   "covVerbLog": "Log",
   "covVerbRetry": "Retry",
   "covProgLogging": "Logging",
   "@covProgLogging": {
-    "description": "The bulk action's name at the start of its done or stopped snackbar (covDone, covDoneFailures, covStopped, covStoppedBecause, covStoppedLast). Chinese uses the verb itself (记录), not an in-progress form."
+    "description": "The bulk action's name at the start of the line that says how it ended: covDone and covDoneFailures (a snackbar), covStopped, covStoppedBecause and covStoppedLast (on the page, or a snackbar once the user has left it). Chinese uses the verb itself (记录), not an in-progress form."
   },
   "covProgReanalyzing": "Re-analyzing",
   "covProgRetrying": "Retrying",
@@ -2041,7 +2105,7 @@
   },
   "covStoppedLast": "{label} stopped after {attempted} of {total}: {reason}",
   "@covStoppedLast": {
-    "description": "Bulk-action snackbar when the run stopped on its LAST photo, so nothing remains to run again (covStoppedBecause says how many remain).",
+    "description": "The line when a bulk run stopped on its LAST photo, so nothing remains to run again (covStoppedBecause says how many remain).",
     "placeholders": {
       "label": {
         "type": "String"
@@ -2059,7 +2123,7 @@
   },
   "covStoppedNoRetry": "{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.",
   "@covStoppedNoRetry": {
-    "description": "Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.",
+    "description": "The line in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.",
     "placeholders": {
       "label": {
         "type": "String"
@@ -2326,6 +2390,18 @@
       }
     }
   },
+  "pickedPhotosNotSent": "{line} {count, plural, =1{The photo picked after it was not sent.} other{The {count} photos picked after it were not sent.}}",
+  "@pickedPhotosNotSent": {
+    "description": "Snackbar for several photos picked on Recent photos, when the user has left the screen and the checking ended early. {line} is the snackbar of the photo it ended at, a whole sentence (outcomePickRetryMsg or outcomeFailedKeptMsg); {count} is how many photos behind it were dropped without being sent.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "outcomeShareFixAddressMsg": "The shared photo was not analyzed. {reason} Then share it again.",
   "@outcomeShareFixAddressMsg": {
     "description": "Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), the upload key was saved for another server address (errServerKeyOtherHost), or the upload key has a character no request can carry (errServerKeyUnsendable). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.",
@@ -2384,9 +2460,9 @@
       }
     }
   },
-  "watcherPermissionDenied": "Photo library permission is required for automatic intake.",
-  "watcherOnQuotaPaused": "Watching is on, but analyses are paused by the daily quota — new photos will wait.",
-  "watcherOnNoKey": "Watching is on, but photos won't be analyzed until a working API key is set above.",
+  "watcherPermissionDenied": "Chopstats needs access to your photos to log them automatically.",
+  "watcherOnQuotaPaused": "Watch Camera Roll is on, but the AI's daily limit is used up. New photos wait until it resets.",
+  "watcherOnNoKey": "Watch Camera Roll is on, but nothing is logged until AI Provider above is set up.",
   "autoScanPausedKey": "Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).",
   "@autoScanPausedKey": {
     "placeholders": {
@@ -2495,11 +2571,12 @@
     "description": "Settings › Your Data › Export snackbar when the export file could not be read from the database, written (a full disk) or handed to the share sheet (the raw error goes to the debug log only, its type)."
   },
   "exportShareSubject": "Chopstats data export",
-  "importErrNotJson": "That file is not JSON.",
+  "importErrNotJson": "Chopstats can't read this. Choose the file that Export Data saved; if you pasted it, paste all of it.",
   "importErrNotExport": "That file is not a Chopstats export.",
-  "importErrWrongFormatTag": "That file is not a Chopstats export (wrong format tag).",
-  "importErrBadVersion": "That export has an unusable version tag.",
-  "importErrNoTables": "That export has no tables section.",
+  "importErrDamaged": "This export is damaged. Make a new one with Export Data, then import that.",
+  "@importErrDamaged": {
+    "description": "Import refused a file that says it is a Chopstats export but has no usable version or no records. Export Data is the row settingsRowExport."
+  },
   "importFromClipboard": "Import from clipboard",
   "importFieldHint": "Or paste a small export here",
   "importClipboardRead": "Read {size} from the clipboard",
@@ -2527,25 +2604,13 @@
   "nlTypeFirst": "Type what you ate first.",
   "nlErrorContactingAi": "❌ Error contacting AI. Please try again.",
   "nlNoFoodDetected": "🚫 I couldn't detect food in that description.",
-  "nlInvalidMealIndex": "❌ Invalid meal index ({shown}). You have {count, plural, =1{1 recent meal} other{{count} recent meals}}.",
+  "nlInvalidMealIndex": "❌ I couldn't tell which meal you mean. Name the food, for example \"the noodles\".",
   "@nlInvalidMealIndex": {
-    "description": "shown is the model's raw meal_index, already truncated to 40 chars.",
-    "placeholders": {
-      "shown": {
-        "type": "String"
-      },
-      "count": {
-        "type": "int"
-      }
-    }
+    "description": "The reply in Fix or delete a meal when the AI's answer points at no meal of the last 7 days. The app shows no meal numbers, so neither does this."
   },
-  "nlCorrectedMeal": "✏️ Corrected meal {n}!",
+  "nlCorrectedMeal": "✏️ Meal corrected!",
   "@nlCorrectedMeal": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
+    "description": "The first line of the reply in Fix or delete a meal once a meal was corrected. The lines under it name its day, its time and its food."
   },
   "nlKcalChange": "🔥 {oldKcal} → {newKcal} ({diff})",
   "@nlKcalChange": {
@@ -2625,7 +2690,7 @@
   },
   "nlMacroAmount": "{label}: {grams}g",
   "@nlMacroAmount": {
-    "description": "One macro, e.g. 'P: 25g' (Chinese '蛋 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.",
+    "description": "One macro, e.g. 'P: 25g' (Chinese '蛋白 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.",
     "placeholders": {
       "label": {
         "type": "String"
@@ -2699,12 +2764,12 @@
       }
     }
   },
-  "nlCannotCorrectNoMeals": "❌ Cannot correct because no meals are logged recently.",
-  "nlCorrectionUnusable": "❌ That correction didn't include a usable updated analysis, so I left the meal unchanged. Try restating it, e.g. “the noodles were roast duck rice, ~780 kcal”.",
+  "nlCannotCorrectNoMeals": "❌ There is no meal from the last 7 days to change.",
+  "nlCorrectionUnusable": "❌ The AI's answer could not be used, so I left the meal unchanged. Try saying it another way, e.g. “the noodles were roast duck rice, ~780 kcal”.",
   "@nlCorrectionUnusable": {
     "description": "Silent-delete guard: an empty or non-food analysis would hide the meal without the delete confirmation."
   },
-  "nlCannotDeleteNoMeals": "❌ Cannot delete because no meals are logged recently.",
+  "nlCannotDeleteNoMeals": "❌ There is no meal from the last 7 days to delete.",
   "nlDeleteWhich": "❌ Didn't catch which meals to delete. Try being more specific.",
   "nlDeleteNoMatch": "❌ Couldn't match those meals to the recent list.",
   "nlDescribedMultiple": "That described {count} meals — only the first is shown. Describe the others one at a time.",
@@ -3466,7 +3531,11 @@
   },
   "usualNowHeader": "Around this time",
   "@usualNowHeader": {
-    "description": "My usual foods: header over the meals you usually log around this time of day."
+    "description": "My usual foods and the Log sheet: header over the meals you usually log around this time of day."
+  },
+  "usualRecentHeader": "Since yesterday",
+  "@usualRecentHeader": {
+    "description": "My usual foods: header over the meals of yesterday and today that are in neither other list, say a dinner eaten once."
   },
   "usualMoreHeader": "More",
   "@usualMoreHeader": {
@@ -3520,7 +3589,7 @@
   },
   "usualLogFailed": "Couldn't log it. Try again.",
   "@usualLogFailed": {
-    "description": "Snackbar when a one-tap log on My usual foods could not be saved."
+    "description": "When a one-tap log of a usual food could not be saved: a snackbar on My usual foods, a note under the rows in the Log sheet."
   },
   "usualListFailed": "Couldn't load your usual foods.",
   "@usualListFailed": {
@@ -3547,9 +3616,13 @@
   "@usualUnhide": {
     "description": "Button on each meal in the hidden foods sheet: list it again."
   },
-  "usualEmpty": "Foods you log on at least 2 of the last 90 days show up here. Keep logging as usual.",
+  "usualEmpty": "Meals since yesterday, and foods you log on at least 2 of the last 90 days, show up here. Keep logging as usual.",
   "@usualEmpty": {
-    "description": "My usual foods when nothing is listed yet and nothing is hidden."
+    "description": "My usual foods when nothing is listed yet and nothing is hidden: what the list will hold, the meals under usualRecentHeader and the foods logged on 2 days."
+  },
+  "usualEmptyDay": "Foods you log on at least 2 of the last 90 days show up here. Keep logging as usual.",
+  "@usualEmptyDay": {
+    "description": "usualEmpty on the page for another day (the + of a day in History): that list has no meals under usualRecentHeader, so it does not name them."
   },
   "usualAllHidden": "All your usual foods are hidden.",
   "@usualAllHidden": {
@@ -3586,6 +3659,18 @@
         "type": "String"
       },
       "mine": {
+        "type": "String"
+      }
+    }
+  },
+  "usualItemLineAmount": "{line} ({amount})",
+  "@usualItemLineAmount": {
+    "description": "usualItemLine or usualItemLineMacros when your usual numbers are for an amount of the food you typed: Oatmeal: AI 300 → your usual 350 kcal (250 g). line is that text; amount is written as in the food's name (200 g, 2 slices, 200 克).",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      },
+      "amount": {
         "type": "String"
       }
     }
@@ -4268,7 +4353,7 @@
   },
   "errServerFailedFinalPlay": "Your server could not analyze this photo: {reason}. To try again, log the photo again from \"Log\" or share it once more.",
   "@errServerFailedFinalPlay": {
-    "description": "Google Play build: errServerFailedFinal without Settings › Photo Coverage, which the Play version does not have. A photo picked or shared again is analyzed again.",
+    "description": "errServerFailedFinal without Settings › Photo Coverage, for a photo that page may not list: every photo in the Google Play build, which has no such page; in the other build a shared photo, or one picked in Log. A photo picked or shared again is analyzed again.",
     "placeholders": {
       "reason": {
         "type": "String"
@@ -4277,7 +4362,7 @@
   },
   "errServerRejectedPlay": "Your server rejected this request ({code}). Update the app and the server to matching versions, then log the photo again.",
   "@errServerRejectedPlay": {
-    "description": "Google Play build: errServerRejected without Settings › Photo Coverage, which the Play version does not have.",
+    "description": "errServerRejected without Settings › Photo Coverage, for the same photos as errServerFailedFinalPlay.",
     "placeholders": {
       "code": {
         "type": "String"
@@ -4325,9 +4410,9 @@
   "@diagFixQuotaPlay": {
     "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'."
   },
-  "outcomeFailedKeptMsgPlay": "Photo analysis failed. {reason}",
+  "outcomeFailedKeptMsgPlay": "Photo not logged. {reason} Add the photo again, or log the meal by hand.",
   "@outcomeFailedKeptMsgPlay": {
-    "description": "Google Play build: outcomeFailedKeptMsg (the snackbar for a shared photo, or one picked and backed out of, that failed for good) without 'kept for retry': the Play version has no Photo Coverage to retry it from. {reason} is the failure line, which says what to do when there is something to do.",
+    "description": "The snackbar for a photo that failed for good, when Photo Coverage may not list it: in the Google Play build, which has no Photo Coverage; for a shared photo, which need not be in the phone's library; and for one picked in Log whose screen was closed before the answer, which may be older than the days Photo Coverage looks back. Otherwise outcomeFailedFinalMsg. {reason} is the failure line, a whole sentence. What to do then holds for all three: a photo added again on purpose is analyzed again.",
     "placeholders": {
       "reason": {
         "type": "String"
@@ -5109,7 +5194,7 @@
   },
   "errPhotoNotSaved": "Chopstats couldn't save this photo's meal on this phone.",
   "@errPhotoNotSaved": {
-    "description": "A photo whose intake failed on the phone itself (outcome_text.dart, intakeFailedReason): the meal's write, the reservation or the duplicate check threw (a full disk, a locked database). The add flow's dialog under outcomeFailed, Photo Coverage's stop line (covStoppedBecause, covStoppedLast) and the kept-for-retry snackbar (outcomeFailedKeptMsg). It replaces the exception's raw text, which named the SQL statement and the meal's values (round 3, r3l10n-1). Paired with reasonPhotoNotSaved, the same in the lines that ask for the photo again."
+    "description": "A photo whose intake failed on the phone itself (outcome_text.dart, intakeFailedReason): the meal's write, the reservation or the duplicate check threw (a full disk, a locked database). The add flow's dialog under outcomeFailed, Photo Coverage's stop line (covStoppedBecause, covStoppedLast) and the snackbar for a photo that failed for good (outcomeFailedFinalMsg, outcomeFailedKeptMsgPlay). It replaces the exception's raw text, which named the SQL statement and the meal's values (round 3, r3l10n-1). Paired with reasonPhotoNotSaved, the same in the lines that ask for the photo again."
   },
   "reasonPhotoNotSaved": "it couldn't be saved on this phone",
   "@reasonPhotoNotSaved": {
@@ -5150,7 +5235,7 @@
   },
   "autoScanWaiting": "Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.",
   "@autoScanWaiting": {
-    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
+    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). Also there, and on Today under todayScanWaiting, while Gemini's daily limit pauses the scan (reasonQuotaPaused). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
     "placeholders": {
       "reason": {
         "type": "String"
@@ -5258,7 +5343,7 @@
   },
   "mealCardAte": "Ate {share}",
   "@mealCardAte": {
-    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's.",
+    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's. In Edit meal, the same of one food, under its portion; after a leftovers photo it follows leftoverApplied, with {share} an estimate such as ~60%.",
     "placeholders": {
       "share": {
         "type": "String",

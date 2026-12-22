@@ -150,6 +150,58 @@ void main() {
     expect(second.adjusted['leftover']['original']['total_calories'], 965);
   });
 
+  test('a meal keeps the name of every leftovers photo that cut it', () {
+    Map<String, dynamic> cut(Map<String, dynamic> m, String photo) =>
+        applyLeftover(m, {'leftover_fraction': 0.5},
+                leftoverPhotoMd5: photo, appliedAtIso: 't-$photo')!
+            .adjusted;
+    final first = cut(meal(), 'aa');
+    expect(first['leftover'].containsKey(kEarlierLeftoverPhotosKey), isFalse);
+    expect(allLeftoverPhotosOf(first), {'aa'});
+
+    final second = cut(first, 'bb');
+    expect(second['leftover']['leftover_photo_md5'], 'bb');
+    expect(allLeftoverPhotosOf(second), {'aa', 'bb'});
+    expect(second['leftover']['original'].containsKey('leftover'), isFalse);
+    // Each of them once, whatever comes again.
+    final again = cut(cut(second, 'cc'), 'aa');
+    expect(again['leftover']['leftover_photo_md5'], 'aa');
+    expect(again['leftover'][kEarlierLeftoverPhotosKey], ['bb', 'cc']);
+
+    // Also when the user has edited the meal in between.
+    final edited = {...first, 'total_calories': 700};
+    expect(allLeftoverPhotosOf(cut(edited, 'bb')), {'aa', 'bb'});
+
+    // Not leftovers after all: the meal as it was, and its own photo.
+    expect(
+        allLeftoverPhotosOf(
+            revertedLeftover(second, applied: second, before: first)!),
+        {'aa'});
+  });
+
+  test('a stored block of any other shape names no leftovers photo', () {
+    for (final block in <Object?>[
+      null,
+      'aa',
+      ['aa'],
+      <String, dynamic>{},
+      {'leftover_photo_md5': 5, kEarlierLeftoverPhotosKey: 'aa'},
+      {'leftover_photo_md5': '  ', kEarlierLeftoverPhotosKey: [7, null, '', {}]},
+    ]) {
+      expect(allLeftoverPhotosOf({'leftover': block}), isEmpty,
+          reason: '$block');
+    }
+    expect(allLeftoverPhotosOf(const {}), isEmpty);
+    expect(
+        allLeftoverPhotosOf({
+          'leftover': {
+            'leftover_photo_md5': ' BB ',
+            kEarlierLeftoverPhotosKey: ['AA', 3, 'bb'],
+          }
+        }),
+        {'aa', 'bb'});
+  });
+
   // h1212 r2reports-1: the cut was measured from the original, so a
   // second photo of a meal already cut said "−150 kcal" on a meal that
   // went from 665 UP to 815, and "−482" on one it left at 483.

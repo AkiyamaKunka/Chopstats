@@ -1,8 +1,8 @@
-// One photo at a time on Log › From recent photos with full access, where
-// the grid and the "Choose from all photos…" row share the screen
-// (adversarial review 2026-11-13). A grid tap while the picker was still
-// opening ran a second analysis beside the picked photo's: two model
-// calls, two outcome dialogs stacked.
+// Log › From recent photos with full access, where the grid and the "Choose
+// from all photos…" row share the screen: one of them at a time (adversarial
+// review 2026-11-13). A grid tap while the picker was still opening ran a
+// second analysis beside the picked photo's: two model calls, two outcome
+// dialogs stacked.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -78,24 +78,28 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('the row does nothing while a grid photo is analyzed',
-      (tester) async {
+  testWidgets('the row does nothing while a grid photo is checked, and is '
+      'back once it has its answer', (tester) async {
     final system = _HeldPicker();
     await tester.pumpWidget(MaterialApp(
         home: AddPhotoScreen(services: services(), systemPicker: system)));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('recentPhoto0')));
     await tester.pump();
-    // The row sits under the analyzing overlay; pressed anyway (a hardware
-    // keyboard or Switch Control presses the button itself).
-    tester
-        .widget<ButtonStyleButton>(find.byKey(const Key('addChooseAllPhotos')))
-        .onPressed
-        ?.call();
+    // The grid is free for the next photo. The picker's would close this
+    // screen with its answer.
+    final row = find.byKey(const Key('addChooseAllPhotos'));
+    expect(tester.widget<ButtonStyleButton>(row).onPressed, isNull);
+    await tester.tap(row, warnIfMissed: false);
     await tester.pump();
     expect(system.picks, 0);
     expect(processed.map((p) => p.fileName), ['a0.jpg']);
-    verdict.complete(const PhotoOutcome(PhotoOutcomeKind.saved, 'ok'));
+    verdict.complete(const PhotoOutcome(PhotoOutcomeKind.skipped, 'not food'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pump();
+    expect(system.picks, 1);
   });
 }

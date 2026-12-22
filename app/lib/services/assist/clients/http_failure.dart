@@ -35,6 +35,17 @@ import 'lookup_client.dart';
 /// an unpaid bill (Arrearage's sentence under `access_denied`), and Ark's
 /// `OperationDenied.ServiceOverdue`.
 ///
+/// And 429s that no wait gets past. Ark's two last until something is changed
+/// in its console (docs.volcengine.com/docs/ark/error-codes): the free tokens
+/// of a model are used up, whose code `QuotaExceeded` it also sends for a full
+/// queue, so the sentence is matched; or the limit set for a model is reached
+/// (`SetLimitExceeded`, 安心体验模式). OpenAI's `billing_not_active`, for an
+/// account that is not active, is from what people posted
+/// (github.com/BerriAI/litellm issue 2743).
+///
+/// xAI says "no credits" with a 403 or a 429, and in its sentence only
+/// ([_xaiNoCredits]).
+///
 /// [providerLabel] tells Qwen from OpenAI, whose words for an empty balance
 /// (429 `insufficient_quota`) Qwen sends for its limits per second and per
 /// minute: Alibaba's error page has them as throttling, and only "Free
@@ -43,6 +54,9 @@ bool isBillingExhausted(int status, String body, {String? providerLabel}) =>
     (status == 429 &&
         (body.contains('"1113"') ||
             body.contains('enforced_spend_limit_reached') ||
+            body.contains('exhausted its free trial quota') ||
+            body.contains('"SetLimitExceeded"') ||
+            body.contains('"billing_not_active"') ||
             (body.contains('insufficient_quota') &&
                 (providerLabel != 'Qwen' ||
                     body.contains('Free allocated quota exceeded'))))) ||
@@ -53,11 +67,22 @@ bool isBillingExhausted(int status, String body, {String? providerLabel}) =>
             body.contains('make sure your account is in good standing') ||
             _errorMetadata(body).containsKey('limit_source'))) ||
     (status == 402 && !isRateLimit(status, body)) ||
+    (providerLabel == 'xAI' &&
+        (status == 403 || status == 429) &&
+        _xaiNoCredits.hasMatch(body)) ||
     (status == 400 &&
         (body.contains('Arrearage') ||
             body.contains('credit balance is too low') ||
             (body.contains('You have reached your specified') &&
                 body.contains('API usage limits'))));
+
+/// "Your newly created team doesn't have any credits or licenses yet." and
+/// "Your team … has either used all available credits or reached its monthly
+/// spending limit.": from what people posted, not from xAI's pages
+/// (github.com/continuedev/continue issues 12670 and 10373,
+/// github.com/plow-pbc/plow-hermes-agent issue 60).
+final _xaiNoCredits =
+    RegExp("doesn't have any credits|used all available credits");
 
 /// A limit that a short wait gets past: a 429, and OpenRouter's 402 for a
 /// balance that is there but lent to the requests still running or being
@@ -67,6 +92,13 @@ bool isRateLimit(int status, String body) =>
     status == 429 ||
     (status == 402 &&
         _errorMetadata(body)['limit_source'] == 'openrouter_in_flight_budget');
+
+/// The request timed out at the provider: "Your request timed out" at
+/// OpenRouter (openrouter.ai/docs/api_reference/errors-and-debugging), a slow
+/// upload at DeepSeek, whose page says to try again
+/// (api-docs.deepseek.com/quick_start/error_codes). It says nothing about the
+/// photo, so it is trouble that passes, as a 504 is.
+bool isRequestTimeout(int status) => status == 408;
 
 /// `error.metadata`, where OpenRouter says what a refusal is about; empty for
 /// a reply that has none.
@@ -136,11 +168,19 @@ bool isServiceNotOpen(int status, String body,
       _ => false,
     };
 
-/// The provider does not serve the network's region (OpenAI's documented
-/// code `unsupported_country_region_territory`, at any status): the key was
-/// never judged.
-bool isRegionBlocked(String body) =>
-    body.contains('unsupported_country_region_territory');
+/// The provider does not serve the network's region: the key was never
+/// judged. OpenAI has a documented code for it
+/// (`unsupported_country_region_territory`, at any status). Anthropic answers
+/// before its API is reached, with a 403 of another shape than the API's own
+/// errors: type `forbidden`, "Request not allowed". That is from what people
+/// posted (github.com/langgenius/dify issue 5445), and Claude Code words the
+/// 403 as "usually an unsupported region, or a VPN, proxy or hosting network"
+/// (github.com/anthropics/claude-code issue 108761).
+bool isRegionBlocked(String body, {required String providerLabel}) =>
+    body.contains('unsupported_country_region_territory') ||
+    (providerLabel == 'Anthropic' &&
+        body.contains('"forbidden"') &&
+        body.contains('"Request not allowed"'));
 
 /// [body] decodes as a JSON object, as every provider's (and the owner's
 /// server's) error reply does.
@@ -192,26 +232,47 @@ bool isKeyRejected(int status, String body) =>
     status == 403 ||
     (status == 400 && body.contains('Incorrect API key'));
 
-/// Zhipu GLM's code "1211" (模型不存在): a wrong or retired model id, which
-/// it answers as a 400. Matched on the documented code only.
-bool isModelMissingCode(String body) => body.contains('"1211"');
+/// A wrong or retired model id that is answered as a 400, not a 404: Zhipu
+/// GLM's documented code "1211" (模型不存在), and two that have no code of
+/// their own, only a sentence. OpenRouter's "x is not a valid model ID" and
+/// DeepSeek's "Model Not Exist" are from what people posted
+/// (github.com/BerriAI/litellm issue 24795, github.com/AstrBotDevs/AstrBot
+/// issue 7286).
+bool isModelMissingCode(String body, {required String providerLabel}) =>
+    body.contains('"1211"') ||
+    switch (providerLabel) {
+      'OpenRouter' => body.contains('is not a valid model ID'),
+      'DeepSeek' => body.contains('Model Not Exist'),
+      _ => false,
+    };
 
-/// Qwen's 403 for a model the key cannot use, because Alibaba switched it
-/// off, or opens it on request or with another plan only
-/// (help.aliyun.com/zh/model-studio/error-code). The key itself was
-/// accepted: a wrong one is a 401 there. Matched on the documented codes
-/// only. Two other refusals come with the same codes and other words, an
-/// unpaid bill ([isBillingExhausted]) and a key limited to other models
-/// ([isServiceNotOpen]); ask those first. Read by the photo analyzers alone,
-/// as there is no restaurant lookup through Qwen.
+/// A 403 for a model the key cannot use. The key itself was accepted: a
+/// wrong one is a 401 at both providers.
+///
+/// Qwen, because Alibaba switched the model off, or opens it on request or
+/// with another plan only (help.aliyun.com/zh/model-studio/error-code).
+/// Matched on the documented codes only. Two other refusals come with the
+/// same codes and other words, an unpaid bill ([isBillingExhausted]) and a
+/// key limited to other models ([isServiceNotOpen]); ask those first.
+///
+/// OpenAI, because the project of the key is limited to other models:
+/// "Project … does not have access to model …", with the code of its 404 for
+/// a model it does not have (github.com/scotty2hottyy/cozy_sidekick issue 40).
+///
+/// Read by the photo analyzers alone: there is no restaurant lookup through
+/// Qwen, and the one through OpenAI is switched off
+/// (ProviderLookupRouter.enableResponsesProviders).
 bool isModelClosed(int status, String body, {required String providerLabel}) =>
-    providerLabel == 'Qwen' &&
     status == 403 &&
-    const [
-      '"access_denied"',
-      '"AccessDenied"',
-      '"Endpoint.AccessDenied"',
-    ].any(body.contains);
+    switch (providerLabel) {
+      'Qwen' => const [
+          '"access_denied"',
+          '"AccessDenied"',
+          '"Endpoint.AccessDenied"',
+        ].any(body.contains),
+      'OpenAI' => body.contains('"model_not_found"'),
+      _ => false,
+    };
 
 /// A non-200 answer from [providerLabel], classified.
 LookupFailure classifyHttpFailure(int status, String body,
@@ -225,7 +286,7 @@ LookupFailure classifyHttpFailure(int status, String body,
         message: 'Provider balance or credits exhausted — check your '
             '$providerLabel billing.');
   }
-  if (isRegionBlocked(body)) {
+  if (isRegionBlocked(body, providerLabel: providerLabel)) {
     return LookupFailure(LookupFailureCode.regionBlocked,
         transient: true,
         message: '$providerLabel is not available from your current network '
@@ -261,7 +322,9 @@ LookupFailure classifyHttpFailure(int status, String body,
     return LookupFailure(LookupFailureCode.rateLimited,
         transient: true, message: 'HTTP $status');
   }
-  if (status == 529 || (status >= 500 && status < 600)) {
+  if (isRequestTimeout(status) ||
+      status == 529 ||
+      (status >= 500 && status < 600)) {
     return LookupFailure(LookupFailureCode.server,
         transient: true, message: 'HTTP $status');
   }
@@ -276,7 +339,7 @@ LookupFailure classifyHttpFailure(int status, String body,
           message: 'Web search is disabled for this $providerLabel '
               'organization.');
     }
-    if (isModelMissingCode(body)) {
+    if (isModelMissingCode(body, providerLabel: providerLabel)) {
       return LookupFailure(LookupFailureCode.modelNotFound,
           transient: false,
           message: '$providerLabel model not found (unknown or retired).');

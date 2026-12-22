@@ -52,6 +52,7 @@ import '../unit_text.dart';
 import '../large_text.dart';
 import '../meal_in_use.dart';
 import '../outcome_text.dart' show leftoverFailureText;
+import '../own_route.dart' show closeOwnRoute;
 import '../services.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
@@ -487,8 +488,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     _snack(written.changeKcal > 0
         ? context.l10n.leftoverApplied
         : context.l10n.leftoverUpdated);
-    // pop THIS route by name, never 'whatever is topmost'.
-    Navigator.of(context).pop(true);
+    closeOwnRoute(context);
   }
 
   /// What the photo's ledger row lets the deduction do ([_Claim]), read
@@ -883,6 +883,8 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
               key: const Key('leftoverChosenMeal'),
               title: mealDescription(meal.analysis,
                   fallback: l.nlUnnamedMeal),
+              // The photos below have the height this row leaves them.
+              titleMaxLines: 2,
               value: '~${l.kcalAmount(formatKcal(safeCal(meal)))}',
               // At accessibility sizes the button squeezed the meal's
               // own row; it goes under the section there instead.

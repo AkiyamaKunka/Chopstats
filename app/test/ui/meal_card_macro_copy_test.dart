@@ -1,12 +1,13 @@
 // The macro chips of a meal card and the numbers of a My usual foods row
 // in Chinese (round 3, r3l10n-4).
 //
-// Both glued an ASCII colon onto the one-character Chinese label by hand
-// ('蛋: 53g · 碳: 80g · 脂: 20g'), unlike every other Chinese line that
-// prints these labels: the chat (nlMacroAmount, zh '{label} {grams}g'),
-// the Share-day image and the usual-food offer card ('蛋 25g'). They go
-// through nlMacroAmount now, so Chinese reads '蛋 53g' and English stays
-// exactly 'P: 53g'. The spoken labels ('Protein 53 g') are unchanged.
+// Both glued an ASCII colon onto the Chinese label by hand ('蛋: 53g'),
+// unlike every other Chinese line that prints these labels: the chat
+// (nlMacroAmount, zh '{label} {grams}g'), the Share-day image and the
+// usual-food offer card ('蛋白 25g'). They go through nlMacroAmount, so
+// Chinese reads '蛋白 53g' and English stays exactly 'P: 53g'. The labels
+// are words, as every nutrition app writes them: 蛋 alone is 'egg' and 碳
+// 'carbon'. The spoken labels ('Protein 53 g') are the full names.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -58,17 +59,17 @@ void main() {
       await tester.pumpWidget(_app(const Locale('zh'),
           const Scaffold(body: SingleChildScrollView(child: MealCard(meal: _meal)))));
       await tester.pumpAndSettle();
-      for (final chip in ['蛋 53g', '碳 80g', '脂 20g']) {
+      for (final chip in ['蛋白 53g', '碳水 80g', '脂肪 20g']) {
         expect(find.text(chip), findsOneWidget, reason: chip);
       }
-      expect(zh.nlMacroAmount(zh.macroProteinShort, '53'), '蛋 53g');
+      expect(zh.nlMacroAmount(zh.macroProteinShort, '53'), '蛋白 53g');
       final texts = tester
           .widgetList<Text>(find.byType(Text))
           .map((t) => t.data ?? t.textSpan?.toPlainText() ?? '');
       for (final s in texts) {
-        expect(s, isNot(contains('蛋:')), reason: s);
-        expect(s, isNot(contains('碳:')), reason: s);
-        expect(s, isNot(contains('脂:')), reason: s);
+        expect(s, isNot(contains('蛋白:')), reason: s);
+        expect(s, isNot(contains('碳水:')), reason: s);
+        expect(s, isNot(contains('脂肪:')), reason: s);
       }
     });
 
@@ -104,7 +105,7 @@ void main() {
 
     testWidgets('zh: no ASCII colon after the labels', (tester) async {
       await pump(tester, const Locale('zh'));
-      expect(find.text('150 千卡 · 蛋 8.5g · 碳 12g · 脂 4g'), findsOneWidget);
+      expect(find.text('150 千卡 · 蛋白 8.5g · 碳水 12g · 脂肪 4g'), findsOneWidget);
     });
 
     testWidgets('en: unchanged', (tester) async {
