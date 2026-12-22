@@ -1896,16 +1896,16 @@ abstract class AppLocalizations {
   /// **'kcal'**
   String get editorKcalSuffix;
 
-  /// No description provided for @diagTitle.
+  /// The title of the page that the row testProvider opens: the same words. The notes in this file also call the page Test AI provider.
   ///
   /// In en, this message translates to:
-  /// **'Test AI provider'**
+  /// **'Test This Provider'**
   String get diagTitle;
 
-  /// No description provided for @diagIntro.
+  /// Under the title of the page that tests the AI setup. The count: with an API key, the key check, a text and a photo; with the own server, whose key check asks no AI, two.
   ///
   /// In en, this message translates to:
-  /// **'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test spends two small AI calls.'**
+  /// **'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.'**
   String get diagIntro;
 
   /// No description provided for @diagRunning.
@@ -1929,7 +1929,7 @@ abstract class AppLocalizations {
   /// No description provided for @diagVerdictOk.
   ///
   /// In en, this message translates to:
-  /// **'Everything works. If a photo still fails, it is photo-specific — try \"Analyze again\" on it.'**
+  /// **'Everything works. If one photo still fails, the problem is that photo: add it again, or enter the meal yourself.'**
   String get diagVerdictOk;
 
   /// Test AI provider: the verdict above the checks when some did not pass. Names no colour: the status signs are the theme's status colours, and the warning sign is amber in light mode and yellow in dark.

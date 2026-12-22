@@ -1073,11 +1073,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorKcalSuffix => '千卡';
 
   @override
-  String get diagTitle => '测试 AI 服务';
+  String get diagTitle => '测试当前服务';
 
   @override
   String get diagIntro =>
-      '逐步检查你的 AI 配置，并准确指出问题所在：配置、网络（VPN）、Key、账户余额、返回格式和额度。运行测试会消耗两次小的 AI 调用。';
+      '逐步检查你的 AI 配置，并准确指出问题所在：配置、网络（VPN）、Key、账户余额、返回格式和额度。运行测试最多会用掉三次很小的 AI 请求。';
 
   @override
   String get diagRunning => '测试中…';
@@ -1089,7 +1089,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagRunChecks => '开始检查';
 
   @override
-  String get diagVerdictOk => '一切正常。如果某张照片仍然失败，那是这张照片的问题 —— 对它试试「重新分析」。';
+  String get diagVerdictOk => '一切正常。如果某张照片仍然失败，问题在那张照片：可以重新添加它，或手动记录这一餐。';
 
   @override
   String diagVerdictProblems(int count) {

@@ -1151,11 +1151,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorKcalSuffix => 'kcal';
 
   @override
-  String get diagTitle => 'Test AI provider';
+  String get diagTitle => 'Test This Provider';
 
   @override
   String get diagIntro =>
-      'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test spends two small AI calls.';
+      'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.';
 
   @override
   String get diagRunning => 'Testing…';
@@ -1168,7 +1168,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagVerdictOk =>
-      'Everything works. If a photo still fails, it is photo-specific — try \"Analyze again\" on it.';
+      'Everything works. If one photo still fails, the problem is that photo: add it again, or enter the meal yourself.';
 
   @override
   String diagVerdictProblems(int count) {

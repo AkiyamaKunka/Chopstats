@@ -138,6 +138,17 @@ void main() {
     expect(zh.todayEmptyHint, contains('手动输入'));
   });
 
+  test('the page behind Test This Provider is named as its row, and its good '
+      'verdict sends nobody to a button a failed photo does not have', () {
+    for (final MapEntry(key: tag, value: l) in locales.entries) {
+      expect(l.diagTitle, l.testProvider, reason: tag);
+      // Analyze again is for photos judged not food, and the Play version
+      // has neither it nor Retry all.
+      expect(l.diagVerdictOk, isNot(contains(l.covAnalyzeAgain)), reason: tag);
+      expect(l.diagVerdictOk, isNot(contains(l.covRetryAll)), reason: tag);
+    }
+  });
+
   // The help said that drinks and order screenshots land under "Judged not
   // food", long after the prompt counted both as food.
   test('the help of Judged not food names nothing the AI counts as food', () {
@@ -320,7 +331,6 @@ void main() {
       expect(text, contains(fromPhotos));
     }
     expect(zh.errLeftoverUnsure, contains('「${zh.addLeftover}」'));
-    expect(zh.diagVerdictOk, contains('「${zh.covAnalyzeAgain}」'));
     for (final text in [
       zh.diagTextOk,
       zh.diagTextBadDetail,

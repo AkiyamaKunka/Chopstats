@@ -565,5 +565,5 @@ Anthropic subscription. Check your plan's acceptable-use terms before
 routing app traffic through it.
 
 `/api/auth_check` reports per-backend availability, and the app's
-diagnostics page ("Test AI provider") walks the whole chain when
+diagnostics page ("Test This Provider") walks the whole chain when
 something is off.
