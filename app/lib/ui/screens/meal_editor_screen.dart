@@ -158,7 +158,8 @@ import '../widgets/assist_source_card.dart';
 import '../widgets/spoken_line.dart' show SpokenLine;
 import '../widgets/chain_picker_sheet.dart';
 import '../widgets/glasses_badge.dart';
-import '../widgets/meal_check_panel.dart' show MealCheckPanel;
+import '../widgets/meal_check_panel.dart'
+    show MealCheckPanel, saveMealCheckLate;
 import '../widgets/usual_offer_card.dart';
 import '../widgets/restaurant_consent_sheet.dart'
     show restaurantManualLookupChoice;
@@ -2164,13 +2165,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             meal.analysis, (widget.now ?? DateTime.now)())) {
       return null;
     }
+    final MealSnapshot shown = (
+      meal: meal,
+      rawAnalysis: _draft.expectedRaw ?? '',
+      corrected: meal.corrected,
+    );
     return MealCheckPanel(
-      shown: (
-        meal: meal,
-        rawAnalysis: _draft.expectedRaw ?? '',
-        corrected: meal.corrected,
-      ),
-      save: _saveCheck,
+      shown: shown,
+      save: (next) => _saveCheck(shown, next),
+      saveLate: (answers) => saveMealCheckLate(widget.dao, meal.id, answers),
       // Not while its own answer is stored: it takes the next one meanwhile.
       enabled: !(_saving ||
           _usualBusy ||
@@ -2182,13 +2185,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     );
   }
 
-  /// Stores [next], the meal with an answer of the Quick check in it, only
-  /// while the stored meal is still the one the form shows. False: it was
-  /// not, and nothing was stored. Either way the form then shows the meal as
-  /// stored, which the next answer is worked out from.
-  Future<bool> _saveCheck(Map<String, dynamic> next) async {
-    final meal = _meal;
-    if (meal == null ||
+  /// Stores [next], the meal with an answer of the Quick check in it, worked
+  /// out from the meal as the card [shown] it, and only while that is still
+  /// the stored one. False: it was not, and nothing was stored. Either way
+  /// the form then shows the meal as stored, which the next answer is worked
+  /// out from.
+  Future<bool> _saveCheck(MealSnapshot shown, Map<String, dynamic> next) async {
+    if (_meal == null ||
         _usualBusy ||
         _assistBusy ||
         _lookingUp ||
@@ -2204,11 +2207,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     });
     var stored = false;
     try {
-      // The open-time read still runs, or it failed.
-      if (_draft.expectedRaw == null) await (_basisRead ?? _readBasis());
-      final raw = _draft.expectedRaw;
-      if (raw != null && identical(meal, _meal)) {
-        stored = await widget.dao.updateMealAnalysisIfUnchanged(meal.id,
+      // The text of the meal the card showed, not of the one the form has by
+      // now: a newer meal can have been read since the card was drawn.
+      var raw = shown.rawAnalysis;
+      if (raw.isEmpty) {
+        // The open-time read still runs, or it failed.
+        await (_basisRead ?? _readBasis());
+        if (identical(shown.meal, _meal)) raw = _draft.expectedRaw ?? '';
+      }
+      if (raw.isNotEmpty) {
+        stored = await widget.dao.updateMealAnalysisIfUnchanged(shown.meal.id,
             expectedRaw: raw, analysis: next);
       }
       return stored;

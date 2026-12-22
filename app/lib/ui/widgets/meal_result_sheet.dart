@@ -36,7 +36,8 @@ import '../services.dart';
 import '../theme/tokens.dart';
 import '../unit_text.dart';
 import 'grouped.dart';
-import 'meal_check_panel.dart' show MealCheckPanel;
+import 'meal_check_panel.dart'
+    show MealCheckAnswers, MealCheckPanel, saveMealCheckLate;
 import 'meal_parts.dart';
 import 'picked_photo_view.dart';
 import 'reveal_highlight.dart' show mealRevealLine;
@@ -50,7 +51,8 @@ typedef MealResultSlot = Widget? Function(
     BuildContext context, MealResultSlotArgs args);
 
 class MealResultSlotArgs {
-  const MealResultSlotArgs({required this.shown, required this.save});
+  const MealResultSlotArgs(
+      {required this.shown, required this.save, required this.saveLate});
 
   /// The meal exactly as the sheet shows it now.
   final MealSnapshot shown;
@@ -60,6 +62,9 @@ class MealResultSlotArgs {
   /// nothing was written (the meal changed meanwhile, or is gone); the sheet
   /// has read it again, and the slot is built from what it is now.
   final Future<bool> Function(Map<String, dynamic> next) save;
+
+  /// [MealCheckPanel.saveLate] for this meal.
+  final Future<void> Function(MealCheckAnswers answers) saveLate;
 }
 
 /// The Quick check card as the sheet's slot.
@@ -68,6 +73,7 @@ Widget? mealCheckSlot(BuildContext context, MealResultSlotArgs args) =>
         ? MealCheckPanel(
             shown: args.shown,
             save: args.save,
+            saveLate: args.saveLate,
             margin: const EdgeInsets.fromLTRB(
                 kGroupInset, AppSpace.s12, kGroupInset, 0),
           )
@@ -344,7 +350,10 @@ class _MealResultSheetState extends State<MealResultSheet> {
     final slot = widget.accuracySlot?.call(
         context,
         MealResultSlotArgs(
-            shown: shown, save: (next) => _save(shown, next)));
+            shown: shown,
+            save: (next) => _save(shown, next),
+            saveLate: (answers) =>
+                saveMealCheckLate(widget.services.dao, _id, answers)));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
