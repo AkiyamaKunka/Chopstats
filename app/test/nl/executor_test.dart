@@ -360,31 +360,27 @@ void main() {
       analyzer.next = {'intent': 'correction', 'meal_index': 0, 'analysis': roastDuckAnalysis};
       final replies = await exec.handleText('fix meal 0');
       expect(replies.single.text,
-          '❌ Cannot correct because no meals are logged recently.');
+          '❌ There is no meal from the last 7 days to change.');
     });
 
-    test('hostile index shapes never crash, reply shows the raw value', () async {
+    test('hostile index shapes never crash, and the reply asks which meal',
+        () async {
       // Mirrors test_nl_correction_hostile_index_never_crashes and
       // test_nl_correction_invalid_index_reply_escapes_model_meal_index.
       seedThreeMeals();
-      for (final bad in ['abc', 99, -1, 2.5, true, null, [0], {'i': 0}]) {
+      for (final bad in [
+        'abc', 99, -1, 2.5, true, null, [0], {'i': 0}, '<b>${'x' * 100}</b>',
+      ]) {
         final replies = await exec.executeParsed(
             {'intent': 'correction', 'meal_index': bad, 'analysis': roastDuckAnalysis},
             'fix', await dao.recentMeals());
-        expect(replies.single.text, contains('Invalid meal index'));
-        expect(replies.single.text, contains('You have 3 recent meals'));
+        // Nothing of the model's value, and no number of a meal.
+        expect(
+            replies.single.text,
+            "❌ I couldn't tell which meal you mean. Name the food, for "
+            'example "the noodles".');
         expect(dao.updates, isEmpty);
       }
-    });
-
-    test('invalid-index reply truncates the model value to 40 chars', () async {
-      seedThreeMeals();
-      final hostile = '<b>${'x' * 100}</b>';
-      final replies = await exec.executeParsed(
-          {'intent': 'correction', 'meal_index': hostile, 'analysis': roastDuckAnalysis},
-          'fix', await dao.recentMeals());
-      expect(replies.single.text, contains(hostile.substring(0, 40)));
-      expect(replies.single.text, isNot(contains(hostile)));
     });
 
     test('refuses empty, non-food, or non-map analysis (silent-delete guard)', () async {
@@ -442,7 +438,7 @@ void main() {
       final replies = await exec.executeParsed(
           {'intent': 'correction', 'meal_index': 1, 'analysis': roastDuckAnalysis, 'reason': '改为烧鸭饭'},
           'fix', await dao.recentMeals());
-      expect(replies.single.text, '✏️ Corrected meal 2!\n📅 2026-07-17 12:30 PM\n\n'
+      expect(replies.single.text, '✏️ Meal corrected!\n📅 2026-07-17 12:30 PM\n\n'
           '面条 → 烧鸭饭\n🔥 550 kcal → 780 kcal (+230)\n\n💬 改为烧鸭饭');
     });
 
@@ -1238,7 +1234,7 @@ void main() {
       analyzer.next = {'intent': 'delete', 'meal_indices': [0]};
       final replies = await exec.handleText('delete it');
       expect(replies.single.text,
-          '❌ Cannot delete because no meals are logged recently.');
+          '❌ There is no meal from the last 7 days to delete.');
     });
 
     test('all-invalid indices never crash or stash', () async {

@@ -1286,9 +1286,9 @@ void main() {
           .getSemanticsData();
       expect(row.flagsCollection.isButton, isTrue);
       expect(row.label, contains('Cafeteria tray'));
-      expect(row.label, isNot(contains('Which meal was this?')));
+      expect(row.label, isNot(contains('Which meal are the leftovers from?')));
       final header = tester
-          .getSemantics(find.text('Which meal was this?'))
+          .getSemantics(find.text('Which meal are the leftovers from?'))
           .getSemanticsData();
       expect(header.flagsCollection.isHeader, isTrue);
       expect(header.flagsCollection.isButton, isFalse);

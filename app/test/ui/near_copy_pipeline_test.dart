@@ -106,6 +106,8 @@ class _BrokenStore implements NearCopyStore {
   Future<List<NearCopyPhoto>> nearCopiesOfMeal(int mealId) async => const [];
   @override
   Future<String?> nearCopyOriginalOf(String imageHash) async => null;
+  @override
+  Future<Set<String>> settledAssetIds(List<String> assetIds) async => const {};
 }
 
 /// [inner], except that each read of the window waits until [readers]
@@ -132,6 +134,9 @@ class _BarrierStore implements NearCopyStore {
   @override
   Future<String?> nearCopyOriginalOf(String imageHash) =>
       inner.nearCopyOriginalOf(imageHash);
+  @override
+  Future<Set<String>> settledAssetIds(List<String> assetIds) =>
+      inner.settledAssetIds(assetIds);
 }
 
 /// Two shots of the plate ("plate…") look alike, nothing else does; it
@@ -381,6 +386,31 @@ void main() {
       // Were the first offered after all, it is the near-copy now.
       final late = await e.pipeline.process(shot('plate', Duration.zero));
       expect(late.reason, nearCopyReason);
+      expect(await mealCount(), 1);
+    });
+
+    test('nor while every scan asks about the first one again and gets no '
+        'answer: it is sent once 30 minutes have passed since the first try',
+        () async {
+      final e = engine();
+      e.analyzer.answers['plate'] = network;
+      // A scan every ten minutes, the oldest photo first.
+      Future<PhotoOutcome> scan() async {
+        final first = await e.pipeline.process(shot('plate', Duration.zero));
+        expect(first.retryable, isTrue);
+        return e.pipeline.process(shot('plate2', const Duration(seconds: 5)));
+      }
+
+      for (var n = 0; n < 4; n++) {
+        expect((await scan()).reason, nearCopyWaitReason, reason: 'scan $n');
+        now = now.add(const Duration(minutes: 10));
+      }
+      expect((await scan()).kind, PhotoOutcomeKind.saved);
+      // The first one is no longer asked about: it is the near-copy now.
+      final first = await e.pipeline.process(shot('plate', Duration.zero));
+      expect(first.reason, nearCopyReason);
+      expect(e.analyzer.calls,
+          [...List.filled(5, 'plate'), 'plate2']);
       expect(await mealCount(), 1);
     });
   });

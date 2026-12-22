@@ -1418,6 +1418,9 @@ void main() {
               "Your own server, paste this server's key or use the saved "
               'one for it.'),
           findsOneWidget);
+      expect(tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+          greaterThan(const Duration(seconds: 8)),
+          reason: '33 words take that long to read');
       expect(AppLocalizationsZh().errServerKeyOtherHost,
           contains('另一个服务器地址'));
     });

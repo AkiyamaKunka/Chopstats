@@ -120,6 +120,28 @@ void main() {
     expect(find.text('Logged: Toast'), findsNothing);
   });
 
+  // A failure's line is several sentences long: gone after four seconds, it
+  // could not be read.
+  testWidgets('a long message stays for as long as it takes to read, then '
+      'the next one shows', (tester) async {
+    final long = List.filled(40, 'word').join(' ');
+    await tester.pumpWidget(_app());
+    showAppSnackbar(long);
+    showAppSnackbar('Logged: Toast');
+    await tester.pump();
+    for (var i = 0; i < 9; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text(long), findsOneWidget, reason: '40 words, 10 seconds');
+    expect(await _seenWithin(tester, 'Logged: Toast', 4), isTrue);
+    expect(find.text(long), findsNothing);
+    // Nothing left held for the next test.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
   testWidgets('Use on a chip while the lookup Undo snackbar is queued: its '
       'snackbar is next, and the lookup Undo follows it', (tester) async {
     await tester.pumpWidget(_app());

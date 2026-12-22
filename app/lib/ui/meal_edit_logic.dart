@@ -58,6 +58,7 @@ library;
 import '../core/coerce.dart';
 import '../core/contracts.dart';
 import '../core/leftover_logic.dart';
+import '../core/meal_check_logic.dart' show withPortions;
 import '../core/meal_correction.dart';
 import '../core/name_portion.dart';
 import '../core/restaurant_assist_logic.dart' show appliedSizes;
@@ -365,6 +366,14 @@ class MealItemDraft {
     return now == _start || now == shared ? 1 : null;
   }
 
+  /// How many times the amount it came with this row's food is, where the
+  /// Portion field alone changed its numbers. Null for a row with a number of
+  /// the user's, one with the amount it came with, and one they added.
+  double? get _portionBy {
+    final by = cameAs == null ? null : scaleOf(numbers);
+    return by == null || (by - 1).abs() < 1e-9 ? null : by;
+  }
+
   /// The four number texts as they are now.
   ItemNumbers get numbers => (calories, protein, carbs, fat);
 
@@ -474,7 +483,8 @@ class MealItemDraft {
   ///     ([MealItemDraft.fromNote]), while each still holds the numbers it
   ///     was seeded with (the meal's or the AI's), and a row under
   ///     [kUsualMinKcal] kcal (one left blank reads 0), which get no
-  ///     `user`;
+  ///     `user`. A note's row keeps the AI's name as `ai_name` where the name
+  ///     changed, and says so where only its amount did, as a stored one;
   ///   * a stored row the user TOUCHED is [toMap] plus a `user` map: a new
   ///     `set`/`at`/`n` when any number differs numerically from the
   ///     stored row ("450" equals 450), else the stored ones while they
@@ -482,7 +492,11 @@ class MealItemDraft {
   ///     the stored row (toMap drops `qty`); `ai_name` from the stored
   ///     mark, else the stored name when the name changed. `user` is
   ///     written only when it says something: `set`, `ai_name`, or a
-  ///     count other than 1.
+  ///     count other than 1. A row that only the Portion field changed holds
+  ///     the AI's numbers still, for another amount: the mark says so
+  ///     ([kMarkByPortion]) until a number is typed, and the oil and the
+  ///     sugar in those numbers stay on the row, as many times what they
+  ///     were. Not where the numbers were the user's own or a chain's.
   ///     Its `leftover_left_fraction` stays while its numbers are still
   ///     that part's ([eaten], [scaleOf]).
   /// [now] stamps `at` (UTC, ms); null reads the device clock.
@@ -562,11 +576,15 @@ class MealItemDraft {
       // under the usual-foods minimum, says no number of the user's: a
       // name-only "Toast" row must never teach 0 kcal toast.
       if (numbers[0] < kUsualMinKcal) return out;
+      final aiName = cleanShortText(cameAs, kUsualAiNameMax);
       out['user'] = {
         'set': true,
         'at': usualStamp(when),
         'n': numbers,
+        if (_portionBy != null) 'by': kMarkByPortion,
         'qty': 1,
+        if (aiName.isNotEmpty && name.trim() != cameAs?.trim())
+          'ai_name': aiName,
       };
       return out;
     }
@@ -586,10 +604,18 @@ class MealItemDraft {
       user['set'] = true;
       user['at'] = usualStamp(when);
       user['n'] = numbers;
+      final by = _portionBy;
+      if (by != null && src['published'] != true && !marksOwnNumbers(src)) {
+        user['by'] = kMarkByPortion;
+        for (final key in const [kAddedFatKey, kAddedSugarKey]) {
+          if (src.containsKey(key)) out[key] = amountAtPortion(src[key], by);
+        }
+      }
     } else if (storedUser is Map && usualMarkValid(src, when)) {
       user['set'] = true;
       user['at'] = storedUser['at'];
       user['n'] = List<Object?>.from(storedUser['n'] as List);
+      if (!marksOwnNumbers(src)) user['by'] = kMarkByPortion;
     } else if (typedAt != null && _typedRowTaught(src, out)) {
       user['set'] = true;
       user['at'] = typedAt;
@@ -1144,9 +1170,20 @@ class MealDraft {
       out['leftover'] = Map<String, dynamic>.from(leftover)
         ..[kLeftoverItemMacrosScaled] = true;
     }
+    // What was said in Quick check of a food goes on from its new amount, and
+    // from the same one with its share of what the meal's totals alone held.
+    final saved = withPortions(
+        out,
+        {
+          for (final (i, it) in kept.indexed)
+            if (it.stored case final was?)
+              if (it.holdsShareOnly ? 1.0 : it._portionBy case final by?)
+                i: (was: was, by: by),
+        },
+        now: when);
     // A share of the meal said before every number of it was typed.
-    dropSpentShare(out);
-    return out;
+    dropSpentShare(saved);
+    return saved;
   }
 }
 

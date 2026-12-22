@@ -544,6 +544,43 @@ void main() {
         reason: 'waiting fixes a rate limit; it never fixes a dead balance');
   });
 
+  test('a key check without a usable answer says nothing good of the key: '
+      'nobody checked it', () async {
+    for (final (provider, message) in [
+      ('gemini', 'Error contacting Gemini (network or service issue).'),
+      ('openai', 'Error contacting the provider (network or service issue).'),
+    ]) {
+      for (final (l, said) in [
+        (
+          AppLocalizationsEn(),
+          'The key could not be checked: no usable answer came from the '
+              'provider.'
+        ),
+        (AppLocalizationsZh(), '无法检查 Key：没有从服务商得到可用的回应。'),
+      ]) {
+        final lost = _okAnalyzer()
+          ..onProbeKey = (_) async =>
+              KeyProbe(KeyProbeResult.rateLimited, message: message);
+        final results = await _diag(
+                settings: FakeSettings()
+                  ..provider = provider
+                  ..apiKey = 'k',
+                analyzer: lost,
+                l10n: l)
+            .run()
+            .toList();
+        final auth = results.firstWhere((r) => r.stage == l.diagStageAuth);
+        expect(auth.status, DiagStatus.warn);
+        expect(auth.summary, said, reason: provider);
+        expect(auth.detail, message);
+        // Trouble that passes, whichever of the two it is.
+        expect(auth.fix, l.diagFixWaitRateLimitPlay,
+            reason: 'Watch Camera Roll is off here');
+        expect(results, hasLength(6), reason: 'the other checks go on');
+      }
+    }
+  });
+
   test('a wrong model id stops at Authentication naming the MODEL, never '
       '"re-copy the key"', () async {
     // A retired or mistyped model id used to read "The key was not

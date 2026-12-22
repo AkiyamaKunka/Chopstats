@@ -92,14 +92,14 @@ weighed food.
 tests ten analyzers (the nine key providers and the self-hosted server)
 against a shared vocabulary of eight failure classes: auth, rate limit,
 billing, model not found, overloaded, content filter, junk reply and daily
-quota. It holds 60 fixtures, with bodies taken verbatim from provider docs or
-live probes.
+quota. It holds 61 fixtures, with bodies taken verbatim from provider docs,
+live probes or public reports.
 
-"Out of money" alone arrives in seven shapes: OpenAI `429 insufficient_quota`,
+"Out of money" alone arrives in eight shapes: OpenAI `429 insufficient_quota`,
 GLM `429` code 1113, Doubao `403 AccountOverdueError`, Qwen `400 Arrearage`,
-Anthropic `400` credit balance, DeepSeek `402 Insufficient Balance` and
-OpenRouter `402 Insufficient credits`. All seven map to one verdict for the
-user: recharge, do not regenerate the key.
+Anthropic `400` credit balance, DeepSeek `402 Insufficient Balance`,
+OpenRouter `402 Insufficient credits` and Grok `403` with only a sentence. All
+eight map to one verdict for the user: recharge, do not regenerate the key.
 
 ### A photo pipeline built around one identity
 
@@ -165,10 +165,11 @@ look like the photo:
   deliberate pick, as a meal of its own: no meal of the day goes with it
   for the leftover check, its own original least of all;
 - one still waiting for its answer (being analyzed by any engine, or let
-  go for a retry less than 30 minutes ago) holds the photo back: released
-  unsent and unmarked, so a later scan decides it once that one has an
-  answer. Today's row counts it as not checked yet. Past 30 minutes the
-  other photo holds it no longer, so a photo deleted after a failed try
+  go for a retry and first tried less than 30 minutes ago) holds the photo
+  back: released unsent and unmarked, so a later scan decides it once that
+  one has an answer. Today's row counts it as not checked yet. Past 30
+  minutes the other photo holds it no longer, so a photo deleted after a
+  failed try, or one that every scan asks about again without an answer,
   never keeps its near-copy from being sent;
 - a failure kept as failed holds nothing: the photo is sent.
 
@@ -436,9 +437,10 @@ other photos, so a short visit reaches a photographed meal sooner. And an
 iPhone background run first takes the photos of the last 15 minutes: with
 them, that day's camera photos not checked yet, in the order they were taken,
 then the recent screenshots, so a meal photo taken earlier that day still goes
-before its leftovers photo. Photo Coverage's Log all, Analyze again and Retry
-all also take their photos in the order they were taken, though the list on
-screen starts with the newest. Two kinds of meal are therefore checked after
+before its leftovers photo. When it goes back before the look-back window
+(below), the window's photos go before the older ones too. Photo Coverage's Log
+all, Analyze again and Retry all also take their photos in the order they were
+taken, though the list on screen starts with the newest. Two kinds of meal are therefore checked after
 leftovers photographed later, which are then logged as a meal of their own
 and repaired with the Leftovers flow: a meal that exists only as a screenshot
 (an order confirmation), when both are checked in the same visit, and a meal
@@ -464,6 +466,21 @@ watermark until a later run or the app checks it. A run with no photo of its
 last 15 minutes checks its whole window in the order the photos were taken,
 as before.
 
+A scan covers the look-back window (2 days unless the user sets another). When
+photos have waited for longer than that (the key was refused, the balance was
+empty, there was no network, the app was not opened), the next scan that can
+work starts at the watermark instead, at most 30 days back. It never starts
+before the window that applied when Watch Camera Roll was switched on, so
+photos from a time when it was off are not sent. While the app may not read the
+whole photo library a scan keeps to its window, and full access given later
+counts as switching on. With more than 20 photos waiting, or with an AI service
+the user has agreed to since, the ones from before the window are not sent
+either: Today says how many there may be and opens Photo Coverage. It counts
+them anew at each catch-up, after each saved meal and when the window is made
+longer. A new agreement, or a shorter window, holds from that moment: a scan
+that is running asks for each photo before it is read and again before it is
+sent. The rules are in `app/lib/services/photo/catch_up_reach.dart`.
+
 ### Today and History
 
 Today compares the running total with a typical day, which is the median of
@@ -487,8 +504,10 @@ it. While the automatic scan is sending photos that had no verdict yet, Today
 shows a row under the totals ("Checking photos: 3 of 12", "Keep Chopstats
 open."). When photos were let go because the analysis could not be had (the
 server unreachable or busy, a rate limit), the row says how many are not
-checked yet and why, with Retry, which starts the catch-up again. A photo that
-is not food is a photo checked and says nothing. The row is fed by
+checked yet and why, with Retry, which starts the catch-up again. While a pause
+holds every photo (the daily limit, a refused key, an empty balance), it gives
+the sentence Settings has for it and no Retry, which could send nothing. A photo
+that is not food is a photo checked and says nothing. The row is fed by
 `app/lib/services/photo/scan_status.dart`.
 
 When the AI service cannot answer one photo it will hardly answer the next,
@@ -507,8 +526,9 @@ order.
   a time the service named holds them too, 30 minutes at most.
 - An answer about any photo, Retry on Today and switching Watch Camera Roll on
   end the wait. A change of the AI settings ends it too, and the look that was
-  planned comes a minute after the last edit. Photos added by hand, shared or
-  sent from Photo Coverage never ask for it.
+  planned comes a minute after the last edit. Connect Claude, once the server
+  has the new sign-in, counts as such a change, and the app looks at once.
+  Photos added by hand, shared or sent from Photo Coverage never ask for it.
 - Photos that the service can never answer for do not block the ones behind
   them. The last try of a round goes to the oldest photo not refused in two
   rounds yet, the tries before it to the oldest ones; once it is answered, the

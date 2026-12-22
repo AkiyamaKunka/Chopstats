@@ -1027,6 +1027,15 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
               claim.looksNear);
       if (decision.action == NearCopyAction.wait) return decision;
       final copy = decision.action == NearCopyAction.copy;
+      // Tried before, without an answer: its near-copies wait from its first
+      // try (nearCopyWaitLimit), or a photo that is never answered would
+      // hold them back for good. One the user picks again starts over.
+      final tried = claim.deliberate || copy
+          ? const <Map<String, Object?>>[]
+          : await txn.query('near_copy_photos',
+              columns: ['claimed_ms'],
+              where: 'chat_id = ? AND image_hash = ? AND copy_of IS NULL',
+              whereArgs: [localChatId, hash]);
       await txn.insert(
           'near_copy_photos',
           {
@@ -1034,7 +1043,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
             'image_hash': hash,
             'asset_id': claim.assetId,
             'taken_ms': claim.takenAt.millisecondsSinceEpoch,
-            'claimed_ms': now.millisecondsSinceEpoch,
+            'claimed_ms': tried.firstOrNull?['claimed_ms'] ??
+                now.millisecondsSinceEpoch,
             'copy_of': copy ? decision.of : null,
           },
           conflictAlgorithm: ConflictAlgorithm.replace);
@@ -1110,6 +1120,32 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
         'WHERE p.chat_id = ? AND p.image_hash = ? AND $_liveCopy LIMIT 1',
         [localChatId, hash, IngestionStatus.skipped.name]);
     return rows.isEmpty ? null : rows.first['copy_of'] as String?;
+  }
+
+  @override
+  Future<Set<String>> settledAssetIds(List<String> assetIds) async {
+    final settled = <String>{};
+    const chunk = 500; // as [loggedAssetIds]
+    for (var i = 0; i < assetIds.length; i += chunk) {
+      final part = assetIds.sublist(
+          i, i + chunk < assetIds.length ? i + chunk : assetIds.length);
+      final rows = await _db.rawQuery(
+          'SELECT DISTINCT p.asset_id FROM near_copy_photos p '
+          'JOIN photo_ingestions i '
+          'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+          'WHERE p.chat_id = ? AND i.status IN (?, ?, ?, ?) '
+          'AND p.asset_id IN (${List.filled(part.length, '?').join(',')})',
+          [
+            localChatId,
+            IngestionStatus.saved.name,
+            IngestionStatus.skipped.name,
+            IngestionStatus.failed.name,
+            IngestionStatus.deleted.name,
+            ...part,
+          ]);
+      settled.addAll([for (final row in rows) row['asset_id'] as String]);
+    }
+    return settled;
   }
 
   // ------------------------------------------------------------- fitness

@@ -163,6 +163,11 @@ class _OwnerState extends State<_Owner> {
 
   void close() => setState(() => gone = true);
 
+  Future<void> _saveLate(MealCheckAnswers answers) async {
+    final next = answers(jsonDecode(stored) as Map<String, dynamic>);
+    if (next != null) stored = jsonEncode(next);
+  }
+
   Future<bool> _save(MealSnapshot from, Map<String, dynamic> next) async {
     asked.add(jsonDecode(jsonEncode(next)) as Map<String, dynamic>);
     if (gates.isNotEmpty) await gates.removeAt(0).future;
@@ -181,6 +186,7 @@ class _OwnerState extends State<_Owner> {
         : MealCheckPanel(
             shown: now,
             save: (next) => _save(now, next),
+            saveLate: _saveLate,
             enabled: widget.enabled,
             editFirst: widget.editFirst,
             margin: widget.margin,

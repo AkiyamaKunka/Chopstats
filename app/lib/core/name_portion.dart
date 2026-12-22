@@ -66,11 +66,21 @@ NamePortion readNamePortion(String name) {
   return NamePortion(a.value, a.kind, a.unit, text: a.text);
 }
 
+/// The amounts of [name] that move with its portion, in the order they
+/// stand: 1 large and 50 g for "(1 large, ~50 g)". None for a name that
+/// states no amount.
+List<NamePortion> readNamePortions(String name) => [
+      for (final a in _read(name)?.moving ?? const <_Amount>[])
+        NamePortion(a.value, a.kind, a.unit, text: a.text),
+    ];
+
 /// [name] with its portion at [to]: "(~140 g)" at 200 is "(~200 g)".
 ///
 /// Every amount of the bracket moves along ("(1 large, ~50 g)" at 25 is
 /// "(0.5 large, ~25 g)"), but not the size of one of several ("(2 slices,
-/// ~15 g each)" at 4 is "(4 slices, ~15 g each)"). A name with no amount
+/// ~15 g each)" at 4 is "(4 slices, ~15 g each)"). [each] gives them all,
+/// where they are known ([readNamePortions]): 2 and 100 for a "(1 large,
+/// ~55 g)", which would be "(1.82 large, ~100 g)". A name with no amount
 /// gets one: "Fries (large)" at 0.5 is "Fries (large) (0.5 serving)", in
 /// the name's own language, as it is stored with the meal and read back.
 /// Always in digits: usual foods knows a food by its name without the
@@ -80,7 +90,7 @@ NamePortion readNamePortion(String name) {
 /// The portion the name already states comes back as the name itself, in
 /// its own writing ("1,200 g", "1/2 cup"). So does a [to] that is no
 /// amount, and a blank name.
-String rewriteNamePortion(String name, num to) {
+String rewriteNamePortion(String name, num to, {List<num>? each}) {
   if (!to.isFinite || to < _least || to >= _most) return name;
   final typed = _digits(to, 4);
   final read = _read(name);
@@ -92,12 +102,15 @@ String rewriteNamePortion(String name, num to) {
   }
   final shown = read.shown;
   if (to == shown.value || typed == shown.text) return name;
+  final known = each?.length == read.moving.length ? each : null;
   final out = StringBuffer();
   var kept = 0;
-  for (final a in read.moving) {
+  for (final (i, a) in read.moving.indexed) {
     final text = identical(a, shown)
         ? typed
-        : _along(a.value * (to / shown.value), a.unit);
+        : known != null
+            ? _digits(max(known[i], _least), 4)
+            : _along(a.value * (to / shown.value), a.unit);
     out
       ..write(name.substring(kept, a.start))
       ..write(text)

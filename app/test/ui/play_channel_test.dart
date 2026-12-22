@@ -453,16 +453,15 @@ void main() {
       }
     });
 
-    test("a shared photo's permanent failure: not 'kept for retry'", () {
+    test("a photo's permanent failure: no Photo Coverage to send it to", () {
       const failed = PhotoOutcome(
         PhotoOutcomeKind.failed,
-        'This photo could not be processed (it could not be decoded).',
+        'Could not process this photo (decode failed).',
         errorKind: AnalysisErrorKind.badPhoto,
-        shared: true,
       );
       expect(
         outcomeSnackbar(_en, failed),
-        _en.outcomeFailedKeptMsg(_en.errBadPhoto),
+        _en.outcomeFailedFinalMsg(_en.errBadPhoto),
       );
       debugAppChannelOverride = AppChannel.play;
       for (final l in [_en as AppLocalizations, _zh as AppLocalizations]) {

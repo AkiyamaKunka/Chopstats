@@ -56,6 +56,21 @@ void main() {
     expectImagesOnly(calls[1], 'requestPermissionExtend');
   });
 
+  test('the catch-up\'s question asks for images only as well, and tells '
+      'full access from the rest', () async {
+    for (final state in PermissionState.values) {
+      final calls = reply(state);
+      expect(await fullPhotoLibraryAccess(), state == PermissionState.authorized,
+          reason: '$state');
+      expectImagesOnly(calls.single, 'getPermissionState');
+    }
+    messenger.setMockMethodCallHandler(_channel,
+        (call) async => throw PlatformException(code: 'error'));
+    expect(await fullPhotoLibraryAccess(), isNull,
+        reason: "Android's background run, where the plugin has no activity");
+    expect(await PhotoManagerLibrary().hasFullAccess(), isTrue);
+  });
+
   test('limited: access but not full; denied: no access', () async {
     final library = PhotoManagerLibrary();
     reply(PermissionState.limited);

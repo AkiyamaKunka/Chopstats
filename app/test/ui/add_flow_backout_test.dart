@@ -216,7 +216,12 @@ void main() {
       await h.finish(tester);
 
       expect(h.outcome!.kind, c.kind);
-      expect(h.said, [outcomeSnackbar(zh, h.outcome!)]);
+      expect(h.said, [outcomeSnackbar(zh, pickedOutcomeToSay(h.outcome!))]);
+      if (c.kind == PhotoOutcomeKind.failed) {
+        // Not Photo Coverage: it may not go back to the day of the photo.
+        expect(h.said.single,
+            zh.outcomeFailedKeptMsgPlay('Gemini rejected the image。'));
+      }
       expect(h.byPipeline, isEmpty,
           reason: 'the add flow said it; process() must not repeat it');
       expect(find.byType(SnackBar), findsOneWidget);
@@ -293,6 +298,34 @@ void main() {
       expect(find.text('分析失败'), findsOneWidget);
       expect(h.said, isEmpty);
       expect(find.byType(SnackBar), findsNothing);
+    });
+  }
+
+  // As once the screen is closed: Photo Coverage may not go back to the day
+  // of a photo picked here.
+  for (final (error, line) in [
+    (
+      'The server cannot analyze right now: the CLI exited 1.',
+      zh.errServerFailedFinalPlay('the CLI exited 1')
+    ),
+    (
+      'The server rejected this request (bad_model).',
+      zh.errServerRejectedPlay('bad_model')
+    ),
+  ]) {
+    testWidgets('staying on the screen: the dialog does not send the photo to '
+        'Photo Coverage: $error', (tester) async {
+      final h = _Harness(_Case('server', PhotoOutcomeKind.failed,
+          analysis: AnalysisOutcome(error: error, wall: Duration.zero)));
+      await h.open(tester);
+      await h.finish(tester);
+
+      expect(h.outcome!.retryable, isFalse, reason: 'premise: for good');
+      expect(
+          find.descendant(
+              of: find.byType(AlertDialog), matching: find.textContaining(line)),
+          findsOneWidget);
+      expect(find.textContaining(zh.settingsRowCoverage), findsNothing);
     });
   }
 
