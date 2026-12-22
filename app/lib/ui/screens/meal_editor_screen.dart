@@ -169,6 +169,7 @@ import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart' show AppMotion, AppThemeContext;
 import '../widgets/discard_guard.dart';
 import '../widgets/pickers.dart';
+import '../widgets/portion_eaten.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/save_room.dart';
 import 'package:flutter/services.dart'
@@ -4534,6 +4535,12 @@ class _ItemFields {
   /// ([oldFoodOf]).
   String? get oldFood => oldFoodOf(item, texts);
 
+  /// The part of the amount in the name the row's numbers are for
+  /// ([MealItemDraft.eaten]); null for all of it, and once a number is the
+  /// user's.
+  EatenPart? get eaten =>
+      item.scaleOf(_LinkEdit._numbersOf(numbers)) == null ? null : item.eaten;
+
   /// Whether the row is an item of the meal as it shows now: it holds
   /// something, or it came with the meal ([MealItemDraft.isItem]). A row
   /// Add item made is no item while it is blank.
@@ -4897,6 +4904,14 @@ class _ItemRow extends StatelessWidget {
               padding: EdgeInsetsDirectional.only(
                   end: large ? 0 : kMinInteractiveDimension),
               child: portion,
+            ),
+            PortionEaten(
+              key: Key('itemEaten$index'),
+              eaten: () => ctrls.eaten,
+              numbers: Listenable.merge(
+                  [ctrls.cal, ctrls.pro, ctrls.carb, ctrls.fat]),
+              padding: const EdgeInsetsDirectional.only(
+                  start: _OldNumbers._textStart, top: 4),
             ),
             SizedBox(height: gap),
             if (large) ...[

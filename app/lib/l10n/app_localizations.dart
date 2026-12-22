@@ -7153,7 +7153,7 @@ abstract class AppLocalizations {
   /// **'Shared dish? Set your share'**
   String get mealCheckChipShare;
 
-  /// A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's.
+  /// A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's. In Edit meal, the same of one food, under its portion; after a leftovers photo it follows leftoverApplied, with {share} an estimate such as ~60%.
   ///
   /// In en, this message translates to:
   /// **'Ate {share}'**

@@ -82,6 +82,44 @@ const List<_Row> _english = [
       'Yogurt (2/pack, 100 g each)'),
   // A name cut short in its bracket still ends with its amount.
   ('Steamed rice (~200 g', 200, _mass, 'g', 100, 'Steamed rice (~100 g'),
+  ('Chicken breast, 200g', 200, _mass, 'g', 100, 'Chicken breast, 100g'),
+  // One amount said twice, with a slash between: both move.
+  ('Chicken breast (4 oz/113 g)', 4, _mass, 'oz', 6,
+      'Chicken breast (6 oz/170 g)'),
+  ('Latte (16 fl oz / 473 ml)', 16, _volume, 'fl oz', 12,
+      'Latte (12 fl oz / 355 ml)'),
+  ('Steamed rice (1 cup / ~200 g)', 200, _mass, 'g', 100,
+      'Steamed rice (0.5 cup / ~100 g)'),
+  // A slash between two foods makes nothing the size of one.
+  ('Sandwich (1 roll, ~220 g turkey/cheese)', 220, _mass, 'g', 110,
+      'Sandwich (0.5 roll, ~110 g turkey/cheese)'),
+  ('Sandwich (1 roll, ~220 g ham/egg)', 220, _mass, 'g', 110,
+      'Sandwich (0.5 roll, ~110 g ham/egg)'),
+  ('Iced coffee (~300 mL plus ice, ~80 mL milk/cream)', 300, _volume, 'mL',
+      600, 'Iced coffee (~600 mL plus ice, ~160 mL milk/cream)'),
+  ('Bacon (2 slices, 15 g/slice)', 2, _count, 'slices', 4,
+      'Bacon (4 slices, 15 g/slice)'),
+  ('Eggs (2 large, 50 g / egg)', 2, _count, 'large', 3,
+      'Eggs (3 large, 50 g / egg)'),
+  // A ratio, a size grade, a temperature and a time stay as they are.
+  ('Ground beef (80/20, ~113 g)', 113, _mass, 'g', 226,
+      'Ground beef (80/20, ~226 g)'),
+  ('Ground turkey (93/7, 4 oz)', 4, _mass, 'oz', 6,
+      'Ground turkey (93/7, 6 oz)'),
+  ('Shrimp (21/25, ~100 g)', 100, _mass, 'g', 50, 'Shrimp (21/25, ~50 g)'),
+  ('Steak (30 day aged, 135°F, 8 oz)', 8, _mass, 'oz', 4,
+      'Steak (30 day aged, 135°F, 4 oz)'),
+  ('Egg (6 min boil, ~50 g)', 50, _mass, 'g', 100, 'Egg (6 min boil, ~100 g)'),
+  // 100 g is what 60 kcal are counted for, not how much there is.
+  ('Yogurt (60 kcal/100 g, 1 cup)', 1, _count, 'cup', 2,
+      'Yogurt (60 kcal/100 g, 2 cups)'),
+  // One and a half, in words.
+  ('Rice (1 and a half cups)', 1.5, _count, 'cups', 1, 'Rice (1 cup)'),
+  ('Rice (1 and half cups)', 1.5, _count, 'cups', 3, 'Rice (3 cups)'),
+  ('Egg (2 and half-boiled)', 2, _count, '', 3, 'Egg (3 and half-boiled)'),
+  ('Rice (1 and 1/2 cups, ~300 g)', 300, _mass, 'g', 200,
+      'Rice (1 cup, ~200 g)'),
+  ('Rice (2 and ½ cups)', 2.5, _count, 'cups', 5, 'Rice (5 cups)'),
 ];
 
 const List<_Row> _chinese = [
@@ -103,6 +141,35 @@ const List<_Row> _chinese = [
   ('米饭（1碗约300克）', 300, _mass, '克', 150, '米饭（0.5碗约150克）'),
   ('米饭【2份】', 2, _count, '份', 1, '米饭【1份】'),
   ('米饭200克', 200, _mass, '克', 100, '米饭100克'),
+  // Chinese writes no space after its comma.
+  ('拿铁（大杯，480毫升）', 480, _volume, '毫升', 240, '拿铁（大杯，240毫升）'),
+  ('白米饭（熟，150克）', 150, _mass, '克', 200, '白米饭（熟，200克）'),
+  ('白米饭（熟,150克）', 150, _mass, '克', 200, '白米饭（熟,200克）'),
+  ('可乐（1罐，330毫升）', 330, _volume, '毫升', 165, '可乐（0.5罐，165毫升）'),
+  ('鸡蛋（2个，100克）', 100, _mass, '克', 150, '鸡蛋（3个，150克）'),
+  ('米饭（约200克，1碗）', 200, _mass, '克', 100, '米饭（约100克，0.5碗）'),
+  ('水饺（猪肉白菜，10个）', 10, _count, '个', 5, '水饺（猪肉白菜，5个）'),
+  ('火锅（约1，200克）', 1200, _mass, '克', 600, '火锅（约600克）'),
+  ('鸡胸肉，200克', 200, _mass, '克', 100, '鸡胸肉，100克'),
+  ('豆浆，300ml', 300, _volume, 'ml', 150, '豆浆，150ml'),
+  ('米饭（1碗/约200克）', 200, _mass, '克', 100, '米饭（0.5碗/约100克）'),
+  ('可乐（330毫升/罐，2罐）', 2, _count, '罐', 1, '可乐（330毫升/罐，1罐）'),
+  // How sweet, how done and how hot it is, and a time, stay as they are.
+  ('珍珠奶茶（5分糖，500毫升）', 500, _volume, '毫升', 700, '珍珠奶茶（5分糖，700毫升）'),
+  ('珍珠奶茶（5分糖/500毫升）', 500, _volume, '毫升', 700, '珍珠奶茶（5分糖/700毫升）'),
+  ('牛排（7分熟，约200克）', 200, _mass, '克', 300, '牛排（7分熟，约300克）'),
+  ('牛排（8成熟，约200克）', 200, _mass, '克', 300, '牛排（8成熟，约300克）'),
+  ('麻辣烫（3级辣，约500克）', 500, _mass, '克', 250, '麻辣烫（3级辣，约250克）'),
+  ('水煮蛋（8分钟，1个）', 1, _count, '个', 2, '水煮蛋（8分钟，2个）'),
+  ('火腿（36个月，约30克）', 30, _mass, '克', 60, '火腿（36个月，约60克）'),
+  // One and a half, but not half as sweet, half done, or half a bowl.
+  ('馒头（1个半）', 1.5, _count, '个', 2, '馒头（2个）'),
+  ('米饭（1碗半，约300克）', 300, _mass, '克', 200, '米饭（1碗，约200克）'),
+  ('米饭（2小碗半）', 2.5, _count, '小碗', 1, '米饭（1小碗）'),
+  ('牛肉（1斤半）', 1.5, _mass, '斤', 2, '牛肉（2斤）'),
+  ('奶茶（1杯半糖）', 1, _count, '杯半糖', 2, '奶茶（2杯半糖）'),
+  ('鸡蛋（1个半熟）', 1, _count, '个半熟', 2, '鸡蛋（2个半熟）'),
+  ('米饭（1碗的一半）', 1, _count, '碗的一半', 2, '米饭（2碗的一半）'),
 ];
 
 /// Names that say no amount of the food.
@@ -134,6 +201,13 @@ const List<String> _none = [
   'Rice (1/0 cup)',
   'Rice (-5 g)',
   'Rice (200 g of',
+  'Ground beef (80/20)',
+  'Shrimp (21/25)',
+  'Whisky (12 years)',
+  'Yogurt (60 kcal/100 g)',
+  'Whey (24 g protein/30 g)',
+  'Pie (½ and ½)',
+  'Pie (½ and half)',
   '白米饭（一碗）',
   '披萨（9寸）',
   '可乐（100到150毫升）',
@@ -142,13 +216,21 @@ const List<String> _none = [
   '套餐（3号）',
   '套餐（第2份半价）',
   '啤酒（5%）',
+  '牛排（7分熟）',
+  '奶茶（5分糖）',
+  '泡面（3分钟）',
+  '酸奶（72千卡/100克）',
+  '牛肉（45元/500克）',
+  '米饭（½碗半）',
 ];
 
-/// The characters of [text] in order of their code, but its spaces and the
-/// brackets a portion may stand in.
-List<int> _said(String text) =>
-    text.replaceAll(RegExp(r'[\s()\[\]【】（）]'), '').codeUnits.toList()
-      ..sort();
+/// The characters of [text] in order of their code, but its spaces, the
+/// brackets a portion may stand in and the comma that may stand before it.
+List<int> _said(String text) => text
+    .replaceAll(RegExp(r'[\s()\[\]【】（）,，、;；:：]'), '')
+    .codeUnits
+    .toList()
+  ..sort();
 
 void main() {
   for (final (language, rows) in [
@@ -325,6 +407,10 @@ void main() {
       ('豆浆（约300毫升）无糖', '豆浆无糖', '约300毫升'),
       ('米饭【2份】', '米饭', '2份'),
       ('米饭大约200克', '米饭', '大约200克'),
+      ('Chicken breast, 200g', 'Chicken breast', '200g'),
+      ('Rice, steamed, ~200 g', 'Rice, steamed', '~200 g'),
+      ('鸡胸肉，200克', '鸡胸肉', '200克'),
+      ('鸡胸肉：约200克', '鸡胸肉', '约200克'),
     ]) {
       test('"$name" is "$food" and "$portion"', () {
         expect(splitNamePortion(name), (food: food, portion: portion));
@@ -355,6 +441,7 @@ void main() {
       '½', '⅓', '1/2', '1,200', '.', ',', '，', '/', ' ', '\u00a0', '-', '~',
       '×', 'x', 'g', ' g', 'ml', '克', '毫升', '个', '每', '/', ' each', ' per ',
       ' to ', '到', '%', 'kcal', ' cups', ' slice', '约', '#', 'a', '饭',
+      '半', '碗', '/罐', '分糖', '80/20', ' and ', 'cheese',
       '\u{1F35A}', '\uD83D', '\u0000', '\n',
     ];
     for (var seed = 0; seed < 20000; seed++) {
