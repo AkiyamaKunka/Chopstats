@@ -332,6 +332,16 @@ int calendarDaysBetween(DateTime from, DateTime to) =>
         .difference(DateTime.utc(from.year, from.month, from.day))
         .inDays;
 
+/// Whether a stored date is a calendar day in [isoDate]'s own form (C17).
+/// Imports have stored any text there: DateTime.parse throws on '2026-11-1',
+/// reads '2026-11-00' as 31 October, a day nothing was logged on, and
+/// '20026-11-05' as a year that sorts before 2026.
+bool isCalendarDay(String text) {
+  if (text.length != 10) return false;
+  final d = DateTime.tryParse(text);
+  return d != null && isoDate(d) == text;
+}
+
 /// The stored meal clock (meals.time) for [t]: 12-hour, zero-padded, a
 /// space, AM/PM — Python's `strftime("%I:%M %p")`, the server's format
 /// (spec §2.2). The one writer for every layer. Like [isoDate] it is ASCII
