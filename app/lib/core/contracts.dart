@@ -382,6 +382,10 @@ abstract class MealsDao {
   /// second helping) comes in.
   Future<ImportSummary> importJson(String json);
 
+  /// How many meals the user logged: every one but those the app logged on
+  /// its own ([MealSource.appWatch]).
+  Future<int> mealsLoggedByUser();
+
   // ------------------------------------------------- iCloud Backup (1.7.0)
 
   /// How many records each backed-up table holds, the meal date range and

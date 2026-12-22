@@ -306,8 +306,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// a day ago; null otherwise. The job is due every 30 minutes, so the
   /// phone is likely holding it back: a maker's own launch switch, or
   /// Android's limits on an app that is seldom opened. Neither can be
-  /// asked for. No scan at all is not counted: it may just have been
-  /// switched on.
+  /// asked for. A scan that opening the app started does not move the time
+  /// (background_glue.dart). No scan at all is not counted: it may just
+  /// have been switched on.
   DateTime? get _backgroundHeldSince {
     final last = _lastBackgroundScan;
     return defaultTargetPlatform == TargetPlatform.android &&

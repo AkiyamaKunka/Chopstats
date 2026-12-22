@@ -6074,7 +6074,7 @@ abstract class AppLocalizations {
   /// **'The export could not be saved. Try Share… instead.'**
   String get exportSaveFailed;
 
-  /// Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing).
+  /// Android: snackbar, as the user comes back from the photo picker. Android closed the app while that picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing).
   ///
   /// In en, this message translates to:
   /// **'Android closed Chopstats while you were choosing. Choose the photo again.'**
@@ -7165,7 +7165,7 @@ abstract class AppLocalizations {
   /// **'Shared dish? Set your share'**
   String get mealCheckChipShare;
 
-  /// A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's.
+  /// A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's. In Edit meal, the same of one food, under its portion; after a leftovers photo it follows leftoverApplied, with {share} an estimate such as ~60%.
   ///
   /// In en, this message translates to:
   /// **'Ate {share}'**

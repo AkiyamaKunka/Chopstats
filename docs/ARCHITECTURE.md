@@ -120,7 +120,9 @@ The md5 of a photo's original bytes drives a five-state reservation ledger:
   (`app/lib/services/photo/photo_hash_memory.dart`). The next scan, or Photo
   Coverage, then asks the ledger by that md5 and does not read a photo that
   has its verdict. The ledger is asked each time, never remembered, so a
-  verdict taken back counts at once. Whatever is not certain is read.
+  verdict taken back counts at once. Whatever is not certain is read. A
+  photo taken more than 31 days ago leaves the file at the app's next start
+  or return, also when nothing scans any more.
 
 Identity is byte-exact. The same picture saved again or re-compressed by
 another app has different bytes and counts as a new photo. Two shots of

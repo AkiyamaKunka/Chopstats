@@ -4099,7 +4099,7 @@
   },
   "latePickPhoto": "Android closed Chopstats while you were choosing. Choose the photo again.",
   "@latePickPhoto": {
-    "description": "Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
+    "description": "Android: snackbar, as the user comes back from the photo picker. Android closed the app while that picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
   },
   "latePickFile": "Android closed Chopstats while you were choosing. Choose the file again.",
   "@latePickFile": {
@@ -5263,7 +5263,7 @@
   },
   "mealCardAte": "Ate {share}",
   "@mealCardAte": {
-    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's.",
+    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's. In Edit meal, the same of one food, under its portion; after a leftovers photo it follows leftoverApplied, with {share} an estimate such as ~60%.",
     "placeholders": {
       "share": {
         "type": "String",
