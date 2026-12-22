@@ -641,7 +641,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String modelHelperQwen(String model) {
-    return '默认：$model。它也是便宜档 — qwen3-vl-plus 是更强的付费模型。';
+    return '默认：$model。它是便宜档 — qwen3.7-plus 更强，价格也更高。';
   }
 
   @override
@@ -1720,6 +1720,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errBadResponse => 'AI 返回的内容应用无法使用。';
 
   @override
+  String get errAnswerCutOff => 'AI 的回答太长，被截断了。请一次少记几样食物。';
+
+  @override
+  String get errDeclinedText => '服务拒绝回答，请换个说法。';
+
+  @override
   String get errBadPhoto => '无法处理这张照片（解码失败）。';
 
   @override
@@ -2368,7 +2374,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get errContentBlocked => 'Gemini 拒绝分析这张照片 —— 可以手动记录。';
+  String get errContentBlocked => '服务拒绝分析这张照片 —— 可以手动记录。';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -3963,7 +3969,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String autoScanPausedModel(String time) {
-    return '监控相册已暂停：你的服务器无法使用所选模型。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
+    return '监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
   }
 
   @override

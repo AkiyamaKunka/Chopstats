@@ -1119,7 +1119,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelHelperQwen.
   ///
   /// In en, this message translates to:
-  /// **'Default: {model}. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.'**
+  /// **'Default: {model}. It is the cheap one — qwen3.7-plus is stronger and costs more.'**
   String modelHelperQwen(String model);
 
   /// No description provided for @modelHelperDoubao.
@@ -2988,6 +2988,18 @@ abstract class AppLocalizations {
   /// **'The AI answered in a form the app could not use.'**
   String get errBadResponse;
 
+  /// A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedKeptMsg, in a snackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI\'s answer was too long and was cut off. Try fewer foods at a time.'**
+  String get errAnswerCutOff;
+
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that the AI provider refused to answer, in place of nlErrorContactingAi. errContentBlocked is the same for a photo.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider declined to answer. Try other words.'**
+  String get errDeclinedText;
+
   /// No description provided for @errBadPhoto.
   ///
   /// In en, this message translates to:
@@ -3937,7 +3949,7 @@ abstract class AppLocalizations {
   /// No description provided for @errContentBlocked.
   ///
   /// In en, this message translates to:
-  /// **'Gemini declined to analyze this photo — you can log it manually.'**
+  /// **'The provider declined to analyze this photo — you can log it manually.'**
   String get errContentBlocked;
 
   /// No description provided for @reasonRegionBlocked.
@@ -6482,10 +6494,10 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedProfile(String time);
 
-  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected Claude-plan model for good (it needs usage credits the plan does not include: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider's key check is not offered: it never runs the model.
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.
   ///
   /// In en, this message translates to:
-  /// **'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
+  /// **'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
   String autoScanPausedModel(String time);
 
   /// Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit the field refuses, which is not saved (core/server_transport.dart serverAddressFieldRefuses: a path naming the API such as /api or /api/auth_check — the docs' curl URL pasted —, a query ?…, a fragment #…, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under such an address saved before. The example is the field's hint text, not translated.

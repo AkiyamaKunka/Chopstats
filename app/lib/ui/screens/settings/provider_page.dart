@@ -95,9 +95,8 @@ const Map<String, List<(String, String)>> kKnownModels = {
     ('deepseek-flash', 'deepseek-flash — V4.1, default'),
   ],
   'qwen': [
-    ('qwen3-vl-flash', 'qwen3-vl-flash — cheapest, default'),
-    ('qwen3-vl-plus', 'qwen3-vl-plus — stronger, paid'),
-    ('qwen-vl-max', 'qwen-vl-max — legacy flagship'),
+    ('qwen3.8-flash', 'qwen3.8-flash — cheap, default'),
+    ('qwen3.7-plus', 'qwen3.7-plus — stronger, pricier'),
   ],
   'doubao': [
     ('doubao-seed-2-0-mini-260428', 'seed-2.0 mini — cheapest, default'),
