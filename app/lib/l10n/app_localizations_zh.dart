@@ -2255,6 +2255,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String setupLinkReplacesAi(String provider) {
+    return '这会替换你现在使用的 $provider，它的 API Key 会保留。';
+  }
+
+  @override
+  String setupLinkReplacesServer(String host) {
+    return '这会替换你的服务器 $host 和它的上传密钥。';
+  }
+
+  @override
   String get setupLinkConfirm => '使用这台服务器';
 
   @override
@@ -2795,8 +2805,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restaurantConsentBrandOnly => '「仅按品牌」不使用位置，只用照片中杯子、袋子或小票上印的品牌名。';
 
   @override
-  String get restaurantConsentHttps =>
-      '根据照片位置找到的连锁店名称，只会通过 https 发送到你的服务器；服务器地址是 http 时，只按印出的品牌查询。';
+  String get restaurantConsentHttps => '根据照片位置找到的连锁店名称，只会通过 https 发送到你的服务器。';
 
   @override
   String get restaurantConsentApply =>

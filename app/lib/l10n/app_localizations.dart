@@ -3748,6 +3748,18 @@ abstract class AppLocalizations {
   /// **'Server: {server}\nAI: {backend}\nUpload key: ••••{keyTail}\n\nYour meal photos will be sent to this server for analysis. Confirm only if it is yours.'**
   String setupLinkBody(String server, String backend, String keyTail);
 
+  /// Paragraph of the setup-link dialog, only while another AI service is in use: {provider} is its name (Gemini, OpenAI, …). Its key stays in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'This replaces {provider}, which you use now. Its key stays saved.'**
+  String setupLinkReplacesAi(String provider);
+
+  /// Paragraph of the setup-link dialog, only when the app holds the upload key of another server: {host} is that server's name or IP address. The link's address and key are saved over it.
+  ///
+  /// In en, this message translates to:
+  /// **'This replaces your server, {host}, and its upload key.'**
+  String setupLinkReplacesServer(String host);
+
   /// No description provided for @setupLinkConfirm.
   ///
   /// In en, this message translates to:
@@ -4620,7 +4632,7 @@ abstract class AppLocalizations {
   /// Consent sheet bullet (iPhone, Claude Plan): the https rule for the own server.
   ///
   /// In en, this message translates to:
-  /// **'Chain names found from the photo\'s location go to your server only over https. With an http address, lookups use printed brands only.'**
+  /// **'Chain names found from the photo\'s location go to your server only over https.'**
   String get restaurantConsentHttps;
 
   /// Consent sheet bullet (Anthropic, OpenRouter): when numbers change by themselves.

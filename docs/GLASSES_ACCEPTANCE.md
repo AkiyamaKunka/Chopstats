@@ -190,9 +190,9 @@ The card covers the last 20 glasses photos from the last 14 days. It never shows
 
 ### Before the test (Claude or you, not at the restaurant)
 1. Your server is redeployed with the lookup endpoints (docs/SERVER_DEPLOY.md), and you have approved `CLAUDE_LOOKUP_ENABLED=1` after the lookup order on that page passes (`scripts/lookup_smoke.py --init-only`, then one real lookup through the API).
-2. TLS (docs/SERVER_TLS.md) is required for the **location half** on Claude Plan. Without https, Bitewise looks up **brand only** (C1 and C2 still work; skip C3 and C4).
-3. In Bitewise **Settings > Restaurant nutrition** (餐厅营养), read the hint under the mode. It must **not** say "Your server needs an update" or "Restaurant lookup is turned off on your server". On http it says "Nearby-restaurant lookups need https…", which means brand only.
-4. The assist is **Off by default**. For the test, set **Restaurant nutrition lookup** to **Always** (总是). "Always" skips only the AI's confidence check; every privacy gate still applies. The consent sheet appears; tap **Use location** (使用位置), or **Brand only** (仅按品牌) on http. Check that **Use photo location** (使用照片位置) is ON. The footnote should say "Lookups go to your own server, which uses Claude web search (Anthropic)."
+2. TLS (docs/SERVER_TLS.md) is required on Claude Plan. Bitewise sends nothing to a server address without https, so without it there is no lookup at all.
+3. In Bitewise **Settings > Restaurant nutrition** (餐厅营养), read the hint under the mode. It must **not** say "Your server needs an update" or "Restaurant lookup is turned off on your server". On http it says "Your server address does not start with https://…", which means no lookups.
+4. The assist is **Off by default**. For the test, set **Restaurant nutrition lookup** to **Always** (总是). "Always" skips only the AI's confidence check; every privacy gate still applies. The consent sheet appears; tap **Use location** (使用位置). Check that **Use photo location** (使用照片位置) is ON. The footnote should say "Lookups go to your own server, which uses Claude web search (Anthropic)."
 
 ### Where and what to order
 - Pick a **free-standing** location of a chain that is in Bitewise's chain table: **McDonald's, Chick-fil-A, Culver's, Starbucks, Panera Bread or Chipotle**. Each one's own website (for example mcdonalds.com) is the only source Bitewise accepts for an automatic apply. Avoid malls, food courts and busy blocks: with 3 or more restaurants close together, Bitewise only suggests.

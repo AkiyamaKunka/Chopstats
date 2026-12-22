@@ -2910,6 +2910,36 @@ void main() {
       await _sweepDone(h);
     });
 
+    // docs/PRIVACY.md: saved answers go after 30 days, or a year for one
+    // that found published numbers, also once lookups are turned off. This
+    // engine has no places store.
+    for (final mode in AssistMode.values) {
+      test('what is past its life leaves the phone when the app starts or '
+          'comes back (${mode.name})', () async {
+        await _saved(h);
+        await _saved(h, chain: 'chipotle', status: 'not_published');
+        await h.state.addUnseen(7);
+        h.settings = AssistSettingsView(
+          mode: mode,
+          consentAt: _consentAt,
+          consentRecipient: 'anthropic',
+        );
+        h.now = _now.add(const Duration(days: 31));
+        h.assist.start(observeLifecycle: false);
+        await h.assist.pruned;
+        final kept = h.document(assistCacheDocument)['entries'] as List;
+        expect([for (final e in kept) (e as Map)['chain_key']], ['mcdonalds']);
+        expect(h.document(assistUnseenDocument), isEmpty);
+
+        h.now = _now.add(const Duration(days: 366));
+        h.assist.onResumed();
+        await h.assist.pruned;
+        expect(h.document(assistCacheDocument), isEmpty);
+        expect(h.lookups.submits, isEmpty);
+        await _sweepDone(h);
+      });
+    }
+
     test('turning the mode on sweeps at once', () async {
       h.settings = const AssistSettingsView();
       h.assist.start(observeLifecycle: false);

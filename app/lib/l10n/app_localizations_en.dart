@@ -2474,6 +2474,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String setupLinkReplacesAi(String provider) {
+    return 'This replaces $provider, which you use now. Its key stays saved.';
+  }
+
+  @override
+  String setupLinkReplacesServer(String host) {
+    return 'This replaces your server, $host, and its upload key.';
+  }
+
+  @override
   String get setupLinkConfirm => 'Use this server';
 
   @override
@@ -3099,7 +3109,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get restaurantConsentHttps =>
-      'Chain names found from the photo\'s location go to your server only over https. With an http address, lookups use printed brands only.';
+      'Chain names found from the photo\'s location go to your server only over https.';
 
   @override
   String get restaurantConsentApply =>

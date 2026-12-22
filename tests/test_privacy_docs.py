@@ -140,13 +140,30 @@ def test_consent_copy_exists_in_both_languages_and_matches_the_policy():
         assert word in en["restaurantConsentSent"], word
     for word in ("拍摄位置", "城市", "街道", "距离"):
         assert word in zh["restaurantConsentSent"], word
-    # The https rule for the own server.
-    assert "https" in en["restaurantConsentHttps"]
-    assert "https" in zh["restaurantConsentHttps"]
+    # The https rule for the own server. An http:// address gets nothing at
+    # all, so the sheet promises no lookup there.
+    for arb in (en, zh):
+        assert "https" in arb["restaurantConsentHttps"]
+        assert not re.search(r"\bhttp\b", arb["restaurantConsentHttps"])
     # Claude Plan: suggestions only.
     assert "only suggests" in en["restaurantConsentSuggestOnly"]
     assert "只会建议" in zh["restaurantConsentSuggestOnly"]
     assert "only suggested" in en["restaurantSuggestOnly"]
+
+
+def test_no_guide_promises_a_lookup_over_plain_http():
+    """The app sends nothing to an http:// server address (docs/PRIVACY.md),
+    so the guides do not say that printed brands are still looked up there,
+    as an earlier app version did."""
+    server = _flat(_read("docs", "SERVER.md"))
+    assert ("the app sends nothing to a plain `http://` address, lookups "
+            "included.") in server
+    assert "over plain HTTP the app looks up" not in server
+    glasses = _flat(_read("docs", "GLASSES_ACCEPTANCE.md"))
+    assert ("Bitewise sends nothing to a server address without https, so "
+            "without it there is no lookup at all.") in glasses
+    assert "looks up **brand only**" not in glasses
+    assert "which means brand only" not in glasses
 
 
 def test_openrouter_lookups_also_name_the_maker_of_the_picked_model():

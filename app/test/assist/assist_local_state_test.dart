@@ -527,6 +527,95 @@ void main() {
           reason: '30 days from at, not from used_at');
     });
 
+    // docs/PRIVACY.md: an answer with published numbers for up to a year,
+    // any other for up to 30 days, whatever is looked up after it. A read
+    // only skips an older one, and with lookups off no write comes to drop
+    // it, so prune takes it out of the file.
+    test('prune takes what is past its life out of the files, and nothing '
+        'else', () async {
+      final s = state();
+      final day0 = now;
+      final found = 'a' * 32;
+      final none = 'b' * 32;
+      DateTime day(int n) => day0.add(Duration(days: n));
+      await s.putCachedLookup(entry(found));
+      await s.putCachedLookup(entry(none, status: 'not_published'));
+      await s.addUnseen(7);
+      now = day(20);
+      await s.addUnseen(9);
+
+      // Day 30: nothing is due, and no file is written again.
+      now = day(30);
+      final files = [file(assistCacheDocument), file(assistUnseenDocument)];
+      for (final f in files) {
+        f.writeAsStringSync('${f.readAsStringSync()}\n');
+      }
+      expect(await s.prune(), isTrue);
+      for (final f in files) {
+        expect(f.readAsStringSync(), endsWith('}\n'), reason: f.path);
+      }
+
+      now = day(31);
+      expect(await s.prune(), isTrue);
+      expect([for (final e in stored()) e['key']], [found]);
+      expect(doc(assistUnseenDocument)['meals'], [
+        {'id': 9, 'at': day(20).toIso8601String()},
+      ]);
+      expect(await s.cachedLookup(found), isNotNull);
+
+      now = day(51);
+      expect(await s.prune(), isTrue);
+      expect(file(assistUnseenDocument).existsSync(), isFalse,
+          reason: 'nothing is left in it');
+
+      // A use does not move a life, nor does a mark.
+      now = day(364);
+      await s.touchCachedLookup(found);
+      await s.markCachedLookup(found, declined: true);
+      expect(await s.prune(), isTrue);
+      expect([for (final e in stored()) e['key']], [found]);
+      now = day(366);
+      expect(await s.prune(), isTrue);
+      expect(file(assistCacheDocument).existsSync(), isFalse);
+      expect(await s.prune(), isTrue, reason: 'no file: nothing to do');
+    });
+
+    // The records of lookups still waiting hold the chains found near a
+    // photo; past their day they answer nothing.
+    test('prune also drops waiting lookups past their 24 hours and misses '
+        'past their 3 days', () async {
+      final s = state();
+      AssistJob job(String id) =>
+          AssistJob(jobId: id, reqHash: '0123456789abcdef', at: now, nextAt: now);
+      await s.putJob(1, job('job_aaaaaaaa'));
+      await s.addMiss(4);
+      now = now.add(const Duration(hours: 23));
+      await s.putJob(2, job('job_bbbbbbbb'));
+      now = now.add(const Duration(hours: 2));
+      expect(await s.prune(), isTrue);
+      expect([for (final e in doc(assistJobsDocument)['jobs'] as List) e['meal_id']],
+          [2]);
+      expect(await s.misses(), {4: 1});
+      now = now.add(const Duration(days: 3));
+      expect(await s.prune(), isTrue);
+      expect(file(assistJobsDocument).existsSync(), isFalse);
+      expect(file(assistMissDocument).existsSync(), isFalse);
+    });
+
+    test('prune leaves a corrupt or other-version document alone', () async {
+      final s = state();
+      await s.addUnseen(3); // makes the directory
+      for (final text in [
+        'not json',
+        jsonEncode({'v': assistLocalVersion + 1, 'entries': <Object>[]}),
+        jsonEncode({'v': assistLocalVersion, 'entries': 'none'}),
+      ]) {
+        file(assistCacheDocument).writeAsStringSync(text);
+        expect(await s.prune(), isTrue, reason: text);
+        expect(file(assistCacheDocument).readAsStringSync(), text);
+      }
+    });
+
     // Usual foods D3: the least recently used goes first, so an answer
     // the owner keeps using is never pushed out by newer fetches.
     test('the cap keeps the answers used most recently', () async {

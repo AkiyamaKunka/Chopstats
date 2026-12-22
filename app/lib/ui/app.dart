@@ -11,6 +11,7 @@ import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/app_locales.dart' show systemAppLanguage;
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/contracts.dart' show Meal, noteCorrectorOf;
+import '../core/server_transport.dart' show serverKeyHostOf;
 import '../core/setup_link.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -822,10 +823,27 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// read already delivered — one link, one confirmation.
   ({String uri, DateTime at})? _lastSetupLink;
 
-  /// A setup link arrived. Never applied silently: a crafted link could
-  /// point every future photo upload at a stranger's server, so the user
-  /// sees exactly what it names and confirms with one tap.
+  /// True from a setup link's arrival until its answer is carried out.
+  bool _setupLinkAsking = false;
+
+  /// A setup link arrived. One is asked about at a time: another that comes
+  /// before the answer is dropped, and asks when it is opened again. Stacked
+  /// on each other, the questions would be answered newest first, and
+  /// confirming them all would leave the server of the oldest link.
   Future<void> _onSetupLink(Uri uri) async {
+    if (_setupLinkAsking) return;
+    _setupLinkAsking = true;
+    try {
+      await _askSetupLink(uri);
+    } finally {
+      _setupLinkAsking = false;
+    }
+  }
+
+  /// Never applied silently: a crafted link could point every future photo
+  /// upload at a stranger's server, so the user sees exactly what it names
+  /// and what it replaces, and confirms with one tap.
+  Future<void> _askSetupLink(Uri uri) async {
     // Not ours at all — e.g. the share extension's ShareMedia-<bundle>:share
     // bounce on iOS, which app_links also forwards — is ignored silently.
     // Only a malformed bitewise:// link earns the "not valid" message.
@@ -854,6 +872,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     await _consentUpdateAnswered();
     if (!mounted) return;
     final settings = widget.services.settings;
+    final replaced = _replacedBy(link, settings);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -877,6 +896,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 link.server,
                 providerDisplayLabel(ctx.l10n, 'server', link.backend),
                 link.keyTail),
+            if (replaced.ai case final ai?)
+              joinCjkSpaces(ctx.l10n.setupLinkReplacesAi(providerLabel(ai))),
+            if (replaced.server case final host?)
+              ctx.l10n.setupLinkReplacesServer(host),
             // joinCjkSpaces: zh puts an ASCII space beside {company}.
             joinCjkSpaces(ctx.l10n.setupLinkSharing(aiConsentCompanyName(
                 ctx.l10n,
@@ -896,10 +919,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
               child: Text(ctx.l10n.cancel)),
-          FilledButton(
-              key: const Key('setupLinkConfirm'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(ctx.l10n.setupLinkConfirm)),
+          _TapsOnceDrawn(
+            child: FilledButton(
+                key: const Key('setupLinkConfirm'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(ctx.l10n.setupLinkConfirm)),
+          ),
         ],
       ),
     );
@@ -920,6 +945,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() => _index = 3); // land on Settings, where the result shows
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(l.setupLinkDone)));
+  }
+
+  /// What confirming [link] takes the place of, for its question: the AI
+  /// service in use (its key stays), and the server whose upload key is
+  /// kept, which the link's overwrites. Neither on a first setup; no server
+  /// when it is the link's own.
+  static ({String? ai, String? server}) _replacedBy(
+      SetupLink link, SettingsStore settings) {
+    final ai = settings.provider;
+    final server = settings.serverKeyHost;
+    return (
+      ai: ai != 'server' && settings.apiKey.trim().isNotEmpty ? ai : null,
+      server: server != serverKeyHostOf(link.server) ? server : null,
+    );
   }
 
   /// The restaurant assist paused for a consent that does not name the
@@ -1327,6 +1366,26 @@ class _OnRouteReturnState extends State<_OnRouteReturn> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// Takes no tap until the route it sits in is fully drawn, its opening
+/// animation over: a tap that begins earlier is meant for what was on the
+/// screen before, even when the finger lifts later.
+class _TapsOnceDrawn extends StatelessWidget {
+  const _TapsOnceDrawn({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final opening = ModalRoute.of(context)?.animation;
+    if (opening == null) return child;
+    return AnimatedBuilder(
+      animation: opening,
+      builder: (_, child) =>
+          AbsorbPointer(absorbing: !opening.isCompleted, child: child),
+      child: child,
+    );
+  }
 }
 
 /// The tab bar's top edge: one physical-pixel separator line, painted

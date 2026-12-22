@@ -581,9 +581,8 @@ a network tool, so it is fenced separately from the photo and text paths:
 
 Knobs, the owner-run `scripts/lookup_smoke.py` and the order to switch
 it on in are in [SERVER_DEPLOY.md](SERVER_DEPLOY.md#restaurant-lookup-websearch-on-your-server).
-Put HTTPS in front first ([SERVER_TLS.md](SERVER_TLS.md)): over plain
-HTTP the app looks up only the chains a printed brand or the receipt
-names, never chains found from the photo's location.
+Put HTTPS in front first ([SERVER_TLS.md](SERVER_TLS.md)): the app sends
+nothing to a plain `http://` address, lookups included.
 
 ## Subscription backends (Claude / GLM / Doubao)
 
