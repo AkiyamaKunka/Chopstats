@@ -3,13 +3,19 @@
 // "Couldn't save. Try again." does not help then: every try ends the same
 // way until there is room. The screens say that the storage is full, and
 // what to do. The error is SQLite's own (support/full_phone.dart).
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/services/backup/file_pick_channel.dart';
 import 'package:calorie_tracker/ui/screens/body_screen.dart';
+import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings/data_section.dart';
+import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
 import 'package:calorie_tracker/ui/write_failure_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,12 +55,39 @@ class _Dao extends FakeDao {
   @override
   Future<ImportSummary> importJson(String json) =>
       _write(() => super.importJson(json));
+
+  @override
+  Future<PhotoReservationResult> reservePhotoHash(String imageHash,
+          {required String source,
+          bool reclaimDeliberate = false,
+          bool separateMeal = false,
+          String assetId = '',
+          DateTime? capturedAt}) =>
+      _write(() => super.reservePhotoHash(imageHash,
+          source: source,
+          reclaimDeliberate: reclaimDeliberate,
+          separateMeal: separateMeal,
+          assetId: assetId,
+          capturedAt: capturedAt));
+
+  @override
+  Future<bool> applyLeftoverVerdict(
+          String imageHash, int mealId, Map<String, dynamic> analysis,
+          {String? ownerStamp, String? expectedRaw}) =>
+      _write(() => super.applyLeftoverVerdict(imageHash, mealId, analysis,
+          ownerStamp: ownerStamp, expectedRaw: expectedRaw));
 }
 
-class _NoPicker implements FilePicker {
+/// The files the user chose; none for the sheet's paste field.
+class _Picker implements FilePicker {
+  const _Picker([this.paths = const []]);
+  final List<String> paths;
   @override
-  Future<PickedFiles> pickJsonFiles() async => const PickedFiles([]);
+  Future<PickedFiles> pickJsonFiles() async => PickedFiles(paths);
 }
+
+const _export = '{"format":"calorie_tracker_export","version":1,'
+    '"tables":{"meals":[{"date":"2026-07-30"}]}}';
 
 void main() {
   final clock = DateTime(2026, 8, 2, 10);
@@ -93,6 +126,9 @@ void main() {
           of: find.byKey(Key(key)),
           matching: find.text(sentence),
           matchRoot: true);
+
+      Finder snackSays() => find.descendant(
+          of: find.byType(SnackBar), matching: find.text(sentence));
 
       testWidgets('Edit meal: Save says it, and saves once there is room',
           (tester) async {
@@ -162,36 +198,118 @@ void main() {
           await tester.drag(find.byKey(const Key(day)), const Offset(-900, 0));
           await tester.pumpAndSettle();
           await tap(tester, 'confirmDeleteBodyDay');
-          expect(
-              find.descendant(
-                  of: find.byType(SnackBar), matching: find.text(sentence)),
-              findsOneWidget);
+          expect(snackSays(), findsOneWidget);
           expect(dao.weightsByDate, hasLength(1));
         });
       });
 
-      testWidgets('Settings: Import says it', (tester) async {
-        final dao = _Dao()..full = full;
+      group('Settings: Import', () {
+        Future<void> open(WidgetTester tester, FilePicker picker) async {
+          await pump(
+              tester,
+              Scaffold(
+                body: ListView(children: [
+                  DataSection(
+                      dao: _Dao()..full = full,
+                      onOpenPrivacyPolicy: () {},
+                      filePicker: picker),
+                ]),
+              ));
+          await tap(tester, 'importButton');
+        }
+
+        testWidgets('of pasted text says it', (tester) async {
+          await open(tester, const _Picker());
+          await tester.enterText(find.byKey(const Key('importField')), _export);
+          await tap(tester, 'importConfirm');
+          expect(snackSays(), findsOneWidget);
+        });
+
+        testWidgets('of a chosen file says it', (tester) async {
+          final dir = Directory.systemTemp.createTempSync('ct_full_import');
+          addTearDown(() => dir.deleteSync(recursive: true));
+          final file = File('${dir.path}/chopstats-2026-07-30.json')
+            ..writeAsStringSync(_export);
+          await open(tester, _Picker([file.path]));
+          await tester.tap(find.byKey(const Key('importChooseFile')));
+          // The file is read for real: each await needs the real event
+          // loop, then a pump for what follows it here.
+          for (var i = 0;
+              i < 40 && find.byType(SnackBar).evaluate().isEmpty;
+              i++) {
+            await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 10)));
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+          expect(snackSays(), findsOneWidget);
+        });
+      });
+
+      testWidgets('Leftovers: Save says it, and the meal stays as it was',
+          (tester) async {
+        final today = isoDate(DateTime.now());
+        final dao = _Dao()
+          ..seed(Meal(
+              id: 1,
+              date: today,
+              time: '12:30',
+              timestamp: '${today}T12:30:00',
+              source: MealSource.appPhoto,
+              imageHash: 'lunch',
+              analysis: const {
+                'is_food': true,
+                'meal_description': 'Rice and pork',
+                'total_calories': 965,
+                'food_items': [
+                  {'name': 'Rice', 'estimated_calories': 300},
+                  {'name': 'Pork', 'estimated_calories': 665},
+                ],
+              }));
         await pump(
             tester,
-            Scaffold(
-              body: ListView(children: [
-                DataSection(
+            LeftoverScreen(
+                services: makeServices(
                     dao: dao,
-                    onOpenPrivacyPolicy: () {},
-                    filePicker: _NoPicker()),
-              ]),
-            ));
-        await tap(tester, 'importButton');
-        await tester.enterText(
-            find.byKey(const Key('importField')),
-            '{"format":"calorie_tracker_export","version":1,'
-            '"tables":{"meals":[{"date":"2026-07-30"}]}}');
-        await tap(tester, 'importConfirm');
-        expect(
-            find.descendant(
-                of: find.byType(SnackBar), matching: find.text(sentence)),
-            findsOneWidget);
+                    analyzer: FakeAnalyzer()
+                      ..nextLeftover = {
+                        'same_meal': true,
+                        'confidence': 0.9,
+                        'leftover_fraction': 0.3,
+                        'items': [
+                          {'name': 'Rice', 'left_fraction': 1.0},
+                          {'name': 'Pork', 'left_fraction': 0.0},
+                        ],
+                      },
+                    picker: FakePicker()
+                      ..photos = [
+                        IntakePhoto(
+                            Uint8List.fromList([9, 9, 9]), 'lp1', 'IMG_L.jpg'),
+                      ])));
+        await tap(tester, 'leftoverMeal-1');
+        await tap(tester, 'leftoverPhoto-lp1');
+        dao.full = full;
+        await tap(tester, 'leftoverConfirm');
+        expect(snackSays(), findsOneWidget);
+        expect(dao.meals.single.analysis['total_calories'], 965);
+      });
+
+      testWidgets('My usual foods: logging one again says it', (tester) async {
+        final dao = _Dao();
+        for (final (i, date) in const ['2026-07-28', '2026-07-30'].indexed) {
+          dao.seed(foodMeal(
+              id: i + 1, date: date, items: [foodItem('Oatmeal', 320)]));
+        }
+        await pump(
+            tester,
+            UsualFoodsScreen(
+                usual: await makeUsualFoods(dao, clock: () => clock),
+                now: () => clock));
+        dao.full = full;
+        await tester.tap(find.text('Oatmeal'));
+        await tester.pumpAndSettle();
+        expect(snackSays(), findsOneWidget);
+        expect(dao.saved, isEmpty);
       });
     });
   }

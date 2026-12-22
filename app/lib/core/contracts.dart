@@ -1349,6 +1349,11 @@ abstract class PhotoIntake {
   /// watermark mid-scan, before the final frontier is known. Never called
   /// for a truncated window. A throwing callback never stops the scan.
   ///
+  /// [lookbackDays] 0: the window of the user's setting, also while the scan
+  /// runs. Once fewer days are set, the photos from before the shorter
+  /// window are left out, neither read nor offered, as if they had not been
+  /// listed.
+  ///
   /// [newestDayFirst] (the app's launch/resume catch-up): the photos of the
   /// newest day not yet handled this session go first, in shooting order
   /// (where the library marks screenshots, that day's other photos before

@@ -22,6 +22,7 @@ import 'package:calorie_tracker/ui/provider_names.dart';
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart'
     show RestaurantLookupsDiagnostics;
 import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
+import 'package:calorie_tracker/ui/screens/settings/background_scan_page.dart';
 import 'package:calorie_tracker/ui/theme/tokens.dart' show AppColors;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1447,6 +1448,59 @@ void main() {
       expect(signedClock(-725), '-12:05');
       expect(signedClock(3723), '+1:02:03');
       expect(signedClock(0), '+0:00');
+    });
+  });
+
+  // The sections above are one widget, shared with Settings › Photos ›
+  // Background scan (settings/background_scan_page.dart).
+  group('the automatic intake\'s sections together', () {
+    Widget screen({void Function()? onRead}) => DiagnosticsScreen(
+          diagnostics: _diag(),
+          loadBackgroundRuns: () async {
+            onRead?.call();
+            return const [];
+          },
+          loadLateImports: () async => null,
+          loadGlassesChecks: () async => const [],
+        );
+
+    testWidgets('each is a stop of its own for a screen reader',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final l = AppLocalizationsEn();
+      await pumpApp(tester, screen());
+      final runs = tester.getSemantics(find.text(l.diagBgRunsTitle));
+      final glasses = tester.getSemantics(find.text(l.diagGlassesTitle));
+      expect(runs.label, contains(l.diagBgRunsNone));
+      expect(runs.label, isNot(contains(l.diagGlassesTitle)));
+      expect(glasses.label, contains(l.diagGlassesNone));
+      expect(glasses.label, isNot(contains(l.diagBgRunsTitle)));
+      handle.dispose();
+    });
+
+    // The page is a lazy list: what scrolls far out of sight is dropped.
+    // Read again on the way back, the sections would be gone for a moment
+    // and the list would jump.
+    testWidgets('scrolled out of sight and back, they are not read again',
+        (tester) async {
+      var reads = 0;
+      await pumpApp(tester, screen(onRead: () => reads++),
+          size: const Size(390, 300));
+      await tester.tap(find.byKey(const Key('runDiagnostics')));
+      await tester.pumpAndSettle();
+      final section = find.byKey(const Key('diagBackgroundRuns'));
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(section, 150, scrollable: list);
+      await tester.pumpAndSettle();
+      expect(reads, 1);
+      await tester.scrollUntilVisible(
+          find.byKey(const Key('runDiagnostics')), -150,
+          scrollable: list);
+      await tester.pumpAndSettle();
+      expect(section, findsNothing, reason: 'out of sight');
+      await tester.scrollUntilVisible(section, 150, scrollable: list);
+      await tester.pumpAndSettle();
+      expect(reads, 1);
     });
   });
 

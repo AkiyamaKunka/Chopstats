@@ -227,7 +227,7 @@ Everything here is in the App Store version.
 - **Free-tier limits.** When Gemini's free tier reaches its daily limit, the app pauses analysis, keeps new photos and retries them later.
 - **Export.** **Settings › Your Data › Export Data…** writes one JSON file with your meals and their pictures, weight, body measurements, workouts, activities and fitness profile, plus the list of processed photos. Settings, the dietary profile and API keys are not in the file.
 - **Import.** On another phone, open **Import Data…** and tap **Choose File…** to pick the file (a full export with its pictures is too big for the clipboard), paste a small export's text, or tap **Import from clipboard**. Import adds what is missing and never duplicates meals that are already there; pictures are added to meals that have none.
-- **Restoring from iCloud Backup.** After a reinstall, or on a new iPhone signed in to the same iCloud account, the app offers to restore the backup. Restoring merges: it removes nothing from the phone and does not bring back a photo meal you deleted on it. Goals, units and API keys are not restored. Turning the **iCloud Backup** switch off asks whether to **Keep the Backup in iCloud** or **Delete It…**.
+- **Restoring from iCloud Backup.** After a reinstall, or on a new iPhone signed in to the same iCloud account, the app offers to restore the backup. Restoring merges: it removes nothing from the phone and does not bring back a photo meal you deleted on it. Goals, the dietary profile, units, API keys and other settings are not restored: set them again in Settings. Turning the **iCloud Backup** switch off asks whether to **Keep the Backup in iCloud** or **Delete It…**.
 
 </details>
 
@@ -269,7 +269,7 @@ The photos and text that the AI analyzes go to your AI provider, or to your own 
 This list covers the App Store version. Apart from Restaurant nutrition and iCloud Backup, the recipient is always the AI provider you chose, or your own server. Two of them pass the data on: OpenRouter sends it to the maker of the model you picked, and your own server sends it to the AI plan signed in on it.
 
 - **You log a photo:** a smaller copy of it, without its location or other metadata. With it go your dietary profile, if you wrote one, and a short summary of up to five other meals from that day (for a photo taken before 4 a.m., the day before's too).
-- **You turn on Watch Camera Roll:** the same, for every new photo in your photo library, food or not; of two near-identical photos taken within 3 minutes of each other, usually only one is sent. Switching it on also sends recent photos, as far back as the **Backfill Lookback** setting says.
+- **You turn on Watch Camera Roll:** the same, for every new photo in your photo library, food or not; of two near-identical photos taken within 3 minutes of each other, usually only one is sent. Switching it on also sends recent photos, as far back as the **Backfill Lookback** setting says; so does choosing more days there while it is on.
 - **Watch Camera Roll meets a Meta glasses photo:** the app recognizes photos that the Meta AI app saved to your library. On iPhone, Apple's built-in image classifier first checks each one for food, on the phone, and a photo with no food in it is not sent. If the check cannot run, the photo is sent like any other. On Android there is no such check. Switch **Meta glasses photos** off to stop logging these photos automatically.
 - **You log leftovers:** the leftover photo and the meal you picked.
 - **You describe a meal:** your text and today's date.

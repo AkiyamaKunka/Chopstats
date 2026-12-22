@@ -941,6 +941,30 @@ abstract class AppLocalizations {
   /// **'Could not open the privacy policy. It is at {url}'**
   String privacyOpenFailed(String url);
 
+  /// The row at the end of Settings that opens the help page in the browser: how things work, what to try when they do not, and where to write to the developer.
+  ///
+  /// In en, this message translates to:
+  /// **'Help & Feedback'**
+  String get settingsRowHelp;
+
+  /// No description provided for @settingsRowVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Version'**
+  String get settingsRowVersion;
+
+  /// Second line of the Version row at the end of Settings, only in the Android app installed from GitHub, which no store updates; a tap opens the releases page. The app does not check for a new version itself.
+  ///
+  /// In en, this message translates to:
+  /// **'New versions are on GitHub'**
+  String get versionNewOnGitHub;
+
+  /// Snackbar when the browser could not open the page behind Help & Feedback or Version, with a Copy button (privacyCopyAction). As privacyOpenFailed, for any page.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the page. It is at {url}'**
+  String pageOpenFailed(String url);
+
   /// No description provided for @settingsRowLanguage.
   ///
   /// In en, this message translates to:
@@ -970,6 +994,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'How many days catch-up scans look back.'**
   String get lookbackSheetHint;
+
+  /// A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.
+  ///
+  /// In en, this message translates to:
+  /// **'With more days, the photos of the added days that were not checked yet are sent to {provider} too, one AI request each.'**
+  String lookbackSheetHintSends(String provider);
 
   /// No description provided for @lookbackSet.
   ///
@@ -5639,7 +5669,7 @@ abstract class AppLocalizations {
   /// Restore sheet: what a restore does not bring back.
   ///
   /// In en, this message translates to:
-  /// **'Your goals, units and API keys are not in the backup.'**
+  /// **'Your goals, dietary profile, units, API keys and other settings are not in the backup. Set them again in Settings.'**
   String get backupRestoreNotIncluded;
 
   /// Restore sheet (iPhone), shown when restoring makes this iPhone take over the backup file of the iPhone that wrote it (this iPhone has no backup of its own yet): it will write over that backup from now on.
@@ -6811,11 +6841,17 @@ abstract class AppLocalizations {
   /// **'These published numbers can\'t be used on this meal, so nothing was changed.'**
   String get assistAcceptNothing;
 
-  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay.
+  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay. Also the meal editor's snackbar when 'Look up restaurant nutrition' is tapped on such a meal, and nothing is looked up.
   ///
   /// In en, this message translates to:
   /// **'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.'**
   String get assistWhyLeftover;
+
+  /// In the two places of assistWhyLeftover, for a meal the user set their own share of ('I ate ½' under Quick check, mealCheckAte): no leftovers were deducted, and choosing All again (mealCheckAteAll) lets the published number be used.
+  ///
+  /// In en, this message translates to:
+  /// **'You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.'**
+  String get assistWhyShare;
 
   /// A photo was not analyzed (added, shared, retried in Photo Coverage or scanned automatically), or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server). Also the {reason} of outcomeShareFixAddressMsg for a shared photo.
   ///

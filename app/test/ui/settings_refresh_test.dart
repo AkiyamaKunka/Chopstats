@@ -15,6 +15,8 @@
 /// - The own-server page tells people without a server to go back (U3).
 library;
 
+import 'dart:async' show Completer;
+import 'dart:typed_data' show Uint8List;
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
@@ -22,10 +24,14 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:calorie_tracker/core/contracts.dart' show PhotoIntake;
+import 'package:calorie_tracker/core/outcome_kind.dart' show AnalysisErrorKind;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart'
     show LookupRecipient, LookupSupport;
 import 'package:calorie_tracker/services/photo/photo_library.dart';
+import 'package:calorie_tracker/services/photo/watcher.dart'
+    show LibraryPhotoIntake;
 import 'package:calorie_tracker/services/settings/app_settings.dart'
     show maxDailyGoalKcal;
 import 'package:calorie_tracker/ui/ai_consent.dart' show ensureAiConsent;
@@ -40,6 +46,7 @@ import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:calorie_tracker/ui/theme/tokens.dart';
 import 'package:calorie_tracker/ui/widgets/grouped.dart';
 
+import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary;
 import '../support/app_theme_harness.dart';
 import 'fakes.dart';
 
@@ -83,11 +90,13 @@ Widget _settings(
   PhotoLibrary? library,
   RestaurantAssistControls? restaurantAssist,
   Future<void> Function()? openSystemSettings,
+  PhotoIntake? photoIntake,
 }) => Scaffold(
   body: SettingsScreen(
     settings: s,
     analyzer: FakeAnalyzer(),
     dao: FakeDao(),
+    photoIntake: photoIntake,
     requestPhotoPermission: () async => true,
     openSystemSettings: openSystemSettings,
     photoLibrary: library,
@@ -811,6 +820,227 @@ void main() {
       await tester.pumpAndSettle();
       expect(s.lookbackDays, 30);
     });
+
+    // Setting more days sends the photos of the added days at once, not
+    // only at the next return to the app, and the sheet says so before Set.
+    //
+    // The days are set on the slider itself: an iPhone's takes a drag only
+    // where its thumb is.
+    Future<void> setLookback(WidgetTester tester, int days) async {
+      final l = lookupAppLocalizations(const Locale('en'));
+      await tester.tap(find.text(l.settingsRowLookback));
+      await tester.pumpAndSettle();
+      tester
+          .widget<Slider>(find.byKey(const Key('lookbackSlider')))
+          .onChanged!(days.toDouble());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('lookbackSetButton')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<FakeIntake> setDays(
+      WidgetTester tester,
+      FakeSettings s,
+      int days,
+    ) async {
+      final intake = FakeIntake();
+      await pumpApp(
+        tester,
+        _settings(s, photoIntake: intake),
+        size: const Size(390, 1600),
+      );
+      await setLookback(tester, days);
+      return intake;
+    }
+
+    const longer = 30;
+    const shorter = 1;
+
+    // With the real intake: it decides which photos a scan goes over.
+    testWidgets('a longer lookback scans the days just set at once; fewer '
+        'days set meanwhile leave out the older photos again', (tester) async {
+      final s = FakeSettings(
+        apiKey: 'k',
+        watcherEnabled: true,
+        lookbackDays: 2,
+      );
+      final library = FakePhotoLibrary()
+        ..assets = [
+          for (var ago = 29; ago >= 0; ago--)
+            FakeAsset(
+              '$ago days ago',
+              'IMG_$ago.JPG',
+              DateTime(2026, 7, 30 - ago, 12),
+              Uint8List.fromList([ago, 1, 2]),
+            ),
+        ];
+      final sent = <String>[];
+      final firstAnswer = Completer<bool>();
+      final intake = LibraryPhotoIntake(
+        lookbackDays: () => s.lookbackDays,
+        library: library,
+        clock: () => DateTime(2026, 7, 30, 20),
+      )..attachSink((photo, _) {
+          sent.add(photo.assetId);
+          return firstAnswer.future;
+        });
+      await pumpApp(
+        tester,
+        _settings(s, photoIntake: intake),
+        size: const Size(390, 1600),
+      );
+
+      await setLookback(tester, longer);
+      expect(s.lookbackDays, longer);
+      expect(sent, ['29 days ago'], reason: 'one at a time');
+
+      await setLookback(tester, shorter);
+      expect(s.lookbackDays, shorter);
+      firstAnswer.complete(true);
+      await tester.pumpAndSettle();
+      expect(sent, ['29 days ago', '0 days ago']);
+    });
+
+    // The scan that starts here asks before each photo what the catch-ups of
+    // the launch and the return to the app ask.
+    for (final (platform, inBackground) in const [
+      (TargetPlatform.iOS, false),
+      (TargetPlatform.android, true),
+    ]) {
+      testWidgets('${platform.name}: its scan '
+          '${inBackground ? 'goes on' : 'reads no more photos'} once the user '
+          'leaves the app, and ends with the switch or a pause', (
+        tester,
+      ) async {
+        final s = FakeSettings(apiKey: 'k', watcherEnabled: true);
+        final intake = await setDays(tester, s, longer);
+        final goOn = intake.scanShouldContinue!;
+        expect(goOn(), isTrue);
+
+        addTearDown(
+          () => tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          ),
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        expect(goOn(), inBackground);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        expect(goOn(), isTrue);
+
+        s.isQuotaPaused = true;
+        expect(goOn(), isFalse);
+        s.isQuotaPaused = false;
+        s.watcherEnabled = false;
+        expect(goOn(), isFalse);
+        await tester.pumpAndSettle();
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+
+    // As switching Watch Camera Roll on does, and Retry on Today.
+    testWidgets('a longer lookback also scans while the scan rests: the user '
+        'asks', (tester) async {
+      final s = FakeSettings(apiKey: 'k', watcherEnabled: true)
+        ..autoScanRestKind = AnalysisErrorKind.serverBusy
+        ..autoScanRestUntil = DateTime.now().add(const Duration(minutes: 30));
+      final intake = await setDays(tester, s, longer);
+      expect(s.autoScanRestUntil, isNull);
+      expect(intake.backfillScans, 1);
+    });
+
+    for (final (what, days, change) in <(
+      String,
+      int,
+      void Function(FakeSettings),
+    )>[
+      ('fewer days', shorter, (s) {}),
+      ('the same days', 7, (s) {}),
+      ('Watch Camera Roll off', longer, (s) => s.watcherEnabled = false),
+      ('no key', longer, (s) => s.apiKey = ''),
+      ('a quota pause', longer, (s) => s.isQuotaPaused = true),
+      (
+        'a pause after a refused key',
+        longer,
+        (s) => s
+          ..autoScanBlockedKind = 'rejectedKey'
+          ..autoScanBlockedUntil = DateTime.now().add(const Duration(hours: 3)),
+      ),
+    ]) {
+      testWidgets('$what: setting the lookback starts no scan', (tester) async {
+        final s = FakeSettings(
+          apiKey: 'k',
+          watcherEnabled: true,
+          lookbackDays: 7,
+        );
+        change(s);
+        final intake = await setDays(tester, s, days);
+        expect(s.lookbackDays, days);
+        expect(intake.backfillScans, 0);
+      });
+    }
+
+    for (final (lang, sends, plain) in const [
+      (
+        'en',
+        'How many days catch-up scans look back.\nWith more days, the photos '
+            'of the added days that were not checked yet are sent to Gemini '
+            'too, one AI request each.',
+        'How many days catch-up scans look back.',
+      ),
+      (
+        'zh',
+        '补扫时往回检查多少天的照片。\n天数调多后，新增那几天里还没检查过的照片也会发送给 '
+            'Gemini，每张一次 AI 请求。',
+        '补扫时往回检查多少天的照片。',
+      ),
+    ]) {
+      testWidgets('$lang: the lookback sheet says what more days send and to '
+          'whom, while Watch Camera Roll is on', (tester) async {
+        final l = lookupAppLocalizations(Locale(lang));
+        for (final (watching, hint) in [(true, sends), (false, plain)]) {
+          await pumpApp(
+            tester,
+            KeyedSubtree(
+              key: ValueKey(watching),
+              child: _settings(
+                FakeSettings(apiKey: 'k', watcherEnabled: watching),
+              ),
+            ),
+            size: const Size(390, 1600),
+            locale: Locale(lang),
+          );
+          await tester.tap(find.text(l.settingsRowLookback));
+          await tester.pumpAndSettle();
+          expect(find.text(hint), findsOneWidget, reason: 'watching: $watching');
+          await tester.tap(find.byKey(const Key('lookbackSetButton')));
+          await tester.pumpAndSettle();
+        }
+        // The recipient by the name the AI Provider row has; the Chinese
+        // name of the own server keeps no space beside Chinese text.
+        await pumpApp(
+          tester,
+          KeyedSubtree(
+            key: const ValueKey('server'),
+            child: _settings(
+              FakeSettings(watcherEnabled: true)
+                ..provider = 'server'
+                ..apiKey = 'k',
+            ),
+          ),
+          size: const Size(390, 1600),
+          locale: Locale(lang),
+        );
+        await tester.tap(find.text(l.settingsRowLookback));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            lang == 'en' ? 'sent to Claude (server) too' : '发送给你服务器上的 Claude，',
+          ),
+          findsOneWidget,
+        );
+      });
+    }
 
     // On its own the slider read '21%' with no name on an iPhone (the
     // Cupertino slider) and '7' on Android, for a window the sheet shows

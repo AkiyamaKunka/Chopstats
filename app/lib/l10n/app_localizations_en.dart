@@ -592,6 +592,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get settingsRowHelp => 'Help & Feedback';
+
+  @override
+  String get settingsRowVersion => 'Version';
+
+  @override
+  String get versionNewOnGitHub => 'New versions are on GitHub';
+
+  @override
+  String pageOpenFailed(String url) {
+    return 'Could not open the page. It is at $url';
+  }
+
+  @override
   String get settingsRowLanguage => 'Language';
 
   @override
@@ -605,6 +619,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lookbackSheetHint => 'How many days catch-up scans look back.';
+
+  @override
+  String lookbackSheetHintSends(String provider) {
+    return 'With more days, the photos of the added days that were not checked yet are sent to $provider too, one AI request each.';
+  }
 
   @override
   String lookbackSet(int count) {
@@ -3810,7 +3829,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupRestoreNotIncluded =>
-      'Your goals, units and API keys are not in the backup.';
+      'Your goals, dietary profile, units, API keys and other settings are not in the backup. Set them again in Settings.';
 
   @override
   String get backupRestoreTakesOver =>
@@ -4739,6 +4758,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get assistWhyLeftover =>
       'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.';
+
+  @override
+  String get assistWhyShare =>
+      'You said you ate part of this meal — the published number is one whole serving, so it can only be used on the whole meal.';
 
   @override
   String get errServerKeyUnsendable =>

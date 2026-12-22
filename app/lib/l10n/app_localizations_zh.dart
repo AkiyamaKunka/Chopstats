@@ -560,6 +560,20 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get settingsRowHelp => '帮助与反馈';
+
+  @override
+  String get settingsRowVersion => '版本';
+
+  @override
+  String get versionNewOnGitHub => '新版本在 GitHub 上发布';
+
+  @override
+  String pageOpenFailed(String url) {
+    return '无法打开网页，网址：$url';
+  }
+
+  @override
   String get settingsRowLanguage => '语言';
 
   @override
@@ -573,6 +587,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lookbackSheetHint => '补扫时往回检查多少天的照片。';
+
+  @override
+  String lookbackSheetHintSends(String provider) {
+    return '天数调多后，新增那几天里还没检查过的照片也会发送给 $provider，每张一次 AI 请求。';
+  }
 
   @override
   String lookbackSet(int count) {
@@ -3427,7 +3446,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get backupRestoreNotIncluded => '目标、单位和 API Key 不在备份里。';
+  String get backupRestoreNotIncluded =>
+      '目标、饮食偏好、单位、API Key 和其他设置不在备份里，需要在「设置」里重新填写。';
 
   @override
   String get backupRestoreTakesOver =>
@@ -4189,6 +4209,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get assistWhyLeftover => '这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。';
+
+  @override
+  String get assistWhyShare => '这餐你只吃了一部分 — 公布的数值是一整份，按整餐计算时才能采用。';
 
   @override
   String get errServerKeyUnsendable => '设置里的上传密钥含有无法发送的字符 —— 请重新复制密钥。';
