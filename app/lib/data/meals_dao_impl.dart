@@ -1929,6 +1929,15 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
   /// does not import the services).
   static const int _maxThumbBytes = 64 * 1024;
 
+  @override
+  Future<int> mealsLoggedByUser() async {
+    // IS NOT: a row without a source counts.
+    final rows = await _db.rawQuery(
+        'SELECT COUNT(*) AS n FROM meals WHERE source IS NOT ?',
+        [MealSource.appWatch]);
+    return (rows.first['n'] as num?)?.toInt() ?? 0;
+  }
+
   // ------------------------------------------------- iCloud Backup (1.7.0)
 
   @override

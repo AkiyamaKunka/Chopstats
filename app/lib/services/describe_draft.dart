@@ -7,14 +7,16 @@
 ///
 /// One small document in [LocalNoBackupStore]: it is in no phone backup
 /// and no move to a new phone, and no export reads that folder. It is put
-/// back for a day ([keptFor]), and not once another meal has been logged,
-/// which most likely is this one, logged another way.
+/// back for a day ([keptFor]), and not once the user has logged another
+/// meal, which most likely is this one, logged another way. A photo the app
+/// logs on its own meanwhile (Watch Camera Roll) says nothing about them.
 library;
 
 import 'local_store.dart';
 
 class DescribeDraft {
-  /// [meals] says how many meals the log holds.
+  /// [meals] says how many meals the user has logged
+  /// (MealsDao.mealsLoggedByUser).
   DescribeDraft(this._store,
       {required this._meals, this._clock = DateTime.now});
 

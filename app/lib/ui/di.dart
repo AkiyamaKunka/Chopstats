@@ -38,6 +38,7 @@ import '../services/nl/executor.dart';
 import '../services/garmin_client.dart';
 import '../services/local_store.dart' show LocalNoBackupStore;
 import '../services/meal_checks_done.dart' show MealChecksDone;
+import '../services/photo/app_open.dart' show watchAppOpen;
 import '../services/photo/background.dart' show backgroundRunIsIOS;
 import '../services/photo/background_restriction.dart'
     show androidBackgroundAllowed;
@@ -138,6 +139,9 @@ class AppServices {
           notifyView}) async {
     if (_instance != null) return _instance!;
 
+    // Android: first of all, as the scan that is overdue may start with
+    // the app (app_open.dart).
+    if (Platform.isAndroid) watchAppOpen();
     final settings = await AppSettings.load();
     // Android: an install from before in-context asking counts as asked —
     // read before anything this launch writes (notification_permission).
@@ -379,7 +383,7 @@ class AppServices {
     // The words typed in Describe while the user is in another app
     // (describe_draft.dart). The look deletes those of an earlier day.
     final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
-        meals: () async => (await dao.backupCounts()).meals);
+        meals: dao.mealsLoggedByUser);
     unawaited(describeDraft.read());
 
     // Photo pipeline glue (spec §2.3/§3/§6): intake streams → md5 → reserve

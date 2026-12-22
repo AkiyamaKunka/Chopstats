@@ -678,9 +678,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   /// Android: a photo for Leftovers or a file for Import that was chosen
-  /// while Android had the app closed behind the picker has to be chosen
-  /// again ([LatePick]). Asked once, after the first frame, as
-  /// [_tellLateSaveResult].
+  /// after Android had closed the app behind the picker has to be chosen
+  /// again ([LatePick]): said once, as MainActivity hands it out once.
+  /// Asked after the first frame, as [_tellLateSaveResult], and at every
+  /// return to the app. The photo picker leaves some of the app in view, so
+  /// Android starts the app again as soon as the user is back at the
+  /// picker, and the photo is chosen after that. MainActivity has it before
+  /// this engine hears of the return.
   void _tellLatePick() {
     final take = widget.services.latePick;
     if (take == null) return;
@@ -1112,6 +1116,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // is in front (it restarts below).
     if (state != AppLifecycleState.resumed) _otherEnginePoll?.cancel();
     if (state != AppLifecycleState.resumed) return;
+    // Android: also without the app having left the screen, as the photo
+    // picker leaves some of it in view.
+    _tellLatePick();
     if (_leftApp) {
       _leftApp = false;
       _askConsentUpdateWhenIdle();
