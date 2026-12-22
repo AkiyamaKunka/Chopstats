@@ -64,11 +64,20 @@ class LogBodySheet extends StatefulWidget {
     this.onChangeDate,
     this.onWrote,
     this.onPartlySaved,
+    this.startTyping = false,
   });
   final MealsDao dao;
   final String date;
   final double? existingWeight;
   final BodyMeasurements? existing;
+
+  /// The Weight field takes the keyboard as the sheet opens, so logging a
+  /// weight is Log, the number, Save. For the day the sheet opened on,
+  /// with nothing stored: a day that has numbers, or one picked in the
+  /// date row, is there to be looked at first. Never with a screen reader
+  /// on, which reads the sheet's title first, nor at accessibility text
+  /// sizes, where the number pad covers the hint and Save.
+  final bool startTyping;
 
   /// Typed values carried over from another day: a non-null field starts
   /// with this text instead of the stored value.
@@ -120,6 +129,14 @@ class _LogBodySheetState extends State<LogBodySheet> {
   bool _deleting = false;
 
   bool get _busy => _saving || _deleting;
+
+  /// [LogBodySheet.startTyping], decided once, in the first build. A field
+  /// whose `autofocus` turns true later can still take the keyboard, and a
+  /// smaller text size, or VoiceOver turned off, while the sheet is open is
+  /// not a wish to type.
+  late final bool _startTyping = widget.startTyping &&
+      !MediaQuery.accessibleNavigationOf(context) &&
+      !isLargeText(context);
 
   /// Popped and still mounted for its exit transition: the user has left,
   /// and a pop from here takes the route below it, the Body page (h1213
@@ -347,12 +364,26 @@ class _LogBodySheetState extends State<LogBodySheet> {
     }
   }
 
+  /// What the sheet keeps in view under the line typed in the Weight field:
+  /// the rest of the sheet, down to Save. The iPhone's decimal pad has no
+  /// Return key, so Save has to show above it, and on a small phone the pad
+  /// covered it. At 1.5x text, with an error of two lines above it, Save
+  /// ends 230 pt under that line. In less room than this the field itself
+  /// stays in view, with as much of the rest as fits.
+  static const double _downToSave = 300;
+
+  /// [below] is what stays in view under the line being typed
+  /// (TextField.scrollPadding; 20 is the framework's own).
   Widget _field(
           TextEditingController controller, String key, String label,
-          String unit) =>
+          String unit,
+          {bool autofocus = false,
+          double below = 20}) =>
       TextField(
         key: Key(key),
         controller: controller,
+        autofocus: autofocus,
+        scrollPadding: EdgeInsets.fromLTRB(20, 20, 20, below),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
           labelText: label,
@@ -392,9 +423,13 @@ class _LogBodySheetState extends State<LogBodySheet> {
     final colors = context.colors;
     final l = context.l10n;
     final girthUnit = girthUnitLabel(widget.imperial);
+    final large = isLargeText(context);
     final fields = [
+      // At accessibility sizes the fields stand one under the other, and
+      // Save is too far down to show with the first of them.
       _field(_weight, 'bodyWeightField', l.bodyFieldWeight,
-          weightUnitLabel(widget.imperial)),
+          weightUnitLabel(widget.imperial),
+          autofocus: _startTyping, below: large ? 20 : _downToSave),
       _field(_waist, 'bodyWaistField', l.bodyWaist, girthUnit),
       _field(_chest, 'bodyChestField', l.bodyChest, girthUnit),
       _field(_hip, 'bodyHipField', l.bodyHip, girthUnit),
@@ -441,7 +476,7 @@ class _LogBodySheetState extends State<LogBodySheet> {
             // Two fields a row; ONE at accessibility sizes, where a half-width
             // field cut its label to 'We…' and hid the typed weight behind
             // its unit (A7).
-            _grid(fields, isLargeText(context) ? 1 : 2),
+            _grid(fields, large ? 1 : 2),
             if (_error != null) ...[
               const SizedBox(height: AppSpace.s12),
               Semantics(

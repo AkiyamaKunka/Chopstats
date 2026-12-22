@@ -1815,6 +1815,45 @@ void main() {
       );
     });
 
+    testWidgets('Look up asks the server every 3 s while the user watches, '
+        'for the same four minutes', (tester) async {
+      useTallSurface(tester);
+      final dao = FakeDao()..seed(assistMeal(bigMacAnalysis()));
+      final assist = FakeAssist(dao)
+        ..onLookup =
+            (_, _, _) async => const AssistRun(AssistSkip.pending);
+      // As Today and Day detail open it: no interval of its own.
+      await tester.pumpWidget(host(MealEditorScreen(
+          dao: dao,
+          meal: dao.meals.first,
+          now: clock,
+          assist: assist.controls(),
+          settings: assistSettings())));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('assistLookUp')));
+      await tester.pump();
+      expect(assist.lookups, hasLength(1), reason: 'asked at once');
+      for (var asked = 2; asked <= 4; asked++) {
+        await tester.pump(const Duration(milliseconds: 2900));
+        expect(assist.lookups, hasLength(asked - 1), reason: 'not sooner');
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(assist.lookups, hasLength(asked), reason: '3 s later');
+      }
+      var waited = 9;
+      while (find.byKey(const Key('assistLookingUp')).evaluate().isNotEmpty &&
+          waited < 400) {
+        await tester.pump(const Duration(seconds: 1));
+        waited++;
+      }
+      await tester.pump();
+      expect(waited, inInclusiveRange(239, 242),
+          reason: 'asked for four minutes, then given up');
+      expect(assist.lookups, hasLength(81));
+      expect(find.text('Still looking. Open this meal again in a minute.'),
+          findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('Look up without a consent for this recipient asks first; '
         'Cancel looks nothing up', (tester) async {
       final (_, assist) = await open(

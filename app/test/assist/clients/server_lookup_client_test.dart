@@ -694,6 +694,23 @@ void main() {
       }
     });
 
+    test('a poll is not a lookup: never counted, and sent with the day '
+        'used up', () async {
+      final budget = DailyLookupBudget(maxLookupsPerDay: 1);
+      final (c, s, stamp) = await make([
+        _accepted,
+        (_) => _json(200, {'state': 'running', 'job_id': 'job_abcdefgh01'}),
+      ], budget: budget);
+      await c.submit(_bowl, expectedRecipientStamp: stamp);
+      expect(budget.lookupsToday, 1);
+      for (var i = 0; i < 5; i++) {
+        expect((await c.poll('job_abcdefgh01')).kind,
+            LookupOutcomeKind.pending);
+      }
+      expect(s.requests, hasLength(6));
+      expect(budget.lookupsToday, 1);
+    });
+
     test('done', () async {
       final o = await poll((_) => fixture200('server_done.json'),
           id: 'fixtureJob_0001');
