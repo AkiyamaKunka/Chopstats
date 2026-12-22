@@ -153,8 +153,8 @@ void main() {
       (
         const Locale('zh'),
         _zh,
-        '第 1/7 张照片，7月30日 星期四 12:05',
-        '第 7/7 张照片，7月30日 星期四 12:05'
+        '第 1/7 张照片，7月30日周四 12:05',
+        '第 7/7 张照片，7月30日周四 12:05'
       ),
     ]) {
       testWidgets(locale.languageCode, (tester) async {

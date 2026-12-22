@@ -565,10 +565,10 @@ void main() {
       (iPhone, const Size(390, 844), notch, 1.0, 'zh', 2),
       (iPhone, const Size(375, 812), notch, 1.35, 'en', 1),
       (iPhone, const Size(375, 667), plain, 1.0, 'en', 2),
-      (iPhone, const Size(375, 667), plain, 1.12, 'en', 1),
+      (iPhone, const Size(375, 667), plain, 1.12, 'en', 0),
       (iPhone, const Size(375, 667), plain, 1.35, 'en', 0),
       // The larger "Display Zoom" of an iPhone with a notch.
-      (iPhone, const Size(320, 693), notch, 1.0, 'en', 1),
+      (iPhone, const Size(320, 693), notch, 1.0, 'en', 0),
       (iPhone, const Size(320, 568), plain, 1.0, 'en', 0),
       (iPhone, const Size(320, 568), plain, 1.35, 'zh', 0),
       (android, const Size(412, 915), buttons, 1.0, 'en', 2),

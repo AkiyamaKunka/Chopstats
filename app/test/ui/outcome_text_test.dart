@@ -816,8 +816,8 @@ void main() {
           errorKind: AnalysisErrorKind.rejectedKey, detail: 'x');
       expect(
           outcomeSnackbar(en, ended(rejected, 2)),
-          '${outcomeSnackbar(en, rejected)} The 2 photos picked after it were '
-          'not sent.');
+          '${outcomeSnackbar(en, ended(rejected, 0))} The 2 photos picked after '
+          'it were not sent.');
     });
 
     // Android QA Q5: a share the app refused because the saved server
