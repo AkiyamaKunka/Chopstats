@@ -10,6 +10,7 @@ import '../core/ai_consent.dart' show aiConsentRoute, aiRoutesInMainlandChina;
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/app_locales.dart' show systemAppLanguage;
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
+import '../core/coerce.dart' show calendarDaysBetween;
 import '../core/contracts.dart' show Meal, noteCorrectorOf;
 import '../core/server_transport.dart' show serverKeyHostOf;
 import '../core/setup_link.dart';
@@ -32,6 +33,8 @@ import '../services/backup/backup_coordinator.dart';
 import '../services/backup/file_pick_channel.dart' show LatePick;
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
 import '../services/photo/background_time.dart' show appEngineInForeground;
+import '../services/photo/catch_up_reach.dart' show forgetUncheckedPhotos;
+import '../services/photo/watcher.dart' show clampLookbackDays;
 import 'ai_consent.dart'
     show
         aiConsentCompanyName,
@@ -42,6 +45,7 @@ import 'ai_consent.dart'
 import 'ai_setup.dart' show openAiSetup;
 import 'background_glue.dart' show foregroundCatchUp;
 import 'backup_sheets.dart';
+import 'coverage_route.dart' show photoCoverageRoute;
 import 'format.dart' show PhoneClockScope, isoDate;
 import 'meal_reveal.dart';
 import 'screens/add_flow.dart';
@@ -678,9 +682,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   /// Android: a photo for Leftovers or a file for Import that was chosen
-  /// while Android had the app closed behind the picker has to be chosen
-  /// again ([LatePick]). Asked once, after the first frame, as
-  /// [_tellLateSaveResult].
+  /// after Android had closed the app behind the picker has to be chosen
+  /// again ([LatePick]): said once, as MainActivity hands it out once.
+  /// Asked after the first frame, as [_tellLateSaveResult], and at every
+  /// return to the app. The photo picker leaves some of the app in view, so
+  /// Android starts the app again as soon as the user is back at the
+  /// picker, and the photo is chosen after that. MainActivity has it before
+  /// this engine hears of the return.
   void _tellLatePick() {
     final take = widget.services.latePick;
     if (take == null) return;
@@ -1112,6 +1120,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // is in front (it restarts below).
     if (state != AppLifecycleState.resumed) _otherEnginePoll?.cancel();
     if (state != AppLifecycleState.resumed) return;
+    // Android: also without the app having left the screen, as the photo
+    // picker leaves some of it in view.
+    _tellLatePick();
     if (_leftApp) {
       _leftApp = false;
       _askConsentUpdateWhenIdle();
@@ -1231,6 +1242,29 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  /// Today's line about photos no scan sends by itself
+  /// (PhotoScanStatus.unchecked): Photo Coverage, back to the day the first
+  /// of them was taken. The line goes: it has told the user.
+  void _showUncheckedPhotos() {
+    final s = widget.services;
+    final status = s.photoScanStatus;
+    final photos = status?.unchecked;
+    if (status == null || photos == null) return;
+    status.unchecked = null;
+    unawaited(forgetUncheckedPhotos());
+    unawaited(Navigator.of(context).push(photoCoverageRoute(
+      auditor: s.coverage!,
+      processPhoto: s.processPhoto!,
+      requestPhotoPermission: s.requestPhotoPermission,
+      settings: s.settings,
+      dao: s.dao,
+      lookbackDays: clampLookbackDays(
+          calendarDaysBetween(photos.from, DateTime.now()) + 1),
+      library: s.photoLibrary,
+      keepAlive: s.analysisKeepAlive,
+    )));
+  }
+
   /// The tab widgets as last placed in the IndexedStack.
   List<Widget>? _tabs;
 
@@ -1283,6 +1317,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 noteCorrector: noteCorrectorOf(s.executor),
                 scanStatus: s.photoScanStatus,
                 onRetryScan: s.retryPhotoScan,
+                onShowUncheckedPhotos:
+                    s.coverage == null || s.processPhoto == null
+                        ? null
+                        : _showUncheckedPhotos,
                 similarPhotos: s.similarPhotos,
                 mealChecksDone: s.mealChecksDone,
                 onMealCheck: (context, stored) => showMealCheckSheet(context,

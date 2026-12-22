@@ -84,7 +84,7 @@ void main() {
   ];
   for (final (lang, sentence) in const [
     ('en', 'That request failed.'),
-    ('zh', '这个请求失败了。'),
+    ('zh', '刚才的请求没有成功。'),
   ]) {
     testWidgets(
         '$lang: a confirmed delete that fails after a meal was saved does not '

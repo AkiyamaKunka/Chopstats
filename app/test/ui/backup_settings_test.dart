@@ -477,7 +477,8 @@ void main() {
       final offer = tester
           .widgetList<Text>(find.descendant(
               of: find.byType(GroupedSheet), matching: find.byType(Text)))
-          .map((t) => (t.data ?? '').toLowerCase())
+          // zh draws a line with a date through a span (ui/unit_text.dart).
+          .map((t) => (t.data ?? t.textSpan!.toPlainText()).toLowerCase())
           .join('\n');
       for (final name in [
         l.settingsRowDietaryProfile,

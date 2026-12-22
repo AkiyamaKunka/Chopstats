@@ -19,6 +19,10 @@
 ///  * While a pause holds every photo (the daily limit, a refused key, an
 ///    empty balance), a Retry could send nothing: "3 photos are not checked
 ///    yet." over the sentence Settings has for it, and no button.
+///  * When none of these has anything to say and photos from before the
+///    look-back window are not sent by themselves (catch_up_reach.dart):
+///    "Up to 34 photos taken before Dec 16 are not checked yet." and Photo
+///    Coverage, where the user picks which to send.
 ///
 /// Screen readers: the sentence is a live region, said once when the row
 /// appears and once when it changes to what the scan came to. The count
@@ -36,6 +40,8 @@ import 'dart:async' show Timer;
 import 'package:flutter/material.dart';
 
 import '../../services/photo/scan_status.dart';
+import '../app_formats.dart';
+import '../format.dart' show isoDate;
 import '../l10n.dart';
 import '../outcome_text.dart' show retryReason;
 import '../photo_pipeline.dart' show PhotoOutcome, PhotoOutcomeKind;
@@ -45,7 +51,11 @@ import 'small_spinner.dart';
 
 class PhotoScanRow extends StatefulWidget {
   const PhotoScanRow(
-      {super.key, required this.status, this.onRetry, this.pausedText});
+      {super.key,
+      required this.status,
+      this.onRetry,
+      this.pausedText,
+      this.onShowUnchecked});
 
   final PhotoScanStatus status;
 
@@ -58,6 +68,10 @@ class PhotoScanRow extends StatefulWidget {
   /// ([PhotoScanStatus.canRetry]).
   final String? Function(AppLocalizations l)? pausedText;
 
+  /// Opens Photo Coverage over the days of [PhotoScanStatus.unchecked];
+  /// null shows no button.
+  final VoidCallback? onShowUnchecked;
+
   /// How long "N photos checked." stays after a scan has finished. A time
   /// to read it, not a motion: the same with animations off.
   static const Duration doneFor = Duration(seconds: 3);
@@ -66,7 +80,7 @@ class PhotoScanRow extends StatefulWidget {
   State<PhotoScanRow> createState() => _PhotoScanRowState();
 }
 
-enum _Shown { nothing, checking, done, waiting }
+enum _Shown { nothing, checking, done, waiting, unchecked }
 
 class _PhotoScanRowState extends State<PhotoScanRow> {
   _Shown _shown = _Shown.nothing;
@@ -104,8 +118,12 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
   _Shown _shownNow() => switch (widget.status.phase) {
         PhotoScanPhase.checking => _Shown.checking,
         PhotoScanPhase.waiting => _Shown.waiting,
-        PhotoScanPhase.idle => _Shown.nothing,
+        PhotoScanPhase.idle => _idle,
       };
+
+  /// With no scan to speak of.
+  _Shown get _idle =>
+      widget.status.unchecked == null ? _Shown.nothing : _Shown.unchecked;
 
   void _onStatus() {
     if (!mounted) return;
@@ -125,7 +143,7 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
         } else if (_shown == _Shown.done) {
           next = _Shown.done; // until its time is up
         } else {
-          next = _Shown.nothing;
+          next = _idle;
         }
     }
     if (next != _Shown.done) {
@@ -135,7 +153,7 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
       _doneEnd?.cancel();
       _doneEnd = Timer(PhotoScanRow.doneFor, () {
         if (!mounted || _shown != _Shown.done) return;
-        setState(() => _shown = _Shown.nothing);
+        setState(() => _shown = _idle);
       });
     }
     // Always: the counts move within one phase too.
@@ -208,9 +226,18 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
         line = caption == null
             ? _waitingLine(l)
             : l.todayScanWaiting(status.waitingCount);
+      case _Shown.unchecked:
+        lead = Icon(Icons.photo_library_outlined,
+            size: 22, color: colors.secondaryLabel);
+        final photos = status.unchecked;
+        line = photos == null
+            ? ''
+            : l.todayScanUnchecked(photos.count,
+                AppFormats.shortDate(context, isoDate(photos.before)));
     }
 
     final retry = widget.onRetry;
+    final showUnchecked = widget.onShowUnchecked;
     final Widget child;
     if (lead == null) {
       child = const SizedBox(width: double.infinity);
@@ -270,6 +297,14 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
                 key: const Key('photoScanRetry'),
                 onPressed: _retrying ? null : _retry,
                 child: Text(l.retry),
+              ),
+            ],
+            if (_shown == _Shown.unchecked && showUnchecked != null) ...[
+              const SizedBox(height: AppSpace.s12),
+              FilledButton.tonal(
+                key: const Key('photoScanShowUnchecked'),
+                onPressed: showUnchecked,
+                child: Text(l.settingsRowCoverage),
               ),
             ],
           ],

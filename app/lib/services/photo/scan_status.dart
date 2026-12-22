@@ -45,6 +45,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../../core/contracts.dart' show IngestionStatus;
 import '../../core/outcome_kind.dart' show AnalysisErrorKind;
+import 'catch_up_reach.dart' show UncheckedPhotos;
 
 /// How one automatic photo's turn ended, as the row counts it.
 enum ScanVerdict {
@@ -200,6 +201,14 @@ class PhotoScanStatus extends ChangeNotifier {
   /// Whether a scan could send them now.
   bool get canRetry => held?.call() == null;
 
+  /// The photos from before the look-back window that no scan sends by
+  /// itself (catch_up_reach.dart); null: none. The app's catch-up sets it
+  /// (ui/background_glue.dart). The row says it while it has nothing else
+  /// to say.
+  UncheckedPhotos? get unchecked => _unchecked;
+  UncheckedPhotos? _unchecked;
+  set unchecked(UncheckedPhotos? value) => _update(() => _unchecked = value);
+
   /// Why they wait: what holds them all now ([held]), else why the newest
   /// of them that has a reason was let go; null when there is none to give.
   AnalysisErrorKind? get waitingKind {
@@ -216,7 +225,7 @@ class PhotoScanStatus extends ChangeNotifier {
 
   /// What the row shows now: records and enum values compare by value.
   Object get _shown => switch (phase) {
-        PhotoScanPhase.idle => PhotoScanPhase.idle,
+        PhotoScanPhase.idle => (PhotoScanPhase.idle, unchecked),
         PhotoScanPhase.checking => (PhotoScanPhase.checking, current, total),
         PhotoScanPhase.waiting =>
           (PhotoScanPhase.waiting, waitingCount, waitingKind, canRetry),
@@ -430,6 +439,7 @@ class PhotoScanStatus extends ChangeNotifier {
       _expected.clear();
       _done.clear();
       _waiting.clear();
+      _unchecked = null;
       _checking = null;
       _found = false;
     });

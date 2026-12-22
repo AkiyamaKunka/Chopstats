@@ -1295,6 +1295,17 @@ class PhotoPipeline {
     }
   }
 
+  /// Whether the scan that read [photo] still wants it sent
+  /// ([IntakePhoto.mayStillGo]): asked in the same turn as [_sendAllowed],
+  /// and a question that throws is a no here too.
+  bool _mayStillGo(IntakePhoto photo) {
+    try {
+      return photo.mayStillGo?.call() ?? true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// [AiSendGate.refresh], contained: a store that cannot be re-read
   /// leaves this engine's own copy to decide.
   Future<void> _refreshSendGate() async {
@@ -1612,6 +1623,11 @@ class PhotoPipeline {
       // the one the photo goes to. Released like any transient failure.
       if (held == null) await _refreshSendGate();
       if (_abandoned) return await _whenAbandoned(); // no upload
+      if (held == null && !_mayStillGo(photo)) {
+        await dao.releasePhotoHash(hash, ownerStamp: stamp);
+        _held = null;
+        return _setupChanged;
+      }
       if (held == null && !_sendAllowed()) {
         await dao.releasePhotoHash(hash, ownerStamp: stamp);
         _held = null;
@@ -2331,8 +2347,10 @@ class PhotoPipeline {
       reason: leftoverConflictReason);
 
   /// An automatic photo of a background run whose settings are older than
-  /// the ones the open app saved since ([AutoScanLatch.changedSince]): let
-  /// go unsent and untouched, retryable, for the next run.
+  /// the ones the open app saved since ([AutoScanLatch.changedSince]), or
+  /// one the user has kept from going by itself while it was read
+  /// ([IntakePhoto.mayStillGo]): let go unsent and untouched, retryable,
+  /// for the next run.
   static const _setupChanged = PhotoOutcome(PhotoOutcomeKind.failed,
       'Nothing was sent: the AI settings changed during this run. The '
       'next run uses the new ones.',

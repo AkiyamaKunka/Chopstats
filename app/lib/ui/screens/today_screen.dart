@@ -110,6 +110,10 @@ class TodayScreen extends StatefulWidget {
   /// over. Null shows no Retry.
   final Future<void> Function()? onRetryScan;
 
+  /// That row's Photo Coverage button, for photos no scan sends by itself.
+  /// Null shows no button.
+  final VoidCallback? onShowUncheckedPhotos;
+
   /// Edit meal's near-copies (similar_photos.dart); null shows none.
   final SimilarPhotos? similarPhotos;
   const TodayScreen(
@@ -128,6 +132,7 @@ class TodayScreen extends StatefulWidget {
       this.now,
       this.scanStatus,
       this.onRetryScan,
+      this.onShowUncheckedPhotos,
       this.similarPhotos});
 
   @override
@@ -493,8 +498,9 @@ class TodayScreenState extends State<TodayScreen>
 
   /// Tap-through to the editor: correcting a number by hand is often faster
   /// than typing a sentence. Opening it costs no model call; only its
-  /// note's Correct with AI sends anything.
-  Future<void> _editMeal(Meal meal) async {
+  /// note's Correct with AI sends anything. A tap on the line of one food
+  /// opens it at that food ([food]: its place in the meal).
+  Future<void> _editMeal(Meal meal, {int? food}) async {
     // Opened: its dot goes now (the editor tells the assist too).
     if (_assistUnseen.contains(meal.id)) {
       setState(() => _assistUnseen = {..._assistUnseen}..remove(meal.id));
@@ -511,6 +517,10 @@ class TodayScreenState extends State<TodayScreen>
           mealsChanged: mealsChangedSignal,
           similarPhotos: widget.similarPhotos,
           thumbs: widget.thumbs,
+          openItem: food,
+          // A line is a small thing to hit: the keyboard waits for a tap on
+          // the field itself.
+          focusOpenItem: false,
           now: widget.now),
     ));
     widget.thumbs?.evict(meal.id); // deleted/re-dated: cache must not lie
@@ -717,6 +727,7 @@ class TodayScreenState extends State<TodayScreen>
             PhotoScanRow(
                 status: widget.scanStatus!,
                 onRetry: widget.onRetryScan == null ? null : _retryScan,
+                onShowUnchecked: widget.onShowUncheckedPhotos,
                 pausedText: switch (widget.settings) {
                   null => null,
                   final settings => (l) => autoScanPausedText(l, settings),
@@ -738,6 +749,7 @@ class TodayScreenState extends State<TodayScreen>
                   key: ValueKey('meal${meal.id}'),
                   meal: meal,
                   onTap: () => _editMeal(meal),
+                  onFoodTap: (food) => _editMeal(meal, food: food),
                   thumb: widget.thumbs?.thumbFor(meal),
                   assistUnseen: _assistUnseen.contains(meal.id),
                   usualChip: _usualChip(meal),

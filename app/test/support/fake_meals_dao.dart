@@ -643,6 +643,10 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     );
   }
 
+  @override
+  Future<int> mealsLoggedByUser() async =>
+      meals.where((m) => m.source != MealSource.appWatch).length;
+
   // iCloud Backup (1.7.0): enough for the screens and the coordinator's
   // fakes; the SQL is pinned by backup_dao_test.dart against real SQLite.
   @override

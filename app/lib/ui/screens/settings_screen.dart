@@ -21,7 +21,6 @@ import '../../core/contracts.dart';
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/backup/backup_coordinator.dart';
 
-import '../../services/analyzer/platform_decode.dart';
 import '../../services/photo/background_schedule.dart'
     show BackgroundRefusal, BackgroundSchedule;
 import '../../services/photo/background_time.dart' show appEngineInForeground;
@@ -31,9 +30,9 @@ import '../../services/report/notification_permission.dart';
 import '../ai_consent.dart';
 import '../ai_setup.dart' show aiKeyMissing;
 import '../auto_scan_paused.dart';
+import '../coverage_route.dart' show photoCoverageRoute;
 import '../photo_pipeline.dart';
 import '../outcome_text.dart' show dayTimeLabel, retryReason;
-import '../refresh_signal.dart' show signalMealsChanged;
 import '../restaurant_assist_controls.dart';
 import '../widgets/restaurant_consent_sheet.dart'
     show restaurantAssistStopFor, stopRestaurantAssistFor;
@@ -50,8 +49,6 @@ import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart';
 import '../widgets/pickers.dart';
 import 'settings/settings_kit.dart' show showChoiceSheet;
-import 'coverage_screen.dart';
-import 'meal_editor_screen.dart';
 import 'settings/about_section.dart';
 import 'settings/background_scan_page.dart';
 import 'settings/data_section.dart';
@@ -304,8 +301,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// a day ago; null otherwise. The job is due every 30 minutes, so the
   /// phone is likely holding it back: a maker's own launch switch, or
   /// Android's limits on an app that is seldom opened. Neither can be
-  /// asked for. No scan at all is not counted: it may just have been
-  /// switched on.
+  /// asked for. A scan that opening the app started does not move the time
+  /// (background_glue.dart). No scan at all is not counted: it may just
+  /// have been switched on.
   DateTime? get _backgroundHeldSince {
     final last = _lastBackgroundScan;
     return defaultTargetPlatform == TargetPlatform.android &&
@@ -1114,7 +1112,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                         : _lastBackgroundProbed
                             ? _lastBackgroundLabel(_lastBackgroundScan)
                             : '…',
-                valueWraps: true,
                 // What stops the scans first; else what they did.
                 onTap: _backgroundFixInSettings
                     ? () => widget.openSystemSettings!()
@@ -1126,40 +1123,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                 icon: Icons.fact_check_outlined,
                 iconColor: theme.colorScheme.secondary,
                 title: context.l10n.settingsRowCoverage,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => CoverageScreen(
-                    auditor: widget.coverage!,
-                    processPhoto: widget.processPhoto!,
-                    requestPhotoPermission: widget.requestPhotoPermission,
-                    initialLookbackDays: _lookbackDays,
-                    // A closure, not a snapshot: the quota latch can arm
-                    // while the coverage screen's bulk run is mid-batch.
-                    canAnalyze: () => widget.settings.canAnalyze,
-                    watcherOn: () => widget.settings.watcherEnabled,
-                    ensureConsent: (ctx) =>
-                        ensureAiConsent(ctx, widget.settings),
-                    library: widget.photoLibrary,
-                    // Android: a bulk run holds Back and the keep-alive
-                    // from its first photo to its last, even once the user
-                    // has left the screen.
-                    keepAlive: widget.analysisKeepAlive,
-                    logManually: (photo) async {
-                      final saved = await Navigator.of(context)
-                              .push<bool>(MaterialPageRoute(
-                            builder: (_) => MealEditorScreen(
-                              dao: widget.dao,
-                              fromPhoto: photo,
-                              makeThumb: makeMealThumbAny,
-                            ),
-                          )) ==
-                          true;
-                      // As every save path does: Today, History and the
-                      // armed summary re-query, and Android's first-meal
-                      // notification ask runs (di.dart).
-                      if (saved) signalMealsChanged();
-                      return saved;
-                    },
-                  ),
+                onTap: () => Navigator.of(context).push(photoCoverageRoute(
+                  auditor: widget.coverage!,
+                  processPhoto: widget.processPhoto!,
+                  requestPhotoPermission: widget.requestPhotoPermission,
+                  settings: widget.settings,
+                  dao: widget.dao,
+                  lookbackDays: _lookbackDays,
+                  library: widget.photoLibrary,
+                  keepAlive: widget.analysisKeepAlive,
                 )),
               ),
           ],
@@ -1309,7 +1281,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                   title: context.l10n.settingsRowNextSummary,
                   value:
                       _nextSummaryProbed ? _nextSummaryLabel(_nextSummary) : '…',
-                  valueWraps: true,
                   showChevron: false,
                 ),
             ],

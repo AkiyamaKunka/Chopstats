@@ -983,16 +983,22 @@ void main() {
     for (final (lang, sends, plain) in const [
       (
         'en',
-        'How many days catch-up scans look back.\nWith more days, the photos '
-            'of the added days that were not checked yet are sent to Gemini '
-            'too, one AI request each.',
-        'How many days catch-up scans look back.',
+        'How many days catch-up scans look back. Photos missed during a '
+            'pause or without a network are checked later, up to 30 days '
+            'back; if more than 20 wait, Today tells you instead.\n'
+            'With more days, the photos of the added days that were not '
+            'checked yet are sent to Gemini too, one AI request each.',
+        'How many days catch-up scans look back. Photos missed during a '
+            'pause or without a network are checked later, up to 30 days '
+            'back; if more than 20 wait, Today tells you instead.',
       ),
       (
         'zh',
-        '补扫时往回检查多少天的照片。\n天数调多后，新增那几天里还没检查过的照片也会发送给 '
-            'Gemini，每张一次 AI 请求。',
-        '补扫时往回检查多少天的照片。',
+        '补扫时往回检查多少天的照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 '
+            '30 天；如果超过 20 张，会改为在「今天」提示你。\n'
+            '天数调多后，新增那几天里还没检查过的照片也会发送给 Gemini，每张一次 AI 请求。',
+        '补扫时往回检查多少天的照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 '
+            '30 天；如果超过 20 张，会改为在「今天」提示你。',
       ),
     ]) {
       testWidgets('$lang: the lookback sheet says what more days send and to '

@@ -21,6 +21,7 @@ import 'package:calorie_tracker/services/analyzer/platform_decode.dart'
     show decodeForUpload, imageIOChannel, isHeadlessEngine;
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart'
     show OpenAiCompatAnalyzer, ServerAnalyzer;
+import 'package:calorie_tracker/services/photo/app_open.dart';
 import 'package:calorie_tracker/services/photo/background.dart';
 import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/photo/background_schedule.dart';
@@ -2773,6 +2774,48 @@ void main() {
       expect(prefs.getString(backgroundWatermarkPrefsKey), isNull);
     });
 
+    // Android starts an overdue run as soon as the app is opened, on a
+    // phone too that starts none while it is closed. Such a run used to
+    // move the time Settings judges the phone by, so someone who opens the
+    // app every day never learnt that the phone holds the scan back.
+    test('Android: a run that begins while the app is open leaves the time of '
+        'the last run; the first run ever, one with the app out of view, '
+        'and any run on the iPhone set it', () async {
+      isHeadlessEngine = false;
+      addTearDown(() => isHeadlessEngine = false);
+      void app(AppLifecycleState state) => TestWidgetsFlutterBinding.instance
+          .handleAppLifecycleStateChanged(state);
+      addTearDown(() => app(AppLifecycleState.resumed));
+      var now = DateTime.utc(2026, 12, 18, 19, 2);
+      Future<String?> run({bool ios = false}) async {
+        await runHeadlessBackfill(
+            isIOS: ios,
+            loadPrefs: () async => prefs,
+            clock: () => now,
+            loadSettings: () async => throw StateError('not this test\'s'));
+        return prefs.getString(backgroundLastRunPrefsKey);
+      }
+
+      watchAppOpen();
+      expect(await run(), now.toIso8601String(),
+          reason: 'a day is counted from the first run');
+      final first = now;
+      now = now.add(const Duration(days: 3));
+      expect(await run(), first.toIso8601String());
+      app(AppLifecycleState.inactive); // a dialog over it, say
+      expect(await run(), first.toIso8601String());
+      app(AppLifecycleState.hidden);
+      app(AppLifecycleState.paused);
+      expect(await run(), now.toIso8601String());
+      final inBackground = now;
+      app(AppLifecycleState.hidden);
+      app(AppLifecycleState.inactive);
+      app(AppLifecycleState.resumed);
+      now = now.add(const Duration(hours: 1));
+      expect(await run(), inBackground.toIso8601String());
+      expect(await run(ios: true), now.toIso8601String());
+    });
+
     // The Google Play build installed over a GitHub install with Watch
     // Camera Roll on: WorkManager keeps the old periodic job across the
     // update, and may run it before the app is first opened. That run
@@ -3475,7 +3518,7 @@ void main() {
       (
         'zh',
         '🍽️ 已扣除剩菜',
-        '🍽️ 已更新剩菜',
+        '🍽️ 剩菜扣除已更新',
         'Tray —— 加 150 千卡，现约 815 千卡',
         'Tray —— 没有变化，仍约 665 千卡',
       ),

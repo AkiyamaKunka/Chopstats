@@ -176,7 +176,7 @@ void main() {
     (
       const _Case('transient failure', PhotoOutcomeKind.failed,
           analysis: transient),
-      '这张照片没能分析（服务正在限流）—— 请稍后重新选择它。'
+      '这张照片没能分析（AI 服务暂时限制了请求次数）—— 请稍后重新选择它。'
     ),
   ]) {
     testWidgets('backing out mid-analysis still says it: ${c.name}',
@@ -238,7 +238,7 @@ void main() {
     (
       const _Case('transient failure', PhotoOutcomeKind.failed,
           analysis: transient),
-      '这张照片没能分析（服务正在限流）—— 请稍后重新选择它。'
+      '这张照片没能分析（AI 服务暂时限制了请求次数）—— 请稍后重新选择它。'
     ),
   ]) {
     testWidgets('a verdict landing during the exit transition is said on '
