@@ -30,6 +30,7 @@ class CalorieRing extends StatelessWidget {
     required this.typicalKcal,
     this.burnKcal = 0,
     this.size = 144,
+    this.caption,
   });
 
   final num eatenKcal;
@@ -47,6 +48,10 @@ class CalorieRing extends StatelessWidget {
   /// 34-pt hero numerals plus its caption needs a 120-pt inner circle to
   /// draw at full size; at 140 it was shrunk 3% at the default text size.
   final double size;
+
+  /// The line under the number; null for Today's own ('kcal today'). The
+  /// shared day image gives the unit alone: it is read on other days too.
+  final String? caption;
 
   /// One rounded integer per quantity: the ring, the rows and the caption
   /// must never disagree by a rounding path (review panel: a card that
@@ -70,7 +75,7 @@ class CalorieRing extends StatelessWidget {
     // still carries the progress-against-typical context.
     final l = context.l10n;
     final centerBig = formatKcal(_eaten);
-    final centerSmall = l.ringKcalToday;
+    final centerSmall = caption ?? l.ringKcalToday;
     // The spoken sentence follows the app language like the visible
     // labels do (a zh VoiceOver user heard English here), and keeps the
     // neutral 'above typical' wording — no shame state in speech either.

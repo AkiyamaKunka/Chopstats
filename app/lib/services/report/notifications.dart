@@ -272,10 +272,11 @@ class ReportNotifier {
   final bool _mealCards;
 
   /// A card of this app tapped while the app runs: its payload (a Logged
-  /// meals card names its meal, ui/meal_reveal.dart). Null: a tap only
-  /// opens the app (the background engines, tests). A cold start from a
-  /// tap is read by [launchPayload] instead. On iPhone both reach the
-  /// plugin only through the app delegate (AppDelegate.swift).
+  /// meals card names its meal, the daily summary's the day it describes:
+  /// ui/meal_reveal.dart). Null: a tap only opens the app (the background
+  /// engines, tests). A cold start from a tap is read by [launchPayload]
+  /// instead. On iPhone both reach the plugin only through the app delegate
+  /// (AppDelegate.swift).
   final void Function(String? payload)? _onTap;
 
   /// Set when Android would not create the meal-card channel (or could not
@@ -297,7 +298,13 @@ class ReportNotifier {
   /// channel; else the daily summary's. [group]: a meal card that names
   /// its meal, posted in [mealGroupKey] when it goes on the meal channel;
   /// everything else as before (iOS ignores the group key).
-  NotificationDetails _details({bool meal = false, bool group = false}) {
+  ///
+  /// [body]: the card's text, given to Android a second time as the text
+  /// of the opened card. Android's plain card holds two lines when opened
+  /// and cuts the rest: a summary's numbers, and what a notice tells the
+  /// user to do. The big-text style holds the whole text.
+  NotificationDetails _details(String body,
+      {bool meal = false, bool group = false}) {
     final onMeals = meal && !_mealsOnSummaryChannel;
     final channel = onMeals ? _mealChannel() : _channel();
     return NotificationDetails(
@@ -307,6 +314,7 @@ class ReportNotifier {
         channelDescription: channel.description,
         icon: androidSmallIcon,
         color: cardColor,
+        styleInformation: BigTextStyleInformation(body),
         timeoutAfter: onMeals ? null : dailyCardLifetime.inMilliseconds,
         importance: _importance,
         priority: Priority.defaultPriority,
@@ -753,11 +761,12 @@ class ReportNotifier {
   /// The payload of the card [scheduleDailyAt] hands the OS: its slot, as
   /// a UTC instant. The OS keeps it with the pending card, so any engine
   /// can later ask which slot the card it holds is for
-  /// ([pendingDailyCards]). Nothing reads it on a tap.
+  /// ([pendingDailyCards]).
   ///
   /// [day]: the calendar day the card describes, kept too — on the night
   /// DST starts a slot can normalise past the night rule's hour, so the
-  /// day cannot always be worked out from the slot again.
+  /// day cannot always be worked out from the slot again. A tap on the
+  /// card opens it ([dayFromPayload]).
   static String dailySlotPayload(DateTime when, {DateTime? day}) {
     final slot = 'daily:${when.toUtc().toIso8601String()}';
     if (day == null) return slot;
@@ -784,6 +793,11 @@ class ReportNotifier {
   /// else (a card armed before payloads, say).
   static DateTime? slotFromPayload(String? payload) =>
       _parsePayload(payload)?.slot;
+
+  /// The day in a [dailySlotPayload], the one the card describes; null
+  /// when it names none, and for anything else.
+  static DateTime? dayFromPayload(String? payload) =>
+      _parsePayload(payload)?.day;
 
   /// The daily cards the OS still holds, earliest slot first; empty when
   /// none, or the OS would not say. On Android a pending card whose slot
@@ -864,7 +878,7 @@ class ReportNotifier {
       // platform timezone lookup are needed. (A location would only matter
       // for a repeating wall-clock trigger, which this is not.)
       scheduledDate: tz.TZDateTime.from(when, tz.UTC),
-      notificationDetails: _details(),
+      notificationDetails: _details(body),
       payload: payload,
       // Ignored on iOS. Inexact: the app holds no SCHEDULE_EXACT_ALARM or
       // USE_EXACT_ALARM permission, and an exact mode would throw for it.
@@ -894,10 +908,12 @@ class ReportNotifier {
   /// The daily coach summary. Shares the daily-report id so a re-post
   /// REPLACES rather than stacks — one summary per day, by construction
   /// (user request 2026-08-06). [id]: [iosDailyPostId] on iOS, where a
-  /// post on the daily id would replace the card armed on it.
+  /// post on the daily id would replace the card armed on it. [payload]:
+  /// the [dailySlotPayload] of the card it stands for, so that a tap opens
+  /// the same day; without one a tap only opens the app.
   Future<void> showDailySummary(String title, String body,
-          {int id = dailyReportNotificationId}) =>
-      _present(id, title, body);
+          {int id = dailyReportNotificationId, String? payload}) =>
+      _present(id, title, body, payload: payload);
 
   /// Posts the card; true when it went in the meal group ([group] and on
   /// the meal channel).
@@ -909,7 +925,7 @@ class ReportNotifier {
       return false;
     }
     await _syncChannel();
-    final details = _details(meal: meal, group: group);
+    final details = _details(body, meal: meal, group: group);
     await _plugin.show(
         id: id,
         title: title,

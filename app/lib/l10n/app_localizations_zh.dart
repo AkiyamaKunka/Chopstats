@@ -851,7 +851,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get analyzingLeaveNote => '可以先返回，分析完成后会提示结果。';
 
   @override
-  String get reportTitle => '今日饮食';
+  String get reportTitle => '饮食记录';
 
   @override
   String reportMeals(int count) {
