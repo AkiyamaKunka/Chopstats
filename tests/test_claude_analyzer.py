@@ -824,6 +824,53 @@ def test_fallback_failure_returns_none(monkeypatch, tmp_path):
     assert _leftover_temp_files(tmp_path) == []
 
 
+def _service_error(status, words):
+    """The result line of a run that the AI service turned away."""
+    return json.dumps({"type": "result", "subtype": "success",
+                       "is_error": True, "api_error_status": status,
+                       "result": words})
+
+
+@pytest.mark.parametrize("returncode", [1, 0])
+@pytest.mark.parametrize("line, reason", [
+    (_service_error(529, "API Error: 529 Overloaded"),
+     "the Claude API could not answer (API 529)"),
+    (_service_error(500, "API Error: 500 Internal server error"),
+     "the Claude API could not answer (API 500)"),
+    (_service_error(401, "API Error: 401 OAuth token has expired"),
+     "the server's Claude sign-in was refused (API 401); connect Claude "
+     "again from the app"),
+    (_service_error(None, "API Error: Connection refused"),
+     "the Claude run failed: API Error: Connection refused"),
+], ids=["overloaded", "failing", "sign-in refused", "unreachable"])
+def test_a_service_that_gives_no_answer_gets_no_second_run(
+        monkeypatch, caplog, line, reason, returncode):
+    """A Telegram or /upload photo: the Read-file run would ask the same
+    service again, for as long again, while the photo waits for Gemini.
+    The journal had the first 300 characters of the run's output, which
+    do not say why."""
+    _configure(monkeypatch)
+    records = _fake_run_script(monkeypatch, [(returncode, line)])
+    with caplog.at_level(logging.WARNING, logger="claude_analyzer"):
+        assert claude_analyzer.analyze_food_photo(b"img") is None
+    assert len(records) == 1
+    assert f"No model answered the run: {reason}" in caplog.messages
+    assert claude_analyzer._CLI_LOCK.locked() is False
+
+
+def test_a_photo_the_service_refused_still_gets_the_read_file_run(
+        monkeypatch, tmp_path):
+    """400: the service is up, and refused this request. The Read tool
+    sends the picture in its own way, so that run can still work."""
+    _configure(monkeypatch)
+    _redirect_tempdir(monkeypatch, tmp_path)
+    records = _fake_run_script(monkeypatch, [
+        (1, _service_error(400, "API Error: 400 Could not process image")),
+        (0, _envelope(json.dumps(GOOD_ANALYSIS)))])
+    assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
+    assert len(records) == 2
+
+
 @pytest.mark.parametrize("result_text", [
     pytest.param("total nonsense, no json anywhere", id="unparseable"),
     pytest.param(json.dumps({"note": "no is_food contract"}), id="missing-contract"),

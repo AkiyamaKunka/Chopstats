@@ -583,14 +583,14 @@ def test_a_refused_doubao_plan_key_keeps_the_photo_for_later(
 # ─── The Telegram path keeps None → Gemini ───────────────────────────
 
 @pytest.mark.parametrize("outcome", [
-    (1, _stream(INIT, EXPIRED)),
+    (1, "error: unknown option '--input-format'\n"),
     (-9, ""),
-], ids=["signed-out", "killed"])
+], ids=["old-cli", "killed"])
 def test_a_telegram_photo_still_takes_the_file_path_then_gemini(
         server, monkeypatch, outcome):
     """A Telegram photo's prompt is the server's own: a stream run that
-    gave no answer is still tried once on the Read-file path, and a
-    failure there is still None, for Gemini. Nothing is raised."""
+    the CLI could not finish is still tried once on the Read-file path,
+    and a failure there is still None, for Gemini. Nothing is raised."""
     cli = _Cli(monkeypatch, outcome, (1, ""))
     assert claude_analyzer.analyze_food_photo(JPEG) is None
     assert len(cli.runs) == 2

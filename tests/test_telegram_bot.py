@@ -1,3 +1,4 @@
+import errno
 import sys
 import os
 import hashlib
@@ -6,9 +7,12 @@ import service_health
 import json
 import logging
 import pytest
+import shutil
 import socket
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from html import unescape
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
@@ -6596,6 +6600,7 @@ def _stub_one_round(monkeypatch, polling):
     class Bot(_FirstPollStops):
         def send_message(self, chat_id, text, **kwargs):
             sent.append(text)
+            return {"message_id": len(sent)}
 
     def stop():
         raise KeyboardInterrupt
@@ -6662,21 +6667,33 @@ def test_a_start_names_a_chat_command_only_while_the_chat_is_answered(
 
 
 @pytest.mark.parametrize("polling", ["1", "0"])
+@pytest.mark.parametrize("address, taken, reason", [
+    ("127.0.0.1", True, "another program uses it"),
+    # An address for examples (RFC 5737): no machine has it.
+    ("192.0.2.10", False, os.strerror(errno.EADDRNOTAVAIL)),
+], ids=["in use", "not this machine's address"])
 def test_a_port_that_cannot_be_opened_is_not_called_started(
-        monkeypatch, caplog, polling):
+        monkeypatch, caplog, polling, address, taken, reason):
     """werkzeug prints the reason and ends the thread it runs on. That was
     a thread of the API's own: the journal said "started on port 5000",
     systemd saw a healthy service, and the phone got no answer. A server
-    for the app only now fails; a chat bot goes on and tells its owner."""
+    for the app only now fails; a chat bot goes on and tells its owner.
+
+    systemd starts the server that fails again every few seconds. So its
+    start says nothing of the uploads saved on disk: its owner would get
+    that message all night."""
     serve, make = telegram_bot._serve_api, telegram_bot._make_api_server
     sent = _stub_one_round(monkeypatch, polling)
     monkeypatch.setattr(telegram_bot, "_serve_api", serve)
+    monkeypatch.setattr(telegram_bot, "_failed_upload_items",
+                        lambda: [Path("a_photo.jpg")])
     with socket.socket() as other_program:
         other_program.bind(("127.0.0.1", 0))
-        other_program.listen()
-        taken = other_program.getsockname()[1]
+        if taken:
+            other_program.listen()
+        port = other_program.getsockname()[1]
         monkeypatch.setattr(telegram_bot, "_make_api_server",
-                            lambda app, host, port: make(app, "127.0.0.1", taken))
+                            lambda app, host, _: make(app, address, port))
         with caplog.at_level(logging.INFO, logger="calorie_bot"):
             if polling == "1":
                 telegram_bot.main()
@@ -6684,33 +6701,98 @@ def test_a_port_that_cannot_be_opened_is_not_called_started(
                 with pytest.raises(SystemExit) as stopped:
                     telegram_bot.main()
                 assert stopped.value.code == 1
-    assert "The phone API is not running" in caplog.text
+    (error,) = [r.getMessage() for r in caplog.records
+                if r.levelno == logging.ERROR]
+    assert "The phone API is not running" in error and reason in error
     assert "started on port 5000" not in caplog.text
-    assert ["Port 5000" in text for text in sent] == [True] * (polling == "1")
+    if polling == "0":
+        assert sent == []
+    else:
+        no_app, saved = sent
+        assert "Port 5000" in no_app and reason in unescape(no_app)
+        assert ("AirPlay Receiver" in no_app) is (
+            taken and sys.platform == "darwin")
+        assert "1 saved upload(s) on disk" in saved
 
 
-@pytest.mark.parametrize("polling", ["1", "0"])
-def test_a_start_without_its_database(monkeypatch, caplog, polling):
-    """The chat bot cannot work without it: main() fails, after the crash
-    alert has counted the start. The app never uses it and is served."""
+def _damaged_database(monkeypatch, tmp_path):
+    """The database module as it is after its import found a damaged
+    meals.db -> the file."""
+    path = tmp_path / "damaged" / "meals.db"
+    path.parent.mkdir()
+    path.write_bytes(b"not a database" * 100)
+    monkeypatch.setattr(database, "DB_PATH", path)
+    monkeypatch.setattr(database, "init_error", None)
+    database.open_or_keep_error()
+    return path
+
+
+def _boot_steps(monkeypatch):
+    """The steps of main()'s start that a database matters to, recorded."""
     steps = []
-    _stub_one_round(monkeypatch, polling)
-    monkeypatch.setattr(database, "init_error",
-                        sqlite3.DatabaseError("file is not a database"))
     for name, step in {"_record_boot_and_maybe_alert": "counted",
                        "_sweep_stranded_pending_uploads": "swept",
                        "_serve_api": "served"}.items():
         monkeypatch.setattr(telegram_bot, name,
                             lambda *_, step=step: steps.append(step))
+    return steps
+
+
+def test_an_app_only_server_starts_without_its_database(
+        monkeypatch, tmp_path, caplog):
+    """The app's requests never use it. The sweep of stranded uploads
+    does, and is left out. The error's kind is in the line because the
+    deploy guide's smoke test looks for the word "Error"."""
+    sent = _stub_one_round(monkeypatch, "0")
+    steps = _boot_steps(monkeypatch)
+    _damaged_database(monkeypatch, tmp_path)
     with caplog.at_level(logging.ERROR, logger="calorie_bot"):
-        if polling == "1":
-            with pytest.raises(SystemExit) as stopped:
-                telegram_bot.main()
-            assert stopped.value.code == 1
-        else:
-            telegram_bot.main()
-    assert steps == ["counted"] + ["served"] * (polling == "0")
-    assert "file is not a database" in caplog.text
+        telegram_bot.main()
+    assert steps == ["counted", "served"]
+    assert "DatabaseError: file is not a database" in caplog.text
+    assert sent == []
+
+
+@pytest.mark.parametrize("free", [0, 10 ** 9], ids=["a full disk", "space left"])
+def test_a_chat_bot_waits_for_its_database_and_says_why(
+        monkeypatch, tmp_path, caplog, free):
+    """It cannot work without it. When it ended instead, systemd started
+    it again for ever, and on a full disk nobody was told: the crash alert
+    counts starts in a file. SQLite's own words there are "unable to open
+    database file", which do not name the disk. The first message here does
+    not get out, as when the network is not up yet, and is sent again."""
+    monkeypatch.setattr(shutil, "disk_usage",
+                        lambda path: SimpleNamespace(free=free))
+    sent = _stub_one_round(monkeypatch, "1")
+    steps = _boot_steps(monkeypatch)
+    path = _damaged_database(monkeypatch, tmp_path)
+    send = telegram_bot.TelegramBot.send_message
+    waits = []
+
+    def first_one_fails(*args, **kwargs):
+        answer = send(*args, **kwargs)
+        return answer if len(sent) > 1 else None
+
+    def wait(seconds):
+        waits.append(seconds)
+        assert steps == ["counted"]
+        if len(waits) == 3:
+            path.unlink()  # its owner put it right
+
+    monkeypatch.setattr(telegram_bot.TelegramBot, "send_message",
+                        first_one_fails)
+    monkeypatch.setattr(telegram_bot, "_sleep_with_progress_stamps", wait)
+    with caplog.at_level(logging.ERROR, logger="calorie_bot"):
+        telegram_bot.main()
+    assert waits == [60, 60, 60]
+    assert steps == ["counted", "swept", "served"]
+    assert database.init_error is None
+    assert "DatabaseError: file is not a database" in caplog.text
+    not_delivered, told, open_again = sent
+    assert not_delivered == told
+    assert "file is not a database" in told
+    assert ("the disk is full" in told) is (free == 0)
+    assert "open again" in open_again
 
 
 def _run_main_for_ticks(monkeypatch, ticks):
