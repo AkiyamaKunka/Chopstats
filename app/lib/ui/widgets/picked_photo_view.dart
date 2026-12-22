@@ -3,8 +3,7 @@
 ///
 /// The photo itself is never decoded at full size here: a 48 MP iPhone
 /// original is about 190 MB of pixels. What is drawn is, in order:
-///   1. the small copy at hand (the photo grid's or the meal's stored
-///      thumbnail), at once;
+///   1. the small copy at hand (the meal's stored thumbnail), at once;
 ///   2. over it, a copy of at most [kPickedPhotoPx] a side: the photo
 ///      library's own, by the photo's id, or for a photo with no id (one
 ///      from Android's system picker) its bytes, when they are a JPEG;

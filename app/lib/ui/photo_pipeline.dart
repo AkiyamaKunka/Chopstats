@@ -134,6 +134,10 @@ class PhotoOutcome {
   /// [PhotoOutcomeKind.refusedFiles]: the files and why each gave no
   /// photo, which the UI words (outcome_text.dart refusedFilesLine).
   final RefusedShareFiles? refused;
+
+  /// How many photos picked after this one were not sent because of it
+  /// (picked_photo_queue.dart), for the snackbar of a user who has left.
+  final int unsent;
   const PhotoOutcome(this.kind, this.message,
       {this.analysis,
       this.retryable = false,
@@ -148,7 +152,8 @@ class PhotoOutcome {
       this.shared = false,
       this.picked = false,
       this.reason,
-      this.refused});
+      this.refused,
+      this.unsent = 0});
 }
 
 /// What is said for a share's files that gave no photo
@@ -389,8 +394,31 @@ PhotoOutcome? unannouncedOutcome(PhotoOutcome o,
 /// ([IntakePhoto.callerAnnounces]) when its screen was closed before the
 /// verdict came back: every kind, since process() said none of them. A
 /// transient failure is flagged [PhotoOutcome.picked], as above.
-PhotoOutcome pickedOutcomeToSay(PhotoOutcome o) =>
-    unannouncedOutcome(o, picked: true) ?? o;
+/// [unsent] photos picked after it were not sent because of it
+/// ([PhotoOutcome.unsent]).
+PhotoOutcome pickedOutcomeToSay(PhotoOutcome o, {int unsent = 0}) {
+  if (unsent == 0) return unannouncedOutcome(o, picked: true) ?? o;
+  return PhotoOutcome(o.kind, o.message,
+      retryable: o.retryable,
+      errorKind: o.errorKind,
+      detail: o.detail,
+      reason: o.reason,
+      picked: o.retryable,
+      unsent: unsent);
+}
+
+/// Whether [o] ends a run of several photos (Photo Coverage's Log and Retry,
+/// the photos picked on Recent photos).
+///
+/// A retryable failure (rate limit, network, quota, missing key) means the
+/// NEXT photo cannot succeed either, and it would lose its own row in the
+/// ledger for the try. A rejected key is permanent for a deliberate photo,
+/// yet refuses the next ones just the same, and so does every other refusal
+/// that is not about the photo ([PhotoPipeline._refusesEveryPhoto]): stop
+/// there too rather than upload them all for the same verdict.
+bool endsPhotoRun(PhotoOutcome o) =>
+    o.kind == PhotoOutcomeKind.failed &&
+    (o.retryable || PhotoPipeline._refusesEveryPhoto(o.errorKind));
 
 /// The persisted automatic-analysis latch (AppSettings.isAnalysisBlocked),
 /// as the pipeline sees it. A rejected key or a blocked region refuses

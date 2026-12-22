@@ -267,7 +267,7 @@ void main() {
         }
         // add_flow's fallback may get a gate of its own one day: that is
         // welcome, so nothing here pins it out. The question before
-        // every _analyze (below) is checked either way.
+        // every use of it (below) is checked either way.
       }
     }
     expect(built..sort(), [
@@ -276,17 +276,40 @@ void main() {
       'lib/ui/screens/add_flow.dart',
     ], reason: 'a new pipeline sends photos: give it the AiSendGate '
         '(aiSendGateFor), or run it only after ensureAiConsent');
-    // add_flow's fallback has no gate of its own: it runs in _analyze,
-    // and every _analyze (the pick, the system picker, Retry) follows
-    // the question.
-    final addFlow = lib['lib/ui/screens/add_flow.dart']!;
-    final fallback = addFlow.indexOf('PhotoPipeline(');
-    final analyze = addFlow.indexOf('Future<void> _analyze(');
-    expect(analyze, isNot(-1));
-    expect(_memberAround(addFlow, fallback).start,
-        addFlow.lastIndexOf('\n', analyze) + 1,
-        reason: 'the fallback pipeline is built inside _analyze');
-    _expectGated(lib, 'lib/ui/screens/add_flow.dart', RegExp(r'\b_analyze\('));
+    // add_flow's fallback has no gate of its own: it runs in _process,
+    // which two things call. _analyze takes the system picker's photo, and
+    // every _analyze (the picker, Retry) follows the question. The line of
+    // the grid's photos (picked_photo_queue.dart) gets one from _add and
+    // goes on from _goOn, and every one of those follows it too.
+    const path = 'lib/ui/screens/add_flow.dart';
+    final addFlow = lib[path]!;
+    String memberWith(int offset) {
+      final (:start, :end) = _memberAround(addFlow, offset);
+      return squeezed(addFlow.substring(start, end));
+    }
+
+    expect(memberWith(addFlow.indexOf('PhotoPipeline(')),
+        startsWith('Future<PhotoOutcome> _process(IntakePhoto photo) {'),
+        reason: 'the fallback pipeline is built inside _process');
+    expect([
+      for (final m in RegExp(r'\b_process\b').allMatches(addFlow))
+        memberWith(m.start).split('(').first,
+    ], [
+      'void initState', // the line's
+      'Future<PhotoOutcome> _process',
+      'Future<void> _analyze',
+    ]);
+    for (final (call, where) in [
+      ('_line.add(', 'void _add('),
+      ('_line.retry(', 'void _goOn('),
+    ]) {
+      expect(call.allMatches(addFlow), hasLength(1), reason: call);
+      expect(memberWith(addFlow.indexOf(call)), startsWith(where),
+          reason: call);
+    }
+    for (final send in const ['_analyze', '_add', '_goOn']) {
+      _expectGated(lib, path, RegExp('\\b$send\\('));
+    }
   });
 
   test('only these files open an HTTP client', () {

@@ -36,6 +36,15 @@ class _Log extends FakeDao implements PhotoMarkStore {
   bool breaks = false;
   Completer<void>? hold;
 
+  /// Holds the reading of a meal.
+  Completer<void>? holdMeal;
+
+  @override
+  Future<MealSnapshot?> mealSnapshot(int id) async {
+    await holdMeal?.future;
+    return super.mealSnapshot(id);
+  }
+
   @override
   Future<Map<String, PhotoMark>> photoMarks(
       Map<String, DateTime> takenAtById) async {
@@ -314,11 +323,14 @@ void main() {
       expect(_sheet, findsOneWidget);
     });
 
-    testWidgets('two taps at once open it once', (tester) async {
+    testWidgets('two taps open it once, also while it is still being read',
+        (tester) async {
       final w = _World([_logged]);
       await _open(tester, w);
+      w.dao.holdMeal = Completer<void>();
       await tester.tap(_tile(0));
-      await tester.tap(_tile(0), warnIfMissed: false);
+      await tester.tap(_tile(0));
+      w.dao.holdMeal!.complete();
       await tester.pumpAndSettle();
       expect(_sheet, findsOneWidget);
       await _tap(tester, _done);
@@ -328,6 +340,9 @@ void main() {
     testWidgets('its meal was deleted since the marks were read: they are '
         'read again, and the photo is picked', (tester) async {
       final w = _World([_logged]);
+      // Another run has the photo now: that is no mark of its own.
+      w.outcome = const PhotoOutcome(PhotoOutcomeKind.inFlight, 'busy',
+          retryable: true);
       await _open(tester, w);
       w.dao
         ..meals.clear()

@@ -11,7 +11,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../core/contracts.dart';
-import '../../core/outcome_kind.dart';
 import '../../core/server_transport.dart' show isServerCertificateMessage;
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/photo/coverage.dart';
@@ -239,21 +238,10 @@ class _CoverageScreenState extends State<CoverageScreen> {
           final outcome = await widget.processPhoto(photo);
           if (outcome.kind == PhotoOutcomeKind.failed) {
             failures++;
-            // A retryable failure (rate limit, network, quota, missing key)
-            // means the NEXT photo cannot succeed either — and its
-            // reservation was released, not burned, so this photo's
-            // tombstone is already gone. Cap the damage at one row. A
-            // rejected key is permanent for a deliberate photo, yet refuses
-            // photos 2..N just the same: stop there too rather than upload
-            // every one of them for the same verdict. So is a key no
-            // request can carry (nothing is sent with it), a dietary profile
-            // too long for the own server (r171 C22), and a model the own
-            // server's plan refuses for good (r4contract-1).
-            if (outcome.retryable ||
-                outcome.errorKind == AnalysisErrorKind.rejectedKey ||
-                outcome.errorKind == AnalysisErrorKind.unsendableKey ||
-                outcome.errorKind == AnalysisErrorKind.profileTooLong ||
-                outcome.errorKind == AnalysisErrorKind.modelRefused) {
+            // The photos behind it would fail the same way (endsPhotoRun),
+            // and this one's reservation was released, not burned, so its
+            // tombstone is already gone. Cap the damage at one row.
+            if (endsPhotoRun(outcome)) {
               stopOutcome = outcome;
               stopped = true;
               if (mounted) setState(() => _progressDone = attempted);

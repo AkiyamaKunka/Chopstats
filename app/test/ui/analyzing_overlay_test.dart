@@ -1,8 +1,9 @@
-/// The wait for a photo picked in the app: the overlay shows which photo is
-/// being analyzed and says that going back is safe. It is: the photo goes on
-/// when its screen is closed, also while its original is still being read,
-/// and the one line that answers it then has View for a meal, on both
-/// phones.
+/// The wait for a photo picked in the app. One from Android's system picker
+/// has the overlay, which shows the photo and says that going back is safe; a
+/// photo of the grid has the bar under the photos (add_flow_line_test.dart),
+/// which says it too. It is safe: the photo goes on when its screen is
+/// closed, also while its original is still being read, and the one line that
+/// answers it then has View for a meal, on both phones.
 library;
 
 import 'dart:async';
@@ -14,7 +15,6 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/main.dart'
     show messengerKey, showAppSnackbar, showAppSnackbarWithView;
-import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/ui/app.dart' show CalorieTrackerApp;
 import 'package:calorie_tracker/ui/di.dart' show outcomeAnnouncer;
@@ -25,7 +25,9 @@ import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/services.dart';
 import 'package:calorie_tracker/ui/theme/tokens.dart' show AppColors;
+import 'package:calorie_tracker/ui/widgets/photo_mark.dart';
 import 'package:calorie_tracker/ui/widgets/picked_photo_view.dart';
+import 'package:calorie_tracker/ui/widgets/picked_photos_bar.dart';
 import 'package:calorie_tracker/ui/widgets/reveal_highlight.dart';
 import 'package:calorie_tracker/ui/widgets/states.dart';
 import 'package:flutter/material.dart';
@@ -44,7 +46,7 @@ IntakePhoto _photo(String id) =>
     IntakePhoto(Uint8List.fromList(List.filled(16, 3)), id, '$id.jpg',
         capturedAt: DateTime.now());
 
-/// The picker, with the read of the original in the test's hands.
+/// The library's picker, with the read of the original in the test's hands.
 class _Picker extends FakePicker {
   Completer<void>? hold;
   bool unreadable = false;
@@ -57,24 +59,6 @@ class _Picker extends FakePicker {
     final photo = await super.loadOriginal(asset);
     return unreadable ? null : photo;
   }
-}
-
-/// Notes the larger copies asked for.
-class _Library implements PhotoLibrary {
-  final List<(String, int)> asked = [];
-
-  @override
-  Future<Uint8List?> thumbnailByAssetId(String assetId,
-      {int size = 160}) async {
-    asked.add((assetId, size));
-    return null;
-  }
-
-  @override
-  Future<bool> hasFullAccess() async => true;
-
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 /// Android's system picker, answering with [photo].
@@ -92,11 +76,10 @@ class _SystemPicker implements SystemPhotoPicker {
 
 /// A photo screen whose photos wait for [answer].
 class _World {
-  _World({List<IntakePhoto>? photos}) {
-    picker.photos = photos ?? [_photo('a0'), _photo('a1')];
+  _World() {
+    picker.photos = [_photo('a0'), _photo('a1')];
     services = makeServices(
       picker: picker,
-      photoLibrary: library,
       processPhoto: (p) {
         processed.add(p);
         return answer.future;
@@ -106,7 +89,9 @@ class _World {
   }
 
   final picker = _Picker();
-  final library = _Library();
+
+  /// The system picker's photo, which has no id.
+  final own = _photo('');
   Completer<PhotoOutcome> answer = Completer();
   final processed = <IntakePhoto>[];
   final said = <PhotoOutcome>[];
@@ -138,8 +123,24 @@ Future<void> _open(WidgetTester tester, _World w,
   await tester.pump(const Duration(seconds: 1));
 }
 
-/// Taps photo [i]; the overlay is up afterwards (its spinner never
-/// settles).
+/// Opens the photo screen with the system picker, which has given [w]'s own
+/// photo: the overlay is up afterwards (its spinner never settles).
+Future<void> _pickOwn(WidgetTester tester, _World w,
+    {Size size = const Size(390, 844),
+    Locale locale = const Locale('en'),
+    double scale = 1,
+    Brightness brightness = Brightness.light}) async {
+  await _open(tester, w,
+      size: size,
+      locale: locale,
+      scale: scale,
+      brightness: brightness,
+      system: _SystemPicker(w.own));
+  await tester.pump();
+  expect(_overlay, findsOneWidget);
+}
+
+/// Taps photo [i] of the grid.
 Future<void> _tapPhoto(WidgetTester tester, [int i = 0]) async {
   await tester.tap(find.byKey(Key('recentPhoto$i')));
   await tester.pump();
@@ -158,54 +159,23 @@ void main() {
   setUpAll(loadIphoneFonts);
 
   group('which photo', () {
-    testWidgets('the tapped one, from the tap on: its grid copy at once, and '
-        'one larger copy for the whole wait', (tester) async {
+    testWidgets("the system picker's, from its own bytes", (tester) async {
       final w = _World();
-      w.picker.hold = Completer();
-      await _open(tester, w);
-      final before = w.picker.thumbnailed.length;
-      await _tapPhoto(tester, 1);
-
-      PickedPhotoView shown() => tester.widget(_picture);
-      expect(shown().assetId, 'a1');
-      expect(await shown().small, w.picker.photos[1].bytes);
-      expect(w.picker.thumbnailed, hasLength(before),
-          reason: "the grid's own copy, not read again");
+      await _pickOwn(tester, w);
+      final shown = tester.widget<PickedPhotoView>(_picture);
+      expect(shown.assetId, '');
+      expect(shown.bytes, same(w.own.bytes));
+      expect(shown.small, isNull);
       expect(find.text('Analyzing…'), findsOneWidget);
       expect(find.text(_en.analyzingLeaveNote), findsOneWidget);
-      expect(w.processed, isEmpty, reason: 'premise: still being read');
-
-      w.picker.hold!.complete();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(w.processed, hasLength(1));
-      expect(shown().assetId, 'a1');
-      expect(shown().bytes, isNull);
-      expect(w.library.asked, [('a1', kPickedPhotoPx)]);
       w.answer.complete(_notFood);
       await tester.pumpAndSettle();
       expect(_overlay, findsNothing);
     });
 
-    testWidgets("one from Android's system picker: its own bytes",
-        (tester) async {
-      final w = _World();
-      final picked = _photo('');
-      await _open(tester, w, system: _SystemPicker(picked));
-      await tester.pump();
-      final shown = tester.widget<PickedPhotoView>(_picture);
-      expect(shown.assetId, '');
-      expect(shown.bytes, same(picked.bytes));
-      expect(shown.small, isNull);
-      expect(find.text(_en.analyzingLeaveNote), findsOneWidget);
-      w.answer.complete(_notFood);
-      await tester.pumpAndSettle();
-    });
-
     testWidgets('Retry shows it again', (tester) async {
       final w = _World();
-      await _open(tester, w);
-      await _tapPhoto(tester, 1);
+      await _pickOwn(tester, w);
       w.answer.complete(const PhotoOutcome(PhotoOutcomeKind.failed, 'Offline.',
           retryable: true, errorKind: AnalysisErrorKind.network));
       await tester.pumpAndSettle();
@@ -214,15 +184,41 @@ void main() {
       await tester.tap(find.byKey(const Key('retryAnalysisButton')));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      expect(tester.widget<PickedPhotoView>(_picture).assetId, 'a1');
+      expect(tester.widget<PickedPhotoView>(_picture).bytes, same(w.own.bytes));
       expect(find.text(_en.analyzingLeaveNote), findsOneWidget);
+      expect(identical(w.processed[0], w.processed[1]), isTrue);
       w.answer.complete(_notFood);
       await tester.pumpAndSettle();
     });
+
+    testWidgets('one of the grid is on its tile, with nothing over the others',
+        (tester) async {
+      final w = _World();
+      w.picker.hold = Completer();
+      await _open(tester, w);
+      await _tapPhoto(tester, 1);
+      expect(_overlay, findsNothing);
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('recentPhoto1')),
+              matching: find.byType(PhotoCheckingVeil)),
+          findsOneWidget);
+      expect(find.byType(PhotoCheckingVeil), findsOneWidget);
+      expect(find.text(_en.analyzingLeaveNote), findsOneWidget);
+      expect(w.processed, isEmpty, reason: 'premise: still being read');
+      w.picker.hold!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(w.processed, hasLength(1));
+      expect(find.byType(PhotoCheckingVeil), findsOneWidget);
+      w.answer.complete(_notFood);
+      await tester.pumpAndSettle();
+      expect(find.byType(PhotoCheckingVeil), findsNothing);
+    });
   });
 
-  // An original in iCloud takes seconds to arrive, and the overlay says
-  // that the user can go back meanwhile.
+  // An original in iCloud takes seconds to arrive, and the bar says that the
+  // user can go back meanwhile.
   group('left while the photo is still being read', () {
     testWidgets('it is analyzed all the same, and its answer is said once',
         (tester) async {
@@ -266,13 +262,14 @@ void main() {
   });
 
   testWidgets('a read that breaks is a photo that cannot be read: the '
-      'overlay goes, and another photo can be picked', (tester) async {
+      'wait is over, and another photo can be picked', (tester) async {
     final w = _World();
     w.picker.breaks = true;
     await _open(tester, w);
     await _tapPhoto(tester);
     await tester.pump(const Duration(seconds: 1));
-    expect(_overlay, findsNothing);
+    expect(find.byType(PickedPhotosBar), findsNothing);
+    expect(find.byType(PhotoCheckingVeil), findsNothing);
     expect(find.text(_en.addPhotoUnreadable), findsOneWidget);
 
     w.picker.breaks = false;
@@ -290,8 +287,7 @@ void main() {
       testWidgets('the photo over the label over the note '
           '(${locale.languageCode})', (tester) async {
         final w = _World();
-        await _open(tester, w, locale: locale);
-        await _tapPhoto(tester);
+        await _pickOwn(tester, w, locale: locale);
         final photo = tester.getRect(_picture);
         expect(photo.size, const Size(280, 200));
         expect(photo.center.dx, 195);
@@ -311,11 +307,7 @@ void main() {
         testWidgets('large text: the words alone, all of them '
             '(${locale.languageCode}, ${size.width}, $scale)', (tester) async {
           final w = _World();
-          await _open(tester, w, locale: locale, size: size, scale: scale);
-          await tester.ensureVisible(find.byKey(const Key('recentPhoto0')));
-          await tester.pump(const Duration(seconds: 1));
-          await _tapPhoto(tester);
-          expect(_overlay, findsOneWidget);
+          await _pickOwn(tester, w, locale: locale, size: size, scale: scale);
           expect(_picture, findsNothing);
           expect(tester.takeException(), isNull);
           await tester.ensureVisible(_note);
@@ -325,8 +317,6 @@ void main() {
           expect(note.bottom, lessThanOrEqualTo(body.bottom));
           expect(note.left, greaterThanOrEqualTo(0));
           expect(note.right, lessThanOrEqualTo(size.width));
-          expect(w.library.asked, isEmpty,
-              reason: 'nothing is read for a picture that is not shown');
           w.answer.complete(_notFood);
           await tester.pumpAndSettle();
         });
@@ -372,8 +362,7 @@ void main() {
         'its next stop, and it passes over the photo', (tester) async {
       final handle = tester.ensureSemantics();
       final w = _World();
-      await _open(tester, w);
-      await _tapPhoto(tester);
+      await _pickOwn(tester, w);
       expect(tester.getSemantics(_label),
           isSemantics(label: 'Analyzing…', isLiveRegion: true));
       expect(tester.getSemantics(_note),
@@ -391,8 +380,7 @@ void main() {
     for (final brightness in Brightness.values) {
       testWidgets('readable in ${brightness.name} mode', (tester) async {
         final w = _World();
-        await _open(tester, w, brightness: brightness);
-        await _tapPhoto(tester);
+        await _pickOwn(tester, w, brightness: brightness);
         final colors =
             brightness == Brightness.dark ? AppColors.dark : AppColors.light;
         expect(tester.widget<Text>(_label).style?.color, colors.label);

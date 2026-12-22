@@ -446,6 +446,7 @@
   "addPhotoUnreadable": "无法读取这张照片（太大或已被删除）。",
   "addPhotosLoadFailed": "无法加载照片。",
   "photoCellLabel": "第 {n}/{total} 张照片，{when}",
+  "pickedPhotoWaiting": "等待中",
   "photoPermissionDenied": "筷拍没有获得访问照片的权限。",
   "openSystemSettings": "打开系统设置",
   "outcomeSaved": "已记录一餐",
@@ -677,6 +678,7 @@
   },
   "outcomeShareFixAddressMsg": "分享的照片没有分析。{reason}改好后请重新分享。",
   "outcomePickRetryMsg": "这张照片没能分析（{reason}）—— 请稍后重新选择它。",
+  "pickedPhotosNotSent": "{line}之后选择的 {count} 张也没有发送。",
   "@outcomePickRetryMsg": {
     "placeholders": {
       "reason": {

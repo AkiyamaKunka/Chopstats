@@ -174,6 +174,20 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
   }
 }
 
+/// Why the picked photo [o] was not analyzed, and what to do about it: in
+/// its dialog (add_flow.dart), and in the bar under Recent photos for as
+/// long as the photos behind it wait. While the analysis is paused for the
+/// day it says until when ([pausedUntil], null when that is not known).
+String pickedFailureText(AppLocalizations l, PhotoOutcome o,
+    {required DateTime? pausedUntil}) {
+  if (o.errorKind != AnalysisErrorKind.quotaPaused) {
+    return outcomeBody(l, o, deliberate: true);
+  }
+  return pausedUntil == null
+      ? l.outcomeQuotaPausedPickMsgNoTime
+      : l.outcomeQuotaPausedPickMsg(dayTimeLabel(l, pausedUntil.toLocal()));
+}
+
 /// Whether [outcomeBody] says of the failed photo [o] that it "is kept and
 /// retried later". Watch Camera Roll's scans are what retries it, so Photo
 /// Coverage, which works with it off too, asks before it says so.
@@ -258,8 +272,14 @@ String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
 /// share again, as the add flow's dialog offers no Retry for it.
 ///
 /// A share's files that gave no photo get one line after its photos'
-/// ([refusedFilesLine]).
+/// ([refusedFilesLine]). Picked photos that were not sent because of this
+/// one ([PhotoOutcome.unsent]) are counted at the end of its line.
 String outcomeSnackbar(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
+  final line = _snackbarLine(l, o, now: now);
+  return o.unsent == 0 ? line : l.pickedPhotosNotSent(line, o.unsent);
+}
+
+String _snackbarLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
   if (o.shared && o.kind == PhotoOutcomeKind.failed && o.retryable) {
     if (o.errorKind == AnalysisErrorKind.noServerKey &&
         isUnusableServerAddress(o.message)) {

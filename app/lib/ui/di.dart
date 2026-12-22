@@ -73,6 +73,7 @@ import 'meal_in_use.dart';
 import 'meal_reveal.dart';
 import 'meal_thumbs.dart';
 import 'photo_pipeline.dart';
+import 'picked_photo_queue.dart';
 import 'play_channel.dart';
 import 'refresh_signal.dart';
 import 'restaurant_assist_controls.dart';
@@ -410,15 +411,6 @@ class AppServices {
         // Play build, which reads no photo library.
         nearCopies: nearCopyGuardFor(settings, dao, photoLibrary),
         glassesCheckLog: recordGlassesCheckLocally);
-    // Android 13+: the first meal saved with the app in front is the moment
-    // to ask for the notification permission, once — while the summary or
-    // the watcher's cards would use it (notification_permission.dart). On
-    // the meals-changed signal, which every save path sends: Describe,
-    // manual entry, Log manually and usual foods never reach the pipeline.
-    mealsChangedSignal.addListener(() => unawaited(
-        askNotificationPermissionAfterMealSaved(
-            notifies: () => settings.summaryEnabled || settings.watcherEnabled,
-            hasMeal: () async => (await dao.backupCounts()).meals > 0)));
     // Today's row: a photo the scan let go because the background run held
     // it may have its verdict from that run by now, which this engine
     // hears of as the meals-changed signal (OtherEngineMeals), or from the
@@ -553,6 +545,31 @@ class AppServices {
     // A shared photo waits for the AI consent (App Store 5.1.2(i)) until
     // the app shell can ask; an allowed recipient passes straight through.
     final shareConsent = SharedPhotoConsentGate(store);
+    // The photos picked on Recent photos, one after another through the
+    // pipeline's FIFO. One line for the app: it goes on when the screen is
+    // closed, and its answers are then said as those of any picked photo.
+    final picker = _ShareIntakePicker(photoLibrary);
+    final pickedPhotos = PickedPhotoQueue(
+        loadOriginal: picker.loadOriginal,
+        process: pipeline.enqueue,
+        settings: store,
+        announce: announcePicked,
+        keepAlive: keepAlive);
+    // Android 13+: the first meal saved with the app in front is the moment
+    // to ask for the notification permission, once — while the summary or
+    // the watcher's cards would use it (notification_permission.dart). On
+    // the meals-changed signal, which every save path sends: Describe,
+    // manual entry, Log manually and usual foods never reach the pipeline.
+    // For a photo picked on Recent photos once the last one in line has its
+    // answer: the user is still picking, and the system's dialog would come
+    // over the grid.
+    void askForNotifications() =>
+        unawaited(askNotificationPermissionAfterMealSaved(
+            notifies: () =>
+                settings.summaryEnabled || settings.watcherEnabled,
+            hasMeal: () async => (await dao.backupCounts()).meals > 0));
+    mealsChangedSignal
+        .addListener(() => pickedPhotos.whenOver(askForNotifications));
     // The Play build reads no photo library (core/app_channel.dart): a meal
     // logged without a thumbnail keeps its placeholder there.
     final thumbs = MealThumbResolver(
@@ -618,7 +635,7 @@ class AppServices {
       settingsChanges: settings,
       refreshDailyNotification: osSchedulesSummary ? armOsSummary : null,
       garminDaily: makeGarminDailyFetch(settings),
-      picker: _ShareIntakePicker(photoLibrary),
+      picker: picker,
       requestPhotoPermission: requestPhotos,
       thumbs: thumbs,
       // None in the Play build, which has no Photo Coverage.
@@ -735,6 +752,7 @@ class AppServices {
               ensureConsent: (context) => ensureAiConsent(context, store),
               announce: announce)
           : null,
+      pickedPhotos: pickedPhotos,
     );
     pipeline.bind(photoIntake); // automated watch (deliberate=false)
     // Share sheet (deliberate), each photo held until its AI recipient is

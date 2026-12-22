@@ -472,6 +472,29 @@ void main() {
           'it again later.');
     });
 
+    test('a picked photo that ended the line for the ones behind it: their '
+        'number after its own line', () {
+      PhotoOutcome ended(PhotoOutcome o, int unsent) =>
+          pickedOutcomeToSay(o, unsent: unsent);
+      const offline = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          retryable: true, errorKind: AnalysisErrorKind.network, detail: 'x');
+      final alone = outcomeSnackbar(en, ended(offline, 0));
+      expect(alone, isNot(contains('sent')));
+      expect(outcomeSnackbar(en, ended(offline, 1)),
+          '$alone The photo picked after it was not sent.');
+      expect(outcomeSnackbar(en, ended(offline, 4)),
+          '$alone The 4 photos picked after it were not sent.');
+      expect(outcomeSnackbar(zh, ended(offline, 1)),
+          '${outcomeSnackbar(zh, ended(offline, 0))}之后选择的 1 张也没有发送。');
+      // One that no later pick can change keeps its own line as well.
+      const rejected = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.rejectedKey, detail: 'x');
+      expect(
+          outcomeSnackbar(en, ended(rejected, 2)),
+          '${outcomeSnackbar(en, rejected)} The 2 photos picked after it were '
+          'not sent.');
+    });
+
     // Android QA Q5: a share the app refused because the saved server
     // address is http:// said "share it again later", but every later
     // share fails the same way until the address changes. Not retryable,

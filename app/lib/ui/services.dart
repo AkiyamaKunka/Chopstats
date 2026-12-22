@@ -26,6 +26,7 @@ import 'meal_in_use.dart';
 import 'meal_reveal.dart' show MealReveals;
 import 'meal_thumbs.dart';
 import 'photo_pipeline.dart';
+import 'picked_photo_queue.dart' show PickedPhotoQueue;
 import 'restaurant_assist_controls.dart';
 import 'similar_photos.dart' show SimilarPhotos;
 
@@ -526,6 +527,12 @@ class UiServices {
   /// Play build, which reads no photo library, and in most tests: none.
   final SimilarPhotos? similarPhotos;
 
+  /// The photos picked on Recent photos, checked one after another
+  /// (picked_photo_queue.dart). The app has one line of them, which goes on
+  /// when that screen is closed. Null in most tests: the screen makes a line
+  /// of its own.
+  final PickedPhotoQueue? pickedPhotos;
+
   const UiServices({
     required this.dao,
     required this.analyzer,
@@ -569,5 +576,6 @@ class UiServices {
     this.photoScanStatus,
     this.retryPhotoScan,
     this.similarPhotos,
+    this.pickedPhotos,
   });
 }

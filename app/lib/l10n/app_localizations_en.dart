@@ -1635,6 +1635,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get pickedPhotoWaiting => 'Waiting';
+
+  @override
   String get photoPermissionDenied =>
       'Chopstats isn\'t allowed to see your photos.';
 
@@ -2530,6 +2533,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String outcomePickRetryMsg(String reason) {
     return 'This photo was not analyzed ($reason) — pick it again later.';
+  }
+
+  @override
+  String pickedPhotosNotSent(String line, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'The $count photos picked after it were not sent.',
+      one: 'The photo picked after it was not sent.',
+    );
+    return '$line $_temp0';
   }
 
   @override

@@ -18,6 +18,7 @@ import 'package:calorie_tracker/services/report/notification_permission.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/picked_photo_queue.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:calorie_tracker/ui/services.dart';
@@ -48,14 +49,20 @@ void main() {
     trigger = null;
   });
 
-  /// The trigger as di.dart wires it.
-  void wireAsDiDart(BaseFakeDao dao, FakeSettings settings) {
-    final t = trigger = () => unawaited(
+  /// The trigger as di.dart wires it, with [picked] as the app's line of
+  /// photos picked on Recent photos.
+  void wireAsDiDart(
+    BaseFakeDao dao,
+    FakeSettings settings, [
+    PickedPhotoQueue? picked,
+  ]) {
+    void ask() => unawaited(
       askNotificationPermissionAfterMealSaved(
         notifies: () => settings.summaryEnabled || settings.watcherEnabled,
         hasMeal: () async => (await dao.backupCounts()).meals > 0,
       ),
     );
+    final t = trigger = picked == null ? ask : () => picked.whenOver(ask);
     mealsChangedSignal.addListener(t);
   }
 
@@ -66,6 +73,7 @@ void main() {
     wireAsDiDart(
       services.dao as BaseFakeDao,
       services.settings as FakeSettings,
+      services.pickedPhotos,
     );
     await tester.pumpWidget(CalorieTrackerApp(services: services));
     await tester.pumpAndSettle();
@@ -155,6 +163,79 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(dao.saved, hasLength(1));
+    expect(requests, 1);
+  }, variant: android);
+
+  // The system's dialog would come over the grid, on a user who is still
+  // picking.
+  testWidgets('several photos picked: asked once, after the last answer', (
+    tester,
+  ) async {
+    final dao = FakeDao();
+    final settings = FakeSettings();
+    final picker = FakePicker()
+      ..photos = [
+        for (final id in ['a0', 'a1'])
+          IntakePhoto(
+            Uint8List.fromList(List.filled(16, 3)),
+            id,
+            '$id.jpg',
+            capturedAt: DateTime.now(),
+          ),
+      ];
+    final turns = <Completer<void>>[];
+    // The pipeline: a save signals the change before its answer is given.
+    Future<PhotoOutcome> process(IntakePhoto photo) async {
+      final turn = Completer<void>();
+      turns.add(turn);
+      await turn.future;
+      dao.seed(
+        foodMeal(
+          id: 20 + turns.length,
+          date: isoDate(DateTime.now()),
+          items: [foodItem('Ramen', 600)],
+        ),
+      );
+      signalMealsChanged();
+      return PhotoOutcome(
+        PhotoOutcomeKind.saved,
+        'Meal logged',
+        mealId: 20 + turns.length,
+      );
+    }
+
+    await boot(
+      tester,
+      makeServices(
+        dao: dao,
+        settings: settings,
+        picker: picker,
+        processPhoto: process,
+        pickedPhotos: PickedPhotoQueue(
+          loadOriginal: picker.loadOriginal,
+          process: process,
+          settings: settings,
+        ),
+      ),
+    );
+    await openSheetAndTap(tester, 'addFromPhotos');
+    // The bar's spinner never settles.
+    Future<void> frames() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    for (final i in [0, 1]) {
+      await tester.tap(find.byKey(Key('recentPhoto$i')));
+      await frames();
+    }
+    turns[0].complete();
+    await frames();
+    expect(turns, hasLength(2), reason: 'premise: the first is saved');
+    expect(requests, 0);
+    turns[1].complete();
+    await tester.pumpAndSettle();
     expect(requests, 1);
   }, variant: android);
 

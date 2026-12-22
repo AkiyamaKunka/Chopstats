@@ -2658,6 +2658,12 @@ abstract class AppLocalizations {
   /// **'Photo {n} of {total}, {when}'**
   String photoCellLabel(int n, int total, String when);
 
+  /// Screen-reader words for a photo picked on Recent photos whose turn to be checked is still to come, said after its place and time (photoCellLabel): 'Photo 2 of 30, Today 08:05 PM, Waiting'. On the screen the photo has its number in the line instead.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get pickedPhotoWaiting;
+
   /// No description provided for @photoPermissionDenied.
   ///
   /// In en, this message translates to:
@@ -3843,6 +3849,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This photo was not analyzed ({reason}) — pick it again later.'**
   String outcomePickRetryMsg(String reason);
+
+  /// Snackbar for several photos picked on Recent photos, when the user has left the screen and the checking ended early. {line} is the snackbar of the photo it ended at, a whole sentence (outcomePickRetryMsg or outcomeFailedKeptMsg); {count} is how many photos behind it were dropped without being sent.
+  ///
+  /// In en, this message translates to:
+  /// **'{line} {count, plural, =1{The photo picked after it was not sent.} other{The {count} photos picked after it were not sent.}}'**
+  String pickedPhotosNotSent(String line, int count);
 
   /// Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), the upload key was saved for another server address (errServerKeyOtherHost), or the upload key has a character no request can carry (errServerKeyUnsendable). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.
   ///
